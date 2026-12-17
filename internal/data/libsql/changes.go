@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 )
 
 const commitFailed = -1
+
+// cleanupTimeout bounds the rollback a commit sends when it stops early.
+const cleanupTimeout = 5 * time.Second
 
 type changePlan struct {
 	op  apitypes.DataChangeOp
@@ -40,7 +44,8 @@ func (e *Engine) Render(ctx context.Context, t data.Target, changes []apitypes.D
 // which runs over one stream a statement at a time, so nothing is sent
 // after a statement fails: BEGIN, each change, then COMMIT, or ROLLBACK
 // on any conflict. Updates and deletes match the primary key and the Old
-// values (null-safe and binary, whatever the column's collation); one
+// values of stored columns (null-safe and binary, whatever the column's
+// collation; generated ones follow from them and are ignored); one
 // that matches no row is a conflict (missing, or changed with the row's
 // current values, read at once), and an insert that writes no row or a
 // failing statement is a "failed" conflict that ends the run.
@@ -62,23 +67,35 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		return res, err
 	}
 	res.SQL = renderTx(plans)
-	step := func(baton string, reqs ...request) ([]outcome, string, error) {
+	baton, open := "", false
+	step := func(reqs ...request) ([]outcome, error) {
 		out, next, err := e.pipeline(ctx, t, token, baton, reqs)
 		if d, ok := errors.AsType[*errDenied](err); ok && d.status == http.StatusUnauthorized {
-			return nil, "", fmt.Errorf("%w: the server refused the writer's token: %s", data.ErrNotSetUp, d.msg)
+			return nil, fmt.Errorf("%w: the server refused the writer's token: %s", data.ErrNotSetUp, d.msg)
 		}
-		return out, next, err
+		if err == nil {
+			baton = next
+		}
+		return out, err
 	}
-	out, baton, err := step("", execute("BEGIN"))
+	defer func() {
+		if open {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+			defer cancel()
+			_, _, _ = e.pipeline(cleanup, t, token, baton, []request{execute("ROLLBACK"), closeStream})
+		}
+	}()
+	out, err := step(execute("BEGIN"))
 	if err != nil {
 		return res, err
 	}
+	open = true
 	if err := out[0].err(); err != nil {
 		return res, fmt.Errorf("%w: begin: %w", data.ErrUnreachable, err)
 	}
 	affected := make([]int64, 0, len(plans))
 	for i, p := range plans {
-		if out, baton, err = step(baton, execute(p.sql)); err != nil {
+		if out, err = step(execute(p.sql)); err != nil {
 			return res, err
 		}
 		if err := out[0].err(); err != nil {
@@ -92,7 +109,7 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		case p.op == apitypes.DataChangeInsert:
 			res.Conflicts = append(res.Conflicts, apitypes.DataConflict{Change: i, Reason: apitypes.ConflictFailed, Message: "the insert wrote no row: a constraint with ON CONFLICT IGNORE skipped it"})
 		default:
-			if out, baton, err = step(baton, execute(p.checkSQL)); err != nil {
+			if out, err = step(execute(p.checkSQL)); err != nil {
 				return res, err
 			}
 			if err := out[0].err(); err != nil {
@@ -105,16 +122,18 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		}
 	}
 	if len(res.Conflicts) > 0 {
-		if _, _, err := step(baton, execute("ROLLBACK"), closeStream); err != nil {
+		if _, err := step(execute("ROLLBACK"), closeStream); err != nil {
 			return res, err
 		}
+		open = false
 		res.Duration = time.Since(start)
 		return res, nil
 	}
-	got, _, err := step(baton, execute("COMMIT"), closeStream)
+	got, err := step(execute("COMMIT"), closeStream)
 	if err != nil {
 		return res, err
 	}
+	open = false
 	if err := got[0].err(); err != nil {
 		res.Conflicts = []apitypes.DataConflict{{Change: commitFailed, Reason: apitypes.ConflictFailed, Message: err.Error()}}
 		res.Duration = time.Since(start)
@@ -181,6 +200,7 @@ func planChange(cat *catalog, ch apitypes.DataChange) (changePlan, error) {
 	if err != nil {
 		return p, err
 	}
+	oldCols = slices.DeleteFunc(oldCols, func(col string) bool { return tm.Columns[tm.col[col]].Generated })
 	val := func(col string, v *string) (string, error) {
 		if v == nil {
 			return "NULL", nil

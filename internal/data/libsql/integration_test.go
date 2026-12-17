@@ -261,6 +261,26 @@ func TestIntegrationBrowse(t *testing.T) {
 			t.Errorf("%s editable: %v", tb.Name, tb.Editable)
 		}
 	}
+
+	// INTEGER PRIMARY KEY DESC isn't the rowid and can hold NULL; a BLOB
+	// key is read-only; WITHOUT ROWID in a default isn't the table option.
+	tg = setUp(t, e, 7, "DROP TABLE IF EXISTS descend", "DROP TABLE IF EXISTS blobkey", "DROP TABLE IF EXISTS quoted",
+		"CREATE TABLE descend(k INTEGER PRIMARY KEY DESC, v TEXT)", "INSERT INTO descend VALUES (NULL, 'a'), (NULL, 'b')",
+		"CREATE TABLE blobkey(k BLOB PRIMARY KEY, v TEXT)", "CREATE TABLE quoted(v TEXT DEFAULT 'WITHOUT ROWID')")
+	cat, err := e.catalog(ctx, tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cat.byName["descend"].rowid == "" || cat.byName["quoted"].rowid == "" || cat.byName["blobkey"].Editable {
+		t.Errorf("descend pages by %v, quoted by %v, blobkey editable %v", cat.byName["descend"].key, cat.byName["quoted"].key, cat.byName["blobkey"].Editable)
+	}
+	page, err = e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.descend", Limit: 1})
+	if err != nil || page.Next == "" {
+		t.Fatal(page, err)
+	}
+	if page, err = e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.descend", Limit: 1, After: page.Next}); err != nil || len(page.Rows) != 1 {
+		t.Errorf("descend's second page %s, %v", page.Rows, err)
+	}
 }
 
 func TestIntegrationQuery(t *testing.T) {
@@ -366,5 +386,19 @@ func TestIntegrationCommit(t *testing.T) {
 	}
 	if page, _ := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.tags"}); len(page.Rows) != 1 || !strings.Contains(string(page.Rows[0]), `"alice"`) {
 		t.Errorf("tags after conflicts: %s", page.Rows)
+	}
+
+	// Old values of generated columns aren't matched or read back.
+	tg = setUp(t, e, 8, "DROP TABLE IF EXISTS people", "CREATE TABLE people(id INTEGER PRIMARY KEY, email TEXT, v TEXT, g TEXT GENERATED ALWAYS AS (email))",
+		"INSERT INTO people(id, email, v) VALUES (1, 'ada@example.com', 'a')")
+	update := func(old string) apitypes.DataChange {
+		return apitypes.DataChange{Op: apitypes.DataChangeUpdate, Table: "main.people", Key: map[string]string{"id": "1"}, Old: map[string]*string{"v": str(old), "g": str("a guess")}, New: map[string]*string{"v": str("b")}}
+	}
+	if res, err := e.Commit(ctx, tg, data.Call{}, []apitypes.DataChange{update("a")}); err != nil || len(res.Conflicts) > 0 {
+		t.Errorf("update with a generated old value: %+v, %v", res, err)
+	}
+	res, err = e.Commit(ctx, tg, data.Call{}, []apitypes.DataChange{update("a")})
+	if err != nil || len(res.Conflicts) != 1 || res.Conflicts[0].Current["v"] == nil || res.Conflicts[0].Current["g"] != nil {
+		t.Errorf("stale update: %+v, %v", res, err)
 	}
 }

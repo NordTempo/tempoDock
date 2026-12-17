@@ -3,6 +3,7 @@ package libsql
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,10 +68,12 @@ func (cat *catalog) canonicalTable(name string) string {
 }
 
 // nullableKey reports whether the primary key can hold NULL, which SQLite
-// allows in tables with a rowid unless the column is the rowid itself
-// (INTEGER PRIMARY KEY) or declared NOT NULL; such keys can't page.
+// allows in tables with a rowid unless the column is the rowid itself or
+// declared NOT NULL; such keys can't page. A key that is the rowid has no
+// index of its own (INTEGER PRIMARY KEY DESC isn't the rowid: it has one).
 func (tm *tableMeta) nullableKey() bool {
-	if len(tm.PrimaryKey) == 1 && strings.EqualFold(tm.declared(tm.PrimaryKey[0]), "INTEGER") {
+	if len(tm.PrimaryKey) == 1 && strings.EqualFold(tm.declared(tm.PrimaryKey[0]), "INTEGER") &&
+		!slices.ContainsFunc(tm.Indexes, func(ix apitypes.DataIndex) bool { return ix.Primary }) {
 		return false
 	}
 	for _, k := range tm.PrimaryKey {
@@ -81,12 +84,12 @@ func (tm *tableMeta) nullableKey() bool {
 	return false
 }
 
-// untypedKey reports whether a key column has no declared type, so it
-// keeps each value's storage class: text '42' and integer 42 are two keys
-// the panel can't tell apart.
+// untypedKey reports whether a key column has BLOB affinity (no declared
+// type, or BLOB), so it keeps each value's storage class: text '42' and
+// integer 42 are two keys the panel can't tell apart.
 func (tm *tableMeta) untypedKey() bool {
 	for _, k := range tm.PrimaryKey {
-		if affinityOf(tm.declared(k)) == affBlob && !strings.Contains(strings.ToUpper(tm.declared(k)), "BLOB") {
+		if affinityOf(tm.declared(k)) == affBlob {
 			return true
 		}
 	}
@@ -122,7 +125,7 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, _ data.Call, sensiti
 
 func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 	e.mu.Lock()
-	cat, gen := e.schemas[t.ServiceID], e.forgets[t.ServiceID]
+	cat, gen := e.schemas[t.ServiceID], e.forgets
 	e.mu.Unlock()
 	if cat != nil && time.Since(cat.readAt) < data.SchemaTTL {
 		return cat, nil
@@ -132,7 +135,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 		return nil, err
 	}
 	e.mu.Lock()
-	if !e.closed && e.forgets[t.ServiceID] == gen {
+	if !e.closed && e.forgets == gen {
 		e.schemas[t.ServiceID] = cat
 	}
 	e.mu.Unlock()
@@ -142,7 +145,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 const userTables = `m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND m.name NOT LIKE '\_litestream\_%' ESCAPE '\' AND m.name NOT LIKE 'libsql\_%' ESCAPE '\'`
 
 var catalogQueries = []string{
-	`SELECT m.name, m.type, m.sql FROM sqlite_schema m WHERE ` + userTables + ` ORDER BY m.name`,
+	`SELECT m.name, m.type, m.sql, t.wr FROM sqlite_schema m LEFT JOIN pragma_table_list(m.name) t ON t.schema = 'main' WHERE ` + userTables + ` ORDER BY m.name`,
 	`SELECT m.name, p.name, p.type, p."notnull", p.dflt_value, p.pk, p.hidden FROM sqlite_schema m, pragma_table_xinfo(m.name) p WHERE ` + userTables + ` ORDER BY m.name, p.cid`,
 	`SELECT m.name, l.name, l."unique", l.origin, i.name, s.sql FROM sqlite_schema m, pragma_index_list(m.name) l, pragma_index_info(l.name) i LEFT JOIN sqlite_schema s ON s.type = 'index' AND s.name = l.name WHERE m.type = 'table' AND ` + userTables + ` ORDER BY m.name, l.name, i.seqno`,
 	`SELECT m.name, f.id, f."table", f."from", f."to" FROM sqlite_schema m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND ` + userTables + ` ORDER BY m.name, f.id, f.seq`,
@@ -177,7 +180,7 @@ func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 	cat := &catalog{readAt: time.Now(), byName: map[string]*tableMeta{}, incoming: map[string][]incomingFK{}}
 	virtual, withoutRowid := map[string]bool{}, map[string]bool{}
 	for _, r := range tables.Rows {
-		if len(r) < 3 {
+		if len(r) < 4 {
 			continue
 		}
 		tb := apitypes.DataTable{Schema: schemaName, Name: str(r[0]), Kind: apitypes.TableKindTable, EstimatedRows: -1,
@@ -188,7 +191,7 @@ func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 		}
 		def := strings.ToUpper(strings.TrimSpace(str(r[2])))
 		virtual[tb.Name] = strings.HasPrefix(def, "CREATE VIRTUAL")
-		withoutRowid[tb.Name] = strings.Contains(def, "WITHOUT ROWID")
+		withoutRowid[tb.Name] = num(r[3]) == 1
 		cat.tables = append(cat.tables, tb)
 	}
 	for i := range cat.tables {
