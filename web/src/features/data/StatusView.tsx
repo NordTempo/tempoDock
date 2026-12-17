@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useCli, useDataSetup, useDataSource } from "./api";
+import { logins } from "./engines";
 import { Act, ErrorText } from "./kit";
 import type { DataInfo, DataPermission } from "./types";
 
@@ -15,15 +16,16 @@ export function StatusView({ info }: { info: DataInfo }) {
   const setup = useDataSetup();
   const { access } = info;
 
+  const login = logins(info.engine, roles);
   switch (info.status) {
     case "setup_needed":
       return (
         <State glyph="○" tone="text-(--g-dim)" title="Data access is off">
           <p className="max-w-[640px] text-(--g-dim)">
-            {words.product} reads this database through its own least-privilege
-            roles, {roles.reader} and {roles.writer}. Setup creates them with{" "}
-            {words.owner}; their passwords stay in {words.product} and never
-            reach the app or the browser.
+            {words.product} reads this database through its own {login.kind},{" "}
+            {login.names}. Setup creates them with {words.owner}; their{" "}
+            {login.secret} stay in {words.product} and never reach the app or
+            the browser.
           </p>
           {access.manage ? (
             <div className="flex items-start gap-3">

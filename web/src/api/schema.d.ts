@@ -4720,7 +4720,7 @@ export interface paths {
         put?: never;
         /**
          * Set up data access
-         * @description Creates (or rotates) Dock's least-privilege roles dock_reader and dock_writer in the database, using the owner's credentials. Writes to the user's database. Admin.
+         * @description Creates (or rotates) Dock's least-privilege logins in the database, using the owner's credentials: roles dock_reader and dock_writer (ClickHouse: read-only users dock_reader and dock_reader_masked; libSQL: a read-only and a read-write token). Writes to the user's database. Admin.
          */
         post: operations["setup-data"];
         delete?: never;

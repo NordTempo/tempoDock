@@ -173,6 +173,7 @@ decided.
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
 | [2026-12-16-server-containers](2026-12-16-server-containers.md) | Every container on a server (`dock server containers`) | accepted |
 | [2026-12-16-watch-paths](2026-12-16-watch-paths.md) | Watch paths | accepted |
+| [2026-12-17-clickhouse-in-the-data-panel](2026-12-17-clickhouse-in-the-data-panel.md) | ClickHouse in the Data panel | accepted |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 
 ## Template

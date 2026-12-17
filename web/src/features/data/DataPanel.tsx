@@ -13,7 +13,7 @@ import {
 } from "./api";
 import { ChangesView } from "./ChangesView";
 import { tableName } from "./cells";
-import { type DataEngine, engines, readOnly } from "./engines";
+import { type DataEngine, engines, logins, readOnly } from "./engines";
 import { Act, ErrorText } from "./kit";
 import { SchemaView } from "./SchemaView";
 import { StatusView, Why } from "./StatusView";
@@ -390,11 +390,12 @@ function SetupLine({ info }: { info: DataInfo }) {
   const { roles } = useDataSource();
   const setup = useDataSetup();
   const cli = useCli();
+  const login = logins(info.engine, roles);
   return (
     <section className="flex flex-col items-start gap-1.5 border-t border-(--g-line) pt-3">
-      <h2 className="font-semibold text-(--g-text)">Roles</h2>
+      <h2 className="font-semibold text-(--g-text)">{login.title}</h2>
       <p>
-        {roles.reader} and {roles.writer}
+        {login.names}
         {info.set_up_at
           ? `, set up ${ago(info.set_up_at)}${info.set_up_by ? ` by ${info.set_up_by}` : ""}`
           : ""}
@@ -407,7 +408,7 @@ function SetupLine({ info }: { info: DataInfo }) {
           disabled={setup.isPending}
           onClick={() => setup.mutate()}
         >
-          {setup.isPending ? "Rotating" : "Rotate their passwords"}
+          {setup.isPending ? "Rotating" : `Rotate their ${login.secret}`}
         </Act>
       )}
       <ErrorText error={setup.error} />

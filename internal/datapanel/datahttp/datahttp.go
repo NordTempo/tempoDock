@@ -93,8 +93,8 @@ func Describe(id string, w datapanel.Words) (summary, description string) {
 	case "get-data":
 		return "Database panel state", "Engine, version, status (ready, setup_needed, unsupported, unreachable, not_running) and the caller's data access with the steps that decided it."
 	case "setup-data":
-		return "Set up data access", "Creates (or rotates) " + w.Product + "'s least-privilege roles " + string(data.RoleReader) + " and " + string(data.RoleWriter) +
-			" in the database, using the owner's credentials. Writes to the user's database. Admin."
+		return "Set up data access", "Creates (or rotates) " + w.Product + "'s least-privilege logins in the database, using the owner's credentials: roles " + string(data.RoleReader) + " and " + string(data.RoleWriter) +
+			" (ClickHouse: read-only users " + string(data.RoleReader) + " and " + string(data.RoleReaderMasked) + "; libSQL: a read-only and a read-write token). Writes to the user's database. Admin."
 	case "get-data-schema":
 		return "Database schema", "Tables, columns, keys, foreign keys, indexes and constraints, from one catalog query cached for 60 s. Level schema."
 	case "get-data-rows":
