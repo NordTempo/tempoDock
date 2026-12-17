@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { useCanDeploy } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { Button } from "../../ui/kit";
-import type { DataEngine } from "../data/engines";
-import { takes } from "./importDump";
+import { type Engine, takes } from "./importDump";
 
 /**
  * An empty database's Data tab: says it has no tables and takes a dropped
@@ -17,7 +16,7 @@ export function ImportDrop({
   onFile,
 }: {
   serviceRef: ServiceRef;
-  engine: DataEngine;
+  engine: Engine;
   onFile: (file: File) => void;
 }) {
   const canDeploy = useCanDeploy(ref);

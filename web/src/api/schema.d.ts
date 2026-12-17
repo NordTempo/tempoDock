@@ -9202,7 +9202,7 @@ export interface components {
             confirm: boolean;
             database?: string;
             /** @enum {string} */
-            engine?: "postgres" | "mysql" | "redis" | "mongodb" | "libsql";
+            engine?: "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse";
             /** Format: int64 */
             port: number;
             service: string;
@@ -9755,7 +9755,7 @@ export interface components {
             /** @enum {string} */
             detected_by: "setting" | "image";
             /** @enum {string} */
-            engine: "postgres" | "mysql" | "redis" | "mongodb" | "libsql";
+            engine: "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse";
             reason?: string;
             server_version?: string;
             /** Format: date-time */
@@ -9767,7 +9767,7 @@ export interface components {
         };
         DataInsights: {
             /** @enum {string} */
-            engine: "postgres" | "mysql" | "redis" | "mongodb" | "libsql";
+            engine: "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse";
             hints: components["schemas"]["DataHint"][] | null;
             indexes?: components["schemas"]["DataIndexStats"][] | null;
             keys?: components["schemas"]["DataKeyPrefix"][] | null;
@@ -13163,9 +13163,9 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** @enum {string} */
-            data_engine?: "postgres" | "mysql" | "redis" | "mongodb" | "libsql";
+            data_engine?: "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse";
             /** @enum {string} */
-            database: "" | "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "none";
+            database: "" | "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse" | "none";
             database_url_variable: string;
             dockerfile_path: string;
             /** Format: double */
@@ -14954,7 +14954,7 @@ export interface components {
              * @description Override database detection; empty detects from the image
              * @enum {string}
              */
-            database?: "" | "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "none";
+            database?: "" | "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse" | "none";
             database_url_variable?: string;
         };
         UpdateIncidentRequest: {

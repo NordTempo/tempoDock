@@ -434,7 +434,7 @@ export const topics: Record<TopicId, Topic> = {
     related: ["backups", "access", "jobs"],
     guide: "data",
     words:
-      "postgres mysql redis valkey mongodb libsql sqlite documents collections sql query table rows policy sensitive",
+      "postgres mysql redis valkey mongodb libsql sqlite clickhouse documents collections sql query table rows policy sensitive",
   },
 
   backups: {

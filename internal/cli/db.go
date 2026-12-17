@@ -167,7 +167,7 @@ func newDBSettingsCmd(g *globals) *cobra.Command {
 	var database, urlVariable string
 	var cmd *cobra.Command
 	cmd = dbCmd(g, &cobra.Command{
-		Use:   "settings [--database postgres|mysql|redis|mongodb|libsql|none|detect] [--url-variable NAME]",
+		Use:   "settings [--database postgres|mysql|redis|mongodb|libsql|clickhouse|none|detect] [--url-variable NAME]",
 		Short: "Mark a service as a database, or name its connection URL variable",
 		Long: `Change Dock-side database settings. They apply immediately and never create
 a release. --database overrides detection from the image (detect goes back to
@@ -182,9 +182,9 @@ POSTGRES_*).`,
 			switch database {
 			case "detect":
 				d = apitypes.DatabaseDetect
-			case "postgres", "mysql", "redis", "mongodb", "libsql", "none":
+			case "postgres", "mysql", "redis", "mongodb", "libsql", "clickhouse", "none":
 			default:
-				return usageError(fmt.Sprintf("invalid --database %q", database), "Use postgres, mysql, redis, mongodb, libsql, none or detect.")
+				return usageError(fmt.Sprintf("invalid --database %q", database), "Use postgres, mysql, redis, mongodb, libsql, clickhouse, none or detect.")
 			}
 			req.Database = &d
 		}

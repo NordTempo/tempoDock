@@ -56,4 +56,14 @@ export const engines: Record<
     nouns: { row: "row", table: "table" },
     health: [],
   },
+  clickhouse: {
+    tabs: ["tables", "sql", "schema"],
+    dialect: "clickhouse",
+    nouns: { row: "row", table: "table" },
+    health: [],
+  },
 };
+
+/** Whether the panel never changes the engine's rows (ClickHouse). */
+export const readOnly = (engine: DataEngine) =>
+  !engines[engine].tabs.includes("changes");

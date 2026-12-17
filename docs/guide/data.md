@@ -7,10 +7,12 @@ what is in [Change data](data-changes.md#who-may-do-what), and how the
 database is doing in [Database health](database-health.md).
 
 Postgres 14 or newer, MySQL 8.0 or newer and MariaDB 10.6 or newer, Redis
-7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer, and libSQL's
-server (SQLite over HTTP). Redis has keys, not tables: see [Redis and
-Valkey](#redis-and-valkey). MongoDB has documents: see
-[MongoDB](#mongodb). libSQL logs in with tokens: see [libSQL](#libsql).
+7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer, libSQL's
+server (SQLite over HTTP), and ClickHouse 23.8 or newer. Redis has keys,
+not tables: see [Redis and Valkey](#redis-and-valkey). MongoDB has
+documents: see [MongoDB](#mongodb). libSQL logs in with tokens: see
+[libSQL](#libsql). ClickHouse is read only: see
+[ClickHouse](#clickhouse).
 
 ## Is it a database?
 
@@ -222,6 +224,31 @@ template and import a dump of the old one (`dock db import`).
 - Sensitive columns are masked by Dock, as for MongoDB: a token can't
   deny a column, so callers who see them masked get no **SQL** while any
   is marked. There is no Health tab: the server keeps no statistics.
+
+## ClickHouse
+
+Dock detects `clickhouse/clickhouse-server` and `clickhouse` images, and
+the ClickHouse template marks its service itself and sets up access when
+it starts. Setup logs in as `CLICKHOUSE_USER`, which needs access
+management (`CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1`, as the template
+sets), and creates `dock_reader` and `dock_reader_masked`, which can only
+read.
+
+- Databases are schemas: tables are `<database>.<table>`, from every
+  database but ClickHouse's own, including ones created later.
+- Read only: ClickHouse changes rows with mutations, not transactions,
+  so there are no changesets. Change data with `clickhouse-client`.
+- Pages follow the table's sorting key, 10 000 rows deep at most. Filter
+  values are written as ClickHouse reads the column's type
+  (`2026-12-17 10:00:00`, `[1,2]`).
+- 64-bit integers and decimals come back as strings, so they stay exact;
+  arrays, maps and tuples as their JSON text.
+- **SQL** runs one read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `EXPLAIN`,
+  `EXISTS`), without `FORMAT` or `INTO OUTFILE`. The server stops at the
+  row limit and the timeout.
+- Callers who see sensitive columns masked read through a user without
+  them: name the columns you need instead of `*`, and views, which could
+  read masked columns, are closed to them. There is no Health tab.
 
 ## Connecting from your machine
 

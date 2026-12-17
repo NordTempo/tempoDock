@@ -207,6 +207,7 @@ func clickHouseTemplate(image string) dbTemplate {
 		name: apitypes.TemplateClickHouse, title: "ClickHouse", license: "Apache-2.0", image: image,
 		description: "ClickHouse 26.8 LTS, the column store for analytics, tuned for 1 GB",
 		port:        clickHousePort,
+		database:    apitypes.DatabaseClickHouse,
 		mountPath:   "/var/lib/clickhouse",
 		memoryMB:    1024,
 		cmd:         `printf '%s' '` + clickHouseConfig + `' > /etc/clickhouse-server/config.d/dock.xml && exec /entrypoint.sh`,

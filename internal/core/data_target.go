@@ -102,6 +102,19 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 			return data.Credentials{Password: env["LIBSQL_SIGNING_KEY"]}, "main"
 		},
 	},
+	// ClickHouse is read only in the panel; its owner is the image's
+	// CLICKHOUSE_USER, which the template gives access management.
+	apitypes.EngineClickHouse: {
+		images:      map[string]bool{"clickhouse/clickhouse-server": true, "clickhouse": true},
+		schemes:     []string{"http", "clickhouse"},
+		port:        clickHousePort,
+		defaultUser: "default",
+
+		owner: func(env map[string]string) (data.Credentials, string) {
+			user, password := clickHouseUser(env)
+			return data.Credentials{User: user, Password: password}, cmp.Or(env["CLICKHOUSE_DB"], "default")
+		},
+	},
 }
 
 func detectDatabase(s store.Service) (apitypes.DataEngine, apitypes.DataDetection) {

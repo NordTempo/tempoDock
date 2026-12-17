@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 // The ClickHouse template on real Docker: its user and database work, a
 // backup (twice, so the folder it writes in is free again) restores
 // into a new service with its own password and every database's data,
-// a restore drill passes, and neither leaves a copy of the data in a
-// volume.
+// the Data panel reads every database, a restore drill counts their
+// tables, and neither leaves a copy of the data in a volume.
 func TestIntegrationClickHouse(t *testing.T) {
 	t.Parallel()
 	var install string
@@ -45,6 +46,13 @@ func TestIntegrationClickHouse(t *testing.T) {
 	query(db, "CREATE DATABASE other")
 	query(db, "CREATE TABLE other.kv (k String, v String) ENGINE = MergeTree ORDER BY k")
 	query(db, "INSERT INTO other.kv VALUES ('a', 'b')")
+	if _, err := c.SetupData(ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.DataRows(ctx, testSystem, db, apitypes.DataPageRequest{Table: "other.kv"})
+	if err != nil || len(page.Rows) != 1 || string(page.Rows[0]) != `["a","b"]` {
+		t.Fatalf("the Data panel's other.kv: %+v, %v", page, err)
+	}
 
 	var done apitypes.BackupRun
 	for range 2 {
@@ -88,7 +96,7 @@ func TestIntegrationClickHouse(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d := b.Drill; d != nil && d.Status != apitypes.BackupRunning {
-			if d.Status != apitypes.BackupSucceeded {
+			if d.Status != apitypes.BackupSucceeded || !strings.HasPrefix(d.Detail, "2 tables in ") {
 				t.Fatalf("drill: %+v", d)
 			}
 			break

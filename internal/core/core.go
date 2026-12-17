@@ -34,6 +34,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/data/clickhouse"
 	"github.com/NordTempo/tempoDock/internal/data/libsql"
 	"github.com/NordTempo/tempoDock/internal/data/mongo"
 	"github.com/NordTempo/tempoDock/internal/data/mysql"
@@ -418,7 +419,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.waitTXT = acmedns.WaitTXT
 	}
 	if c.data == nil {
-		c.data = []data.Engine{pg.New(), mysql.New(), redis.New(), mongo.New(), libsql.New()}
+		c.data = []data.Engine{pg.New(), mysql.New(), redis.New(), mongo.New(), libsql.New(), clickhouse.New()}
 	}
 	if c.lookupTXT == nil {
 		c.lookupTXT = net.DefaultResolver.LookupTXT

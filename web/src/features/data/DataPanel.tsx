@@ -13,7 +13,7 @@ import {
 } from "./api";
 import { ChangesView } from "./ChangesView";
 import { tableName } from "./cells";
-import { type DataEngine, engines } from "./engines";
+import { type DataEngine, engines, readOnly } from "./engines";
 import { Act, ErrorText } from "./kit";
 import { SchemaView } from "./SchemaView";
 import { StatusView, Why } from "./StatusView";
@@ -73,6 +73,8 @@ export const atLeast = (level: DataLevel, wanted: DataLevel) =>
 
 function canText(level: DataLevel, engine: DataEngine) {
   const rows = `${engines[engine].nouns.row}s`;
+  if (readOnly(engine) && atLeast(level, "read"))
+    return `You can read ${rows}; they are read only here`;
   return {
     none: "You can't open this database",
     schema:
@@ -118,9 +120,10 @@ export function DataPanel({
     setEditing(false);
     onView({ ...view, tab: "changes" });
   });
-  const canEdit = !!edit;
+  const editable = !!info.data && !readOnly(info.data.engine);
+  const canEdit = !!edit && editable;
   const showChanges =
-    ready && (access.approve || atLeast(access.level, "propose"));
+    ready && editable && (access.approve || atLeast(access.level, "propose"));
   const changesets = useChangesets(showChanges);
   const pending = (changesets.data ?? []).filter(
     (c) => c.status === "pending",
@@ -209,7 +212,9 @@ export function DataPanel({
           )}
           <span className="text-(--g-text)">
             {canText(access.level, info.data.engine)}
-            {access.approve && ", and approve changes others propose"}
+            {access.approve &&
+              !readOnly(info.data.engine) &&
+              ", and approve changes others propose"}
           </span>
           {access.sensitive === "masked" &&
             `; sensitive ${info.data.engine === "redis" ? "keys" : "columns"} are masked`}{" "}
