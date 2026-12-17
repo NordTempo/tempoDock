@@ -118,7 +118,7 @@ func (k *receiver) events(t *testing.T, n int) []string {
 func (h *harness) outboxSent() {
 	h.t.Helper()
 	eventually(h.t, "the alert outbox and the status hooks' queue to empty", func() bool {
-		return h.c.channels.Idle() && h.c.alerts.hooks.Empty()
+		return h.c.channels.Idle() && h.c.statusHooks.Idle()
 	})
 }
 

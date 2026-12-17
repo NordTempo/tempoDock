@@ -49,8 +49,6 @@ type alertEngine struct {
 
 	started time.Time
 
-	hooks egress.Queue[hookDelivery]
-
 	expoURL string
 	// client posts to the platform's channels (newChannelClient), never
 	// to addresses guard refuses; orgClient to orgs' channels and status

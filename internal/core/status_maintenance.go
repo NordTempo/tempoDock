@@ -185,7 +185,7 @@ func (c *Core) moveWindow(ctx context.Context, id int64, to apitypes.IncidentSta
 	c.auditIncident(ctx, System, action, row.StatusPage, row.StatusIncident.PublicID,
 		fmt.Sprintf("maintenance %s %q %s", row.StatusIncident.PublicID, row.StatusIncident.Title, strings.ReplaceAll(string(to), "_", " ")))
 	c.incidentChanged()
-	c.statusUpdatePosted(ctx, row.StatusPage, moved, posted)
+	c.statusHooks.Posted(ctx, row.StatusPage, moved, posted)
 }
 
 func (c *Core) maintenanceChanged(ctx context.Context) {
@@ -274,7 +274,7 @@ func (c *Core) ScheduleMaintenance(ctx context.Context, a Actor, slug string, re
 	c.auditIncident(ctx, a, "maintenance.schedule", p, row.PublicID, fmt.Sprintf("scheduled maintenance %s %q from %s to %s on %s",
 		row.PublicID, title, start.Format(time.RFC3339), end.Format(time.RFC3339), impactsText(ims)))
 	c.maintenanceChanged(ctx)
-	c.statusUpdatePosted(ctx, p, row, first)
+	c.statusHooks.Posted(ctx, p, row, first)
 	c.maintenanceTick(ctx, t)
 	return c.GetIncident(ctx, a, row.PublicID)
 }
