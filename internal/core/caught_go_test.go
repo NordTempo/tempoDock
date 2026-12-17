@@ -38,7 +38,7 @@ var goAllowed = map[string]string{
 }
 
 // goStart reports whether n starts a goroutine, and how: a go statement,
-// a WaitGroup's or errgroup's Go (any method named Go), or time's or
+// a WaitGroup's or errgroup's Go or TryGo (any method so named), or time's or
 // context's AfterFunc, whose function runs in a goroutine of its own.
 func goStart(n ast.Node) (string, bool) {
 	switch n := n.(type) {
@@ -49,8 +49,8 @@ func goStart(n ast.Node) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		if sel.Sel.Name == "Go" {
-			return "Go call", true
+		if sel.Sel.Name == "Go" || sel.Sel.Name == "TryGo" {
+			return sel.Sel.Name + " call", true
 		}
 		if pkg, ok := sel.X.(*ast.Ident); ok && sel.Sel.Name == "AfterFunc" && (pkg.Name == "time" || pkg.Name == "context") {
 			return pkg.Name + ".AfterFunc", true
@@ -105,9 +105,10 @@ func TestEveryGoroutineRecovers(t *testing.T) {
 }
 
 // Core's feature packages (internal/core/*/) start goroutines only
-// through what core hands them: a Go(what, fn) of their Deps or Host,
-// which is c.goCounted, or a time.AfterFunc whose function only calls
-// their Safely. Anything else recovers no panic, so it fails here.
+// through what core hands them: d.Go(what, fn) or d.Host.Go(what, fn),
+// which is c.goCounted, or an AfterFunc whose function is one
+// d.Safely(what, func() {...}). Anything else recovers no panic, so it
+// fails here.
 func TestEveryFeatureGoroutineRecovers(t *testing.T) {
 	fset := token.NewFileSet()
 	checked := 0
@@ -126,7 +127,7 @@ func TestEveryFeatureGoroutineRecovers(t *testing.T) {
 			}
 			checked++
 			if !throughCore(n) {
-				t.Errorf("%s: a %s that recovers no panic: start it with Deps.Go(what, fn), or call Deps.Safely inside a time.AfterFunc", fset.Position(n.Pos()), form)
+				t.Errorf("%s: a %s that recovers no panic: start it with d.Go(what, fn) or d.Host.Go(what, fn), or make an AfterFunc's function one d.Safely(what, func() {...})", fset.Position(n.Pos()), form)
 			}
 			return true
 		})
@@ -141,20 +142,18 @@ func TestEveryFeatureGoroutineRecovers(t *testing.T) {
 }
 
 // throughCore reports whether a goroutine start in a feature package
-// recovers through what core handed it: a Go call naming what it does
-// (Go(what, fn)), or a time.AfterFunc whose function is one Safely call.
+// recovers through what core handed it: d.Go or d.Host.Go naming what
+// it does, or an AfterFunc whose function is one d.Safely call on a
+// function literal, so nothing runs before the recovery.
 func throughCore(n ast.Node) bool {
 	call, ok := n.(*ast.CallExpr)
-	if !ok {
+	if !ok || len(call.Args) != 2 {
 		return false
 	}
 	sel := call.Fun.(*ast.SelectorExpr)
-	if len(call.Args) != 2 {
-		return false
-	}
 	if sel.Sel.Name == "Go" {
 		lit, ok := call.Args[0].(*ast.BasicLit)
-		return ok && lit.Kind == token.STRING
+		return ok && lit.Kind == token.STRING && fromDeps(sel.X)
 	}
 	fn, ok := call.Args[1].(*ast.FuncLit)
 	if !ok || len(fn.Body.List) != 1 {
@@ -169,7 +168,21 @@ func throughCore(n ast.Node) bool {
 		return false
 	}
 	isel, ok := inner.Fun.(*ast.SelectorExpr)
-	return ok && isel.Sel.Name == "Safely"
+	if !ok || isel.Sel.Name != "Safely" || !fromDeps(isel.X) || len(inner.Args) != 2 {
+		return false
+	}
+	_, ok = inner.Args[1].(*ast.FuncLit)
+	return ok
+}
+
+// fromDeps reports whether e is a feature package's Deps (x.d) or their
+// Host (x.d.Host), where core's recovering helpers come in.
+func fromDeps(e ast.Expr) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if ok && sel.Sel.Name == "Host" {
+		sel, ok = sel.X.(*ast.SelectorExpr)
+	}
+	return ok && sel.Sel.Name == "d"
 }
 
 // The guard sees every form a goroutine starts in, and nothing else.
@@ -178,6 +191,7 @@ func TestGoStartForms(t *testing.T) {
 		"go f()":                            "go statement",
 		"c.wg.Go(f)":                        "Go call",
 		"wg.Go(f)":                          "Go call",
+		"g.TryGo(f)":                        "TryGo call",
 		"g.Go(func() error { return nil })": "Go call",
 		"time.AfterFunc(d, f)":              "time.AfterFunc",
 		"context.AfterFunc(ctx, f)":         "context.AfterFunc",
