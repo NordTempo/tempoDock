@@ -46,7 +46,7 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, _ data.Call, sensiti
 
 func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 	e.mu.Lock()
-	cat, gen := e.schemas[t.ServiceID], e.forgets[t.ServiceID]
+	cat, gen := e.schemas[t.ServiceID], e.forgets
 	e.mu.Unlock()
 	if cat != nil && time.Since(cat.readAt) < data.SchemaTTL {
 		return cat, nil
@@ -60,7 +60,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 		return nil, err
 	}
 	e.mu.Lock()
-	if !e.closed && e.forgets[t.ServiceID] == gen {
+	if !e.closed && e.forgets == gen {
 		e.schemas[t.ServiceID] = cat
 	}
 	e.mu.Unlock()

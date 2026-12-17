@@ -69,9 +69,9 @@ type Engine struct {
 	mu      sync.Mutex
 	clients map[int64]*http.Client
 	schemas map[int64]*catalog
-	// forgets counts each service's Forget calls: a schema read that
-	// started before one isn't cached.
-	forgets map[int64]uint64
+	// forgets counts Forget calls: a schema read that started before one
+	// isn't cached.
+	forgets uint64
 	closed  bool
 }
 
@@ -82,7 +82,7 @@ var (
 
 // New returns an engine. It opens nothing until the first call.
 func New() *Engine {
-	return &Engine{slots: make(chan struct{}, data.MaxConns), clients: map[int64]*http.Client{}, schemas: map[int64]*catalog{}, forgets: map[int64]uint64{}}
+	return &Engine{slots: make(chan struct{}, data.MaxConns), clients: map[int64]*http.Client{}, schemas: map[int64]*catalog{}}
 }
 
 // Kind is ClickHouse.
@@ -640,7 +640,7 @@ func (e *Engine) Forget(id int64) {
 	c := e.clients[id]
 	delete(e.clients, id)
 	delete(e.schemas, id)
-	e.forgets[id]++
+	e.forgets++
 	e.mu.Unlock()
 	if c != nil {
 		c.CloseIdleConnections()
