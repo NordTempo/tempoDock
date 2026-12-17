@@ -161,7 +161,7 @@ export function SitePage({
           )
         }
       />
-      <div className="flex flex-1">
+      <div className="mx-auto flex w-full max-w-page flex-1">
         <nav
           aria-label="Site"
           className="hidden w-[150px] flex-none border-r border-line px-2 py-4 sm:block"

@@ -76,7 +76,6 @@ function Home() {
   return (
     <>
       <PageBar
-        wide
         title="Projects"
         after={
           <span className="text-mut">
@@ -110,7 +109,7 @@ function Home() {
           </>
         }
       />
-      <Page wide>
+      <Page>
         {elsewhere.length > 0 && (
           <AlertTable
             scope="org"
@@ -169,7 +168,7 @@ function NoProjects() {
           )
         }
       />
-      <Page width="max-w-[720px]">
+      <Page measure="max-w-[720px]">
         {canCreate && (
           <p className="text-mut">
             Create a project, then add services from an image, a GitHub

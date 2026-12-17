@@ -83,6 +83,8 @@ phone (390x844) width, dark mode, into --out as <route>.desktop.png and
                     number, topic (shop.example.com, acme-1, 3,
                     deploying); repeatable
   --only desktop|phone   one width
+  --width PX        the desktop width (default 1440; 1920 shows how pages
+                    use a wide screen)
   --no-seed         an empty Dock (only the first user), always throwaway
   --video           also flow.webm: the routes one after another, desktop
   --hold            keep everything running after the shots, until Ctrl-C
@@ -104,6 +106,7 @@ const { values: flags, positionals } = parseArgs({
     ui: { type: "string", default: "dev" },
     param: { type: "string", multiple: true, default: [] },
     only: { type: "string" },
+    width: { type: "string", default: "1440" },
     "no-seed": { type: "boolean", default: false },
     video: { type: "boolean", default: false },
     hold: { type: "boolean", default: false },
@@ -171,8 +174,17 @@ const routes = [
   ).map(fill),
 ];
 
+const desktopWidth = Number(flags.width);
+if (!Number.isInteger(desktopWidth) || desktopWidth < 640)
+  fail("--width is a whole number of pixels, at least 640");
 const viewports = [
-  { name: "desktop", width: 1440, height: 900, scale: 1, mobile: false },
+  {
+    name: "desktop",
+    width: desktopWidth,
+    height: desktopWidth > 1440 ? 1080 : 900,
+    scale: 1,
+    mobile: false,
+  },
   { name: "phone", width: 390, height: 844, scale: 2, mobile: true },
 ].filter((v) =>
   flags.only ? v.name === flags.only : !flags.check || v.name === "desktop",

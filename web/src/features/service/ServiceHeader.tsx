@@ -202,49 +202,54 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     }),
   };
   return (
-    <nav
-      aria-label="Service"
-      className="tabs flex gap-0.5 overflow-x-auto border-b border-line px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
-    >
-      {shown.map((tab, i) => (
-        <Fragment key={tab.to}>
-          {i > 0 && shown[i - 1]?.group !== tab.group && (
-            <span aria-hidden className="mx-1.5 my-1 w-px flex-none bg-edge" />
-          )}
-          <Link
-            to={tab.to}
-            params={{ org, ...ref }}
-            activeOptions={{
-              exact: tab.label === "Overview",
-              includeSearch: false,
-            }}
-            title={`${tab.label} (${tab.key.toUpperCase()})`}
-          >
-            {tab.label}
-            {staged[tab.label] && (
+    <div className="border-b border-line">
+      <nav
+        aria-label="Service"
+        className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
+      >
+        {shown.map((tab, i) => (
+          <Fragment key={tab.to}>
+            {i > 0 && shown[i - 1]?.group !== tab.group && (
               <span
-                className="ml-1.5 text-warn"
-                role="img"
-                aria-label=", changes waiting to apply"
-                title="Changes waiting to apply"
-              >
-                <span className="dot" />
-              </span>
+                aria-hidden
+                className="mx-1.5 my-1 w-px flex-none bg-edge"
+              />
             )}
-            {warnings[tab.label] && (
-              <span
-                className="ml-1.5 text-xs text-warn"
-                role="img"
-                aria-label={`, ${warnings[tab.label]?.says}`}
-                title={warnings[tab.label]?.says}
-              >
-                ▲ {warnings[tab.label]?.word}
-              </span>
-            )}
-          </Link>
-        </Fragment>
-      ))}
-    </nav>
+            <Link
+              to={tab.to}
+              params={{ org, ...ref }}
+              activeOptions={{
+                exact: tab.label === "Overview",
+                includeSearch: false,
+              }}
+              title={`${tab.label} (${tab.key.toUpperCase()})`}
+            >
+              {tab.label}
+              {staged[tab.label] && (
+                <span
+                  className="ml-1.5 text-warn"
+                  role="img"
+                  aria-label=", changes waiting to apply"
+                  title="Changes waiting to apply"
+                >
+                  <span className="dot" />
+                </span>
+              )}
+              {warnings[tab.label] && (
+                <span
+                  className="ml-1.5 text-xs text-warn"
+                  role="img"
+                  aria-label={`, ${warnings[tab.label]?.says}`}
+                  title={warnings[tab.label]?.says}
+                >
+                  ▲ {warnings[tab.label]?.word}
+                </span>
+              )}
+            </Link>
+          </Fragment>
+        ))}
+      </nav>
+    </div>
   );
 }
 

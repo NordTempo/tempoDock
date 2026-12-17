@@ -27,7 +27,7 @@ function HelpPages() {
   return (
     <>
       <PageBar title="Help" />
-      <div className="flex w-full max-w-[1400px] flex-col-reverse md:flex-row">
+      <div className="mx-auto flex w-full max-w-page flex-col-reverse md:flex-row">
         <div className="border-b border-line px-3 py-3 md:sticky md:top-[calc(var(--shell-top)+64px)] md:max-h-[calc(100vh-var(--shell-top)-64px)] md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-4">
           <TopicList
             operator={operator}

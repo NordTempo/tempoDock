@@ -341,7 +341,7 @@ export function LogsPane({
   ) : null;
 
   return (
-    <div ref={pane} className="flex flex-1 flex-col">
+    <div ref={pane} className="mx-auto flex w-full max-w-page flex-1 flex-col">
       <div
         ref={controls}
         className="z-[5] border-b border-line bg-page px-4 sm:px-7 md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px))]"

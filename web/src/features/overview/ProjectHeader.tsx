@@ -195,108 +195,114 @@ export function ProjectHeader({
             </>
           }
         />
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2 sm:px-7">
-          <ProjectTabs project={project} environment={environment} tab={tab} />
-          {!projectWide && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {e &&
-                (e.lock ? (
-                  <LockPill key={e.id} envRef={ref} lock={e.lock} />
-                ) : (
-                  admin && (
-                    <Act
-                      small
-                      cli={envCli(`lock ${e.name}`)}
-                      aria-expanded={open === "lock"}
-                      onClick={() => toggle("lock")}
-                    >
-                      <Icon name="lock" size={12} /> Lock {e.name}
-                    </Act>
-                  )
-                ))}
-              {newService && (
-                <Act
-                  primary
-                  cli={`dock service create <name> -p ${project} -e ${target?.environment.name}`}
-                  onClick={newService}
-                >
-                  New service <kbd>N</kbd>
-                </Act>
-              )}
-              {e && (canClone || canSetSleep || canSleep || operator) && (
-                <MoreMenu label={`${e.name}: more actions`}>
-                  {(close) => (
-                    <>
-                      {canClone && (
-                        <MoreItem
-                          close={close}
-                          cli={envCli(`clone ${e.name} <name>`)}
-                          onClick={() =>
-                            openCreate({
-                              kind: "environment",
-                              project,
-                              cloneFrom: e.name,
-                            })
-                          }
-                        >
-                          Clone {e.name} into a new environment
-                        </MoreItem>
-                      )}
-                      {canClone && (canSetSleep || canSleep || pr) && (
-                        <MoreSeparator />
-                      )}
-                      {canSetSleep && (
-                        <MoreItem
-                          close={close}
-                          cli={`dock env sleep-after ${e.name} <duration>|off -p ${project}`}
-                          onClick={() => toggle("sleep")}
-                        >
-                          Sleep after…
-                          {!!e.sleep?.after_minutes && (
-                            <span className="ml-1.5 font-mono text-2xs text-faint">
-                              {duration(e.sleep.after_minutes)}
-                            </span>
-                          )}
-                        </MoreItem>
-                      )}
-                      {canSleep && (
-                        <MoreItem
-                          close={close}
-                          cli={sleepCli("sleep", ref)}
-                          onClick={() => sleep.mutate(ref)}
-                        >
-                          Put {e.name} to sleep now
-                        </MoreItem>
-                      )}
-                      {pr && canClone && (
-                        <MoreItem
-                          close={close}
-                          cli={previewsCli(`close ${e.name}`, project)}
-                          onClick={() => toggle("close")}
-                        >
-                          Close this preview
-                        </MoreItem>
-                      )}
-                      {operator && (
-                        <>
-                          {(canClone || canSetSleep || canSleep) && (
-                            <MoreSeparator />
-                          )}
+        <div className="border-b border-line">
+          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-7">
+            <ProjectTabs
+              project={project}
+              environment={environment}
+              tab={tab}
+            />
+            {!projectWide && (
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {e &&
+                  (e.lock ? (
+                    <LockPill key={e.id} envRef={ref} lock={e.lock} />
+                  ) : (
+                    admin && (
+                      <Act
+                        small
+                        cli={envCli(`lock ${e.name}`)}
+                        aria-expanded={open === "lock"}
+                        onClick={() => toggle("lock")}
+                      >
+                        <Icon name="lock" size={12} /> Lock {e.name}
+                      </Act>
+                    )
+                  ))}
+                {newService && (
+                  <Act
+                    primary
+                    cli={`dock service create <name> -p ${project} -e ${target?.environment.name}`}
+                    onClick={newService}
+                  >
+                    New service <kbd>N</kbd>
+                  </Act>
+                )}
+                {e && (canClone || canSetSleep || canSleep || operator) && (
+                  <MoreMenu label={`${e.name}: more actions`}>
+                    {(close) => (
+                      <>
+                        {canClone && (
                           <MoreItem
                             close={close}
-                            cli={envCli(`move ${e.name} --to <server>`)}
-                            onClick={() => toggle("move")}
+                            cli={envCli(`clone ${e.name} <name>`)}
+                            onClick={() =>
+                              openCreate({
+                                kind: "environment",
+                                project,
+                                cloneFrom: e.name,
+                              })
+                            }
                           >
-                            Move {e.name} to another server
+                            Clone {e.name} into a new environment
                           </MoreItem>
-                        </>
-                      )}
-                    </>
-                  )}
-                </MoreMenu>
-              )}
-            </div>
-          )}
+                        )}
+                        {canClone && (canSetSleep || canSleep || pr) && (
+                          <MoreSeparator />
+                        )}
+                        {canSetSleep && (
+                          <MoreItem
+                            close={close}
+                            cli={`dock env sleep-after ${e.name} <duration>|off -p ${project}`}
+                            onClick={() => toggle("sleep")}
+                          >
+                            Sleep after…
+                            {!!e.sleep?.after_minutes && (
+                              <span className="ml-1.5 font-mono text-2xs text-faint">
+                                {duration(e.sleep.after_minutes)}
+                              </span>
+                            )}
+                          </MoreItem>
+                        )}
+                        {canSleep && (
+                          <MoreItem
+                            close={close}
+                            cli={sleepCli("sleep", ref)}
+                            onClick={() => sleep.mutate(ref)}
+                          >
+                            Put {e.name} to sleep now
+                          </MoreItem>
+                        )}
+                        {pr && canClone && (
+                          <MoreItem
+                            close={close}
+                            cli={previewsCli(`close ${e.name}`, project)}
+                            onClick={() => toggle("close")}
+                          >
+                            Close this preview
+                          </MoreItem>
+                        )}
+                        {operator && (
+                          <>
+                            {(canClone || canSetSleep || canSleep) && (
+                              <MoreSeparator />
+                            )}
+                            <MoreItem
+                              close={close}
+                              cli={envCli(`move ${e.name} --to <server>`)}
+                              onClick={() => toggle("move")}
+                            >
+                              Move {e.name} to another server
+                            </MoreItem>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </MoreMenu>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {e && !projectWide && (
@@ -350,7 +356,7 @@ function EnvironmentStrips({
     ));
   if (!form && !children) return null;
   return (
-    <div className="flex w-full max-w-[1400px] flex-col px-4 pt-4 empty:hidden sm:px-7 [&>*:last-child]:mb-0">
+    <div className="mx-auto flex w-full max-w-page flex-col px-4 pt-4 empty:hidden sm:px-7 [&>*:last-child]:mb-0">
       {children}
       {form}
     </div>
