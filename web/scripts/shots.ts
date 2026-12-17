@@ -70,8 +70,8 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
   --all             every page in docs/feature-map.md whose parameters
                     the seed fills (CI's web job runs --check --all)
 
-Without --check: screenshots of each route at desktop (1440x900) and
-phone (390x844) width, dark mode, into --out as <route>.desktop.png and
+Without --check: screenshots of each route at desktop (1440x900, or
+--width) and phone (390x844) width, dark mode, into --out as <route>.desktop.png and
 <route>.phone.png.
 
   --out DIR         where the images go (default .data/shots; older shots

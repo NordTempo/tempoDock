@@ -254,7 +254,7 @@ function AccountOnly() {
       <div className="flex flex-1 flex-col">
         <Outlet />
       </div>
-      <div className="px-4 pb-6 sm:px-7">
+      <div className="mx-auto w-full max-w-page px-4 pb-6 sm:px-7">
         <button
           type="button"
           className="btn"

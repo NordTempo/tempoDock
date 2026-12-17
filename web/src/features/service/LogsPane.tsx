@@ -341,190 +341,203 @@ export function LogsPane({
   ) : null;
 
   return (
-    <div ref={pane} className="mx-auto flex w-full max-w-page flex-1 flex-col">
+    <div ref={pane} className="flex flex-1 flex-col">
       <div
         ref={controls}
-        className="z-[5] border-b border-line bg-page px-4 sm:px-7 md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px))]"
+        className="z-[5] border-b border-line bg-page md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px))]"
       >
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 py-2.5">
-          <fieldset aria-label="Source" className="seg font-mono text-2xs">
-            {tabs.map((tab) => (
+        <div className="mx-auto w-full max-w-page px-4 sm:px-7">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 py-2.5">
+            <fieldset aria-label="Source" className="seg font-mono text-2xs">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.n}
+                  type="button"
+                  aria-pressed={!filter.build && release === tab.n}
+                  onClick={() =>
+                    onFilter({
+                      ...filter,
+                      build: false,
+                      release: tab.n === active && !deploying ? null : tab.n,
+                    })
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
               <button
-                key={tab.n}
                 type="button"
-                aria-pressed={!filter.build && release === tab.n}
-                onClick={() =>
+                aria-pressed={filter.build}
+                onClick={() => onFilter({ ...filter, build: !filter.build })}
+              >
+                build
+              </button>
+            </fieldset>
+            {earlier.length > 0 && (
+              <select
+                aria-label="Release"
+                title="dock logs -r N: an earlier release's output, kept after its container was removed"
+                value={live ? "" : (release ?? "")}
+                onChange={(e) =>
                   onFilter({
                     ...filter,
-                    build: false,
-                    release: tab.n === active && !deploying ? null : tab.n,
+                    release: e.target.value ? Number(e.target.value) : null,
                   })
                 }
+                className="field min-h-[24px] py-0.5 font-mono text-2xs"
               >
-                {tab.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              aria-pressed={filter.build}
-              onClick={() => onFilter({ ...filter, build: !filter.build })}
-            >
-              build
-            </button>
-          </fieldset>
-          {earlier.length > 0 && (
-            <select
-              aria-label="Release"
-              title="dock logs -r N: an earlier release's output, kept after its container was removed"
-              value={live ? "" : (release ?? "")}
-              onChange={(e) =>
-                onFilter({
-                  ...filter,
-                  release: e.target.value ? Number(e.target.value) : null,
-                })
-              }
-              className="field min-h-[24px] py-0.5 font-mono text-2xs"
-            >
-              <option value="">
-                {liveNumber ? `Live (release ${liveNumber})` : "Live"}
-              </option>
-              {earlier.map((r) => (
-                <option key={r.number} value={r.number}>
-                  r{r.number} {r.status} {since(r.finished_at ?? r.created_at)}
+                <option value="">
+                  {liveNumber ? `Live (release ${liveNumber})` : "Live"}
                 </option>
-              ))}
-            </select>
-          )}
-          <label className="flex flex-[1_1_200px] items-center gap-1.5">
-            <span className="sr-only">Filter</span>
-            <input
-              ref={input}
-              value={filter.query}
-              onChange={(e) => onFilter({ ...filter, query: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") e.currentTarget.blur();
-              }}
-              placeholder="Filter: text or /regex/"
-              className="field min-w-0 flex-1 py-1 font-mono text-xs"
-            />
-          </label>
-          <fieldset aria-label="Level" className="seg">
-            {levels.map(([level, label]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={filter.level === level}
-                onClick={() => onFilter({ ...filter, level })}
-              >
-                {label}
-                <span
-                  className={`ml-1.5 font-mono ${level === "warn" ? "text-warn-text" : level === "error" ? "text-fail" : "text-mut"}`}
+                {earlier.map((r) => (
+                  <option key={r.number} value={r.number}>
+                    r{r.number} {r.status}{" "}
+                    {since(r.finished_at ?? r.created_at)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <label className="flex flex-[1_1_200px] items-center gap-1.5">
+              <span className="sr-only">Filter</span>
+              <input
+                ref={input}
+                value={filter.query}
+                onChange={(e) => onFilter({ ...filter, query: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") e.currentTarget.blur();
+                }}
+                placeholder="Filter: text or /regex/"
+                className="field min-w-0 flex-1 py-1 font-mono text-xs"
+              />
+            </label>
+            <fieldset aria-label="Level" className="seg">
+              {levels.map(([level, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={filter.level === level}
+                  onClick={() => onFilter({ ...filter, level })}
                 >
-                  {counts[level ?? "all"]}
-                </span>
-              </button>
-            ))}
-          </fieldset>
-          {range && (
-            <button
-              type="button"
-              aria-label={`Lines from ${clockSec(new Date(range[0]).toISOString())} to ${clockSec(new Date(range[1]).toISOString())}: show every line again`}
-              title="Show every line again"
-              onClick={() => onFilter({ ...filter, range: null, follow: true })}
-              className="btn sm font-mono"
-            >
-              {clockSec(new Date(range[0]).toISOString())} to{" "}
-              {clockSec(new Date(range[1]).toISOString())} ×
-            </button>
-          )}
-          {!filter.build && (
-            <span className="flex items-center gap-1.5 text-xs text-sec">
-              <select
-                aria-label="Backlog lines"
-                title={`dock logs -n; the view keeps the newest ${LOG_CAP}`}
-                value={filter.tail}
-                onChange={(e) =>
-                  onFilter({ ...filter, tail: Number(e.target.value) })
+                  {label}
+                  <span
+                    className={`ml-1.5 font-mono ${level === "warn" ? "text-warn-text" : level === "error" ? "text-fail" : "text-mut"}`}
+                  >
+                    {counts[level ?? "all"]}
+                  </span>
+                </button>
+              ))}
+            </fieldset>
+            {range && (
+              <button
+                type="button"
+                aria-label={`Lines from ${clockSec(new Date(range[0]).toISOString())} to ${clockSec(new Date(range[1]).toISOString())}: show every line again`}
+                title="Show every line again"
+                onClick={() =>
+                  onFilter({ ...filter, range: null, follow: true })
                 }
-                className="field min-h-[24px] py-0.5 text-xs"
+                className="btn sm font-mono"
               >
-                {tails.map((n) => (
-                  <option key={n} value={n}>
-                    {n ? `last ${n}` : "all lines"}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Since"
-                title="dock logs --since"
-                value={filter.since}
-                onChange={(e) => onFilter({ ...filter, since: e.target.value })}
-                className="field min-h-[24px] py-0.5 text-xs"
+                {clockSec(new Date(range[0]).toISOString())} to{" "}
+                {clockSec(new Date(range[1]).toISOString())} ×
+              </button>
+            )}
+            {!filter.build && (
+              <span className="flex items-center gap-1.5 text-xs text-sec">
+                <select
+                  aria-label="Backlog lines"
+                  title={`dock logs -n; the view keeps the newest ${LOG_CAP}`}
+                  value={filter.tail}
+                  onChange={(e) =>
+                    onFilter({ ...filter, tail: Number(e.target.value) })
+                  }
+                  className="field min-h-[24px] py-0.5 text-xs"
+                >
+                  {tails.map((n) => (
+                    <option key={n} value={n}>
+                      {n ? `last ${n}` : "all lines"}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Since"
+                  title="dock logs --since"
+                  value={filter.since}
+                  onChange={(e) =>
+                    onFilter({ ...filter, since: e.target.value })
+                  }
+                  className="field min-h-[24px] py-0.5 text-xs"
+                >
+                  {sinces.map((s) => (
+                    <option key={s} value={s}>
+                      {s ? `since ${s}` : "any time"}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            )}
+            {followable && (
+              <button
+                type="button"
+                aria-pressed={filter.follow}
+                onClick={() => follow(!filter.follow)}
+                className="flex items-center gap-1.5 text-xs text-sec hover:text-fg"
               >
-                {sinces.map((s) => (
-                  <option key={s} value={s}>
-                    {s ? `since ${s}` : "any time"}
-                  </option>
-                ))}
-              </select>
-            </span>
-          )}
-          {followable && (
-            <button
-              type="button"
-              aria-pressed={filter.follow}
-              onClick={() => follow(!filter.follow)}
-              className="flex items-center gap-1.5 text-xs text-sec hover:text-fg"
-            >
-              <span className={filter.follow ? "text-ok" : "text-mut"}>●</span>
-              {filter.follow ? "Following" : "Paused"} <kbd>F</kbd>
-            </button>
+                <span className={filter.follow ? "text-ok" : "text-mut"}>
+                  ●
+                </span>
+                {filter.follow ? "Following" : "Paused"} <kbd>F</kbd>
+              </button>
+            )}
+          </div>
+          {!filter.build && (
+            <>
+              <LogChart
+                lines={shown}
+                seen={seen}
+                onJump={jump}
+                onRange={(from, to) => {
+                  onFilter({ ...filter, range: [from, to], follow: false });
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+              {shown.length > 0 && (
+                <table className="-mx-4 w-[calc(100%+2rem)] table-fixed sm:-mx-7 sm:w-[calc(100%+3.5rem)]">
+                  {cols}
+                  <thead>
+                    <tr>
+                      <th className="border-0 py-1.5 pl-4 sm:pl-7">Time</th>
+                      <th className="border-0 py-1.5">Level</th>
+                      <th className="border-0 py-1.5">Message</th>
+                      <th className="hidden border-0 py-1.5 sm:table-cell">
+                        Fields
+                      </th>
+                    </tr>
+                  </thead>
+                </table>
+              )}
+            </>
           )}
         </div>
-        {!filter.build && (
-          <>
-            <LogChart
-              lines={shown}
-              seen={seen}
-              onJump={jump}
-              onRange={(from, to) => {
-                onFilter({ ...filter, range: [from, to], follow: false });
-                window.scrollTo({ top: 0 });
-              }}
-            />
-            {shown.length > 0 && (
-              <table className="-mx-4 w-[calc(100%+2rem)] table-fixed sm:-mx-7 sm:w-[calc(100%+3.5rem)]">
-                {cols}
-                <thead>
-                  <tr>
-                    <th className="border-0 py-1.5 pl-4 sm:pl-7">Time</th>
-                    <th className="border-0 py-1.5">Level</th>
-                    <th className="border-0 py-1.5">Message</th>
-                    <th className="hidden border-0 py-1.5 sm:table-cell">
-                      Fields
-                    </th>
-                  </tr>
-                </thead>
-              </table>
-            )}
-          </>
-        )}
       </div>
       {(note || empty) && (
-        <div className="px-4 pt-3 font-mono text-xs sm:px-7">
+        <div className="mx-auto w-full max-w-page px-4 pt-3 font-mono text-xs sm:px-7">
           {note}
           {empty}
         </div>
       )}
       {filter.build ? (
-        <div className="py-2.5 font-mono text-xs leading-[1.7] sm:px-4">
+        <div className="mx-auto w-full max-w-page py-2.5 font-mono text-xs leading-[1.7] sm:px-4">
           {shown.map((row) => (
             <LogRow key={row.line.key} line={row.line} />
           ))}
         </div>
       ) : (
         shown.length > 0 && (
-          <div role="log" aria-label={`r${release} logs`}>
+          <div
+            role="log"
+            aria-label={`r${release} logs`}
+            className="mx-auto w-full max-w-page"
+          >
             <table className="table-fixed font-mono text-xs">
               {cols}
               <tbody>
@@ -545,29 +558,31 @@ export function LogsPane({
       <div className="flex-1" />
       <div
         ref={foot}
-        className="sticky bottom-0 flex items-center gap-3.5 border-t border-line bg-page px-4 py-1.5 text-xs text-mut sm:px-7"
+        className="sticky bottom-0 border-t border-line bg-page text-xs text-mut"
       >
-        {followable && !filter.follow && shown.length > 0 && (
-          <button
-            type="button"
-            onClick={() => follow(true)}
-            className="btn pri sm absolute right-4 -top-12 rounded-full sm:right-7"
-          >
-            ↓{" "}
-            {fresh > 0
-              ? `${fresh}${evicted ? "+" : ""} new ${fresh === 1 ? "line" : "lines"}`
-              : "Newest"}
-          </button>
-        )}
-        <span>
-          {shown.length === VISIBLE
-            ? `The newest ${VISIBLE} lines`
-            : `${shown.length} ${shown.length === 1 ? "line" : "lines"}`}
-        </span>
-        <code className="ml-auto min-w-0 truncate font-mono text-2xs">
-          {cli}
-        </code>
-        <CopyButton text={cli} />
+        <div className="relative mx-auto flex w-full max-w-page items-center gap-3.5 px-4 py-1.5 sm:px-7">
+          {followable && !filter.follow && shown.length > 0 && (
+            <button
+              type="button"
+              onClick={() => follow(true)}
+              className="btn pri sm absolute right-4 -top-12 rounded-full sm:right-7"
+            >
+              ↓{" "}
+              {fresh > 0
+                ? `${fresh}${evicted ? "+" : ""} new ${fresh === 1 ? "line" : "lines"}`
+                : "Newest"}
+            </button>
+          )}
+          <span>
+            {shown.length === VISIBLE
+              ? `The newest ${VISIBLE} lines`
+              : `${shown.length} ${shown.length === 1 ? "line" : "lines"}`}
+          </span>
+          <code className="ml-auto min-w-0 truncate font-mono text-2xs">
+            {cli}
+          </code>
+          <CopyButton text={cli} />
+        </div>
       </div>
     </div>
   );
