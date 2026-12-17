@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -205,7 +206,7 @@ func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc s
 	if len(hooks) == 0 {
 		return
 	}
-	full, err := c.loadIncident(ctx, inc)
+	full, err := c.pages.Incident(ctx, inc)
 	if err != nil {
 		c.log.Error("status pages: read an incident for its hooks", "incident", inc.PublicID, "err", err)
 		return
@@ -213,7 +214,7 @@ func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc s
 	pageURL := c.statusPageURL(ctx, p)
 	post := apitypes.StatusHookPost{Event: "update", SentAt: now(), Page: apitypes.StatusHookPage{Title: p.Title, URL: pageURL},
 		Incident: apitypes.StatusHookIncident{ID: inc.PublicID, Kind: apitypes.IncidentKind(inc.Kind), Title: inc.Title, State: apitypes.IncidentState(u.State),
-			Components: toImpacts(full.impacts), StartsAt: inc.StartsAt, EndsAt: inc.EndsAt},
+			Components: status.Impacts(full.Impacts), StartsAt: inc.StartsAt, EndsAt: inc.EndsAt},
 		Update: apitypes.StatusHookUpdateBody{State: apitypes.IncidentState(u.State), Message: u.Body, At: u.At}}
 	if pageURL != "" {
 		post.Incident.URL = pageURL + "/incidents/" + inc.PublicID

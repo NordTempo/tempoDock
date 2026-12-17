@@ -31,6 +31,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -261,6 +262,7 @@ type Core struct {
 	configuring serverHolds
 
 	uptime *uptime.Service
+	pages  *status.Service
 
 	sleep sleepState
 
@@ -440,6 +442,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.scans.quiet = o.ScanQuiet
 	c.alerting = alerts.New(alerts.Deps{Store: c.store, Log: c.log, Host: alertsHost{c}, Settle: time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
+	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})
 	c.passwordCost = bcrypt.DefaultCost
 	if o.PasswordCost > 0 {
 		c.passwordCost = o.PasswordCost
@@ -745,13 +748,6 @@ func (c *Core) Close() {
 }
 
 func now() time.Time { return time.Now().UTC() }
-
-func percent(up, total int64) *float64 {
-	if total <= 0 {
-		return nil
-	}
-	return new(100 * float64(up) / float64(total))
-}
 
 func (c *Core) audit(ctx context.Context, a Actor, action string, p *store.Project, e *store.Environment, target, summary string) {
 	if a.approval != nil {

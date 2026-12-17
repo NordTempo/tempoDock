@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -284,13 +285,13 @@ func (c *Core) ScheduleMaintenance(ctx context.Context, a Actor, slug string, re
 // (ADR 0044): a running window mutes that environment's alerts and uptime
 // checks, its safety net. A token gets environment_locked and an access
 // request that makes the change once approved; users are unaffected.
-func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.StatusPage, ims []statusImpact, action string) error {
+func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.StatusPage, ims []status.Impact, action string) error {
 	if a.Kind != "token" && !a.askFirst && !a.checkOnly {
 		return nil
 	}
 	covered := make(map[int64]bool, len(ims))
 	for _, im := range ims {
-		covered[im.component] = true
+		covered[im.Component] = true
 	}
 	srcs, err := c.store.ListStatusPageSources(ctx, p.ID)
 	if err != nil {

@@ -520,13 +520,13 @@ func TestStatusHistoryDays(t *testing.T) {
 			t.Fatalf("the day's day rows: %d rows, %d of %d up, %v; want one per check, 4 of 5", n, up, total, err)
 		}
 	}
-	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
+	comps, err := h.c.pages.Compute(h.ctx, p, nil, at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The day has data, and no check was confirmed down: its failed
 	// probe was a blip, so the day is whole (ADR 0073, day colours).
-	d, want := comps[0].days[apitypes.StatusDays-3], before.Add(-24*time.Hour).Format(time.DateOnly)
+	d, want := comps[0].Days[apitypes.StatusDays-3], before.Add(-24*time.Hour).Format(time.DateOnly)
 	if d.Date != want || d.Uptime == nil || *d.Uptime != 100 || d.Outage {
 		t.Fatalf("day = %+v, want %s at 100%%", d, want)
 	}
