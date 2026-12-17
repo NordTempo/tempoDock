@@ -85,9 +85,9 @@ export function ProjectHeader({
         })
     : undefined;
   const sleep = useSleepEnvironment();
-  const [open, setOpen] = useState<
-    "lock" | "sleep" | "close" | "move" | null
-  >(null);
+  const [open, setOpen] = useState<"lock" | "sleep" | "close" | "move" | null>(
+    null,
+  );
   const toggle = (what: NonNullable<typeof open>) =>
     setOpen(open === what ? null : what);
   if (useLockRequested(ref) && open !== "lock") {
