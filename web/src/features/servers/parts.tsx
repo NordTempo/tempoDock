@@ -16,14 +16,16 @@ export function statusTitle(s: Server) {
 
 /**
  * The server an environment runs on, marked when deploys can't reach it:
- * "homelab ✕ offline", with a link to its page. Only operators get server
- * names; for everyone else it is "server ✕ offline", and nothing while
- * the server is online. The bare name says what it is in its title
+ * "homelab ✕ offline" or "homelab ◐ updating", with a link to its page.
+ * Only operators get server names; for everyone else it is "server ✕
+ * offline", and nothing while the server is online and not updating.
+ * The bare name says what it is in its title
  * ("Server homelab"), for places that don't say "server" beside it.
  */
 export function EnvServer({ environment }: { environment: Environment }) {
   const { server: name, server_status: status } = environment;
-  if (!name && status === "online") return null;
+  const flagged = status !== "online" || environment.server_updating;
+  if (!name && !flagged) return null;
   const label = name ? (
     <Link
       to="/console/servers/$server"
@@ -36,7 +38,7 @@ export function EnvServer({ environment }: { environment: Environment }) {
   ) : (
     <span>server</span>
   );
-  if (status === "online" && !environment.server_updating) return label;
+  if (!flagged) return label;
   const state = envServerState(environment);
   return (
     <span title={`${name ? `Server ${name}` : "The server"} is ${state.label}`}>
