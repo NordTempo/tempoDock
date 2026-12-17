@@ -1,0 +1,18 @@
+name = "openspeedtest"
+title = "OpenSpeedTest"
+summary = "Lightweight speed test served as static files: download, upload, ping and jitter to your server"
+category = "monitoring"
+website = "https://openspeedtest.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Results aren't kept; the test measures the connection between the browser and this server."
+
+[[services]]
+  name = "app"
+  image = "openspeedtest/latest:v2.0.9@sha256:ba63bc8396e5ea334b58b96d925cd173957649935abb88efc9d8ada112cc45f8"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/"
+  memory_mb = 128

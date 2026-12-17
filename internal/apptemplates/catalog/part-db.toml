@@ -1,0 +1,32 @@
+name = "part-db"
+title = "Part-DB"
+summary = "Inventory of electronic parts: stock, storage locations, suppliers and datasheets"
+category = "personal"
+website = "https://docs.part-db.de"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin with the password you chose. Visitors who aren't signed in can browse your parts; to stop that, remove the anonymous user's permissions under System, Users. Set the base currency under System, Settings before entering prices; changing it later doesn't convert prices already entered."
+
+[[inputs]]
+  key = "INITIAL_ADMIN_PW"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "jbtronics/part-db1:v2.22.0@sha256:84bd653e1ece463b74864f83653dfe37933aab810c415e1cb5d0e1f76d8b44e6"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 80
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  volumes = [{ name = "uploads", mount_path = "/var/www/html/uploads" }, { name = "media", mount_path = "/var/www/html/public/media" }, { name = "db", mount_path = "/var/www/html/var/db" }]
+  generate = { APP_SECRET = "hex:32" }
+  [services.values]
+    APP_ENV = "docker"
+    DATABASE_URL = "sqlite:///%kernel.project_dir%/var/db/app.db"
+    DATABASE_SQLITE_ENFORCE_FOREIGN_KEYS = "1"
+    DB_AUTOMIGRATE = "true"
+    DEFAULT_URI = "https://${{app.DOCK_PUBLIC_DOMAIN}}/"
+    TRUSTED_PROXIES = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"

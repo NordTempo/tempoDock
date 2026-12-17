@@ -1,0 +1,38 @@
+name = "openproject"
+title = "OpenProject"
+summary = "Project management with work packages, Gantt charts, boards, wikis and time tracking"
+category = "productivity"
+website = "https://www.openproject.org"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "The first start sets up the database, which takes a few minutes. Sign in as admin with the OPENPROJECT_SEED_ADMIN_USER_PASSWORD variable as the password; it asks for a new one at once."
+
+[[inputs]]
+  key = "OPENPROJECT_SEED_ADMIN_USER_MAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[services]]
+  name = "app"
+  image = "openproject/openproject:18.0.2@sha256:bcd112ad559909aada54c980a4a0803206fb8aff494d142fd269524186681188"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/health_checks/default"
+  health_check_timeout_seconds = 900
+  memory_mb = 3072
+  depends_on = ["db"]
+  volumes = [{ name = "assets", mount_path = "/var/openproject/assets" }]
+  start_command = '["root", "bash", "-c", "export PORT=8080 && exec ./docker/prod/entrypoint.sh ./docker/prod/supervisord"]'
+  generate = { SECRET_KEY_BASE = "hex:64", OPENPROJECT_SEED_ADMIN_USER_PASSWORD = "hex:12" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    OPENPROJECT_HOST__NAME = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    OPENPROJECT_HTTPS = "true"
+    OPENPROJECT_DEFAULT__LANGUAGE = "en"
+    OPENPROJECT_WEB_WORKERS = "1"
+
+[[services]]
+  name = "db"
+  template = "postgres"

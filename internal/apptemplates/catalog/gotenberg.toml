@@ -1,0 +1,30 @@
+name = "gotenberg"
+title = "Gotenberg"
+summary = "API that turns HTML, Markdown and office documents into PDFs"
+category = "dev"
+website = "https://gotenberg.dev"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Every call needs HTTP basic auth with the user and password you chose. Services in the project reach it at http://NAME:3000. It fetches the URLs it is given, so share the password only with services you trust."
+
+[[inputs]]
+  key = "GOTENBERG_API_BASIC_AUTH_USERNAME"
+  label = "API user"
+  kind = "text"
+  default = "gotenberg"
+
+[[inputs]]
+  key = "GOTENBERG_API_BASIC_AUTH_PASSWORD"
+  label = "API password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "gotenberg/gotenberg:9.15.0@sha256:ac578fce188c065185f9d42e7799d989ad64c06536e166b7e890b113c48c2761"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/health"
+  memory_mb = 1536
+  start_command = '["gotenberg", "--api-enable-basic-auth"]'

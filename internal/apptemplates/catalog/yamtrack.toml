@@ -1,0 +1,40 @@
+name = "yamtrack"
+title = "Yamtrack"
+summary = "Tracks the films, shows, anime, books and games you watch, read and play"
+category = "media"
+website = "https://github.com/FuzzyGrim/Yamtrack"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it and create your account. Anyone can sign up until you set REGISTRATION=False. It ships with shared API keys for its media sources; set your own (TMDB_API, IGDB_ID and IGDB_SECRET) if searches hit their rate limits. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/fuzzygrim/yamtrack:0.26.3@sha256:78497b454b2b52d3b1062f6fd238351d714cff0895db4369e49ace36f4622e75"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8000
+  start_command = 'grep -q real_ip_header /etc/nginx/nginx.conf || sed -i "/^http {/a set_real_ip_from 10.0.0.0/8; set_real_ip_from 172.16.0.0/12; set_real_ip_from 192.168.0.0/16; real_ip_header X-Forwarded-For;" /etc/nginx/nginx.conf /etc/nginx/nginx.ipv6.conf; exec /entrypoint.sh'
+  health_check_path = "/health/"
+  health_check_timeout_seconds = 300
+  memory_mb = 768
+  depends_on = ["db", "redis"]
+  generate = { SECRET = "hex:32" }
+  [services.values]
+    URLS = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "5432"
+    DB_NAME = "${{db.POSTGRES_DB}}"
+    DB_USER = "${{db.POSTGRES_USER}}"
+    DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    REDIS_URL = "${{redis.REDIS_URL}}"
+    TZ = "UTC"
+
+[[services]]
+  name = "db"
+  template = "postgres"
+
+[[services]]
+  name = "redis"
+  template = "valkey"

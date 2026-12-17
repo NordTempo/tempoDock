@@ -1,0 +1,31 @@
+name = "ryot"
+title = "Ryot"
+summary = "Tracks the shows, films, books and games you follow, and your workouts"
+category = "media"
+website = "https://ryot.io"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it and register the first account, which becomes the admin. Anyone can sign up until you set USERS_ALLOW_REGISTRATION=false. Films and shows need a TMDB token (MOVIES_AND_SHOWS_TMDB_ACCESS_TOKEN) and games a Twitch app (VIDEO_GAMES_TWITCH_CLIENT_ID and VIDEO_GAMES_TWITCH_CLIENT_SECRET). It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ignisda/ryot:v10.6.5@sha256:d834ed8dcc3d0f6548dcf0a07c365b7f6aeedc5a41f40105092b67f41493a4e3"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8000
+  health_check_path = "/health"
+  health_check_timeout_seconds = 300
+  memory_mb = 768
+  depends_on = ["db"]
+  generate = { SERVER_ADMIN_ACCESS_TOKEN = "hex:32" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    FRONTEND_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DISABLE_TELEMETRY = "true"
+    TZ = "UTC"
+
+[[services]]
+  name = "db"
+  template = "postgres"
