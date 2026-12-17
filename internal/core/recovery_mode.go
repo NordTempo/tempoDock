@@ -148,7 +148,7 @@ func (c *Core) EndRecovery(ctx context.Context, a Actor) error {
 	c.recovery.Store(nil)
 	c.alerting.Signal(ctx, alerts.Signal{Key: recoveryAlertKey, Resolve: true})
 	c.audit(ctx, a.platform(), "control_plane.recovery_ended", nil, nil, "control plane", "ended recovery mode; scheduled backups run again")
-	c.kickBackups()
+	c.backupSched.Kick()
 	c.kickJobs()
 	return nil
 }

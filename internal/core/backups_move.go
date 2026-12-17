@@ -196,7 +196,7 @@ func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, targe
 	}
 	c.claims.EndMove()
 	c.backups.mu.Unlock()
-	c.kickBackups()
+	c.backupSched.Kick()
 	if err != nil {
 		c.log.Warn("backups: move failed", "to", target.URL, "err", err)
 		c.audit(ctx, System, "backup.move_failed", nil, nil, "backups", fmt.Sprintf("moving the backups to %s failed, they stay where they were: %v", target.URL, err))

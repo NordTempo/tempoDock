@@ -2,49 +2,22 @@ package core
 
 import (
 	"context"
-	"fmt"
-	"slices"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-const backupRetry = 10 * time.Minute
+type backupSchedHost struct{ c *Core }
 
-func (c *Core) scheduleOf(ctx context.Context, ss svcScope, set store.BackupSetting) (apitypes.BackupSchedule, error) {
-	out := apitypes.BackupSchedule{Enabled: true, Hour: int(set.Hour), DefaultHour: true}
-	sch, err := c.store.GetBackupSchedule(ctx, ss.svc.ID)
-	switch {
-	case err == nil:
-		out.Enabled = sch.Enabled
-		if sch.Hour != nil {
-			out.Hour, out.DefaultHour = int(*sch.Hour), false
-		}
-	case !store.IsNotFound(err):
-		return out, err
-	}
-	if !out.Enabled || ss.svc.ArchivedAt != nil {
-		return out, nil
-	}
-	since := ss.svc.CreatedAt
-	rows, err := c.store.ListServiceBackups(ctx, store.ListServiceBackupsParams{ServiceID: ss.svc.ID, Limit: serviceBackupRuns})
-	if err != nil {
-		return out, err
-	}
-	for _, r := range rows {
-		if r.Operation == "backup" && r.Trigger == "schedule" {
-			since = later(since, r.StartedAt)
-			break
-		}
-	}
-	n := now()
+var _ backupsched.Host = backupSchedHost{}
 
-	next := later(backup.NextDue(out.Hour, since, n, time.Local), n).In(time.Local)
-	out.NextAt = &next
-	return out, nil
+func (h backupSchedHost) Settings(ctx context.Context) (store.BackupSetting, error) {
+	return h.c.backupSettings(ctx)
 }
+
+func (h backupSchedHost) Online(serverID int64) bool { return h.c.online(serverID) }
 
 // UpdateBackupSchedule turns a service's scheduled backups on or off or
 // moves them to another hour.
@@ -64,52 +37,22 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 	if _, _, err := c.backupKindOf(ctx, ss); err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
-	params := store.UpsertBackupScheduleParams{ServiceID: ss.svc.ID, Enabled: true}
-	if cur, err := c.store.GetBackupSchedule(ctx, ss.svc.ID); err == nil {
-		params.Enabled, params.Hour = cur.Enabled, cur.Hour
-	} else if !store.IsNotFound(err) {
+	summary, err := c.backupSched.SetSchedule(ctx, ss.svc.ID, req)
+	if err != nil {
 		return apitypes.ServiceBackups{}, err
-	}
-	if req.Enabled != nil {
-		params.Enabled = *req.Enabled
-	}
-	switch {
-	case req.DefaultHour && req.Hour != nil:
-		return apitypes.ServiceBackups{}, invalid("set hour or default_hour, not both")
-	case req.DefaultHour:
-		params.Hour = nil
-	case req.Hour != nil:
-		if *req.Hour < 0 || *req.Hour > 23 {
-			return apitypes.ServiceBackups{}, invalid("hour must be between 0 and 23")
-		}
-		params.Hour = new(int64(*req.Hour))
-	}
-	if err := c.store.UpsertBackupSchedule(ctx, params); err != nil {
-		return apitypes.ServiceBackups{}, err
-	}
-	summary := "turned scheduled backups off"
-	if params.Enabled {
-		summary = "scheduled daily backups at the install's hour"
-		if params.Hour != nil {
-			summary = fmt.Sprintf("scheduled daily backups at %02d:00", *params.Hour)
-		}
 	}
 	c.audit(ctx, a, "backup.schedule", &ss.project, &ss.env, ss.String(), summary)
-	c.kickBackups()
+	c.backupSched.Kick()
 	return c.serviceBackups(ctx, ss)
 }
 
-// scheduleBackups is the backup scheduler (ADR 0019): one goroutine and
-// one timer. Each pass runs the backups that are due, one at a time, then
-// sleeps until the next one is due, or until kicked (kickBackups: a
-// schedule or the settings changed, a release went active, a server
-// reconnected, a backup finished). The control plane's own daily backup
-// (ADR 0021) keeps the timer armed once a day even with no stateful
-// services. Services on offline servers are skipped; their server
-// reconnecting kicks a pass that runs what is overdue. The weekly
-// repository checks and restore drills (ADR 0096) ride on the same pass.
-// As it starts it finishes the restores into a new service that the last
-// daemon left running (finishCutRestores).
+// scheduleBackups runs the backup scheduler (internal/core/backupsched).
+// The control plane's own daily backup (ADR 0021) keeps its timer armed
+// once a day even with no stateful services. Services on offline servers
+// are skipped; their server reconnecting kicks a pass that runs what is
+// overdue. The weekly repository checks and restore drills (ADR 0096)
+// ride on the same pass. As it starts it finishes the restores into a
+// new service that the last daemon left running (finishCutRestores).
 func (c *Core) scheduleBackups() {
 	defer c.wg.Done()
 
@@ -117,32 +60,9 @@ func (c *Core) scheduleBackups() {
 		c.finishCutRestores(c.ctx)
 		return struct{}{}, nil
 	})
-	timer := time.NewTimer(time.Hour)
-	timer.Stop()
-	for {
-
-		next, err := caught(c.log, "a pass of the backup scheduler", func() (time.Time, error) { return c.backupPass(c.ctx) })
-		if c.ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			c.log.Error("backup scheduler", "err", err)
-			next = now().Add(backupRetry)
-		}
-		var wake <-chan time.Time
-		if !next.IsZero() {
-			timer.Reset(time.Until(next))
-			wake = timer.C
-		}
-		select {
-		case <-c.ctx.Done():
-			timer.Stop()
-			return
-		case <-c.backups.kick:
-			timer.Stop()
-		case <-wake:
-		}
-	}
+	c.backupSched.Run(c.ctx, func(ctx context.Context) (time.Time, error) {
+		return caught(c.log, "a pass of the backup scheduler", func() (time.Time, error) { return c.backupPass(ctx) })
+	})
 }
 
 // backupPass deletes snapshots past their age, runs every scheduled
@@ -156,7 +76,7 @@ func (c *Core) backupPass(ctx context.Context) (time.Time, error) {
 		return time.Time{}, nil
 	}
 	c.pruneExpiredSnapshots(ctx) // ADR 0047: rides on this pass, at least daily
-	next, err := c.serviceBackupPass(ctx)
+	next, err := c.backupSched.RunDue(ctx, c.scheduledBackup)
 	if err != nil {
 		return next, err
 	}
@@ -176,66 +96,6 @@ func sooner(a, b time.Time) time.Time {
 		return b
 	}
 	return a
-}
-
-func (c *Core) serviceBackupPass(ctx context.Context) (time.Time, error) {
-	tried := map[int64]bool{}
-	for ctx.Err() == nil {
-		due, next, err := c.dueBackups(ctx)
-		due = slices.DeleteFunc(due, func(id int64) bool { return tried[id] })
-		if err != nil || len(due) == 0 {
-			return next, err
-		}
-		for _, id := range due {
-			if ctx.Err() != nil {
-				break
-			}
-			tried[id] = true
-			c.scheduledBackup(ctx, id)
-		}
-	}
-	return time.Time{}, nil
-}
-
-func (c *Core) dueBackups(ctx context.Context) (due []int64, next time.Time, err error) {
-	cands, err := c.store.ListBackupCandidates(ctx)
-	if err != nil || len(cands) == 0 {
-		return nil, time.Time{}, err
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	latest, err := c.store.ListLatestScheduledBackups(ctx)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	last := make(map[int64]time.Time, len(latest))
-	for _, b := range latest {
-		last[b.ServiceID] = b.StartedAt
-	}
-	n := now()
-	for _, cand := range cands {
-		if !cand.Enabled {
-			continue
-		}
-		hour := int(set.Hour)
-		if cand.Hour != nil {
-			hour = int(*cand.Hour)
-		}
-		at := backup.NextDue(hour, later(cand.CreatedAt, last[cand.ID]), n, time.Local)
-		if at.After(n) {
-			if next.IsZero() || at.Before(next) {
-				next = at
-			}
-			continue
-		}
-
-		if c.online(cand.ServerID) && !c.claims.Busy(cand.ID) {
-			due = append(due, cand.ID)
-		}
-	}
-	return due, next, nil
 }
 
 func later(a, b time.Time) time.Time {

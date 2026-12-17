@@ -22,8 +22,8 @@ import (
 // Backups (ADR 0019): every stateful service is backed up daily with
 // restic, template databases with their own tool. A backup is a job
 // container on the service's server (node.Containers.RunJob); its row in
-// the backups table is the record. backups_schedule.go decides when,
-// backups_restore.go restores into new services, backups_restore_volume.go
+// the backups table is the record. internal/core/backupsched decides
+// when, backups_restore.go restores into new services, backups_restore_volume.go
 // volume backups in place.
 
 const volumeBackupWarning = "File-level backup of a running service's volumes: files a database is writing can be inconsistent. Database templates back up with the database's own tool. A backup restores in place: the service stops, a snapshot keeps what its volumes hold, and they are replaced."
@@ -33,8 +33,6 @@ const serviceBackupRuns = 50
 const backupLogRuns = 20
 
 type backupState struct {
-	kick chan struct{}
-
 	mu sync.Mutex
 
 	started time.Time
@@ -46,14 +44,7 @@ type backupState struct {
 }
 
 func newBackupState() backupState {
-	return backupState{kick: make(chan struct{}, 1), started: now()}
-}
-
-func (c *Core) kickBackups() {
-	select {
-	case c.backups.kick <- struct{}{}:
-	default:
-	}
+	return backupState{started: now()}
 }
 
 func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, busy error, what string) error {
@@ -307,7 +298,7 @@ func (c *Core) ConfigureBackups(ctx context.Context, a Actor, req apitypes.Confi
 		summary = "set " + strings.Join(changed, ", ")
 	}
 	c.audit(ctx, a.platform(), "backup.configure", nil, nil, "backups", summary)
-	c.kickBackups()
+	c.backupSched.Kick()
 	out := c.toBackupSettings(s)
 	out.Password = password
 	if out.ControlPlane, err = c.controlPlaneBackups(ctx); err != nil {
@@ -359,7 +350,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 			out.Volumes = append(out.Volumes, v.Name)
 		}
 	}
-	if out.Schedule, err = c.scheduleOf(ctx, ss, set); err != nil {
+	if out.Schedule, err = c.backupSched.Schedule(ctx, ss.svc, set); err != nil {
 		return out, err
 	}
 	if out.PITR, err = c.pitrInfo(ctx, ss, set); err != nil {
@@ -542,7 +533,7 @@ func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger st
 }
 
 func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
-	defer c.kickBackups()
+	defer c.backupSched.Kick()
 	// A database whose point-in-time restore is off lets its base
 	// backups age out with its dumps (ADR 0093).
 	var forget []store.Backup

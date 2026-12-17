@@ -89,7 +89,7 @@ func (c *Core) baseForget(ctx context.Context, ss svcScope) ([]store.Backup, sto
 }
 
 func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
-	defer c.kickBackups()
+	defer c.backupSched.Kick()
 	forget, pitr := c.baseForget(ctx, ss)
 	base, res, log, err := c.baseJob(ctx, ss, row, pitr, forget)
 	c.claims.Release(ss.svc.ID)

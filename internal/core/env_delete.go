@@ -147,7 +147,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	c.kickDNS()
 	c.uptime.Kick()
 	c.kickJobs()
-	c.kickBackups()
+	c.backupSched.Kick()
 	c.maybePruneRegistry()
 	out := apitypes.EnvironmentDeleted{Project: p.Name, Environment: e.Name, Services: len(d.svcs), Volumes: d.volumes(), Previews: len(ids) - 1, Notes: notes}
 	summary := fmt.Sprintf("deleted environment %s for good: %s, %s and their history", e.Name, count(out.Services, "service"), count(out.Volumes, "volume"))
