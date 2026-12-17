@@ -1,0 +1,35 @@
+name = "ezbookkeeping"
+title = "ezBookkeeping"
+summary = "Personal finance: accounts, transactions, budgets and reports"
+category = "finance"
+website = "https://ezbookkeeping.mayswind.net"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it and sign up; each account keeps its own books. Anyone can sign up until you set EBK_USER_ENABLE_REGISTER=false. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "mayswind/ezbookkeeping:2.2.0@sha256:3ffc7b62ac20ccafa6c09c4cd69ba197e257c0dc0adaa0655a0532264c41f982"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/healthz.json"
+  memory_mb = 256
+  depends_on = ["db"]
+  volumes = [{ name = "storage", mount_path = "/ezbookkeeping/storage" }]
+  generate = { EBK_SECURITY_SECRET_KEY = "hex:32" }
+  [services.values]
+    EBK_SERVER_DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    EBK_SERVER_ROOT_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}/"
+    EBK_DATABASE_TYPE = "postgres"
+    EBK_DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}:5432"
+    EBK_DATABASE_NAME = "${{db.POSTGRES_DB}}"
+    EBK_DATABASE_USER = "${{db.POSTGRES_USER}}"
+    EBK_DATABASE_PASSWD = "${{db.POSTGRES_PASSWORD}}"
+    EBK_LOG_MODE = "console"
+
+[[services]]
+  name = "db"
+  template = "postgres"

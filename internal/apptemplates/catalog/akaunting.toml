@@ -1,0 +1,38 @@
+name = "akaunting"
+title = "Akaunting"
+summary = "Accounting for small businesses: invoices, bills, expenses and reports"
+category = "finance"
+website = "https://akaunting.com"
+license = "BSL 1.1 (source available)"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it to run the installer: the database step is filled in, so keep its values, then name your company and create the admin. Its licence allows free use for up to two users, one company and 1,000 invoices. A daily job sends reminders and creates recurring transactions. Akaunting updates itself from Settings, Updates, but the daily job runs the image's copy, so after an update move the service to the image of the same version. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "akaunting/akaunting:3.3.3@sha256:826ef31758250e962cac7e2cfb7b0d54b44ba66e859858fc98512efc57266f3e"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "html", mount_path = "/var/www/html" }]
+  jobs = [{ name = "daily", schedule = "0 9 * * *", command = "export APP_INSTALLED=true; php artisan reminder:invoice && php artisan reminder:bill && php artisan recurring:check", timeout_seconds = 600 }]
+  generate = { AKAUNTING_KEY = "base64:32" }
+  [services.values]
+    APP_KEY = "base64:${{app.AKAUNTING_KEY}}"
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DB_CONNECTION = "mysql"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "3306"
+    DB_NAME = "${{db.MARIADB_DATABASE}}"
+    DB_DATABASE = "${{db.MARIADB_DATABASE}}"
+    DB_USERNAME = "root"
+    DB_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+    DB_PREFIX = "ak_"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

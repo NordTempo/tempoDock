@@ -1,0 +1,38 @@
+name = "ackee"
+title = "Ackee"
+summary = "Web analytics without cookies: views, referrers, durations and events"
+category = "analytics"
+website = "https://ackee.electerious.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the user and password you chose, add a domain under Settings and put its tracking snippet on your site. Give each domain its site's hostname (example.com) as its title; other sites are refused."
+
+[[inputs]]
+  key = "ACKEE_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "ACKEE_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "electerious/ackee:3.7.2@sha256:4b4cad27a032a1eb06b33106098a620c8155677ddb641af16c052b5b5a63de08"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/"
+  health_check_timeout_seconds = 180
+  memory_mb = 512
+  depends_on = ["db"]
+  [services.values]
+    ACKEE_MONGODB = "${{db.MONGODB_URI}}"
+    ACKEE_AUTO_ORIGIN = "true"
+
+[[services]]
+  name = "db"
+  template = "mongodb"

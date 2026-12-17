@@ -1,0 +1,33 @@
+name = "easy-appointments"
+title = "Easy!Appointments"
+summary = "Online booking: customers pick a service, provider and free time slot"
+category = "productivity"
+website = "https://easyappointments.org"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it to run the installer, which creates the admin and your company. Booking emails need SMTP: set MAIL_PROTOCOL=smtp, MAIL_SMTP_AUTH=1 and the MAIL_SMTP_* and MAIL_FROM_* variables. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains) so customers can book."
+
+[[services]]
+  name = "app"
+  image = "alextselegidis/easyappointments:1.6.1@sha256:6d3a927dc16db11827018bcbc708e6ee7d4be7f577e5d0967e90a1b08b71e2e0"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/"
+  health_check_timeout_seconds = 300
+  memory_mb = 256
+  depends_on = ["db"]
+  volumes = [{ name = "storage", mount_path = "/var/www/html/storage" }]
+  [services.values]
+    BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_NAME = "${{db.MYSQL_DATABASE}}"
+    DB_USERNAME = "root"
+    DB_PASSWORD = "${{db.MYSQL_ROOT_PASSWORD}}"
+    PROXY_IPS = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
+[[services]]
+  name = "db"
+  template = "mysql"
