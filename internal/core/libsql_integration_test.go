@@ -18,7 +18,8 @@ import (
 // token and refuses requests without it, a backup restores into a new
 // service with its own token and the data byte for byte (a trigger over
 // several lines and text with newlines and quotes included), a slow dump
-// of several requests loads whole, a restore drill passes, a preview's
+// of several requests loads whole, the Data panel reads it, a restore
+// drill counts its tables, a preview's
 // database starts with a copy of the base's, and an imported SQLite dump
 // replaces everything in one transaction.
 func TestIntegrationLibSQL(t *testing.T) {
@@ -60,6 +61,13 @@ func TestIntegrationLibSQL(t *testing.T) {
 		t.Errorf("a request without the token: %q", got)
 	}
 	live := dump(db)
+	if _, err := c.SetupData(ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	page, err := c.DataRows(ctx, testSystem, db, apitypes.DataPageRequest{Table: "main.notes"})
+	if err != nil || len(page.Rows) != 2 || !strings.Contains(string(page.Rows[1]), "second") {
+		t.Fatalf("the Data panel's notes: %+v, %v", page, err)
+	}
 
 	run1, err := c.RunBackup(ctx, testSystem, db)
 	if err != nil {
@@ -99,7 +107,7 @@ func TestIntegrationLibSQL(t *testing.T) {
 			t.Fatal(err)
 		}
 		if d := b.Drill; d != nil && d.Status != apitypes.BackupRunning {
-			if d.Status != apitypes.BackupSucceeded {
+			if d.Status != apitypes.BackupSucceeded || !strings.HasPrefix(d.Detail, "2 tables in ") {
 				t.Fatalf("drill: %+v", d)
 			}
 			break

@@ -7,9 +7,10 @@ what is in [Change data](data-changes.md#who-may-do-what), and how the
 database is doing in [Database health](database-health.md).
 
 Postgres 14 or newer, MySQL 8.0 or newer and MariaDB 10.6 or newer, Redis
-7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer. Redis has
-keys, not tables: see [Redis and Valkey](#redis-and-valkey). MongoDB has
-documents: see [MongoDB](#mongodb).
+7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer, and libSQL's
+server (SQLite over HTTP). Redis has keys, not tables: see [Redis and
+Valkey](#redis-and-valkey). MongoDB has documents: see
+[MongoDB](#mongodb). libSQL logs in with tokens: see [libSQL](#libsql).
 
 ## Is it a database?
 
@@ -193,6 +194,34 @@ dock db query 'db.getSiblingDB("analytics").daily.find().sort({day: -1}).limit(7
   `dock_writer` (`readWriteAnyDatabase`), `dock_monitor`
   (`clusterMonitor`). Health has the overview and the running operations,
   with Kill.
+
+## libSQL
+
+Dock detects `ghcr.io/tursodatabase/libsql-server` images, and the libSQL
+template marks its service itself and sets up access when it starts. The
+server has no users: a token is either read-write or read-only, signed
+with the server's key. The template keeps that key in
+`LIBSQL_SIGNING_KEY` (the server gets its public half in
+`SQLD_AUTH_JWT_KEY`), and setup signs two tokens with it: a read-only one
+for browsing and **SQL**, which the server itself refuses to write with,
+and a read-write one that only commits changesets. A libSQL service
+without `LIBSQL_SIGNING_KEY` (one made before the Data panel read libSQL,
+or from the image alone) can't be set up: create a new one from the
+template and import a dump of the old one (`dock db import`).
+
+- One database, one schema: tables are `main.<name>`.
+- Tables with a primary key are editable, by that key; tables without
+  one page by rowid and are read-only, and views page 10 000 rows deep at
+  most. Changesets run in one transaction and match the old values you
+  saw, so a row changed since is a conflict and nothing is written.
+- Columns hold what they are given: integers come back as strings (they
+  are 64-bit), floats as numbers, blobs as `\x` hex. A value you type is
+  a number when it looks like one, except in text columns.
+- **SQL** runs one read (`SELECT`, `WITH`, `VALUES`, `EXPLAIN`,
+  `PRAGMA`); the server sends a result whole, up to about 10 MB.
+- Sensitive columns are masked by Dock, as for MongoDB: a token can't
+  deny a column, so callers who see them masked get no **SQL** while any
+  is marked. There is no Health tab: the server keeps no statistics.
 
 ## Connecting from your machine
 

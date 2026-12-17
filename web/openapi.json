@@ -3911,7 +3911,8 @@
               "postgres",
               "mysql",
               "redis",
-              "mongodb"
+              "mongodb",
+              "libsql"
             ],
             "type": "string"
           },
@@ -5850,7 +5851,8 @@
               "postgres",
               "mysql",
               "redis",
-              "mongodb"
+              "mongodb",
+              "libsql"
             ],
             "type": "string"
           },
@@ -5904,7 +5906,8 @@
               "postgres",
               "mysql",
               "redis",
-              "mongodb"
+              "mongodb",
+              "libsql"
             ],
             "type": "string"
           },
@@ -17440,7 +17443,8 @@
               "postgres",
               "mysql",
               "redis",
-              "mongodb"
+              "mongodb",
+              "libsql"
             ],
             "type": "string"
           },
@@ -17451,6 +17455,7 @@
               "mysql",
               "redis",
               "mongodb",
+              "libsql",
               "none"
             ],
             "type": "string"
@@ -23090,6 +23095,7 @@
               "mysql",
               "redis",
               "mongodb",
+              "libsql",
               "none"
             ],
             "type": "string"

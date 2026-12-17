@@ -91,6 +91,17 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 			return data.Credentials{User: user, Password: password}, env["MONGO_INITDB_DATABASE"]
 		},
 	},
+	// libSQL's server has no users or URL with a login: its owner is the
+	// key that signs its tokens, which the template keeps.
+	apitypes.EngineLibSQL: {
+		images:  map[string]bool{"tursodatabase/libsql-server": true},
+		schemes: []string{"libsql"},
+		port:    libSQLPort,
+
+		owner: func(env map[string]string) (data.Credentials, string) {
+			return data.Credentials{Password: env["LIBSQL_SIGNING_KEY"]}, "main"
+		},
+	},
 }
 
 func detectDatabase(s store.Service) (apitypes.DataEngine, apitypes.DataDetection) {

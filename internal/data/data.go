@@ -342,6 +342,14 @@ type MasksItself interface {
 	MasksItself()
 }
 
+// SignsLogins is an engine whose logins are tokens signed with the
+// owner's key (libSQL) instead of roles with passwords: at setup the
+// panel stores the tokens Logins signs in place of generated passwords,
+// and Setup only checks the key.
+type SignsLogins interface {
+	Logins(owner Credentials) (reader, writer string, err error)
+}
+
 // CancelResult is the session a Cancel hit.
 type CancelResult struct {
 	Found       bool
