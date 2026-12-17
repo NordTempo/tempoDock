@@ -897,20 +897,28 @@ func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apit
 const inventoryEvery = 10 * time.Second
 
 // ServerContainersLive streams ServerContainers' list now and every
-// inventoryEvery while the client watches. A read that fails ends it.
+// inventoryEvery while the client watches, with the server read again
+// each time so a change to its shell shows. A read that fails ends it;
+// the first one fails the request.
 func (c *Core) ServerContainersLive(ctx context.Context, a Actor, name string) (Stream[apitypes.ServerContainers], error) {
 	srv, err := c.containersServer(ctx, a, name)
 	if err != nil {
 		return nil, err
 	}
 	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.ServerContainers) error) error {
-		ready()
 		tick := time.NewTicker(inventoryEvery)
 		defer tick.Stop()
-		for {
-			l, err := c.readContainers(ctx, a, srv)
+		for first := true; ; first = false {
+			cur, err := c.store.GetServer(ctx, srv.ID)
 			if err != nil {
 				return err
+			}
+			l, err := c.readContainers(ctx, a, cur)
+			if err != nil {
+				return err
+			}
+			if first {
+				ready()
 			}
 			if err := send(l); err != nil {
 				return err

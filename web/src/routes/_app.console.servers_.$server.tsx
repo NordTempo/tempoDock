@@ -22,8 +22,8 @@ import { drainQuery } from "../features/servers/drain";
 import { Fold } from "../features/servers/Fold";
 import {
   containersQuery,
+  groupOf,
   type ServerContainers,
-  useLiveContainers,
 } from "../features/servers/inventory";
 import { LinkSection } from "../features/servers/LinkSection";
 import { MemoryBreakdown } from "../features/servers/MemoryBreakdown";
@@ -659,7 +659,6 @@ function ContainersFold({
     ...containersQuery(server.name),
     enabled: online,
   });
-  useLiveContainers(server.name, online && open);
   return (
     <Fold
       id="containers"
@@ -684,10 +683,8 @@ function containersSummary(
   services: ServerService[],
   list: ServerContainers | undefined,
 ) {
-  const counts = { dock: 0, other: 0 };
-  for (const c of list?.containers ?? [])
-    if (c.owner === "dock" || (c.owner === "service" && c.role)) counts.dock++;
-    else if (c.owner !== "service") counts.other++;
+  const counts = { services: 0, dock: 0, other: 0 };
+  for (const c of list?.containers ?? []) counts[groupOf(c)]++;
   const parts = [servicesSummary(services)];
   if (list)
     parts.push(`${counts.dock} Dock's own`, `${counts.other} not Dock's`);

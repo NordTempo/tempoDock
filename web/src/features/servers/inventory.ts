@@ -1,14 +1,29 @@
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { api, body, done } from "../../api/client";
-import { useEventStream } from "../../api/events";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
+import { useLiveStream } from "../stats/live";
 
 export type ServerContainers = components["schemas"]["ServerContainers"];
 export type ServerContainer = components["schemas"]["ServerContainer"];
 
+/** Outside ["servers"], so the audit events that refetch servers don't
+ * read every container again. */
 export const containersKey = (server: string) =>
-  ["servers", server, "containers"] as const;
+  ["server-containers", server] as const;
+
+/** Where the server page lists a container: a service's sidecar is Dock's. */
+export type Group = "services" | "dock" | "other";
+
+/** Which group a container is listed in. */
+export function groupOf(c: ServerContainer): Group {
+  if (c.owner === "service") return c.role ? "dock" : "services";
+  return c.owner === "dock" ? "dock" : "other";
+}
+
+/** The states Docker removes a container in without force, as the
+ * daemon allows. */
+export const removable = ["created", "exited", "dead"];
 
 /** Every container on a server, Dock's or not, read once with the page. */
 export const containersQuery = (server: string) =>
@@ -26,19 +41,20 @@ export const containersQuery = (server: string) =>
   });
 
 /**
- * Keeps containersQuery current while `on`: the daemon sends the list
- * every 10 seconds over one stream, which closes when `on` turns false.
+ * Keeps containersQuery current while `on` and the tab is visible: the
+ * daemon sends the list every 10 seconds over one stream. Says whether
+ * it is live, paused or lost; a lost one stays lost until remounted.
  */
 export function useLiveContainers(server: string, on: boolean) {
   const queryClient = useQueryClient();
-  useEventStream<ServerContainers>(
+  return useLiveStream<ServerContainers>(
     on ? `/api/v1/servers/${encodeURIComponent(server)}/containers/live` : null,
-    ["containers"],
-    (_, l) =>
+    (l) =>
       queryClient.setQueryData(containersKey(server), {
         ...l,
         containers: l.containers ?? [],
       }),
+    "containers",
   );
 }
 

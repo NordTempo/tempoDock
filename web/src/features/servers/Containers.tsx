@@ -8,26 +8,23 @@ import { clockSec, pct, size } from "../../ui/format";
 import { Act, Confirm, ErrorText, Panel, StateText } from "../../ui/kit";
 import { containerState, type State } from "../../ui/status";
 import { CpuUsage, MemoryUsage } from "../service/Usage";
+import { LiveNote } from "../stats/parts";
 import {
   type ContainerAction,
+  type Group,
+  groupOf,
+  removable,
   type ServerContainer,
   type ServerContainers,
   useContainerAction,
+  useLiveContainers,
 } from "./inventory";
-
-type Group = "services" | "dock" | "other";
 
 const groupNames: Record<Group, string> = {
   services: "Services",
   dock: "Dock",
   other: "Not Dock's",
 };
-
-/** Which group a container is listed in; a service's sidecar is Dock's. */
-export function groupOf(c: ServerContainer): Group {
-  if (c.owner === "service") return c.role ? "dock" : "services";
-  return c.owner === "dock" ? "dock" : "other";
-}
 
 const dockerStates: Record<string, State> = {
   running: { tone: "ok", glyph: "●", label: "running" },
@@ -43,6 +40,10 @@ const stateOf = (c: ServerContainer): State => ({
     : c.state,
 });
 
+/** States a container is stopped or restarted in, and started in. */
+const stoppable = ["running", "restarting", "paused"];
+const startable = ["created", "exited"];
+
 const ports = (c: ServerContainer) =>
   (c.ports ?? [])
     .map(
@@ -57,7 +58,8 @@ const ports = (c: ServerContainer) =>
  * one shows too, with the image and ports of its running container),
  * Dock's own, and the rest. Containers Dock doesn't manage get Logs,
  * Start or Stop, Restart and Remove when `list.actions`; otherwise the
- * buttons are off and say why.
+ * buttons are off and say why. Mounted while its fold is open, it keeps
+ * the list live over one stream.
  */
 export default function Containers({
   server,
@@ -74,6 +76,8 @@ export default function Containers({
   const [logs, setLogs] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ServerContainer | null>(null);
   const act = useContainerAction(server.name);
+  const online = server.status === "online";
+  const live = useLiveContainers(server.name, online);
   const containers = list?.containers ?? [];
   const groups = useMemo(() => {
     const out: Record<Group, ServerContainer[]> = {
@@ -94,10 +98,10 @@ export default function Containers({
       ),
     [groups.services],
   );
-  const counts: Record<Group, number> = {
+  const counts: Record<Group, number | undefined> = {
     services: services.length,
-    dock: groups.dock.length,
-    other: groups.other.length,
+    dock: list && groups.dock.length,
+    other: list && groups.other.length,
   };
   const shown = (g: Group) => only === null || only === g;
   const run = (c: ServerContainer, action: ContainerAction) =>
@@ -120,16 +124,21 @@ export default function Containers({
             >
               {g ? groupNames[g] : "All"}{" "}
               <span className="ml-1 text-mut">
-                {g ? counts[g] : counts.services + counts.dock + counts.other}
+                {g
+                  ? counts[g]
+                  : list &&
+                    services.length + groups.dock.length + groups.other.length}
               </span>
             </button>
           ))}
         </fieldset>
+        {online && <LiveNote state={live} />}
         <span className="ml-auto font-mono text-xs text-mut">
           dock server containers {server.name}
         </span>
       </div>
-      <ErrorText error={error ?? act.error} />
+      <ErrorText error={error} />
+      <ErrorText error={act.error} />
       <Panel>
         <table>
           <thead>
@@ -160,7 +169,10 @@ export default function Containers({
                 />
               ))}
             {shown("dock") && (
-              <GroupHead name={groupNames.dock} empty={!groups.dock.length} />
+              <GroupHead
+                name={groupNames.dock}
+                empty={!!list && !groups.dock.length}
+              />
             )}
             {shown("dock") &&
               groups.dock.map((c) => (
@@ -178,7 +190,7 @@ export default function Containers({
             {shown("other") && (
               <GroupHead
                 name={groupNames.other}
-                empty={!groups.other.length}
+                empty={!!list && !groups.other.length}
                 note={blocked}
               />
             )}
@@ -202,16 +214,18 @@ export default function Containers({
                           <Act
                             small
                             aria-expanded={logs === c.id}
+                            aria-label={`Logs of ${c.name}`}
                             disabled={!!blocked}
                             cli={`dock server container logs ${server.name} ${c.name}`}
                             onClick={() => setLogs(logs === c.id ? null : c.id)}
                           >
                             Logs
                           </Act>
-                          {c.state === "running" ? (
+                          {stoppable.includes(c.state) && (
                             <>
                               <Act
                                 small
+                                aria-label={`Restart ${c.name}`}
                                 disabled={!!blocked || act.isPending}
                                 cli={`dock server container restart ${server.name} ${c.name}`}
                                 onClick={() => run(c, "restart")}
@@ -220,6 +234,7 @@ export default function Containers({
                               </Act>
                               <Act
                                 small
+                                aria-label={`Stop ${c.name}`}
                                 disabled={!!blocked || act.isPending}
                                 cli={`dock server container stop ${server.name} ${c.name}`}
                                 onClick={() => run(c, "stop")}
@@ -227,26 +242,32 @@ export default function Containers({
                                 Stop
                               </Act>
                             </>
-                          ) : (
-                            <>
-                              <Act
-                                small
-                                disabled={!!blocked || act.isPending}
-                                cli={`dock server container start ${server.name} ${c.name}`}
-                                onClick={() => run(c, "start")}
-                              >
-                                Start
-                              </Act>
-                              <Act
-                                small
-                                danger
-                                disabled={!!blocked || act.isPending}
-                                cli={`dock server container rm ${server.name} ${c.name}`}
-                                onClick={() => setRemoving(c)}
-                              >
-                                Remove
-                              </Act>
-                            </>
+                          )}
+                          {startable.includes(c.state) && (
+                            <Act
+                              small
+                              aria-label={`Start ${c.name}`}
+                              disabled={!!blocked || act.isPending}
+                              cli={`dock server container start ${server.name} ${c.name}`}
+                              onClick={() => run(c, "start")}
+                            >
+                              Start
+                            </Act>
+                          )}
+                          {removable.includes(c.state) && (
+                            <Act
+                              small
+                              danger
+                              aria-label={`Remove ${c.name}`}
+                              disabled={!!blocked || act.isPending}
+                              cli={`dock server container rm ${server.name} ${c.name}`}
+                              onClick={() => {
+                                act.reset();
+                                setRemoving(c);
+                              }}
+                            >
+                              Remove
+                            </Act>
                           )}
                         </span>
                       )}
@@ -385,8 +406,9 @@ function ContainerLogs({
   server: string;
   container: ServerContainer;
 }) {
+  const [follow] = useState(c.state === "running");
   const stream = useLineStream<LogLine>(
-    `/api/v1/servers/${encodeURIComponent(server)}/containers/${c.id}/logs?follow=${c.state === "running"}&tail=200`,
+    `/api/v1/servers/${encodeURIComponent(server)}/containers/${c.id}/logs?follow=${follow}&tail=200`,
     (line, n) => ({
       key: `${c.id}:${n}`,
       time: line.time,
