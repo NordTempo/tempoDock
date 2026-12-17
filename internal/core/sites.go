@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,188 +26,6 @@ import (
 type siteScope struct {
 	envScope
 	site store.Site
-}
-
-func defaultSiteSettings() apitypes.SiteSettings {
-	f, t := false, true
-	sample, events, replays, errs := 20, 396, 30, 90
-	paths, ips, downloads, domain, consent, crawlers := []string{}, []string{}, []string{}, "", apitypes.ConsentReplay, map[string]string{}
-	return apitypes.SiteSettings{
-		Consent: &consent, Replay: &f, ReplaySampleRate: &sample, MaskAllText: &f, ErrorsAndVitals: &t, AutoScript: &t, RememberVisitors: &f,
-		EventRetentionDays: &events, ReplayRetentionDays: &replays, ErrorRetentionDays: &errs,
-		ExcludedPaths: &paths, IgnoredIPs: &ips, Downloads: &downloads, Public: &f, PublicDomain: &domain, PublicErrors: &f, Crawlers: &crawlers,
-	}
-}
-
-func over[T any](base, o *T) *T {
-	if o != nil {
-		return o
-	}
-	return base
-}
-
-func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
-	return apitypes.SiteSettings{
-		Consent: over(base.Consent, o.Consent),
-		Replay:  over(base.Replay, o.Replay), ReplaySampleRate: over(base.ReplaySampleRate, o.ReplaySampleRate),
-		MaskAllText: over(base.MaskAllText, o.MaskAllText), ErrorsAndVitals: over(base.ErrorsAndVitals, o.ErrorsAndVitals),
-		AutoScript:          over(base.AutoScript, o.AutoScript),
-		RememberVisitors:    over(base.RememberVisitors, o.RememberVisitors),
-		EventRetentionDays:  over(base.EventRetentionDays, o.EventRetentionDays),
-		ReplayRetentionDays: over(base.ReplayRetentionDays, o.ReplayRetentionDays),
-		ErrorRetentionDays:  over(base.ErrorRetentionDays, o.ErrorRetentionDays),
-		ExcludedPaths:       over(base.ExcludedPaths, o.ExcludedPaths), IgnoredIPs: over(base.IgnoredIPs, o.IgnoredIPs),
-		Downloads: over(base.Downloads, o.Downloads),
-		Public:    over(base.Public, o.Public), PublicDomain: over(base.PublicDomain, o.PublicDomain),
-		PublicErrors: over(base.PublicErrors, o.PublicErrors),
-		Crawlers:     over(base.Crawlers, o.Crawlers),
-	}
-}
-
-func resetSettings(s *apitypes.SiteSettings, names []string) error {
-	for _, n := range names {
-		switch n {
-		case "consent":
-			s.Consent = nil
-		case "replay":
-			s.Replay = nil
-		case "replay_sample_rate":
-			s.ReplaySampleRate = nil
-		case "mask_all_text":
-			s.MaskAllText = nil
-		case "errors_and_vitals":
-			s.ErrorsAndVitals = nil
-		case "auto_script":
-			s.AutoScript = nil
-		case "remember_visitors":
-			s.RememberVisitors = nil
-		case "event_retention_days":
-			s.EventRetentionDays = nil
-		case "replay_retention_days":
-			s.ReplayRetentionDays = nil
-		case "error_retention_days":
-			s.ErrorRetentionDays = nil
-		case "excluded_paths":
-			s.ExcludedPaths = nil
-		case "ignored_ips":
-			s.IgnoredIPs = nil
-		case "downloads":
-			s.Downloads = nil
-		case "public":
-			s.Public = nil
-		case "public_domain":
-			s.PublicDomain = nil
-		case "public_errors":
-			s.PublicErrors = nil
-		case "crawlers":
-			s.Crawlers = nil
-		default:
-			return invalid("%q is not a site setting; see `dock analytics site set --help`", n)
-		}
-	}
-	return nil
-}
-
-// addsScript reports whether Caddy adds the script to a site's pages
-// (ADR 0106): auto_script on, and never for consent none, whose pages load
-// the script only once the visitor consents.
-func addsScript(s apitypes.SiteSettings) bool {
-	return *s.AutoScript && *s.Consent != apitypes.ConsentNone
-}
-
-func touchesRoutes(set apitypes.SiteSettings, reset []string) bool {
-	return set.AutoScript != nil || set.Consent != nil || set.Crawlers != nil || set.Downloads != nil ||
-		slices.ContainsFunc(reset, func(n string) bool {
-			return n == "auto_script" || n == "consent" || n == "crawlers" || n == "downloads"
-		})
-}
-
-func checkSettings(s apitypes.SiteSettings) error {
-	if c := s.Consent; c != nil && *c != apitypes.ConsentNone && *c != apitypes.ConsentReplay && *c != apitypes.ConsentAll {
-		return invalid("consent is none, replay or all, not %q", *c)
-	}
-	if r := s.ReplaySampleRate; r != nil && (*r < 1 || *r > 100) {
-		return invalid("the replay sample rate is a percentage from 1 to 100")
-	}
-	for _, d := range []*int{s.EventRetentionDays, s.ReplayRetentionDays, s.ErrorRetentionDays} {
-		if d != nil && (*d < 1 || *d > 3650) {
-			return invalid("retention is 1 to 3650 days")
-		}
-	}
-	if p := s.ExcludedPaths; p != nil {
-		if len(*p) > 50 {
-			return invalid("at most 50 excluded paths")
-		}
-		for _, path := range *p {
-			if !strings.HasPrefix(path, "/") || len(path) > 200 {
-				return invalid("excluded path %q must start with / (and * matches anything), at most 200 characters", path)
-			}
-		}
-	}
-	if p := s.Downloads; p != nil {
-		if len(*p) > 20 {
-			return invalid("at most 20 download paths")
-		}
-		for _, path := range *p {
-			if !strings.HasPrefix(path, "/") || len(path) > 200 || strings.ContainsFunc(path, func(r rune) bool {
-				return r <= ' ' || r == 0x7f || strings.ContainsRune("{}?#", r)
-			}) {
-				return invalid("download path %q must start with / (and * matches anything), with no query, spaces or control characters, at most 200 characters", path)
-			}
-		}
-	}
-	if s.Crawlers != nil {
-		if len(*s.Crawlers) > 100 {
-			return invalid("at most 100 crawler rules")
-		}
-		if err := sites.CrawlerRules(s).Check(); err != nil {
-			return invalid("crawler rule %v", err)
-		}
-	}
-	if ips := s.IgnoredIPs; ips != nil {
-		if len(*ips) > 50 {
-			return invalid("at most 50 ignored addresses")
-		}
-		for _, ip := range *ips {
-			if _, err := parseIPRange(ip); err != nil {
-				return invalid("ignored address %q must be an IP address or a CIDR range like 203.0.113.0/24", ip)
-			}
-		}
-	}
-	return nil
-}
-
-func parseIPRange(s string) (netip.Prefix, error) {
-	if p, err := netip.ParsePrefix(s); err == nil {
-		return p.Masked(), nil
-	}
-	a, err := netip.ParseAddr(s)
-	if err != nil {
-		return netip.Prefix{}, err
-	}
-	return netip.PrefixFrom(a, a.BitLen()), nil
-}
-
-func (c *Core) siteDefaults(ctx context.Context) (apitypes.SiteSettings, error) {
-	defaults := defaultSiteSettings()
-	st, err := c.store.GetAnalyticsSettings(ctx)
-	if store.IsNotFound(err) {
-		return defaults, nil
-	}
-	if err != nil {
-		return defaults, err
-	}
-	var set apitypes.SiteSettings
-	if err := json.Unmarshal([]byte(st.SiteDefaults), &set); err != nil {
-		return defaults, err
-	}
-	return mergeSettings(defaults, set), nil
-}
-
-func siteOverrides(s store.Site) apitypes.SiteSettings {
-	var o apitypes.SiteSettings
-	_ = json.Unmarshal([]byte(s.Settings), &o)
-	return o
 }
 
 func (c *Core) loadSite(ctx context.Context, a Actor, project, name string, need apitypes.Scope, action string) (siteScope, error) {
@@ -243,17 +60,17 @@ func (c *Core) ListSites(ctx context.Context, a Actor, project string) ([]apityp
 	if err != nil {
 		return nil, err
 	}
-	var sites []store.Site
+	var siteRows []store.Site
 	envs := map[int64]string{}
 	for _, r := range rows {
 		if a.checkEnv(apitypes.ScopeRead, "listing sites", p, store.Environment{ID: r.EnvironmentID, Name: r.EnvironmentName, ProjectID: p.ID}) != nil {
 			continue
 		}
-		sites = append(sites, store.Site{ID: r.ID, EnvironmentID: r.EnvironmentID, Name: r.Name, Settings: r.Settings, ArchivedAt: r.ArchivedAt,
+		siteRows = append(siteRows, store.Site{ID: r.ID, EnvironmentID: r.EnvironmentID, Name: r.Name, Settings: r.Settings, ArchivedAt: r.ArchivedAt,
 			CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, PublicSlug: r.PublicSlug, ServiceID: r.ServiceID})
 		envs[r.EnvironmentID] = r.EnvironmentName
 	}
-	return c.toSites(ctx, sites, envs)
+	return c.toSites(ctx, siteRows, envs)
 }
 
 const (
@@ -360,14 +177,14 @@ func (c *Core) GetSite(ctx context.Context, a Actor, project, name string) (apit
 	return out[0], nil
 }
 
-func (c *Core) toSites(ctx context.Context, sites []store.Site, envs map[int64]string) ([]apitypes.Site, error) {
-	out := make([]apitypes.Site, 0, len(sites))
-	if len(sites) == 0 {
+func (c *Core) toSites(ctx context.Context, siteRows []store.Site, envs map[int64]string) ([]apitypes.Site, error) {
+	out := make([]apitypes.Site, 0, len(siteRows))
+	if len(siteRows) == 0 {
 		return out, nil
 	}
-	ids := make([]int64, len(sites))
+	ids := make([]int64, len(siteRows))
 	var svcIDs []int64
-	for i, s := range sites {
+	for i, s := range siteRows {
 		ids[i] = s.ID
 		if s.ServiceID != nil {
 			svcIDs = append(svcIDs, *s.ServiceID)
@@ -387,7 +204,7 @@ func (c *Core) toSites(ctx context.Context, sites []store.Site, envs map[int64]s
 			svcNames[r.ID] = r.Name
 		}
 	}
-	defaults, err := c.siteDefaults(ctx)
+	defaults, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -395,16 +212,16 @@ func (c *Core) toSites(ctx context.Context, sites []store.Site, envs map[int64]s
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range sites {
-		o := siteOverrides(s)
+	for _, s := range siteRows {
+		o := sites.Overrides(s)
 		site := apitypes.Site{
 			Name: s.Name, Environment: envs[s.EnvironmentID], Archived: s.ArchivedAt != nil, CreatedAt: s.CreatedAt,
-			Settings: mergeSettings(defaults, o), Overrides: o, Hostnames: []apitypes.SiteHostname{},
+			Settings: sites.Merge(defaults, o), Overrides: o, Hostnames: []apitypes.SiteHostname{},
 		}
 		if s.ServiceID != nil {
 			site.Service = svcNames[*s.ServiceID]
 		}
-		site.Privacy = sitePrivacy(site.Settings)
+		site.Privacy = sites.Privacy(site.Settings)
 		if s.ArchivedAt == nil {
 			for _, h := range c.publicHosts(base, s.PublicSlug, site.Settings) {
 				site.PublicURLs = append(site.PublicURLs, c.controlURL(h))
@@ -655,7 +472,7 @@ func (c *Core) OrgSiteDefaults(ctx context.Context, a Actor) (apitypes.OrgSiteDe
 }
 
 func (c *Core) orgSiteDefaults(ctx context.Context, orgID int64) (apitypes.OrgSiteDefaults, error) {
-	platform, err := c.siteDefaults(ctx)
+	platform, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return apitypes.OrgSiteDefaults{}, err
 	}
@@ -668,7 +485,7 @@ func (c *Core) orgSiteDefaults(ctx context.Context, orgID int64) (apitypes.OrgSi
 	} else if !store.IsNotFound(err) {
 		return apitypes.OrgSiteDefaults{}, err
 	}
-	return apitypes.OrgSiteDefaults{Own: own, Effective: mergeSettings(platform, own)}, nil
+	return apitypes.OrgSiteDefaults{Own: own, Effective: sites.Merge(platform, own)}, nil
 }
 
 // SetOrgSiteDefaults changes the org's defaults for new sites (existing
@@ -685,11 +502,11 @@ func (c *Core) SetOrgSiteDefaults(ctx context.Context, a Actor, set apitypes.Sit
 	if err != nil {
 		return apitypes.OrgSiteDefaults{}, err
 	}
-	own := mergeSettings(cur.Own, set)
-	if err := resetSettings(&own, reset); err != nil {
+	own := sites.Merge(cur.Own, set)
+	if err := sites.Reset(&own, reset); err != nil {
 		return apitypes.OrgSiteDefaults{}, err
 	}
-	if err := checkSettings(own); err != nil {
+	if err := sites.Check(own); err != nil {
 		return apitypes.OrgSiteDefaults{}, err
 	}
 	b, err := json.Marshal(own)
@@ -725,11 +542,11 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 	if err != nil {
 		return apitypes.Site{}, err
 	}
-	o := mergeSettings(siteOverrides(s.site), req.Settings)
-	if err := resetSettings(&o, req.Reset); err != nil {
+	o := sites.Merge(sites.Overrides(s.site), req.Settings)
+	if err := sites.Reset(&o, req.Reset); err != nil {
 		return apitypes.Site{}, err
 	}
-	if err := checkSettings(o); err != nil {
+	if err := sites.Check(o); err != nil {
 		return apitypes.Site{}, err
 	}
 	newName := s.site.Name
@@ -766,7 +583,7 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	if touchesRoutes(req.Settings, req.Reset) {
+	if sites.TouchesRoutes(req.Settings, req.Reset) {
 		var svc []int64
 		if s.site.ServiceID != nil {
 			svc = append(svc, *s.site.ServiceID)
@@ -783,7 +600,7 @@ func (c *Core) SiteDefaults(ctx context.Context, a Actor) (apitypes.SiteSettings
 	if err := a.requirePlatform(PlatformView, "reading the analytics defaults"); err != nil {
 		return apitypes.SiteSettings{}, err
 	}
-	return c.siteDefaults(ctx)
+	return c.sites.Defaults(ctx)
 }
 
 // SetSiteDefaults changes the install's site defaults (operators); reset
@@ -801,11 +618,11 @@ func (c *Core) SetSiteDefaults(ctx context.Context, a Actor, set apitypes.SiteSe
 	if set.PublicDomain != nil {
 		return apitypes.SiteSettings{}, invalid("a public domain belongs to one site; set it on the site with `dock analytics site set SITE --public-domain HOST`")
 	}
-	cur = mergeSettings(cur, set)
-	if err := resetSettings(&cur, reset); err != nil {
+	cur = sites.Merge(cur, set)
+	if err := sites.Reset(&cur, reset); err != nil {
 		return apitypes.SiteSettings{}, err
 	}
-	if err := checkSettings(cur); err != nil {
+	if err := sites.Check(cur); err != nil {
 		return apitypes.SiteSettings{}, err
 	}
 	b, err := json.Marshal(cur)
@@ -825,9 +642,9 @@ func (c *Core) SetSiteDefaults(ctx context.Context, a Actor, set apitypes.SiteSe
 		return apitypes.SiteSettings{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	if touchesRoutes(set, reset) {
+	if sites.TouchesRoutes(set, reset) {
 		c.applyAllRoutes(ctx)
 	}
 	c.audit(ctx, a.platform(), "analytics.defaults", nil, nil, "analytics defaults", "changed the analytics defaults for sites")
-	return c.siteDefaults(ctx)
+	return c.sites.Defaults(ctx)
 }

@@ -32,14 +32,6 @@ func (h sitesHost) Client() *analytics.Client {
 	return cl
 }
 
-func (h sitesHost) Settings(ctx context.Context, site store.Site) (apitypes.SiteSettings, error) {
-	defaults, err := h.c.siteDefaults(ctx)
-	if err != nil {
-		return apitypes.SiteSettings{}, err
-	}
-	return mergeSettings(defaults, siteOverrides(site)), nil
-}
-
 func (h sitesHost) ServerLabel(name string, operator bool) string {
 	return h.c.serverLabel(name, operator)
 }

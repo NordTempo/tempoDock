@@ -170,7 +170,7 @@ func (s *Service) RetentionNotice(ctx context.Context, site Site, from int64) (s
 }
 
 func (s *Service) eventRetention(ctx context.Context, site Site) (int, int64, error) {
-	set, err := s.d.Host.Settings(ctx, site.Row)
+	set, err := s.Settings(ctx, site.Row)
 	if err != nil {
 		return 0, 0, err
 	}

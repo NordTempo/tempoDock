@@ -17,7 +17,7 @@ import (
 const rememberOff = "this site doesn't remember visitors, so nobody comes back; turn on Remember visitors in its settings (dock analytics site set --remember-visitors on)"
 
 func (s *Service) remembers(ctx context.Context, site Site) (bool, error) {
-	set, err := s.d.Host.Settings(ctx, site.Row)
+	set, err := s.Settings(ctx, site.Row)
 	if err != nil {
 		return false, err
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -62,7 +63,7 @@ func TestOrgSiteDefaults(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		return siteOverrides(s)
+		return sites.Overrides(s)
 	}
 	if got := newSite("before"); got.EventRetentionDays != nil {
 		t.Fatalf("a site before org defaults = %+v", got)

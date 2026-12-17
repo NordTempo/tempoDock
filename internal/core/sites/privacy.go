@@ -1,4 +1,4 @@
-package core
+package sites
 
 import (
 	"strconv"
@@ -15,7 +15,9 @@ const (
 	privacyNoCookies = "No cookies."
 )
 
-func sitePrivacy(set apitypes.SiteSettings) apitypes.SitePrivacy {
+// Privacy is what a site with set asks of its visitors (ADR 0085):
+// which features need consent, and a summary for its settings page.
+func Privacy(set apitypes.SiteSettings) apitypes.SitePrivacy {
 	mode := *set.Consent
 	basics := apitypes.PrivacyNotNeeded
 	if mode == apitypes.ConsentAll {

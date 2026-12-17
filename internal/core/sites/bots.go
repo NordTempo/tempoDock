@@ -34,7 +34,7 @@ func (s *Service) Bots(ctx context.Context, site Site, q StatsQuery) (apitypes.S
 		if err != nil {
 			return out, err
 		}
-		set, err := s.d.Host.Settings(ctx, site.Row)
+		set, err := s.Settings(ctx, site.Row)
 		if err != nil {
 			return out, err
 		}

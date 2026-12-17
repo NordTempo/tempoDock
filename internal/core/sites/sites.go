@@ -2,7 +2,9 @@
 // and breakdowns, pages and custom events, errors and Web Vitals, how
 // each release of its service changed them (ADR 0119), its users,
 // places, bots, sessions, replays, goals and funnels, and the servers
-// that answered it.
+// that answered it. It also holds what a site's settings mean: their
+// defaults, how a site's own go over them, their limits and the privacy
+// they add up to.
 //
 // Core authorizes; a Service never sees an Actor. Core loads the site the
 // caller may read and hands it over as a Site; the Service asks the
@@ -38,9 +40,6 @@ type Site struct {
 type Host interface {
 	// Client is the analytics store's client, nil while analytics is off.
 	Client() *analytics.Client
-	// Settings is a site's settings in force: the defaults with its own
-	// over them.
-	Settings(ctx context.Context, site store.Site) (apitypes.SiteSettings, error)
 	// ServerLabel is how a server is named to a caller: by name to a
 	// platform operator, as the control plane or another server to others.
 	ServerLabel(name string, operator bool) string

@@ -44,7 +44,7 @@ func (s *Service) read(ctx context.Context, site Site, q StatsQuery) (siteRead, 
 	if err != nil {
 		return siteRead{}, err
 	}
-	set, err := s.d.Host.Settings(ctx, site.Row)
+	set, err := s.Settings(ctx, site.Row)
 	if err != nil {
 		return siteRead{}, err
 	}
