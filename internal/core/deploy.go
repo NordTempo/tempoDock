@@ -71,8 +71,8 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 	defer c.deploys.forget(rel.ID, run)
 	// Before anything else: a running image scan is killed now, and none
 	// starts until the platform is quiet again (ADR 0074).
-	c.scanBusy()
-	defer c.scanDone()
+	c.scans.Busy()
+	defer c.scans.Done()
 	if spec.upload != "" {
 		defer func() { _ = os.Remove(spec.upload) }()
 	}

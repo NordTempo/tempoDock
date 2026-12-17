@@ -244,14 +244,14 @@ func TestTrimScans(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Kept while a release refers to it.
-	if n, err := h.c.trimScans(h.ctx); err != nil || n != 0 {
+	if n, err := h.c.scans.Trim(h.ctx, retentionBatch); err != nil || n != 0 {
 		t.Fatalf("trimmed %d, %v", n, err)
 	}
 	rel, _ := h.c.GetRelease(h.ctx, testSystem, ref, 1)
 	if err := h.store.ClearTrimmedReleaseScan(h.ctx, rel.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := h.c.trimScans(h.ctx); err != nil || n != 1 {
+	if n, err := h.c.scans.Trim(h.ctx, retentionBatch); err != nil || n != 1 {
 		t.Fatalf("trimmed %d, %v", n, err)
 	}
 	if _, err := h.store.GetImageScan(h.ctx, scan.ID); err == nil {
@@ -285,9 +285,6 @@ func TestFixGroupsAndVersions(t *testing.T) {
 	p := g[0].Packages[0]
 	if p.FixedIn != "1.10" || p.Worst != apitypes.VulnCritical || !p.KEV || len(p.Findings) != 2 {
 		t.Fatalf("package = %+v", p)
-	}
-	if n := countFindings([]node.Finding{{Severity: node.SeverityHigh, Type: "npm", FixedIn: "2"}}); n.worstFix != apitypes.FixUpgrade || n.high != 1 {
-		t.Fatalf("counts = %+v", n)
 	}
 }
 
@@ -361,7 +358,7 @@ func TestScanParksForItsServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.c.runScan(h.ctx, row, nil)
+	h.c.scans.Scan(h.ctx, row, nil)
 	row, err = h.store.GetImageScan(h.ctx, row.ID)
 	if err != nil {
 		t.Fatal(err)

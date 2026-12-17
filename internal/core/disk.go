@@ -12,6 +12,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -219,7 +220,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	add(apitypes.DiskReclaimable, "unused images", "of archived services, out of rollback windows, and Dock's replaced images", du.ImagesReclaimable, du.ImagesReclaimable)
 
 	leftovers, leftDetail := min(du.ScanLeftovers, scanDB), "cut-off downloads of the vulnerability database"
-	if !scansAny(srv) {
+	if !scans.Any(srv) {
 		leftovers, leftDetail = scanDB, "the vulnerability database, from when it scanned images"
 	}
 	add(apitypes.DiskReclaimable, diskPartScanLeftovers, leftDetail, leftovers, leftovers)
@@ -252,7 +253,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	if srv.Builder {
 		frees[apitypes.PruneAllCache] = cacheBytes
 	}
-	if scansAny(srv) {
+	if scans.Any(srv) {
 		frees[apitypes.PruneScanDB] = scanDB
 	}
 	out.Prunes = []apitypes.DiskPrune{}

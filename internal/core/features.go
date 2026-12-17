@@ -40,11 +40,9 @@ func (c *Core) Features(ctx context.Context, a Actor) (apitypes.Features, error)
 	}
 
 	scanning := apitypes.Feature{Key: apitypes.FeatureScanning, Servers: []string{}, MemoryLimitBytes: node.ScanDatabaseMemory}
-	c.scans.mu.Lock()
-	scanning.Enabled = c.scans.enabled
-	c.scans.mu.Unlock()
+	scanning.Enabled = c.scans.Enabled()
 
-	for s := range c.scanRoles(servers) {
+	for s := range c.scans.Roles(servers) {
 		scanning.Servers = append(scanning.Servers, s.Name)
 	}
 	var builders []store.Server
@@ -256,7 +254,7 @@ func (c *Core) removeScanDatabases(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("%s is offline and keeps its database; remove it with `dock server prune %s --only scan-db` once it is back", s.Name, s.Name))
 			continue
 		}
-		if _, err := c.pruneScanDatabase(ctx, s, rt, true); err != nil {
+		if _, err := c.scans.Prune(ctx, s, rt, true); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Name, c.nodeErr(s.ID, err)))
 		}
 	}

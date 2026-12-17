@@ -596,8 +596,8 @@ func (c *Core) startMove(id int64, release func()) {
 		}()
 		// A move copies volumes and holds requests: no image scan runs
 		// next to it (ADR 0074).
-		c.scanBusy()
-		defer c.scanDone()
+		c.scans.Busy()
+		defer c.scans.Done()
 
 		for wait := 5 * time.Second; ; wait = min(wait*2, 5*time.Minute) {
 			err := c.driveMove(c.ctx, id)

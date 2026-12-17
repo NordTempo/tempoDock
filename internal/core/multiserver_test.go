@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -1025,7 +1026,7 @@ func TestControlPlaneScansLast(t *testing.T) {
 	p.cpBuilds(true)
 	p.restart()
 	// homelab scans only non-production: cp still scans production.
-	if got, _, _ := p.c.scanBuilders(p.ctx); len(got) != 2 || !got[0].Local || got[0].ScansNonProduction || !got[0].ScansProduction {
+	if got, _, _ := p.scanners(); len(got) != 2 || !got[0].Local || got[0].ScansNonProduction || !got[0].ScansProduction {
 		t.Fatalf("scanners %v: want cp for production only, then homelab", p.scannerNames())
 	}
 	p.scans("homelab", true, true)
@@ -1057,12 +1058,12 @@ func TestScansApartFromBuilds(t *testing.T) {
 	}
 	p.setOffline("homelab", false)
 	p.scans("homelab", true, true)
-	got, prod, nonProd := p.c.scanBuilders(p.ctx)
+	got, prod, nonProd := p.scanners()
 	if len(got) != 1 || got[0].Name != "homelab" || !prod || !nonProd {
 		t.Fatalf("scanners %v (production %v, non-production %v): want homelab for both", p.scannerNames(), prod, nonProd)
 	}
 	built := store.ImageScan{Production: 1, PullRef: "registry/web@sha256:1", BuiltOnServerID: &cp.ID} // built on cp
-	if srv, ok := p.c.scanServer(built, got); !ok || srv.Name != "homelab" {
+	if srv, ok := scans.Where(built, got); !ok || srv.Name != "homelab" {
 		t.Fatalf("a production image scans on %q (%v), want homelab", srv.Name, ok)
 	}
 	off := false
@@ -1084,9 +1085,20 @@ func (p *pool) scans(name string, prod, nonProd bool) {
 	}
 }
 
+// scanners are the servers that may scan now, and whether one scans
+// each kind's images.
+func (p *pool) scanners() ([]store.Server, bool, bool) {
+	p.t.Helper()
+	servers, err := p.c.store.ListServers(p.ctx)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return p.c.scans.Scanners(servers)
+}
+
 // scannerNames are the servers that may scan now, by name.
 func (p *pool) scannerNames() []string {
-	out, _, _ := p.c.scanBuilders(p.ctx)
+	out, _, _ := p.scanners()
 	var names []string
 	for _, s := range out {
 		names = append(names, s.Name)
@@ -1104,7 +1116,7 @@ func TestControlPlaneScansItsOwnWithoutRegistry(t *testing.T) {
 	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{Builder: &on, ScansProduction: &on, ScansNonProduction: &on}); err != nil {
 		t.Fatal(err)
 	}
-	got, _, _ := p.c.scanBuilders(p.ctx)
+	got, _, _ := p.scanners()
 	if !slices.ContainsFunc(got, func(s store.Server) bool { return s.Local && s.ScansProduction && s.ScansNonProduction }) {
 		t.Fatalf("scanners %+v: want the control plane for both kinds", got)
 	}

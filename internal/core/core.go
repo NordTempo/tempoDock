@@ -31,6 +31,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
@@ -266,9 +267,8 @@ type Core struct {
 
 	sleep sleepState
 
-	jobs jobState
-	// scans is the image scanner's state (scans.go, ADR 0074).
-	scans scanState
+	jobs  jobState
+	scans *scans.Service
 
 	enforceGrants atomic.Bool
 
@@ -396,7 +396,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		starts:          startHolds{held: map[int64]chan struct{}{}},
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},
 		jobs:            newJobState(),
-		scans:           newScanState(),
 		email:           newEmailState(),
 		moves:           newMoveState(),
 		fwd:             newForwardState(),
@@ -439,7 +438,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if o.CutoverDrain > 0 {
 		c.drain = o.CutoverDrain
 	}
-	c.scans.quiet = o.ScanQuiet
 	c.alerting = alerts.New(alerts.Deps{Store: c.store, Log: c.log, Host: alertsHost{c}, Settle: time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
 	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})
@@ -458,6 +456,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	c.scans = scans.New(scans.Deps{
+		Store: c.store, Log: c.log, Host: scansHost{c}, Config: c.cfg.Scan, Tool: c.cfg.Backup.ResticImage,
+		DataDir: c.cfg.DataDir, Install: c.install, Quiet: o.ScanQuiet, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
 	if err := c.resealSecrets(ctx); err != nil {
 		return nil, fmt.Errorf("bind sealed values to where they are stored (ADR 0041): %w", err)
 	}
@@ -648,7 +650,7 @@ func (c *Core) Start(ctx context.Context) error {
 
 	c.kickJobs()
 
-	c.startScans(ctx)
+	c.scans.Start(ctx)
 
 	c.configureBuilder(ctx, c.localID)
 	c.warmBuilder(ctx, c.localID)

@@ -358,6 +358,6 @@ func (c *Core) builderChanged(ctx context.Context, before, after store.Server) {
 		if err := c.store.UnparkImageScans(ctx); err != nil {
 			c.log.Warn("make queued scans due", "err", err)
 		}
-		c.kickScans()
+		c.scans.Kick()
 	}
 }

@@ -169,7 +169,7 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	if out.diagnoses, err = c.pruneDiagnoses(ctx, now); err != nil {
 		c.log.Warn("retention: diagnoses", "err", err)
 	}
-	if out.scans, err = c.trimScans(ctx); err != nil {
+	if out.scans, err = c.scans.Trim(ctx, retentionBatch); err != nil {
 		c.log.Warn("retention: image scans", "err", err)
 	}
 	if out.emails, err = c.pruneEmail(ctx, now); err != nil {
@@ -178,7 +178,7 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	if _, err = c.prunePasswordResets(ctx, now); err != nil {
 		c.log.Warn("retention: password reset links", "err", err)
 	}
-	c.kickScanRefresh()
+	c.scans.KickIfDue()
 	took := time.Since(started).Round(time.Microsecond)
 	if out != (retained{}) {
 		c.log.Info("retention", "release_histories", out.releases, "audit_events", out.audit, "alerts", out.alerts, "access_requests", out.requests,
@@ -216,7 +216,7 @@ func (c *Core) trimReleaseHistory(ctx context.Context, now time.Time) (int, erro
 					return err
 				}
 				// Its image's scan goes once no other release keeps it
-				// (trimScans, ADR 0074).
+				// (scans.Service.Trim, ADR 0074).
 				if err := q.ClearTrimmedReleaseScan(ctx, id); err != nil {
 					return err
 				}

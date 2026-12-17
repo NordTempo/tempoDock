@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/registry"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -124,7 +125,7 @@ func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.Pru
 		case apitypes.PruneCache, apitypes.PruneAllCache:
 			return !srv.Builder
 		case apitypes.PruneScanner, apitypes.PruneScanDB:
-			return !scansAny(srv)
+			return !scans.Any(srv)
 		default:
 			return false
 		}
@@ -183,7 +184,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 		case apitypes.PruneAllCache:
 			res, err = rt.PruneBuildCache(ctx, 0)
 		case apitypes.PruneScanner, apitypes.PruneScanDB:
-			res, err = c.pruneScanDatabase(ctx, srv, rt, t == apitypes.PruneScanDB || !scansAny(srv))
+			res, err = c.scans.Prune(ctx, srv, rt, t == apitypes.PruneScanDB || !scans.Any(srv))
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("prune %s: %w", t, c.nodeErr(srv.ID, err)))
@@ -199,21 +200,6 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 		}
 	}
 	return out, errors.Join(errs...)
-}
-
-func (c *Core) pruneScanDatabase(ctx context.Context, srv store.Server, rt node.Runtime, all bool) (node.PruneResult, error) {
-	if scansAny(srv) {
-		c.scanBusy()
-		defer c.scanDone()
-	}
-	res, err := rt.PruneScanDatabase(ctx, node.ScanDatabasePrune{Tool: c.cfg.Backup.ResticImage, All: all, Labels: node.Labels{ControlPlane: c.install}})
-	if err == nil && all {
-		c.scans.mu.Lock()
-		delete(c.scans.db, srv.ID)
-		c.scans.mu.Unlock()
-		c.setServerScanError(srv.ID, nil, "")
-	}
-	return res, err
 }
 
 func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImagesRequest, error) {

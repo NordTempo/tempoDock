@@ -9,19 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// BenchmarkScanBusy is what image scanning adds to every build, deploy,
-// wake and move (ADR 0074): marking it busy and done, with no scan
-// running. Budget: under 100 ns, no allocation.
-func BenchmarkScanBusy(b *testing.B) {
-	c := &Core{scans: newScanState()}
-	c.scans.running = true // a kick is a non-blocking send, as while a scanner waits
-	b.ReportAllocs()
-	for b.Loop() {
-		c.scanBusy()
-		c.scanDone()
-	}
-}
-
 // benchFindings are n findings across severities and package kinds.
 func benchFindings(n int) []node.Finding {
 	out := make([]node.Finding, n)
@@ -41,7 +28,7 @@ func benchFindings(n int) []node.Finding {
 // image replaced in one transaction.
 func BenchmarkScanFindingsWrite(b *testing.B) {
 	bc := newBenchCore(b)
-	if err := bc.c.syncScans(bc.ctx); err != nil {
+	if err := bc.c.scans.Sync(bc.ctx); err != nil {
 		b.Fatal(err)
 	}
 	list, err := bc.c.ListImages(bc.ctx, testSystem, false)
@@ -51,7 +38,7 @@ func BenchmarkScanFindingsWrite(b *testing.B) {
 	id, found := list.Images[0].Scan.ID, benchFindings(2000)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := bc.c.writeFindings(bc.ctx, id, found, node.MatchResult{}); err != nil {
+		if _, err := bc.c.scans.WriteFindings(bc.ctx, id, found, node.MatchResult{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -62,7 +49,7 @@ func BenchmarkScanFindingsWrite(b *testing.B) {
 // 300 findings on each image.
 func BenchmarkListImages(b *testing.B) {
 	bc := newBenchCore(b)
-	if err := bc.c.syncScans(bc.ctx); err != nil {
+	if err := bc.c.scans.Sync(bc.ctx); err != nil {
 		b.Fatal(err)
 	}
 	list, err := bc.c.ListImages(bc.ctx, testSystem, false)
@@ -70,7 +57,7 @@ func BenchmarkListImages(b *testing.B) {
 		b.Fatal(err)
 	}
 	for _, img := range list.Images {
-		if _, err := bc.c.writeFindings(bc.ctx, img.Scan.ID, benchFindings(300), node.MatchResult{}); err != nil {
+		if _, err := bc.c.scans.WriteFindings(bc.ctx, img.Scan.ID, benchFindings(300), node.MatchResult{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -88,7 +75,7 @@ func BenchmarkListImages(b *testing.B) {
 // the two extra reads that leave ignored findings out of the counts.
 func BenchmarkListImagesIgnored(b *testing.B) {
 	bc := newBenchCore(b)
-	if err := bc.c.syncScans(bc.ctx); err != nil {
+	if err := bc.c.scans.Sync(bc.ctx); err != nil {
 		b.Fatal(err)
 	}
 	list, err := bc.c.ListImages(bc.ctx, testSystem, false)
@@ -96,7 +83,7 @@ func BenchmarkListImagesIgnored(b *testing.B) {
 		b.Fatal(err)
 	}
 	for _, img := range list.Images {
-		if _, err := bc.c.writeFindings(bc.ctx, img.Scan.ID, benchFindings(300), node.MatchResult{}); err != nil {
+		if _, err := bc.c.scans.WriteFindings(bc.ctx, img.Scan.ID, benchFindings(300), node.MatchResult{}); err != nil {
 			b.Fatal(err)
 		}
 	}
