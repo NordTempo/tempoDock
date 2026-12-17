@@ -269,7 +269,7 @@ func (c *Core) OpenIncident(ctx context.Context, a Actor, slug string, req apity
 	c.auditIncident(ctx, a, "incident.open", p, row.PublicID, fmt.Sprintf("%s %s %q (%s)", what, row.PublicID, title, state))
 	c.incidentChanged()
 	if !draft {
-		c.statusUpdatePosted(ctx, p, row, first)
+		c.statusHooks.Posted(ctx, p, row, first)
 	}
 	return c.incidentView(ctx, a, p, row)
 }
@@ -549,7 +549,7 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 	} else {
 		c.incidentChanged()
 	}
-	c.statusUpdatePosted(ctx, p, updated, posted)
+	c.statusHooks.Posted(ctx, p, updated, posted)
 	return c.GetIncident(ctx, a, row.PublicID)
 }
 

@@ -4,43 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
-	"github.com/NordTempo/tempoDock/internal/core/status"
-	"github.com/NordTempo/tempoDock/internal/egress"
-	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
-
-// Update hooks of status pages (ADR 0073, phase 5): Slack and Discord
-// incoming webhooks and signed JSON webhooks a page's admins set, where
-// Dock posts every public update of the page's incidents and maintenance
-// windows. They go through the alert engine's delivery: its client (no
-// redirects, never this server's or link-local addresses), its per-target
-// queue and its retries. There is no public subscribe form and no mail:
-// letting anyone register URLs would have Dock post wherever a stranger
-// says. Visitors follow the Atom feed instead.
-
-type hookConfig struct {
-	URL    string `json:"url"`
-	Secret string `json:"secret,omitempty"`
-}
-
-type hookDelivery struct {
-	post apitypes.StatusHookPost
-}
-
-func statusHookAAD(page int64, name string) secrets.AAD {
-	return sealedStatusHook.AAD(strconv.FormatInt(page, 10), name)
-}
 
 func toStatusHook(h store.StatusHook) apitypes.StatusHook {
 	out := apitypes.StatusHook{Name: h.Name, Kind: apitypes.StatusHookKind(h.Kind), Target: h.Target, LastSentAt: h.LastSentAt,
@@ -87,16 +56,14 @@ func (c *Core) AddStatusHook(ctx context.Context, a Actor, slug string, req apit
 	if err := c.alerts.orgGuard.HostErr(u.Hostname()); err != nil {
 		return apitypes.CreatedStatusHook{}, invalid("%v", err)
 	}
-	cfg := hookConfig{URL: req.URL}
-	var generated string
+	secret, generated := req.Secret, ""
 	switch req.Kind {
 	case apitypes.HookWebhook:
-		cfg.Secret = req.Secret
-		if cfg.Secret == "" {
+		if secret == "" {
 			b := make([]byte, 32)
 			_, _ = rand.Read(b)
-			cfg.Secret = hex.EncodeToString(b)
-			generated = cfg.Secret
+			secret = hex.EncodeToString(b)
+			generated = secret
 		}
 	case apitypes.HookSlack, apitypes.HookDiscord:
 		if req.Secret != "" {
@@ -105,11 +72,7 @@ func (c *Core) AddStatusHook(ctx context.Context, a Actor, slug string, req apit
 	default:
 		return apitypes.CreatedStatusHook{}, invalid("a hook's kind is slack, discord or webhook")
 	}
-	plain, err := json.Marshal(cfg)
-	if err != nil {
-		return apitypes.CreatedStatusHook{}, err
-	}
-	sealed, err := c.box.Seal(plain, statusHookAAD(p.ID, req.Name))
+	sealed, err := c.statusHooks.Seal(p.ID, req.Name, req.URL, secret)
 	if err != nil {
 		return apitypes.CreatedStatusHook{}, err
 	}
@@ -181,163 +144,12 @@ func (c *Core) TestStatusHook(ctx context.Context, a Actor, slug, name string) (
 			Components: []apitypes.StatusImpact{}, StartsAt: t},
 		Update: apitypes.StatusHookUpdateBody{State: apitypes.IncidentResolved, Message: "Hook " + name + " works: updates of " + p.Title + " come here.", At: t}}
 	out := apitypes.StatusHookTest{OK: true}
-	if err := c.sendHook(ctx, h, post); err != nil {
+	if err := c.statusHooks.Test(ctx, h, post); err != nil {
 		out.OK, out.Error = false, err.Error()
-		c.hookFailed(ctx, h.ID, err)
-	} else {
-		c.hookSent(ctx, h.ID)
 	}
 	if h, err = c.store.GetStatusHookByID(ctx, h.ID); err != nil {
 		return out, err
 	}
 	out.Hook = toStatusHook(h)
 	return out, nil
-}
-
-func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc store.StatusIncident, u store.StatusUpdate) {
-	if !p.Published {
-		return
-	}
-	hooks, err := c.store.ListStatusHooks(ctx, p.ID)
-	if err != nil {
-		c.log.Error("status pages: list hooks", "page", p.Slug, "err", err)
-		return
-	}
-	if len(hooks) == 0 {
-		return
-	}
-	full, err := c.pages.Incident(ctx, inc)
-	if err != nil {
-		c.log.Error("status pages: read an incident for its hooks", "incident", inc.PublicID, "err", err)
-		return
-	}
-	pageURL := c.statusPageURL(ctx, p)
-	post := apitypes.StatusHookPost{Event: "update", SentAt: now(), Page: apitypes.StatusHookPage{Title: p.Title, URL: pageURL},
-		Incident: apitypes.StatusHookIncident{ID: inc.PublicID, Kind: apitypes.IncidentKind(inc.Kind), Title: inc.Title, State: apitypes.IncidentState(u.State),
-			Components: status.Impacts(full.Impacts), StartsAt: inc.StartsAt, EndsAt: inc.EndsAt},
-		Update: apitypes.StatusHookUpdateBody{State: apitypes.IncidentState(u.State), Message: u.Body, At: u.At}}
-	if pageURL != "" {
-		post.Incident.URL = pageURL + "/incidents/" + inc.PublicID
-	}
-	for _, h := range hooks {
-		c.queueHook(h.ID, post)
-	}
-}
-
-func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
-	start, full := c.alerts.hooks.Add(id, hookDelivery{post: post}, false)
-	if full {
-		c.hookFailed(c.ctx, id, errors.New("too many updates waiting to be posted; this one was dropped"))
-		return
-	}
-	if !start {
-		return
-	}
-	c.wg.Add(1)
-	c.goCaught("posting to a status hook", func() {
-		defer c.wg.Done()
-		c.alerts.hooks.SendAll(c.ctx, id, func(d hookDelivery) {
-
-			c.safely("posting to a status hook", func() { c.postWithRetries(id, d.post) })
-		})
-	})
-}
-
-func (c *Core) postWithRetries(id int64, post apitypes.StatusHookPost) {
-	err := egress.Retry(c.ctx, deliveryBackoff, func() error {
-		h, err := c.store.GetStatusHookByID(c.ctx, id)
-		if err != nil {
-			return egress.ErrGone
-		}
-		return c.sendHook(c.ctx, h, post)
-	})
-	switch {
-	case err == nil:
-		c.hookSent(c.ctx, id)
-	case errors.Is(err, egress.ErrGone) || c.ctx.Err() != nil:
-	default:
-		c.log.Warn("status pages: hook delivery failed", "hook", id, "err", err)
-		c.hookFailed(c.ctx, id, err)
-	}
-}
-
-func (c *Core) sendHook(ctx context.Context, h store.StatusHook, post apitypes.StatusHookPost) error {
-	plain, err := c.box.Open(h.Config, statusHookAAD(h.PageID, h.Name))
-	if err != nil {
-		return fmt.Errorf("open hook settings: %w", err)
-	}
-	var cfg hookConfig
-	if err := json.Unmarshal(plain, &cfg); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, deliveryTimeout)
-	defer cancel()
-	switch apitypes.StatusHookKind(h.Kind) {
-	case apitypes.HookWebhook:
-		body, err := json.Marshal(post)
-		if err != nil {
-			return err
-		}
-		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, map[string]string{channels.SignatureHeader: channels.SignWebhook(cfg.Secret, time.Now(), body), "Dock-Event": "status." + post.Event}, nil)
-	case apitypes.HookSlack:
-		body, err := json.Marshal(map[string]string{"text": hookText(post, true)})
-		if err != nil {
-			return err
-		}
-		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, nil, nil)
-	case apitypes.HookDiscord:
-
-		body, err := json.Marshal(map[string]any{"content": clip(hookText(post, false), 1990), "allowed_mentions": map[string][]string{"parse": {}}})
-		if err != nil {
-			return err
-		}
-		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, nil, nil)
-	}
-	return fmt.Errorf("unknown hook kind %q", h.Kind)
-}
-
-var hookStates = map[apitypes.IncidentState]string{
-	apitypes.IncidentInvestigating: "Investigating", apitypes.IncidentIdentified: "Identified", apitypes.IncidentMonitoring: "Monitoring",
-	apitypes.IncidentResolved: "Resolved", apitypes.MaintenanceScheduled: "Scheduled", apitypes.MaintenanceInProgress: "In progress",
-	apitypes.MaintenanceCompleted: "Completed", apitypes.MaintenanceCancelled: "Cancelled",
-}
-
-func hookText(post apitypes.StatusHookPost, slack bool) string {
-	esc := func(s string) string { return s }
-	if slack {
-		esc = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
-	}
-	var b strings.Builder
-	what := "Incident"
-	if post.Incident.Kind == apitypes.KindMaintenance {
-		what = "Maintenance"
-	}
-	fmt.Fprintf(&b, "%s on %s: %s (%s)\n", what, esc(post.Page.Title), esc(post.Incident.Title), hookStates[post.Update.State])
-	if post.Incident.Kind == apitypes.KindMaintenance && post.Incident.EndsAt != nil {
-		fmt.Fprintf(&b, "%s to %s UTC\n", post.Incident.StartsAt.UTC().Format("Mon 2 Jan 15:04"), post.Incident.EndsAt.UTC().Format("15:04"))
-	}
-	if len(post.Incident.Components) > 0 {
-		names := make([]string, len(post.Incident.Components))
-		for i, im := range post.Incident.Components {
-			names[i] = im.Component
-		}
-		b.WriteString("Affects " + esc(strings.Join(names, ", ")) + "\n")
-	}
-	b.WriteString(esc(post.Update.Message))
-	if post.Incident.URL != "" {
-		b.WriteString("\n" + post.Incident.URL)
-	}
-	return b.String()
-}
-
-func (c *Core) hookSent(ctx context.Context, id int64) {
-	if err := c.store.SetStatusHookSent(ctx, store.SetStatusHookSentParams{LastSentAt: new(now()), ID: id}); err != nil {
-		c.log.Error("status pages: record a hook delivery", "err", err)
-	}
-}
-
-func (c *Core) hookFailed(ctx context.Context, id int64, cause error) {
-	if err := c.store.SetStatusHookFailed(ctx, store.SetStatusHookFailedParams{LastError: clip(cause.Error(), 500), LastErrorAt: new(now()), ID: id}); err != nil {
-		c.log.Error("status pages: record a hook delivery", "err", err)
-	}
 }

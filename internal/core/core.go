@@ -33,6 +33,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/status"
+	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -262,8 +263,9 @@ type Core struct {
 
 	configuring serverHolds
 
-	uptime *uptime.Service
-	pages  *status.Service
+	uptime      *uptime.Service
+	pages       *status.Service
+	statusHooks *hooks.Service
 
 	sleep sleepState
 
@@ -451,6 +453,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Platform: channels.Egress{Guard: &c.alerts.guard, Client: c.alerts.client},
 		Org:      channels.Egress{Guard: &c.alerts.orgGuard, Client: c.alerts.orgClient},
 		Ctx:      c.ctx, Go: c.goCounted, Safely: c.safely, Backoff: deliveryBackoff, GroupWindow: groupWindow,
+	})
+	c.statusHooks = hooks.New(hooks.Deps{
+		Store: c.store, Log: c.log, Pages: c.pages, PageURL: c.statusPageURL, Box: c.box, Sealed: sealedStatusHook,
+		Client: c.alerts.orgClient, Backoff: deliveryBackoff, Timeout: deliveryTimeout, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
 	})
 	var err error
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
