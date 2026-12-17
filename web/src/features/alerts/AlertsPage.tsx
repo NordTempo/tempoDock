@@ -109,7 +109,7 @@ export function AlertLists({
             aside={!shown && resolved.length}
             right={
               <>
-                {shown && !more && resolved.length === HISTORY && (
+                {shown && !more && (
                   <Act
                     small
                     cli={`dock alerts --all --limit ${MAX}${scopeFlag(scope)}`}
