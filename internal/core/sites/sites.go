@@ -3,9 +3,9 @@
 // each release of its service changed them (ADR 0119), its users,
 // places, bots, sessions, replays, goals and funnels, and the servers
 // that answered it, and whether its tracking script works. It also
-// fetches the images and fonts its replays show, and holds what a site's settings mean: their
-// defaults, how a site's own go over them, their limits and the privacy
-// they add up to.
+// fetches the images and fonts its replays show, and holds what a
+// site's settings mean: their defaults, how a site's own go over them,
+// their limits and the privacy they add up to.
 //
 // Core authorizes; a Service never sees an Actor. Core loads the site the
 // caller may read and hands it over as a Site; the Service asks the

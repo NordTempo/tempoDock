@@ -305,11 +305,6 @@ func (c *Core) CheckSiteTracking(ctx context.Context, a Actor, project, name str
 	return c.sites.CheckTracking(ctx, site)
 }
 
-// AllowLoopbackSiteChecks lets tracking checks and replay assets fetch
-// this server's own addresses, which they never may in production. For
-// tests whose sites listen on 127.0.0.1.
-func (c *Core) AllowLoopbackSiteChecks(allow bool) { c.sites.AllowLoopback(allow) }
-
 // SiteAsset fetches an image or font of one of the site's pages for its
 // replays (sites.Service.Asset). The caller closes the body. Scope: read,
 // and the replays permission, as the replays themselves. Access is

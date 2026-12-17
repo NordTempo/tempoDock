@@ -40,7 +40,7 @@ var siteAssetTypes = []string{
 }
 
 // AssetSlot waits for one of the slots replay assets are fetched in,
-// at most a few seconds, and returns the function that frees it. Asset
+// at most 10 seconds, and returns the function that frees it. Asset
 // takes it; the caller frees it only if it doesn't get that far.
 func (s *Service) AssetSlot(ctx context.Context) (release func(), err error) {
 	select {
