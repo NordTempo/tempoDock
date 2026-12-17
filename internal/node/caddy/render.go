@@ -480,6 +480,11 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 				handle = append(handle, passwordAccess(opts.accessCheck, r.Access, headers)...)
 			}
 		}
+		if r.Stopped != "" {
+			// Out of the access log also under a counted wildcard, whose
+			// logger name matches this route's hostnames too.
+			handle = append(handle, handler{Handler: "vars", LogSkip: true})
+		}
 		if r.Wake != "" && r.RedirectTo == "" && r.Stopped == "" {
 
 			handle = append(handle, wakeCheck(opts.wakeCheck, r.Wake)...)

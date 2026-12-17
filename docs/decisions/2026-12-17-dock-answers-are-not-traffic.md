@@ -19,7 +19,7 @@ alert. The app wasn't running, so none of them were its errors.
 | Topic | Decision |
 |---|---|
 | Stopped services | A stopped service's route counts no traffic: its requests are in no access log, so the Requests tab, the board's traffic and error issues all leave them out alike. A stopped service serves nothing, so it has no traffic |
-| Where | Core leaves `Traffic` off on the route of a stopped service. The proxy decides per request from the routes it has loaded, so a stop or start mid-minute splits the minute exactly: requests the app answered count, Dock's `503`s don't. Stop switches routes before it removes the container, so no `502` from a stopping container is counted either. It needs no node update |
+| Where | Core leaves `Traffic` off on the route of a stopped service, which works on every node as it is. A node's Caddy also keeps the stopped answer out of the access log per request (`log_skip`), because a counted wildcard's logger matches a stopped service's exact hostnames under it too; that part needs the node updated. Both decide per request from the routes loaded, so a stop or start mid-minute splits the minute exactly: requests the app answered count, Dock's `503`s don't. Stop switches routes before it removes the container, so once its routes apply no `502` from a stopping container is counted either |
 | Open issues | Stopping a service leaves its error issues as they are: from now on a "5xx answers" issue only counts errors from while the app ran. One that Dock's own `503`s opened before this is resolved by hand |
 
 ### Why not the alternatives
