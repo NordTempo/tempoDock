@@ -442,7 +442,7 @@ func TestSnapshotBeforeWaitsForTheService(t *testing.T) {
 	app := h.volumeService("app")
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, app, apitypes.ScopeRead, "testing")
 	h.untilFree(func() error {
-		if !h.c.claimService(ss.svc.ID) {
+		if !h.c.claims.Claim(ss.svc.ID) {
 			return conflict("busy")
 		}
 		return nil
@@ -457,7 +457,7 @@ func TestSnapshotBeforeWaitsForTheService(t *testing.T) {
 		t.Fatalf("returned while the service was held: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	h.c.releaseService(ss.svc.ID)
+	h.c.claims.Release(ss.svc.ID)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

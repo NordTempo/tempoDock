@@ -57,7 +57,7 @@ func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force boo
 			sooner(at)
 			continue
 		}
-		if !c.online(cand.ServerID) || c.serviceBusy(cand.ID) {
+		if !c.online(cand.ServerID) || c.claims.Busy(cand.ID) {
 			continue
 		}
 		ss, err := c.scopeOf(ctx, cand.ID)
@@ -120,7 +120,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 	} else if err != nil && !store.IsNotFound(err) {
 		return apitypes.BackupCheck{}, err
 	}
-	if c.serviceBusy(ss.svc.ID) {
+	if c.claims.Busy(ss.svc.ID) {
 		return apitypes.BackupCheck{}, conflict("a backup or restore of %s is running, or the backups are moving; run the drill once that finishes", ss)
 	}
 	row, err := c.createDrill(ctx, ss, snap, "manual")
@@ -216,10 +216,10 @@ func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, si
 			return "", "", ctx.Err()
 		}
 	}
-	if !c.claimServiceWait(ctx, ss.svc.ID) {
+	if !c.claims.Wait(ctx, ss.svc.ID) {
 		return "", "", ctx.Err()
 	}
-	defer c.releaseService(ss.svc.ID)
+	defer c.claims.Release(ss.svc.ID)
 	if rerr != nil {
 
 		return "", "", errors.Join(rerr, c.removeLeftDrill(ctx, ss, name))

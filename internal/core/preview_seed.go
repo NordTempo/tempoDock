@@ -100,10 +100,10 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 		return "", err
 	}
 
-	if !c.claimWithin(ctx, from.svc.ID, snapshotBeforeWait) {
+	if !c.claims.Within(ctx, from.svc.ID, snapshotBeforeWait) {
 		return "", conflict("a backup, snapshot or restore of %s ran past %s; the next preview is seeded", from, snapshotBeforeWait)
 	}
-	defer c.releaseService(from.svc.ID)
+	defer c.claims.Release(from.svc.ID)
 
 	if err := c.lockForRestore(ctx, to, volumeRestore{what: fmt.Sprintf("the seed from snapshot %d", snap.ID), watch: "`dock env previews`"}); err != nil {
 		return "", err

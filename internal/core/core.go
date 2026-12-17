@@ -32,6 +32,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
@@ -249,6 +250,7 @@ type Core struct {
 	tunnels tunnelSet
 
 	backups backupState
+	claims  *claims.Set
 
 	recovery atomic.Pointer[cpbackup.Recovery]
 
@@ -399,6 +401,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		ceremonies:      newCeremonies(),
 		sso:             newSSOState(),
 		backups:         newBackupState(),
+		claims:          claims.New(),
 		volumes:         newVolumeWriters(),
 		starts:          startHolds{held: map[int64]chan struct{}{}},
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},

@@ -76,7 +76,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return apitypes.RestoreResult{}, conflict("the backups are moving to other storage; restore once the move finishes")
 	}
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
@@ -90,7 +90,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	}
 	fail := func(why string, err error) (apitypes.RestoreResult, error) {
 		c.failSafety(ctx, safety, why)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	mounts, err := snapshotMounts(safety, safetyVols, ss.String())
@@ -223,7 +223,7 @@ func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string,
 }
 
 func (c *Core) finishVolumeRestore(ctx context.Context, ss svcScope, row store.Backup, safetyID int64, log string, err error) {
-	c.releaseService(ss.svc.ID)
+	c.claims.Release(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
 	}

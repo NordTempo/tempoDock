@@ -398,10 +398,10 @@ func TestClaimRefusesAMoveSinceTheCallerLooked(t *testing.T) {
 	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "moved to another server") {
 		t.Fatalf("claimWhere after a move = %v", err)
 	}
-	if !p.c.claimService(ss.svc.ID) {
+	if !p.c.claims.Claim(ss.svc.ID) {
 		t.Fatal("a refused claim was kept")
 	}
-	p.c.releaseService(ss.svc.ID)
+	p.c.claims.Release(ss.svc.ID)
 }
 
 // A move that rolled back stays rolled back when its driver is started
@@ -1142,7 +1142,7 @@ func TestMoveHoldsItsServicesClaims(t *testing.T) {
 	p, _, db, _, _ := movePool(t)
 	release := holdMoveAt(p, apitypes.MoveSync)
 	id := p.serviceID(db)
-	if p.c.claimService(id) {
+	if p.c.claims.Claim(id) {
 		t.Fatal("a backup claimed a service while it moves")
 	}
 	release()
@@ -1150,10 +1150,10 @@ func TestMoveHoldsItsServicesClaims(t *testing.T) {
 		t.Fatalf("move = %+v", m)
 	}
 	// Free once it reads as ended: a move straight back isn't busy.
-	if !p.c.claimService(id) {
+	if !p.c.claims.Claim(id) {
 		t.Fatal("a move that ended still claims its services")
 	}
-	p.c.releaseService(id)
+	p.c.claims.Release(id)
 	unhold, ok := p.c.tryHoldStart(id)
 	if !ok {
 		t.Fatal("a move that ended still holds its services' start")

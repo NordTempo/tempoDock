@@ -743,11 +743,8 @@ func (w *world) busy() string {
 	if deploys > 0 {
 		return fmt.Sprintf("%d deploys running", deploys)
 	}
-	w.c.backups.mu.Lock()
-	claims := len(w.c.backups.running)
-	w.c.backups.mu.Unlock()
-	if claims > 0 {
-		return fmt.Sprintf("%d services claimed", claims)
+	if n := w.c.claims.Held(); n > 0 {
+		return fmt.Sprintf("%d services claimed", n)
 	}
 	w.c.volumes.mu.Lock()
 	restoring, runs := len(w.c.volumes.restoring), len(w.c.volumes.running)

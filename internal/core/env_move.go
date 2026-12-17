@@ -323,11 +323,11 @@ func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release f
 	}
 	for _, s := range svcs {
 		id := s.ss.svc.ID
-		if !c.claimService(id) {
+		if !c.claims.Claim(id) {
 			release()
 			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", s.ss)
 		}
-		ends = append(ends, func() { c.releaseService(id) })
+		ends = append(ends, func() { c.claims.Release(id) })
 		unhold, ok := c.holdStartSoon(ctx, id)
 		if !ok {
 			release()
@@ -444,7 +444,7 @@ func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, 
 		if r, err := c.store.GetInFlightRelease(ctx, s.ID); err == nil {
 			return nil, deployInProgress(ss, r)
 		}
-		if c.serviceBusy(s.ID) {
+		if c.claims.Busy(s.ID) {
 			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", ss)
 		}
 		m := movingService{ss: ss}

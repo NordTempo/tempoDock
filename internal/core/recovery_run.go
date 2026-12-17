@@ -42,7 +42,7 @@ func (c *Core) StartRecovery(ctx context.Context, a Actor) error {
 	if rec == nil {
 		return conflict("this control plane is not in recovery mode; restore one backup with `dock backup restore`")
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return conflict("the backups are moving to other storage; recover once the move finishes")
 	}
 	_, backups, repository, err := c.recoveryPlan(ctx, rec)
@@ -207,7 +207,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	var r *restore
 	if restores {
 		res.Snapshot, res.BackedUpAt = planned.Snapshot, planned.BackedUpAt
-		if !c.claimService(ss.svc.ID) {
+		if !c.claims.Claim(ss.svc.ID) {
 			return fail("a backup or restore of it is already running; run the recovery again once it finished")
 		}
 		row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
@@ -215,7 +215,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			Repository: repository, SnapshotID: planned.Snapshot, RestoredTo: &ss.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 		})
 		if err != nil {
-			c.releaseService(ss.svc.ID)
+			c.claims.Release(ss.svc.ID)
 			return fail("record the restore: %v", err)
 		}
 		r = &restore{c: c, from: ss, to: ss, t: t, snapshot: planned.Snapshot, row: row}
@@ -302,7 +302,7 @@ func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.R
 }
 
 func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error) {
-	c.releaseService(r.from.svc.ID)
+	c.claims.Release(r.from.svc.ID)
 	c.panel.Forget(r.from.svc.ID)
 	if ctx.Err() != nil {
 		return

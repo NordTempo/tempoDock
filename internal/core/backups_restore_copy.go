@@ -36,7 +36,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	if from.Kind != string(apitypes.BackupVolume) {
 		return apitypes.RestoreResult{}, invalid("snapshot %s is a %s backup, not one of %s's volumes", short, from.Kind, ss)
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return apitypes.RestoreResult{}, conflict("the backups are moving to other storage; restore once the move finishes")
 	}
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
@@ -51,14 +51,14 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	}
 	to, err := c.copyVolumeService(ctx, ss, name)
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	c.audit(ctx, a, "service.create", &ss.project, &ss.env, to.String(),
 		fmt.Sprintf("created service as a copy of %s, for the restore of backup %s", ss.svc.Name, short))
 
 	if err := c.lockForRestore(ctx, to, backupRestore(from.SnapshotID)); err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
@@ -67,7 +67,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	})
 	if err != nil {
 		c.unlockVolumes(to.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
@@ -192,7 +192,7 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 }
 
 func (c *Core) finishVolumeCopy(ctx context.Context, ss, to svcScope, row store.Backup, log string, err error) {
-	c.releaseService(ss.svc.ID)
+	c.claims.Release(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
 	}

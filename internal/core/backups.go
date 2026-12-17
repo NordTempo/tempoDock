@@ -38,12 +38,6 @@ type backupState struct {
 
 	mu sync.Mutex
 
-	running map[int64]bool
-
-	freed chan struct{}
-
-	controlPlane bool
-
 	started time.Time
 
 	cut []cutRestore
@@ -54,16 +48,8 @@ type backupState struct {
 	moveTo int64
 }
 
-func (s *backupState) moving() bool { return s.move != nil && s.move.Running }
-
-func (c *Core) backupsMoving() bool {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-	return c.backups.moving()
-}
-
 func newBackupState() backupState {
-	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), started: now()}
+	return backupState{kick: make(chan struct{}, 1), started: now()}
 }
 
 func (c *Core) kickBackups() {
@@ -73,18 +59,8 @@ func (c *Core) kickBackups() {
 	}
 }
 
-func (c *Core) claimService(serviceID int64) bool {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-	if c.backups.running[serviceID] || c.backups.moving() {
-		return false
-	}
-	c.backups.running[serviceID] = true
-	return true
-}
-
 func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, busy error, what string) error {
-	if !c.claimWithin(ctx, ss.svc.ID, wait) {
+	if !c.claims.Within(ctx, ss.svc.ID, wait) {
 		return busy
 	}
 	err := c.notMoving(ctx, ss.envScope, what)
@@ -95,36 +71,10 @@ func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, 
 		}
 	}
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return err
 	}
 	return nil
-}
-
-func (c *Core) claimServiceWait(ctx context.Context, serviceID int64) bool {
-	for {
-		c.backups.mu.Lock()
-		if !c.backups.running[serviceID] && !c.backups.moving() {
-			c.backups.running[serviceID] = true
-			c.backups.mu.Unlock()
-			return true
-		}
-		freed := c.backups.freed
-		c.backups.mu.Unlock()
-		select {
-		case <-freed:
-		case <-ctx.Done():
-			return false
-		}
-	}
-}
-
-func (c *Core) releaseService(serviceID int64) {
-	c.backups.mu.Lock()
-	delete(c.backups.running, serviceID)
-	close(c.backups.freed)
-	c.backups.freed = make(chan struct{})
-	c.backups.mu.Unlock()
 }
 
 func (c *Core) backupSettings(ctx context.Context) (store.BackupSetting, error) {
@@ -576,7 +526,7 @@ func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger st
 	if err != nil {
 		return store.Backup{}, err
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return store.Backup{}, conflict("the backups are moving to other storage; back up %s once the move finishes", ss)
 	}
 	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
@@ -590,7 +540,7 @@ func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger st
 		Repository: set.Repository, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return store.Backup{}, err
 	}
 	return row, nil
@@ -605,7 +555,7 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 		forget = f
 	}
 	res, log, err := c.backupJob(ctx, ss, row, snapshotIDs(forget))
-	c.releaseService(ss.svc.ID)
+	c.claims.Release(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
 	}

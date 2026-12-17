@@ -61,7 +61,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return apitypes.RestoreResult{}, nil, conflict("the backups are moving to other storage; restore once the move finishes")
 	}
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
@@ -74,7 +74,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 
 	r.to, err = c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, marksFrom: ss.svc.ID})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, nil, err
 	}
 	r.row, err = c.store.CreateBackup(ctx, store.CreateBackupParams{
@@ -82,7 +82,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 		Repository: from.Repository, SnapshotID: from.SnapshotID, RestoredTo: &r.to.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, nil, err
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
@@ -282,7 +282,7 @@ func (r *restore) run(ctx context.Context, to svcScope, target backup.Source, mo
 
 func (r *restore) finish(ctx context.Context, err error) {
 	c := r.c
-	c.releaseService(r.from.svc.ID)
+	c.claims.Release(r.from.svc.ID)
 
 	c.panel.Forget(r.to.svc.ID)
 	if ctx.Err() != nil {
