@@ -14,7 +14,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
-	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -124,19 +123,6 @@ func touchesRoutes(set apitypes.SiteSettings, reset []string) bool {
 		})
 }
 
-// crawlerRules are a site's crawler rules (ADR 0123) as the proxy takes
-// them; nil for none.
-func crawlerRules(s apitypes.SiteSettings) bots.Rules {
-	if s.Crawlers == nil || len(*s.Crawlers) == 0 {
-		return nil
-	}
-	r := make(bots.Rules, len(*s.Crawlers))
-	for k, v := range *s.Crawlers {
-		r[k] = bots.Action(v)
-	}
-	return r
-}
-
 func checkSettings(s apitypes.SiteSettings) error {
 	if c := s.Consent; c != nil && *c != apitypes.ConsentNone && *c != apitypes.ConsentReplay && *c != apitypes.ConsentAll {
 		return invalid("consent is none, replay or all, not %q", *c)
@@ -175,7 +161,7 @@ func checkSettings(s apitypes.SiteSettings) error {
 		if len(*s.Crawlers) > 100 {
 			return invalid("at most 100 crawler rules")
 		}
-		if err := crawlerRules(s).Check(); err != nil {
+		if err := sites.CrawlerRules(s).Check(); err != nil {
 			return invalid("crawler rule %v", err)
 		}
 	}

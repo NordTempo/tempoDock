@@ -1,6 +1,8 @@
 // Package sites reads a site's Dock Analytics (ADR 0037): its dashboard
-// and breakdowns, pages and custom events, errors and Web Vitals, and how
-// each release of its service changed them (ADR 0119).
+// and breakdowns, pages and custom events, errors and Web Vitals, how
+// each release of its service changed them (ADR 0119), its users,
+// places, bots, sessions, replays, goals and funnels, and the servers
+// that answered it.
 //
 // Core authorizes; a Service never sees an Actor. Core loads the site the
 // caller may read and hands it over as a Site; the Service asks the
@@ -14,6 +16,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -38,6 +41,11 @@ type Host interface {
 	// Settings is a site's settings in force: the defaults with its own
 	// over them.
 	Settings(ctx context.Context, site store.Site) (apitypes.SiteSettings, error)
+	// ServerLabel is how a server is named to a caller: by name to a
+	// platform operator, as the control plane or another server to others.
+	ServerLabel(name string, operator bool) string
+	// PublicIPs are a server's public addresses, where the map places it.
+	PublicIPs(srv store.Server) []string
 }
 
 // Deps is what New needs.
@@ -55,6 +63,9 @@ type Deps struct {
 // Service answers a site's analytics.
 type Service struct {
 	d Deps
+
+	mu      sync.Mutex
+	located map[string]analytics.Located
 }
 
 // New returns a Service.
@@ -106,6 +117,14 @@ func invalid(format string, args ...any) error {
 
 func offline(format string, args ...any) error {
 	return datapanel.Errorf(apitypes.CodeServerOffline, format, args...)
+}
+
+func notFound(format string, args ...any) error {
+	return datapanel.Errorf(apitypes.CodeNotFound, format, args...)
+}
+
+func conflict(format string, args ...any) error {
+	return datapanel.Errorf(apitypes.CodeConflict, format, args...)
 }
 
 func now() time.Time { return time.Now().UTC() }

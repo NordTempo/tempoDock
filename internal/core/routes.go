@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -107,7 +108,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 				continue
 			}
 			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
-			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), *set.Downloads, crawlerRules(set), s.Forwarded}
+			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), *set.Downloads, sites.CrawlerRules(set), s.Forwarded}
 		}
 	}
 	traced, err := c.edgeTraced(ctx, rows, override)
