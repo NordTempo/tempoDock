@@ -21,14 +21,33 @@ func (s *Service) builders(ctx context.Context) (out []store.Server, prod, nonPr
 // with room on their disk. prod and nonProd say whether one of them
 // scans each kind's images.
 func (s *Service) Scanners(servers []store.Server) (out []store.Server, prod, nonProd bool) {
-	for srv := range s.Roles(servers) {
-		if s.d.Host.Runtime(srv.ID) == nil || s.d.Host.DiskFull(srv.ID) {
-			continue
-		}
+	for srv := range s.online(servers) {
 		out = append(out, srv)
 		prod, nonProd = prod || srv.ScansProduction, nonProd || srv.ScansNonProduction
 	}
 	return out, prod, nonProd
+}
+
+// Kinds says whether a builder among servers that may scan now scans
+// each kind's images: Scanners without the list.
+func (s *Service) Kinds(servers []store.Server) (prod, nonProd bool) {
+	for srv := range s.online(servers) {
+		prod, nonProd = prod || srv.ScansProduction, nonProd || srv.ScansNonProduction
+	}
+	return prod, nonProd
+}
+
+func (s *Service) online(servers []store.Server) iter.Seq[store.Server] {
+	return func(yield func(store.Server) bool) {
+		for srv := range s.Roles(servers) {
+			if s.d.Host.Runtime(srv.ID) == nil || s.d.Host.DiskFull(srv.ID) {
+				continue
+			}
+			if !yield(srv) {
+				return
+			}
+		}
+	}
 }
 
 // Roles yields the builders among servers that scan some kind's

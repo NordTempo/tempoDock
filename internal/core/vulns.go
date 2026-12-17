@@ -176,7 +176,7 @@ func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string 
 	for s := range c.scans.Roles(servers) {
 		prod, nonProd = prod || s.ScansProduction, nonProd || s.ScansNonProduction
 	}
-	_, onlineProd, onlineNonProd := c.scans.Scanners(servers)
+	onlineProd, onlineNonProd := c.scans.Kinds(servers)
 	return func(production bool) string {
 		switch {
 		case !anyBuilder:
@@ -481,7 +481,7 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 		}
 		out.Builders = append(out.Builders, b)
 	}
-	_, prod, nonProd := c.scans.Scanners(servers)
+	prod, nonProd := c.scans.Kinds(servers)
 	switch {
 	case !out.Enabled:
 	case len(out.Builders) == 0 && !slices.ContainsFunc(servers, c.canBuild):
