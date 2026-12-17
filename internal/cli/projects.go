@@ -292,15 +292,16 @@ func newEnvironmentCmd(g *globals) *cobra.Command {
 		},
 	}
 	listFlags.add(list, needProject)
-	var kind string
+	var kind, server string
 	create := &cobra.Command{
-		Use:   "create <name> [--kind production|non-production]",
+		Use:   "create <name> [--kind production|non-production] [--server <server>]",
 		Short: "Create an environment; it is placed on a server automatically",
 		Long: `Create an environment. Its kind (production or non-production) never
 changes: an environment named production is production unless --kind says
 otherwise, every other one non-production. It goes to the server the
 project's environments of that kind are on; the first of a kind goes to the
-eligible server with the most free memory.`,
+eligible server with the most free memory. A platform operator may pick the
+server with --server instead.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := parseKind(kind)
@@ -311,7 +312,7 @@ eligible server with the most free memory.`,
 			if err != nil {
 				return err
 			}
-			e, err := send[apitypes.Environment](cmd.Context(), s, http.MethodPost, t.projectPath()+"/environments", apitypes.CreateEnvironmentRequest{Name: args[0], Kind: k})
+			e, err := send[apitypes.Environment](cmd.Context(), s, http.MethodPost, t.projectPath()+"/environments", apitypes.CreateEnvironmentRequest{Name: args[0], Kind: k, Server: server})
 			if err != nil {
 				return err
 			}
@@ -323,6 +324,7 @@ eligible server with the most free memory.`,
 	}
 	createFlags.add(create, needProject)
 	create.Flags().StringVar(&kind, "kind", "", "production or non-production (default: from the name)")
+	create.Flags().StringVar(&server, "server", "", "put it on this server instead of placing it automatically (platform operators)")
 	cmd.AddCommand(list, create, newEnvironmentCloneCmd(g), newEnvironmentDeleteCmd(g), newEnvironmentLockCmd(g), newEnvironmentUnlockCmd(g), newPreviewsCmd(g), newEnvironmentMoveCmd(g),
 		newEnvironmentSleepCmd(g), newEnvironmentWakeCmd(g), newEnvironmentSleepAfterCmd(g))
 	return cmd

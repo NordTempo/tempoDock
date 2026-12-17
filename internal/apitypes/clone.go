@@ -1,10 +1,23 @@
 package apitypes
 
+// CreateEnvironmentRequest creates an environment. It goes where the
+// project's other environments of its kind are; the first of a kind picks
+// the eligible server with the most free memory. Server overrides that,
+// for platform operators only.
+type CreateEnvironmentRequest struct {
+	Name   string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"DNS-safe name"`
+	Kind   EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
+	Server string          `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless the project's environments of the kind are on it already."`
+}
+
 // CloneEnvironmentRequest copies an environment into a new one of the same
 // project (`dock environment clone staging staging-2`, ADR 0022).
 type CloneEnvironmentRequest struct {
 	Name string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"The new environment's DNS-safe name"`
 	Kind EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
+	// Server places the clone on this server instead of automatically,
+	// as CreateEnvironmentRequest.Server does. Platform operators only.
+	Server string `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement (as for creating an environment)"`
 	// Deploy also deploys the images running in the source: by registry
 	// digest when there is one, by local image ID on the same server,
 	// otherwise by their reference. Without it nothing is deployed.

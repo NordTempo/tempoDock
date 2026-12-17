@@ -3734,6 +3734,9 @@
     "project": {
      "short": "p",
      "type": "string"
+    },
+    "server": {
+     "type": "string"
     }
    },
    "examples": [
@@ -4147,6 +4150,9 @@
     "project": {
      "short": "p",
      "type": "string"
+    },
+    "server": {
+     "type": "string"
     }
    },
    "examples": [
@@ -4164,6 +4170,9 @@
     },
     "project": {
      "short": "p",
+     "type": "string"
+    },
+    "server": {
      "type": "string"
     }
    }

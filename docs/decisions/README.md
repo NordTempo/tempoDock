@@ -40,7 +40,7 @@ decided.
 | [0012](0012-name-tempo-dock.md) | Name: Tempo Dock, CLI `dock` | accepted |
 | [0013](0013-homelab-ingress-cloudflare-tunnel.md) | Homelab ingress through Cloudflare Tunnel | accepted; superseded in part by [0036](0036-cloudflare-api.md) |
 | [0014](0014-node-protocol.md) | Node protocol | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md); amended by [0034](0034-registry-object-storage.md), [0036](0036-cloudflare-api.md), [0043](0043-ongoing-health-checks.md), [0050](0050-stop-start-service.md), [0051](0051-registry-credentials.md), [0052](0052-anonymous-volumes-of-served-containers.md), [0070](0070-sleeping-environments.md), [0074](0074-image-vulnerability-scanning.md), [0084](0084-registry-storage-gateway.md), [0102](0102-nodes-over-any-network.md), [0113](0113-builders-set-from-dock.md) |
-| [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | accepted; superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md) |
+| [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | accepted; superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md); amended by [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md) |
 | [0016](0016-database-panel.md) | Database panel | accepted; superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md), [0115](0115-data-access-in-grants.md); amended by [0072](0072-mysql-and-redis-in-the-data-panel.md) |
 | [0017](0017-mcp-endpoint.md) | MCP endpoint | accepted; amended by [0051](0051-registry-credentials.md), [0074](0074-image-vulnerability-scanning.md) |
 | [0018](0018-git-push-deploy.md) | GitHub push-to-deploy | accepted; superseded in part by [0031](0031-github-app.md); amended by [0086](0086-cancel-a-deploy.md) |
@@ -173,6 +173,7 @@ decided.
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
 | [2026-12-16-server-containers](2026-12-16-server-containers.md) | Every container on a server (`dock server containers`) | accepted |
 | [2026-12-16-watch-paths](2026-12-16-watch-paths.md) | Watch paths | accepted |
+| [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md) | Choosing a new environment's server | accepted |
 | [2026-12-17-clickhouse-in-the-data-panel](2026-12-17-clickhouse-in-the-data-panel.md) | ClickHouse in the Data panel | accepted |
 | [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) | Dock's own answers aren't an app's traffic | accepted |
 | [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted |

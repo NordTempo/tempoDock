@@ -127,7 +127,7 @@ func registerProjects(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "create-environment", Method: http.MethodPost, Path: envsPath,
-		Summary: "Create an environment", Description: "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. Scope: deploy.",
+		Summary: "Create an environment", Description: "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. A platform operator may name the `server` instead. Scope: deploy.",
 		Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ProjectPath
@@ -157,7 +157,7 @@ func registerProjects(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "clone-environment", Method: http.MethodPost, Path: envPathT + "/clone",
 		Summary: "Clone an environment", Tags: tags, DefaultStatus: http.StatusCreated, Errors: withOffline,
-		Description: "Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. " +
+		Description: "Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind, or on the `server` a platform operator names. " +
 			"Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. " +
 			"Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {

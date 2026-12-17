@@ -288,7 +288,7 @@ func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreatePr
 		if p, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: req.Name}); err != nil {
 			return err
 		}
-		_, err = c.createEnv(ctx, q, p, "production", apitypes.KindProduction)
+		_, err = c.createEnv(ctx, q, p, "production", apitypes.KindProduction, "")
 		return err
 	})
 	if store.IsUnique(err) {
@@ -304,8 +304,8 @@ func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreatePr
 // createEnv places and creates an environment; call it in a transaction
 // so the placement and the environment are recorded together. A
 // production environment starts locked when its org says so (ADR 0044).
-func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project, name string, kind apitypes.EnvironmentKind) (store.Environment, error) {
-	serverID, err := c.placeEnvironment(ctx, q, p, kind)
+func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project, name string, kind apitypes.EnvironmentKind, server string) (store.Environment, error) {
+	serverID, err := c.placeEnvironment(ctx, q, p, kind, server)
 	if err != nil {
 		return store.Environment{}, err
 	}
@@ -370,7 +370,8 @@ func (c *Core) GetEnvironment(ctx context.Context, a Actor, ref EnvRef) (apitype
 	return out, nil
 }
 
-// CreateEnvironment creates an environment and places it on a server.
+// CreateEnvironment creates an environment and places it on a server:
+// req.Server when an operator chose one, otherwise automatically.
 func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, req apitypes.CreateEnvironmentRequest) (apitypes.Environment, error) {
 	p, err := c.projectFor(ctx, a, project, apitypes.ScopeDeploy, "creating an environment")
 	if err != nil {
@@ -389,9 +390,12 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 	if !validKind(kind) {
 		return apitypes.Environment{}, invalid("kind must be production or non_production")
 	}
+	if err := a.mayChooseServer(req.Server); err != nil {
+		return apitypes.Environment{}, err
+	}
 	var e store.Environment
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err = c.createEnv(ctx, q, p, req.Name, kind)
+		e, err = c.createEnv(ctx, q, p, req.Name, kind, req.Server)
 		return err
 	})
 	if store.IsUnique(err) {
