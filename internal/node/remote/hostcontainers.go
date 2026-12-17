@@ -97,7 +97,7 @@ func (c *Client) ControlContainer(ctx context.Context, req node.ContainerControl
 	if err := c.needProtocol(ctx, ControlContainerProtocol, "start, stop or remove containers Dock doesn't manage"); err != nil {
 		return err
 	}
-	_, err := unaryCall[empty](ctx, c, opControlContainer, controlContainerRequest{ID: req.ID, Action: string(req.Action), TimeoutMS: req.Timeout.Milliseconds()})
+	_, err := callWithLogs[empty](ctx, c, opControlContainer, req.Timeout+c.hub.callTimeout(), controlContainerRequest{ID: req.ID, Action: string(req.Action), TimeoutMS: req.Timeout.Milliseconds()}, nil, nil)
 	return err
 }
 

@@ -123,8 +123,9 @@ func (r *Runtime) ControlContainer(_ context.Context, req node.ContainerControl)
 }
 
 // ForeignLogs implements node.Host: three lines for a container
-// AddOtherContainers added.
-func (r *Runtime) ForeignLogs(_ context.Context, id string, _ node.LogOptions) (<-chan node.LogLine, error) {
+// AddOtherContainers added; following, the stream then stays open until
+// ctx ends.
+func (r *Runtime) ForeignLogs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
 	r.mu.Lock()
 	o, ok := r.others[id]
 	r.mu.Unlock()
@@ -136,6 +137,13 @@ func (r *Runtime) ForeignLogs(_ context.Context, id string, _ node.LogOptions) (
 	for i, text := range []string{"starting " + o.Name, "listening", "ready"} {
 		ch <- node.LogLine{Time: now.Add(time.Duration(i-3) * time.Second), Stream: "stdout", Text: text}
 	}
-	close(ch)
+	if !opts.Follow {
+		close(ch)
+		return ch, nil
+	}
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
 	return ch, nil
 }

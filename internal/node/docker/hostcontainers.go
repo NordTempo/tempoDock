@@ -73,7 +73,7 @@ func hostPorts(ps []container.PortSummary) []node.HostPort {
 
 // ControlContainer implements node.Host.
 func (r *Runtime) ControlContainer(ctx context.Context, req node.ContainerControl) error {
-	name, err := r.foreign(ctx, req.ID)
+	name, _, err := r.foreign(ctx, req.ID)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (r *Runtime) ControlContainer(ctx context.Context, req node.ContainerContro
 	case node.ContainerRemove:
 		_, err = r.cli.ContainerRemove(ctx, req.ID, client.ContainerRemoveOptions{})
 		if cerrdefs.IsConflict(err) {
-			return fmt.Errorf("container %s is running; stop it first", name)
+			return fmt.Errorf("container %s can't be removed while it runs, restarts or is paused; stop it first", name)
 		}
 	default:
 		return fmt.Errorf("unknown container action %q", req.Action)
@@ -101,29 +101,31 @@ func (r *Runtime) ControlContainer(ctx context.Context, req node.ContainerContro
 
 // ForeignLogs implements node.Host.
 func (r *Runtime) ForeignLogs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
-	if _, err := r.foreign(ctx, id); err != nil {
+	_, tty, err := r.foreign(ctx, id)
+	if err != nil {
 		return nil, err
 	}
-	return r.streamLogs(ctx, id, opts)
+	return r.streamLogs(ctx, id, opts, tty)
 }
 
-// foreign returns the name of a container Dock doesn't manage, or
-// ErrNotFound (wrapped) for one it does or one that isn't there.
-func (r *Runtime) foreign(ctx context.Context, id string) (string, error) {
+// foreign returns the name of a container Dock doesn't manage and
+// whether it has a TTY, or ErrNotFound (wrapped) for one Dock manages or
+// one that isn't there.
+func (r *Runtime) foreign(ctx context.Context, id string) (name string, tty bool, err error) {
 	res, err := r.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
-		return "", notFound("container", id)
+		return "", false, notFound("container", id)
 	}
 	if err != nil {
-		return "", fmt.Errorf("inspect container %s: %w", id, err)
+		return "", false, fmt.Errorf("inspect container %s: %w", id, err)
 	}
-	name := strings.TrimPrefix(res.Container.Name, "/")
+	name = strings.TrimPrefix(res.Container.Name, "/")
 	var labels map[string]string
-	if res.Container.Config != nil {
-		labels = res.Container.Config.Labels
+	if cfg := res.Container.Config; cfg != nil {
+		labels, tty = cfg.Labels, cfg.Tty
 	}
 	if isManaged(labels) || name == registryContainer {
-		return "", fmt.Errorf("container %s is Dock's, not one to manage from here: %w", name, node.ErrNotFound)
+		return "", false, fmt.Errorf("container %s is Dock's, not one to manage from here: %w", name, node.ErrNotFound)
 	}
-	return name, nil
+	return name, tty, nil
 }

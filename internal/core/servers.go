@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -942,7 +943,7 @@ func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apit
 	slices.SortStableFunc(out.Containers, func(a, b apitypes.ServerContainer) int {
 		return cmp.Or(cmp.Compare(ownerOrder[a.Owner], ownerOrder[b.Owner]), cmp.Compare(a.Name, b.Name))
 	})
-	if err := mayActOnContainers(a, srv); err != nil {
+	if err := cmp.Or(mayActOnContainers(a, srv), c.nodeTooOld(srv, remote.ControlContainerProtocol, "act on containers Dock doesn't manage")); err != nil {
 		out.ActionsBlocked = err.Error()
 	} else {
 		out.Actions = true
@@ -1120,23 +1121,42 @@ func mayActOnContainers(a Actor, srv store.Server) error {
 // Dock doesn't manage on a server, by name or ID: a person holding
 // servers.shell, recently confirmed, on a server whose root shell is on.
 func (c *Core) ControlServerContainer(ctx context.Context, a Actor, server, container string, action node.ContainerAction) error {
+	if err := a.requireRecent(actionContainers); err != nil {
+		return err
+	}
 	srv, rt, h, err := c.foreignContainer(ctx, a, server, container)
 	if err != nil {
 		return err
 	}
-	if err := a.requireRecent(actionContainers); err != nil {
-		return err
-	}
-	if action == node.ContainerRemove && h.State == string(node.StateRunning) {
-		return conflict("container %s is running; stop it first", h.Name)
+	if action == node.ContainerRemove && !slices.Contains(removable, h.State) {
+		return conflict("container %s is %s; stop it first", h.Name, h.State)
 	}
 	if err := rt.ControlContainer(ctx, node.ContainerControl{ID: h.ID, Action: action, Timeout: containerStopTimeout}); err != nil {
-		return c.nodeErr(srv.ID, err)
+		return c.dockerRefused(srv.ID, err)
 	}
 	audit := containerAudit[action]
 	c.audit(ctx, a.platform(), audit.action, nil, nil, "server "+srv.Name,
 		fmt.Sprintf("%s container %s (%s) on server %s", audit.verb, h.Name, h.Image, srv.Name))
 	return nil
+}
+
+// removable are the states Docker removes a container in without force.
+var removable = []string{"created", "exited", "dead"}
+
+// dockerRefused says why a server refused an action on a container: it
+// went offline, the container is gone (or turned out to be Dock's), or
+// Docker's own reason, such as a port already taken.
+func (c *Core) dockerRefused(serverID int64, err error) error {
+	err = c.nodeErr(serverID, err)
+	switch {
+	case CodeOf(err) != apitypes.CodeInternal:
+		return err
+	case errors.Is(err, node.ErrNotFound):
+		return notFound("%v", err)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	}
+	return conflict("%v", err)
 }
 
 var containerAudit = map[node.ContainerAction]struct{ action, verb string }{
@@ -1157,12 +1177,18 @@ func (c *Core) ServerContainerLogs(ctx context.Context, a Actor, server, contain
 	c.audit(ctx, a.platform(), "server.container.logs", nil, nil, "server "+srv.Name,
 		fmt.Sprintf("read the logs of container %s (%s) on server %s", h.Name, h.Image, srv.Name))
 	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.LogLine) error) error {
+		ctx, unhold := c.hostShells.hold(ctx, srv.ID)
+		defer unhold()
 		lines, err := rt.ForeignLogs(ctx, h.ID, node.LogOptions{Follow: q.Follow, Tail: q.Tail, Since: q.Since})
 		if err != nil {
-			return c.nodeErr(srv.ID, err)
+			return c.dockerRefused(srv.ID, err)
 		}
 		ready()
-		return sendLogs(lines, nil, q, send)
+		err = sendLogs(lines, nil, q, send)
+		if errors.Is(context.Cause(ctx), errHostShellOff) {
+			return errHostShellOff
+		}
+		return err
 	})), nil
 }
 
@@ -1190,17 +1216,42 @@ func (c *Core) foreignContainer(ctx context.Context, a Actor, server, ref string
 	if err != nil {
 		return srv, nil, node.HostContainer{}, c.nodeErr(srv.ID, err)
 	}
-	i := slices.IndexFunc(all, func(h node.HostContainer) bool {
-		return h.Name == ref || h.ID == ref || len(ref) >= 12 && strings.HasPrefix(h.ID, ref)
-	})
-	if i < 0 {
-		return srv, nil, node.HostContainer{}, notFound("server %s has no container %q", srv.Name, ref)
+	h, err := findContainer(srv.Name, all, ref)
+	if err != nil {
+		return srv, nil, node.HostContainer{}, err
 	}
-	h := all[i]
 	if owner, _ := c.containerOwner(h, srv.Local); owner != apitypes.OwnerNone {
 		return srv, nil, node.HostContainer{}, conflict("container %s is %s; Dock acts here only on containers it doesn't manage", h.Name, ownerWords[owner])
 	}
 	return srv, rt, h, nil
+}
+
+// findContainer finds ref as Docker does: a full ID, then a name, then
+// the one ID starting with it (12 characters or more).
+func findContainer(server string, all []node.HostContainer, ref string) (node.HostContainer, error) {
+	for _, match := range []func(node.HostContainer) bool{
+		func(h node.HostContainer) bool { return h.ID == ref },
+		func(h node.HostContainer) bool { return h.Name == ref },
+	} {
+		if i := slices.IndexFunc(all, match); i >= 0 {
+			return all[i], nil
+		}
+	}
+	var found []node.HostContainer
+	if len(ref) >= 12 {
+		for _, h := range all {
+			if strings.HasPrefix(h.ID, ref) {
+				found = append(found, h)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return node.HostContainer{}, notFound("server %s has no container %q", server, ref)
+	case 1:
+		return found[0], nil
+	}
+	return node.HostContainer{}, invalid("%q starts the IDs of %d containers on server %s; give more of it", ref, len(found), server)
 }
 
 var ownerWords = map[apitypes.ContainerOwner]string{

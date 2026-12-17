@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -88,6 +89,7 @@ func TestControlServerContainer(t *testing.T) {
 	h.rt.AddOtherContainers(
 		node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"},
 		node.HostContainer{ID: "o2", Name: "dock-registry", Image: "registry:3", State: "running"},
+		node.HostContainer{ID: "o3", Name: "looper", Image: "looper", State: "restarting"},
 	)
 	console := operatorSession(t, h)
 	srv := h.c.localName()
@@ -107,8 +109,10 @@ func TestControlServerContainer(t *testing.T) {
 	if err := h.c.ControlServerContainer(h.ctx, age(t, h, console).a, srv, "plex", node.ContainerStop); CodeOf(err) != apitypes.CodeReauthRequired {
 		t.Fatalf("a sign-in not confirmed recently: %v", err)
 	}
-	if err := h.c.ControlServerContainer(h.ctx, console.a, srv, "plex", node.ContainerRemove); CodeOf(err) != apitypes.CodeConflict {
-		t.Fatalf("removed a running container: %v", err)
+	for _, name := range []string{"plex", "looper"} {
+		if err := h.c.ControlServerContainer(h.ctx, console.a, srv, name, node.ContainerRemove); CodeOf(err) != apitypes.CodeConflict {
+			t.Fatalf("removed %s, not stopped: %v", name, err)
+		}
 	}
 	_, webID := h.activeContainer(web)
 	for _, name := range []string{"dock-registry", webID} {
@@ -150,5 +154,49 @@ func TestServerContainerLogs(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"starting plex", "listening", "ready"}) || len(h.platformAudit("server.container.logs")) != 1 {
 		t.Fatalf("logs = %q", got)
+	}
+}
+
+// Following a container's logs ends when its server's shell is turned off.
+func TestServerContainerLogsEndWithTheShell(t *testing.T) {
+	h := newHarness(t)
+	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
+	console := operatorSession(t, h)
+	srv := h.shellServer()
+	stream, err := h.c.ServerContainerLogs(h.ctx, console.a, srv, "plex", LogQuery{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- stream(h.ctx, func() { close(ready) }, func(...apitypes.LogLine) error { return nil })
+	}()
+	<-ready
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, errHostShellOff) {
+			t.Fatalf("stream ended with %v, want errHostShellOff", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the logs kept following with the shell off")
+	}
+}
+
+func TestFindContainer(t *testing.T) {
+	all := []node.HostContainer{
+		{ID: "aaaaaaaaaaaa1111", Name: "one"},
+		{ID: "aaaaaaaaaaaa2222", Name: "aaaaaaaaaaaa1111"},
+	}
+	for ref, want := range map[string]string{"aaaaaaaaaaaa1111": "one", "aaaaaaaaaaaa2": "aaaaaaaaaaaa1111", "one": "one"} {
+		if h, err := findContainer("s", all, ref); err != nil || h.Name != want {
+			t.Errorf("%q found %q, %v; want %q", ref, h.Name, err, want)
+		}
+	}
+	if _, err := findContainer("s", all, "aaaaaaaaaaaa"); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("an ambiguous prefix = %v", err)
 	}
 }
