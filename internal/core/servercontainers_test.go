@@ -157,13 +157,25 @@ func TestServerContainerLogs(t *testing.T) {
 	}
 }
 
-// Following a container's logs ends when its server's shell is turned off.
+// Following a container's logs ends when its server's shell is turned
+// off, and doesn't start if it went off after the stream was asked for.
 func TestServerContainerLogsEndWithTheShell(t *testing.T) {
 	h := newHarness(t)
 	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
 	console := operatorSession(t, h)
 	srv := h.shellServer()
 	stream, err := h.c.ServerContainerLogs(h.ctx, console.a, srv, "plex", LogQuery{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream(h.ctx, func() { t.Error("opened with the shell turned off after it was asked for") }, func(...apitypes.LogLine) error { return nil }); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("a stream asked for before the shell went off = %v", err)
+	}
+	h.shellServer()
+	stream, err = h.c.ServerContainerLogs(h.ctx, console.a, srv, "plex", LogQuery{Follow: true})
 	if err != nil {
 		t.Fatal(err)
 	}

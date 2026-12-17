@@ -1179,6 +1179,13 @@ func (c *Core) ServerContainerLogs(ctx context.Context, a Actor, server, contain
 	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.LogLine) error) error {
 		ctx, unhold := c.hostShells.hold(ctx, srv.ID)
 		defer unhold()
+		now, err := c.store.GetServer(ctx, srv.ID)
+		if err != nil {
+			return err
+		}
+		if err := mayActOnContainers(a, now); err != nil {
+			return err
+		}
 		lines, err := rt.ForeignLogs(ctx, h.ID, node.LogOptions{Follow: q.Follow, Tail: q.Tail, Since: q.Since})
 		if err != nil {
 			return c.dockerRefused(srv.ID, err)
