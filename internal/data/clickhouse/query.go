@@ -16,10 +16,12 @@ import (
 const frameMaxBytes = 1 << 20
 
 // Query runs one read statement as the reader (masked calls as the
-// masked reader, which can't select sensitive columns) and streams its
-// rows as they arrive. The server stops at the row cap and the statement
-// timeout (max_result_rows, max_execution_time); stopping early (the
-// byte cap, a caller gone) closes the request, which cancels the query.
+// masked reader, which can't select sensitive columns), with the
+// service's database as the current one, and streams its rows as they
+// arrive. The server stops at the row cap and the statement timeout
+// (max_result_rows, max_execution_time, which the users' constraints keep
+// a query from raising); stopping early (the byte cap, a caller gone)
+// closes the request, which cancels the query.
 func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apitypes.DataQueryRequest, send func(apitypes.DataQueryFrame) error) (data.QueryStats, error) {
 	start := time.Now()
 	stats := data.QueryStats{Outcome: apitypes.OutcomeOK}
@@ -53,11 +55,14 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 	// the context is for a server that doesn't answer.
 	qctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
-	r, err := e.query(qctx, t, cred, sql, url.Values{
-		"max_execution_time":   {strconv.Itoa(int(timeout.Seconds()))},
-		"max_result_rows":      {strconv.Itoa(limit + 1)},
-		"result_overflow_mode": {"break"},
-	})
+	settings := url.Values{
+		"max_execution_time": {strconv.Itoa(int(timeout.Seconds()))},
+		"max_result_rows":    {strconv.Itoa(limit + 1)},
+	}
+	if t.Database != "" {
+		settings.Set("database", t.Database)
+	}
+	r, err := e.query(qctx, t, cred, sql, settings)
 	if err != nil {
 		stats.Duration = time.Since(start)
 		if errors.Is(err, data.ErrNotSetUp) || errors.Is(err, data.ErrUnreachable) && qctx.Err() == nil {

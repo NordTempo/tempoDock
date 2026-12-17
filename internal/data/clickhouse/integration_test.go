@@ -121,10 +121,12 @@ var sensitive = []apitypes.DataColumnRef{{Schema: "app", Table: "events", Column
 
 func browseTarget(t *testing.T, e *Engine) data.Target {
 	return setUp(t, e, 2, sensitive,
-		"DROP VIEW IF EXISTS app.recent", "DROP TABLE IF EXISTS app.events", "DROP DATABASE IF EXISTS other",
+		"DROP VIEW IF EXISTS app.recent", "DROP TABLE IF EXISTS app.emails", "DROP TABLE IF EXISTS app.events", "DROP DATABASE IF EXISTS other",
 		"CREATE TABLE app.events (id UInt64, at DateTime, email String, path LowCardinality(String), n Nullable(Int32), tags Array(String), price Decimal(10, 2), double_n Int64 MATERIALIZED id * 2, INDEX path_idx path TYPE bloom_filter GRANULARITY 1) ENGINE = MergeTree ORDER BY (at, id) COMMENT 'page views'",
 		"INSERT INTO app.events (id, at, email, path, n, tags, price) SELECT number, toDateTime('2026-12-17 10:00:00') + number, concat('u', toString(number), '@example.com'), concat('/p', toString(number % 3)), if(number % 2 = 0, NULL, toInt32(number)), ['a', 'b'], 1.5 FROM numbers(30)",
 		"CREATE VIEW app.recent AS SELECT id, email FROM app.events WHERE id > 25",
+		"DROP TABLE IF EXISTS app.emails",
+		"CREATE MATERIALIZED VIEW app.emails ENGINE = MergeTree ORDER BY e POPULATE AS SELECT email AS e FROM app.events",
 		"CREATE DATABASE other",
 		"CREATE TABLE other.kv (k String, v String) ENGINE = MergeTree ORDER BY k",
 		"INSERT INTO other.kv VALUES ('a', 'b')")
@@ -148,7 +150,7 @@ func TestIntegrationBrowse(t *testing.T) {
 	if ev.Kind != apitypes.TableKindTable || ev.EstimatedRows != 30 || ev.Editable || len(ev.PrimaryKey) != 0 || ev.Comment != "page views" {
 		t.Errorf("events: %+v", ev)
 	}
-	if kv.Name != "kv" || recent.Kind != apitypes.TableKindView || len(byName) != 3 {
+	if kv.Name != "kv" || recent.Kind != apitypes.TableKindView || byName["app.emails"].Kind != apitypes.TableKindMatView || len(byName) != 4 {
 		t.Errorf("tables: %v", byName)
 	}
 	cols := map[string]apitypes.DataColumn{}
@@ -203,8 +205,21 @@ func TestIntegrationBrowse(t *testing.T) {
 	if err != nil || len(page.Rows) != 1 || strings.Count(string(page.Rows[0]), data.MaskedCell) != 2 {
 		t.Errorf("masked page: %v, %v", page.Rows, err)
 	}
-	if _, err := e.Page(ctx, tg, masked, apitypes.DataPageRequest{Table: "app.recent"}); !errors.Is(err, data.ErrInvalid) {
-		t.Errorf("a masked view: %v", err)
+	for _, view := range []string{"app.recent", "app.emails"} {
+		if _, err := e.Page(ctx, tg, masked, apitypes.DataPageRequest{Table: view}); !errors.Is(err, data.ErrInvalid) {
+			t.Errorf("masked %s: %v", view, err)
+		}
+	}
+	// Grants sync again without a gap, and a missing default database
+	// doesn't stop the panel.
+	if _, err := e.SyncGrants(ctx, tg, owner, sensitive); err != nil {
+		t.Fatal(err)
+	}
+	gone := tg
+	gone.Database = "missing"
+	e.Forget(gone.ServiceID)
+	if _, err := e.Page(ctx, gone, data.Call{}, apitypes.DataPageRequest{Table: "other.kv"}); err != nil {
+		t.Errorf("a missing default database: %v", err)
 	}
 	if _, err := e.Page(ctx, tg, masked, apitypes.DataPageRequest{Table: "app.events", Order: "email"}); !errors.Is(err, data.ErrInvalid) {
 		t.Errorf("masked sort: %v", err)
@@ -297,6 +312,14 @@ func TestIntegrationQuery(t *testing.T) {
 	frames, _ = query(t, e, tg, masked, apitypes.DataQueryRequest{SQL: "SELECT double_n FROM events"})
 	if f := last(frames); f.Type != apitypes.FrameError {
 		t.Errorf("masked materialized column: %+v", f)
+	}
+	frames, _ = query(t, e, tg, data.Call{}, apitypes.DataQueryRequest{SQL: "SELECT number FROM numbers(100000000) SETTINGS max_result_rows = 0, max_execution_time = 0"})
+	if f := last(frames); f.Type != apitypes.FrameError {
+		t.Errorf("lifting the limits: %+v", f)
+	}
+	frames, _ = query(t, e, tg, masked, apitypes.DataQueryRequest{SQL: "SELECT e FROM emails"})
+	if f := last(frames); f.Type != apitypes.FrameError {
+		t.Errorf("masked materialized view: %+v", f)
 	}
 	frames, _ = query(t, e, tg, masked, apitypes.DataQueryRequest{SQL: "SELECT * FROM recent"})
 	if f := last(frames); f.Type != apitypes.FrameError {

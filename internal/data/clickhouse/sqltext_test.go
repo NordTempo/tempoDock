@@ -17,13 +17,15 @@ func TestReadStatement(t *testing.T) {
 		"SELECT 'FORMAT CSV' AS s":             "SELECT 'FORMAT CSV' AS s",
 		"SELECT `format` FROM t # a comment":   "SELECT `format` FROM t",
 		"SELECT 'it\\'s' /* note */ ;":         "SELECT 'it\\'s'",
+		"SELECT format FROM t":                 "SELECT format FROM t",
+		"SELECT 1 AS format FROM t":            "SELECT 1 AS format FROM t",
 	} {
 		got, err := readStatement(sql)
 		if err != nil || got != want {
 			t.Errorf("%q: %q, %v", sql, got, err)
 		}
 	}
-	for _, sql := range []string{"", "-- only", "INSERT INTO t VALUES (1)", "ALTER TABLE t DELETE WHERE 1", "SELECT 1 FORMAT CSV", "SELECT 1 INTO OUTFILE 'x'", "SELECT 'open"} {
+	for _, sql := range []string{"", "-- only", "INSERT INTO t VALUES (1)", "ALTER TABLE t DELETE WHERE 1", "SELECT 1 FORMAT CSV", "SELECT 1 FORMAT JSON SETTINGS a = 1", "SELECT 1 INTO OUTFILE 'x'", "SELECT 'open"} {
 		if _, err := readStatement(sql); !errors.Is(err, data.ErrInvalid) {
 			t.Errorf("%q: %v", sql, err)
 		}

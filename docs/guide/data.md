@@ -245,10 +245,13 @@ read.
   arrays, maps and tuples as their JSON text.
 - **SQL** runs one read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `EXPLAIN`,
   `EXISTS`), without `FORMAT` or `INTO OUTFILE`. The server stops at the
-  row limit and the timeout.
+  row limit and the timeout, and a query's `SETTINGS` can lower them, not
+  lift them.
 - Callers who see sensitive columns masked read through a user without
-  them: name the columns you need instead of `*`, and views, which could
-  read masked columns, are closed to them. There is no Health tab.
+  them: name the columns you need instead of `*`. Views and materialized
+  views, which could read masked columns, are closed to them, and so are
+  `MATERIALIZED` and `ALIAS` columns of tables with a sensitive column.
+  There is no Health tab.
 
 ## Connecting from your machine
 

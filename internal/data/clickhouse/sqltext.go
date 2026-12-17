@@ -134,6 +134,8 @@ func closeQuote(s string, i int) (int, bool) {
 	return 0, false
 }
 
+func isWord(w string) bool { return w != "" && (isIdentChar(w[0]) || w[0] >= 0x80) }
+
 func isIdentChar(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
@@ -202,7 +204,7 @@ func readStatement(sql string) (string, error) {
 	}
 	for i := 0; i+1 < len(words); i++ {
 		switch {
-		case words[i] == "format" && words[i+1] != "(":
+		case words[i] == "format" && isWord(words[i+1]) && (i+2 == len(words) || words[i+2] == "settings"):
 			return "", fmt.Errorf("%w: FORMAT isn't available here: the panel reads rows in its own format", data.ErrInvalid)
 		case words[i] == "into" && words[i+1] == "outfile":
 			return "", fmt.Errorf("%w: INTO OUTFILE isn't available here", data.ErrInvalid)

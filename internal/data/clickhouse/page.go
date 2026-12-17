@@ -38,9 +38,11 @@ type cursor struct {
 var errBadCursor = fmt.Errorf("%w: the cursor doesn't belong to this table, order and filter; start from the first page", data.ErrInvalid)
 
 // Page reads one page as the reader, by offset (up to maxOffset) in the
-// requested order, then the table's sorting key. Masked calls see their
-// sensitive columns as masked cells, can't filter or sort by them and
-// can't read views.
+// requested order, then the table's sorting key, then every column the
+// page shows that can be sorted, so pages don't overlap where the order
+// ties. Masked calls see their sensitive columns as masked cells, can't
+// filter or sort by them, get no sorting key that may hold one, and can't
+// read views or materialized views.
 func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apitypes.DataPageRequest) (apitypes.DataPage, error) {
 	if req.Where != "" {
 		return apitypes.DataPage{}, fmt.Errorf("%w: where is for MongoDB; use filters", data.ErrInvalid)
@@ -57,7 +59,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	if err := checkMaskedUse(req, masked); err != nil {
 		return apitypes.DataPage{}, err
 	}
-	if c.Masked && len(c.Sensitive) > 0 && tm.Kind == apitypes.TableKindView {
+	if c.Masked && len(c.Sensitive) > 0 && tm.Kind != apitypes.TableKindTable {
 		return apitypes.DataPage{}, fmt.Errorf("%w: %s is a view, and views can read sensitive columns, which your access shows masked; read its tables instead", data.ErrInvalid, tm.Name)
 	}
 	plan, err := planPage(tm, req, masked)
@@ -68,7 +70,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	if err != nil {
 		return apitypes.DataPage{}, err
 	}
-	rows, err := e.cells(ctx, t, cred, plan.sql)
+	rows, err := e.cells(ctx, t, cred, plan.sql, nil)
 	if err != nil {
 		return apitypes.DataPage{}, dbError(err)
 	}
@@ -132,8 +134,13 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 		}
 		order = append(order, o)
 	}
-	if tm.sortingKey != "" {
+	if tm.sortingKey != "" && len(masked) == 0 {
 		order = append(order, tm.sortingKey)
+	}
+	for i, col := range tm.Columns {
+		if plan.src[i] >= 0 && sortable(col.Type) {
+			order = append(order, quoteIdent(col.Name))
+		}
 	}
 
 	where, err := compileFilters(tm, req.Filters)
@@ -174,6 +181,17 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 	}
 	plan.sql = b.String()
 	return plan, nil
+}
+
+// sortable reports whether ORDER BY takes a column of type t: not maps,
+// JSON or aggregate states.
+func sortable(t string) bool {
+	for _, word := range []string{"Map(", "JSON", "Object(", "Dynamic", "Variant(", "AggregateFunction("} {
+		if strings.Contains(t, word) {
+			return false
+		}
+	}
+	return true
 }
 
 func whereClause(conds []string) string {

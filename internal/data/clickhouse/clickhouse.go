@@ -46,8 +46,17 @@ import (
 const (
 	connectTimeout = 10 * time.Second
 	maxLine        = 16 << 20
+	maxGrantSQL    = 16 << 20
 	minVersion     = 230800
 )
+
+// userSettings are Dock's users' settings: readonly = 2 lets a query set
+// its limits but never write, and the constraints keep a console query
+// from lifting the row cap and timeout the panel sets (a SETTINGS clause
+// may lower them, never raise or clear them). Without a value set,
+// neither limit applies, so the engine's own reads aren't cut short.
+var userSettings = fmt.Sprintf(" SETTINGS readonly = 2, max_execution_time MIN 1 MAX %d, max_result_rows MIN 1 MAX %d, result_overflow_mode = 'break' CONST",
+	int(apitypes.DataQueryMaxTimeout.Seconds()), apitypes.DataQueryMaxLimit+1)
 
 // systemDBs are ClickHouse's own databases, never shown or granted.
 var systemDBs = []string{"system", "information_schema", "INFORMATION_SCHEMA"}
@@ -178,7 +187,8 @@ type rows struct {
 	err   error
 }
 
-// Next returns the next row's cells, nil at the end or on an error (Err).
+// Next returns the next row's cells, nil at the end or on an error (Err):
+// an __exception__ block, or a "Code: ..." line from older servers.
 func (r *rows) Next() []json.RawMessage {
 	if r.err != nil {
 		return nil
@@ -199,6 +209,10 @@ func (r *rows) Next() []json.RawMessage {
 	}
 	if string(line) == "__exception__" {
 		r.err = r.exception()
+		return nil
+	}
+	if bytes.HasPrefix(line, []byte("Code: ")) {
+		r.err = parseError("", line)
 		return nil
 	}
 	var cells []json.RawMessage
@@ -258,9 +272,6 @@ func (e *Engine) query(ctx context.Context, t data.Target, cred data.Credentials
 		"session_timezone":                             {"UTC"},
 		"log_comment":                                  {data.AppName},
 	}
-	if t.Database != "" {
-		params.Set("database", t.Database)
-	}
 	maps.Copy(params, settings)
 	select {
 	case e.slots <- struct{}{}:
@@ -318,15 +329,15 @@ func (r *releaser) Close() error {
 	return err
 }
 
-// cells runs sql and reads every row, for small results: the engine's
-// own queries and pages.
-func (e *Engine) cells(ctx context.Context, t data.Target, cred data.Credentials, sql string) ([][]json.RawMessage, error) {
+// cells runs sql with settings and reads every row, for small results:
+// the engine's own queries and pages.
+func (e *Engine) cells(ctx context.Context, t data.Target, cred data.Credentials, sql string, settings url.Values) ([][]json.RawMessage, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, data.CallTimeout)
 		defer cancel()
 	}
-	r, err := e.query(ctx, t, cred, sql, nil)
+	r, err := e.query(ctx, t, cred, sql, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +351,7 @@ func (e *Engine) cells(ctx context.Context, t data.Target, cred data.Credentials
 
 // all is cells as text (NULL as "").
 func (e *Engine) all(ctx context.Context, t data.Target, cred data.Credentials, sql string) ([][]string, error) {
-	rows, err := e.cells(ctx, t, cred, sql)
+	rows, err := e.cells(ctx, t, cred, sql, nil)
 	out := make([][]string, len(rows))
 	for i, row := range rows {
 		out[i] = make([]string, len(row))
@@ -481,7 +492,7 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, _ data
 		if err != nil {
 			return info, err
 		}
-		if err := e.exec(ctx, t, owner, "CREATE USER OR REPLACE "+quoteIdent(u.User)+" IDENTIFIED WITH sha256_password BY "+pw+" SETTINGS readonly = 2"); err != nil {
+		if err := e.exec(ctx, t, owner, "CREATE USER OR REPLACE "+quoteIdent(u.User)+" IDENTIFIED WITH sha256_password BY "+pw+userSettings); err != nil {
 			return info, fmt.Errorf("create %s as %s: %w", u.User, owner.User, err)
 		}
 	}
@@ -496,10 +507,11 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, _ data
 
 // readerGrants give the reader SELECT on every database but ClickHouse's
 // own, those created later too (a partial revoke), and on the system
-// table of indexes, which the schema reads.
+// table of indexes, which the schema reads. Running them again changes
+// nothing, so the reader never loses a grant while they run.
 func readerGrants() []string {
 	r := quoteIdent(string(data.RoleReader))
-	stmts := []string{"REVOKE ALL ON *.* FROM " + r, "GRANT SELECT ON *.* TO " + r}
+	stmts := []string{"GRANT SELECT ON *.* TO " + r}
 	for _, db := range systemDBs {
 		stmts = append(stmts, "REVOKE SELECT ON "+quoteIdent(db)+".* FROM "+r)
 	}
@@ -509,8 +521,9 @@ func readerGrants() []string {
 // SyncGrants gives the reader its grants (readerGrants) and the masked
 // reader SELECT on every column but the sensitive ones (and, in tables
 // with any, the MATERIALIZED and ALIAS ones, which may be computed from
-// them), per table (views: none), revoking what was there first, as the owner, one statement at a
-// time: ClickHouse has no transactions for grants.
+// them), per table, never on views or materialized views, as the owner.
+// The masked reader's grants are replaced in one statement, so it never
+// holds none or both.
 func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Credentials, sensitive []apitypes.DataColumnRef) (string, error) {
 	cat, err := e.readCatalog(ctx, t, owner)
 	if err != nil {
@@ -523,9 +536,9 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 		for _, s := range sensitive {
 			marks[[3]string{s.Schema, s.Table, s.Column}] = true
 		}
-		stmts = append(stmts, "REVOKE ALL ON *.* FROM "+masked)
+		var grants []string
 		for _, tb := range cat.tables {
-			if tb.Kind == apitypes.TableKindView {
+			if tb.Kind != apitypes.TableKindTable {
 				continue
 			}
 			hidden := map[string]bool{}
@@ -541,12 +554,17 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 				}
 			}
 			if len(cols) > 0 {
-				stmts = append(stmts, "GRANT SELECT("+strings.Join(cols, ", ")+") ON "+quoteTable(tb.Schema, tb.Name)+" TO "+masked)
+				grants = append(grants, "SELECT("+strings.Join(cols, ", ")+") ON "+quoteTable(tb.Schema, tb.Name))
 			}
+		}
+		if len(grants) == 0 {
+			stmts = append(stmts, "REVOKE ALL ON *.* FROM "+masked)
+		} else {
+			stmts = append(stmts, "GRANT "+strings.Join(grants, ", ")+" TO "+masked+" WITH REPLACE OPTION")
 		}
 	}
 	for _, s := range stmts {
-		if err := e.exec(ctx, t, owner, s); err != nil {
+		if _, err := e.cells(ctx, t, owner, s, url.Values{"max_query_size": {strconv.Itoa(maxGrantSQL)}}); err != nil {
 			return "", fmt.Errorf("sync grants as %s: %w", owner.User, err)
 		}
 	}
