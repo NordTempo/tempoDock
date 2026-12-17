@@ -194,7 +194,6 @@ func (s *Service) send(ctx context.Context, h store.StatusHook, post apitypes.St
 		}
 		return egress.Post(ctx, s.d.Client, cfg.URL, body, nil, nil)
 	case apitypes.HookDiscord:
-
 		body, err := json.Marshal(map[string]any{"content": clip(text(post, false), 1990), "allowed_mentions": map[string][]string{"parse": {}}})
 		if err != nil {
 			return err
