@@ -469,6 +469,9 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 	if err := checkKey(tm, req.Key); err != nil {
 		return nil, err
 	}
+	if tm.untypedKey() && len(cat.incoming[tm.Name]) > 0 {
+		return nil, fmt.Errorf("%w: %s's key has BLOB affinity, so a key value can name two rows; references aren't listed for it", data.ErrInvalid, tm.Name)
+	}
 	masked := masks(c, tm)
 	for _, k := range tm.PrimaryKey {
 		if masked[k] {

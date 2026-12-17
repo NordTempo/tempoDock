@@ -264,12 +264,15 @@ func TestIntegrationBrowse(t *testing.T) {
 
 	// INTEGER PRIMARY KEY DESC isn't the rowid and can hold NULL; a BLOB
 	// key is read-only; WITHOUT ROWID in a default isn't the table option.
-	tg = setUp(t, e, 7, "DROP TABLE IF EXISTS descend", "DROP TABLE IF EXISTS blobkey", "DROP TABLE IF EXISTS quoted",
+	tg = setUp(t, e, 7, "DROP TABLE IF EXISTS descend", "DROP TABLE IF EXISTS blobref", "DROP TABLE IF EXISTS blobkey", "DROP TABLE IF EXISTS quoted",
 		"CREATE TABLE descend(k INTEGER PRIMARY KEY DESC, v TEXT)", "INSERT INTO descend VALUES (NULL, 'a'), (NULL, 'b')",
-		"CREATE TABLE blobkey(k BLOB PRIMARY KEY, v TEXT)", "CREATE TABLE quoted(v TEXT DEFAULT 'WITHOUT ROWID')")
+		"CREATE TABLE blobkey(k BLOB PRIMARY KEY, v TEXT)", "CREATE TABLE blobref(k REFERENCES blobkey)", "CREATE TABLE quoted(v TEXT DEFAULT 'WITHOUT ROWID')")
 	cat, err := e.catalog(ctx, tg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := e.References(ctx, tg, data.Call{}, apitypes.DataReferencesRequest{Table: "main.blobkey", Key: map[string]string{"k": "42"}}); !errors.Is(err, data.ErrInvalid) {
+		t.Errorf("references by a BLOB key: %v", err)
 	}
 	if cat.byName["descend"].rowid == "" || cat.byName["quoted"].rowid == "" || cat.byName["blobkey"].Editable {
 		t.Errorf("descend pages by %v, quoted by %v, blobkey editable %v", cat.byName["descend"].key, cat.byName["quoted"].key, cat.byName["blobkey"].Editable)
