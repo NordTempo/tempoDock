@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,74 @@ func TestEveryGoroutineRecovers(t *testing.T) {
 	if helpers != len(goHelpers) {
 		t.Fatalf("found %d goroutine starts in caught.go's helpers, want %d; the scan is broken", helpers, len(goHelpers))
 	}
+}
+
+// Core's feature packages (internal/core/*/) start goroutines only
+// through what core hands them: a Go(what, fn) of their Deps or Host,
+// which is c.goCounted, or a time.AfterFunc whose function only calls
+// their Safely. Anything else recovers no panic, so it fails here.
+func TestEveryFeatureGoroutineRecovers(t *testing.T) {
+	fset := token.NewFileSet()
+	checked := 0
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Dir(path) == "." || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			form, ok := goStart(n)
+			if !ok {
+				return true
+			}
+			checked++
+			if !throughCore(n) {
+				t.Errorf("%s: a %s that recovers no panic: start it with Deps.Go(what, fn), or call Deps.Safely inside a time.AfterFunc", fset.Position(n.Pos()), form)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked == 0 {
+		t.Fatal("found no goroutine starts in the feature packages; the scan is broken")
+	}
+}
+
+// throughCore reports whether a goroutine start in a feature package
+// recovers through what core handed it: a Go call naming what it does
+// (Go(what, fn)), or a time.AfterFunc whose function is one Safely call.
+func throughCore(n ast.Node) bool {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel := call.Fun.(*ast.SelectorExpr)
+	if len(call.Args) != 2 {
+		return false
+	}
+	if sel.Sel.Name == "Go" {
+		lit, ok := call.Args[0].(*ast.BasicLit)
+		return ok && lit.Kind == token.STRING
+	}
+	fn, ok := call.Args[1].(*ast.FuncLit)
+	if !ok || len(fn.Body.List) != 1 {
+		return false
+	}
+	stmt, ok := fn.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	inner, ok := stmt.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	isel, ok := inner.Fun.(*ast.SelectorExpr)
+	return ok && isel.Sel.Name == "Safely"
 }
 
 // The guard sees every form a goroutine starts in, and nothing else.
