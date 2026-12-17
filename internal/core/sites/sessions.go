@@ -18,10 +18,11 @@ import (
 // Sessions returns a site's sessions that began in a range and
 // match its filters, newest first: at most limit, past before (the page
 // before's next, empty for the newest) and with every flag in only. An
-// unreachable store gives none and StoreOnline false. replayErr is why
-// the caller may not watch the site's replays, nil if they may: the
-// replay flag is then refused and no session links its replay.
-func (s *Service) Sessions(ctx context.Context, site Site, q StatsQuery, only []string, before string, limit int, replayErr error) (apitypes.SiteSessions, error) {
+// unreachable store gives none and StoreOnline false. mayWatch says
+// why the caller may not watch the site's replays, nil if they may; it
+// is asked once the flags are valid, and a refusal turns the replay
+// flag away and links no session to its replay.
+func (s *Service) Sessions(ctx context.Context, site Site, q StatsQuery, only []string, before string, limit int, mayWatch func() error) (apitypes.SiteSessions, error) {
 	flags := make([]analytics.SessionFlag, len(only))
 	for i, f := range only {
 		flags[i] = analytics.SessionFlag(f)
@@ -29,6 +30,7 @@ func (s *Service) Sessions(ctx context.Context, site Site, q StatsQuery, only []
 			return apitypes.SiteSessions{}, invalid("%q isn't a session flag; use long, bounced, goal, replay, slow or error", f)
 		}
 	}
+	replayErr := mayWatch()
 	if replayErr != nil && slices.Contains(flags, analytics.FlagReplay) {
 		return apitypes.SiteSessions{}, replayErr
 	}

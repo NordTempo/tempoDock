@@ -225,8 +225,10 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	if err != nil {
 		return apitypes.SiteSessions{}, err
 	}
-	replayErr := a.checkEnvAccess(apitypes.ScopeRead, "reading a site's replays", s.project, s.env)
-	return c.sites.Sessions(ctx, s.view(), q, only, before, limit, replayErr)
+	mayWatch := func() error {
+		return a.checkEnvAccess(apitypes.ScopeRead, "reading a site's replays", s.project, s.env)
+	}
+	return c.sites.Sessions(ctx, s.view(), q, only, before, limit, mayWatch)
 }
 
 // SiteSession returns one session's events, oldest first; its ID is one
