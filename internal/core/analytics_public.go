@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -302,7 +303,7 @@ func (c *Core) PublicStats(ctx context.Context, host, rangeName string) (apitype
 	}
 	if err == nil {
 		var live analytics.Live
-		live, err = cl.Live(ctx, analytics.LiveQuery{Site: id, Since: t.Add(-liveWindow).UnixMilli()})
+		live, err = cl.Live(ctx, analytics.LiveQuery{Site: id, Since: t.Add(-sitewatch.LiveWindow).UnixMilli()})
 		out.LiveVisitors = len(live.Visitors)
 	}
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {

@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/errparse"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -442,7 +443,7 @@ func (c *Core) resolveIssueAlerts(ctx context.Context, i store.ErrorIssue, env s
 		return
 	}
 	site := c.alerting.Find(func(a store.Alert) bool {
-		return strings.HasPrefix(a.Key, newErrorKey) && strings.HasSuffix(a.Key, ":"+group) && a.ProjectID != nil && *a.ProjectID == i.ProjectID && a.Environment == env
+		return strings.HasPrefix(a.Key, sitewatch.NewErrorKey) && strings.HasSuffix(a.Key, ":"+group) && a.ProjectID != nil && *a.ProjectID == i.ProjectID && a.Environment == env
 	})
 	for _, a := range site {
 		c.alerting.Resolve(ctx, a.Key, now)
@@ -474,6 +475,8 @@ type spooledBrowserError struct {
 	Path    string               `json:"p"`
 	Error   *analytics.ErrorInfo `json:"er"`
 }
+
+var errorKind = []byte(`"k":4`)
 
 func (c *Core) frontendErrors(serverID int64, lines []byte) {
 	if !bytes.Contains(lines, errorKind) {
@@ -512,4 +515,12 @@ func cutBytes(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+func cutText(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

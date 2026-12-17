@@ -32,6 +32,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
@@ -211,6 +212,7 @@ type Core struct {
 	alerts    *alertEngine
 	alerting  *alerts.Service
 	channels  *channels.Service
+	sitewatch *sitewatch.Service
 	retention *retention
 
 	heartbeat heartbeat
@@ -457,6 +459,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.statusHooks = hooks.New(hooks.Deps{
 		Store: c.store, Log: c.log, Pages: c.pages, PageURL: c.statusPageURL, Box: c.box, Sealed: sealedStatusHook,
 		Client: c.alerts.orgClient, Backoff: deliveryBackoff, Timeout: deliveryTimeout, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
+	c.sitewatch = sitewatch.New(sitewatch.Deps{
+		Store: c.store, Log: c.log, Alerts: c.alerting, Host: sitewatchHost{c}, RefreshEvery: liveRefreshEvery,
+		Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
 	})
 	var err error
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
@@ -744,11 +750,11 @@ func (c *Core) Close() {
 
 	c.serversMu.Lock()
 	c.git.mu.Lock()
-	c.analytics.live.mu.Lock()
-	c.logDrains.mu.Lock()
-	c.cancel()
-	c.logDrains.mu.Unlock()
-	c.analytics.live.mu.Unlock()
+	c.sitewatch.Stop(func() {
+		c.logDrains.mu.Lock()
+		c.cancel()
+		c.logDrains.mu.Unlock()
+	})
 	c.git.mu.Unlock()
 	c.serversMu.Unlock()
 	c.wg.Wait()

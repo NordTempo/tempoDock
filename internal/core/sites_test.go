@@ -482,7 +482,7 @@ func TestSiteLive(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Errorf("the stream ended with %v", err)
 	}
-	if h.c.analytics.live.watched.Load() != 0 {
+	if h.c.sitewatch.Watched() {
 		t.Error("the site is still watched after its only watcher left")
 	}
 }

@@ -1,4 +1,4 @@
-package core
+package sitewatch
 
 import (
 	"bytes"
@@ -25,9 +25,9 @@ import (
 //     after a day (the group is no longer new). At most a few are open
 //     per site, so a broken deploy's flood of new errors is one spike
 //     alert and a handful of new ones, not dozens;
-//   - an error spike: the forwarder counts each site's errors per minute
-//     of their time as it forwards them; a site with many times its usual
-//     rate in the last five minutes alerts at once;
+//   - an error spike: Forwarded counts each site's errors per minute of
+//     their time; a site with many times its usual rate in the last five
+//     minutes alerts at once;
 //   - a traffic drop: once an hour, on the statistics tick, one query asks
 //     the store for every site's page views in the last hour and the same
 //     hour of the week before.
@@ -36,8 +36,11 @@ import (
 // forwarded, and the statistics tick (which runs anyway) resolves spikes,
 // expires new-error alerts and checks traffic once an hour.
 
+// NewErrorKey starts the key of every new-error alert,
+// analytics:error:<site>:<group>.
+const NewErrorKey = "analytics:error:"
+
 const (
-	newErrorKey      = "analytics:error:"
 	errorSpikeKey    = "analytics:spike:"
 	trafficDropKey   = "analytics:traffic:"
 	maxNewErrorAlert = 5
@@ -57,7 +60,7 @@ const (
 	trafficQuiet   = 70 * time.Minute
 )
 
-type analyticsAlerts struct {
+type alertState struct {
 	mu sync.Mutex
 
 	rates map[int64]*errorRate
@@ -112,10 +115,10 @@ type spooledError struct {
 
 var errorKind = []byte(`"k":4`)
 
-func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, lines []byte) {
+func (s *Service) written(ctx context.Context, res analytics.WriteResult, lines []byte) {
 	t := now()
 	for _, ne := range res.NewErrors {
-		c.newErrorAlert(ctx, ne, t)
+		s.newErrorAlert(ctx, ne, t)
 	}
 	if !bytes.Contains(lines, errorKind) {
 		return
@@ -136,7 +139,7 @@ func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, 
 			sites = append(sites, e.Site)
 		}
 	}
-	aa := &c.analytics.alerts
+	aa := &s.alerts
 	var spiking []int64
 	aa.mu.Lock()
 	for k, n := range counts {
@@ -165,46 +168,34 @@ func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, 
 	aa.mu.Unlock()
 	for _, site := range spiking {
 		n := snapshot[site]
-		c.siteAlert(ctx, site, alerts.Signal{Key: errorSpikeKey + strconv.FormatInt(site, 10), Kind: apitypes.AlertErrorSpike,
+		s.siteAlert(ctx, site, alerts.Signal{Key: errorSpikeKey + strconv.FormatInt(site, 10), Kind: apitypes.AlertErrorSpike,
 			Severity: apitypes.SeverityWarning, Title: "Errors spiking on %s",
 			Message: fmt.Sprintf("%d errors in the last %d minutes, against about %d usually.", n[0], spikeMinutes, n[1]),
 			Command: "dock analytics errors %s", Target: &apitypes.AlertTarget{}}, t)
 	}
 }
 
-func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.Time) {
-	if c.frontendIgnored(ctx, ne) {
+func (s *Service) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.Time) {
+	if s.d.Host.Ignored(ctx, ne) {
 		return
 	}
-	prefix := newErrorKey + strconv.FormatInt(ne.Site, 10) + ":"
-	open := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
+	prefix := NewErrorKey + strconv.FormatInt(ne.Site, 10) + ":"
+	open := s.d.Alerts.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
 	if len(open) >= maxNewErrorAlert {
-		c.log.Info("analytics: a new error group without an alert; the site has enough open", "site", ne.Site, "group", ne.Group)
+		s.d.Log.Info("analytics: a new error group without an alert; the site has enough open", "site", ne.Site, "group", ne.Group)
 		return
 	}
 	where := ne.Path
-	if labels := c.releaseLabels(ctx, []int64{ne.Release}); labels[ne.Release] != "" {
+	if labels := s.d.Host.ReleaseLabels(ctx, []int64{ne.Release}); labels[ne.Release] != "" {
 		where += " (" + labels[ne.Release] + ")"
 	}
-	c.siteAlert(ctx, ne.Site, alerts.Signal{Key: prefix + ne.Group, Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
-		Title:   "New error on %s: " + cutText(ne.Type+": "+ne.Message, 120),
+	s.siteAlert(ctx, ne.Site, alerts.Signal{Key: prefix + ne.Group, Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
+		Title:   "New error on %s: " + shorten(ne.Type+": "+ne.Message, 120),
 		Message: "First seen on " + where + ".",
 		Command: "dock analytics errors %s " + ne.Group, Target: &apitypes.AlertTarget{ErrorGroup: ne.Group}}, t)
 }
 
-// frontendIgnored says whether the error group is an ignored issue of
-// the site's service. Dock Analytics forgets a group once its errors age
-// out and then reports it as new again; the issue remembers.
-func (c *Core) frontendIgnored(ctx context.Context, ne analytics.NewError) bool {
-	site, err := c.store.GetSite(ctx, ne.Site)
-	if err != nil || site.ServiceID == nil {
-		return false
-	}
-	i, err := c.store.GetErrorIssueByFingerprint(ctx, store.GetErrorIssueByFingerprintParams{ServiceID: *site.ServiceID, Fingerprint: frontendPrefix + ne.Group})
-	return err == nil && i.IgnoredAt != nil
-}
-
-func cutText(s string, n int) string {
+func shorten(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
@@ -212,42 +203,46 @@ func cutText(s string, n int) string {
 	return s
 }
 
-func (c *Core) siteAlert(ctx context.Context, siteID int64, s alerts.Signal, t time.Time) {
-	site, err := c.store.GetSite(ctx, siteID)
+func (s *Service) siteAlert(ctx context.Context, siteID int64, sig alerts.Signal, t time.Time) {
+	site, err := s.d.Store.GetSite(ctx, siteID)
 	if err != nil {
 		if !store.IsNotFound(err) {
-			c.log.Error("analytics alert: read the site", "site", siteID, "err", err)
+			s.d.Log.Error("analytics alert: read the site", "site", siteID, "err", err)
 		}
 		return
 	}
-	env, err := c.store.GetEnvironment(ctx, site.EnvironmentID)
+	env, err := s.d.Store.GetEnvironment(ctx, site.EnvironmentID)
 	if err != nil {
-		c.log.Error("analytics alert: read the site's environment", "site", siteID, "err", err)
+		s.d.Log.Error("analytics alert: read the site's environment", "site", siteID, "err", err)
 		return
 	}
-	p, err := c.store.GetProject(ctx, env.ProjectID)
+	p, err := s.d.Store.GetProject(ctx, env.ProjectID)
 	if err != nil {
-		c.log.Error("analytics alert: read the site's project", "site", siteID, "err", err)
+		s.d.Log.Error("analytics alert: read the site's project", "site", siteID, "err", err)
 		return
 	}
-	s.Title, s.Command = strings.Replace(s.Title, "%s", site.Name, 1), strings.Replace(s.Command, "%s", site.Name, 1)
-	if s.Target != nil {
-		s.Target.Site = site.Name
+	sig.Title, sig.Command = strings.Replace(sig.Title, "%s", site.Name, 1), strings.Replace(sig.Command, "%s", site.Name, 1)
+	if sig.Target != nil {
+		sig.Target.Site = site.Name
 	}
-	s.Project, s.Environment, s.ProjectID = p.Name, env.Name, p.ID
-	c.alerting.Raise(ctx, s, t)
+	sig.Project, sig.Environment, sig.ProjectID = p.Name, env.Name, p.ID
+	s.d.Alerts.Raise(ctx, sig, t)
 }
 
-func (c *Core) analyticsServersChanged() {
-	aa := &c.analytics.alerts
+// ServersChanged notes that the analytics servers changed at t: traffic
+// isn't judged for the hours around it, which the change may have cut.
+func (s *Service) ServersChanged(t time.Time) {
+	aa := &s.alerts
 	aa.mu.Lock()
-	aa.changedAt = now()
+	aa.changedAt = t
 	aa.mu.Unlock()
 }
 
-func (c *Core) analyticsAlertTick(ctx context.Context, t time.Time) {
+// Tick runs with the statistics tick: it resolves spikes that calmed
+// down and new-error alerts a day old, and checks traffic once an hour.
+func (s *Service) Tick(ctx context.Context, t time.Time) {
 	minute := t.Unix() / 60
-	aa := &c.analytics.alerts
+	aa := &s.alerts
 	var calm []int64
 	aa.mu.Lock()
 	for site, r := range aa.rates {
@@ -262,48 +257,65 @@ func (c *Core) analyticsAlertTick(ctx context.Context, t time.Time) {
 	}
 	aa.mu.Unlock()
 	for _, site := range calm {
-		c.alerting.Resolve(ctx, errorSpikeKey+strconv.FormatInt(site, 10), t)
+		s.d.Alerts.Resolve(ctx, errorSpikeKey+strconv.FormatInt(site, 10), t)
 	}
-	old := c.alerting.Find(func(a store.Alert) bool {
-		return strings.HasPrefix(a.Key, newErrorKey) && t.Sub(a.OpenedAt) >= newErrorFor
+	old := s.d.Alerts.Find(func(a store.Alert) bool {
+		return strings.HasPrefix(a.Key, NewErrorKey) && t.Sub(a.OpenedAt) >= newErrorFor
 	})
 	for _, a := range old {
-		c.alerting.Resolve(ctx, a.Key, t)
+		s.d.Alerts.Resolve(ctx, a.Key, t)
 	}
-	c.checkTraffic(ctx, t)
+	s.checkTraffic(ctx, t)
 }
 
-func (c *Core) checkTraffic(ctx context.Context, t time.Time) {
-	hour := t.Truncate(time.Hour).Add(-time.Hour)
+// trafficDue says which hour to judge at t, once: an hour is judged a
+// little after it ended, and not when the servers changed shortly before.
+func (s *Service) trafficDue(t time.Time) (hour time.Time, ok bool) {
+	hour = t.Truncate(time.Hour).Add(-time.Hour)
 	if t.Sub(hour) < time.Hour+trafficCheckAt {
-		return
+		return hour, false
 	}
-	aa := &c.analytics.alerts
+	aa := &s.alerts
 	aa.mu.Lock()
+	defer aa.mu.Unlock()
 	if aa.checkedHour >= hour.UnixMilli() {
-		aa.mu.Unlock()
-		return
+		return hour, false
 	}
 	aa.checkedHour = hour.UnixMilli()
-	settled := t.Sub(aa.changedAt) >= trafficQuiet
-	aa.mu.Unlock()
-	cl, _ := c.analyticsClient()
-	if cl == nil || !settled {
+	return hour, t.Sub(aa.changedAt) >= trafficQuiet
+}
+
+func (s *Service) checkTraffic(ctx context.Context, t time.Time) {
+	hour, ok := s.trafficDue(t)
+	if !ok {
 		return
 	}
-	c.goCounted("checking sites' traffic", func() {
-		qctx, cancel := context.WithTimeout(c.ctx, time.Minute)
+	cl := s.d.Host.Client()
+	if cl == nil {
+		return
+	}
+	s.d.Go("checking sites' traffic", func() {
+		qctx, cancel := context.WithTimeout(s.d.Ctx, time.Minute)
 		defer cancel()
 		rows, err := cl.Traffic(qctx, analytics.TrafficQuery{Hour: hour.UnixMilli(), Days: trafficDays})
 		if err != nil {
-			c.log.Warn("analytics: the traffic check couldn't ask the store; it tries the next hour", "err", err)
+			s.d.Log.Warn("analytics: the traffic check couldn't ask the store; it tries the next hour", "err", err)
 			return
 		}
-		c.judgeTraffic(qctx, rows, hour, t)
+		s.applyTraffic(qctx, rows, hour, t)
 	})
 }
 
-func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, hour, t time.Time) {
+// trafficVerdict is what an hour's page views say of a site: it dropped
+// (to now, against usual) or it is calm again.
+type trafficVerdict struct {
+	drop       bool
+	now, usual int64
+}
+
+// judgeTraffic judges each site in rows and each site with an open drop
+// alert (open); a site in between dropping and recovering has no verdict.
+func judgeTraffic(rows []analytics.TrafficRow, open []int64) map[int64]trafficVerdict {
 	bySite := map[int64]*[trafficDays + 1]int64{}
 	for _, r := range rows {
 		if r.DaysAgo < 0 || r.DaysAgo > trafficDays {
@@ -314,40 +326,57 @@ func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, ho
 		}
 		bySite[r.Site][r.DaysAgo] = r.Pageviews
 	}
-
-	for _, a := range c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, trafficDropKey) }) {
-		if site, err := strconv.ParseInt(strings.TrimPrefix(a.Key, trafficDropKey), 10, 64); err == nil && bySite[site] == nil {
+	for _, site := range open {
+		if bySite[site] == nil {
 			bySite[site] = &[trafficDays + 1]int64{}
 		}
 	}
+	out := map[int64]trafficVerdict{}
 	for site, days := range bySite {
 		usual := slices.Clone(days[1:])
 		slices.Sort(usual)
 		median := usual[len(usual)/2]
-		key := trafficDropKey + strconv.FormatInt(site, 10)
 		now := days[0]
-		dropped := median >= trafficMinUsual && float64(now) < trafficDropShare*float64(median)
 		switch {
-		case dropped && !c.siteServing(ctx, site):
+		case median >= trafficMinUsual && float64(now) < trafficDropShare*float64(median):
+			out[site] = trafficVerdict{drop: true, now: now, usual: median}
+		case median < trafficMinUsual || float64(now) >= trafficRecoverShare*float64(median):
+			out[site] = trafficVerdict{now: now, usual: median}
+		}
+	}
+	return out
+}
+
+func (s *Service) applyTraffic(ctx context.Context, rows []analytics.TrafficRow, hour, t time.Time) {
+	var open []int64
+	for _, a := range s.d.Alerts.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, trafficDropKey) }) {
+		if site, err := strconv.ParseInt(strings.TrimPrefix(a.Key, trafficDropKey), 10, 64); err == nil {
+			open = append(open, site)
+		}
+	}
+	for site, v := range judgeTraffic(rows, open) {
+		key := trafficDropKey + strconv.FormatInt(site, 10)
+		switch {
+		case v.drop && !s.siteServing(ctx, site):
 			// Every service of the site is stopped (ADR 0050): no traffic
 			// is what was asked for.
-			c.alerting.Resolve(ctx, key, t)
-		case dropped:
-			c.siteAlert(ctx, site, alerts.Signal{Key: key, Kind: apitypes.AlertTrafficDrop, Severity: apitypes.SeverityWarning,
+			s.d.Alerts.Resolve(ctx, key, t)
+		case v.drop:
+			s.siteAlert(ctx, site, alerts.Signal{Key: key, Kind: apitypes.AlertTrafficDrop, Severity: apitypes.SeverityWarning,
 				Title: "Traffic dropped on %s",
 				Message: fmt.Sprintf("%d page views %s to %s UTC, against usually %d that hour; check that the site and its script load.",
-					now, hour.UTC().Format("15:04"), hour.Add(time.Hour).UTC().Format("15:04"), median),
+					v.now, hour.UTC().Format("15:04"), hour.Add(time.Hour).UTC().Format("15:04"), v.usual),
 				Target: &apitypes.AlertTarget{}}, t)
-		case median < trafficMinUsual || float64(now) >= trafficRecoverShare*float64(median):
-			c.alerting.Resolve(ctx, key, t)
+		default:
+			s.d.Alerts.Resolve(ctx, key, t)
 		}
 	}
 }
 
-func (c *Core) siteServing(ctx context.Context, siteID int64) bool {
-	serving, err := c.store.SiteServing(ctx, siteID)
+func (s *Service) siteServing(ctx context.Context, siteID int64) bool {
+	serving, err := s.d.Store.SiteServing(ctx, siteID)
 	if err != nil {
-		c.log.Error("analytics alert: read whether the site's services run", "site", siteID, "err", err)
+		s.d.Log.Error("analytics alert: read whether the site's services run", "site", siteID, "err", err)
 		return true
 	}
 	return serving
