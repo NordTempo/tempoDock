@@ -72,6 +72,33 @@ moments.
   with one it says a lot. Requiring both is the rule above.
 - **Counting scroll as engagement**: see above.
 
+### More headless signs
+
+| Sign | Weight | Why that much |
+|---|---|---|
+| WebGL renders in software: the unmasked renderer names SwiftShader or llvmpipe (`a` 32) | 2 | Headless Chrome on a server has no GPU and renders WebGL with SwiftShader, or llvmpipe through Mesa. A real desktop does too when its GPU is blocklisted, in a VM, or on Linux without drivers, so it is a weak sign |
+| `navigator.languages` is empty (`a` 64) | 3 | Every browser lists at least one language; older headless Chrome and scripted engines list none. A browser that does is broken or scripted, but nothing makes that certain, so it doesn't reach 5 alone |
+| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher |
+
+No new sign reaches 5 alone; each adds to the score like the others,
+and with no engagement any one of them leaves a page load out as `idle`.
+
+**WebGL is lazy and once.** Making a WebGL context takes milliseconds
+and can start the GPU process, so the script never does it at load or
+on a visitor's input. It asks only for a beacon sent without
+engagement, that is when the page is hidden, once a page load, and
+keeps the answer. A visitor who engages never pays for it. Software
+WebGL only matters without engagement anyway: with any sign, that
+leaves the page load out as `idle`.
+
+The three signs cost the core script 189 bytes gzipped, to 1,840. The
+ingest's check is three more bit tests.
+
+Left out: `navigator.hardwareConcurrency`, `deviceMemory` and screen
+depth separate servers from desktops poorly; permission and
+notification quirks need asynchronous calls; canvas and audio
+fingerprints are what the script never collects.
+
 ## Consequences
 
 - A forged beacon from an address that loaded nothing counts as
@@ -109,4 +136,6 @@ moments.
   left out as `idle` (their later beacons, engaged, still count). The
   page may never be shown again, so the page view can't wait.
 - A headless browser that waits 5 s, or dispatches trusted input, passes
-  as engaged, and the other checks are what judge it.
+  as engaged, and the other checks are what judge it. One that closes
+  its page without hiding it (a headless shell dumping the page after
+  2 s does) sends nothing: not a visit, and not in the Bots view either.

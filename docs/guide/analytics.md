@@ -80,8 +80,8 @@ pages from the browser's cache and beacons from Cloudflare's edge
 addresses aren't checked), when it shows a sign
 of automation and nobody pressed, typed, touched or moved the pointer
 before leaving within 5 s, or when weaker signs add up, such as a headless window, a test
-screen size, Chrome without its own globals or plugins, or a Chrome over
-a year old. Hits from scanner networks are left out too, and hits from
+screen size, Chrome without its own globals or plugins, WebGL drawn in
+software, no browser languages, or a Chrome over a year old. Hits from scanner networks are left out too, and hits from
 hosting providers' networks (about 9,700 of them) that also look
 automated or were left without any interaction; someone on a VPN still
 counts. Left-out page loads are only counted, per

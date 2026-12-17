@@ -32,7 +32,14 @@ function load(page: {
   errors?: boolean;
   /** Everything waits for consent, which the page gave before the script. */
   consentAll?: boolean;
+  /** navigator.languages is empty. */
+  noLanguages?: boolean;
+  /** A Chrome user agent in a browser without navigator.userAgentData. */
+  spoofed?: boolean;
+  /** What WebGL says renders it. */
+  renderer?: string;
 }) {
+  let contexts = 0;
   const loaded: string[] = [];
   const beacons: string[] = [];
   const on: Record<string, (() => void)[]> = {};
@@ -47,7 +54,21 @@ function load(page: {
     addEventListener: (type: string, fn: () => void) => {
       on[type] = [...(on[type] ?? []), fn];
     },
-    createElement: () => ({}) as { src?: string },
+    createElement: (tag: string) =>
+      tag === "canvas"
+        ? {
+            getContext: () => {
+              contexts++;
+              return {
+                RENDERER: 7937,
+                getExtension: () => null,
+                getParameter: () =>
+                  page.renderer ??
+                  "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              };
+            },
+          }
+        : ({} as { src?: string }),
     head: { appendChild: (el: { src?: string }) => loaded.push(el.src ?? "") },
   };
   const window: Record<string, unknown> = {
@@ -57,6 +78,8 @@ function load(page: {
       language: "nb-NO",
       webdriver: page.webdriver ?? false,
       plugins: page.headless ? [] : [{ name: "PDF Viewer" }],
+      languages: page.noLanguages ? [] : ["nb-NO", "en"],
+      userAgentData: page.spoofed ? undefined : { mobile: false },
       sendBeacon: (_: string, body: string) => beacons.push(body) > 0,
     },
     screen: { width: 1512, height: 982 },
@@ -107,6 +130,11 @@ function load(page: {
     onWindow,
     withdraw: () =>
       (window.dock as { consent: (yes: boolean) => void }).consent(false),
+    track: (name: string) =>
+      (window.dock as { track: (n: string) => void }).track(name),
+    get contexts() {
+      return contexts;
+    },
     /** Runs out the wait for the visitor. */
     wait: () => timer?.(),
     hide: () => {
@@ -188,4 +216,32 @@ test("a held page view is dropped when consent is withdrawn", () => {
   page.withdraw();
   page.hide();
   assert.equal(page.beacons.length, 0);
+});
+
+test("an empty navigator.languages and a missing userAgentData are signs", () => {
+  assert.equal(load({ noLanguages: true }).beacons[0].a, 64);
+  assert.equal(load({ spoofed: true }).beacons[0].a, 128);
+});
+
+test("WebGL in software is a sign, asked once and only of a visitor who never engaged", () => {
+  const engaged = load({
+    renderer:
+      "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)",
+  });
+  assert.equal(engaged.beacons[0].a, undefined);
+  assert.equal(engaged.contexts, 0);
+
+  const headless = load({
+    idle: true,
+    renderer: "llvmpipe (LLVM 15.0.7, 256 bits)",
+  });
+  headless.hide();
+  assert.equal(headless.beacons[0].a, 32);
+  headless.track("after");
+  assert.equal(headless.beacons[1].a, 32);
+  assert.equal(headless.contexts, 1);
+
+  const gpu = load({ idle: true });
+  gpu.hide();
+  assert.equal(gpu.beacons[0].a, undefined);
 });

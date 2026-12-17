@@ -19,6 +19,12 @@ const (
 	signalNoChrome = 8
 
 	signalNoPlugins = 16
+
+	signalSoftwareGL = 32
+
+	signalNoLanguages = 64
+
+	signalNoUAData = 128
 )
 
 var chrome120 = time.Date(2023, 12, 5, 0, 0, 0, 0, time.UTC)
@@ -58,6 +64,15 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 	}
 	if b.Signals&signalNoPlugins != 0 && agent.Device == "desktop" {
 		weak++
+	}
+	if b.Signals&signalSoftwareGL != 0 {
+		weak += 2
+	}
+	if b.Signals&signalNoLanguages != 0 {
+		weak += 3
+	}
+	if b.Signals&signalNoUAData != 0 && agent.Browser == "Chrome" && agent.Device == "desktop" && version >= 90 && page.Scheme == "https" {
+		weak += 2
 	}
 	switch w, ht := b.Width, b.Height; {
 	case w == 800 && ht == 600:

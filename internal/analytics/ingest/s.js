@@ -55,6 +55,7 @@
   var held, eng = 0, wait;
   function post(e) {
     e.g = eng;
+    if (!eng && soft()) e.a |= 32;
     var b = JSON.stringify(e);
     if (!(n.sendBeacon && n.sendBeacon("/_dock/a/e", b))) {
       fetch("/_dock/a/e", { method: "POST", body: b, keepalive: true }).catch(function () {});
@@ -100,15 +101,34 @@
   // automated is what the page sees of automation, for the ingest's bot
   // check (ADR 0116): 1 navigator.webdriver, 2 a test driver's globals,
   // 4 no outer window (headless; a prerendered page has none yet either),
-  // 8 no window.chrome, 16 no plugins (the ingest weighs these two only
-  // for the browsers that have them).
+  // 8 no window.chrome, 16 no plugins, 64 no languages, 128 no
+  // navigator.userAgentData (the ingest weighs 8, 16 and 128 only for the
+  // browsers that have them).
   function automated() {
     return (n.webdriver ? 1 : 0) |
       (w.callPhantom || w._phantom || w.__nightmare || w.domAutomation || w.domAutomationController ||
         w._Selenium_IDE_Recorder || w.__selenium_unwrapped || w.__webdriver_evaluate || w.__driver_evaluate ||
         w.Cypress || w.__playwright__binding__ ? 2 : 0) |
       (!w.outerWidth && !w.outerHeight && !d.prerendering && d.visibilityState != "prerender" ? 4 : 0) |
-      (w.chrome ? 0 : 8) | (n.plugins && !n.plugins.length ? 16 : 0);
+      (w.chrome ? 0 : 8) | (n.plugins && !n.plugins.length ? 16 : 0) |
+      (n.languages && !n.languages.length ? 64 : 0) | (n.userAgentData ? 0 : 128);
+  }
+  // soft is 32 when WebGL renders in software (SwiftShader, llvmpipe), as
+  // headless Chrome on a server does. A context takes milliseconds to
+  // make, so only a page view the visitor never engaged with asks, once,
+  // as the page is hidden.
+  var gl;
+  function soft() {
+    if (gl == null) {
+      gl = 0;
+      try {
+        var x = d.createElement("canvas").getContext("webgl");
+        x.getExtension("WEBGL_debug_renderer_info");
+        // UNMASKED_RENDERER_WEBGL
+        if (/swiftshader|llvmpipe/i.test(x.getParameter(37446))) gl = 32;
+      } catch (_) {}
+    }
+    return gl;
   }
   // record loads the recorder on a sampled page load once there is
   // consent; an automated page records nothing, as the ingest keeps
