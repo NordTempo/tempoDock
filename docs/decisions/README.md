@@ -58,7 +58,7 @@ decided.
 | [0030](0030-access-protection.md) | Access protection for a service's domains | accepted |
 | [0031](0031-github-app.md) | Dock's GitHub App | accepted; superseded in part by [0062](0062-org-alerts-and-operators.md), [0066](0066-github-apps-for-many-orgs.md), [0105](0105-github-apps-per-org.md) |
 | [0032](0032-server-memory-breakdown.md) | Where a server's memory goes | accepted |
-| [0033](0033-traffic-statistics.md) | Traffic statistics for a service's domains | accepted; superseded in part by [0040](0040-traffic-counts-requests.md) |
+| [0033](0033-traffic-statistics.md) | Traffic statistics for a service's domains | accepted; superseded in part by [0040](0040-traffic-counts-requests.md); amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) |
 | [0034](0034-registry-object-storage.md) | The registry's images in S3-compatible object storage | accepted; amended by [0084](0084-registry-storage-gateway.md) |
 | [0035](0035-server-disk-breakdown.md) | Where a server's disk goes | accepted |
 | [0036](0036-cloudflare-api.md) | Cloudflare tunnels, and domains through them, from Dock | accepted; superseded in part by [0062](0062-org-alerts-and-operators.md), [0068](0068-redirects-on-cloudflare-zones.md); amended by [0090](0090-wildcard-certificates.md) |
@@ -75,7 +75,7 @@ decided.
 | [0047](0047-volume-snapshots.md) | Volume snapshots | accepted; superseded in part by [0061](0061-one-restore-model.md), [0063](0063-moves-without-downtime-and-server-drains.md) |
 | [0048](0048-one-off-commands.md) | One-off commands (`dock run`) | accepted |
 | [0049](0049-apply-and-compose-import.md) | Config as code with `dock apply FILE`, and importing Compose files | accepted |
-| [0050](0050-stop-start-service.md) | Stopping and starting a service | accepted |
+| [0050](0050-stop-start-service.md) | Stopping and starting a service | accepted; amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) |
 | [0051](0051-registry-credentials.md) | Pull credentials for private registries | accepted |
 | [0052](0052-anonymous-volumes-of-served-containers.md) | Keeping the anonymous volumes of containers that served | accepted |
 | [0053](0053-moving-environments.md) | Moving an environment to another server | accepted; superseded in part by [0063](0063-moves-without-downtime-and-server-drains.md) |
@@ -174,6 +174,7 @@ decided.
 | [2026-12-16-server-containers](2026-12-16-server-containers.md) | Every container on a server (`dock server containers`) | accepted |
 | [2026-12-16-watch-paths](2026-12-16-watch-paths.md) | Watch paths | accepted |
 | [2026-12-17-clickhouse-in-the-data-panel](2026-12-17-clickhouse-in-the-data-panel.md) | ClickHouse in the Data panel | accepted |
+| [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) | Dock's own answers aren't an app's traffic | accepted |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 
 ## Template

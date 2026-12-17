@@ -36,7 +36,7 @@ func (h *harness) auditActions(action string) []apitypes.AuditEvent {
 }
 
 // assertStopped checks web is stopped: no container, release 1 still
-// active with its port, and its domain answering 503.
+// active with its port, and its domain answering 503, uncounted.
 func (h *harness) assertStopped(web ServiceRef) {
 	h.t.Helper()
 	svc, err := h.c.GetService(h.ctx, testSystem, web)
@@ -54,7 +54,7 @@ func (h *harness) assertStopped(web ServiceRef) {
 		h.t.Fatalf("active release = %+v, %v", active, err)
 	}
 	routes := h.rt.Routes()
-	if len(routes) != 1 || routes[0].Stopped != "web" || routes[0].Hostnames[0] != "shop.example.com" {
+	if len(routes) != 1 || routes[0].Stopped != "web" || routes[0].Traffic || routes[0].Hostnames[0] != "shop.example.com" {
 		h.t.Fatalf("routes = %+v", routes)
 	}
 }
@@ -91,7 +91,7 @@ func TestStopAndStartService(t *testing.T) {
 	if svc.Status.State != apitypes.ServiceRunning || svc.StoppedAt != nil || h.status(web, 1) != apitypes.ReleaseSuperseded {
 		t.Fatalf("after start: %+v, release 1 %s", svc, h.status(web, 1))
 	}
-	if routes := h.rt.Routes(); len(routes) != 1 || routes[0].Stopped != "" || routes[0].Upstream != "127.0.0.1:20001" {
+	if routes := h.rt.Routes(); len(routes) != 1 || routes[0].Stopped != "" || !routes[0].Traffic || routes[0].Upstream != "127.0.0.1:20001" {
 		t.Fatalf("routes after start = %+v", routes)
 	}
 	if len(h.auditActions("service.start")) != 1 {

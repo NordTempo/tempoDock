@@ -807,7 +807,7 @@ func TestIntegrationAccess(t *testing.T) {
 
 // Caddy accepts the traffic log config and sends a line per request of a
 // counted route, without who sent it but with the user agent for the bot
-// counts (ADR 0116), and none for other hostnames.
+// counts (ADR 0116), and none for other hostnames or a stopped service.
 func TestIntegrationTraffic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -823,11 +823,17 @@ func TestIntegrationTraffic(t *testing.T) {
 	tc.applyRoutes(t, []node.Route{
 		{Hostnames: []string{"counted.test"}, Upstream: up, Traffic: true, QuietProbes: true},
 		{Hostnames: []string{"quiet.test"}, Upstream: up},
+		{Hostnames: []string{"*.wild.test"}, Upstream: up, Traffic: true},
+		{Hostnames: []string{"off.wild.test"}, Stopped: "web"},
 	})
 	for range 3 {
 		tc.get(t, tc.url("http", "counted.test", "/items/7?x=1"))
 	}
 	tc.get(t, tc.url("http", "quiet.test", "/"))
+	// A stopped service's 503 isn't counted, also under a counted wildcard.
+	if code, _, _ := tc.get(t, tc.url("http", "off.wild.test", "/")); code != 503 {
+		t.Fatalf("stopped route answered %d", code)
+	}
 	// Dock's uptime probe on a route with QuietProbes isn't counted.
 	probe, _ := http.NewRequest("GET", tc.url("http", "counted.test", "/"), nil)
 	probe.Header.Set("User-Agent", "dock-uptime/1.0")
