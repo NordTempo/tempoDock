@@ -62,7 +62,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	if !validKind(kind) {
 		return out, invalid("kind must be production or non_production")
 	}
-	if err := a.mayChooseServer(req.Server); err != nil {
+	if err := c.mayChooseServer(a, req.Server); err != nil {
 		return out, err
 	}
 	if req.CopyValues {

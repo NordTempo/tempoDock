@@ -390,7 +390,7 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 	if !validKind(kind) {
 		return apitypes.Environment{}, invalid("kind must be production or non_production")
 	}
-	if err := a.mayChooseServer(req.Server); err != nil {
+	if err := c.mayChooseServer(a, req.Server); err != nil {
 		return apitypes.Environment{}, err
 	}
 	var e store.Environment

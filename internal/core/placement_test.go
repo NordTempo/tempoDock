@@ -454,4 +454,20 @@ func TestChooseServer(t *testing.T) {
 	if _, err := p.c.CloneEnvironment(p.ctx, Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}, EnvRef{"shop", "staging"}, apitypes.CloneEnvironmentRequest{Name: "x", Server: "lab2"}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("clone by an org admin: %v", err)
 	}
+
+	// An operator's org login (`dock login`) may choose: the platform
+	// login can't create in an org. Not without a second factor when
+	// operators must use one.
+	login := Actor{Kind: "token", OrgID: 1, Name: "op", Scope: apitypes.ScopeDeploy, UserID: 1, userPlatform: apitypes.PlatformOperator}
+	if got, err := create(login, "by-login", "lab2"); err != nil || got != "" {
+		t.Fatalf("org login: on %q, %v; want placed, server name hidden", got, err)
+	}
+	p.c.operators2FA.Store(true)
+	if _, err := create(login, "no-factor", "lab2"); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("org login without a second factor: %v", err)
+	}
+	login.Factor = factorLogin
+	if _, err := create(login, "with-factor", "lab2"); err != nil {
+		t.Fatalf("org login with a second factor: %v", err)
+	}
 }

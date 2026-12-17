@@ -30,9 +30,10 @@ dock project pin shop --kind production --server vps-2
 ```
 
 Or name the server when you create or clone an environment, which puts
-that one environment there (and its kind's later ones, if it is the
-project's first of the kind). The server has to accept the kind, be
-online and not be disabled for placement:
+that one environment there (and its kind's later ones, if the project
+has no server for the kind yet). The server has to accept the kind, be
+online and not be disabled for placement, unless it is the project's
+server for the kind anyway:
 
 ```sh
 dock environment create load-test --server homelab-2

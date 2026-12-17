@@ -110,8 +110,12 @@ func noServerError(kind apitypes.EnvironmentKind, loads []serverLoad) error {
 	return conflict("%s", msg)
 }
 
-func (a Actor) mayChooseServer(server string) error {
-	if server == "" {
+// mayChooseServer refuses a server choice from anyone but an operator:
+// with their platform role, or the person's role in their org login, since
+// creating an environment needs the org and a platform credential never
+// acts in one. The operators' two-factor rule applies either way.
+func (c *Core) mayChooseServer(a Actor, server string) error {
+	if server == "" || platformCan(c.gateOperator(a.withPlatform(a.userPlatform)).Platform, ServersManage) {
 		return nil
 	}
 	return a.requirePlatform(ServersManage, "choosing an environment's server")
@@ -131,8 +135,9 @@ func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad,
 
 // chosenServer is the server an operator named for a new environment,
 // if it could take it: placement's own rules (it accepts the kind, is
-// online and not disabled for placement), except that the server the
-// project's environments of the kind are on (placed) is always fine.
+// online and not disabled for placement), except that the project's
+// placement for the kind (placed), where automatic placement would put
+// it, is always fine.
 func chosenServer(kind apitypes.EnvironmentKind, loads []serverLoad, name string, placed int64) (serverLoad, error) {
 	i := slices.IndexFunc(loads, func(l serverLoad) bool { return l.server.Name == name })
 	if i < 0 {
@@ -154,9 +159,8 @@ func chosenServer(kind apitypes.EnvironmentKind, loads []serverLoad, name string
 
 // placeEnvironment returns the server a new environment of kind goes to:
 // server when an operator chose one (callers check who may), otherwise
-// where the project's environments of the kind are, otherwise the best
-// eligible one. The first environment of a kind sets where the next
-// ones go.
+// the project's placement for the kind, otherwise the best eligible one.
+// Without a placement, the server it returns becomes the placement.
 func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.Project, kind apitypes.EnvironmentKind, server string) (int64, error) {
 	pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: p.ID, Kind: string(kind)})
 	placed := err == nil

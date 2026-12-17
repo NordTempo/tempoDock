@@ -9323,7 +9323,7 @@ export interface components {
             kind?: "production" | "non_production";
             /** @description DNS-safe name */
             name: string;
-            /** @description Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless the project's environments of the kind are on it already. */
+            /** @description Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless automatic placement would pick it too (the project's server for the kind). */
             server?: string;
         };
         CreateFunnelRequest: {

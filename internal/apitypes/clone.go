@@ -7,7 +7,7 @@ package apitypes
 type CreateEnvironmentRequest struct {
 	Name   string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"DNS-safe name"`
 	Kind   EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
-	Server string          `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless the project's environments of the kind are on it already."`
+	Server string          `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless automatic placement would pick it too (the project's server for the kind)."`
 }
 
 // CloneEnvironmentRequest copies an environment into a new one of the same
