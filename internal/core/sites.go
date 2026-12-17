@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -293,19 +294,19 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	if err != nil {
 		return nil, err
 	}
-	var sites []store.Site
+	var found []store.Site
 	var projects []string
 	envs := map[int64]string{}
 	for _, r := range rows {
 		env := store.Environment{ID: r.Site.EnvironmentID, Name: r.EnvironmentName, ProjectID: r.Project.ID}
-		if a.checkEnv(apitypes.ScopeRead, "listing sites", r.Project, env) != nil || len(sites) == orgSitesMax {
+		if a.checkEnv(apitypes.ScopeRead, "listing sites", r.Project, env) != nil || len(found) == orgSitesMax {
 			continue
 		}
-		sites = append(sites, r.Site)
+		found = append(found, r.Site)
 		projects = append(projects, r.Project.Name)
 		envs[env.ID] = env.Name
 	}
-	list, err := c.toSites(ctx, sites, envs)
+	list, err := c.toSites(ctx, found, envs)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +318,7 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	if cl == nil {
 		return out, nil
 	}
-	from, to, err := StatsQuery{Range: rng}.span(now())
+	from, to, err := StatsQuery{Range: rng}.Span(now())
 	if err != nil {
 		return nil, err
 	}
@@ -328,13 +329,13 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(orgSitesQueries)
-	for i, s := range sites {
+	for i, s := range found {
 		goGroup(g, c.log, "reading a site's numbers", func() error {
 			d, err := cl.Dashboard(gctx, analytics.DashboardQuery{Site: s.ID, From: from, To: to, Bucket: bucket})
 			if err != nil {
 				return nil
 			}
-			out[i].Overview, out[i].Previous = new(toOverview(d.Overview)), new(toOverview(d.Previous))
+			out[i].Overview, out[i].Previous = new(sites.ToOverview(d.Overview)), new(sites.ToOverview(d.Previous))
 			out[i].Series = denseSeries(d.Series, from, to, step)
 			return nil
 		})

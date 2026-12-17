@@ -1,4 +1,4 @@
-package core
+package sites
 
 import (
 	"context"
@@ -6,7 +6,9 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -27,7 +29,7 @@ const (
 	verdictLCPMs      = 200
 )
 
-// SiteReleases compares the time after each of the latest releases of a
+// Releases compares the time after each of the latest releases of a
 // site's service with as long a time before it (ADR 0119): visitors,
 // bounce rate, goal rate and LCP, with a verdict. One query for the
 // releases, one for the goals, one for a move, one store request for
@@ -35,25 +37,21 @@ const (
 // compared: its visits then were another service's. An
 // unreachable store gives the releases without numbers and StoreOnline
 // false.
-func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) (apitypes.SiteReleases, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's analytics")
-	if err != nil {
-		return apitypes.SiteReleases{}, err
-	}
-	out := apitypes.SiteReleases{Site: s.site.Name, Environment: s.env.Name, Releases: []apitypes.SiteRelease{}}
-	if s.site.ServiceID != nil {
-		if svc, err := c.store.GetService(ctx, *s.site.ServiceID); err == nil {
+func (s *Service) Releases(ctx context.Context, site Site) (apitypes.SiteReleases, error) {
+	out := apitypes.SiteReleases{Site: site.Row.Name, Environment: site.Env.Name, Releases: []apitypes.SiteRelease{}}
+	if site.Row.ServiceID != nil {
+		if svc, err := s.d.Store.GetService(ctx, *site.Row.ServiceID); err == nil {
 			out.Service = svc.Name
 		}
 	}
-	if s.site.ServiceID == nil {
+	if site.Row.ServiceID == nil {
 		return out, nil
 	}
-	rows, err := c.store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *s.site.ServiceID, Max: releasesCompared})
+	rows, err := s.d.Store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *site.Row.ServiceID, Max: releasesCompared})
 	if err != nil {
 		return out, err
 	}
-	goals, err := c.store.ListSiteGoals(ctx, s.site.ID)
+	goals, err := s.d.Store.ListSiteGoals(ctx, site.Row.ID)
 	if err != nil {
 		return out, err
 	}
@@ -63,7 +61,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		specs[i] = analytics.GoalSpec{Kind: analytics.GoalKind(g.Kind), Match: g.Match}
 	}
 	t := now()
-	moved, err := c.siteMoved(ctx, s.site.ID)
+	moved, err := s.moved(ctx, site.Row.ID)
 	if err != nil {
 		return out, err
 	}
@@ -87,7 +85,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 
 		length := max(end.Sub(at), time.Millisecond)
 		out.Releases = append(out.Releases, apitypes.SiteRelease{
-			Number: r.Number, Source: r.Source, Commit: r.CommitSha, Message: firstLine(r.CommitMessage), At: at,
+			Number: r.Number, Source: r.Source, Commit: r.CommitSha, Message: commitLine(r.CommitMessage), At: at,
 			Active: r.Status == string(apitypes.ReleaseActive), WindowMS: length.Milliseconds(),
 			Verdict: "early", Changes: []apitypes.ReleaseChange{},
 		})
@@ -99,13 +97,13 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		out.StoreOnline = true
 		return out, nil
 	}
-	cl, _ := c.analyticsClient()
+	cl := s.d.Host.Client()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = AnalyticsOff
 		return out, nil
 	}
-	stats, err := cl.Compare(ctx, analytics.CompareQuery{Site: s.site.ID, Windows: windows, Goals: specs})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	stats, err := cl.Compare(ctx, analytics.CompareQuery{Site: site.Row.ID, Windows: windows, Goals: specs})
+	if out.StoreOnline, out.StoreError, err = StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 
@@ -189,7 +187,7 @@ func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 	return (p2 - p1) / se, p2 - p1
 }
 
-func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64, moved time.Time) []apitypes.SiteOutage {
+func (s *Service) outages(ctx context.Context, site store.Site, from, to int64, moved time.Time) []apitypes.SiteOutage {
 	out := []apitypes.SiteOutage{}
 	if !moved.IsZero() {
 		from = max(from, moved.UnixMilli())
@@ -198,9 +196,9 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64,
 		return out
 	}
 	f := time.UnixMilli(from).UTC()
-	downs, err := c.store.ListSiteDowns(ctx, store.ListSiteDownsParams{ServiceID: site.ServiceID, FromAt: &f, ToAt: time.UnixMilli(to).UTC()})
+	downs, err := s.d.Store.ListSiteDowns(ctx, store.ListSiteDownsParams{ServiceID: site.ServiceID, FromAt: &f, ToAt: time.UnixMilli(to).UTC()})
 	if err != nil {
-		c.log.Warn("reading a site's outages", "site", site.ID, "err", err)
+		s.d.Log.Warn("reading a site's outages", "site", site.ID, "err", err)
 		return out
 	}
 	for _, d := range downs {
@@ -214,8 +212,8 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64,
 	return out
 }
 
-func (c *Core) siteMoved(ctx context.Context, site int64) (time.Time, error) {
-	at, err := c.store.LatestSiteMove(ctx, site)
+func (s *Service) moved(ctx context.Context, site int64) (time.Time, error) {
+	at, err := s.d.Store.LatestSiteMove(ctx, site)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}
@@ -226,30 +224,25 @@ const maxUnixMs = 253402300799999
 
 const calendarSpan = 100 * 24 * time.Hour
 
-// SiteCalendar returns the releases of a site's service that went live
+// Calendar returns the releases of a site's service that went live
 // in [from, to) (Unix ms, at most calendarSpan) and the outages of its
 // uptime checks there, for the date picker's calendar, and the latest
 // releases, for its release ranges. Releases and outages from before the
 // site moved to its service are left out.
-func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, from, to int64) (apitypes.SiteCalendar, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's analytics")
-	if err != nil {
-		return apitypes.SiteCalendar{}, err
-	}
-
+func (s *Service) Calendar(ctx context.Context, site Site, from, to int64) (apitypes.SiteCalendar, error) {
 	if from < 0 || to > maxUnixMs || to <= from || to-from > calendarSpan.Milliseconds() {
 		return apitypes.SiteCalendar{}, invalid("the calendar's range must be from before to, at most %d days", int(calendarSpan.Hours()/24))
 	}
 	out := apitypes.SiteCalendar{Releases: []apitypes.CalendarRelease{}, Outages: []apitypes.SiteOutage{}, Latest: []apitypes.CalendarRelease{}}
-	if s.site.ServiceID == nil {
+	if site.Row.ServiceID == nil {
 		return out, nil
 	}
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).UTC()
-	latest, err := c.store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *s.site.ServiceID, Max: 3})
+	latest, err := s.d.Store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *site.Row.ServiceID, Max: 3})
 	if err != nil {
 		return out, err
 	}
-	moved, err := c.siteMoved(ctx, s.site.ID)
+	moved, err := s.moved(ctx, site.Row.ID)
 	if err != nil {
 		return out, err
 	}
@@ -261,7 +254,7 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 	if moved.After(f) {
 		f = moved
 	}
-	rows, err := c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *s.site.ServiceID, FromAt: &f, ToAt: &t})
+	rows, err := s.d.Store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *site.Row.ServiceID, FromAt: &f, ToAt: &t})
 	if err != nil {
 		return out, err
 	}
@@ -270,6 +263,20 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 			out.Releases = append(out.Releases, apitypes.CalendarRelease{Number: r.Number, At: *r.FinishedAt})
 		}
 	}
-	out.Outages = c.siteOutages(ctx, s.site, from, to, moved)
+	out.Outages = s.outages(ctx, site.Row, from, to, moved)
 	return out, nil
+}
+
+func commitLine(msg string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	line = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, line))
+	if r := []rune(line); len(r) > 200 {
+		return string(r[:199]) + "…"
+	}
+	return line
 }

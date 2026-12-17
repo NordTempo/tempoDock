@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -20,19 +21,19 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 	if err != nil {
 		return apitypes.SiteServers{}, err
 	}
-	if err := checkFilters(q.Filters); err != nil {
+	if err := sites.CheckFilters(q.Filters); err != nil {
 		return apitypes.SiteServers{}, err
 	}
-	if q.Filters, err = c.serviceFilters(ctx, s, q.Filters); err != nil {
+	if q.Filters, err = c.sites.ServiceFilters(ctx, s.view(), q.Filters); err != nil {
 		return apitypes.SiteServers{}, err
 	}
-	from, to, err := q.span(now())
+	from, to, err := q.Span(now())
 	if err != nil {
 		return apitypes.SiteServers{}, err
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		return apitypes.SiteServers{}, errf(apitypes.CodeServerOffline, analyticsOff)
+		return apitypes.SiteServers{}, errf(apitypes.CodeServerOffline, sites.AnalyticsOff)
 	}
 	res, err := cl.Servers(ctx, analytics.ServersQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters})
 	if errors.Is(err, analytics.ErrOffline) || errors.Is(err, analytics.ErrBusy) {

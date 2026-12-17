@@ -49,7 +49,7 @@ func TestSiteStatsAsksOnce(t *testing.T) {
 	if err != nil || !old.StoreOnline {
 		t.Fatalf("from an older store: %+v, %v", old, err)
 	}
-	want := map[string]int{analytics.DashboardPath: 1, analytics.OverviewPath: 2, analytics.SeriesPath: 1, analytics.BreakdownPath: len(dashboardDimensions)}
+	want := map[string]int{analytics.DashboardPath: 1, analytics.OverviewPath: 2, analytics.SeriesPath: 1, analytics.BreakdownPath: len(st.Breakdowns)}
 	if got := diffCalls(before, fs.Calls()); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests to an older store = %v, want %v", got, want)
 	}

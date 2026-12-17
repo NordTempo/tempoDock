@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -262,7 +263,7 @@ func (c *Core) PublicStats(ctx context.Context, host, rangeName string) (apitype
 		return apitypes.PublicStats{}, notFound("no public dashboard here")
 	}
 	t := now()
-	from, to, _ := StatsQuery{Range: rangeName}.span(t)
+	from, to, _ := StatsQuery{Range: rangeName}.Span(t)
 	out := apitypes.PublicStats{Site: site.Name, Range: rangeName, From: from, To: to, Series: []apitypes.AnalyticsPoint{},
 		Breakdowns: map[string][]apitypes.PublicRow{}, Errors: []apitypes.PublicError{}, GeneratedAt: t.UTC()}
 	cl, _ := c.analyticsClient()
@@ -306,10 +307,10 @@ func (c *Core) PublicStats(ctx context.Context, host, rangeName string) (apitype
 		live, err = cl.Live(ctx, analytics.LiveQuery{Site: id, Since: t.Add(-sitewatch.LiveWindow).UnixMilli()})
 		out.LiveVisitors = len(live.Visitors)
 	}
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
-	out.Overview, out.Previous = toOverview(o), toOverview(p)
+	out.Overview, out.Previous = sites.ToOverview(o), sites.ToOverview(p)
 	for _, pt := range pts {
 		out.Series = append(out.Series, apitypes.AnalyticsPoint(pt))
 	}

@@ -1,10 +1,8 @@
-package core
+package sites
 
 import (
 	"context"
-	"errors"
 	"slices"
-	"strconv"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -19,18 +17,14 @@ import (
 // record (analytics.ErrorDimensions).
 
 type siteRead struct {
-	site       siteScope
+	site       Site
 	query      analytics.Query
 	bucket     string
 	collecting bool
 	cl         *analytics.Client
 }
 
-func (c *Core) readSite(ctx context.Context, a Actor, project, name string, q StatsQuery) (siteRead, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's analytics")
-	if err != nil {
-		return siteRead{}, err
-	}
+func (s *Service) read(ctx context.Context, site Site, q StatsQuery) (siteRead, error) {
 	if len(q.Filters) > analytics.MaxFilters {
 		return siteRead{}, invalid("at most %d filters", analytics.MaxFilters)
 	}
@@ -39,26 +33,27 @@ func (c *Core) readSite(ctx context.Context, a Actor, project, name string, q St
 			return siteRead{}, invalid("errors and Web Vitals filter by %s; %q isn't one of them", errorDimensionList(), f.Dimension)
 		}
 	}
-	if err := checkFilters(q.Filters); err != nil {
+	if err := CheckFilters(q.Filters); err != nil {
 		return siteRead{}, err
 	}
-	if q.Filters, err = c.serviceFilters(ctx, s, q.Filters); err != nil {
+	var err error
+	if q.Filters, err = s.ServiceFilters(ctx, site, q.Filters); err != nil {
 		return siteRead{}, err
 	}
-	from, to, err := q.span(now())
+	from, to, err := q.Span(now())
 	if err != nil {
 		return siteRead{}, err
 	}
-	defaults, err := c.siteDefaults(ctx)
+	set, err := s.d.Host.Settings(ctx, site.Row)
 	if err != nil {
 		return siteRead{}, err
 	}
-	r := siteRead{site: s, query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters}, bucket: "day",
-		collecting: *mergeSettings(defaults, siteOverrides(s.site)).ErrorsAndVitals}
+	r := siteRead{site: site, query: analytics.Query{Site: site.Row.ID, From: from, To: to, Filters: q.Filters}, bucket: "day",
+		collecting: *set.ErrorsAndVitals}
 	if to-from <= 2*24*time.Hour.Milliseconds() {
 		r.bucket = "hour"
 	}
-	r.cl, _ = c.analyticsClient()
+	r.cl = s.d.Host.Client()
 	return r, nil
 }
 
@@ -73,38 +68,21 @@ func errorDimensionList() string {
 	return out
 }
 
-func storeStatus(err error) (online bool, msg string, _ error) {
-	var se *analytics.StoreError
-	switch {
-	case err == nil:
-		return true, "", nil
-	case errors.As(err, &se) && se.Status == 400:
-		return false, "", invalid("%s", se.Message)
-	case errors.Is(err, analytics.ErrBusy):
-		return false, analytics.ErrBusy.Error(), nil
-	case errors.Is(err, analytics.ErrOffline), CodeOf(err) == apitypes.CodeServerOffline:
-		return false, "the analytics server is offline or starting; events wait on each server until it is back", nil
-	}
-	return false, "", err
-}
-
-const analyticsOff = "analytics is off; it starts when a hostname collects"
-
-// SiteErrors returns a site's error groups in a range, the most frequent
+// Errors returns a site's error groups in a range, the most frequent
 // first, each with its series. An unreachable store gives no groups and
 // StoreOnline false.
-func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q StatsQuery, limit int) (apitypes.SiteErrors, error) {
-	r, err := c.readSite(ctx, a, project, name, q)
+func (s *Service) Errors(ctx context.Context, site Site, q StatsQuery, limit int) (apitypes.SiteErrors, error) {
+	r, err := s.read(ctx, site, q)
 	if err != nil {
 		return apitypes.SiteErrors{}, err
 	}
-	out := apitypes.SiteErrors{Site: r.site.site.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
+	out := apitypes.SiteErrors{Site: r.site.Row.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
 		Groups: []apitypes.ErrorGroup{}, Series: []apitypes.CountPoint{}, Markers: []apitypes.SiteMarker{}, Collecting: r.collecting}
 	if r.cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = AnalyticsOff
 		return out, nil
 	}
-	if out.Markers, _, err = c.siteMarkers(ctx, r.site.site, r.query.From, r.query.To); err != nil {
+	if out.Markers, _, err = s.markers(ctx, r.site.Row, r.query.From, r.query.To); err != nil {
 		return out, err
 	}
 	prev := r.query
@@ -113,18 +91,18 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 	var res, before analytics.ErrorsResult
 	var now, then analytics.Overview
 	g, gctx := errgroup.WithContext(ctx)
-	goGroup(g, c.log, "reading a site's errors", func() (err error) {
+	s.d.GoGroup(g, "reading a site's errors", func() (err error) {
 		res, err = r.cl.Errors(gctx, analytics.ErrorsQuery{Query: r.query, Bucket: analytics.Bucket(r.bucket), Limit: min(max(limit, 1), analytics.MaxErrorGroups)})
 		return err
 	})
-	goGroup(g, c.log, "reading a site's errors", func() (err error) {
+	s.d.GoGroup(g, "reading a site's errors", func() (err error) {
 		before, err = r.cl.Errors(gctx, analytics.ErrorsQuery{Query: prev, Limit: 1})
 		return err
 	})
 
-	goGroup(g, c.log, "reading a site's errors", func() (err error) { now, err = r.cl.Overview(gctx, r.query); return err })
-	goGroup(g, c.log, "reading a site's errors", func() (err error) { then, err = r.cl.Overview(gctx, prev); return err })
-	if out.StoreOnline, out.StoreError, err = storeStatus(g.Wait()); err != nil || !out.StoreOnline {
+	s.d.GoGroup(g, "reading a site's errors", func() (err error) { now, err = r.cl.Overview(gctx, r.query); return err })
+	s.d.GoGroup(g, "reading a site's errors", func() (err error) { then, err = r.cl.Overview(gctx, prev); return err })
+	if out.StoreOnline, out.StoreError, err = StoreStatus(g.Wait()); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	out.Summary, out.Previous = toErrorSummary(res.Summary, now), toErrorSummary(before.Summary, then)
@@ -136,7 +114,7 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 	for i, g := range res.Groups {
 		ids[i] = g.FirstRelease
 	}
-	labels := c.releaseLabels(ctx, ids)
+	labels := s.ReleaseLabels(ctx, ids)
 	for _, g := range res.Groups {
 		out.Groups = append(out.Groups, toErrorGroup(g, labels))
 	}
@@ -161,52 +139,35 @@ func toErrorGroup(g analytics.ErrorGroup, labels map[int64]string) apitypes.Erro
 	return out
 }
 
-func (c *Core) releaseLabels(ctx context.Context, ids []int64) map[int64]string {
-	out := map[int64]string{}
-	ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return id == 0 })
-	if len(ids) == 0 {
-		return out
-	}
-	slices.Sort(ids)
-	names, err := c.store.ReleaseNames(ctx, slices.Compact(ids))
-	if err != nil {
-		return out
-	}
-	for _, n := range names {
-		out[n.ID] = n.Name + " r" + strconv.FormatInt(n.Number, 10)
-	}
-	return out
-}
-
-// SiteError returns one error group of a site in a range: its counts,
+// Error returns one error group of a site in a range: its counts,
 // latest stack, pages, browsers, OS, devices, releases and latest
 // occurrences. With the store unreachable it is CodeServerOffline.
-func (c *Core) SiteError(ctx context.Context, a Actor, project, name, group string, q StatsQuery) (apitypes.SiteError, error) {
-	r, err := c.readSite(ctx, a, project, name, q)
+func (s *Service) Error(ctx context.Context, site Site, group string, q StatsQuery) (apitypes.SiteError, error) {
+	r, err := s.read(ctx, site, q)
 	if err != nil {
 		return apitypes.SiteError{}, err
 	}
 	if r.cl == nil {
-		return apitypes.SiteError{}, errf(apitypes.CodeServerOffline, analyticsOff)
+		return apitypes.SiteError{}, offline(AnalyticsOff)
 	}
 	d, err := r.cl.Error(ctx, analytics.ErrorQuery{Query: r.query, Group: group, Bucket: analytics.Bucket(r.bucket)})
-	online, msg, err := storeStatus(err)
+	online, msg, err := StoreStatus(err)
 	if err != nil {
 		return apitypes.SiteError{}, err
 	}
 	if !online {
-		return apitypes.SiteError{}, errf(apitypes.CodeServerOffline, "%s", msg)
+		return apitypes.SiteError{}, offline("%s", msg)
 	}
 	ids := []int64{d.FirstRelease}
 	for _, o := range d.Recent {
 		ids = append(ids, o.Release)
 	}
-	labels := c.releaseLabels(ctx, ids)
-	out := apitypes.SiteError{Site: r.site.site.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
+	labels := s.ReleaseLabels(ctx, ids)
+	out := apitypes.SiteError{Site: r.site.Row.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
 		ErrorGroup: toErrorGroup(d.ErrorGroup, labels), Stack: d.Stack,
-		Pages: c.toRows(ctx, analytics.DimPage, d.Pages), Browsers: c.toRows(ctx, analytics.DimBrowser, d.Browsers),
-		OS: c.toRows(ctx, analytics.DimOS, d.OS), Devices: c.toRows(ctx, analytics.DimDevice, d.Devices),
-		Releases: c.toRows(ctx, analytics.DimRelease, d.Releases), Recent: []apitypes.ErrorOccurrence{}}
+		Pages: s.rows(ctx, analytics.DimPage, d.Pages), Browsers: s.rows(ctx, analytics.DimBrowser, d.Browsers),
+		OS: s.rows(ctx, analytics.DimOS, d.OS), Devices: s.rows(ctx, analytics.DimDevice, d.Devices),
+		Releases: s.rows(ctx, analytics.DimRelease, d.Releases), Recent: []apitypes.ErrorOccurrence{}}
 	for _, o := range d.Recent {
 		out.Recent = append(out.Recent, apitypes.ErrorOccurrence{At: time.UnixMilli(o.Time).UTC(), Path: o.Path, Browser: o.Browser,
 			BrowserVersion: o.BrowserVersion, OS: o.OS, Device: o.Device, Country: o.Country, Release: labels[o.Release], Session: o.Session,
@@ -224,11 +185,11 @@ type VitalsQuery struct {
 	Metric     analytics.Vital
 }
 
-// SiteVitals returns a site's Web Vitals in a range: over all page loads,
+// Vitals returns a site's Web Vitals in a range: over all page loads,
 // by each of v's dimensions and v's metric over time. An unreachable
 // store gives empty numbers and StoreOnline false.
-func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v VitalsQuery, q StatsQuery) (apitypes.SiteVitals, error) {
-	r, err := c.readSite(ctx, a, project, name, q)
+func (s *Service) Vitals(ctx context.Context, site Site, v VitalsQuery, q StatsQuery) (apitypes.SiteVitals, error) {
+	r, err := s.read(ctx, site, q)
 	if err != nil {
 		return apitypes.SiteVitals{}, err
 	}
@@ -243,7 +204,7 @@ func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v 
 	dims := slices.Clone(v.Dimensions)
 	slices.Sort(dims)
 	dims = slices.Compact(dims)
-	out := apitypes.SiteVitals{Site: r.site.site.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
+	out := apitypes.SiteVitals{Site: r.site.Row.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
 		Breakdowns: map[string][]apitypes.VitalsRow{}, Metric: string(v.Metric), Series: []apitypes.VitalPoint{},
 		Thresholds: map[string]apitypes.VitalThreshold{}, Collecting: r.collecting, Markers: []apitypes.SiteMarker{}}
 	for name, t := range analytics.VitalThresholds {
@@ -251,16 +212,16 @@ func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v 
 	}
 	none := apitypes.VitalStat{P75: -1}
 	out.All = apitypes.VitalsRow{LCP: none, INP: none, CLS: none, FCP: none, TTFB: none}
-	if out.Markers, _, err = c.siteMarkers(ctx, r.site.site, r.query.From, r.query.To); err != nil {
+	if out.Markers, _, err = s.markers(ctx, r.site.Row, r.query.From, r.query.To); err != nil {
 		return out, err
 	}
 	if r.cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = AnalyticsOff
 		return out, nil
 	}
 	res, err := r.cl.Vitals(ctx, analytics.VitalsQuery{Query: r.query, Dimensions: dims, Limit: min(max(v.Limit, 1), analytics.MaxBreakdown),
 		Metric: v.Metric, Bucket: analytics.Bucket(r.bucket)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	out.All = toVitalsRow(res.All)
@@ -272,7 +233,7 @@ func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v 
 				rows[i].Value = vr.Value
 			}
 			labels = map[string]string{}
-			for _, l := range c.toRows(ctx, d, rows) {
+			for _, l := range s.rows(ctx, d, rows) {
 				labels[l.Value] = l.Label
 			}
 		}

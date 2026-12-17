@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -36,7 +37,7 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	if replayErr != nil && slices.Contains(flags, analytics.FlagReplay) {
 		return apitypes.SiteSessions{}, replayErr
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteSessions{}, err
 	}
@@ -47,12 +48,12 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	out := apitypes.SiteSessions{Site: s.site.Name, From: query.From, To: query.To, Sessions: []apitypes.SiteSession{}}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	res, err := cl.Sessions(ctx, analytics.SessionsQuery{Query: query, Only: flags, Goals: goalSpecs(goals), Before: before,
 		Limit: min(max(limit, 1), analytics.MaxSessions)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	out.Next = res.Next
@@ -93,10 +94,10 @@ func (c *Core) SiteSession(ctx context.Context, a Actor, project, name, id strin
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		return apitypes.SiteSessionEvents{}, errf(apitypes.CodeServerOffline, analyticsOff)
+		return apitypes.SiteSessionEvents{}, errf(apitypes.CodeServerOffline, sites.AnalyticsOff)
 	}
 	events, err := cl.Session(ctx, analytics.SessionQuery{Site: s.site.ID, Session: id[:i], At: at})
-	online, msg, err := storeStatus(err)
+	online, msg, err := sites.StoreStatus(err)
 	if err != nil {
 		return apitypes.SiteSessionEvents{}, err
 	}
@@ -110,7 +111,7 @@ func (c *Core) SiteSession(ctx context.Context, a Actor, project, name, id strin
 	for i, e := range events {
 		releases[i] = e.Release
 	}
-	labels := c.releaseLabels(ctx, releases)
+	labels := c.sites.ReleaseLabels(ctx, releases)
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
 		return apitypes.SiteSessionEvents{}, err
@@ -141,18 +142,18 @@ func (c *Core) SiteJourneys(ctx context.Context, a Actor, project, name string, 
 	if steps < 2 || steps > analytics.MaxSteps {
 		return apitypes.SiteJourneys{}, invalid("steps is 2 to %d, not %d", analytics.MaxSteps, steps)
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteJourneys{}, err
 	}
 	out := apitypes.SiteJourneys{Site: s.site.Name, From: query.From, To: query.To, Steps: steps, Journeys: []apitypes.Journey{}}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	res, err := cl.Journeys(ctx, analytics.JourneysQuery{Query: query, Steps: steps, Limit: min(max(limit, 1), analytics.MaxJourneys)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for _, j := range res {

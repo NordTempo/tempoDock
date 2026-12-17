@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
@@ -157,7 +158,7 @@ func (c *Core) siteTracking(ctx context.Context, siteID int64) (apitypes.SiteTra
 }
 
 func trackingStoreError(out apitypes.SiteTracking, err error) (apitypes.SiteTracking, error) {
-	st, err := storeAnswer(apitypes.SiteStats{}, err)
+	st, err := sites.StoreAnswer(apitypes.SiteStats{}, err)
 	if err != nil {
 		return out, err
 	}
