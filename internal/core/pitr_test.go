@@ -178,10 +178,16 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	keys.Store(&[]string{})
 	var mu sync.Mutex
 	lists := map[string]int{} // the bucket's listings, by prefix
-	listed := func(prefix string) int {
+	listedBut := func(prefix string) int {
 		mu.Lock()
 		defer mu.Unlock()
-		return lists[prefix]
+		n := 0
+		for p, k := range lists {
+			if p != prefix {
+				n += k
+			}
+		}
+		return n
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -258,11 +264,12 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	if !w.From.Equal(w.Ranges[0].From) || !w.Through.Equal(end2) {
 		t.Fatalf("outer bounds = %v to %v", w.From, w.Through)
 	}
-	// The ended generation was listed once; the page costs no listing of
-	// it now.
-	before := listed(cfg.Prefix)
+	// The ended generation was listed once; the page costs no listing now
+	// (the WAL pruning after a base backup lists the whole service).
+	pruning := walarchive.ServicePrefix("dock-backups", ss.svc.ID)
+	before := listedBut(pruning)
 	window()
-	if n := listed(cfg.Prefix) - before; n != 0 {
+	if n := listedBut(pruning) - before; n != 0 {
 		t.Fatalf("%d bucket listings for a window that was read before", n)
 	}
 	_, err = h.c.planToTime(h.ctx, ss, gap)

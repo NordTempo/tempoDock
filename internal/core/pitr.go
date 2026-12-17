@@ -77,23 +77,35 @@ func (c *Core) holdOne(locks *map[int64]*sync.Mutex, serviceID int64) (release f
 	return mu.Unlock
 }
 
+// holdFirstBase claims taking a database's first base backups. When
+// another caller holds it, it asks that one to look again once it is
+// done (releaseFirstBase) and returns false.
 func (c *Core) holdFirstBase(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
-	if c.pitr.first[serviceID] {
+	if _, held := c.pitr.first[serviceID]; held {
+		c.pitr.first[serviceID] = true
 		return false
 	}
 	if c.pitr.first == nil {
 		c.pitr.first = map[int64]bool{}
 	}
-	c.pitr.first[serviceID] = true
+	c.pitr.first[serviceID] = false
 	return true
 }
 
-func (c *Core) releaseFirstBase(serviceID int64) {
+// releaseFirstBase gives up holdFirstBase's claim, unless another caller
+// asked to look again meanwhile: then the caller keeps it, and again is
+// true.
+func (c *Core) releaseFirstBase(serviceID int64) (again bool) {
 	c.pitr.mu.Lock()
+	defer c.pitr.mu.Unlock()
+	if c.pitr.first[serviceID] {
+		c.pitr.first[serviceID] = false
+		return true
+	}
 	delete(c.pitr.first, serviceID)
-	c.pitr.mu.Unlock()
+	return false
 }
 
 func (c *Core) pitrOn(serviceID int64) bool {
@@ -531,7 +543,7 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 		}
 		return
 	}
-	row, on, err := c.keepArchiver(ctx, ss)
+	_, on, err := c.keepArchiver(ctx, ss)
 	if err != nil {
 		c.log.Warn("start the WAL archiver", "service", ss.String(), "err", err)
 		c.alerting.Signal(ctx, pitrAlert(ss, "its archiver couldn't start: "+err.Error()))
@@ -543,20 +555,33 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	if !c.holdFirstBase(ss.svc.ID) {
 		return
 	}
-	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
-	if err != nil || slices.ContainsFunc(bases, func(b store.Backup) bool { return b.WalGeneration == row.Generation && b.WalStart != "" }) {
-		c.releaseFirstBase(ss.svc.ID)
+	c.goCounted("the first base backup", func() {
+		for {
+			c.firstBase(c.ctx, ss)
+			if !c.releaseFirstBase(ss.svc.ID) {
+				return
+			}
+		}
+	})
+}
+
+// firstBase takes the base backup that opens the database's current
+// archive generation, unless it has one or point-in-time restore is off.
+func (c *Core) firstBase(ctx context.Context, ss svcScope) {
+	row, err := c.store.GetPITR(ctx, ss.svc.ID)
+	if err != nil || !row.Enabled {
 		return
 	}
-	c.goCounted("the first base backup", func() {
-		defer c.releaseFirstBase(ss.svc.ID)
-		row, err := c.startBase(c.ctx, System, ss, "manual")
-		if err != nil {
-			c.log.Warn("first base backup", "service", ss.String(), "err", err)
-			return
-		}
-		c.runBase(c.ctx, ss, row)
-	})
+	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
+	if err != nil || slices.ContainsFunc(bases, func(b store.Backup) bool { return b.WalGeneration == row.Generation && b.WalStart != "" }) {
+		return
+	}
+	base, err := c.startBase(ctx, System, ss, "manual")
+	if err != nil {
+		c.log.Warn("first base backup", "service", ss.String(), "err", err)
+		return
+	}
+	c.runBase(ctx, ss, base)
 }
 
 // pitrNeedsBucket refuses moving the backups to storage name of kind
