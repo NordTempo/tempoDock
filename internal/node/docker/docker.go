@@ -815,9 +815,16 @@ func (r *Runtime) Remove(ctx context.Context, id string, opts node.RemoveOptions
 	if err != nil {
 		return err
 	}
-	if _, err := r.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{RemoveVolumes: !opts.KeepAnonymousVolumes}); cerrdefs.IsNotFound(err) {
+	_, err = r.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{RemoveVolumes: !opts.KeepAnonymousVolumes})
+	switch {
+	case cerrdefs.IsNotFound(err):
 		return notFound("container", id)
-	} else if err != nil {
+	case cerrdefs.IsConflict(err) && strings.Contains(err.Error(), "already in progress"):
+		if err := r.awaitRemoved(ctx, id); err != nil {
+			return fmt.Errorf("remove container %s: wait for the removal already under way: %w", id, err)
+		}
+		return notFound("container", id)
+	case err != nil:
 		return fmt.Errorf("remove container %s: %w", id, err)
 	}
 	if opts.KeepAnonymousVolumes {
@@ -830,6 +837,23 @@ func (r *Runtime) Remove(ctx context.Context, id string, opts node.RemoveOptions
 		r.removeKept(ctx, node.LabelsFrom(c.Config.Labels), kept)
 	}
 	return nil
+}
+
+// awaitRemoved waits until a container another call is removing is
+// gone.
+func (r *Runtime) awaitRemoved(ctx context.Context, id string) error {
+	w := r.cli.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionRemoved})
+	select {
+	case <-w.Result:
+		return nil
+	case err := <-w.Error:
+		if cerrdefs.IsNotFound(err) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (r *Runtime) removeKept(ctx context.Context, labels node.Labels, keep []string) {
