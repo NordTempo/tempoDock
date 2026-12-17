@@ -75,8 +75,9 @@ user agent is a bot's (about 150 named ones, and isbot's patterns for
 the rest), when the browser says it is automated, when it lacks headers
 every browser sends, when one address loads more than 120 pages a
 minute, when its address loaded no page from Dock's proxy before it
-(a beacon posted directly; hostnames whose pages Dock doesn't serve, and
-pages from the browser's cache, aren't checked), or when weaker signs
+(a beacon posted directly; hostnames whose pages Dock doesn't serve,
+pages from the browser's cache and beacons from Cloudflare's edge
+addresses aren't checked), or when weaker signs
 add up, such as a headless window, a test
 screen size, Chrome without its own globals or plugins, or a Chrome over
 a year old. Hits from scanner networks are left out too, and hits from

@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"math/rand/v2"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -19,7 +20,9 @@ import (
 // isn't checked: its route isn't counted, or something in front of Dock
 // serves its pages. Nor is an address whose bucket had to forget a visit
 // still in its window: a full table lets beacons through rather than
-// drop them.
+// drop them. Nor is an address on Cloudflare's edge: a hostname proxied
+// there straight to a server's public address reaches it from whichever
+// edge address takes each request, not from the visitor's.
 const (
 	// visitWindow covers a page view held in a background tab, and a
 	// page left open between beacons.
@@ -111,8 +114,8 @@ func (t *pageTable) served(host, ip string, at time.Time, tracked bool) {
 // loaded reports whether a beacon from ip on host at now may follow a
 // page the proxy served it, and renews the address's entry if it did.
 // It is true for a hostname the proxy reported no page for, for an
-// address that doesn't parse, and for one whose bucket forgot a visit
-// within visitWindow.
+// address that doesn't parse or is on Cloudflare's edge, and for one
+// whose bucket forgot a visit within visitWindow.
 func (t *pageTable) loaded(host, ip string, now time.Time) bool {
 	addr := addrKey(ip)
 	sec := uint32(now.Unix())
@@ -133,7 +136,38 @@ func (t *pageTable) loaded(host, ip string, now time.Time) bool {
 			return true
 		}
 	}
-	return within(b.forgot, sec, visitWindow)
+	return within(b.forgot, sec, visitWindow) || onEdge(ip)
+}
+
+// edges are Cloudflare's published edge ranges (cloudflare.com/ips).
+var edges = func() []netip.Prefix {
+	var p []netip.Prefix
+	for _, s := range []string{
+		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+		"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+		"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+		"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+		"2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+	} {
+		p = append(p, netip.MustParsePrefix(s))
+	}
+	return p
+}()
+
+// onEdge reports whether ip is in one of Cloudflare's edge ranges.
+func onEdge(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	for _, p := range edges {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // within reports whether at is no more than window seconds before now; a

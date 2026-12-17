@@ -29,6 +29,8 @@ func TestBeaconNeedsAPage(t *testing.T) {
 		"another address in the visitor's /64":    {served: map[string]time.Duration{"2001:db8:1:2::1": time.Second}, ip: "2001:db8:1:2::9", body: view},
 		"a page two hours ago":                    {served: map[string]time.Duration{visitor: 2*time.Hour + time.Minute}, ip: visitor, body: view, noPage: true},
 		"the page logged after the beacon":        {served: map[string]time.Duration{visitor: -time.Second}, ip: visitor, body: view},
+		"another Cloudflare edge address":         {served: map[string]time.Duration{"172.70.1.1": time.Second}, ip: "162.158.4.4", body: view},
+		"another Cloudflare edge address, IPv6":   {served: map[string]time.Duration{"2a06:98c0:3600::1": time.Second}, ip: "2a06:98c1::5", body: view},
 	} {
 		in, sp := newIngest(t)
 		for ip, ago := range c.served {

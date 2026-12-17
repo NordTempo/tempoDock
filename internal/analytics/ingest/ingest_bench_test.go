@@ -167,3 +167,14 @@ func BenchmarkPageServed(b *testing.B) {
 		i++
 	}
 }
+
+// BenchmarkPageMissed is a beacon from an address that loaded no page:
+// the table's miss and the edge range check after it.
+func BenchmarkPageMissed(b *testing.B) {
+	in, _ := newIngest(b)
+	in.PageServed("shop.example.com", "203.0.113.77", now)
+	b.ReportAllocs()
+	for b.Loop() {
+		in.pages.loaded("shop.example.com", "198.51.100.9", now)
+	}
+}
