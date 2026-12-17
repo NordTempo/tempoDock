@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/NordTempo/tempoDock/internal/acmedns"
@@ -32,6 +33,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
@@ -213,6 +215,7 @@ type Core struct {
 	alerting  *alerts.Service
 	channels  *channels.Service
 	sitewatch *sitewatch.Service
+	sites     *sites.Service
 	retention *retention
 
 	heartbeat heartbeat
@@ -459,6 +462,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.statusHooks = hooks.New(hooks.Deps{
 		Store: c.store, Log: c.log, Pages: c.pages, PageURL: c.statusPageURL, Box: c.box, Sealed: sealedStatusHook,
 		Client: c.alerts.orgClient, Backoff: deliveryBackoff, Timeout: deliveryTimeout, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
+	c.sites = sites.New(sites.Deps{
+		Store: c.store, Log: c.log, Host: sitesHost{c}, TrafficKept: trafficKeepHours * time.Second,
+		GoGroup: func(g *errgroup.Group, what string, fn func() error) { goGroup(g, c.log, what, fn) },
 	})
 	c.sitewatch = sitewatch.New(sitewatch.Deps{
 		Store: c.store, Log: c.log, Alerts: c.alerting, Host: sitewatchHost{c}, RefreshEvery: liveRefreshEvery,

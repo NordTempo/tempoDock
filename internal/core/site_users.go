@@ -6,6 +6,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 )
 
 // Users and retention (ADR 0122): who a site saw and who came back. A
@@ -36,7 +37,7 @@ func (c *Core) SiteUsers(ctx context.Context, a Actor, project, name string, q S
 	if err != nil {
 		return apitypes.SiteUsers{}, err
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteUsers{}, err
 	}
@@ -48,16 +49,16 @@ func (c *Core) SiteUsers(ctx context.Context, a Actor, project, name string, q S
 		query.From, query.To = today()
 	}
 	out := apitypes.SiteUsers{Site: s.site.Name, From: query.From, To: query.To, Daily: !remember, Users: []apitypes.SiteUser{}}
-	if out.Notice, err = c.retentionNotice(ctx, s, query.From); err != nil {
+	if out.Notice, err = c.sites.RetentionNotice(ctx, s.view(), query.From); err != nil {
 		return out, err
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	users, err := cl.Users(ctx, analytics.UsersQuery{Query: query, Daily: !remember, Limit: min(max(limit, 1), analytics.MaxUsers)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for _, u := range users {
@@ -74,7 +75,7 @@ func (c *Core) SiteUser(ctx context.Context, a Actor, project, name, id string, 
 	if err != nil {
 		return apitypes.SiteUserDays{}, err
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteUserDays{}, err
 	}
@@ -92,11 +93,11 @@ func (c *Core) SiteUser(ctx context.Context, a Actor, project, name, id string, 
 	out := apitypes.SiteUserDays{Site: s.site.Name, ID: id, From: query.From, To: query.To, Days: []int64{}}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	days, err := cl.User(ctx, analytics.UserQuery{Site: query.Site, ID: id, Daily: !remember, From: query.From, To: query.To})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	out.Days = append(out.Days, days...)
@@ -110,7 +111,7 @@ func (c *Core) SiteRetention(ctx context.Context, a Actor, project, name string,
 	if err != nil {
 		return apitypes.SiteRetention{}, err
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteRetention{}, err
 	}
@@ -134,16 +135,16 @@ func (c *Core) SiteRetention(ctx context.Context, a Actor, project, name string,
 		out.Notice = rememberOff
 		return out, err
 	}
-	if out.Notice, err = c.retentionNotice(ctx, s, query.From); err != nil {
+	if out.Notice, err = c.sites.RetentionNotice(ctx, s.view(), query.From); err != nil {
 		return out, err
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	cohorts, err := cl.Retention(ctx, analytics.RetentionQuery{Query: query, Bucket: analytics.Bucket(bucket)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for _, k := range cohorts {

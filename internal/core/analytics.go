@@ -77,6 +77,8 @@ type analyticsState struct {
 
 const analyticsMinMemory = 256 << 20
 
+const dashboardParallel = 4
+
 type spoolOf struct {
 	server int64
 	spool  node.Spool

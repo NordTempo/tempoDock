@@ -6,6 +6,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -21,7 +22,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 	if err != nil {
 		return apitypes.SiteBots{}, err
 	}
-	query, err := c.statsQuery(ctx, s, StatsQuery{Range: q.Range, From: q.From, To: q.To})
+	query, err := c.sites.Query(ctx, s.view(), StatsQuery{Range: q.Range, From: q.From, To: q.To})
 	if err != nil {
 		return apitypes.SiteBots{}, err
 	}
@@ -56,11 +57,11 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	res, err := cl.Bots(ctx, analytics.BotsQuery{Site: query.Site, From: query.From, To: query.To})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for _, r := range res.Rows {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 	if err != nil {
 		return apitypes.SiteGoals{}, err
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteGoals{}, err
 	}
@@ -62,7 +63,7 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	if len(rows) == 0 {
@@ -74,7 +75,7 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 	if err == nil {
 		o, err = cl.Overview(ctx, query)
 	}
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	out.Visitors = o.Visitors
@@ -86,21 +87,6 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 		}
 	}
 	return out, nil
-}
-
-func (c *Core) statsQuery(ctx context.Context, s siteScope, q StatsQuery) (analytics.Query, error) {
-	if err := checkFilters(q.Filters); err != nil {
-		return analytics.Query{}, err
-	}
-	filters, err := c.serviceFilters(ctx, s, q.Filters)
-	if err != nil {
-		return analytics.Query{}, err
-	}
-	from, to, err := q.span(now())
-	if err != nil {
-		return analytics.Query{}, err
-	}
-	return analytics.Query{Site: s.site.ID, From: from, To: to, Filters: filters}, nil
 }
 
 // AddSiteGoal adds a goal to a site.
@@ -256,7 +242,7 @@ func (c *Core) SiteFunnel(ctx context.Context, a Actor, project, name, funnel st
 	if err != nil {
 		return apitypes.SiteFunnel{}, err
 	}
-	query, err := c.statsQuery(ctx, s, q)
+	query, err := c.sites.Query(ctx, s.view(), q)
 	if err != nil {
 		return apitypes.SiteFunnel{}, err
 	}
@@ -269,11 +255,11 @@ func (c *Core) SiteFunnel(ctx context.Context, a Actor, project, name, funnel st
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	res, err := cl.Funnel(ctx, analytics.FunnelQuery{Query: query, Steps: specs})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for i, r := range res {

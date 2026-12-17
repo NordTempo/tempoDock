@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 )
 
 // Session replays (ADR 0037, phase A3): read with project read
@@ -30,10 +31,10 @@ func (c *Core) SiteReplays(ctx context.Context, a Actor, project, name string, q
 			return apitypes.SiteReplays{}, invalid("replays filter by page, country, browser, os, device and release; %q isn't one of them", f.Dimension)
 		}
 	}
-	if err := checkFilters(q.Filters); err != nil {
+	if err := sites.CheckFilters(q.Filters); err != nil {
 		return apitypes.SiteReplays{}, err
 	}
-	from, to, err := q.span(now())
+	from, to, err := q.Span(now())
 	if err != nil {
 		return apitypes.SiteReplays{}, err
 	}
@@ -46,19 +47,19 @@ func (c *Core) SiteReplays(ctx context.Context, a Actor, project, name string, q
 		WaitsForConsent: *set.Consent != apitypes.ConsentNone}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		out.StoreError = analyticsOff
+		out.StoreError = sites.AnalyticsOff
 		return out, nil
 	}
 	list, err := cl.Replays(ctx, analytics.ReplaysQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters,
 		ErrorsOnly: errorsOnly, Limit: min(max(limit, 1), analytics.MaxReplays)})
-	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	ids := make([]int64, len(list))
 	for i, r := range list {
 		ids[i] = r.Release
 	}
-	labels := c.releaseLabels(ctx, ids)
+	labels := c.sites.ReleaseLabels(ctx, ids)
 	for _, r := range list {
 		out.Replays = append(out.Replays, toReplay(r, labels))
 	}
@@ -91,17 +92,17 @@ func (c *Core) replay(ctx context.Context, a Actor, project, name, id string) (s
 	}
 	cl, _ := c.analyticsClient()
 	if cl == nil {
-		return s, apitypes.ReplayDetail{}, errf(apitypes.CodeServerOffline, analyticsOff)
+		return s, apitypes.ReplayDetail{}, errf(apitypes.CodeServerOffline, sites.AnalyticsOff)
 	}
 	d, err := cl.Replay(ctx, analytics.ReplayQuery{Site: s.site.ID, ID: id})
-	online, msg, err := storeStatus(err)
+	online, msg, err := sites.StoreStatus(err)
 	if err != nil {
 		return s, apitypes.ReplayDetail{}, err
 	}
 	if !online {
 		return s, apitypes.ReplayDetail{}, errf(apitypes.CodeServerOffline, "%s", msg)
 	}
-	out := apitypes.ReplayDetail{Site: s.site.Name, Replay: toReplay(d.Replay, c.releaseLabels(ctx, []int64{d.Release})),
+	out := apitypes.ReplayDetail{Site: s.site.Name, Replay: toReplay(d.Replay, c.sites.ReleaseLabels(ctx, []int64{d.Release})),
 		SegmentList: []apitypes.ReplaySegment{}, Timeline: []apitypes.TimelineItem{}}
 	for _, sg := range d.SegmentList {
 		out.SegmentList = append(out.SegmentList, apitypes.ReplaySegment{ID: sg.ID, Start: time.UnixMilli(sg.Start).UTC(),
@@ -131,7 +132,7 @@ func (c *Core) SiteReplayEvents(ctx context.Context, a Actor, project, name, id 
 		segments[i] = sg.ID
 	}
 	body, zipped, err = cl.ReplayData(ctx, s.site.ID, segments, gzipped)
-	online, msg, err := storeStatus(err)
+	online, msg, err := sites.StoreStatus(err)
 	if err != nil {
 		return nil, false, err
 	}

@@ -34,7 +34,7 @@ func (h sitewatchHost) Ignored(ctx context.Context, ne analytics.NewError) bool 
 }
 
 func (h sitewatchHost) ReleaseLabels(ctx context.Context, ids []int64) map[int64]string {
-	return h.c.releaseLabels(ctx, ids)
+	return h.c.sites.ReleaseLabels(ctx, ids)
 }
 
 // SiteLive streams a site's live view: now, and again whenever it
