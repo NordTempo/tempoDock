@@ -55,7 +55,6 @@
   var held, eng = 0, wait;
   function post(e) {
     e.g = eng;
-    if (!eng && soft()) e.a |= 32;
     var b = JSON.stringify(e);
     if (!(n.sendBeacon && n.sendBeacon("/_dock/a/e", b))) {
       fetch("/_dock/a/e", { method: "POST", body: b, keepalive: true }).catch(function () {});
@@ -64,7 +63,10 @@
   function release() {
     var h = held;
     held = 0;
-    if (h) h.forEach(post);
+    if (h) h.forEach(function (e) {
+      if (!eng && soft()) e.a |= 32;
+      post(e);
+    });
   }
   function engage(ev) {
     if (eng || (ev && !ev.isTrusted)) return;
@@ -126,6 +128,7 @@
         x.getExtension("WEBGL_debug_renderer_info");
         // UNMASKED_RENDERER_WEBGL
         if (/swiftshader|llvmpipe/i.test(x.getParameter(37446))) gl = 32;
+        x.getExtension("WEBGL_lose_context").loseContext();
       } catch (_) {}
     }
     return gl;

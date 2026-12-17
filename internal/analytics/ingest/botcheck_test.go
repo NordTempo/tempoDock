@@ -44,6 +44,8 @@ func TestBotCheck(t *testing.T) {
 		"no languages":                                    {body: page(`,"a":64`), ua: chromeMac, browser: true, signs: 3},
 		"a Chrome user agent without userAgentData":       {body: page(`,"a":128`), ua: chromeMac, browser: true, signs: 2},
 		"Firefox has no userAgentData":                    {body: page(`,"a":128`), ua: firefoxMac, browser: true},
+		"Chrome on an iPad asking for desktop sites":      {body: page(`,"a":152`), ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0.7390.41 Version/18.0 Safari/605.1.15", browser: true, noFetch: true, signs: 1},
+		"another engine behind a Chrome user agent":       {body: page(`,"a":136`), ua: chromeMac, browser: true, signs: 2},
 		"software WebGL":                                  {body: page(`,"a":32`), ua: chromeMac, browser: true, signs: 2},
 		"software WebGL and no languages":                 {body: page(`,"a":96`), ua: chromeMac, browser: true, bot: analytics.BotSigns},
 		"headless Chrome: software WebGL, no interaction": {body: page(`,"a":32,"g":0`), ua: chromeMac, browser: true, bot: analytics.BotIdle},

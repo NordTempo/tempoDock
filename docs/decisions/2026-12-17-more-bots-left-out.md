@@ -78,20 +78,29 @@ moments.
 |---|---|---|
 | WebGL renders in software: the unmasked renderer names SwiftShader or llvmpipe (`a` 32) | 2 | Headless Chrome on a server has no GPU and renders WebGL with SwiftShader, or llvmpipe through Mesa. A real desktop does too when its GPU is blocklisted, in a VM, or on Linux without drivers, so it is a weak sign |
 | `navigator.languages` is empty (`a` 64) | 3 | Every browser lists at least one language; older headless Chrome and scripted engines list none. A browser that does is broken or scripted, but nothing makes that certain, so it doesn't reach 5 alone |
-| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher |
+| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher. That engine lacks `window.chrome` too (`a` 8, 2), so the two count once, as one cause |
 
 No new sign reaches 5 alone; each adds to the score like the others,
 and with no engagement any one of them leaves a page load out as `idle`.
 
+**Chrome on an iPad isn't Chrome's engine.** It runs WebKit, and asks
+for desktop sites by default with a Mac's user agent plus `CriOS/`, so
+the user agent reads as desktop Chrome on macOS. The signs only Chrome's
+engine shows (no `window.chrome`, no `userAgentData`, no
+`Sec-Fetch-Site`, a Chrome version behind) now skip any user agent with
+`CriOS/`, as they skipped Chrome on iOS before.
+
 **WebGL is lazy and once.** Making a WebGL context takes milliseconds
 and can start the GPU process, so the script never does it at load or
-on a visitor's input. It asks only for a beacon sent without
-engagement, that is when the page is hidden, once a page load, and
-keeps the answer. A visitor who engages never pays for it. Software
+on a visitor's input. It asks only when the page is hidden with the
+page view still held, that is never engaged, once a page load; it keeps
+the answer and releases the context at once, so a page using WebGL
+itself keeps all of its contexts. A visitor who engages never pays for
+it. Software
 WebGL only matters without engagement anyway: with any sign, that
 leaves the page load out as `idle`.
 
-The three signs cost the core script 189 bytes gzipped, to 1,840. The
+The three signs cost the core script 206 bytes gzipped, to 1,866. The
 ingest's check is three more bit tests.
 
 Left out: `navigator.hardwareConcurrency`, `deviceMemory` and screen

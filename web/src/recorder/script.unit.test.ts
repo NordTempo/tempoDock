@@ -235,11 +235,18 @@ test("WebGL in software is a sign, asked once and only of a visitor who never en
     idle: true,
     renderer: "llvmpipe (LLVM 15.0.7, 256 bits)",
   });
+  headless.track("signup");
+  assert.equal(headless.contexts, 0);
   headless.hide();
-  assert.equal(headless.beacons[0].a, 32);
-  headless.track("after");
-  assert.equal(headless.beacons[1].a, 32);
+  assert.deepEqual(
+    headless.beacons.map((b) => b.a),
+    [32, 32],
+  );
   assert.equal(headless.contexts, 1);
+
+  const loading = load({ idle: true, loading: true });
+  loading.track("early");
+  assert.equal(loading.contexts, 0, "not while the page loads");
 
   const gpu = load({ idle: true });
   gpu.hide();
