@@ -262,7 +262,6 @@ type Core struct {
 	configuring serverHolds
 
 	uptime *uptime.Service
-	// pages reads status pages.
 	pages *status.Service
 
 	sleep sleepState
