@@ -676,7 +676,7 @@ type alertsHost struct{ c *Core }
 
 func (h alertsHost) ProjectName(id int64, name string) string { return h.c.bus.projectName(id, name) }
 
-func (h alertsHost) Muted(s alerts.Signal) int64 { return h.c.maintMutedBy(s) }
+func (h alertsHost) Muted(s alerts.Signal) int64 { return h.c.maint.MutedBy(s) }
 
 func (h alertsHost) Publish(a store.Alert) { h.c.publishAlert(a) }
 

@@ -154,11 +154,8 @@ func TestStatusMaintenance(t *testing.T) {
 	if pub, err = h.c.PublicStatusPage(h.ctx, page); err != nil || len(pub.Maintenance) != 0 || len(pub.Recent) != 1 {
 		t.Errorf("cancelled: %+v, %v", pub.Maintenance, err)
 	}
-	h.c.maint.mu.Lock()
-	n, next := len(h.c.maint.windows), h.c.maint.next
-	h.c.maint.mu.Unlock()
-	if n != 0 || !next.IsZero() {
-		t.Errorf("windows left in memory: %d, next %v", n, next)
+	if !h.c.maint.Idle() {
+		t.Error("windows left in memory")
 	}
 }
 
@@ -173,7 +170,7 @@ func TestStatusMaintenanceStartsNow(t *testing.T) {
 	if w.State != apitypes.MaintenanceInProgress {
 		t.Errorf("state = %s", w.State)
 	}
-	if !h.c.checkMuted(0, h.webCheck(apitypes.UptimeCheck{}).ServiceID) {
+	if !h.c.maint.Muted(0, h.webCheck(apitypes.UptimeCheck{}).ServiceID) {
 		t.Error("the window's service isn't muted")
 	}
 }
