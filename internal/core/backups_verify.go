@@ -44,7 +44,7 @@ func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 	next, err := c.backupChecks.Pass(ctx, set)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		return time.Time{}, err
 	}
 	drills, err := c.drillPass(ctx, set, false)
@@ -55,8 +55,8 @@ func (c *Core) withBackupChecks(ctx context.Context, a Actor, out *apitypes.Back
 	if !a.Operator {
 		return nil
 	}
-	var err error
-	out.Checks, out.NextCheckAt, err = c.backupChecks.Summary(ctx, s)
+	checks, next, err := c.backupChecks.Summary(ctx, s)
+	out.Checks, out.NextCheckAt = append(out.Checks, checks...), next
 	return err
 }
 

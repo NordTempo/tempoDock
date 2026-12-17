@@ -27,9 +27,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Every is how long after a passing check the next one is due; it is a
+// every is how long after a passing check the next one is due; it is a
 // little under a week so the check keeps its backup hour.
-const Every = 7*24*time.Hour - 12*time.Hour
+const every = 7*24*time.Hour - 12*time.Hour
 
 // Host is what a Service needs from the rest of Dock.
 type Host interface {
@@ -97,7 +97,7 @@ func Due(last *store.BackupCheck, hour int, started time.Time, loc *time.Locatio
 		case apitypes.BackupFailed:
 			since = last.StartedAt
 		default:
-			since = last.StartedAt.Add(Every)
+			since = last.StartedAt.Add(every)
 		}
 	}
 	s := since.In(loc)
@@ -122,9 +122,9 @@ func (s *Service) due(last *store.BackupCheck, set store.BackupSetting) time.Tim
 	return Due(last, int(set.Hour), s.d.Started, time.Local)
 }
 
-// Targets are the repositories the settings back up to: the remote one,
+// targets are the repositories the settings back up to: the remote one,
 // or each server's local one that holds backups.
-func (s *Service) Targets(ctx context.Context, set store.BackupSetting) ([]Target, error) {
+func (s *Service) targets(ctx context.Context, set store.BackupSetting) ([]Target, error) {
 	if set.Repository != "" {
 		return []Target{{ServerID: s.d.LocalID, Repository: set.Repository}}, nil
 	}
@@ -146,8 +146,8 @@ func (s *Service) Targets(ctx context.Context, set store.BackupSetting) ([]Targe
 	return out, nil
 }
 
-// Latest is each repository's latest check.
-func (s *Service) Latest(ctx context.Context) (map[Target]*store.BackupCheck, error) {
+// latest is each repository's latest check.
+func (s *Service) latest(ctx context.Context) (map[Target]*store.BackupCheck, error) {
 	rows, err := s.d.Store.ListLatestRepositoryChecks(ctx)
 	if err != nil {
 		return nil, err
@@ -173,11 +173,11 @@ func (s *Service) RunQueued(ctx context.Context) {
 // Pass runs every check that is due on an online server and returns
 // when the next one falls due (zero for none).
 func (s *Service) Pass(ctx context.Context, set store.BackupSetting) (time.Time, error) {
-	targets, err := s.Targets(ctx, set)
+	targets, err := s.targets(ctx, set)
 	if err != nil || len(targets) == 0 {
 		return time.Time{}, err
 	}
-	latest, err := s.Latest(ctx)
+	latest, err := s.latest(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -208,14 +208,14 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting) (time.Time,
 // for RunQueued; repositories on offline servers and ones being checked
 // already are left out. It fails when nothing is left to check.
 func (s *Service) Queue(ctx context.Context, set store.BackupSetting) error {
-	targets, err := s.Targets(ctx, set)
+	targets, err := s.targets(ctx, set)
 	if err != nil {
 		return err
 	}
 	if len(targets) == 0 {
 		return datapanel.Errorf(apitypes.CodeValidation, "there are no backups to check yet; `dock backup run` makes one")
 	}
-	latest, err := s.Latest(ctx)
+	latest, err := s.latest(ctx)
 	if err != nil {
 		return err
 	}
@@ -242,11 +242,11 @@ func (s *Service) Queue(ctx context.Context, set store.BackupSetting) error {
 // Summary is each repository's latest check for the backup settings,
 // and when the next falls due (nil while checks are off or running).
 func (s *Service) Summary(ctx context.Context, set store.BackupSetting) ([]apitypes.BackupCheck, *time.Time, error) {
-	targets, err := s.Targets(ctx, set)
+	targets, err := s.targets(ctx, set)
 	if err != nil || len(targets) == 0 {
 		return nil, nil, err
 	}
-	latest, err := s.Latest(ctx)
+	latest, err := s.latest(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -281,7 +281,7 @@ func (s *Service) OfService(ctx context.Context, serverID int64, set store.Backu
 	if set.Repository != "" {
 		t = Target{ServerID: s.d.LocalID, Repository: set.Repository}
 	}
-	latest, err := s.Latest(ctx)
+	latest, err := s.latest(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -305,7 +305,7 @@ func (s *Service) nextAt(set store.BackupSetting, at time.Time) *time.Time {
 // ResolveAlerts closes the alerts of failed checks; nothing else would
 // once the checks are off.
 func (s *Service) ResolveAlerts(ctx context.Context) error {
-	latest, err := s.Latest(ctx)
+	latest, err := s.latest(ctx)
 	if err != nil {
 		return err
 	}
