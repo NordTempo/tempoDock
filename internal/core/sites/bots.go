@@ -1,4 +1,4 @@
-package core
+package sites
 
 import (
 	"context"
@@ -6,48 +6,45 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-const siteBotRequests = 100
+const (
+	siteBotRequests = 100
+	trafficHour     = 3600
+)
 
-// SiteBots returns what bots did on a site in a range (ADR 0116): each
+// Bots returns what bots did on a site in a range (ADR 0116): each
 // bot's requests at the proxy to the site's service (from the traffic
 // counts, so crawlers that never run the script count too), and the
 // page loads the ingest and the store left out of its visits. An
 // unreachable store gives the proxy's counts and StoreOnline false.
-func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q StatsQuery) (apitypes.SiteBots, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's bots")
+func (s *Service) Bots(ctx context.Context, site Site, q StatsQuery) (apitypes.SiteBots, error) {
+	query, err := s.Query(ctx, site, StatsQuery{Range: q.Range, From: q.From, To: q.To})
 	if err != nil {
 		return apitypes.SiteBots{}, err
 	}
-	query, err := c.sites.Query(ctx, s.view(), StatsQuery{Range: q.Range, From: q.From, To: q.To})
-	if err != nil {
-		return apitypes.SiteBots{}, err
-	}
-	out := apitypes.SiteBots{Site: s.site.Name, From: query.From, To: query.To,
+	out := apitypes.SiteBots{Site: site.Row.Name, From: query.From, To: query.To,
 		LeftOut: []apitypes.BotLeftOut{}, LeftOutDays: []apitypes.DayCount{},
 		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}, Companies: bots.Operators()}
-	if s.site.ServiceID != nil {
-
+	if site.Row.ServiceID != nil {
 		since, until := query.From/1000, (query.To+999)/1000
 		since -= since % trafficHour
-		rows, err := c.store.TrafficBots(ctx, store.TrafficBotsParams{ServiceID: *s.site.ServiceID, Since: since, Until: until, Lim: siteBotRequests})
+		rows, err := s.d.Store.TrafficBots(ctx, store.TrafficBotsParams{ServiceID: *site.Row.ServiceID, Since: since, Until: until, Lim: siteBotRequests})
 		if err != nil {
 			return out, err
 		}
-		defaults, err := c.siteDefaults(ctx)
+		set, err := s.d.Host.Settings(ctx, site.Row)
 		if err != nil {
 			return out, err
 		}
-		rules := crawlerRules(mergeSettings(defaults, siteOverrides(s.site)))
+		rules := CrawlerRules(set)
 		for _, r := range rows {
 			b := bots.ByID(r.Bot)
 			out.Requests = append(out.Requests, apitypes.BotRequests{Bot: botInfo(b), Requests: r.Requests, Bytes: r.Bytes,
 				Refused: r.Refused, Slowed: r.Slowed, Action: string(rules.Of(b))})
 		}
-		days, err := c.store.TrafficBotDays(ctx, store.TrafficBotDaysParams{ServiceID: *s.site.ServiceID, Since: since, Until: until})
+		days, err := s.d.Store.TrafficBotDays(ctx, store.TrafficBotDaysParams{ServiceID: *site.Row.ServiceID, Since: since, Until: until})
 		if err != nil {
 			return out, err
 		}
@@ -55,13 +52,13 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 			out.RequestDays = append(out.RequestDays, apitypes.BotDay{Day: d.Day * 1000, Bots: d.Bots, Requests: d.Requests})
 		}
 	}
-	cl, _ := c.analyticsClient()
+	cl := s.d.Host.Client()
 	if cl == nil {
-		out.StoreError = sites.AnalyticsOff
+		out.StoreError = AnalyticsOff
 		return out, nil
 	}
 	res, err := cl.Bots(ctx, analytics.BotsQuery{Site: query.Site, From: query.From, To: query.To})
-	if out.StoreOnline, out.StoreError, err = sites.StoreStatus(err); err != nil || !out.StoreOnline {
+	if out.StoreOnline, out.StoreError, err = StoreStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
 	for _, r := range res.Rows {
@@ -93,4 +90,17 @@ var botReasons = map[analytics.BotReason]string{
 
 func botInfo(b bots.Bot) apitypes.Bot {
 	return apitypes.Bot{ID: b.ID, Name: b.Name, Operator: b.Operator, Kind: string(b.Kind)}
+}
+
+// CrawlerRules are a site's crawler rules (ADR 0123) as the proxy takes
+// them; nil for none.
+func CrawlerRules(set apitypes.SiteSettings) bots.Rules {
+	if set.Crawlers == nil || len(*set.Crawlers) == 0 {
+		return nil
+	}
+	r := make(bots.Rules, len(*set.Crawlers))
+	for k, v := range *set.Crawlers {
+		r[k] = bots.Action(v)
+	}
+	return r
 }

@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"io"
+	"strconv"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -36,6 +39,12 @@ func (h sitesHost) Settings(ctx context.Context, site store.Site) (apitypes.Site
 	}
 	return mergeSettings(defaults, siteOverrides(site)), nil
 }
+
+func (h sitesHost) ServerLabel(name string, operator bool) string {
+	return h.c.serverLabel(name, operator)
+}
+
+func (h sitesHost) PublicIPs(srv store.Server) []string { return h.c.installedIngress(srv).publicIPs }
 
 // readSite loads a site the actor may read, for one of its analytics
 // views (action says which, for a refusal).
@@ -146,4 +155,137 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 		return apitypes.SiteCalendar{}, err
 	}
 	return c.sites.Calendar(ctx, site, from, to)
+}
+
+// SiteUsers returns the people a site saw in a range, at most limit
+// (sites.Service.Users).
+func (c *Core) SiteUsers(ctx context.Context, a Actor, project, name string, q StatsQuery, limit int) (apitypes.SiteUsers, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's users")
+	if err != nil {
+		return apitypes.SiteUsers{}, err
+	}
+	return c.sites.Users(ctx, site, q, limit)
+}
+
+// SiteUser returns the UTC days one person was seen on
+// (sites.Service.User).
+func (c *Core) SiteUser(ctx context.Context, a Actor, project, name, id string, q StatsQuery) (apitypes.SiteUserDays, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's users")
+	if err != nil {
+		return apitypes.SiteUserDays{}, err
+	}
+	return c.sites.User(ctx, site, id, q)
+}
+
+// SiteRetention returns a site's cohorts by day or week
+// (sites.Service.Retention).
+func (c *Core) SiteRetention(ctx context.Context, a Actor, project, name string, q StatsQuery, bucket string) (apitypes.SiteRetention, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's retention")
+	if err != nil {
+		return apitypes.SiteRetention{}, err
+	}
+	return c.sites.Retention(ctx, site, q, bucket)
+}
+
+// SitePlaces returns the cities a site's visitors were in
+// (sites.Service.Places).
+func (c *Core) SitePlaces(ctx context.Context, a Actor, project, name string, q StatsQuery) (apitypes.SitePlaces, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's analytics")
+	if err != nil {
+		return apitypes.SitePlaces{}, err
+	}
+	return c.sites.Places(ctx, site, q)
+}
+
+// SiteServers returns which servers answered a site's visitors, named
+// for platform operators only (sites.Service.Servers).
+func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q StatsQuery) (apitypes.SiteServers, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's analytics")
+	if err != nil {
+		return apitypes.SiteServers{}, err
+	}
+	return c.sites.Servers(ctx, site, q, a.Operator)
+}
+
+// SiteBots returns what bots did on a site in a range
+// (sites.Service.Bots).
+func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q StatsQuery) (apitypes.SiteBots, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's bots")
+	if err != nil {
+		return apitypes.SiteBots{}, err
+	}
+	return c.sites.Bots(ctx, site, q)
+}
+
+// SiteSessions returns a site's sessions that began in a range
+// (sites.Service.Sessions); they link their replays only for an actor
+// who may watch them.
+func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, q StatsQuery, only []string, before string, limit int) (apitypes.SiteSessions, error) {
+	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's sessions")
+	if err != nil {
+		return apitypes.SiteSessions{}, err
+	}
+	replayErr := a.checkEnvAccess(apitypes.ScopeRead, "reading a site's replays", s.project, s.env)
+	return c.sites.Sessions(ctx, s.view(), q, only, before, limit, replayErr)
+}
+
+// SiteSession returns one session's events, oldest first; its ID is one
+// SiteSessions gives (sites.Service.Session).
+func (c *Core) SiteSession(ctx context.Context, a Actor, project, name, id string) (apitypes.SiteSessionEvents, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's sessions")
+	if err != nil {
+		return apitypes.SiteSessionEvents{}, err
+	}
+	return c.sites.Session(ctx, site, id, a.Operator)
+}
+
+// SiteJourneys returns the paths a site's sessions took
+// (sites.Service.Journeys).
+func (c *Core) SiteJourneys(ctx context.Context, a Actor, project, name string, q StatsQuery, steps, limit int) (apitypes.SiteJourneys, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's journeys")
+	if err != nil {
+		return apitypes.SiteJourneys{}, err
+	}
+	return c.sites.Journeys(ctx, site, q, steps, limit)
+}
+
+// SiteReplays returns a site's replays that began in a range
+// (sites.Service.Replays).
+func (c *Core) SiteReplays(ctx context.Context, a Actor, project, name string, q StatsQuery, errorsOnly bool, limit int) (apitypes.SiteReplays, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's replays")
+	if err != nil {
+		return apitypes.SiteReplays{}, err
+	}
+	return c.sites.Replays(ctx, site, q, errorsOnly, limit)
+}
+
+// SiteReplay returns one replay, found by any of its page loads
+// (sites.Service.Replay). Its recording is SiteReplayEvents.
+func (c *Core) SiteReplay(ctx context.Context, a Actor, project, name, id string) (apitypes.ReplayDetail, error) {
+	site, err := c.readSite(ctx, a, project, name, "watching a site's replays")
+	if err != nil {
+		return apitypes.ReplayDetail{}, err
+	}
+	return c.sites.Replay(ctx, site, id)
+}
+
+// SiteReplayEvents opens a replay's recording for the player to stream
+// and close (sites.Service.ReplayData). Every call is audited: watching
+// a replay can show what a visitor typed or read.
+func (c *Core) SiteReplayEvents(ctx context.Context, a Actor, project, name, id string, gzipped bool) (body io.ReadCloser, zipped bool, err error) {
+	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
+	if err != nil {
+		return nil, false, err
+	}
+	d, err := c.sites.Replay(ctx, s.view(), id)
+	if err != nil {
+		return nil, false, err
+	}
+	body, zipped, err = c.sites.ReplayData(ctx, s.view(), d, gzipped)
+	if err != nil {
+		return nil, false, err
+	}
+	c.audit(ctx, a, "analytics.replay_view", &s.project, &s.env, s.site.Name,
+		"watched replay "+d.ID+" ("+strconv.Itoa(d.Segments)+" page loads from "+d.Start.Format(time.DateTime)+" UTC)")
+	return body, zipped, nil
 }

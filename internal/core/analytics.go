@@ -71,8 +71,6 @@ type analyticsState struct {
 	off bool
 
 	pushing map[int64]*sync.Mutex
-
-	located map[string]analytics.Located
 }
 
 const analyticsMinMemory = 256 << 20
