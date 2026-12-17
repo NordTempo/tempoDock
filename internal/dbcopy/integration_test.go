@@ -92,18 +92,23 @@ func (l *lab) sql(name string, client []string, stmt string) string {
 	return l.docker(append(append([]string{"exec", l.prefix + "-" + name}, client...), stmt)...)
 }
 
-// waitFor retries a client until it answers.
-func (l *lab) waitFor(name string, client []string) {
+// waitFor retries ready (pgReady or mysqlReady) in a container until it
+// succeeds.
+func (l *lab) waitFor(name string, ready []string) {
 	l.t.Helper()
 	for range 120 {
-		args := append(append([]string{"exec", l.prefix + "-" + name}, client...), "SELECT 1")
-		if exec.Command("docker", args...).Run() == nil {
+		if exec.Command("docker", append([]string{"exec", l.prefix + "-" + name}, ready...)...).Run() == nil {
 			return
 		}
 		time.Sleep(time.Second)
 	}
 	l.t.Fatalf("%s didn't start", name)
 }
+
+var (
+	pgReady    = []string{"pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"}
+	mysqlReady = []string{"mysqladmin", "ping", "--silent", "-h127.0.0.1"}
+)
 
 var psqlBase = []string{"psql", "-U", "postgres", "-d", "app", "-X", "-At", "-F", "\t", "-c"}
 
@@ -133,8 +138,8 @@ func pgLab(t *testing.T) *lab {
 	l := newLab(t)
 	l.start("base", pgImage, []string{"POSTGRES_PASSWORD=base-pw", "POSTGRES_DB=app"})
 	l.start("preview", pgImage, []string{"POSTGRES_PASSWORD=preview-pw", "POSTGRES_DB=app"})
-	l.waitFor("base", psqlBase)
-	l.waitFor("preview", psqlBase)
+	l.waitFor("base", pgReady)
+	l.waitFor("preview", pgReady)
 	l.docker("exec", l.prefix+"-base", "psql", "-U", "postgres", "-d", "app", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", pgSeed)
 	return l
 }
@@ -265,9 +270,9 @@ func TestMySQLMaskedCopy(t *testing.T) {
 	env := func(pw string) []string { return []string{"MYSQL_ROOT_PASSWORD=" + pw, "MYSQL_DATABASE=app"} }
 	l.start("base", mysqlImage, env("base-pw"))
 	l.start("preview", mysqlImage, env("preview-pw"))
-	l.waitFor("base", mysqlBase)
+	l.waitFor("base", mysqlReady)
+	l.waitFor("preview", mysqlReady)
 	previewClient := []string{"env", "MYSQL_PWD=preview-pw", "mysql", "-uroot", "-N", "-B", "app", "-e"}
-	l.waitFor("preview", previewClient)
 	l.sql("base", mysqlBase, `
 CREATE TABLE users (id int PRIMARY KEY AUTO_INCREMENT, email varchar(100) NOT NULL UNIQUE, phone varchar(20), name text NOT NULL, avatar blob, born date NOT NULL, code char(4) NOT NULL);
 CREATE TABLE orders (id int PRIMARY KEY, user_id int NOT NULL, note text, FOREIGN KEY (user_id) REFERENCES users(id));
