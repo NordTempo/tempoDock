@@ -324,11 +324,6 @@
       "bytes_op": 6976,
       "allocs_op": 237
     },
-    "core.BenchmarkScanBusy": {
-      "ns_op": 51.2,
-      "bytes_op": 0,
-      "allocs_op": 0
-    },
     "core.BenchmarkScanFindingsWrite": {
       "ns_op": 9880952.4,
       "bytes_op": 3151577,
@@ -353,6 +348,11 @@
       "ns_op": 13900000,
       "bytes_op": 4121500,
       "allocs_op": 39490
+    },
+    "core/scans.BenchmarkScanBusy": {
+      "ns_op": 51.2,
+      "bytes_op": 0,
+      "allocs_op": 0
     },
     "core/uptime.BenchmarkUptimeRecord/io=sqlite": {
       "ns_op": 34700,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -45,7 +46,7 @@ func TestTagUpdate(t *testing.T) {
 	h := scanHarness(t)
 	newer := "sha256:" + strings.Repeat("f", 64)
 	pinned := templates[apitypes.TemplatePostgres].image
-	tag := imageTag(pinned)
+	tag := scans.ImageTag(pinned)
 	if tag != "postgres:17-alpine" {
 		t.Fatalf("tag of %s = %q", pinned, tag)
 	}
@@ -136,9 +137,5 @@ func (h *harness) dueRefresh() {
 			h.t.Fatal(err)
 		}
 	}
-	h.c.scans.mu.Lock()
-	h.c.scans.refreshAt = now().Add(-time.Minute)
-	h.c.scans.tagsChecked = time.Time{}
-	h.c.scans.mu.Unlock()
-	h.c.kickScanRefresh()
+	h.c.scans.CheckTagsNow()
 }

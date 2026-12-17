@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/projectfile"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -692,7 +693,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		if fs.SecurityHeaders == nil {
 			want.SecurityHeaders = cur.SecurityHeaders
 		}
-		if tag := imageTag(cur.Image); tmpl != nil && fs.Image == "" && tag != "" && tag == imageTag(tmpl.image) {
+		if tag := scans.ImageTag(cur.Image); tmpl != nil && fs.Image == "" && tag != "" && tag == scans.ImageTag(tmpl.image) {
 			// A template's image is its tag: a database updated to a newer
 			// image of it (ADR 0074) is where the file wants it.
 			want.Image = cur.Image

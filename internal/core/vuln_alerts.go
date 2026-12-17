@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -40,8 +41,6 @@ const (
 	vulnNewImage
 )
 
-type findingKey struct{ id, pkg string }
-
 func vulnLevel(setting string) node.Severity {
 	switch apitypes.VulnAlerts(setting) {
 	case apitypes.VulnAlertsOff:
@@ -53,7 +52,7 @@ func vulnLevel(setting string) node.Severity {
 	}
 }
 
-func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnCheck, fresh map[findingKey]bool, only int64) {
+func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnCheck, fresh map[scans.FindingKey]bool, only int64) {
 	ctx = context.WithoutCancel(ctx)
 	rows, err := c.store.ListImageScanLiveUses(ctx, &scan.ID)
 	if err != nil {
@@ -74,7 +73,7 @@ type liveUse struct {
 	scan int64
 }
 
-func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, fresh map[findingKey]bool) {
+func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, fresh map[scans.FindingKey]bool) {
 	settings := map[int64]node.Severity{}
 	ignores := map[int64]ignoreSet{}
 	var found map[int64][]store.ListScanFindingsAtLeastRow
@@ -129,14 +128,18 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 		var isNew func(store.ListScanFindingsAtLeastRow) bool
 		switch check {
 		case vulnRematched:
-			isNew = func(f store.ListScanFindingsAtLeastRow) bool { return fresh[findingKey{f.VulnID, f.Package}] }
+			isNew = func(f store.ListScanFindingsAtLeastRow) bool {
+				return fresh[scans.FindingKey{ID: f.VulnID, Package: f.Package}]
+			}
 		case vulnNewImage:
 			before, err := c.previousFindings(ctx, u.ServiceID, u.Number)
 			if err != nil {
 				continue
 			}
 			if before != nil {
-				isNew = func(f store.ListScanFindingsAtLeastRow) bool { return !before[findingKey{f.VulnID, f.Package}] }
+				isNew = func(f store.ListScanFindingsAtLeastRow) bool {
+					return !before[scans.FindingKey{ID: f.VulnID, Package: f.Package}]
+				}
 			}
 		default:
 		}
@@ -144,7 +147,7 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 	}
 }
 
-func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (map[findingKey]bool, error) {
+func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (map[scans.FindingKey]bool, error) {
 	prev, err := c.store.PreviousServiceScan(ctx, store.PreviousServiceScanParams{ServiceID: serviceID, Number: number})
 	if store.IsNotFound(err) || err == nil && prev == nil {
 		return nil, nil
@@ -156,9 +159,9 @@ func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (m
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[findingKey]bool, len(rows))
+	out := make(map[scans.FindingKey]bool, len(rows))
 	for _, f := range rows {
-		out[findingKey{f.VulnID, f.Package}] = true
+		out[scans.FindingKey{ID: f.VulnID, Package: f.Package}] = true
 	}
 	return out, nil
 }
@@ -251,7 +254,7 @@ func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found [
 		}
 	}
 
-	switch fix := countFindings(nodes).worstFix; {
+	switch fix := scans.WorstFix(nodes); {
 	case fix == apitypes.FixRebuild && len(found) == 1:
 		msg += ". Fixed by rebuilding."
 	case fix == apitypes.FixRebuild:

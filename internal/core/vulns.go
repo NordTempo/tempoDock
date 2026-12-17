@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/sbom"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -159,10 +160,7 @@ func scanRank(s *apitypes.ImageScan) int64 {
 }
 
 func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string {
-	c.scans.mu.Lock()
-	enabled := c.scans.enabled
-	c.scans.mu.Unlock()
-	if !enabled {
+	if !c.scans.Enabled() {
 		return func(bool) string { return "Scanning is off: an operator turns it on with `dock scanning on`" }
 	}
 	servers, err := c.store.ListServers(ctx)
@@ -175,10 +173,10 @@ func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string 
 func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string {
 	anyBuilder := slices.ContainsFunc(servers, c.canBuild)
 	prod, nonProd := false, false
-	for s := range c.scanRoles(servers) {
+	for s := range c.scans.Roles(servers) {
 		prod, nonProd = prod || s.ScansProduction, nonProd || s.ScansNonProduction
 	}
-	onlineProd, onlineNonProd := c.scanKinds(servers)
+	onlineProd, onlineNonProd := c.scans.Kinds(servers)
 	return func(production bool) string {
 		switch {
 		case !anyBuilder:
@@ -198,7 +196,7 @@ func (c *Core) followedTag(ref string) string {
 	if c.dockNamed(ref) {
 		return ""
 	}
-	return imageTag(ref)
+	return scans.ImageTag(ref)
 }
 
 func (c *Core) imageName(ref string, use apitypes.ImageUse) string {
@@ -292,7 +290,7 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 		out.Findings = append(out.Findings, fd)
 	}
 	if len(counted) < len(out.Findings) {
-		row.WorstFix = string(countFindings(worst).worstFix)
+		row.WorstFix = string(scans.WorstFix(worst))
 	}
 	for _, g := range ignores {
 		if shows[g.ID] {
@@ -408,14 +406,14 @@ func (c *Core) ScanService(ctx context.Context, a Actor, ref ServiceRef, release
 	}
 	if r.ImageScanID == nil {
 
-		c.kickScans()
+		c.scans.Kick()
 		return apitypes.ImageScan{State: apitypes.ScanQueued, Image: c.imageName(r.ImageRef, use)}, nil
 	}
 	if err := c.store.RequeueImageScan(ctx, store.RequeueImageScanParams{Priority: 2, ID: *r.ImageScanID}); err != nil {
 		return apitypes.ImageScan{}, err
 	}
 	c.audit(ctx, a, "service.scan", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued a scan of release %d's image", r.Number))
-	c.kickScans()
+	c.scans.Kick()
 	row, err := c.store.GetImageScan(ctx, *r.ImageScanID)
 	if err != nil {
 		return apitypes.ImageScan{}, err
@@ -432,15 +430,15 @@ func (c *Core) addReleaseScan(ctx context.Context, ss svcScope, r store.Release)
 	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.ownImage(ss.project.ID, r.ImageRef) || r.ImageID == "") {
 		return invalid("release %d's image can only be scanned while it is live, since Dock didn't record its digest; roll back to it, or scan the live release", r.Number)
 	}
-	img, _ := c.scanImageOf(ctx, store.ListUnscannedReleasesRow{
+	img, _ := c.scans.ImageOf(ctx, store.ListUnscannedReleasesRow{
 		ID: r.ID, ServiceID: r.ServiceID, ImageRef: r.ImageRef, ImageID: r.ImageID, ImageDigest: r.ImageDigest,
 		PinnedRef: r.PinnedRef, BuiltOnServerID: r.BuiltOnServerID, EnvKind: ss.env.Kind, ServerID: ss.env.ServerID, OrgID: ss.project.OrgID,
 	})
 	return c.store.Tx(ctx, func(q *store.Queries) error {
-		scan, err := q.GetImageScanByKey(ctx, img.key)
+		scan, err := q.GetImageScanByKey(ctx, img.Key)
 		if store.IsNotFound(err) {
 			scan, err = q.AddImageScan(ctx, store.AddImageScanParams{
-				ImageKey: img.key, PullRef: img.pull, LocalRef: img.local, BuiltOnServerID: img.builtOn, OrgID: ss.project.OrgID,
+				ImageKey: img.Key, PullRef: img.Pull, LocalRef: img.Local, BuiltOnServerID: img.BuiltOn, OrgID: ss.project.OrgID,
 				Production: boolInt(ss.env.Kind == string(apitypes.KindProduction)), Priority: 2,
 				BaseImage: r.BaseImage, BaseDigest: r.BaseDigest, CreatedAt: now().Unix(),
 			})
@@ -465,11 +463,9 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 	if err != nil {
 		return apitypes.ScanningStatus{}, err
 	}
-	c.scans.mu.Lock()
-	out := apitypes.ScanningStatus{Enabled: c.scans.enabled, Offline: c.cfg.Scan.Offline, Imported: c.scans.imported,
+	out := apitypes.ScanningStatus{Enabled: c.scans.Enabled(), Offline: c.cfg.Scan.Offline, Imported: c.scans.Imported(),
 		Images: map[apitypes.ScanState]int{}, Builders: []apitypes.ScanningServer{}}
-	busy := c.scans.busy > 0 || time.Since(c.scans.lastBusy) < c.quietFor()
-	c.scans.mu.Unlock()
+	busy := c.scans.Waiting()
 	queuedProd, queuedNonProd := false, false
 	for _, n := range counts {
 		out.Images[apitypes.ScanState(n.State)] += int(n.N)
@@ -477,7 +473,7 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 			queuedProd, queuedNonProd = queuedProd || n.Production != 0, queuedNonProd || n.Production == 0
 		}
 	}
-	for s := range c.scanRoles(servers) {
+	for s := range c.scans.Roles(servers) {
 		b := apitypes.ScanningServer{Server: s.Name, Production: s.ScansProduction, NonProduction: s.ScansNonProduction, Error: s.ScanError,
 			Imported: out.Imported != "" && s.ScanDbImport == out.Imported}
 		if s.ScanDbBuiltAt != nil {
@@ -485,7 +481,7 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 		}
 		out.Builders = append(out.Builders, b)
 	}
-	prod, nonProd := c.scanKinds(servers)
+	prod, nonProd := c.scans.Kinds(servers)
 	switch {
 	case !out.Enabled:
 	case len(out.Builders) == 0 && !slices.ContainsFunc(servers, c.canBuild):
@@ -514,18 +510,12 @@ func (c *Core) SetScanning(ctx context.Context, a Actor, req apitypes.ScanningSe
 	if err := c.store.SetScanning(ctx, store.SetScanningParams{Scanning: boolInt(on), UpdatedBy: a.String(), UpdatedAt: now()}); err != nil {
 		return apitypes.ScanningStatus{}, err
 	}
-	c.scans.mu.Lock()
-	c.scans.enabled = on
-	if !on && c.scans.cancel != nil {
-		c.scans.cancel()
-	}
-	c.scans.mu.Unlock()
+	c.scans.SetEnabled(on)
 	word, summary := "off", "turned image scanning off"
 	var removeErr error
 	switch {
 	case on:
 		word, summary = "on", "turned image scanning on"
-		c.kickScans()
 	case req.RemoveDatabase:
 		removeErr = c.removeScanDatabases(ctx)
 		summary += " and removed the builders' vulnerability databases"
@@ -567,7 +557,7 @@ func toImageScan(s store.ImageScan, name string) apitypes.ImageScan {
 func toFinding(sev int64, id, pkg, version, typ, fixed string, kev int64, epss float64, firstSeen int64) apitypes.Finding {
 	f := apitypes.Finding{
 		ID: id, Severity: severityName(node.Severity(sev)), Package: pkg, Version: version, Type: typ,
-		System: systemPackage(typ), FixedIn: fixed, KEV: kev != 0,
+		System: scans.SystemPackage(typ), FixedIn: fixed, KEV: kev != 0,
 	}
 	if epss >= 0 {
 		f.EPSS = &epss
@@ -746,7 +736,7 @@ func (c *Core) ExportSBOM(ctx context.Context, a Actor, ref ServiceRef, release 
 	if r.ImageScanID == nil {
 		return SBOMExport{}, missing
 	}
-	f, err := os.Open(c.sbomPath(*r.ImageScanID))
+	f, err := os.Open(c.scans.SBOMPath(*r.ImageScanID))
 	if err != nil {
 		return SBOMExport{}, missing
 	}

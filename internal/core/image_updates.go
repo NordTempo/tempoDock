@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -63,7 +64,7 @@ func (c *Core) CheckImageTag(ctx context.Context, a Actor, ref ServiceRef) (apit
 	}
 	cctx, cancel := context.WithTimeout(ctx, tagCheckTimeout)
 	defer cancel()
-	rows, err := c.checkTag(cctx, srv, rt, ss.project.OrgID, row.BaseImage)
+	rows, err := c.scans.CheckTag(cctx, srv, rt, ss.project.OrgID, row.BaseImage)
 	if err != nil {
 		if CodeOf(err) == apitypes.CodeServerOffline {
 			return apitypes.ImageScan{}, err
@@ -96,7 +97,7 @@ func (c *Core) SetAutoUpdate(ctx context.Context, a Actor, ref ServiceRef, req a
 			return apitypes.Service{}, err
 		case c.dockNamed(r.ImageRef):
 			return apitypes.Service{}, invalid("Dock builds %s's image, so there is no tag to follow; deploying it again builds on the newest base image", ss)
-		case imageTag(r.ImageRef) == "":
+		case scans.ImageTag(r.ImageRef) == "":
 			return apitypes.Service{}, invalid("%s's live image %s names no tag to follow; deploy it by tag (like postgres:17-alpine), then turn image updates on", ss, r.ImageRef)
 		}
 	}
@@ -122,7 +123,7 @@ func (c *Core) autoUpdateImages(ctx context.Context) {
 			return
 		}
 
-		if imageTag(row.ImageRef) != row.BaseImage {
+		if scans.ImageTag(row.ImageRef) != row.BaseImage {
 			continue
 		}
 		c.safely("updating a service's image", func() {
@@ -158,7 +159,7 @@ func (c *Core) autoUpdate(ctx context.Context, serviceID int64, image string) {
 	}
 
 	live, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
-	if err != nil || imageTag(live.ImageRef) != imageTag(image) || live.ImageRef == image {
+	if err != nil || scans.ImageTag(live.ImageRef) != scans.ImageTag(image) || live.ImageRef == image {
 		return
 	}
 	actor := Actor{Kind: "system", Name: autoUpdateActor, Scope: apitypes.ScopeDeploy}.InOrg(ss.project.OrgID)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -133,7 +134,7 @@ func (c *Core) netScans(ctx context.Context, ig ignoreSet, items []netScan) erro
 			if f.ScanID != it.scan.ID || f.Severity != level || ig.hidden(f.VulnID, f.Package, it.uses) {
 				continue
 			}
-			if systemPackage(f.PkgType) {
+			if scans.SystemPackage(f.PkgType) {
 				fix = apitypes.FixRebuild
 				break
 			}

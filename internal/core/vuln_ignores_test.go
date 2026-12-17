@@ -60,10 +60,7 @@ func TestScanRefreshAlertsAndIgnores(t *testing.T) {
 		}
 	}
 	// The scanner's next pass sees the builder due; the hourly pass kicks it.
-	h.c.scans.mu.Lock()
-	h.c.scans.refreshAt = now().Add(-time.Minute)
-	h.c.scans.mu.Unlock()
-	h.c.kickScanRefresh()
+	h.c.scans.Kick()
 	eventually(t, "the vulnerability alert", func() bool { _, ok := h.vulnAlert(ref); return ok })
 	al, _ := h.vulnAlert(ref)
 	got := alerts.ToAPI(al)
