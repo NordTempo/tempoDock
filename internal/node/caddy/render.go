@@ -928,6 +928,9 @@ const wakeKeyHeader = "X-Dock-Wake"
 
 const uptimeAgent = "dock-uptime/*"
 
+// wakeCheck asks the wake check before an asleep environment's route
+// proxies (ADR 0070). Its own 503 (waking) goes to the client as it is,
+// but out of the access log: it is Dock's answer, not the app's 5xx.
 func wakeCheck(check accessCheck, key string) []handler {
 	return []handler{
 		{Handler: "headers", Request: &headerOps{Set: map[string][]string{
@@ -944,6 +947,13 @@ func wakeCheck(check accessCheck, key string) []handler {
 				Routes: []route{{Handle: []handler{{Handler: "headers", Request: &headerOps{
 					Delete: []string{wakeKeyHeader, forwardedMethod, forwardedURI},
 				}}}}},
+			}, {
+				Match: responseMatch{StatusCode: []int{5}},
+				Routes: []route{{Handle: []handler{
+					{Handler: "vars", LogSkip: true},
+					{Handler: "copy_response_headers"},
+					{Handler: "copy_response"},
+				}}},
 			}},
 		},
 	}

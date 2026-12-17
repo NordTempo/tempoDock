@@ -95,7 +95,7 @@ decided.
 | [0067](0067-landing-site-and-console-address.md) | The landing site, and the console's address | accepted |
 | [0068](0068-redirects-on-cloudflare-zones.md) | Redirects on Cloudflare zones | accepted |
 | [0069](0069-database-insights.md) | Database insights | accepted |
-| [0070](0070-sleeping-environments.md) | Sleeping environments (scale to zero) | accepted |
+| [0070](0070-sleeping-environments.md) | Sleeping environments (scale to zero) | accepted; amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) |
 | [0071](0071-deploy-diagnosis.md) | Deploy diagnosis | accepted |
 | [0072](0072-mysql-and-redis-in-the-data-panel.md) | MySQL/MariaDB and Redis/Valkey in the Data panel | accepted |
 | [0073](0073-public-status-pages.md) | Public status pages | accepted; amended by [0087](0087-unguessable-generated-hostnames.md) |
