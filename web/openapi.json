@@ -2421,7 +2421,7 @@
             "$ref": "#/components/schemas/BotNetwork"
           },
           "reason": {
-            "description": "user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation; rate: its address loaded over 120 pages a minute",
+            "description": "user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation; rate: its address loaded over 120 pages a minute; no_page: its address loaded no page from Dock's proxy before it",
             "enum": [
               "user_agent",
               "automation",
@@ -2429,7 +2429,8 @@
               "signs",
               "network",
               "hosting",
-              "rate"
+              "rate",
+              "no_page"
             ],
             "type": "string"
           }

@@ -221,3 +221,30 @@ func TestCounterCountsPageLoads(t *testing.T) {
 		t.Fatalf("drain = %+v, want 2 page loads", got)
 	}
 }
+
+// TestCounterSendsPages hands OnPage the GETs on analytics hostnames (a
+// line with the client's address) a browser may load as a page: a
+// document, a frame, or a request that doesn't say what it loads.
+func TestCounterSendsPages(t *testing.T) {
+	c := NewCounter()
+	var got []string
+	c.OnPage(func(p Page) { got = append(got, p.Host+" "+p.IP+" "+p.End.UTC().Format(time.TimeOnly)) })
+	req := func(method, dest, ip string) []byte {
+		return fmt.Appendf(nil, `{"ts":1800000000.5,"request":{"method":%q,"host":"Shop.example.com:443","uri":"/"},"status":200,"ua":"x","dest":%q,"ip":%q}`, method, dest, ip)
+	}
+	for _, l := range [][]byte{
+		req("GET", "document", "203.0.113.7"),
+		req("GET", "iframe", "203.0.113.8"),
+		req("GET", "", "203.0.113.9"),
+		req("GET", "script", "203.0.113.10"),
+		req("GET", "empty", "203.0.113.11"),
+		req("POST", "document", "203.0.113.12"),
+		req("GET", "document", ""),
+	} {
+		c.Add(l)
+	}
+	want := "[shop.example.com 203.0.113.7 08:00:00 shop.example.com 203.0.113.8 08:00:00 shop.example.com 203.0.113.9 08:00:00]"
+	if fmt.Sprint(got) != want {
+		t.Errorf("pages = %v, want %v", got, want)
+	}
+}

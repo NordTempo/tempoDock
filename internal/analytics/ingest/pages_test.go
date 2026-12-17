@@ -1,0 +1,67 @@
+package ingest
+
+import (
+	"testing"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/analytics"
+)
+
+// TestBeaconNeedsAPage leaves out a beacon from an address that loaded no
+// page on its hostname from Dock's proxy, and keeps the visits that did,
+// for as long as their beacons keep coming.
+func TestBeaconNeedsAPage(t *testing.T) {
+	const host, visitor, forger = "shop.example.com", "203.0.113.77", "198.51.100.9"
+	view := `{"k":1,"u":"https://shop.example.com/","w":1512,"h":982}`
+	for name, c := range map[string]struct {
+		served  map[string]time.Duration // address: how long before the beacon its page was served
+		ip      string
+		body    string
+		noPage  bool
+		dropped bool // not even counted
+	}{
+		"a visit":                                 {served: map[string]time.Duration{visitor: time.Second}, ip: visitor, body: view},
+		"a forged page view":                      {served: map[string]time.Duration{visitor: time.Second}, ip: forger, body: view, noPage: true},
+		"a forged custom event":                   {served: map[string]time.Duration{visitor: time.Second}, ip: forger, body: `{"k":2,"n":"signup","u":"https://shop.example.com/"}`, dropped: true},
+		"a page from the browser's cache":         {served: map[string]time.Duration{visitor: time.Second}, ip: forger, body: `{"k":1,"u":"https://shop.example.com/","c":1}`},
+		"a hostname whose pages Dock doesn't see": {ip: forger, body: view},
+		"another address in the visitor's /64":    {served: map[string]time.Duration{"2001:db8:1:2::1": time.Second}, ip: "2001:db8:1:2::9", body: view},
+		"a visit idle past the visit gap":         {served: map[string]time.Duration{visitor: 31 * time.Minute}, ip: visitor, body: view, noPage: true},
+		"the page logged after the beacon":        {served: map[string]time.Duration{visitor: -time.Second}, ip: visitor, body: view},
+	} {
+		in, sp := newIngest(t)
+		for ip, ago := range c.served {
+			in.PageServed("Shop.example.com", ip, now.Add(-ago))
+		}
+		post(in, host, c.body, chromeMac, c.ip)
+		evs := spooled(t, sp)
+		switch {
+		case c.dropped && len(evs) != 0:
+			t.Errorf("%s: kept %+v", name, evs)
+		case c.dropped:
+		case len(evs) != 1:
+			t.Errorf("%s: kept %d events", name, len(evs))
+		case c.noPage && (evs[0].Kind != analytics.KindBot || evs[0].Reason != analytics.BotNoPage):
+			t.Errorf("%s: got %+v, want a bot hit without a page", name, evs[0])
+		case !c.noPage && evs[0].Kind != analytics.KindPageview:
+			t.Errorf("%s: got %+v, want a page view", name, evs[0])
+		}
+	}
+}
+
+// TestBeaconsRenewTheVisit keeps a single-page app's route changes while
+// each comes within the visit gap of the last, long after its one page
+// request.
+func TestBeaconsRenewTheVisit(t *testing.T) {
+	in, sp := newIngest(t)
+	in.PageServed("shop.example.com", "203.0.113.77", now)
+	for i := range 4 {
+		in.Now = func() time.Time { return now.Add(time.Duration(i) * 25 * time.Minute) }
+		post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com/route","w":1512,"h":982}`, chromeMac, "203.0.113.77")
+	}
+	for i, e := range spooled(t, sp) {
+		if e.Kind != analytics.KindPageview {
+			t.Errorf("route change %d: got %+v, want a page view", i, e)
+		}
+	}
+}

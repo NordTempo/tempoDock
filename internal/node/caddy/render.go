@@ -460,6 +460,11 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			handle = append(handle, handler{Handler: "log_append", Key: "ua", Value: "{http.request.header.User-Agent}"},
 				handler{Handler: "log_append", Key: "dest", Value: "{http.request.header.Sec-Fetch-Dest}"},
 				handler{Handler: "log_append", Key: "purpose", Value: "{http.request.header.Sec-Purpose}"})
+			if len(r.Analytics) > 0 {
+				// The client's address, for downloads and for the
+				// ingest's record of the pages each address loaded.
+				handle = append(handle, handler{Handler: "log_append", Key: "ip", Value: "{http.vars.client_ip}"})
+			}
 			if dl := downloadLog(r); dl != nil {
 				handle = append(handle, *dl)
 			}
@@ -722,9 +727,9 @@ func analyticsRoute(a node.AnalyticsHosts, addr string) route {
 }
 
 // downloadLog marks the access log lines of requests for r's groups'
-// Downloads with the group's site and service ("3.40") and the client's
-// address, which the traffic counter hands the analytics ingest as
-// download events; nil when no group counts downloads.
+// Downloads with the group's site and service ("3.40"), which the
+// traffic counter hands the analytics ingest as download events; nil
+// when no group counts downloads.
 func downloadLog(r node.Route) *handler {
 	var routes []route
 	for _, a := range r.Analytics {
@@ -735,7 +740,6 @@ func downloadLog(r node.Route) *handler {
 			Match: []match{{Host: a.Hostnames, PathRegexp: &pathRegexp{Pattern: downloadPattern(a.Downloads)}}},
 			Handle: []handler{
 				{Handler: "log_append", Key: "dl", Value: a.Tag[:strings.LastIndexByte(a.Tag, '.')]},
-				{Handler: "log_append", Key: "ip", Value: "{http.vars.client_ip}"},
 			},
 		})
 	}
