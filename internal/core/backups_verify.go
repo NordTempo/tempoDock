@@ -2,263 +2,73 @@ package core
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
-	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Checked backups (ADR 0096): the weekly repository checks. The restore
-// drills are in backups_drill.go.
+// Checked backups (ADR 0096): the weekly repository checks are in
+// internal/core/backupcheck, the restore drills in backups_drill.go.
 
-const verifyEvery = 7*24*time.Hour - 12*time.Hour
+type backupCheckHost struct{ c *Core }
 
-func verifyDue(last *store.BackupCheck, hour int, started time.Time, loc *time.Location) time.Time {
-	since := started
-	if last != nil {
-		switch apitypes.BackupStatus(last.Status) {
-		case apitypes.BackupRunning:
-			return time.Time{}
-		case apitypes.BackupFailed:
-			since = last.StartedAt
-		default:
-			since = last.StartedAt.Add(verifyEvery)
-		}
-	}
-	s := since.In(loc)
-	at := time.Date(s.Year(), s.Month(), s.Day(), hour, 0, 0, 0, loc)
-	if !at.After(s) {
-		at = at.AddDate(0, 0, 1)
-	}
-	return at
+var _ backupcheck.Host = backupCheckHost{}
+
+func (h backupCheckHost) Settings(ctx context.Context) (store.BackupSetting, error) {
+	return h.c.backupSettings(ctx)
 }
 
-func toBackupCheck(r store.BackupCheck, server, service string) apitypes.BackupCheck {
-	return apitypes.BackupCheck{
-		ID: r.ID, Kind: r.Kind, Server: server, Service: service, Repository: repoLabel(r.Repository),
-		Snapshot: r.SnapshotID, Trigger: r.Trigger, Status: apitypes.BackupStatus(r.Status),
-		Error: r.Error, Detail: r.Detail, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-	}
+func (h backupCheckHost) Repo(ctx context.Context, set store.BackupSetting) (backup.Repo, error) {
+	return h.c.repoOf(ctx, set)
 }
 
-type checkTarget struct {
-	serverID int64
+func (h backupCheckHost) Runtime(serverID int64) node.Runtime { return h.c.connected(serverID) }
 
-	repository string
+func (h backupCheckHost) Audit(ctx context.Context, action, summary string) {
+	h.c.audit(ctx, System, action, nil, nil, "backups", summary)
 }
 
-func checkAlertKey(t checkTarget) string {
-	return fmt.Sprintf("backup-check:%d:%s", t.serverID, repoLabel(t.repository))
-}
-
-func (c *Core) checkTargets(ctx context.Context, set store.BackupSetting) ([]checkTarget, error) {
-	if set.Repository != "" {
-		return []checkTarget{{serverID: c.localID, repository: set.Repository}}, nil
-	}
-	ids, err := c.store.ListLocalBackupServers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cp, err := c.store.GetControlPlaneBackup(ctx); err == nil && cp.Repository == "" && cp.SnapshotID != "" {
-		ids = append(ids, c.localID)
-	} else if err != nil && !store.IsNotFound(err) {
-		return nil, err
-	}
-	slices.Sort(ids)
-	ids = slices.Compact(ids)
-	out := make([]checkTarget, len(ids))
-	for i, id := range ids {
-		out[i] = checkTarget{serverID: id}
-	}
-	return out, nil
-}
-
-func (c *Core) latestChecks(ctx context.Context) (map[checkTarget]*store.BackupCheck, error) {
-	rows, err := c.store.ListLatestRepositoryChecks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[checkTarget]*store.BackupCheck, len(rows))
-	for i := range rows {
-		out[checkTarget{serverID: rows[i].ServerID, repository: rows[i].Repository}] = &rows[i]
-	}
-	return out, nil
+func (c *Core) verifyDue(last *store.BackupCheck, hour int) time.Time {
+	return backupcheck.Due(last, hour, c.backups.started, time.Local)
 }
 
 func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
-	c.backups.mu.Lock()
-	queued := c.backups.checkQueue
-	c.backups.checkQueue = nil
-	c.backups.mu.Unlock()
 	moving := c.claims.Moving()
-	for _, row := range queued {
-		c.runCheck(ctx, checkTarget{serverID: row.ServerID, repository: row.Repository}, row)
-	}
+	c.backupChecks.RunQueued(ctx)
 	set, err := c.backupSettings(ctx)
 	if err != nil || moving || !set.Verify {
 		return time.Time{}, err
 	}
-	targets, err := c.checkTargets(ctx, set)
+	next, err := c.backupChecks.Pass(ctx, set)
 	if err != nil {
 		return time.Time{}, err
 	}
-	var next time.Time
-	if len(targets) > 0 {
-		latest, err := c.latestChecks(ctx)
-		if err != nil {
-			return time.Time{}, err
-		}
-		for _, t := range targets {
-			if ctx.Err() != nil {
-				return time.Time{}, nil
-			}
-			at := verifyDue(latest[t], int(set.Hour), c.backups.started, time.Local)
-			if at.IsZero() {
-				continue
-			}
-			if !at.After(now()) && c.online(t.serverID) {
-				row, err := c.startCheck(ctx, t, "schedule")
-				if err != nil {
-					return time.Time{}, err
-				}
-				at = verifyDue(c.runCheck(ctx, t, row), int(set.Hour), c.backups.started, time.Local)
-			}
-			if at.After(now()) {
-				next = sooner(next, at)
-			}
-		}
-	}
 	drills, err := c.drillPass(ctx, set, false)
 	return sooner(next, drills), err
-}
-
-func (c *Core) startCheck(ctx context.Context, t checkTarget, trigger string) (store.BackupCheck, error) {
-	return c.store.CreateBackupCheck(ctx, store.CreateBackupCheckParams{
-		Kind: "repository", ServerID: t.serverID, Repository: t.repository, Trigger: trigger, StartedAt: now(),
-	})
-}
-
-func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupCheck) *store.BackupCheck {
-	server := "a server"
-	if srv, err := c.store.GetServer(ctx, t.serverID); err == nil {
-		server = srv.Name
-	}
-	where := repoLabel(t.repository)
-	if t.repository == "" {
-		where = "local on " + server
-	}
-	err := c.checkJob(ctx, t, row.ID)
-	if ctx.Err() != nil {
-		return &row
-	}
-	row.Status, row.FinishedAt = string(apitypes.BackupSucceeded), new(now())
-	if err != nil {
-		row.Status, row.Error = string(apitypes.BackupFailed), err.Error()
-		c.audit(ctx, System, "backup.check_failed", nil, nil, "backups", fmt.Sprintf("check of the backups (%s) failed: %v", where, err))
-		c.alerting.Signal(ctx, alerts.Signal{
-			Key: checkAlertKey(t), Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning, Server: server,
-			Title:   "Backups in " + where + " failed their check",
-			Message: fmt.Sprintf("The weekly check of the backup repository (%s) failed: %s. Backups there may not restore. Run a backup of what matters now and see the guide's checked backups section for what to repair; the check runs again tomorrow.", where, strings.TrimRight(strings.TrimSpace(err.Error()), ".:; ")),
-			Command: "dock backup check",
-		})
-	} else {
-		row.Detail = "structure checked, up to 1 GiB of data read back"
-		c.audit(ctx, System, "backup.checked", nil, nil, "backups", fmt.Sprintf("checked the backups (%s): %s", where, row.Detail))
-		c.alerting.Signal(ctx, alerts.Signal{Key: checkAlertKey(t), Resolve: true})
-	}
-	if ferr := c.store.FinishBackupCheck(ctx, store.FinishBackupCheckParams{Status: row.Status, Error: row.Error, Detail: row.Detail, FinishedAt: row.FinishedAt, ID: row.ID}); ferr != nil {
-		c.log.Error("record backup check", "check", row.ID, "err", ferr)
-	}
-	if terr := c.store.TrimRepositoryChecks(ctx, store.TrimRepositoryChecksParams{Repository: t.repository, ServerID: t.serverID}); terr != nil {
-		c.log.Warn("trim backup checks", "err", terr)
-	}
-	return &row
-}
-
-func (c *Core) checkJob(ctx context.Context, t checkTarget, id int64) error {
-	rt := c.connected(t.serverID)
-	if rt == nil {
-		return errors.New("the server went offline")
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return err
-	}
-	repo, err := c.repoOf(ctx, set)
-	if err != nil {
-		return err
-	}
-	if repoLabel(set.Repository) != repoLabel(t.repository) {
-		return errors.New("the backups moved to other storage meanwhile")
-	}
-	_, err = c.jobrun.Restic(ctx, t.serverID, rt, repo, node.JobSpec{
-		Name: fmt.Sprintf("dock_backup_check_%d", id), Image: c.cfg.Backup.ResticImage,
-		Labels: node.Labels{ControlPlane: c.install}, Script: backup.VerifyScript, Env: repo.Env(),
-	})
-	return err
 }
 
 func (c *Core) withBackupChecks(ctx context.Context, a Actor, out *apitypes.BackupSettings, s store.BackupSetting) error {
 	if !a.Operator {
 		return nil
 	}
-	targets, err := c.checkTargets(ctx, s)
-	if err != nil || len(targets) == 0 {
-		return err
-	}
-	latest, err := c.latestChecks(ctx)
-	if err != nil {
-		return err
-	}
-	servers, err := c.store.ListServers(ctx)
-	if err != nil {
-		return err
-	}
-	names := make(map[int64]string, len(servers))
-	for _, srv := range servers {
-		names[srv.ID] = srv.Name
-	}
-	var next time.Time
-	for _, t := range targets {
-		if last := latest[t]; last != nil {
-			out.Checks = append(out.Checks, toBackupCheck(*last, names[t.serverID], ""))
-		}
-		next = sooner(next, verifyDue(latest[t], int(s.Hour), c.backups.started, time.Local))
-	}
-	if s.Verify && !next.IsZero() {
-		next = later(next, now()).In(time.Local)
-		out.NextCheckAt = &next
-	}
-	return nil
+	checks, next, err := c.backupChecks.Summary(ctx, s)
+	out.Checks, out.NextCheckAt = append(out.Checks, checks...), next
+	return err
 }
 
 func (c *Core) withServiceChecks(ctx context.Context, ss svcScope, set store.BackupSetting, out *apitypes.ServiceBackups) error {
-	t := checkTarget{serverID: ss.env.ServerID}
-	if set.Repository != "" {
-		t = checkTarget{serverID: c.localID, repository: set.Repository}
-	}
-	latest, err := c.latestChecks(ctx)
-	if err != nil {
+	var err error
+	if out.Check, out.NextCheckAt, err = c.backupChecks.OfService(ctx, ss.env.ServerID, set); err != nil {
 		return err
-	}
-	if last := latest[t]; last != nil {
-		out.Check = new(toBackupCheck(*last, "", ""))
 	}
 	if out.Restorable {
 		if out.Drill, err = c.latestDrill(ctx, ss); err != nil {
 			return err
 		}
-	}
-	if next := verifyDue(latest[t], int(set.Hour), c.backups.started, time.Local); set.Verify && !next.IsZero() {
-		next = later(next, now()).In(time.Local)
-		out.NextCheckAt = &next
 	}
 	return nil
 }
@@ -287,12 +97,8 @@ func (c *Core) UpdateBackupChecks(ctx context.Context, a Actor, req apitypes.Upd
 	summary := "turned the weekly backup checks and restore drills on"
 	if !*req.Enabled {
 		summary = "turned the weekly backup checks and restore drills off"
-		latest, err := c.latestChecks(ctx)
-		if err != nil {
+		if err := c.backupChecks.ResolveAlerts(ctx); err != nil {
 			return apitypes.BackupSettings{}, err
-		}
-		for t := range latest {
-			c.alerting.Signal(ctx, alerts.Signal{Key: checkAlertKey(t), Resolve: true})
 		}
 	}
 	c.audit(ctx, a.platform(), "backup.configure", nil, nil, "backups", summary)
@@ -317,34 +123,9 @@ func (c *Core) RunBackupChecks(ctx context.Context, a Actor) (apitypes.BackupSet
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	targets, err := c.checkTargets(ctx, set)
-	if err != nil {
+	if err := c.backupChecks.Queue(ctx, set); err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	if len(targets) == 0 {
-		return apitypes.BackupSettings{}, invalid("there are no backups to check yet; `dock backup run` makes one")
-	}
-	latest, err := c.latestChecks(ctx)
-	if err != nil {
-		return apitypes.BackupSettings{}, err
-	}
-	var queued []store.BackupCheck
-	for _, t := range targets {
-		if last := latest[t]; (last != nil && last.Status == string(apitypes.BackupRunning)) || !c.online(t.serverID) {
-			continue
-		}
-		row, err := c.startCheck(ctx, t, "manual")
-		if err != nil {
-			return apitypes.BackupSettings{}, err
-		}
-		queued = append(queued, row)
-	}
-	if len(queued) == 0 {
-		return apitypes.BackupSettings{}, conflict("every repository is being checked already or its server is offline; `dock backup status` shows them")
-	}
-	c.backups.mu.Lock()
-	c.backups.checkQueue = append(c.backups.checkQueue, queued...)
-	c.backups.mu.Unlock()
 	c.audit(ctx, a.platform(), "backup.check", nil, nil, "backups", "started a check of the backups")
 	c.kickBackups()
 	return c.GetBackupSettings(ctx, a, false)

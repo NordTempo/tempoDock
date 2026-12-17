@@ -94,7 +94,7 @@ func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlane
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		c.audit(ctx, System, "backup.succeeded", nil, nil, "control plane",
-			fmt.Sprintf("control plane backup: snapshot %s, %s, to %s", short, humanBytes(res.Bytes), repoLabel(row.Repository)))
+			fmt.Sprintf("control plane backup: snapshot %s, %s, to %s", short, humanBytes(res.Bytes), backup.Label(row.Repository)))
 	}
 	if err := c.store.FinishControlPlaneBackup(ctx, fin); err != nil {
 		c.log.Error("record control plane backup", "err", err)
@@ -240,7 +240,7 @@ func AfterRestore(ctx context.Context, st *store.Store, from string, oldServerBe
 func toControlPlaneRun(r store.ControlPlaneBackup) apitypes.ControlPlaneBackupRun {
 	return apitypes.ControlPlaneBackupRun{
 		Trigger: r.Trigger, Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
-		Repository: repoLabel(r.Repository), OffBox: r.Repository != "", Error: r.Error, CreatedBy: r.CreatedBy,
+		Repository: backup.Label(r.Repository), OffBox: r.Repository != "", Error: r.Error, CreatedBy: r.CreatedBy,
 		StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 }

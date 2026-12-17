@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,8 +40,6 @@ type backupState struct {
 	started time.Time
 
 	cut []cutRestore
-
-	checkQueue []store.BackupCheck
 
 	move   *apitypes.BackupMove
 	moveTo int64
@@ -154,8 +151,6 @@ func upsertParams(s store.BackupSetting) store.UpsertBackupSettingsParams {
 		UpdatedAt: s.UpdatedAt, UpdatedBy: s.UpdatedBy, StorageID: s.StorageID, StoragePath: s.StoragePath,
 	}
 }
-
-func repoLabel(repository string) string { return cmp.Or(repository, "local") }
 
 // GetBackupSettings returns the platform's backup settings, to operators
 // and to anyone who can read in an org. reveal adds the repository
@@ -404,7 +399,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 }
 
 func notRestorableHere(from, current string) string {
-	if repoLabel(from) == repoLabel(current) {
+	if backup.Label(from) == backup.Label(current) {
 		return ""
 	}
 	return fmt.Sprintf("its snapshot is in %s, but Dock restores only from where backups go now, %s; restore it by hand with restic and the repository password (docs/guide/restore.md#restore)",
@@ -412,7 +407,7 @@ func notRestorableHere(from, current string) string {
 }
 
 func repoWords(repository string) string {
-	if repoLabel(repository) == "local" {
+	if backup.Label(repository) == "local" {
 		return "the local repository on the service's server"
 	}
 	return repository
@@ -481,7 +476,7 @@ func toBackupRun(r store.Backup, service string, names map[int64]string) apitype
 	out := apitypes.BackupRun{
 		ID: r.ID, Service: service, Operation: r.Operation, Kind: apitypes.BackupKind(r.Kind), Trigger: r.Trigger,
 		Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
-		Repository: repoLabel(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
+		Repository: backup.Label(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
 		CreatedBy: r.CreatedBy, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		ConsistentAt: r.ConsistentAt, ToTime: r.RestoreToTime,
 	}
@@ -580,7 +575,7 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 		}
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		c.audit(ctx, System, "backup.succeeded", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), repoLabel(row.Repository)))
+			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), backup.Label(row.Repository)))
 	}
 	if err := c.store.FinishBackup(ctx, fin); err != nil {
 		c.log.Error("record backup", "backup", row.ID, "err", err)
