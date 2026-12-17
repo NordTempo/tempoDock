@@ -2,9 +2,10 @@
 // and breakdowns, pages and custom events, errors and Web Vitals, how
 // each release of its service changed them (ADR 0119), its users,
 // places, bots, sessions, replays, goals and funnels, and the servers
-// that answered it. It also holds what a site's settings mean: their
-// defaults, how a site's own go over them, their limits and the privacy
-// they add up to.
+// that answered it, and whether its tracking script works. It also
+// fetches the images and fonts its replays show, and holds what a
+// site's settings mean: their defaults, how a site's own go over them,
+// their limits and the privacy they add up to.
 //
 // Core authorizes; a Service never sees an Actor. Core loads the site the
 // caller may read and hands it over as a Site; the Service asks the
@@ -16,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
@@ -57,18 +59,22 @@ type Deps struct {
 	TrafficKept time.Duration
 	// GoGroup starts fn in g, a panic in it being the error g returns.
 	GoGroup func(g *errgroup.Group, what string, fn func() error)
+	// AllowPrivate are the private ranges tracking checks and replay
+	// assets may fetch from besides public addresses.
+	AllowPrivate []netip.Prefix
 }
 
 // Service answers a site's analytics.
 type Service struct {
-	d Deps
+	d      Deps
+	checks *checks
 
 	mu      sync.Mutex
 	located map[string]analytics.Located
 }
 
 // New returns a Service.
-func New(d Deps) *Service { return &Service{d: d} }
+func New(d Deps) *Service { return &Service{d: d, checks: newChecks(d.AllowPrivate)} }
 
 // AnalyticsOff is what a view says while analytics is off.
 const AnalyticsOff = "analytics is off; it starts when a hostname collects"
