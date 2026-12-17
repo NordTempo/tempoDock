@@ -26,6 +26,10 @@ func TestBotsLeftOut(t *testing.T) {
 		e.IPPrefix, e.Signs = prefix, signs
 		return e
 	}
+	idle := func(e analytics.Event) analytics.Event {
+		e.Idle = true
+		return e
+	}
 	bot := analytics.Event{Time: day0.Add(time.Hour).UnixMilli(), Site: 1, Service: 10, Kind: analytics.KindBot, Name: "gptbot", Reason: analytics.BotUserAgent}
 	batch := []analytics.Event{
 		bot, bot,
@@ -33,6 +37,8 @@ func TestBotsLeftOut(t *testing.T) {
 		from(at(2, time.Hour, "/"), "203.0.113.0", analytics.HostingSigns),
 		from(at(3, time.Hour, "/"), "203.0.113.0", 0), // someone on a VPN
 		from(at(4, time.Hour, "/"), "192.0.2.0", analytics.HostingSigns),
+		idle(from(at(5, time.Hour, "/"), "203.0.113.0", 0)),
+		idle(from(at(6, time.Hour, "/"), "192.0.2.0", 0)), // a visitor who bounced
 	}
 	if _, _, err := s.Write(ctx, "server-1", 1, batch, locate); err != nil {
 		t.Fatal(err)
@@ -46,8 +52,8 @@ func TestBotsLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Visitors != 2 || o.Pageviews != 2 {
-		t.Errorf("visits: %+v, want the VPN user and the visitor from Oslo", o)
+	if o.Visitors != 3 || o.Pageviews != 3 {
+		t.Errorf("visits: %+v, want the VPN user and the two visitors from Oslo", o)
 	}
 	res, err := s.Bots(ctx, analytics.BotsQuery{Query: dayQuery})
 	if err != nil {
@@ -55,8 +61,8 @@ func TestBotsLeftOut(t *testing.T) {
 	}
 	want := []analytics.BotRow{
 		{Bot: "gptbot", Reason: analytics.BotUserAgent, Hits: 3},
+		{Network: "hetzner", Reason: analytics.BotHosting, Hits: 2},
 		{Network: "censys", Reason: analytics.BotNetwork, Hits: 1},
-		{Network: "hetzner", Reason: analytics.BotHosting, Hits: 1},
 	}
 	if len(res.Rows) != len(want) {
 		t.Fatalf("rows %+v, want %+v", res.Rows, want)
@@ -66,7 +72,7 @@ func TestBotsLeftOut(t *testing.T) {
 			t.Errorf("row %d: %+v, want %+v", i, res.Rows[i], want[i])
 		}
 	}
-	if len(res.Days) != 1 || res.Days[0] != (analytics.BotDay{Day: day0.UnixMilli(), Hits: 5}) {
+	if len(res.Days) != 1 || res.Days[0] != (analytics.BotDay{Day: day0.UnixMilli(), Hits: 6}) {
 		t.Errorf("days %+v", res.Days)
 	}
 	// Pruning the site's events takes its bot counts too.

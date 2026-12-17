@@ -85,7 +85,7 @@ func (s *Service) Bots(ctx context.Context, site Site, q StatsQuery) (apitypes.S
 var botReasons = map[analytics.BotReason]string{
 	analytics.BotUserAgent: "user_agent", analytics.BotAutomation: "automation", analytics.BotHeaders: "headers",
 	analytics.BotSigns: "signs", analytics.BotNetwork: "network", analytics.BotHosting: "hosting",
-	analytics.BotRate: "rate", analytics.BotNoPage: "no_page",
+	analytics.BotRate: "rate", analytics.BotNoPage: "no_page", analytics.BotIdle: "idle",
 }
 
 func botInfo(b bots.Bot) apitypes.Bot {

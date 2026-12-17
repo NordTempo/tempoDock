@@ -265,6 +265,33 @@ type beacon struct {
 	// Cached is 1 when the browser had the page without asking the
 	// server for it: from its cache, a service worker or a prefetch.
 	Cached int `json:"c"`
+	// Engaged is whether the visitor had pressed, typed, touched or
+	// moved the pointer, or kept the page visible 5 s, when the script
+	// sent the beacon.
+	Engaged engagement `json:"g"`
+}
+
+// engagement is a beacon's g: unknown from a script that doesn't send
+// it.
+type engagement uint8
+
+const (
+	engagementUnknown engagement = iota
+	engagementNone
+	engagementSome
+)
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (g *engagement) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case "0":
+		*g = engagementNone
+	case "1":
+		*g = engagementSome
+	default:
+		*g = engagementUnknown
+	}
+	return nil
 }
 
 type beaconVitals struct {
@@ -400,6 +427,7 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 		return in.botHit(r, u, site, service, reason, bot, e), true
 	}
 	e.Signs = signs
+	e.Idle = b.Engaged == engagementNone
 	salt, ok := in.Salts.get(Day(t))
 	if !ok {
 

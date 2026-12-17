@@ -62,6 +62,10 @@ const (
 	// BotNoPage: its address loaded no page on the hostname from Dock's
 	// proxy before it: the beacon was posted without one.
 	BotNoPage BotReason = 8
+	// BotIdle: the page load showed a sign of automation, and its page
+	// was hidden before anyone pressed, typed, touched or moved the
+	// pointer, or it had been visible 5 s.
+	BotIdle BotReason = 9
 )
 
 // Event is one thing a visitor did on a site, as the ingest records it and
@@ -147,6 +151,10 @@ type Event struct {
 	// out alone: the store leaves out events from a hosting network with
 	// HostingSigns or more.
 	Signs uint8 `json:"bs,omitempty"`
+	// Idle is set when the page load's visitor neither interacted nor
+	// kept the page visible 5 s: the store leaves out idle events from a
+	// hosting network.
+	Idle bool `json:"id,omitempty"`
 }
 
 // HostingSigns is the Signs that, from a hosting provider's network, make
