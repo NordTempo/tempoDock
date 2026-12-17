@@ -1251,7 +1251,7 @@ func TestIntegrationWake(t *testing.T) {
 	if resp.StatusCode != 200 || string(b) != `POST /orders?x=1 body={"n":1} wake=` || time.Since(start) < 300*time.Millisecond {
 		t.Fatalf("held request: %d %q after %s", resp.StatusCode, b, time.Since(start))
 	}
-	if code, h, body := tc.get(t, tc.url("http", "pr-12.test", "/waking")); code != 503 || h.Get("Refresh") != "2" || body != "waking page" {
+	if code, h, body := tc.get(t, tc.url("http", "pr-12.test", "/waking")); code != 503 || len(h.Values("Refresh")) != 1 || h.Get("Refresh") != "2" || body != "waking page" {
 		t.Fatalf("waking page: %d %v %q", code, h, body)
 	}
 	// The held request is counted with the app's answer, the waking page

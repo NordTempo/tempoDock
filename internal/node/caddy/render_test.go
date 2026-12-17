@@ -407,7 +407,7 @@ func TestRenderWake(t *testing.T) {
 	if ok := h[3].HandleResponse[0]; ok.Match.StatusCode[0] != 2 || len(ok.Routes[0].Handle[0].Request.Delete) != 3 {
 		t.Errorf("2xx handling = %+v", ok)
 	}
-	if waking := h[3].HandleResponse[1]; waking.Match.StatusCode[0] != 5 || !waking.Routes[0].Handle[0].LogSkip || waking.Routes[0].Handle[2].Handler != "copy_response" {
+	if waking := h[3].HandleResponse[1]; waking.Match.StatusCode[0] != 5 || !waking.Routes[0].Handle[0].LogSkip || waking.Routes[0].Handle[1].Handler != "copy_response" {
 		t.Errorf("5xx handling = %+v", waking)
 	}
 	for name, r := range map[string]node.Route{

@@ -951,7 +951,6 @@ func wakeCheck(check accessCheck, key string) []handler {
 				Match: responseMatch{StatusCode: []int{5}},
 				Routes: []route{{Handle: []handler{
 					{Handler: "vars", LogSkip: true},
-					{Handler: "copy_response_headers"},
 					{Handler: "copy_response"},
 				}}},
 			}},
