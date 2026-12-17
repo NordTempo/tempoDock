@@ -1189,7 +1189,7 @@ func TestIntegrationCrawlers(t *testing.T) {
 // An asleep environment's route holds each request at the wake check
 // (Route.Wake) and passes it on, body and all and without the check's
 // headers, once the check answers 2xx; another answer (the waking page)
-// goes to the client as it is. OpenRequests counts an open websocket
+// goes to the client as it is, uncounted. OpenRequests counts an open websocket
 // until it closes, which is what keeps an environment from sleeping
 // under one.
 func TestIntegrationWake(t *testing.T) {
@@ -1210,7 +1210,14 @@ func TestIntegrationWake(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(check.Close)
-	tc := startCaddyWith(t, func(o *Options) { o.DisableTLS, o.WakeURL = true, check.URL+"/internal/caddy/wake" })
+	logs, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = logs.Close() })
+	tc := startCaddyWith(t, func(o *Options) {
+		o.DisableTLS, o.WakeURL, o.TrafficAddr = true, check.URL+"/internal/caddy/wake", logs.LocalAddr().String()
+	})
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ws" {
 			conn, rw, err := http.NewResponseController(w).Hijack()
@@ -1229,7 +1236,7 @@ func TestIntegrationWake(t *testing.T) {
 	t.Cleanup(app.Close)
 	upstream := strings.TrimPrefix(app.URL, "http://")
 	tc.applyRoutes(t, []node.Route{
-		{Hostnames: []string{"pr-12.test"}, Upstream: upstream, Wake: "7"},
+		{Hostnames: []string{"pr-12.test"}, Upstream: upstream, Wake: "7", Traffic: true},
 		{Hostnames: []string{"awake.test"}, Upstream: upstream},
 	})
 
@@ -1244,8 +1251,23 @@ func TestIntegrationWake(t *testing.T) {
 	if resp.StatusCode != 200 || string(b) != `POST /orders?x=1 body={"n":1} wake=` || time.Since(start) < 300*time.Millisecond {
 		t.Fatalf("held request: %d %q after %s", resp.StatusCode, b, time.Since(start))
 	}
-	if code, h, body := tc.get(t, tc.url("http", "pr-12.test", "/waking")); code != 503 || h.Get("Refresh") != "2" || body != "waking page" {
+	if code, h, body := tc.get(t, tc.url("http", "pr-12.test", "/waking")); code != 503 || len(h.Values("Refresh")) != 1 || h.Get("Refresh") != "2" || body != "waking page" {
 		t.Fatalf("waking page: %d %v %q", code, h, body)
+	}
+	// The held request is counted with the app's answer, the waking page
+	// not at all.
+	counter := traffic.NewCounter()
+	buf := make([]byte, 64<<10)
+	for {
+		_ = logs.SetReadDeadline(time.Now().Add(time.Second))
+		n, _, err := logs.ReadFrom(buf)
+		if err != nil {
+			break
+		}
+		counter.Add(buf[:n])
+	}
+	if got, _ := counter.DrainTraffic(context.Background()); len(got) != 1 || got[0].Requests != 1 || got[0].Status[0] != 1 {
+		t.Fatalf("counted %+v; want the held request only", got)
 	}
 	n := asked.Load()
 	if code, _, _ := tc.get(t, tc.url("http", "awake.test", "/")); code != 200 || asked.Load() != n {
