@@ -761,7 +761,9 @@ func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) er
 		return err
 	}
 	secs := int(math.Ceil(max(timeout, 0).Seconds()))
-	if _, err := r.cli.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &secs}); err != nil {
+	if _, err := r.cli.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &secs}); cerrdefs.IsNotFound(err) {
+		return notFound("container", id)
+	} else if err != nil {
 		return fmt.Errorf("stop container %s: %w", id, err)
 	}
 	return nil
@@ -813,7 +815,9 @@ func (r *Runtime) Remove(ctx context.Context, id string, opts node.RemoveOptions
 	if err != nil {
 		return err
 	}
-	if _, err := r.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{RemoveVolumes: !opts.KeepAnonymousVolumes}); err != nil {
+	if _, err := r.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{RemoveVolumes: !opts.KeepAnonymousVolumes}); cerrdefs.IsNotFound(err) {
+		return notFound("container", id)
+	} else if err != nil {
 		return fmt.Errorf("remove container %s: %w", id, err)
 	}
 	if opts.KeepAnonymousVolumes {
