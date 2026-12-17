@@ -36,6 +36,8 @@ function load(page: {
   noLanguages?: boolean;
   /** A Chrome user agent in a browser without navigator.userAgentData. */
   spoofed?: boolean;
+  /** Framed by a plain-HTTP page: not a secure context. */
+  insecure?: boolean;
   /** What WebGL says renders it. */
   renderer?: string;
 }) {
@@ -96,6 +98,7 @@ function load(page: {
     clearTimeout: () => {
       timer = undefined;
     },
+    isSecureContext: !page.insecure,
     CompressionStream: class {},
     chrome: page.headless ? undefined : {},
     outerWidth: page.outer ?? 1512,
@@ -221,6 +224,11 @@ test("a held page view is dropped when consent is withdrawn", () => {
 test("an empty navigator.languages and a missing userAgentData are signs", () => {
   assert.equal(load({ noLanguages: true }).beacons[0].a, 64);
   assert.equal(load({ spoofed: true }).beacons[0].a, 128);
+  assert.equal(
+    load({ spoofed: true, insecure: true }).beacons[0].a,
+    undefined,
+    "Chrome gives userAgentData only to a secure context",
+  );
 });
 
 test("WebGL in software is a sign, asked once and only of a visitor who never engaged", () => {

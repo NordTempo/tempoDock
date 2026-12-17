@@ -78,7 +78,7 @@ moments.
 |---|---|---|
 | WebGL renders in software: the unmasked renderer names SwiftShader or llvmpipe (`a` 32) | 2 | Headless Chrome on a server has no GPU and renders WebGL with SwiftShader, or llvmpipe through Mesa. A real desktop does too when its GPU is blocklisted, in a VM, or on Linux without drivers, so it is a weak sign |
 | `navigator.languages` is empty (`a` 64) | 3 | Every browser lists at least one language; older headless Chrome and scripted engines list none. A browser that does is broken or scripted, but nothing makes that certain, so it doesn't reach 5 alone |
-| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher. That engine lacks `window.chrome` too (`a` 8, 2), so the two count once, as one cause |
+| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too; the script asks only in a secure context, so a page framed by a plain-HTTP one isn't marked. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher. That engine lacks `window.chrome` too (`a` 8, 2), so the two count once, as one cause |
 
 No new sign reaches 5 alone; each adds to the score like the others,
 and with no engagement any one of them leaves a page load out as `idle`.
@@ -100,7 +100,7 @@ it. Software
 WebGL only matters without engagement anyway: with any sign, that
 leaves the page load out as `idle`.
 
-The three signs cost the core script 206 bytes gzipped, to 1,866. The
+The three signs cost the core script 219 bytes gzipped, to 1,889. The
 ingest's check is three more bit tests.
 
 Left out: `navigator.hardwareConcurrency`, `deviceMemory` and screen

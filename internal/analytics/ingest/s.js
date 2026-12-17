@@ -104,8 +104,9 @@
   // check (ADR 0116): 1 navigator.webdriver, 2 a test driver's globals,
   // 4 no outer window (headless; a prerendered page has none yet either),
   // 8 no window.chrome, 16 no plugins, 64 no languages, 128 no
-  // navigator.userAgentData (the ingest weighs 8, 16 and 128 only for the
-  // browsers that have them).
+  // navigator.userAgentData in a secure context, the only one Chrome gives
+  // it to (the ingest weighs 8, 16 and 128 only for the browsers that have
+  // them).
   function automated() {
     return (n.webdriver ? 1 : 0) |
       (w.callPhantom || w._phantom || w.__nightmare || w.domAutomation || w.domAutomationController ||
@@ -113,7 +114,7 @@
         w.Cypress || w.__playwright__binding__ ? 2 : 0) |
       (!w.outerWidth && !w.outerHeight && !d.prerendering && d.visibilityState != "prerender" ? 4 : 0) |
       (w.chrome ? 0 : 8) | (n.plugins && !n.plugins.length ? 16 : 0) |
-      (n.languages && !n.languages.length ? 64 : 0) | (n.userAgentData ? 0 : 128);
+      (n.languages && !n.languages.length ? 64 : 0) | (n.userAgentData || !w.isSecureContext ? 0 : 128);
   }
   // soft is 32 when WebGL renders in software (SwiftShader, llvmpipe), as
   // headless Chrome on a server does. A context takes milliseconds to
