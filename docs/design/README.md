@@ -142,8 +142,9 @@ it on its own, from when it also shipped as a standalone server.
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
-  one order: operate, run, connect, then archive or delete in red. Then
-  tabs, with Settings always last.
+  one order: operate, run, connect, then archive or delete in red. On a
+  project page that menu is the picked environment's; the project row
+  has none. Then tabs, with Settings always last.
 - **Pages.** An organization's home is Projects: what needs you (the
   first five alerts with their buttons, the rest a count into the
   Inbox), then each project with something going on as a pipeline, its

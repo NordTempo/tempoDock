@@ -1,4 +1,4 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import {
@@ -15,7 +15,6 @@ import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { Act, MoreItem, MoreMenu, MoreSeparator, PageBar } from "../../ui/kit";
-import { sitesQuery } from "../analytics/loaders";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
@@ -30,7 +29,6 @@ import {
 } from "./EnvironmentSleep";
 import { lockRequestDone, useLockRequested } from "./lockRequest";
 import { useProblemTones } from "./Problems";
-import { ArchiveConfirm } from "./ProjectSettings";
 
 const MovePanel = lazy(() => import("../move/MovePanel"));
 
@@ -44,14 +42,14 @@ export type ProjectTab = "services" | "activity" | "settings" | "project";
 
 /**
  * The header every project page shares (Services, Activity, Settings),
- * one row per scope. The project's row: its name, servers and a "···"
- * with what changes the whole project. The environment's row: the
- * switch, its tabs, then its lock (a pill that opens the lock's details
- * and controls) or Lock, New service and a "···" with what changes that
- * environment. Under it, whatever the picked environment needs said or
- * asked: a running move, and the forms its menu or Lock opens. On the
- * project's own settings, which no environment scopes, no environment
- * is marked and its actions, lock and strips stay away.
+ * one row per scope. The project's row: its name and the environment
+ * switch. The environment's row: its tabs, then its lock (a pill that
+ * opens the lock's details and controls) or Lock, New service and a
+ * "···" with what changes that environment. Under it, whatever the
+ * picked environment needs said or asked: a running move, and the forms
+ * its menu or Lock opens. On the project's own settings, which no
+ * environment scopes, no environment is marked and its actions, lock and
+ * strips stay away.
  */
 export function ProjectHeader({
   project,
@@ -73,13 +71,6 @@ export function ProjectHeader({
     (e) => e.environment.name === environment,
   );
   const ref = { project, environment: environment ?? "" };
-  const site = useQuery({
-    ...sitesQuery(project),
-    select: (sites) => {
-      const live = sites.filter((x) => !x.archived);
-      return (live.find((x) => x.environment === environment) ?? live[0])?.name;
-    },
-  }).data;
   const canNewEnv = canCreateEnvironment(session, project);
   const deployable = overview.environments.filter((e) =>
     canDeploy(session, { project, environment: e.environment.name }),
@@ -94,9 +85,9 @@ export function ProjectHeader({
         })
     : undefined;
   const sleep = useSleepEnvironment();
-  const [open, setOpen] = useState<
-    "lock" | "sleep" | "close" | "move" | "archive" | null
-  >(null);
+  const [open, setOpen] = useState<"lock" | "sleep" | "close" | "move" | null>(
+    null,
+  );
   const toggle = (what: NonNullable<typeof open>) =>
     setOpen(open === what ? null : what);
   if (useLockRequested(ref) && open !== "lock") {
@@ -140,59 +131,12 @@ export function ProjectHeader({
         <PageBar
           title={project}
           after={
-            <>
-              <EnvironmentSwitch
-                project={project}
-                environment={environment}
-                tab={tab}
-                canNew={canNewEnv}
-              />
-            </>
-          }
-          actions={
-            <>
-              {(overview.environments.length > 1 || site || admin) && (
-                <MoreMenu label={`${project}: more actions`}>
-                  {(close) => (
-                    <>
-                      {overview.environments.length > 1 && (
-                        <MoreItem close={close} keyHint="C" onClick={compare}>
-                          Compare environments
-                        </MoreItem>
-                      )}
-                      {site && (
-                        <MoreItem
-                          close={close}
-                          onClick={() =>
-                            navigate({
-                              to: "/$org/analytics/$project/$site",
-                              params: { org, project, site },
-                            })
-                          }
-                        >
-                          Analytics for {project}
-                        </MoreItem>
-                      )}
-                      {admin && (
-                        <>
-                          {(overview.environments.length > 1 || site) && (
-                            <MoreSeparator />
-                          )}
-                          <MoreItem
-                            close={close}
-                            danger
-                            cli={`dock project archive ${project}`}
-                            onClick={() => setOpen("archive")}
-                          >
-                            Archive {project}…
-                          </MoreItem>
-                        </>
-                      )}
-                    </>
-                  )}
-                </MoreMenu>
-              )}
-            </>
+            <EnvironmentSwitch
+              project={project}
+              environment={environment}
+              tab={tab}
+              canNew={canNewEnv}
+            />
           }
         />
         <div className="border-b border-line">
@@ -316,9 +260,6 @@ export function ProjectHeader({
             />
           )}
         </EnvironmentStrips>
-      )}
-      {open === "archive" && (
-        <ArchiveConfirm project={project} onClose={() => setOpen(null)} />
       )}
     </>
   );

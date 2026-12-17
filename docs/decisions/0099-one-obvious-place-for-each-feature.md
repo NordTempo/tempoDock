@@ -10,7 +10,8 @@ Postplan `gtvj0aheh613`, mock D). Amends
 the save model's place stays) and [0062](0062-org-alerts-and-operators.md)
 (the settings column's groups); superseded in part by
 [2026-12-13-no-promote](2026-12-13-no-promote.md) (no promote line or
-Promote buttons).
+Promote buttons) and [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md)
+(no `···` on the project row).
 
 ## Context
 
