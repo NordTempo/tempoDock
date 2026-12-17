@@ -26,10 +26,10 @@ it can tell.
 | Where they meet | On each server. Its Caddy sends `/_dock/a/*` to its own daemon's ingest and its access log to the same daemon's traffic counter, so the page request and its beacons are seen by one process: no protocol change, nothing crosses servers. The counter hands the ingest each page request on an analytics hostname (`traffic.Counter.OnPage`, `ingest.PageServed`) as it parses the line |
 | What Caddy logs | Counted routes with analytics groups add the client's address (`log_append ip {http.vars.client_ip}`) to every access log line, not only downloads'. It is the address the ingest gets for beacons (`X-Dock-Client-Ip`), from the same placeholder, so behind Dock's tunnel both are the visitor's (`CF-Connecting-IP` from a trusted loopback). The counter keeps no address: it hands it on and drops the line, as before |
 | A page request | A GET whose `Sec-Fetch-Dest` is `document`, `iframe` or `frame`, or that has none (a browser that doesn't send it). Any status: a 404 page with the script sends a page view too. Prefetches count, so a prerendered page activated later finds its request |
-| The table | In the ingest: the last time each address loaded a page on each hostname, in a fixed table of 16,384 two-way buckets (256 KB, allocated at the first page request, never on a server without analytics). An address is an IPv4 address or an IPv6 /64, as the rate limits count it. A new address takes its bucket's older slot, so a full table forgets the longest idle visits first. A second table (1,024 slots) keeps when each hostname last had a page request |
-| The rule | A beacon from an address that loaded no page on its hostname in the last 30 minutes, the gap that ends a visit, is left out with its own reason, `no_page` (`analytics.BotNoPage`): a page view becomes a `KindBot` counted in `bot_days`, its other beacons are dropped uncounted, as for every reason. Every beacon that passes renews the entry, so a single-page app's route changes keep counting while the visit goes on |
-| Not the seconds the request asked for | A single-page app sends page views for route changes no page request precedes, a prerendered page sends its page view when it is shown, and an error or vitals beacon comes when the page is hidden. Seconds would drop all of them. The window doesn't make the check weaker against what it is for: an address that never loaded a page is caught whatever the window |
-| When Dock can't see the page | A hostname with no page request in the last 24 hours isn't checked: its route isn't counted, the Caddy config predates the address field, or something in front of Dock serves its pages. A page the browser had without asking the server (its cache, a service worker) can't have a request: the script says so (`c`, from navigation timing's `transferSize` and `workerStart`) and that page view isn't checked |
+| The table | In the ingest: the last time each address loaded a page on each hostname, in a fixed table of 8,192 buckets of two (320 KB, allocated at the first page request, never on a server without analytics). An address is an IPv4 address or an IPv6 /64, as the rate limits count it. A new address takes its bucket's older slot. A bucket that had to forget a visit still in its window lets every beacon of its addresses through for that window: a full table, or a flood of page requests meant to fill it, never drops a visitor it forgot. A second table (1,024 slots) keeps when each hostname last had a page request |
+| The rule | A beacon from an address that loaded no page on its hostname in the last 2 hours is left out with its own reason, `no_page` (`analytics.BotNoPage`): a page view becomes a `KindBot` counted in `bot_days`, its other beacons are dropped uncounted, as for every reason. Every beacon that passes renews the entry, so a single-page app's route changes keep counting while the visit goes on |
+| Not the seconds the request asked for | A single-page app sends page views for route changes no page request precedes, a prerendered page sends its page view when it is shown, a page opened in a background tab when the visitor gets to it, and an error or vitals beacon comes when the page is hidden. Seconds would drop all of them, and the visit gap (30 minutes) still drops a background tab opened later and the vitals of a page read for longer. The window doesn't make the check weaker against what it is for: an address that never loaded a page is caught whatever the window |
+| When Dock can't see the page | A hostname with no page request in the last 24 hours isn't checked: its route isn't counted, the Caddy config predates the address field, or something in front of Dock serves its pages. A page the browser had without asking the server for it (its cache, a service worker, a prefetch, perhaps through another address) can't have a request: the script says so (`c`, from navigation timing's `transferSize`, `workerStart` and `deliveryType`), that page view isn't checked, and it adds its address to the table like a page request, for the page's later beacons |
 | Streaming pages | Caddy logs a request when the response ends. The script now waits for `DOMContentLoaded` when the page is still loading, so a streamed page's view comes after its request is logged. Dock's own tag is `defer`, which already ran after that |
 | Cost | `PageServed` is 34 ns and allocates nothing; the counter's line on an analytics hostname is 127 ns and one allocation (the address) more, 1.56 µs in all. The ingest's event is unchanged within noise (4.6 µs). The core script grows 57 bytes gzipped, to 1,397 |
 | The Bots view | The reason reads "Sent without loading the page" |
@@ -55,12 +55,19 @@ it can tell.
   the other checks still judge it. The check stops beacons posted
   blind, which is what forged traffic and referrer spam do.
 - Real visits are lost where the page request and the beacon come from
-  different addresses: a site behind a CDN Dock doesn't trust (whose
-  edge addresses Dock already counts as visitors, and whose cached pages
-  Dock never sees), a browser switching between IPv4 and IPv6 between
-  the page and the beacon, or a visit resumed after more than 30
-  minutes idle without a page load. These show as `no_page`, so a site
-  that loses many can see it.
+  different addresses, or where Dock never got the line: a site behind
+  a CDN Dock doesn't trust (whose edge addresses Dock already counts as
+  visitors, and whose cached pages Dock never sees), a browser switching
+  between IPv4 and IPv6 between the page and the beacon, a visit
+  resumed after more than 2 hours idle without a page load, or an
+  access log line lost on its way to the counter (UDP, which a busy
+  server drops before it slows a request). These show as `no_page`, so
+  a site that loses many can see it. A switch per site to turn the
+  check off is left until a site needs one.
+- Beacons other than page views are checked too, so forged custom
+  events and errors stay out of goals and error alerts; the vitals of a
+  page left open more than 2 hours without a beacon are dropped,
+  uncounted.
 - A daemon restart forgets both tables: a hostname isn't checked until
   its next page request, and a single-page app's visit that began
   before the restart loses its route changes until its next page load.

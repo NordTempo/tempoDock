@@ -17,17 +17,19 @@ import (
 //
 // A hostname the proxy reported no page request for within hostWindow
 // isn't checked: its route isn't counted, or something in front of Dock
-// serves its pages.
+// serves its pages. Nor is an address whose bucket had to forget a visit
+// still in its window: a full table lets beacons through rather than
+// drop them.
 const (
-	// visitWindow is the gap that ends a visit in the store.
-	visitWindow = 30 * 60
+	// visitWindow covers a page view held in a background tab, and a
+	// page left open between beacons.
+	visitWindow = 2 * 60 * 60
 	hostWindow  = 24 * 60 * 60
 
-	// visitSlots is the size of the address table: 256 KB, in buckets of
-	// two. A new address takes the bucket's older slot, so a full table
-	// forgets the longest idle visit first.
-	visitSlots = 1 << 14
-	hostSlots  = 1 << 10
+	// visitBuckets is the size of the address table: 320 KB, two
+	// addresses a bucket. A new address takes the bucket's older slot.
+	visitBuckets = 1 << 13
+	hostSlots    = 1 << 10
 )
 
 // pageTable is the ingest's record of page requests. Its zero value is
@@ -38,7 +40,7 @@ type pageTable struct {
 	// seed keys the hashes, so a client can't pick addresses that share
 	// another's slot.
 	seed   uint64
-	visits []pageSlot
+	visits []pageBucket
 	hosts  []pageSlot
 }
 
@@ -49,14 +51,24 @@ type pageSlot struct {
 	at  uint32
 }
 
+// pageBucket holds two addresses' slots, and when it last forgot one
+// still within visitWindow.
+type pageBucket struct {
+	slots  [2]pageSlot
+	forgot uint32
+}
+
 // PageServed records that Dock's proxy served ip a page on host at at.
 // The traffic counter calls it for each page request on an analytics
 // hostname. It is safe for concurrent use.
 func (in *Ingest) PageServed(host, ip string, at time.Time) {
-	in.pages.served(host, ip, at)
+	in.pages.served(host, ip, at, true)
 }
 
-func (t *pageTable) served(host, ip string, at time.Time) {
+// served records a page for ip on host at at; with tracked, it also
+// marks host as one whose pages the proxy reports. Without it, it only
+// renews or adds the address on a hostname already marked.
+func (t *pageTable) served(host, ip string, at time.Time, tracked bool) {
 	addr := addrKey(ip)
 	if addr == 0 {
 		return
@@ -65,19 +77,42 @@ func (t *pageTable) served(host, ip string, at time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.visits == nil {
+		if !tracked {
+			return
+		}
 		t.seed = rand.Uint64() | 1
-		t.visits = make([]pageSlot, visitSlots)
+		t.visits = make([]pageBucket, visitBuckets)
 		t.hosts = make([]pageSlot, hostSlots)
 	}
 	h := hostKey(host, t.seed)
-	t.hosts[h%hostSlots] = pageSlot{h, sec}
-	t.renew(visitKey(h, addr), sec)
+	if tracked {
+		t.hosts[h%hostSlots] = pageSlot{h, sec}
+	} else if s := t.hosts[h%hostSlots]; s.key != h {
+		return
+	}
+	k := visitKey(h, addr)
+	b := &t.visits[k%visitBuckets]
+	for i := range b.slots {
+		if b.slots[i].key == k {
+			b.slots[i].at = max(b.slots[i].at, sec)
+			return
+		}
+	}
+	old := &b.slots[0]
+	if b.slots[1].at < old.at {
+		old = &b.slots[1]
+	}
+	if within(old.at, sec, visitWindow) {
+		b.forgot = sec
+	}
+	*old = pageSlot{k, sec}
 }
 
-// loaded reports whether a beacon from ip on host at now follows a page
-// the proxy served it, and renews the address's entry if so. It is true
-// for a hostname the proxy reported no page for, and for an address that
-// doesn't parse.
+// loaded reports whether a beacon from ip on host at now may follow a
+// page the proxy served it, and renews the address's entry if it did.
+// It is true for a hostname the proxy reported no page for, for an
+// address that doesn't parse, and for one whose bucket forgot a visit
+// within visitWindow.
 func (t *pageTable) loaded(host, ip string, now time.Time) bool {
 	addr := addrKey(ip)
 	sec := uint32(now.Unix())
@@ -91,28 +126,14 @@ func (t *pageTable) loaded(host, ip string, now time.Time) bool {
 		return true
 	}
 	k := visitKey(h, addr)
-	b := t.visits[k%(visitSlots/2)*2:][:2]
-	for i := range b {
-		if b[i].key == k && within(b[i].at, sec, visitWindow) {
-			b[i].at = max(b[i].at, sec)
+	b := &t.visits[k%visitBuckets]
+	for i := range b.slots {
+		if b.slots[i].key == k && within(b.slots[i].at, sec, visitWindow) {
+			b.slots[i].at = max(b.slots[i].at, sec)
 			return true
 		}
 	}
-	return false
-}
-
-func (t *pageTable) renew(k uint64, sec uint32) {
-	b := t.visits[k%(visitSlots/2)*2:][:2]
-	switch {
-	case b[0].key == k:
-		b[0].at = max(b[0].at, sec)
-	case b[1].key == k:
-		b[1].at = max(b[1].at, sec)
-	case b[0].at <= b[1].at:
-		b[0] = pageSlot{k, sec}
-	default:
-		b[1] = pageSlot{k, sec}
-	}
+	return within(b.forgot, sec, visitWindow)
 }
 
 // within reports whether at is no more than window seconds before now; a

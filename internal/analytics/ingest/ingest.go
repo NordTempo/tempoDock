@@ -263,7 +263,7 @@ type beacon struct {
 
 	FirstByte int `json:"f"`
 	// Cached is 1 when the browser had the page without asking the
-	// server: from its cache or a service worker.
+	// server for it: from its cache, a service worker or a prefetch.
 	Cached int `json:"c"`
 }
 
@@ -388,7 +388,11 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 	if reason == 0 && in.limits.burst(t, ip, e.Kind == analytics.KindPageview) {
 		reason = analytics.BotRate
 	}
-	if reason == 0 && b.Cached == 0 && !in.pages.loaded(host, ip, t) {
+	switch {
+	case reason != 0:
+	case b.Cached != 0:
+		in.pages.served(host, ip, t, false)
+	case !in.pages.loaded(host, ip, t):
 		reason = analytics.BotNoPage
 	}
 	if reason != 0 {
