@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,12 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 	if _, err := r.inspect(ctx, id); err != nil {
 		return nil, err
 	}
+	return r.streamLogs(ctx, id, opts, false)
+}
+
+// streamLogs streams a container's output. A container with a TTY has
+// one raw stream, without stdcopy's frame headers.
+func (r *Runtime) streamLogs(ctx context.Context, id string, opts node.LogOptions, tty bool) (<-chan node.LogLine, error) {
 	o := client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
@@ -53,7 +60,13 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 		}
 		stdout := &lineWriter{stream: "stdout", emit: emit}
 		stderr := &lineWriter{stream: "stderr", emit: emit}
-		if _, err := stdcopy.StdCopy(stdout, stderr, rc); err != nil {
+		var err error
+		if tty {
+			_, err = io.Copy(stdout, rc)
+		} else {
+			_, err = stdcopy.StdCopy(stdout, stderr, rc)
+		}
+		if err != nil {
 			return
 		}
 		if stdout.flush() == nil {

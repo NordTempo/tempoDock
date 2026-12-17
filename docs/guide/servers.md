@@ -66,7 +66,18 @@ the machine, with its image, status, published ports, CPU and memory.
 
 ```sh
 dock server containers homelab
+dock server container logs homelab plex -f
+dock server container stop homelab plex
+dock server container rm homelab plex
 ```
+
+Containers Dock didn't start can be stopped, started, restarted and
+removed from Dock, and their logs read, on a server whose root shell is on
+(below), by the same people who may open it: an operator signed in to
+the console or with `dock login --platform`, never a token. Remove takes
+a stopped container only and leaves its volumes. Your services' and
+Dock's own containers aren't touched from here. Every action is in the
+platform's audit log as `server.container.<action>`.
 
 ## A root shell on a server
 

@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,5 +76,139 @@ func TestInventoryKeepsTheNewerSample(t *testing.T) {
 	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0.Add(2 * time.Second)}}, 0)
 	if got := s.prev(1); len(got) != 0 {
 		t.Fatalf("a read that overlapped forgetting kept %+v", got)
+	}
+}
+
+// Containers Dock doesn't manage are acted on by a person who may open a
+// root shell, on a server whose shell is on, never on Dock's own; each
+// action is audited, and a change needs a recent sign-in.
+func TestControlServerContainer(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "nginx:1")
+	h.rt.AddOtherContainers(
+		node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"},
+		node.HostContainer{ID: "o2", Name: "dock-registry", Image: "registry:3", State: "running"},
+		node.HostContainer{ID: "o3", Name: "looper", Image: "looper", State: "restarting"},
+	)
+	console := operatorSession(t, h)
+	srv := h.c.localName()
+	if l, err := h.c.ServerContainers(h.ctx, console.a, srv); err != nil || l.Actions || l.ActionsBlocked == "" {
+		t.Fatalf("with the shell off the list offers actions: %+v, %v", l, err)
+	}
+	if err := h.c.ControlServerContainer(h.ctx, console.a, srv, "plex", node.ContainerStop); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("stopped with the shell off: %v", err)
+	}
+	h.shellServer()
+	if l, err := h.c.ServerContainers(h.ctx, console.a, srv); err != nil || !l.Actions {
+		t.Fatalf("with the shell on the list offers no actions: %+v, %v", l, err)
+	}
+	if err := h.c.ControlServerContainer(h.ctx, testSystem, srv, "plex", node.ContainerStop); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("the system stopped a container: %v", err)
+	}
+	if err := h.c.ControlServerContainer(h.ctx, age(t, h, console).a, srv, "plex", node.ContainerStop); CodeOf(err) != apitypes.CodeReauthRequired {
+		t.Fatalf("a sign-in not confirmed recently: %v", err)
+	}
+	for _, name := range []string{"plex", "looper"} {
+		if err := h.c.ControlServerContainer(h.ctx, console.a, srv, name, node.ContainerRemove); CodeOf(err) != apitypes.CodeConflict {
+			t.Fatalf("removed %s, not stopped: %v", name, err)
+		}
+	}
+	_, webID := h.activeContainer(web)
+	for _, name := range []string{"dock-registry", webID} {
+		if err := h.c.ControlServerContainer(h.ctx, console.a, srv, name, node.ContainerStop); CodeOf(err) != apitypes.CodeConflict {
+			t.Errorf("stopped %s: %v", name, err)
+		}
+	}
+	for _, act := range []node.ContainerAction{node.ContainerStop, node.ContainerRemove} {
+		if err := h.c.ControlServerContainer(h.ctx, console.a, srv, "plex", act); err != nil {
+			t.Fatalf("%s: %v", act, err)
+		}
+	}
+	if !slices.Contains(h.rt.Ops(), "remove container o1") {
+		t.Fatalf("node ops %v", h.rt.Ops())
+	}
+	evs := h.platformAudit("server.container.stop")
+	if len(evs) != 1 || evs[0].Summary != "stopped container plex (plex) on server "+srv {
+		t.Fatalf("audit = %+v", evs)
+	}
+}
+
+func TestServerContainerLogs(t *testing.T) {
+	h := newHarness(t)
+	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
+	console := operatorSession(t, h)
+	srv := h.shellServer()
+	stream, err := h.c.ServerContainerLogs(h.ctx, age(t, h, console).a, srv, "plex", LogQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := stream(h.ctx, func() {}, func(ls ...apitypes.LogLine) error {
+		for _, l := range ls {
+			got = append(got, l.Text)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"starting plex", "listening", "ready"}) || len(h.platformAudit("server.container.logs")) != 1 {
+		t.Fatalf("logs = %q", got)
+	}
+}
+
+// Following a container's logs ends when its server's shell is turned
+// off, and doesn't start if it went off after the stream was asked for.
+func TestServerContainerLogsEndWithTheShell(t *testing.T) {
+	h := newHarness(t)
+	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
+	console := operatorSession(t, h)
+	srv := h.shellServer()
+	stream, err := h.c.ServerContainerLogs(h.ctx, console.a, srv, "plex", LogQuery{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream(h.ctx, func() { t.Error("opened with the shell turned off after it was asked for") }, func(...apitypes.LogLine) error { return nil }); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("a stream asked for before the shell went off = %v", err)
+	}
+	h.shellServer()
+	stream, err = h.c.ServerContainerLogs(h.ctx, console.a, srv, "plex", LogQuery{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- stream(h.ctx, func() { close(ready) }, func(...apitypes.LogLine) error { return nil })
+	}()
+	<-ready
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, errHostShellOff) {
+			t.Fatalf("stream ended with %v, want errHostShellOff", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the logs kept following with the shell off")
+	}
+}
+
+func TestFindContainer(t *testing.T) {
+	all := []node.HostContainer{
+		{ID: "aaaaaaaaaaaa1111", Name: "one"},
+		{ID: "aaaaaaaaaaaa2222", Name: "aaaaaaaaaaaa1111"},
+	}
+	for ref, want := range map[string]string{"aaaaaaaaaaaa1111": "one", "aaaaaaaaaaaa2": "aaaaaaaaaaaa1111", "one": "one"} {
+		if h, err := findContainer("s", all, ref); err != nil || h.Name != want {
+			t.Errorf("%q found %q, %v; want %q", ref, h.Name, err, want)
+		}
+	}
+	if _, err := findContainer("s", all, "aaaaaaaaaaaa"); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("an ambiguous prefix = %v", err)
 	}
 }

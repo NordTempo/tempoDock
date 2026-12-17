@@ -214,6 +214,19 @@ func TestCalls(t *testing.T) {
 	if all, err := h.client.AllContainers(ctx); err != nil || len(all) == 0 || !equalJSON(all[len(all)-1], plex) {
 		t.Fatalf("all containers = %+v, %v", all, err)
 	}
+	if err := h.client.ControlContainer(ctx, node.ContainerControl{ID: plex.ID, Action: node.ContainerStop, Timeout: time.Second}); err != nil || !slices.Contains(h.rt.Ops(), "stop container c0ffee") {
+		t.Fatalf("stop container: %v, node ops %v", err, h.rt.Ops())
+	}
+	if err := h.client.ControlContainer(ctx, node.ContainerControl{ID: db.ID, Action: node.ContainerStop}); !errors.Is(err, node.ErrNotFound) {
+		t.Fatalf("stopping a managed container = %v, want ErrNotFound", err)
+	}
+	foreign, err := h.client.ForeignLogs(ctx, plex.ID, node.LogOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := recv(t, foreign); l.Text != "starting plex" {
+		t.Fatalf("foreign log line = %+v", l)
+	}
 
 	tr := node.HostTraffic{Host: "web.example.com", Requests: 3, Status: [4]uint64{3}, Duration: time.Second, Paths: []node.PathCount{{Method: "GET", Path: "/", Requests: 3}}}
 	h.rt.AddTraffic(tr)

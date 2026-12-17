@@ -580,6 +580,10 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opExec, serveExec(rt))
 	h(opHostShell, serveHostShell(rt))
 	h(opAllContainers, unary(serveAllContainers(rt)))
+	h(opControlContainer, unary(serveControlContainer(rt)))
+	h(opForeignLogs, stream(func(ctx context.Context, a logsRequest) (<-chan node.LogLine, error) {
+		return rt.ForeignLogs(ctx, a.ID, node.LogOptions{Follow: a.Follow, Tail: a.Tail, Since: a.Since})
+	}, toWireLogLine))
 	h(opSetAnalytics, unary(func(ctx context.Context, a setAnalyticsRequest) (empty, error) {
 		cfg := node.AnalyticsConfig{Salts: a.Salts, YearSalts: a.YearSalts, TraceKey: a.TraceKey}
 		if a.Sites != nil {

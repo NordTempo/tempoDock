@@ -7081,6 +7081,65 @@
     2
    ]
   },
+  "server container": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "server container logs": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "follow": {
+     "short": "f",
+     "type": "bool",
+     "bare": "true"
+    },
+    "since": {
+     "type": "string"
+    },
+    "tail": {
+     "short": "n",
+     "type": "int"
+    }
+   }
+  },
+  "server container restart": {
+   "args": [
+    2
+   ]
+  },
+  "server container rm": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "server container start": {
+   "args": [
+    2
+   ]
+  },
+  "server container stop": {
+   "args": [
+    2
+   ]
+  },
   "server containers": {
    "args": [
     1

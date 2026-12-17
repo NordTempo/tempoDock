@@ -2,6 +2,7 @@ package fake
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -93,4 +94,56 @@ func (r *Runtime) ContainerStats(_ context.Context, ids []string) ([]node.Contai
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// ControlContainer implements node.Host for what
+// AddOtherContainers added, recorded as "<action> container <id>".
+func (r *Runtime) ControlContainer(_ context.Context, req node.ContainerControl) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o, ok := r.others[req.ID]
+	if !ok {
+		return fmt.Errorf("container %s: %w", req.ID, node.ErrNotFound)
+	}
+	switch req.Action {
+	case node.ContainerStart, node.ContainerRestart:
+		o.State, o.Status = string(node.StateRunning), "Up 1 second"
+	case node.ContainerStop:
+		o.State, o.Status = string(node.StateExited), "Exited (0) 1 second ago"
+	case node.ContainerRemove:
+		if o.State == string(node.StateRunning) {
+			return errors.New("container " + o.Name + " is running; stop it first")
+		}
+		delete(r.others, req.ID)
+	default:
+		return fmt.Errorf("unknown container action %q", req.Action)
+	}
+	r.op("%s container %s", req.Action, req.ID)
+	return nil
+}
+
+// ForeignLogs implements node.Host: three lines for a container
+// AddOtherContainers added; following, the stream then stays open until
+// ctx ends.
+func (r *Runtime) ForeignLogs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
+	r.mu.Lock()
+	o, ok := r.others[id]
+	r.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("container %s: %w", id, node.ErrNotFound)
+	}
+	ch := make(chan node.LogLine, 3)
+	now := time.Now()
+	for i, text := range []string{"starting " + o.Name, "listening", "ready"} {
+		ch <- node.LogLine{Time: now.Add(time.Duration(i-3) * time.Second), Stream: "stdout", Text: text}
+	}
+	if !opts.Follow {
+		close(ch)
+		return ch, nil
+	}
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
+	return ch, nil
 }

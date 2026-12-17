@@ -322,6 +322,10 @@ func (o offlineRuntime) List(context.Context) ([]node.Container, error) { return
 func (o offlineRuntime) AllContainers(context.Context) ([]node.HostContainer, error) {
 	return nil, o.err
 }
+func (o offlineRuntime) ControlContainer(context.Context, node.ContainerControl) error { return o.err }
+func (o offlineRuntime) ForeignLogs(context.Context, string, node.LogOptions) (<-chan node.LogLine, error) {
+	return nil, o.err
+}
 func (o offlineRuntime) ReleaseContainers(context.Context, node.Labels) ([]string, error) {
 	return nil, o.err
 }

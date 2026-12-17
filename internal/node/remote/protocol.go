@@ -118,8 +118,10 @@ const (
 	// host-shell: a root shell on the server (ADR 2026-12-16-host-shell,
 	// HostShellProtocol). 45 adds all-containers: every container on the
 	// server, Dock's or not (ADR 2026-12-16-server-containers,
-	// AllContainersProtocol).
-	Protocol = 45
+	// AllContainersProtocol). 46 adds control-container and foreign-logs:
+	// start, stop, restart, remove and read the logs of containers Dock
+	// doesn't manage (ControlContainerProtocol).
+	Protocol = 46
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -215,19 +217,21 @@ const (
 	opRemoveAnalytics    = "remove-analytics-store"
 	opStopAnalytics      = "stop-analytics-store"
 	// Log history (ADR 0046), protocol 14.
-	opArchiveLogs   = "archive-logs"
-	opArchivedLogs  = "archived-logs"
-	opPruneLogs     = "prune-logs"
-	opRunJob        = "run-job"
-	opRunJobStream  = "run-job-stream"
-	opExec          = "exec"
-	opHostShell     = "host-shell"
-	opAllContainers = "all-containers"
-	opProbe         = "probe"
-	opResume        = "resume"
-	opOpenRequests  = "open-requests"
-	opRotate        = "rotate"
-	opUpdate        = "update"
+	opArchiveLogs      = "archive-logs"
+	opArchivedLogs     = "archived-logs"
+	opPruneLogs        = "prune-logs"
+	opRunJob           = "run-job"
+	opRunJobStream     = "run-job-stream"
+	opExec             = "exec"
+	opHostShell        = "host-shell"
+	opAllContainers    = "all-containers"
+	opControlContainer = "control-container"
+	opForeignLogs      = "foreign-logs"
+	opProbe            = "probe"
+	opResume           = "resume"
+	opOpenRequests     = "open-requests"
+	opRotate           = "rotate"
+	opUpdate           = "update"
 
 	opJoin   = "join"
 	opJoined = "joined"
