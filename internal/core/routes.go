@@ -96,7 +96,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	}
 	siteOf := make(map[int64]countedSite, len(counted))
 	if len(counted) > 0 {
-		defaults, err := c.siteDefaults(ctx)
+		defaults, err := c.sites.Defaults(ctx)
 		if err != nil {
 			return err
 		}
@@ -107,8 +107,8 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			if _, ok := siteOf[*s.ServiceID]; ok && s.Forwarded {
 				continue
 			}
-			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
-			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), *set.Downloads, sites.CrawlerRules(set), s.Forwarded}
+			set := sites.Merge(defaults, sites.Overrides(store.Site{Settings: s.Settings}))
+			siteOf[*s.ServiceID] = countedSite{s.SiteID, sites.AddsScript(set), *set.Downloads, sites.CrawlerRules(set), s.Forwarded}
 		}
 	}
 	traced, err := c.edgeTraced(ctx, rows, override)

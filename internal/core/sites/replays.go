@@ -32,7 +32,7 @@ func (s *Service) Replays(ctx context.Context, site Site, q StatsQuery, errorsOn
 	if err != nil {
 		return apitypes.SiteReplays{}, err
 	}
-	set, err := s.d.Host.Settings(ctx, site.Row)
+	set, err := s.Settings(ctx, site.Row)
 	if err != nil {
 		return apitypes.SiteReplays{}, err
 	}

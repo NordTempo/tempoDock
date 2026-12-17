@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -203,16 +204,16 @@ func (c *Core) pruneAnalytics() {
 	c.goCounted("pruning analytics data", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, time.Hour)
 		defer cancel()
-		sites, err := c.store.ListAllSites(ctx)
+		siteRows, err := c.store.ListAllSites(ctx)
 		if err != nil {
 			return
 		}
-		defaults, err := c.siteDefaults(ctx)
+		defaults, err := c.sites.Defaults(ctx)
 		if err != nil {
 			return
 		}
-		for _, s := range sites {
-			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+		for _, s := range siteRows {
+			set := sites.Merge(defaults, sites.Overrides(store.Site{Settings: s.Settings}))
 			t := now()
 			q := analytics.PruneQuery{Site: s.ID, Before: t.AddDate(0, 0, -*set.EventRetentionDays).UnixMilli(),
 				ErrorsBefore: t.AddDate(0, 0, -*set.ErrorRetentionDays).UnixMilli()}
@@ -412,17 +413,17 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 			cfg.Salts[r.Day] = salt
 		}
 	}
-	sites, err := c.store.ListLiveSites(ctx)
+	siteRows, err := c.store.ListLiveSites(ctx)
 	if err != nil {
 		return cfg, fmt.Errorf("read site rules; the servers keep the ones they have: %w", err)
 	}
-	defaults, err := c.siteDefaults(ctx)
+	defaults, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return cfg, fmt.Errorf("read site rules; the servers keep the ones they have: %w", err)
 	}
 	cfg.Sites = map[int64]node.SiteRules{}
-	for _, s := range sites {
-		set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+	for _, s := range siteRows {
+		set := sites.Merge(defaults, sites.Overrides(store.Site{Settings: s.Settings}))
 		r := node.SiteRules{ExcludedPaths: *set.ExcludedPaths, IgnoredIPs: *set.IgnoredIPs, ErrorsOff: !*set.ErrorsAndVitals,
 			Remember: *set.RememberVisitors}
 		if *set.Replay {

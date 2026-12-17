@@ -90,12 +90,12 @@ func freePublicSlug(ctx context.Context, q *store.Queries, siteID int64, slug st
 }
 
 func (c *Core) assignPublicSlugs(ctx context.Context) error {
-	sites, err := c.store.ListSitesWithoutPublicSlug(ctx)
-	if err != nil || len(sites) == 0 {
+	siteRows, err := c.store.ListSitesWithoutPublicSlug(ctx)
+	if err != nil || len(siteRows) == 0 {
 		return err
 	}
 	return c.store.Tx(ctx, func(q *store.Queries) error {
-		for _, s := range sites {
+		for _, s := range siteRows {
 			slug, err := freePublicSlug(ctx, q, s.ID, publicSlug(s.Name))
 			if err != nil {
 				return err
@@ -166,11 +166,11 @@ func (c *Core) loadPublicHosts(ctx context.Context) (map[string]int64, error) {
 	if c.cfg.Analytics.StatsListen == "" {
 		return hosts, nil
 	}
-	sites, err := c.store.ListPublicSites(ctx)
+	siteRows, err := c.store.ListPublicSites(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defaults, err := c.siteDefaults(ctx)
+	defaults, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +178,8 @@ func (c *Core) loadPublicHosts(ctx context.Context) (map[string]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range sites {
-		set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+	for _, s := range siteRows {
+		set := sites.Merge(defaults, sites.Overrides(store.Site{Settings: s.Settings}))
 		for _, h := range c.publicHosts(base, s.PublicSlug, set) {
 			if _, taken := hosts[h]; !taken {
 				hosts[h] = s.ID
@@ -254,11 +254,11 @@ func (c *Core) PublicStats(ctx context.Context, host, rangeName string) (apitype
 	if err != nil {
 		return apitypes.PublicStats{}, err
 	}
-	defaults, err := c.siteDefaults(ctx)
+	defaults, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return apitypes.PublicStats{}, err
 	}
-	set := mergeSettings(defaults, siteOverrides(site))
+	set := sites.Merge(defaults, sites.Overrides(site))
 	if site.ArchivedAt != nil || !*set.Public {
 		return apitypes.PublicStats{}, notFound("no public dashboard here")
 	}
@@ -327,7 +327,7 @@ func (c *Core) SitePublic(ctx context.Context, a Actor, project, name string) (a
 	if err != nil {
 		return apitypes.SitePublic{}, err
 	}
-	defaults, err := c.siteDefaults(ctx)
+	defaults, err := c.sites.Defaults(ctx)
 	if err != nil {
 		return apitypes.SitePublic{}, err
 	}
@@ -336,7 +336,7 @@ func (c *Core) SitePublic(ctx context.Context, a Actor, project, name string) (a
 		return apitypes.SitePublic{}, err
 	}
 	ing := c.ingressOf(srv)
-	set := mergeSettings(defaults, siteOverrides(s.site))
+	set := sites.Merge(defaults, sites.Overrides(s.site))
 	out := apitypes.SitePublic{Public: *set.Public, Addresses: []apitypes.PublicAddress{}}
 	hosts := c.publicHosts(ing.baseDomain, s.site.PublicSlug, set)
 	if s.site.ArchivedAt != nil {

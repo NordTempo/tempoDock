@@ -58,7 +58,7 @@ func (s *Service) Stats(ctx context.Context, site Site, q StatsQuery) (apitypes.
 	}
 
 	if len(q.Filters) > 0 {
-		set, err := s.d.Host.Settings(ctx, site.Row)
+		set, err := s.Settings(ctx, site.Row)
 		if err != nil {
 			return out, err
 		}
