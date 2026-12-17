@@ -74,7 +74,7 @@ variables once, not as literals in components.
 | Mono | JetBrains Mono (ids, hashes, images, logs, values) |
 | Sizes | 24px page titles, 16px section headings, 15px body, 14px meta, hints and table heads, 13px buttons and selects, 12px tags and keys (2026-11-17, pick D: blind reviewers found smaller grey text tiring) |
 | Radius | 6px controls and rows, 8 to 10px panels, 999px dots and badges |
-| Layout | sidebar 248px with the organization switcher, search, project tree and the organization's pages; main column with a 52px header bar and 24px 28px content, one width for every page (max 1400px) |
+| Layout | sidebar 248px with the organization switcher, search, project tree and the organization's pages; main column with a 52px header bar and 24px 28px content, one centered column for every page (max 1400px) |
 | Root size | 14px, so Tailwind's spacing scale is 14/16 of the usual: a size that must be exact (24px targets) is written in px |
 
 ### G: data panel
@@ -187,8 +187,13 @@ it on its own, from when it also shipped as a standalone server.
   newest releases. Logs have their own tab; all
   releases are on History; Connect from your machine is in the header's
   `···`.
-- **Width.** Every page uses the one content width. Below 1400px, side
-  columns (members' roles, analytics' side panel) move under the main one.
+- **Width.** Every page sits in one centered column, at most 1400px
+  (`max-w-page`); the bars over it span the pane with their content in
+  the same column. A form or short text stays at the column's left edge.
+  A rail under the bar (project settings, help, a site's analytics) sits
+  inside the column; a rail from the top (organization settings) is a
+  sidebar and the column centers beside it. Below 1400px, side columns
+  (members' roles, analytics' side panel) move under the main one.
 - **Help.** `/org/help` explains Dock's words; "What's this?" links point
   into it from where a concept appears.
 

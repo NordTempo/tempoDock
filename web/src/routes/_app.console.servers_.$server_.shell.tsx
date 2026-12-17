@@ -64,7 +64,7 @@ function HostShellPage() {
         title="Shell"
         after={<StateText state={serverState(server.status)} />}
       />
-      <Page width="max-w-none" gap="gap-3">
+      <Page gap="gap-3">
         <TerminalSession
           key={name}
           ticket={ticket}

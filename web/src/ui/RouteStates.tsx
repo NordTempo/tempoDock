@@ -75,32 +75,34 @@ function Bar({ title }: { title: string }) {
       ?.map((p) => p.name) ?? [];
   const crumbs = crumbsFor(path, projects);
   return (
-    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] items-center border-b border-line bg-page px-4 py-2.5 sm:px-7">
-      <div className="flex min-w-0 flex-col">
-        {crumbs.length > 0 ? (
-          <nav
-            aria-label="Breadcrumb"
-            className="flex items-center gap-1.5 text-xs text-mut"
-          >
-            {crumbs.map((c, i) => (
-              <span key={c.href} className="flex items-center gap-1.5">
-                {i > 0 && (
-                  <span aria-hidden className="text-faint">
-                    /
-                  </span>
-                )}
-                <Link to={c.href} className="hover:text-fg">
-                  {c.label}
-                </Link>
-              </span>
-            ))}
-          </nav>
-        ) : (
-          <span aria-hidden className="h-[18px]" />
-        )}
-        <h1 className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
-          {title}
-        </h1>
+    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] border-b border-line bg-page">
+      <div className="mx-auto flex w-full max-w-page items-center px-4 py-2.5 sm:px-7">
+        <div className="flex min-w-0 flex-col">
+          {crumbs.length > 0 ? (
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs text-mut"
+            >
+              {crumbs.map((c, i) => (
+                <span key={c.href} className="flex items-center gap-1.5">
+                  {i > 0 && (
+                    <span aria-hidden className="text-faint">
+                      /
+                    </span>
+                  )}
+                  <Link to={c.href} className="hover:text-fg">
+                    {c.label}
+                  </Link>
+                </span>
+              ))}
+            </nav>
+          ) : (
+            <span aria-hidden className="h-[18px]" />
+          )}
+          <h1 className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
+            {title}
+          </h1>
+        </div>
       </div>
     </header>
   );
@@ -160,58 +162,62 @@ export function PagePending() {
   return (
     <div aria-busy="true" className="flex flex-1 flex-col">
       <div className="sticky top-(--shell-top) z-10 bg-page">
-        <div className="flex min-h-[64px] flex-wrap items-center gap-x-2.5 border-b border-line px-4 py-2.5 sm:px-7">
-          <div className="flex min-w-0 flex-col">
-            <span className="flex h-[18px] items-center text-xs text-mut">
-              {parent}
-            </span>
-            <div className="flex flex-wrap items-center gap-x-2.5">
-              {title ? (
-                <span className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
-                  {title}
-                </span>
-              ) : (
-                <span className="flex h-7 items-center">
-                  <Stub w="w-48" h="h-[16px]" />
-                </span>
-              )}
-              {service && (
-                <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl">
-                  {service.environment}
-                </span>
-              )}
+        <div className="flex min-h-[64px] border-b border-line">
+          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2.5 px-4 py-2.5 sm:px-7">
+            <div className="flex min-w-0 flex-col">
+              <span className="flex h-[18px] items-center text-xs text-mut">
+                {parent}
+              </span>
+              <div className="flex flex-wrap items-center gap-x-2.5">
+                {title ? (
+                  <span className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
+                    {title}
+                  </span>
+                ) : (
+                  <span className="flex h-7 items-center">
+                    <Stub w="w-48" h="h-[16px]" />
+                  </span>
+                )}
+                {service && (
+                  <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl">
+                    {service.environment}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </div>
         {service && (
-          <nav
-            aria-label="Service"
-            className="tabs flex gap-0.5 overflow-x-auto border-b border-line px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
-          >
-            {pendingTabs.map((t, i) => (
-              <Fragment key={t.label}>
-                {i > 0 && pendingTabs[i - 1]?.group !== t.group && (
-                  <span
-                    aria-hidden
-                    className="mx-1.5 my-1 w-px flex-none bg-edge"
-                  />
-                )}
-                <Link
-                  to={t.to}
-                  params={service}
-                  activeOptions={{
-                    exact: t.label === "Overview",
-                    includeSearch: false,
-                  }}
-                >
-                  {t.label}
-                </Link>
-              </Fragment>
-            ))}
-          </nav>
+          <div className="border-b border-line">
+            <nav
+              aria-label="Service"
+              className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
+            >
+              {pendingTabs.map((t, i) => (
+                <Fragment key={t.label}>
+                  {i > 0 && pendingTabs[i - 1]?.group !== t.group && (
+                    <span
+                      aria-hidden
+                      className="mx-1.5 my-1 w-px flex-none bg-edge"
+                    />
+                  )}
+                  <Link
+                    to={t.to}
+                    params={service}
+                    activeOptions={{
+                      exact: t.label === "Overview",
+                      includeSearch: false,
+                    }}
+                  >
+                    {t.label}
+                  </Link>
+                </Fragment>
+              ))}
+            </nav>
+          </div>
         )}
       </div>
-      <div className="flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-6 sm:px-7">
+      <div className="mx-auto flex w-full max-w-page flex-col gap-3 px-4 pt-6 sm:px-7">
         <p role="status" className="text-xs text-mut">
           Loading…
         </p>
@@ -286,7 +292,7 @@ export function NotFound() {
       <Bar title="Not found" />
       <div
         data-not-found
-        className="flex w-full max-w-[1400px] flex-col items-start gap-2 px-4 py-8 sm:px-7"
+        className="mx-auto flex w-full max-w-page flex-col items-start gap-2 px-4 py-8 sm:px-7"
       >
         <p className="text-md">
           {m.kind ? (
@@ -355,7 +361,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   return (
     <>
       <Bar title="This page didn't load" />
-      <div className="flex w-full max-w-[1400px] flex-col gap-1 px-4 py-8 sm:px-7">
+      <div className="mx-auto flex w-full max-w-page flex-col gap-1 px-4 py-8 sm:px-7">
         <ErrorBlock
           error={error}
           onRetry={() => {

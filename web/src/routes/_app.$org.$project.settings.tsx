@@ -30,7 +30,7 @@ function ProjectSettings() {
         environment={picked ?? defaultEnvironment(overview)}
         tab={picked ? "settings" : "project"}
       />
-      <div className="flex min-w-0 flex-1 flex-col md:flex-row">
+      <div className="mx-auto flex w-full max-w-page min-w-0 flex-1 flex-col md:flex-row">
         <SettingsRail project={project} />
         <div className="flex min-w-0 flex-1 flex-col">
           <Outlet />

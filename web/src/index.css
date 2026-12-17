@@ -55,6 +55,10 @@
   --radius-tag: 4px;
   --radius-panel: 10px;
 
+  /* The page column (max-w-page): every page's content, and the content
+     of the bars over it, sits in one centered column this wide. */
+  --container-page: 1400px;
+
   /* Surfaces: true black pages, raised steps for panels, hover and selection. */
   --color-side: #000;
   --color-page: #000;

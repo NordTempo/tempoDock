@@ -101,7 +101,7 @@ function Settings() {
   const overview = useProjectOverview(project);
   const view = overview.environments.find((e) => e.environment.name === env);
   return (
-    <Page width="max-w-[1000px]" gap="gap-8">
+    <Page measure="max-w-[1000px]" gap="gap-8">
       {view ? (
         <EnvironmentSettings view={view} />
       ) : (
