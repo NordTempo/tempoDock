@@ -62,9 +62,9 @@ const (
 	// BotNoPage: its address loaded no page on the hostname from Dock's
 	// proxy before it: the beacon was posted without one.
 	BotNoPage BotReason = 8
-	// BotIdle: the page load showed a sign of automation, and nobody
-	// pressed, typed, touched or moved the pointer before it was hidden
-	// within 5 s.
+	// BotIdle: the page load showed a sign of automation, and its page
+	// was hidden before anyone pressed, typed, touched or moved the
+	// pointer, or it had been visible 5 s.
 	BotIdle BotReason = 9
 )
 

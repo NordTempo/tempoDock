@@ -265,9 +265,9 @@ type beacon struct {
 	// Cached is 1 when the browser had the page without asking the
 	// server for it: from its cache, a service worker or a prefetch.
 	Cached int `json:"c"`
-	// Engaged is whether the visitor pressed, typed, touched or moved
-	// the pointer, or kept the page visible 5 s, before the script sent
-	// the page load's page view; the script sends it with every beacon.
+	// Engaged is whether the visitor had pressed, typed, touched or
+	// moved the pointer, or kept the page visible 5 s, when the script
+	// sent the beacon.
 	Engaged engagement `json:"g"`
 }
 

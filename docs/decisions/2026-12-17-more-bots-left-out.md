@@ -62,7 +62,7 @@ moments.
 | When the page view goes | It waits for the visitor. The script holds the page load's page view, and every beacon after it, until the visitor engages or the page is hidden (`visibilitychange`, `pagehide`), then sends them in order. Each beacon carries `g`: 1 engaged, 0 not. So the ingest decides once, on the beacon itself, and a visit is never counted and taken back later. Visit counts stay stable, and no server keeps page loads waiting |
 | The rule | A beacon with `g` 0 and any sign (missing headers or a weak sign, score 1 to 4) is a bot's, `idle` (`analytics.BotIdle`), "No interaction, with signs". With no sign it is kept and marked `Idle` (`id`), and the store leaves an idle event from a hosting network out as `hosting`, as it does one with signs. A real visitor who bounces without a sign still counts. A beacon from a script that predates `g` is judged as before |
 | Why hold, not send twice | Sending the page view at load and the engagement later means taking visits back once they're counted, or keeping every suspect page view in memory, per server, until its engagement comes or doesn't. Holding it in the page costs nothing on the server |
-| Cost | Nothing measurable in the ingest. The core script grows 254 bytes gzipped, to 1,651. Five passive listeners and one timer per page; no work after the visitor engages |
+| Cost | Nothing measurable in the ingest. The core script grows 254 bytes gzipped, to 1,651. Five capturing listeners (window-level `touchstart` and `wheel` are passive in browsers by default) and one timer per page; no work after the visitor engages |
 
 ### Why not the alternatives
 
@@ -103,5 +103,9 @@ moments.
   page is closed in a way that fires neither `visibilitychange` nor
   `pagehide` is lost; browsers fire them for every tab close and
   navigation.
+- The first time the page is hidden decides its page view: a visitor
+  with a sign who switches tabs within 5 s and comes back to read is
+  left out as `idle` (their later beacons, engaged, still count). The
+  page may never be shown again, so the page view can't wait.
 - A headless browser that waits 5 s, or dispatches trusted input, passes
   as engaged, and the other checks are what judge it.

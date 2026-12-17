@@ -13,6 +13,11 @@ const source = readFileSync(
   "utf8",
 );
 
+const errorsSource = readFileSync(
+  join(import.meta.dirname, "../../../internal/analytics/ingest/ev.js"),
+  "utf8",
+);
+
 /** Runs the script on a page that records every load, and says what it did. */
 function load(page: {
   webdriver?: boolean;
@@ -23,10 +28,12 @@ function load(page: {
   loading?: boolean;
   /** Leaves the page alone: no press, no pointer moving. */
   idle?: boolean;
+  /** The site collects errors and Web Vitals: ev.js is spliced in. */
+  errors?: boolean;
 }) {
   const loaded: string[] = [];
   const beacons: string[] = [];
-  const on: Record<string, () => void> = {};
+  const on: Record<string, (() => void)[]> = {};
   const onWindow: Record<string, (ev: { isTrusted: boolean }) => void> = {};
   let timer: (() => void) | undefined;
   const document = {
@@ -36,7 +43,7 @@ function load(page: {
     readyState: page.loading ? "loading" : "complete",
     querySelector: () => null,
     addEventListener: (type: string, fn: () => void) => {
-      on[type] = fn;
+      (on[type] ??= []).push(fn);
     },
     createElement: () => ({}) as { src?: string },
     head: { appendChild: (el: { src?: string }) => loaded.push(el.src ?? "") },
@@ -84,7 +91,8 @@ function load(page: {
   if (page.driver) window.__playwright__binding__ = {};
   window.window = window;
   // Every page load records (r: 100), as a site sampling all of them.
-  runInNewContext(source.replace("/*c*/{}", '{"r":100}'), window);
+  const script = page.errors ? source.replace("/*ev*/", errorsSource) : source;
+  runInNewContext(script.replace("/*c*/{}", '{"r":100}'), window);
   if (!page.idle) onWindow.pointerdown?.({ isTrusted: true });
   return {
     loaded,
@@ -97,7 +105,7 @@ function load(page: {
     wait: () => timer?.(),
     hide: () => {
       document.visibilityState = "hidden";
-      on.visibilitychange?.();
+      for (const fn of on.visibilitychange ?? []) fn();
     },
   };
 }
@@ -139,7 +147,7 @@ test("a page from the browser's cache says so", () => {
 test("a page still streaming sends its page view once it is all there", () => {
   const page = load({ loading: true });
   assert.equal(page.beacons.length, 0);
-  const loaded = page.on.DOMContentLoaded;
+  const loaded = page.on.DOMContentLoaded?.[0];
   assert.ok(loaded);
   loaded();
   assert.equal(page.beacons.length, 1);
@@ -160,4 +168,11 @@ test("a page view waits for the visitor and says whether they engaged", () => {
   const bounced = load({ idle: true });
   bounced.hide();
   assert.equal(bounced.beacons[0].g, 0);
+});
+
+test("with errors and vitals, a held page view still goes when the page is hidden", () => {
+  const page = load({ idle: true, errors: true });
+  page.hide();
+  assert.equal(page.beacons[0].k, 1);
+  assert.equal(page.beacons[0].g, 0);
 });

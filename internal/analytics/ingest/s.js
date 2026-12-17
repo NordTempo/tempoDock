@@ -71,7 +71,7 @@
     eng = 1;
     release();
   }
-  function seen() {
+  function shown() {
     clearTimeout(wait);
     if (d.visibilityState !== "visible") release();
     else if (!eng) wait = setTimeout(engage, 5000);
@@ -79,9 +79,9 @@
   "pointerdown pointermove keydown touchstart wheel".split(" ").forEach(function (t) {
     w.addEventListener(t, engage, true);
   });
-  d.addEventListener("visibilitychange", seen);
+  d.addEventListener("visibilitychange", shown);
   w.addEventListener("pagehide", release);
-  seen();
+  shown();
   function page() {
     if (l.href === last) return;
     last = l.href;
