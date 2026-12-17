@@ -283,3 +283,58 @@ func (c *Core) SiteReplayEvents(ctx context.Context, a Actor, project, name, id 
 		"watched replay "+d.ID+" ("+strconv.Itoa(d.Segments)+" page loads from "+d.Start.Format(time.DateTime)+" UTC)")
 	return body, zipped, nil
 }
+
+// SiteTracking says whether a site's tracking script works
+// (sites.Service.Tracking). Scope: read.
+func (c *Core) SiteTracking(ctx context.Context, a Actor, project, name string) (apitypes.SiteTracking, error) {
+	site, err := c.readSite(ctx, a, project, name, "reading a site's tracking")
+	if err != nil {
+		return apitypes.SiteTracking{}, err
+	}
+	return c.sites.Tracking(ctx, site)
+}
+
+// CheckSiteTracking checks a site's pages now and returns its tracking
+// (sites.Service.CheckTracking). Scope: read: it reads public pages, as
+// any visitor could.
+func (c *Core) CheckSiteTracking(ctx context.Context, a Actor, project, name string) (apitypes.SiteTracking, error) {
+	site, err := c.readSite(ctx, a, project, name, "checking a site's tracking")
+	if err != nil {
+		return apitypes.SiteTracking{}, err
+	}
+	return c.sites.CheckTracking(ctx, site)
+}
+
+// AllowLoopbackSiteChecks lets tracking checks and replay assets fetch
+// this server's own addresses, which they never may in production. For
+// tests whose sites listen on 127.0.0.1.
+func (c *Core) AllowLoopbackSiteChecks(allow bool) { c.sites.AllowLoopback(allow) }
+
+// SiteAsset fetches an image or font of one of the site's pages for its
+// replays (sites.Service.Asset). The caller closes the body. Scope: read,
+// and the replays permission, as the replays themselves. Access is
+// checked before it waits for a fetch slot, so a caller who can't read
+// the site never queues, and again once it has one, so a site moved or
+// renamed during the wait isn't fetched for. The caller's grants are the
+// ones its request was authenticated with, as for every request; a wait
+// is short, as each fetch ahead holds its slot for 30 seconds at most
+// (the API's write deadline).
+func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (io.ReadCloser, string, error) {
+	if _, err := c.readSite(ctx, a, project, name, "watching a site's replays"); err != nil {
+		return nil, "", err
+	}
+	release, err := c.sites.AssetSlot(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	site, err := c.readSite(ctx, a, project, name, "watching a site's replays")
+	if err != nil {
+		release()
+		return nil, "", err
+	}
+	if c.Demo() {
+		release()
+		return nil, "", notFound("the demo's sites aren't real, so its replays load no images")
+	}
+	return c.sites.Asset(ctx, site, raw, release)
+}

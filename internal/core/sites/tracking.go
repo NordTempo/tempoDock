@@ -1,4 +1,4 @@
-package core
+package sites
 
 import (
 	"context"
@@ -15,11 +15,14 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/sites"
+	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/egress"
+	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
@@ -41,7 +44,7 @@ const (
 	siteCheckBody = 512 << 10
 )
 
-type siteChecks struct {
+type checks struct {
 	scheme string
 	mu     sync.Mutex
 	byID   map[int64]apitypes.SiteCheck
@@ -51,8 +54,8 @@ type siteChecks struct {
 	assets chan struct{}
 }
 
-func newSiteChecks(allow []netip.Prefix) *siteChecks {
-	s := &siteChecks{scheme: "https", byID: map[int64]apitypes.SiteCheck{}, assets: make(chan struct{}, siteAssetsAtOnce)}
+func newChecks(allow []netip.Prefix) *checks {
+	s := &checks{scheme: "https", byID: map[int64]apitypes.SiteCheck{}, assets: make(chan struct{}, siteAssetsAtOnce)}
 	s.guard.What, s.guard.Private, s.guard.Allow = "tracking checks", true, allow
 	s.client = &http.Client{
 		Timeout:       siteCheckTimeout,
@@ -66,19 +69,19 @@ func newSiteChecks(allow []netip.Prefix) *siteChecks {
 	return s
 }
 
-// AllowLoopbackSiteChecks lets checks fetch this server's own addresses,
-// which they never may in production. For tests whose sites listen on
-// 127.0.0.1.
-func (c *Core) AllowLoopbackSiteChecks(allow bool) { c.tracking.guard.AllowLoopback(allow) }
+// AllowLoopback lets tracking checks and replay assets fetch this
+// server's own addresses, which they never may in production. For tests
+// whose sites listen on 127.0.0.1.
+func (s *Service) AllowLoopback(allow bool) { s.checks.guard.AllowLoopback(allow) }
 
-func (s *siteChecks) get(site int64) (apitypes.SiteCheck, bool) {
+func (s *checks) get(site int64) (apitypes.SiteCheck, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ch, ok := s.byID[site]
 	return ch, ok
 }
 
-func (s *siteChecks) put(site int64, ch apitypes.SiteCheck) {
+func (s *checks) put(site int64, ch apitypes.SiteCheck) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byID[site] = ch
@@ -94,24 +97,17 @@ func (s *siteChecks) put(site int64, ch apitypes.SiteCheck) {
 	}
 }
 
-// SiteTracking says whether a site's tracking script works. Two store
-// queries; no request leaves the server. Scope: read.
-func (c *Core) SiteTracking(ctx context.Context, a Actor, project, name string) (apitypes.SiteTracking, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's tracking")
-	if err != nil {
-		return apitypes.SiteTracking{}, err
-	}
-	return c.siteTracking(ctx, s.site.ID)
-}
-
-func (c *Core) siteTracking(ctx context.Context, siteID int64) (apitypes.SiteTracking, error) {
+// Tracking says whether a site's tracking script works. Two store
+// queries; no request leaves the server.
+func (s *Service) Tracking(ctx context.Context, site Site) (apitypes.SiteTracking, error) {
+	siteID := site.Row.ID
 	out := apitypes.SiteTracking{State: apitypes.TrackingUnknown}
-	if ch, ok := c.tracking.get(siteID); ok {
+	if ch, ok := s.checks.get(siteID); ok {
 		out.Check = &ch
 	}
-	cl, _ := c.analyticsClient()
+	cl := s.d.Host.Client()
 	if cl == nil {
-		out.StoreError = "analytics is off; it starts when a hostname collects"
+		out.StoreError = AnalyticsOff
 		return out, nil
 	}
 	t := now()
@@ -158,7 +154,7 @@ func (c *Core) siteTracking(ctx context.Context, siteID int64) (apitypes.SiteTra
 }
 
 func trackingStoreError(out apitypes.SiteTracking, err error) (apitypes.SiteTracking, error) {
-	st, err := sites.StoreAnswer(apitypes.SiteStats{}, err)
+	st, err := StoreAnswer(apitypes.SiteStats{}, err)
 	if err != nil {
 		return out, err
 	}
@@ -185,42 +181,48 @@ func checkProblem(ch apitypes.SiteCheck) apitypes.TrackingState {
 	return first
 }
 
-// CheckSiteTracking checks a site's pages now (at most once a minute per
+// CheckTracking checks a site's pages now (at most once a minute per
 // site; a newer check is returned as is) and returns the site's tracking
-// with it. Scope: read: it reads public pages, as any visitor could.
-func (c *Core) CheckSiteTracking(ctx context.Context, a Actor, project, name string) (apitypes.SiteTracking, error) {
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "checking a site's tracking")
-	if err != nil {
-		return apitypes.SiteTracking{}, err
-	}
-	if ch, ok := c.tracking.get(s.site.ID); !ok || now().Sub(ch.At) >= siteCheckEvery {
-		hosts, err := c.store.ListSiteHostnames(ctx, []int64{s.site.ID})
+// with it. It reads public pages, as any visitor could.
+func (s *Service) CheckTracking(ctx context.Context, site Site) (apitypes.SiteTracking, error) {
+	if ch, ok := s.checks.get(site.Row.ID); !ok || now().Sub(ch.At) >= siteCheckEvery {
+		names, err := s.hostnames(ctx, site)
 		if err != nil {
 			return apitypes.SiteTracking{}, err
 		}
-		names := make([]string, 0, len(hosts))
-		for _, h := range hosts {
-
-			if h.EnvironmentID == s.site.EnvironmentID {
-				names = append(names, h.Hostname)
-			}
-		}
-		c.tracking.put(s.site.ID, c.checkSite(ctx, names))
+		s.checks.put(site.Row.ID, s.checkSite(ctx, names))
 	}
-	return c.siteTracking(ctx, s.site.ID)
+	return s.Tracking(ctx, site)
 }
 
-func (c *Core) checkSite(ctx context.Context, hosts []string) apitypes.SiteCheck {
-	out := apitypes.SiteCheck{At: now(), Hosts: make([]apitypes.SiteCheckHost, min(len(hosts), siteCheckHosts))}
-	var wg sync.WaitGroup
-	for i := range out.Hosts {
+// hostnames are the site's hostnames in its own environment.
+func (s *Service) hostnames(ctx context.Context, site Site) ([]string, error) {
+	hosts, err := s.d.Store.ListSiteHostnames(ctx, []int64{site.Row.ID})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		if h.EnvironmentID == site.Row.EnvironmentID {
+			names = append(names, h.Hostname)
+		}
+	}
+	return names, nil
+}
 
+func (s *Service) checkSite(ctx context.Context, hosts []string) apitypes.SiteCheck {
+	out := apitypes.SiteCheck{At: now(), Hosts: make([]apitypes.SiteCheckHost, min(len(hosts), siteCheckHosts))}
+	var g errgroup.Group
+	for i := range out.Hosts {
 		out.Hosts[i] = apitypes.SiteCheckHost{Hostname: hosts[i], Steps: []apitypes.SiteCheckStep{
 			{Result: apitypes.CheckFail, Text: "the check failed on a bug in Dock; try again, and report it if it stays"},
 		}}
-		goIn(&wg, c.log, "checking a site's hostname", func() { out.Hosts[i] = c.checkSiteHost(ctx, hosts[i], hosts) })
+		s.d.GoGroup(&g, "checking a site's hostname", func() error {
+			out.Hosts[i] = s.checkSiteHost(ctx, hosts[i], hosts)
+			return nil
+		})
 	}
-	wg.Wait()
+	_ = g.Wait()
 	return out
 }
 
@@ -230,16 +232,15 @@ var (
 	nonceRe     = regexp.MustCompile(`(?is)(?:^|\s)nonce\s*=\s*["']?([^"'\s>]+)`)
 )
 
-func (c *Core) checkSiteHost(ctx context.Context, host string, siteHosts []string) apitypes.SiteCheckHost {
+func (s *Service) checkSiteHost(ctx context.Context, host string, siteHosts []string) apitypes.SiteCheckHost {
 	out := apitypes.SiteCheckHost{Hostname: host}
 	step := func(r apitypes.CheckResult, problem apitypes.TrackingState, fix, format string, args ...any) {
 		out.Steps = append(out.Steps, apitypes.SiteCheckStep{Result: r, Problem: problem, Text: fmt.Sprintf(format, args...), Fix: fix})
 	}
-	page := c.tracking.scheme + "://" + host + "/"
-	resp, err := c.siteGet(ctx, page, true)
+	page := s.checks.scheme + "://" + host + "/"
+	resp, err := s.fetch(ctx, page, true)
 	if err == nil && resp.status/100 == 3 {
 		to, _ := url.Parse(resp.header.Get("Location"))
-
 		next, bare := "", ""
 		if to != nil {
 			u := resolveRef(page, to)
@@ -247,9 +248,8 @@ func (c *Core) checkSiteHost(ctx context.Context, host string, siteHosts []strin
 		}
 		switch {
 		case next == "" || next == host || bare == host:
-
 			if to != nil {
-				resp, err = c.siteGet(ctx, resolveRef(page, to).String(), true)
+				resp, err = s.fetch(ctx, resolveRef(page, to).String(), true)
 			}
 		case slices.Contains(siteHosts, next) || slices.Contains(siteHosts, bare):
 			step(apitypes.CheckOK, "", "", "redirects to %s, checked on its own", next)
@@ -272,11 +272,11 @@ func (c *Core) checkSiteHost(ctx context.Context, host string, siteHosts []strin
 
 	found, nonce := false, ""
 	for _, m := range scriptTagRe.FindAllSubmatch(resp.body, -1) {
-		s := srcRe.FindSubmatch(m[1])
-		if s == nil || !strings.Contains(string(s[1]), ingest.ScriptPath) {
+		sm := srcRe.FindSubmatch(m[1])
+		if sm == nil || !strings.Contains(string(sm[1]), ingest.ScriptPath) {
 			continue
 		}
-		src := string(s[1])
+		src := string(sm[1])
 		if n := nonceRe.FindSubmatch(m[1]); n != nil {
 			nonce = string(n[1])
 		}
@@ -307,7 +307,7 @@ func (c *Core) checkSiteHost(ctx context.Context, host string, siteHosts []strin
 		}
 	}
 
-	resp, err = c.siteGet(ctx, c.tracking.scheme+"://"+host+ingest.ScriptPath, false)
+	resp, err = s.fetch(ctx, s.checks.scheme+"://"+host+ingest.ScriptPath, false)
 	switch {
 	case err != nil:
 		step(apitypes.CheckSkip, "", "", "can't fetch %s: %s", ingest.ScriptPath, err)
@@ -331,7 +331,7 @@ type sitePage struct {
 	body   []byte
 }
 
-func (c *Core) siteGet(ctx context.Context, target string, read bool) (sitePage, error) {
+func (s *Service) fetch(ctx context.Context, target string, read bool) (sitePage, error) {
 	ctx, cancel := context.WithTimeout(ctx, siteCheckTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -340,12 +340,12 @@ func (c *Core) siteGet(ctx context.Context, target string, read bool) (sitePage,
 	}
 	req.Header.Set("User-Agent", "dock-tracking-check/"+version.Version)
 	req.Header.Set("Accept", "text/html,*/*")
-	resp, err := c.tracking.client.Do(req)
+	resp, err := s.checks.client.Do(req)
 	if err != nil {
 		if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
 			return sitePage{}, fmt.Errorf("no answer within %s", siteCheckTimeout)
 		}
-		return sitePage{}, errors.New(c.errorLine(err))
+		return sitePage{}, errors.New(s.errorLine(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	out := sitePage{status: resp.StatusCode, header: resp.Header}
@@ -398,4 +398,20 @@ func cspBlocks(csp, nonce string) (directive string, strict bool) {
 		}
 	}
 	return "", false
+}
+
+// errorLine is err as one line a user can act on: the guard's refusal,
+// an error Dock wrote, or what went wrong on the network.
+func (s *Service) errorLine(err error) string {
+	if r, ok := errors.AsType[egress.Refused](err); ok {
+		return string(r)
+	}
+	if datapanel.CodeOf(err) != apitypes.CodeInternal {
+		return err.Error()
+	}
+	if text := httpkit.NetErrorText(err, 0); text != "" {
+		return text
+	}
+	s.d.Log.Error("summarized as an internal error", "err", err)
+	return "internal error; see the daemon log"
 }

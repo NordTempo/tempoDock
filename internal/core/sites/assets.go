@@ -1,4 +1,4 @@
-package core
+package sites
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
@@ -38,60 +39,43 @@ var siteAssetTypes = []string{
 	"application/x-font-otf", "application/x-font-ttf", "application/x-font-woff",
 }
 
-// SiteAsset fetches an image or font of one of the site's pages for its
-// replays: raw must be an http or https URL on one of the site's
-// hostnames. The caller closes the body. Scope: read, and the replays
-// permission, as the replays themselves. Access is checked before it
-// waits for a fetch slot, so a caller who can't read the site never
-// queues, and again with the hostnames once it has one, so a site moved
-// or renamed during the wait isn't fetched for. The caller's grants are
-// the ones its request was authenticated with, as for every request; a
-// wait is short, as each fetch ahead holds its slot for 30 seconds at
-// most (the API's write deadline).
-func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (_ io.ReadCloser, _ string, err error) {
-	if _, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays"); err != nil {
-		return nil, "", err
-	}
+// AssetSlot waits for one of the slots replay assets are fetched in,
+// at most a few seconds, and returns the function that frees it. Asset
+// takes it; the caller frees it only if it doesn't get that far.
+func (s *Service) AssetSlot(ctx context.Context) (release func(), err error) {
 	select {
-	case c.tracking.assets <- struct{}{}:
+	case s.checks.assets <- struct{}{}:
 	case <-time.After(siteAssetWait):
-		return nil, "", errf(apitypes.CodeRateLimited, "Dock is loading %d replay images already; try again in a few seconds", siteAssetsAtOnce)
+		return nil, datapanel.Errorf(apitypes.CodeRateLimited, "Dock is loading %d replay images already; try again in a few seconds", siteAssetsAtOnce)
 	case <-ctx.Done():
-		return nil, "", ctx.Err()
+		return nil, ctx.Err()
 	}
-	release := func() { <-c.tracking.assets }
+	return func() { <-s.checks.assets }, nil
+}
+
+// Asset fetches an image or font of one of the site's pages for its
+// replays: raw must be an http or https URL on one of the site's
+// hostnames. release frees the slot AssetSlot gave: the returned body's
+// Close calls it, and Asset itself when it fails. The caller closes the
+// body.
+func (s *Service) Asset(ctx context.Context, site Site, raw string, release func()) (_ io.ReadCloser, _ string, err error) {
 	defer func() {
 		if err != nil {
 			release()
 		}
 	}()
-	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
+	names, err := s.hostnames(ctx, site)
 	if err != nil {
 		return nil, "", err
-	}
-
-	if c.Demo() {
-		return nil, "", notFound("the demo's sites aren't real, so its replays load no images")
-	}
-	hosts, err := c.store.ListSiteHostnames(ctx, []int64{s.site.ID})
-	if err != nil {
-		return nil, "", err
-	}
-	names := make([]string, 0, len(hosts))
-	for _, h := range hosts {
-
-		if h.EnvironmentID == s.site.EnvironmentID {
-			names = append(names, h.Hostname)
-		}
 	}
 	var service int64
-	if s.site.ServiceID != nil {
-		service = *s.site.ServiceID
+	if site.Row.ServiceID != nil {
+		service = *site.Row.ServiceID
 	}
-	return c.fetchSiteAsset(ctx, service, names, raw, release)
+	return s.fetchAsset(ctx, service, names, raw, release)
 }
 
-func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
+func (s *Service) fetchAsset(ctx context.Context, service int64, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, "", invalid("%q isn't an http or https address", raw)
@@ -101,7 +85,7 @@ func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string
 		if !slices.Contains(hosts, wildcardOf(host)) {
 			return nil, "", notFound("%s isn't one of the site's hostnames; a replay loads images only from those", u.Host)
 		}
-		switch d, err := c.store.GetDomainByHostname(ctx, strings.ToLower(u.Hostname())); {
+		switch d, err := s.d.Store.GetDomainByHostname(ctx, strings.ToLower(u.Hostname())); {
 		case err == nil && d.ServiceID != service:
 			return nil, "", notFound("%s is another service's domain; a replay loads images only from the site's", u.Host)
 		case err != nil && !store.IsNotFound(err):
@@ -115,9 +99,9 @@ func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string
 	}
 	req.Header.Set("Accept", "image/*,font/*")
 	req.Header.Set("User-Agent", "dock-replay/"+version.Version)
-	res, err := c.tracking.client.Do(req)
+	res, err := s.checks.client.Do(req)
 	if err != nil {
-		return nil, "", notFound("can't load %s from this server: %s", u.Host, c.errorLine(err))
+		return nil, "", notFound("can't load %s from this server: %s", u.Host, s.errorLine(err))
 	}
 	fail := func(format string, args ...any) (io.ReadCloser, string, error) {
 		_ = res.Body.Close()
@@ -152,4 +136,10 @@ func (b *assetBody) Close() error {
 
 func assetType(typ string) bool {
 	return strings.HasPrefix(typ, "image/") || strings.HasPrefix(typ, "font/") || slices.Contains(siteAssetTypes, typ)
+}
+
+// wildcardOf is the wildcard domain that covers host, one label up.
+func wildcardOf(host string) string {
+	_, parent, _ := strings.Cut(host, ".")
+	return "*." + parent
 }

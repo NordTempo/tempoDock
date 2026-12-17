@@ -299,8 +299,6 @@ type Core struct {
 
 	previews previewState
 
-	tracking *siteChecks
-
 	analytics analyticsState
 
 	traces tracesState
@@ -411,7 +409,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		data:            o.DataEngines,
 		git:             newGitState(o.GitHubAPI),
 		previews:        newPreviewState(),
-		tracking:        newSiteChecks(o.Config.Network.AllowPrivate),
 		updates:         newUpdates(o),
 		cf:              newCFState(o.CloudflareAPI),
 		dns:             newDNSState(o.DNSProviderAPI, o.NewDNSProvider),
@@ -465,7 +462,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	})
 	c.sites = sites.New(sites.Deps{
 		Store: c.store, Log: c.log, Host: sitesHost{c}, TrafficKept: trafficKeepHours * time.Second,
-		GoGroup: func(g *errgroup.Group, what string, fn func() error) { goGroup(g, c.log, what, fn) },
+		GoGroup:      func(g *errgroup.Group, what string, fn func() error) { goGroup(g, c.log, what, fn) },
+		AllowPrivate: o.Config.Network.AllowPrivate,
 	})
 	c.sitewatch = sitewatch.New(sitewatch.Deps{
 		Store: c.store, Log: c.log, Alerts: c.alerting, Host: sitewatchHost{c}, RefreshEvery: liveRefreshEvery,
