@@ -72,6 +72,45 @@ moments.
   with one it says a lot. Requiring both is the rule above.
 - **Counting scroll as engagement**: see above.
 
+### More headless signs
+
+| Sign | Weight | Why that much |
+|---|---|---|
+| WebGL renders in software: the unmasked renderer names SwiftShader or llvmpipe (`a` 32) | 2 | Headless Chrome on a server has no GPU and renders WebGL with SwiftShader, or llvmpipe through Mesa. A real desktop does too when its GPU is blocklisted, in a VM, or on Linux without drivers, so it is a weak sign |
+| `navigator.languages` is empty (`a` 64) | 3 | Every browser lists at least one language; older headless Chrome and scripted engines list none. A browser that does is broken or scripted, but nothing makes that certain, so it doesn't reach 5 alone |
+| A desktop Chrome 90+ user agent on https without `navigator.userAgentData` (`a` 128) | 2 | Chrome has had it in secure contexts since 90, and Edge, Opera and Brave too; the script asks only in a secure context, so a page framed by a plain-HTTP one isn't marked. Without it, the user agent was written by something that isn't Chrome: a scraper's engine, or a person's user agent switcher. That engine lacks `window.chrome` too (`a` 8, 2), so the two count once, as one cause |
+
+No new sign reaches 5 alone; each adds to the score like the others,
+and with no engagement any one of them leaves a page load out as `idle`.
+
+**Chrome on an iPad isn't Chrome's engine.** It runs WebKit, and asks
+for desktop sites by default with a Mac's user agent plus `CriOS/`, so
+the user agent reads as desktop Chrome on macOS. The signs only Chrome's
+engine shows (no `window.chrome`, no `userAgentData`, no
+`Sec-Fetch-Site`, a Chrome version behind) now skip any user agent with
+`CriOS/`, as they skipped Chrome on iOS before.
+
+**WebGL is lazy and once.** Making a WebGL context takes milliseconds
+and can start the GPU process, so the script never does it at load or
+on a visitor's input. It asks only when the page is hidden with the
+page view still held, that is never engaged, once a page load; it keeps
+the answer and releases the context at once, so a page using WebGL
+itself keeps all of its contexts. Every later beacon sent before the
+visitor engages (a custom event, an error, the vitals) carries the
+answer too. A visitor who engages never pays for it. Software WebGL
+only matters without engagement anyway: with any sign, that leaves the
+page load out as `idle`. An idle page view from the browser's cache
+still adds its address to the page table, as a page request would: the
+page was loaded, and the visitor may engage after it.
+
+The three signs cost the core script 221 bytes gzipped, to 1,891. The
+ingest's check is three more bit tests.
+
+Left out: `navigator.hardwareConcurrency`, `deviceMemory` and screen
+depth separate servers from desktops poorly; permission and
+notification quirks need asynchronous calls; canvas and audio
+fingerprints are what the script never collects.
+
 ## Consequences
 
 - A forged beacon from an address that loaded nothing counts as
@@ -109,4 +148,6 @@ moments.
   left out as `idle` (their later beacons, engaged, still count). The
   page may never be shown again, so the page view can't wait.
 - A headless browser that waits 5 s, or dispatches trusted input, passes
-  as engaged, and the other checks are what judge it.
+  as engaged, and the other checks are what judge it. One that closes
+  its page without hiding it (a headless shell dumping the page after
+  2 s does) sends nothing: not a visit, and not in the Bots view either.

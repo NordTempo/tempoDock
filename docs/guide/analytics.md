@@ -74,22 +74,23 @@ dock analytics site set shop --consent all # nothing before consent
 user agent is a bot's (about 150 named ones, and isbot's patterns for
 the rest), when the browser says it is automated, when it lacks headers
 every browser sends, when one address loads more than 120 pages a
-minute, when its address loaded no page from Dock's proxy before it
-(a beacon posted directly; hostnames whose pages Dock doesn't serve,
-pages from the browser's cache and beacons from Cloudflare's edge
-addresses aren't checked), when it shows a sign
-of automation and nobody pressed, typed, touched or moved the pointer
-before leaving within 5 s, or when weaker signs add up, such as a headless window, a test
-screen size, Chrome without its own globals or plugins, or a Chrome over
-a year old. Hits from scanner networks are left out too, and hits from
-hosting providers' networks (about 9,700 of them) that also look
-automated or were left without any interaction; someone on a VPN still
-counts. Left-out page loads are only counted, per
+minute, when its address loaded no page from Dock's proxy before it (a
+beacon posted directly; hostnames whose pages Dock doesn't serve, pages
+from the browser's cache and beacons from Cloudflare's edge addresses
+aren't checked), when it shows a sign of automation and nobody pressed,
+typed, touched or moved the pointer before leaving within 5 s, or when
+weaker signs add up, such as a headless window, a test screen size,
+Chrome without its own globals or plugins, WebGL drawn in software, no
+browser languages, a Chrome user agent from a browser that isn't
+Chrome, or a Chrome over a year old. Hits from scanner networks are
+left out too, and hits from hosting providers' networks (about 9,700 of
+them) that also look automated or were left without any interaction;
+someone on a VPN still counts. Left-out page loads are only counted, per
 day. A site's **Bots** view shows each bot's requests at Dock's proxy,
-crawlers that never run the script included, grouped by what they do (AI
-training, AI search, search, link previews, monitoring), and what was
-left out of visits and why. Visits from AI assistants' answers count as
-their own channel, `ai`.
+crawlers that never run the script included, grouped by what they do
+(AI training, AI search, search, link previews, monitoring), and what
+was left out of visits and why. Visits from AI assistants' answers
+count as their own channel, `ai`.
 
 **Crawler rules.** The Bots view's **At the proxy** list allows, slows
 or blocks bots by what they do (AI training, AI search, search, SEO...)

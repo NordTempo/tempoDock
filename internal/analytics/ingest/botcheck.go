@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
@@ -19,6 +20,12 @@ const (
 	signalNoChrome = 8
 
 	signalNoPlugins = 16
+
+	signalSoftwareGL = 32
+
+	signalNoLanguages = 64
+
+	signalNoUAData = 128
 )
 
 var chrome120 = time.Date(2023, 12, 5, 0, 0, 0, 0, time.UTC)
@@ -41,23 +48,39 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 		return analytics.BotAutomation, "", 0
 	}
 	version, _ := strconv.Atoi(agent.BrowserVersion)
+	// chromium is Chrome's own engine: not Chrome on an iPhone or an
+	// iPad, which is WebKit, also when it asks for desktop sites with a
+	// Mac's user agent.
+	chromium := agent.Browser == "Chrome" && agent.OS != "iOS" && !strings.Contains(ua, "CriOS/")
 	headers := 0
 	if h.Get("Accept-Language") == "" {
 		headers += 3
 	}
 
-	if agent.Browser == "Chrome" && agent.OS != "iOS" && version >= 76 && page.Scheme == "https" && h.Get("Sec-Fetch-Site") == "" {
+	if chromium && version >= 76 && page.Scheme == "https" && h.Get("Sec-Fetch-Site") == "" {
 		headers += 2
 	}
 	weak := 0
 	if b.Signals&signalNoWindow != 0 {
 		weak += 2
 	}
-	if b.Signals&signalNoChrome != 0 && agent.Browser == "Chrome" && agent.OS != "iOS" {
+	// Another engine behind a Chrome user agent lacks both window.chrome
+	// and userAgentData: one cause, counted once.
+	switch {
+	case !chromium:
+	case b.Signals&signalNoChrome != 0:
+		weak += 2
+	case b.Signals&signalNoUAData != 0 && agent.Device == "desktop" && version >= 90 && page.Scheme == "https":
 		weak += 2
 	}
 	if b.Signals&signalNoPlugins != 0 && agent.Device == "desktop" {
 		weak++
+	}
+	if b.Signals&signalSoftwareGL != 0 {
+		weak += 2
+	}
+	if b.Signals&signalNoLanguages != 0 {
+		weak += 3
 	}
 	switch w, ht := b.Width, b.Height; {
 	case w == 800 && ht == 600:
@@ -70,7 +93,7 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 	switch {
 	case (agent.Browser == "Chrome" || agent.Browser == "Firefox") && version > 0 && version < 70:
 		weak += 3
-	case agent.Browser == "Chrome" && agent.OS != "iOS" && version > 0 && version < chromeAt(t)-15:
+	case chromium && version > 0 && version < chromeAt(t)-15:
 		weak += 2
 	}
 	switch {
