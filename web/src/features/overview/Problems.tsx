@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useApplyChanges } from "../../data/mutations";
 import { useProblems } from "../../data/problems";
 import { serviceRef, useChanges, useProjectOverview } from "../../data/queries";
-import type { EnvironmentView, Problem } from "../../data/types";
+import type { EnvironmentView, Problem, ServerStatus } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { plural, since } from "../../ui/format";
@@ -41,12 +41,13 @@ function useAllProblems(project: string): Problem[] {
 }
 
 /**
- * The environment a problem is in; "" for servers and for alerts about
- * no one environment.
+ * The environment a problem is in, a server's being the environment on
+ * it; "" for alerts about no one environment.
  */
 export function problemEnvironment(p: Problem): string {
   if ("service" in p) return serviceRef(p.service.service).environment;
   if (p.kind === "staged") return p.environment.environment.name;
+  if (p.kind === "server_offline") return p.environment.name;
   if (p.kind === "alert") return p.alert.environment ?? "";
   return "";
 }
@@ -60,8 +61,13 @@ export function useProblemTones(project: string): Map<string, Tone> {
   const tones = new Map<string, Tone>();
   for (const p of useAllProblems(project)) {
     const where = problemEnvironment(p);
-    if (!where) continue;
+    if (
+      !where ||
+      (p.kind === "server_offline" && p.environment.server_updating)
+    )
+      continue;
     const tone: Tone =
+      p.kind === "server_offline" ||
       p.kind === "staged" ||
       (p.kind === "alert" && p.alert.severity !== "critical") ||
       (p.kind === "domain" && p.domain.status !== "error")
@@ -75,7 +81,7 @@ export function useProblemTones(project: string): Map<string, Tone> {
 /**
  * What needs a human in one environment, worst first: a line each, what
  * is wrong and the one action that helps. Problems of no one environment
- * (servers, org-wide alerts) show in every environment. Keys 1 to 9 open
+ * (org-wide alerts) show in every environment. Keys 1 to 9 open
  * (or focus) a problem's action.
  */
 export function Problems({
@@ -378,11 +384,12 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
         </Row>
       );
     }
-    case "server_offline":
+    case "server_offline": {
+      const updating = !!p.environment.server_updating;
       return (
         <Row
-          tone="fail"
-          glyph="✕"
+          tone={updating ? "mut" : "warn"}
+          glyph={updating ? "◐" : "▲"}
           who={p.environment.server ? `Server ${p.environment.server}` : ""}
           action={
             p.environment.server && (
@@ -397,12 +404,24 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
             )
           }
         >
-          {p.environment.server ? "is" : "Its server is"} not reachable. Its
-          services keep running but can't be deployed.
+          {p.environment.server ? "" : "Its server "}
+          {serverWords[updating ? "updating" : p.environment.server_status]}
         </Row>
       );
+    }
   }
 }
+
+const serverWords = {
+  updating:
+    "is updating. Its services keep running; deploys wait until it is back.",
+  offline: "is not reachable. Its services keep running but can't be deployed.",
+  incompatible:
+    "runs a dock too old for this control plane. Its services keep running, but nothing deploys there until it is upgraded.",
+  joining: "hasn't connected yet. Nothing deploys there until it does.",
+  revoked: "is revoked. Its services keep running, but nothing deploys there.",
+  online: "is online.",
+} satisfies Record<ServerStatus | "updating", string>;
 
 function StagedRow({
   n,

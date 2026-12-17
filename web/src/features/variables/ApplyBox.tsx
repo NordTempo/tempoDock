@@ -25,6 +25,7 @@ import { Act, ErrorText, Glyph } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import { failurePhrase, stepPhrase } from "../../ui/status";
 import { openHelp } from "../help/open";
+import { DeployBlocked } from "../servers/parts";
 import { imageLabel, shortImage } from "../service/releases";
 import {
   formatSetting,
@@ -516,9 +517,7 @@ function StagedReview({
           </Act>
         )}
         <span className="self-center">
-          {applyBlocked && (
-            <span className="text-fail">Disabled: {applyBlocked}. </span>
-          )}
+          {applyBlocked && <DeployBlocked env={env} reason={applyBlocked} />}
           <ErrorText error={apply.error ?? discard.error} />
         </span>
       </div>

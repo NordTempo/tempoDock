@@ -13,10 +13,20 @@ export type Tone = "ok" | "warn" | "fail" | "prog" | "mut" | "info";
 
 /**
  * Status glyphs, one meaning each: ● running, ◐ in progress, ▲ needs action,
- * ✕ failed, ↻ restarting, ○ stopped, ✓ done, – skipped. ◐ renders as a
- * static CSS half circle (see Glyph in ./kit).
+ * ✕ failed, ↻ restarting, ○ stopped, ✓ done, – skipped, ? unknown. ◐
+ * renders as a static CSS half circle (see Glyph in ./kit).
  */
-export type GlyphChar = "●" | "◐" | "▲" | "✕" | "↻" | "○" | "◌" | "✓" | "–";
+export type GlyphChar =
+  | "●"
+  | "◐"
+  | "▲"
+  | "✕"
+  | "↻"
+  | "○"
+  | "◌"
+  | "✓"
+  | "–"
+  | "?";
 
 export type State = { tone: Tone; glyph?: GlyphChar; label: string };
 
@@ -120,6 +130,15 @@ export function containerState({
   status,
   active_release,
 }: Pick<ServiceView["service"], "status" | "active_release">): State {
+  // Unknown, not failed (ADR 2026-12-17-server-updates-are-not-outages).
+  if (
+    status.server_offline &&
+    active_release &&
+    status.state !== "stopped" &&
+    status.state !== "asleep"
+  ) {
+    return { tone: "mut", glyph: "?", label: "unknown" };
+  }
   if (isCrashLooping(status)) {
     return {
       tone: "fail",
@@ -237,6 +256,18 @@ const serverStates: Record<ServerStatus, State> = {
 
 /** A server's link status: "● online", "◐ joining". */
 export const serverState = (s: ServerStatus) => serverStates[s];
+
+/**
+ * An environment's server as its pages show it: "◐ updating" while the
+ * control plane updates it, else its link status.
+ */
+export const envServerState = (e: {
+  server_status: ServerStatus;
+  server_updating?: boolean;
+}): State =>
+  e.server_updating
+    ? { tone: "mut", glyph: "◐", label: "updating" }
+    : serverState(e.server_status);
 
 const semver = (v: string) =>
   /^v?(\d+)\.(\d+)\.(\d+)/.exec(v)?.slice(1).map(Number);

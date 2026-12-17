@@ -11,11 +11,13 @@ export const domainNeedsAttention = (d: { status: string }) =>
  * A service is failing when it should be running but isn't: its container
  * crashed, keeps restarting or fails its health check, or its active
  * release lost its container. A service stopped on purpose (ADR 0050)
- * isn't failing.
+ * isn't failing, and neither is one on a server Dock can't reach, whose
+ * state is unknown.
  */
 export function isFailing(s: ServiceView) {
   const { status } = s.service;
   const { state } = status;
+  if (status.server_offline) return false;
   if (state === "crashed" || isCrashLooping(status) || isUnhealthy(status)) {
     return true;
   }
@@ -53,13 +55,13 @@ const derived = new Set([
 
 /**
  * What needs a human on a project, derived from live state, worst first:
- * crashed or unhealthy services, failed latest releases, failed latest backups,
- * offline servers, domains failing or waiting for DNS, and staged changes
- * not applied yet. The org's open alerts about the project that live
- * state doesn't show join them, such as a failed job or an uptime check
- * that is down (platform alerts, about servers, are the operator's).
- * Deploys in flight are not problems; the overview shows them on their
- * own.
+ * crashed or unhealthy services, failed latest releases, failed latest
+ * backups, servers that can't be reached or are updating, domains
+ * failing or waiting for DNS, and staged changes not applied yet. The
+ * org's open alerts about the project that live state doesn't show join
+ * them, such as a failed job or an uptime check that is down (platform
+ * alerts, about servers, are the operator's). Deploys in flight are not
+ * problems; the overview shows them on their own.
  */
 export function useProblems(project: string): Problem[] {
   const { environments } = useProjectOverview(project);
@@ -93,7 +95,7 @@ export function useProblems(project: string): Problem[] {
     }
   }
   for (const { environment } of environments) {
-    if (environment.server_status === "offline") {
+    if (environment.server_status !== "online" || environment.server_updating) {
       problems.push({ kind: "server_offline", environment });
     }
   }

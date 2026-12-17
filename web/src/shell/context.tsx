@@ -1,11 +1,7 @@
-import { Link } from "@tanstack/react-router";
-import { useProjectTree, useSeesPlatform } from "../data/queries";
-import type { ServerStatus } from "../data/types";
-import { Glyph } from "../ui/kit";
-import { serverState, type Tone, toneText } from "../ui/status";
+import { type Tone, toneText } from "../ui/status";
 
 // What a PageBar shows next to the title inside a project: the
-// environment switch's pieces and the servers in view.
+// environment switch's pieces.
 
 /**
  * One button of an environment switch, the row of buttons both the
@@ -34,57 +30,5 @@ export function ToneDot({ tone }: { tone: Tone | undefined }) {
       aria-label={tone === "fail" ? ", has a problem" : ", needs a look"}
       className={`dot ${toneText[tone]}`}
     />
-  );
-}
-
-/**
- * The servers of a project's environments that aren't online, in words:
- * "✕ homelab offline". Only operators see server names (and get a link
- * to its page); everyone else sees "✕ server offline".
- */
-export function ServerDots({ project }: { project: string }) {
-  const tree = useProjectTree();
-  const operator = useSeesPlatform();
-  const environments =
-    tree.find((p) => p.project.name === project)?.environments ?? [];
-  const shown = new Map<string, ServerStatus>();
-  for (const { environment: e } of environments) {
-    if (e.server_status !== "online")
-      shown.set(e.server ?? "", e.server_status);
-  }
-  if (shown.size === 0) return null;
-  return (
-    <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-faint">
-      {[...shown].map(([name, status]) => {
-        const state = serverState(status);
-        const label = (
-          <>
-            <span className={toneText[state.tone]}>
-              <Glyph char={state.glyph ?? "●"} />
-            </span>
-            <span className={name ? "font-mono" : undefined}>
-              {name || "server"}
-            </span>
-            <span className={toneText[state.tone]}>{state.label}</span>
-          </>
-        );
-        const title = `${name ? `Server ${name}` : "The server"} is ${state.label}`;
-        return operator && name ? (
-          <Link
-            key={name}
-            to="/console/servers/$server"
-            params={{ server: name }}
-            className="flex items-center gap-1.5 hover:text-fg"
-            title={title}
-          >
-            {label}
-          </Link>
-        ) : (
-          <span key={name} className="flex items-center gap-1.5" title={title}>
-            {label}
-          </span>
-        );
-      })}
-    </span>
   );
 }

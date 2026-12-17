@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useServers } from "../../data/queries";
-import type { Environment, Server } from "../../data/types";
+import { useEnvironment, useServers } from "../../data/queries";
+import type { Environment, EnvRef, Server } from "../../data/types";
 import { ago } from "../../ui/format";
 import { StateText } from "../../ui/kit";
-import { serverState, versionBehind } from "../../ui/status";
+import { envServerState, serverState, versionBehind } from "../../ui/status";
 
 /** "offline, last seen 5m ago": a server's status for titles. */
 export function statusTitle(s: Server) {
@@ -16,14 +16,16 @@ export function statusTitle(s: Server) {
 
 /**
  * The server an environment runs on, marked when deploys can't reach it:
- * "homelab ✕ offline", with a link to its page. Only operators get server
- * names; for everyone else it is "server ✕ offline", and nothing while
- * the server is online. The bare name says what it is in its title
+ * "homelab ✕ offline" or "homelab ◐ updating", with a link to its page.
+ * Only operators get server names; for everyone else it is "server ✕
+ * offline", and nothing while the server is online and not updating.
+ * The bare name says what it is in its title
  * ("Server homelab"), for places that don't say "server" beside it.
  */
 export function EnvServer({ environment }: { environment: Environment }) {
   const { server: name, server_status: status } = environment;
-  if (!name && status === "online") return null;
+  const flagged = status !== "online" || environment.server_updating;
+  if (!name && !flagged) return null;
   const label = name ? (
     <Link
       to="/console/servers/$server"
@@ -36,11 +38,30 @@ export function EnvServer({ environment }: { environment: Environment }) {
   ) : (
     <span>server</span>
   );
-  if (status === "online") return label;
-  const state = serverState(status);
+  if (!flagged) return label;
+  const state = envServerState(environment);
   return (
     <span title={`${name ? `Server ${name}` : "The server"} is ${state.label}`}>
       {label} <StateText state={state} />
+    </span>
+  );
+}
+
+/**
+ * "Disabled: server homelab is offline." beside an action a deploy block
+ * (`useDeployBlock`) turns off: red, but neutral while the server updates.
+ */
+export function DeployBlocked({
+  env,
+  reason,
+}: {
+  env: EnvRef;
+  reason: string;
+}) {
+  const updating = useEnvironment(env).environment.server_updating;
+  return (
+    <span className={updating ? "text-mut" : "text-fail"}>
+      Disabled: {reason}.{" "}
     </span>
   );
 }
