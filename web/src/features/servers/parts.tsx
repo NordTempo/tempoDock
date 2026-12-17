@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useServers } from "../../data/queries";
-import type { Environment, Server } from "../../data/types";
+import { useEnvironment, useServers } from "../../data/queries";
+import type { Environment, EnvRef, Server } from "../../data/types";
 import { ago } from "../../ui/format";
 import { StateText } from "../../ui/kit";
-import { serverState, versionBehind } from "../../ui/status";
+import { envServerState, serverState, versionBehind } from "../../ui/status";
 
 /** "offline, last seen 5m ago": a server's status for titles. */
 export function statusTitle(s: Server) {
@@ -36,11 +36,30 @@ export function EnvServer({ environment }: { environment: Environment }) {
   ) : (
     <span>server</span>
   );
-  if (status === "online") return label;
-  const state = serverState(status);
+  if (status === "online" && !environment.server_updating) return label;
+  const state = envServerState(environment);
   return (
     <span title={`${name ? `Server ${name}` : "The server"} is ${state.label}`}>
       {label} <StateText state={state} />
+    </span>
+  );
+}
+
+/**
+ * "Disabled: server homelab is offline." beside an action a deploy block
+ * (`useDeployBlock`) turns off: red, but neutral while the server updates.
+ */
+export function DeployBlocked({
+  env,
+  reason,
+}: {
+  env: EnvRef;
+  reason: string;
+}) {
+  const updating = useEnvironment(env).environment.server_updating;
+  return (
+    <span className={updating ? "text-mut" : "text-fail"}>
+      Disabled: {reason}.{" "}
     </span>
   );
 }

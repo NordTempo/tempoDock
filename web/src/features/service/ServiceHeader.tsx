@@ -20,7 +20,6 @@ import {
 } from "../../data/queries";
 import type { ServiceRef, ServiceView } from "../../data/types";
 import { watchQuery } from "../../data/watch";
-
 import { type Shortcut, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
@@ -51,6 +50,7 @@ import { ConnectHint } from "../connect/ConnectHint";
 import { openDeploy } from "../deploy/start";
 import { treeURL, useGitSource } from "../git/api";
 import { sleepCli, useWakeEnvironment } from "../overview/EnvironmentSleep";
+import { DeployBlocked } from "../servers/parts";
 import { ApplyControl } from "../variables/ApplyBox";
 import { ArchiveConfirm } from "./ArchiveConfirm";
 import { CancelDeploy } from "./CancelDeploy";
@@ -424,6 +424,18 @@ export function StatusSentence({ view }: { view: ServiceView }) {
         {mut(
           `${view.domains.length ? "Its domains answer 503. " : ""}${serving ? `r${serving}, volumes` : "Volumes"} and variables are kept.`,
         )}
+      </>
+    );
+  } else if (status.server_offline && serving && status.state !== "asleep") {
+    sentence = (
+      <>
+        <span className="text-mut">
+          <Glyph char="?" />
+        </span>{" "}
+        {mono(`r${serving}`)} is unknown:{" "}
+        {status.server_updating
+          ? `${status.server ?? "its server"} is updating.`
+          : `${status.server ?? "its server"} can't be reached.`}
       </>
     );
   } else if (isCrashLooping(status)) {
@@ -930,7 +942,7 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       </MoreMenu>
       <span className="self-center text-xs">
         {blocked ? (
-          <span className="text-fail">Disabled: {blocked}.</span>
+          <DeployBlocked env={ref} reason={blocked} />
         ) : (
           deploying && (
             <span className="text-faint">

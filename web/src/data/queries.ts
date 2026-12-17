@@ -643,7 +643,7 @@ export function deployBlock(env: Environment | undefined) {
   const server = env.server ? `server ${env.server}` : "its server";
   switch (env.server_status) {
     case "offline":
-      return `${server} is offline`;
+      return `${server} is ${env.server_updating ? "updating" : "offline"}`;
     case "incompatible":
       return `${server} runs an incompatible dock version`;
     case "joining":

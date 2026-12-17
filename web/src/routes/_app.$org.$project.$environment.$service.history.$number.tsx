@@ -20,6 +20,7 @@ import type { LogLine, Release } from "../data/types";
 import { openDeploy } from "../features/deploy/start";
 import { shortSha, useGitDeploy } from "../features/git/api";
 import { hasFindings, notScanned, summary } from "../features/images/parts";
+import { DeployBlocked } from "../features/servers/parts";
 import { CancelDeploy } from "../features/service/CancelDeploy";
 import {
   Cause,
@@ -365,7 +366,7 @@ function ReleasePage() {
           </MoreMenu>
           <span className="self-center">
             {failed && mayDeploy && blocked && (
-              <span className="text-fail">Disabled: {blocked}. </span>
+              <DeployBlocked env={ref} reason={blocked} />
             )}
             <ErrorText error={deploy.error ?? gitDeploy.error} />
           </span>
