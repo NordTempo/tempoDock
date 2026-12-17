@@ -23,7 +23,8 @@ import (
 // release's security headers (ADR 0107); services that moved away are
 // forwarded with their domains, except generated ones under another
 // server's base (ADR 0063); redirect domains redirect, and
-// those of a stopped service answer 503 saying so (ADR 0050). Those of an
+// those of a stopped service answer 503 saying so (ADR 0050), uncounted
+// (2026-12-17-dock-answers-are-not-traffic.md). Those of an
 // asleep environment ask the wake check first, and in environments that
 // sleep Dock's uptime probes aren't counted (sleep.go). On a direct
 // server, domains Dock routes through its Cloudflare tunnel are served
@@ -148,7 +149,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 
 					port = p
 				}
-				routes = append(routes, node.Route{Upstream: fmt.Sprintf("127.0.0.1:%d", port), Key: routeKey(d.ServiceID), Access: acc, Traffic: true, TunnelOnly: tunnelOnly, Hold: held[d.ServiceID], QuietProbes: d.Sleepable,
+				routes = append(routes, node.Route{Upstream: fmt.Sprintf("127.0.0.1:%d", port), Key: routeKey(d.ServiceID), Access: acc, Traffic: !stopped, TunnelOnly: tunnelOnly, Hold: held[d.ServiceID], QuietProbes: d.Sleepable,
 					SecurityHeaders: headers})
 				routes[i].Trace = traced[d.ServiceID]
 				switch {
