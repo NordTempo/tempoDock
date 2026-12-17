@@ -102,8 +102,7 @@ func TestTrafficDropAlert(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the store", func() bool { return h.rt.AnalyticsStore() != nil })
-	// The hour judged is the current one, at a check time an hour ahead
-	// that the daemon's own statistics tick hasn't reached.
+	// The hour judged is the current one, checked as if an hour later.
 	hour := now().Truncate(time.Hour)
 	var lines [][]byte
 	for d := 1; d <= 7; d++ {
@@ -124,4 +123,7 @@ func TestTrafficDropAlert(t *testing.T) {
 	if a := siteAlerts(h, apitypes.AlertTrafficDrop)[0]; !strings.Contains(a.Message, "10 page views") || !strings.Contains(a.Message, "usually 100") {
 		t.Errorf("drop = %+v", a)
 	}
+	// The next hour has too few page views to judge: the alert resolves.
+	h.c.sitewatch.Tick(h.ctx, check.Add(time.Hour))
+	eventually(t, "the drop alert resolved", func() bool { return len(siteAlerts(h, apitypes.AlertTrafficDrop)) == 0 })
 }

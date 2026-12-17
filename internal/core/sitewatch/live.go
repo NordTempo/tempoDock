@@ -157,10 +157,12 @@ func (s *Service) reload(site int64, ls *liveSite) {
 		var view apitypes.SiteLive
 		err := errPanicked
 		s.d.Safely("loading a site's live view", func() {
-			var snap analytics.Live
-			if snap, err = cl.Live(ctx, analytics.LiveQuery{Site: site, Since: now().Add(-LiveWindow).UnixMilli()}); err == nil {
-				view = toLiveView(snap)
+			snap, lerr := cl.Live(ctx, analytics.LiveQuery{Site: site, Since: now().Add(-LiveWindow).UnixMilli()})
+			if lerr != nil {
+				err = lerr
+				return
 			}
+			view, err = toLiveView(snap), nil
 		})
 		cancel()
 		l.mu.Lock()
