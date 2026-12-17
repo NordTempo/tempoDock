@@ -77,7 +77,7 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 		}
 
 		if cov, cerr := ix.Cover(base.WalStart, base.WalSegmentBytes); cerr == nil && cov.Last != "" {
-			if row, rerr := c.store.GetPITR(ctx, ss.svc.ID); rerr == nil && row.Enabled && !c.isLeaving(ss.svc.ID) && row.Generation != base.WalGeneration {
+			if row, rerr := c.pitrRow(ctx, ss.svc.ID); rerr == nil && row.Enabled && row.Generation != base.WalGeneration {
 				return pitrPlan{}, invalid("%s can't be restored to %s: its archive started over after %s (an in-place restore, or point-in-time restore off and on) and the base backup that opens the new one hasn't succeeded yet (`dock backup list` shows it); until it has, %s",
 					ss, target.UTC().Format(time.RFC3339), cov.Through.UTC().Format(time.RFC3339), c.restorableText(ctx, ss, set, bases))
 			}
@@ -88,8 +88,8 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 }
 
 func (c *Core) restorableText(ctx context.Context, ss svcScope, set store.BackupSetting, bases []store.Backup) string {
-	row, _ := c.store.GetPITR(ctx, ss.svc.ID)
-	live, _ := c.archiverLive(ctx, ss, row.Enabled && !c.isLeaving(ss.svc.ID))
+	row, _ := c.pitrRow(ctx, ss.svc.ID)
+	live, _ := c.archiverLive(ctx, ss, row.Enabled)
 	ranges := c.pitrRanges(ctx, ss, row, pitrGenerations(bases, set.Repository), live)
 	if len(ranges) == 0 {
 		return "pick a time before or after that"

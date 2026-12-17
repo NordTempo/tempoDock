@@ -47,17 +47,30 @@ type pitrState struct {
 	ended map[int64]map[string]time.Time
 
 	archivers map[int64]*sync.Mutex
+
+	turns map[int64]*sync.Mutex
 }
 
 func (c *Core) holdArchiver(serviceID int64) (release func()) {
+	return c.holdOne(&c.pitr.archivers, serviceID)
+}
+
+// holdTurn serializes what turns a database's point-in-time restore on or
+// off: its row's enabled and the on and leaving marks change together, so
+// a turn-off that finishes never undoes a turn-on that came meanwhile.
+func (c *Core) holdTurn(serviceID int64) (release func()) {
+	return c.holdOne(&c.pitr.turns, serviceID)
+}
+
+func (c *Core) holdOne(locks *map[int64]*sync.Mutex, serviceID int64) (release func()) {
 	c.pitr.mu.Lock()
-	if c.pitr.archivers == nil {
-		c.pitr.archivers = map[int64]*sync.Mutex{}
+	if *locks == nil {
+		*locks = map[int64]*sync.Mutex{}
 	}
-	mu := c.pitr.archivers[serviceID]
+	mu := (*locks)[serviceID]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		c.pitr.archivers[serviceID] = mu
+		(*locks)[serviceID] = mu
 	}
 	c.pitr.mu.Unlock()
 	mu.Lock()
@@ -137,10 +150,22 @@ func (c *Core) takeLeaving(serviceID int64) bool {
 // the row says off and the archiver goes (ADR 0093). A no-op for any
 // other database, and when it was turned on again since.
 func (c *Core) pitrOffDone(ctx context.Context, ss svcScope) {
-	if !c.takeLeaving(ss.svc.ID) {
-		return
+	defer c.holdTurn(ss.svc.ID)()
+	if c.isLeaving(ss.svc.ID) {
+		c.recordPITROff(ctx, ss)
+		c.setLeaving(ss.svc.ID, false)
 	}
-	c.recordPITROff(ctx, ss)
+}
+
+// pitrRow is the database's point-in-time restore row as the window and
+// restores see it: not enabled while a turn-off finishes. A finishing
+// turn-off writes the row off before it stops leaving, so leaving is read
+// first.
+func (c *Core) pitrRow(ctx context.Context, serviceID int64) (store.Pitr, error) {
+	leaving := c.isLeaving(serviceID)
+	row, err := c.store.GetPITR(ctx, serviceID)
+	row.Enabled = row.Enabled && !leaving
+	return row, err
 }
 
 func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
@@ -170,10 +195,13 @@ func (c *Core) pitrRestartFailed(ctx context.Context, ss svcScope, rel store.Rel
 		c.pitrOffDone(ctx, ss)
 		return
 	}
+	unlock := c.holdTurn(ss.svc.ID)
 	if !c.takeLeaving(ss.svc.ID) {
+		unlock()
 		return
 	}
 	c.setPITROn(ss.svc.ID, true)
+	unlock()
 	c.audit(ctx, System, "backup.pitr", &ss.project, &ss.env, ss.String(), fmt.Sprintf(
 		"point-in-time restore of %s stays on: release %d, the restart that turns it off, failed before %s stopped, so it still archives; turn it off again once what failed the release is fixed",
 		ss.svc.Name, rel.Number, ss.svc.Name))
@@ -397,6 +425,8 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
+	unlock := sync.OnceFunc(c.holdTurn(ss.svc.ID))
+	defer unlock()
 	cur, err := c.store.GetPITR(ctx, ss.svc.ID)
 	exists := err == nil
 	if err != nil && !store.IsNotFound(err) {
@@ -462,11 +492,14 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 
 		c.setPITROn(ss.svc.ID, next.Enabled)
 		c.setLeaving(ss.svc.ID, turnOff)
+		unlock()
 		restarting, err := c.restartForPITR(ctx, a, ss, turnOff)
 		if err != nil {
+			release := c.holdTurn(ss.svc.ID)
 			if turnOff && c.takeLeaving(ss.svc.ID) {
 				c.setPITROn(ss.svc.ID, true)
 			}
+			release()
 			return apitypes.ServiceBackups{}, err
 		}
 		if turnOff && !restarting {
@@ -606,12 +639,13 @@ func (c *Core) pitrArchived(ctx context.Context, ss svcScope) {
 	c.pitr.mu.Lock()
 	delete(c.pitr.ended, ss.svc.ID)
 	c.pitr.mu.Unlock()
-	leaving := c.takeLeaving(ss.svc.ID)
-	if !c.pitrOn(ss.svc.ID) && !leaving {
+	defer c.holdTurn(ss.svc.ID)()
+	if !c.pitrOn(ss.svc.ID) && !c.isLeaving(ss.svc.ID) {
 		return
 	}
 	c.setPITROn(ss.svc.ID, false)
 	c.recordPITROff(ctx, ss)
+	c.setLeaving(ss.svc.ID, false)
 }
 
 func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Status, error) {
@@ -648,11 +682,11 @@ func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSettin
 		return nil, nil
 	}
 	out := &apitypes.PITR{Days: pitrDefaultDays}
-	row, err := c.store.GetPITR(ctx, ss.svc.ID)
+	row, err := c.pitrRow(ctx, ss.svc.ID)
 	switch {
 	case err == nil:
 
-		out.Enabled, out.Days = row.Enabled && !c.isLeaving(ss.svc.ID), int(row.Days)
+		out.Enabled, out.Days = row.Enabled, int(row.Days)
 	case !store.IsNotFound(err):
 		return nil, err
 	}
