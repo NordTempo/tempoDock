@@ -8,6 +8,7 @@ import {
 import {
   MySQL,
   PostgreSQL,
+  SQLite,
   type SQLNamespace,
   sql,
 } from "@codemirror/lang-sql";
@@ -87,13 +88,18 @@ function namespace(tables: readonly DataTable[]): SQLNamespace {
   return out;
 }
 
+const dialects: Partial<Record<DataEngine, typeof PostgreSQL>> = {
+  mysql: MySQL,
+  libsql: SQLite,
+};
+
 const language = (tables: readonly DataTable[], dialect: DataEngine) =>
   dialect === "redis" || dialect === "mongodb"
     ? []
     : sql({
-        dialect: dialect === "mysql" ? MySQL : PostgreSQL,
+        dialect: dialects[dialect] ?? PostgreSQL,
         schema: namespace(tables),
-        defaultSchema: dialect === "mysql" ? tables[0]?.schema : "public",
+        defaultSchema: dialect === "postgres" ? "public" : tables[0]?.schema,
       });
 
 export function SqlEditor({

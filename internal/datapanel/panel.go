@@ -422,7 +422,15 @@ func (p *Panel[D]) Setup(ctx context.Context, a Actor, db *Database[D]) (apitype
 	if err := p.connect(ctx, tg); err != nil {
 		return apitypes.DataInfo{}, err
 	}
-	p.setRoles(tg, newRolePassword(), newRolePassword())
+	reader, writer := newRolePassword(), newRolePassword()
+	what := fmt.Sprintf("created or rotated %s, %s, %s and %s", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, data.RoleMonitor)
+	if s, ok := tg.eng.(data.SignsLogins); ok {
+		if reader, writer, err = s.Logins(tg.conn.Owner); err != nil {
+			return apitypes.DataInfo{}, p.dataError(db, err)
+		}
+		what = "signed a read-only and a read-write token"
+	}
+	p.setRoles(tg, reader, writer)
 	srv, err := tg.eng.Setup(ctx, tg.t, tg.conn.Owner, tg.t.Reader, tg.t.Writer)
 	if err != nil {
 		return apitypes.DataInfo{}, p.dataError(db, err)
@@ -439,8 +447,7 @@ func (p *Panel[D]) Setup(ctx context.Context, a Actor, db *Database[D]) (apitype
 		return apitypes.DataInfo{}, err
 	}
 	tg.access = &acc
-	p.audit(ctx, a, db, apitypes.AuditDataSetup, fmt.Sprintf("set up data access on %s: created or rotated %s, %s, %s and %s",
-		apitypes.ServerLabel(db.Engine, srv.Version), data.RoleReader, data.RoleWriter, data.RoleReaderMasked, data.RoleMonitor), nil)
+	p.audit(ctx, a, db, apitypes.AuditDataSetup, fmt.Sprintf("set up data access on %s: %s", apitypes.ServerLabel(db.Engine, srv.Version), what), nil)
 	if err := p.loadSensitive(ctx, tg); err != nil {
 		return apitypes.DataInfo{}, err
 	}

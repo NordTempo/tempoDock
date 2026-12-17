@@ -3,10 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,6 +12,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/data/libsql"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -236,9 +234,10 @@ const libSQLPort = 8080
 // libSQLTemplate is the libSQL server (sqld) template running image, the
 // project's own, standalone: one database, no gRPC port for replicas.
 // Its clients log in with a JWT only, so the generated password seeds an
-// Ed25519 key (libSQLKey): the server gets its public half
-// (SQLD_AUTH_JWT_KEY), apps a token with full access (LIBSQL_AUTH_TOKEN).
-// The start command runs as the image's sqld user, in /var/lib/sqld.
+// Ed25519 key, which Dock keeps (LIBSQL_SIGNING_KEY) to sign the Data
+// panel's tokens: the server gets its public half (SQLD_AUTH_JWT_KEY),
+// apps a token with full access (LIBSQL_AUTH_TOKEN). The start command
+// runs as the image's sqld user, in /var/lib/sqld.
 func libSQLTemplate(image string) dbTemplate {
 	return dbTemplate{
 		name: apitypes.TemplateLibSQL, title: "libSQL", license: "MIT", image: image,
@@ -247,29 +246,21 @@ func libSQLTemplate(image string) dbTemplate {
 		mountPath:   "/var/lib/sqld",
 		memoryMB:    256,
 		cmd:         fmt.Sprintf("exec /bin/sqld --db-path iku.db --http-listen-addr 0.0.0.0:%d --no-welcome", libSQLPort),
+		database:    apitypes.DatabaseLibSQL,
 		backup:      apitypes.BackupLibSQL,
 		vars: func(svc, password string) map[string]string {
-			public, token := libSQLKey(password)
+			key := libsql.SigningKey(password)
+			public, _ := libsql.PublicKey(key)
+			token, _ := libsql.Token(key, false)
 			return map[string]string{
-				"SQLD_AUTH_JWT_KEY": public,
-				"LIBSQL_AUTH_TOKEN": token,
-				"LIBSQL_URL":        fmt.Sprintf("http://%s:%d", svc, libSQLPort),
+				"LIBSQL_SIGNING_KEY": key,
+				"SQLD_AUTH_JWT_KEY":  public,
+				"LIBSQL_AUTH_TOKEN":  token,
+				"LIBSQL_URL":         fmt.Sprintf("http://%s:%d", svc, libSQLPort),
 			}
 		},
 		exports: []string{"LIBSQL_URL", "LIBSQL_AUTH_TOKEN"},
 	}
-}
-
-// libSQLKey derives a libSQL server's Ed25519 key from password and
-// answers its public half, as the server reads it (URL-safe base64), and
-// a token it signed: full access ("a": "rw"), no expiry, like a password.
-func libSQLKey(password string) (public, token string) {
-	seed := sha256.Sum256([]byte("dock libsql\x00" + password))
-	key := ed25519.NewKeyFromSeed(seed[:])
-	enc := base64.RawURLEncoding
-	signed := enc.EncodeToString([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + enc.EncodeToString([]byte(`{"a":"rw"}`))
-	pub, _ := key.Public().(ed25519.PublicKey)
-	return enc.EncodeToString(pub), signed + "." + enc.EncodeToString(ed25519.Sign(key, []byte(signed)))
 }
 
 func templateOf(s store.Service) (dbTemplate, bool) {

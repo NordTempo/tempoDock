@@ -96,7 +96,7 @@ func (c *Core) tunnelTarget(ctx context.Context, ss svcScope, withURL bool) (tun
 			return tunnelTarget{}, err
 		}
 		t := tunnelTarget{serverID: conn.serverID, containerID: conn.containerID, port: conn.port, engine: engine, user: conn.owner.User, database: conn.database}
-		if withURL {
+		if withURL && engine != apitypes.EngineLibSQL {
 			u := url.URL{Scheme: engineConns[engine].schemes[0], User: url.UserPassword(conn.owner.User, conn.owner.Password),
 				Host: net.JoinHostPort(ss.svc.Name, strconv.Itoa(conn.port)), Path: "/" + conn.database}
 			t.url = u.String()

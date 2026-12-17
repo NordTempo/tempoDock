@@ -50,4 +50,10 @@ export const engines: Record<
     health: ["overview", "sessions"],
     healthLabels: { sessions: "Operations" },
   },
+  libsql: {
+    tabs: ["tables", "sql", "schema", "changes"],
+    dialect: "libsql",
+    nouns: { row: "row", table: "table" },
+    health: [],
+  },
 };

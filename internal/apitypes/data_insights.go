@@ -26,13 +26,15 @@ const (
 var DataInsightViews = []DataInsightView{InsightOverview, InsightQueries, InsightSessions, InsightTables, InsightIndexes, InsightKeys}
 
 // InsightViewsOf lists the views an engine has: tables and indexes for
-// the SQL engines, keys for Redis.
+// the SQL engines, keys for Redis, none for libSQL.
 func InsightViewsOf(e DataEngine) []DataInsightView {
 	switch e {
 	case EngineRedis:
 		return []DataInsightView{InsightOverview, InsightQueries, InsightSessions, InsightKeys}
 	case EngineMongoDB:
 		return []DataInsightView{InsightOverview, InsightSessions}
+	case EngineLibSQL:
+		return nil
 	default:
 		return DataInsightViews[:5]
 	}
@@ -85,7 +87,7 @@ type DataInsightsRequest struct {
 // DataInsights is how a database is doing right now (GET /data/insights).
 // Only the requested views are set.
 type DataInsights struct {
-	Engine DataEngine `json:"engine" enum:"postgres,mysql,redis,mongodb"`
+	Engine DataEngine `json:"engine" enum:"postgres,mysql,redis,mongodb,libsql"`
 	ReadAt time.Time  `json:"read_at"`
 	// Since is when the counters (calls, scans, cache hits) started
 	// counting, at the latest: their last reset, else the server's start.

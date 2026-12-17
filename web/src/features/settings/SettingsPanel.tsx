@@ -852,6 +852,7 @@ const databaseChoices: { value: DatabaseSetting; label: string }[] = [
   { value: "mysql", label: "mysql" },
   { value: "redis", label: "redis" },
   { value: "mongodb", label: "mongodb" },
+  { value: "libsql", label: "libsql" },
   { value: "none", label: "none" },
 ];
 
@@ -860,6 +861,7 @@ const engineNames: Record<NonNullable<Service["data_engine"]>, string> = {
   mysql: "MySQL or MariaDB",
   redis: "Redis or Valkey",
   mongodb: "MongoDB",
+  libsql: "libSQL",
 };
 
 function detectedText(service: Service) {
