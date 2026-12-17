@@ -281,7 +281,7 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan p
 		Network: networkName(to.envScope), Dock: true,
 		Mounts: []node.Mount{{Volume: vol, Path: t.mountPath}},
 	}
-	out, err := c.runResticJob(ctx, to.env.ServerID, rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
 	return jobLog(spec.Env, out), err
 }
 

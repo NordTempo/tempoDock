@@ -196,7 +196,7 @@ func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
 	case job.Env["PGHOST"] != "db" || job.Env["PGPASSWORD"] != pw || job.Env["PGDATABASE"] != "app" || job.Env["DOCK_TAG"] != backup.Tag(ss.svc.ID):
 		t.Errorf("env = %v", job.Env)
 	case !slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Path == backup.BinDir && m.ReadOnly }) ||
-		!slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Volume == h.c.localRepoVolume() }):
+		!slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Volume == h.c.jobrun.LocalRepoVolume() }):
 		t.Errorf("mounts = %+v", job.Mounts)
 	}
 

@@ -382,7 +382,7 @@ func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResul
 		return node.JobResult{}, err
 	}
 	spec := c.releaseJob(ss, r.rel, r.cfg, fmt.Sprintf("dock_p%d_e%d_s%d_run%d", ss.project.ID, ss.env.ID, ss.svc.ID, r.row.ID), r.row.Command)
-	if err := c.ensureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
 		return node.JobResult{}, err
 	}
 	if stream == nil {

@@ -119,7 +119,7 @@ func TestMoveBackups(t *testing.T) {
 		}
 	}
 	local := func(j *node.JobSpec) bool {
-		return j != nil && slices.ContainsFunc(j.Mounts, func(m node.Mount) bool { return m.Volume == h.c.localRepoVolume() })
+		return j != nil && slices.ContainsFunc(j.Mounts, func(m node.Mount) bool { return m.Volume == h.c.jobrun.LocalRepoVolume() })
 	}
 	if !local(copyJob) || copyJob.Env["RESTIC_FROM_REPOSITORY"] != backup.LocalPath || copyJob.Env["RESTIC_REPOSITORY"] != url || copyJob.Env["DOCK_RESTIC_OPTS"] != "-o s3.bucket-lookup=path" {
 		t.Errorf("copy job = %+v", copyJob)

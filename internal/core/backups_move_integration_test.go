@@ -109,7 +109,7 @@ func TestIntegrationMoveBackups(t *testing.T) {
 	}
 
 	// The local repository is empty, and new backups go to the bucket.
-	if out := runInVolume(t, docker, c.localRepoVolume(), "ls -A /repo | wc -l"); out != "0" {
+	if out := runInVolume(t, docker, c.jobrun.LocalRepoVolume(), "ls -A /repo | wc -l"); out != "0" {
 		t.Errorf("the local repository holds %s entries after the move", out)
 	}
 	run, err = c.RunBackup(ctx, testSystem, db)

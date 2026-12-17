@@ -32,6 +32,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
@@ -216,6 +217,7 @@ type Core struct {
 	channels  *channels.Service
 	sitewatch *sitewatch.Service
 	sites     *sites.Service
+	jobrun    *jobrun.Runner
 	retention *retention
 
 	heartbeat heartbeat
@@ -473,6 +475,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	c.jobrun = jobrun.New(jobrun.Deps{
+		Store: c.store, Host: jobrunHost{c}, Install: c.install,
+		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,
+	})
 	c.scans = scans.New(scans.Deps{
 		Store: c.store, Log: c.log, Host: scansHost{c}, Config: c.cfg.Scan, Tool: c.cfg.Backup.ResticImage,
 		DataDir: c.cfg.DataDir, Install: c.install, Quiet: o.ScanQuiet, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,

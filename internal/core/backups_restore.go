@@ -275,7 +275,7 @@ func (r *restore) run(ctx context.Context, to svcScope, target backup.Source, mo
 		Image: jobImage(to), Labels: c.labels(to, 0), Env: backup.RestoreEnv(r.snapshot, target, repo), Script: script,
 		Network: networkName(to.envScope), Mounts: mounts,
 	}
-	out, err := c.runResticJob(ctx, to.env.ServerID, rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
 	r.log = jobLog(spec.Env, out)
 	return err
 }

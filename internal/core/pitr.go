@@ -333,7 +333,7 @@ func (c *Core) startArchiver(ctx context.Context, ss svcScope, row store.Pitr) e
 	if err := rt.EnsureNetwork(ctx, spec.Network, node.Labels{ControlPlane: c.install, Project: spec.Labels.Project, Environment: spec.Labels.Environment}); err != nil {
 		return c.nodeErr(ss.env.ServerID, err)
 	}
-	if err := c.ensureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
 		return err
 	}
 	if err := rt.EnsureSidecar(ctx, spec); err != nil {

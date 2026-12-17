@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -151,7 +152,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 		Env:    backup.ControlPlaneEnv(repo, backup.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}),
 		Script: backup.ControlPlaneScript(), Stdin: pr,
 	}
-	out, jobErr := c.runResticJob(ctx, c.localID, c.rt, repo, spec)
+	out, jobErr := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
 	_ = pr.CloseWithError(errJobEnded)
 	if werr := <-written; werr != nil && !errors.Is(werr, errJobEnded) {
 		return backup.Result{}, fmt.Errorf("write the control plane archive: %w", werr)
@@ -161,7 +162,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 	}
 	res, err := backup.ParseBackup(out)
 	if err != nil {
-		return res, fmt.Errorf("%w%s", err, withOutput(out))
+		return res, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
 	return res, nil
 }

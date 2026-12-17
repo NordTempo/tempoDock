@@ -218,7 +218,7 @@ func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string,
 		Image: c.cfg.Backup.ResticImage, Labels: c.labels(ss, 0), Env: backup.RestoreEnv(snapshot, backup.Source{}, repo),
 		Script: backup.VolumeRestoreScript, Network: networkName(ss.envScope), Mounts: mounts,
 	}
-	out, err := c.runResticJob(ctx, ss.env.ServerID, rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	return jobLog(spec.Env, out), err
 }
 

@@ -467,7 +467,7 @@ func (h *HostShell) wait(ctx context.Context, stream *node.JobStream) apitypes.H
 			return 0, err
 		}
 		image := c.cfg.Backup.ResticImage
-		if err := c.ensureImage(sctx, h.srv.ID, rt, image); err != nil {
+		if err := c.jobrun.EnsureImage(sctx, h.srv.ID, rt, image); err != nil {
 			return 0, err
 		}
 		return rt.HostShell(sctx, node.HostShellRequest{Image: image, Labels: node.Labels{ControlPlane: c.install}, Session: rand.Text(), Stream: stream})

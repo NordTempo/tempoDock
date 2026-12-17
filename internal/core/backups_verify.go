@@ -198,7 +198,7 @@ func (c *Core) checkJob(ctx context.Context, t checkTarget, id int64) error {
 	if repoLabel(set.Repository) != repoLabel(t.repository) {
 		return errors.New("the backups moved to other storage meanwhile")
 	}
-	_, err = c.runResticJob(ctx, t.serverID, rt, repo, node.JobSpec{
+	_, err = c.jobrun.Restic(ctx, t.serverID, rt, repo, node.JobSpec{
 		Name: fmt.Sprintf("dock_backup_check_%d", id), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install}, Script: backup.VerifyScript, Env: repo.Env(),
 	})

@@ -9,6 +9,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -175,18 +176,18 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pitr 
 		Script: backup.BaseScript(), Network: networkName(ss.envScope), Dock: true,
 		Mounts: []node.Mount{{Volume: vol.DockerName, Path: backup.BaseDir, ReadOnly: true}},
 	}
-	out, err := c.runResticJob(ctx, ss.env.ServerID, rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	log := jobLog(spec.Env, out)
 	if err != nil {
 		return walarchive.Base{}, backup.Result{}, log, err
 	}
 	res, err := backup.ParseBackup(out)
 	if err != nil {
-		return walarchive.Base{}, res, log, fmt.Errorf("%w%s", err, withOutput(out))
+		return walarchive.Base{}, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
 	base, err := walarchive.ParseBase(out)
 	if err != nil {
-		return base, res, log, fmt.Errorf("%w%s", err, withOutput(out))
+		return base, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
 	return base, res, log, nil
 }

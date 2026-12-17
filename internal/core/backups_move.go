@@ -230,7 +230,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 			Name: fmt.Sprintf("dock_backup_move_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 			Labels: node.Labels{ControlPlane: c.install}, Script: backup.CopyScript, Env: backup.CopyEnv(src.from, target),
 		}
-		out, err := c.runResticJob(ctx, src.serverID, rt, src.from, spec)
+		out, err := c.jobrun.Restic(ctx, src.serverID, rt, src.from, spec)
 		var listed map[string]string
 		if err == nil {
 			listed, err = backup.ParseMoved(out)
@@ -251,7 +251,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 
 	copies := map[string]string{}
 	if len(sources) > 0 {
-		out, err := c.runResticJob(ctx, c.localID, c.rt, target, node.JobSpec{
+		out, err := c.jobrun.Restic(ctx, c.localID, c.rt, target, node.JobSpec{
 			Name: fmt.Sprintf("dock_backup_move_check_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 			Labels: node.Labels{ControlPlane: c.install}, Script: backup.CheckScript, Env: target.Env(),
 		})
@@ -360,7 +360,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 
 func (c *Core) emptySource(ctx context.Context, src moveSource) error {
 	if src.from.Remote != nil {
-		_, err := c.runResticJob(ctx, c.localID, c.rt, src.from, node.JobSpec{
+		_, err := c.jobrun.Restic(ctx, c.localID, c.rt, src.from, node.JobSpec{
 			Name: fmt.Sprintf("dock_backup_move_empty_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 			Labels: node.Labels{ControlPlane: c.install}, Script: backup.PurgeScript, Env: src.from.Env(),
 		})
@@ -383,7 +383,7 @@ func (c *Core) emptySource(ctx context.Context, src moveSource) error {
 	if rt == nil {
 		return fmt.Errorf("server %s went offline", src.server)
 	}
-	_, err := c.runResticJob(ctx, src.serverID, rt, src.from, node.JobSpec{
+	_, err := c.jobrun.Restic(ctx, src.serverID, rt, src.from, node.JobSpec{
 		Name: fmt.Sprintf("dock_backup_move_empty_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install}, Script: backup.ClearLocalScript,
 	})

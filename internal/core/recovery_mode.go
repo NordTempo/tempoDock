@@ -8,6 +8,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -121,13 +122,13 @@ func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (ma
 		Name: fmt.Sprintf("dock_recovery_list_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install}, Env: repo.Env(), Script: backup.NewestScript,
 	}
-	out, err := c.runResticJob(ctx, c.localID, c.rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
 	if err != nil {
 		return nil, fmt.Errorf("read the backup repository %s: %w", repoLabel(set.Repository), err)
 	}
 	newest, err := backup.ParseNewest(out)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w%s", repoLabel(set.Repository), err, withOutput(out))
+		return nil, fmt.Errorf("read the backup repository %s: %w%s", repoLabel(set.Repository), err, jobrun.WithOutput(out))
 	}
 	return newest, nil
 }
