@@ -144,17 +144,14 @@ func (s *Service) Query(ctx context.Context, site Site, q StatsQuery) (analytics
 	return analytics.Query{Site: site.Row.ID, From: from, To: to, Filters: filters}, nil
 }
 
-// BucketFor is the series' bucket for q's range: hours up to two days,
-// else days.
-func BucketFor(q analytics.Query) string {
+func bucketFor(q analytics.Query) string {
 	if q.To-q.From <= 2*24*time.Hour.Milliseconds() {
 		return "hour"
 	}
 	return "day"
 }
 
-// CountPoints is ps as the API shows them.
-func CountPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
+func countPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
 	out := make([]apitypes.CountPoint, len(ps))
 	for i, p := range ps {
 		out[i] = apitypes.CountPoint(p)
@@ -165,16 +162,14 @@ func CountPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
 // RetentionNotice says, if a view from from on reaches past the site's
 // event retention, that it sees only the retained days.
 func (s *Service) RetentionNotice(ctx context.Context, site Site, from int64) (string, error) {
-	days, cutoff, err := s.EventRetention(ctx, site)
+	days, cutoff, err := s.eventRetention(ctx, site)
 	if err != nil || from >= cutoff {
 		return "", err
 	}
 	return fmt.Sprintf("this view only sees the last %d days, the site's event retention", days), nil
 }
 
-// EventRetention is how many days of the site's raw events the store
-// keeps, and the Unix ms they reach back to now.
-func (s *Service) EventRetention(ctx context.Context, site Site) (int, int64, error) {
+func (s *Service) eventRetention(ctx context.Context, site Site) (int, int64, error) {
 	set, err := s.d.Host.Settings(ctx, site.Row)
 	if err != nil {
 		return 0, 0, err

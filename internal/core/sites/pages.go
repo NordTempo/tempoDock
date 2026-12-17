@@ -22,7 +22,7 @@ func (s *Service) Pages(ctx context.Context, site Site, q StatsQuery, limit int)
 	if err != nil {
 		return apitypes.SitePages{}, err
 	}
-	out := apitypes.SitePages{Site: site.Row.Name, From: query.From, To: query.To, Bucket: BucketFor(query), Pages: []apitypes.SitePage{}}
+	out := apitypes.SitePages{Site: site.Row.Name, From: query.From, To: query.To, Bucket: bucketFor(query), Pages: []apitypes.SitePage{}}
 	if out.Notice, err = s.RetentionNotice(ctx, site, query.From); err != nil {
 		return out, err
 	}
@@ -38,7 +38,7 @@ func (s *Service) Pages(ctx context.Context, site Site, q StatsQuery, limit int)
 	}
 	for _, p := range pages {
 		out.Pages = append(out.Pages, apitypes.SitePage{Path: p.Path, Visitors: p.Visitors, Views: p.Views, Entries: p.Entries,
-			Bounces: p.Bounces, Exits: p.Exits, TimeOnPageMs: p.TimeOnPage, LCPMs: p.LCP, Series: CountPoints(p.Series)})
+			Bounces: p.Bounces, Exits: p.Exits, TimeOnPageMs: p.TimeOnPage, LCPMs: p.LCP, Series: countPoints(p.Series)})
 	}
 	return out, nil
 }
@@ -51,7 +51,7 @@ func (s *Service) Events(ctx context.Context, site Site, q StatsQuery, limit int
 	if err != nil {
 		return apitypes.SiteEvents{}, err
 	}
-	out := apitypes.SiteEvents{Site: site.Row.Name, From: query.From, To: query.To, Bucket: BucketFor(query), Events: []apitypes.SiteEvent{}}
+	out := apitypes.SiteEvents{Site: site.Row.Name, From: query.From, To: query.To, Bucket: bucketFor(query), Events: []apitypes.SiteEvent{}}
 	if out.Notice, err = s.RetentionNotice(ctx, site, query.From); err != nil {
 		return out, err
 	}
@@ -69,7 +69,7 @@ func (s *Service) Events(ctx context.Context, site Site, q StatsQuery, limit int
 	before := map[string]int64{}
 	prev := query
 	prev.From, prev.To = query.From-(query.To-query.From), query.From
-	_, cutoff, err := s.EventRetention(ctx, site)
+	_, cutoff, err := s.eventRetention(ctx, site)
 	if err != nil {
 		return out, err
 	}
@@ -87,7 +87,7 @@ func (s *Service) Events(ctx context.Context, site Site, q StatsQuery, limit int
 	}
 	for _, e := range events {
 		out.Events = append(out.Events, apitypes.SiteEvent{Name: e.Name, Count: e.Count, Visitors: e.Visitors,
-			Previous: before[e.Name], Series: CountPoints(e.Series)})
+			Previous: before[e.Name], Series: countPoints(e.Series)})
 	}
 	return out, nil
 }

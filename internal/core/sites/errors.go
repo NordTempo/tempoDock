@@ -165,9 +165,9 @@ func (s *Service) Error(ctx context.Context, site Site, group string, q StatsQue
 	labels := s.ReleaseLabels(ctx, ids)
 	out := apitypes.SiteError{Site: r.site.Row.Name, From: r.query.From, To: r.query.To, Bucket: r.bucket,
 		ErrorGroup: toErrorGroup(d.ErrorGroup, labels), Stack: d.Stack,
-		Pages: s.Rows(ctx, analytics.DimPage, d.Pages), Browsers: s.Rows(ctx, analytics.DimBrowser, d.Browsers),
-		OS: s.Rows(ctx, analytics.DimOS, d.OS), Devices: s.Rows(ctx, analytics.DimDevice, d.Devices),
-		Releases: s.Rows(ctx, analytics.DimRelease, d.Releases), Recent: []apitypes.ErrorOccurrence{}}
+		Pages: s.rows(ctx, analytics.DimPage, d.Pages), Browsers: s.rows(ctx, analytics.DimBrowser, d.Browsers),
+		OS: s.rows(ctx, analytics.DimOS, d.OS), Devices: s.rows(ctx, analytics.DimDevice, d.Devices),
+		Releases: s.rows(ctx, analytics.DimRelease, d.Releases), Recent: []apitypes.ErrorOccurrence{}}
 	for _, o := range d.Recent {
 		out.Recent = append(out.Recent, apitypes.ErrorOccurrence{At: time.UnixMilli(o.Time).UTC(), Path: o.Path, Browser: o.Browser,
 			BrowserVersion: o.BrowserVersion, OS: o.OS, Device: o.Device, Country: o.Country, Release: labels[o.Release], Session: o.Session,
@@ -233,7 +233,7 @@ func (s *Service) Vitals(ctx context.Context, site Site, v VitalsQuery, q StatsQ
 				rows[i].Value = vr.Value
 			}
 			labels = map[string]string{}
-			for _, l := range s.Rows(ctx, d, rows) {
+			for _, l := range s.rows(ctx, d, rows) {
 				labels[l.Value] = l.Label
 			}
 		}

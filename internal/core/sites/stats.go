@@ -80,7 +80,7 @@ func (s *Service) Stats(ctx context.Context, site Site, q StatsQuery) (apitypes.
 			out.Series = append(out.Series, apitypes.AnalyticsPoint(p))
 		}
 		for _, dim := range dashboardDimensions {
-			out.Breakdowns[string(dim)] = s.Rows(ctx, dim, d.Breakdowns[dim])
+			out.Breakdowns[string(dim)] = s.rows(ctx, dim, d.Breakdowns[dim])
 		}
 		if len(q.Filters) == 0 && from >= (t.Unix()-int64(s.d.TrafficKept/time.Second))*1000 {
 			out.Missed = s.missed(ctx, cl, site.Row, from, to, moved)
@@ -180,7 +180,7 @@ func (s *Service) Breakdown(ctx context.Context, site Site, dim analytics.Dimens
 	if err != nil {
 		return apitypes.SiteBreakdown{}, err
 	}
-	return apitypes.SiteBreakdown{Dimension: string(dim), Rows: s.Rows(ctx, dim, rows)}, nil
+	return apitypes.SiteBreakdown{Dimension: string(dim), Rows: s.rows(ctx, dim, rows)}, nil
 }
 
 // ToOverview is a store's overview as the API shows it.
@@ -189,9 +189,7 @@ func ToOverview(o analytics.Overview) apitypes.AnalyticsOverview {
 		BounceRate: o.BounceRate, DurationMS: o.Duration, Events: o.Events}
 }
 
-// Rows is a breakdown's rows as the API shows them, services and
-// releases labelled with their names.
-func (s *Service) Rows(ctx context.Context, d analytics.Dimension, rows []analytics.Row) []apitypes.AnalyticsRow {
+func (s *Service) rows(ctx context.Context, d analytics.Dimension, rows []analytics.Row) []apitypes.AnalyticsRow {
 	out := make([]apitypes.AnalyticsRow, len(rows))
 	for i, r := range rows {
 		out[i] = apitypes.AnalyticsRow{Value: r.Value, Visitors: r.Visitors, Count: r.Count}
