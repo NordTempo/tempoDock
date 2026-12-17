@@ -278,11 +278,11 @@ func TestStatusDaysFromDowns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
+	comps, err := h.c.pages.Compute(h.ctx, p, nil, at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	days := comps[0].days
+	days := comps[0].Days
 	yd, bd := days[len(days)-2], days[len(days)-3]
 	if !yd.Outage || yd.DownMinutes != 3 || yd.Uptime == nil || math.Abs(*yd.Uptime-100*(1-180.0/86400)) > 1e-9 {
 		t.Errorf("yesterday = %+v, want 3 minutes down", yd)
@@ -324,12 +324,12 @@ func TestStatusDownStopsAtArchive(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_events (check_id, kind, started_at) VALUES (?, 'down', ?)`, checks[1].ID, at.Add(-10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
+	comps, err := h.c.pages.Compute(h.ctx, p, nil, at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	minutes := 0
-	for _, d := range comps[0].days {
+	for _, d := range comps[0].Days {
 		minutes += d.DownMinutes
 	}
 	if minutes < 19 || minutes > 20 {
@@ -339,10 +339,10 @@ func TestStatusDownStopsAtArchive(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, `DELETE FROM uptime_events WHERE check_id = ?`, checks[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if comps, err = h.c.computeStatus(h.ctx, p, nil, at, nil); err != nil {
+	if comps, err = h.c.pages.Compute(h.ctx, p, nil, at, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range comps[0].days {
+	for _, d := range comps[0].Days {
 		if d.Outage || d.DownMinutes != 0 {
 			t.Fatalf("%+v: a down after the archive counted", d)
 		}

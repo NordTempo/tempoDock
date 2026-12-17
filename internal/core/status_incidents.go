@@ -12,8 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/alerts"
-	"github.com/NordTempo/tempoDock/internal/core/uptime"
+	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -34,28 +33,8 @@ const (
 	statusMaxTitle   = 120
 	statusMaxMessage = 5000
 
-	statusHistoryMax = 500
-	statusFeedMax    = 50
-
 	statusDraftBy = "Dock"
 )
-
-type statusIncident struct {
-	row store.StatusIncident
-
-	alert        *apitypes.IncidentAlert
-	alertProject int64
-	impacts      []statusImpact
-	updates      []store.StatusUpdate
-}
-
-type statusImpact struct {
-	component int64
-	name      string
-	impact    apitypes.ComponentStatus
-}
-
-func (i statusIncident) published() bool { return i.row.State != string(apitypes.IncidentDraft) }
 
 func newPublicID() string { return strings.ToLower(rand.Text()[:10]) }
 
@@ -73,180 +52,19 @@ func ValidPublicID(s string) bool {
 	return true
 }
 
-func (c *Core) loadStatusIncidents(ctx context.Context, pageID int64, since time.Time) ([]statusIncident, error) {
-	rows, err := c.store.ListStatusIncidents(ctx, store.ListStatusIncidentsParams{PageID: pageID, Since: &since})
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	impacts, err := c.store.ListStatusImpacts(ctx, store.ListStatusImpactsParams{PageID: pageID, Since: &since})
-	if err != nil {
-		return nil, err
-	}
-	updates, err := c.store.ListStatusUpdates(ctx, store.ListStatusUpdatesParams{PageID: pageID, Since: &since})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]statusIncident, len(rows))
-	index := make(map[int64]int, len(rows))
-	for i, r := range rows {
-		out[i] = statusIncident{row: r.StatusIncident}
-		if r.AlertKind != "" {
-			out[i].alert = &apitypes.IncidentAlert{Kind: apitypes.AlertKind(r.AlertKind), Title: r.AlertTitle}
-			if r.AlertProjectID != nil {
-				out[i].alertProject = *r.AlertProjectID
-			}
-			if r.AlertService != "" {
-				out[i].alert.Service = serviceKey(r.AlertProject, r.AlertEnvironment, r.AlertService)
-			}
-		}
-		index[r.StatusIncident.ID] = i
-	}
-	for _, im := range impacts {
-		if i, ok := index[im.IncidentID]; ok {
-			out[i].impacts = append(out[i].impacts, statusImpact{im.ComponentID, im.Name, apitypes.ComponentStatus(im.Impact)})
-		}
-	}
-	for _, u := range updates {
-		if i, ok := index[u.IncidentID]; ok {
-			out[i].updates = append(out[i].updates, u)
-		}
-	}
-	return out, nil
-}
-
-func (c *Core) loadIncident(ctx context.Context, row store.StatusIncident) (statusIncident, error) {
-	out := statusIncident{row: row}
-	impacts, err := c.store.ListIncidentImpacts(ctx, row.ID)
-	if err != nil {
-		return out, err
-	}
-	for _, im := range impacts {
-		out.impacts = append(out.impacts, statusImpact{im.ComponentID, im.Name, apitypes.ComponentStatus(im.Impact)})
-	}
-	if out.updates, err = c.store.ListIncidentUpdates(ctx, row.ID); err != nil {
-		return out, err
-	}
-	if row.AlertID != nil {
-		switch a, err := c.store.GetAlert(ctx, *row.AlertID); {
-		case err == nil:
-			out.alert = &apitypes.IncidentAlert{Kind: apitypes.AlertKind(a.Kind), Title: a.Title}
-			out.alertProject = alerts.ProjectOf(a)
-			if a.Service != "" {
-				out.alert.Service = serviceKey(a.Project, a.Environment, a.Service)
-			}
-		case !store.IsNotFound(err):
-			return out, err
-		}
-	}
-	return out, nil
-}
-
-func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at time.Time) {
-	index := make(map[int64]int, len(out))
-	for i, cc := range out {
-		index[cc.comp.ID] = i
-	}
-	var maint []statusIncident
-	for _, inc := range incs {
-		if inc.row.Kind == string(apitypes.KindMaintenance) {
-			maint = append(maint, inc)
-			continue
-		}
-		if !inc.published() {
-			continue
-		}
-		open := inc.row.ResolvedAt == nil
-		end := at.Unix()
-		if !open {
-			end = inc.row.ResolvedAt.Unix()
-		}
-		if end < since {
-			continue
-		}
-		first := max(0, (inc.row.StartsAt.Unix()-since)/uptime.Day)
-		last := min(apitypes.StatusDays-1, (end-since)/uptime.Day)
-		for _, im := range inc.impacts {
-			i, ok := index[im.component]
-			if !ok {
-				continue
-			}
-			if open {
-				out[i].status = worseStatus(out[i].status, im.impact)
-			}
-			for d := first; d <= last; d++ {
-				day := &out[i].days[d]
-				if statusRank[im.impact] > statusRank[day.Impact] {
-					day.Impact, day.Incident = im.impact, inc.row.Title
-				}
-			}
-		}
-	}
-
-	for _, w := range maint {
-		var end int64
-		switch apitypes.IncidentState(w.row.State) {
-		case apitypes.MaintenanceInProgress:
-			end = at.Unix()
-		case apitypes.MaintenanceCompleted:
-			end = w.row.ResolvedAt.Unix()
-		default:
-			continue
-		}
-		if end < since {
-			continue
-		}
-		first := max(0, (w.row.StartsAt.Unix()-since)/uptime.Day)
-		last := min(apitypes.StatusDays-1, (end-since)/uptime.Day)
-		for _, im := range w.impacts {
-			i, ok := index[im.component]
-			if !ok {
-				continue
-			}
-			if w.row.State == string(apitypes.MaintenanceInProgress) {
-				out[i].status = apitypes.StatusMaintenance
-			}
-			for d := first; d <= last; d++ {
-				out[i].days[d].Maintenance = true
-			}
-		}
-	}
-}
-
-func toStatusIncident(a Actor, inc statusIncident, slug, url string) apitypes.StatusIncident {
-	r := inc.row
+func toStatusIncident(a Actor, inc status.Incident, slug, url string) apitypes.StatusIncident {
+	r := inc.Row
 	out := apitypes.StatusIncident{ID: r.PublicID, Page: slug, Kind: apitypes.IncidentKind(r.Kind), EndsAt: r.EndsAt, Title: r.Title, State: apitypes.IncidentState(r.State),
-		Components: toImpacts(inc.impacts), Draft: r.Draft, StartedAt: r.StartsAt, PublishedAt: r.PublishedAt,
-		ResolvedAt: r.ResolvedAt, CreatedBy: r.CreatedBy, Alert: inc.alert, Updates: make([]apitypes.IncidentUpdate, len(inc.updates))}
-	if inc.alert != nil && !a.canSee(a.OrgID, inc.alertProject, 0) {
+		Components: status.Impacts(inc.Impacts), Draft: r.Draft, StartedAt: r.StartsAt, PublishedAt: r.PublishedAt,
+		ResolvedAt: r.ResolvedAt, CreatedBy: r.CreatedBy, Alert: inc.Alert, Updates: make([]apitypes.IncidentUpdate, len(inc.Updates))}
+	if inc.Alert != nil && !a.canSee(a.OrgID, inc.AlertProject, 0) {
 		out.Alert = nil
 	}
-	if inc.published() && url != "" {
+	if inc.Published() && url != "" {
 		out.URL = url + "/incidents/" + r.PublicID
 	}
-	for i, u := range inc.updates {
+	for i, u := range inc.Updates {
 		out.Updates[i] = apitypes.IncidentUpdate{ID: u.ID, State: apitypes.IncidentState(u.State), Message: u.Body, At: u.At, By: u.CreatedBy, EditedAt: u.EditedAt}
-	}
-	return out
-}
-
-func toImpacts(ims []statusImpact) []apitypes.StatusImpact {
-	out := make([]apitypes.StatusImpact, len(ims))
-	for i, im := range ims {
-		out[i] = apitypes.StatusImpact{Component: im.name, Impact: im.impact}
-	}
-	return out
-}
-
-func toPublicIncident(inc statusIncident) apitypes.PublicIncident {
-	r := inc.row
-	out := apitypes.PublicIncident{ID: r.PublicID, Title: r.Title, Kind: apitypes.IncidentKind(r.Kind), EndsAt: r.EndsAt, State: apitypes.IncidentState(r.State),
-		Components: toImpacts(inc.impacts), StartedAt: r.StartsAt, ResolvedAt: r.ResolvedAt,
-		Updates: make([]apitypes.PublicUpdate, len(inc.updates))}
-	for i, u := range inc.updates {
-		out.Updates[len(inc.updates)-1-i] = apitypes.PublicUpdate{State: apitypes.IncidentState(u.State), Message: u.Body, At: u.At, Edited: u.EditedAt != nil}
 	}
 	return out
 }
@@ -276,7 +94,7 @@ func (c *Core) loadIncidentFor(ctx context.Context, a Actor, id string, need api
 	return row.StatusIncident, row.StatusPage, nil
 }
 
-func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, in []apitypes.StatusImpact, kind apitypes.IncidentKind) ([]statusImpact, error) {
+func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, in []apitypes.StatusImpact, kind apitypes.IncidentKind) ([]status.Impact, error) {
 	if len(in) == 0 {
 		return nil, c.checkIncidentScope(ctx, a, p, nil)
 	}
@@ -288,7 +106,7 @@ func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, 
 	for _, comp := range comps {
 		byName[strings.ToLower(comp.Name)] = comp
 	}
-	out := make([]statusImpact, 0, len(in))
+	out := make([]status.Impact, 0, len(in))
 	seen := map[int64]bool{}
 	for _, im := range in {
 		comp, ok := byName[strings.ToLower(strings.TrimSpace(im.Component))]
@@ -307,12 +125,12 @@ func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, 
 			return nil, invalid("component %q is named twice", comp.Name)
 		}
 		seen[comp.ID] = true
-		out = append(out, statusImpact{comp.ID, comp.Name, im.Impact})
+		out = append(out, status.Impact{Component: comp.ID, Name: comp.Name, Impact: im.Impact})
 	}
 	return out, c.checkIncidentScope(ctx, a, p, out)
 }
 
-func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPage, ims []statusImpact) error {
+func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPage, ims []status.Impact) error {
 	// A person whose grants post on less than the whole org is limited
 	// like a token (ADR 0080): to what they post for.
 	granted := a.hasGrants && !a.covers(1<<PermStatusPagesPost, 0, 0, uint8(allKinds))
@@ -338,8 +156,8 @@ func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPa
 			a.holdsAt(PermStatusPagesPost, s.ProjectID, s.EnvironmentID, kinds[s.EnvironmentID])
 	}
 	for _, im := range ims {
-		if !ok[im.component] {
-			return errf(apitypes.CodeForbidden, "%s can't speak for component %q: it isn't built only from what %s posts for; ask someone who posts for all of it", a, im.name, a)
+		if !ok[im.Component] {
+			return errf(apitypes.CodeForbidden, "%s can't speak for component %q: it isn't built only from what %s posts for; ask someone who posts for all of it", a, im.Name, a)
 		}
 	}
 	return nil
@@ -461,12 +279,12 @@ func incidentNext(r store.StatusIncident) store.UpdateStatusIncidentParams {
 		EndsAt: r.EndsAt, PublishedAt: r.PublishedAt, ResolvedAt: r.ResolvedAt}
 }
 
-func writeImpacts(ctx context.Context, q *store.Queries, id int64, ims []statusImpact) error {
+func writeImpacts(ctx context.Context, q *store.Queries, id int64, ims []status.Impact) error {
 	if err := q.DeleteIncidentImpacts(ctx, id); err != nil {
 		return err
 	}
 	for _, im := range ims {
-		if err := q.CreateIncidentImpact(ctx, store.CreateIncidentImpactParams{IncidentID: id, ComponentID: im.component, Impact: string(im.impact)}); err != nil {
+		if err := q.CreateIncidentImpact(ctx, store.CreateIncidentImpactParams{IncidentID: id, ComponentID: im.Component, Impact: string(im.Impact)}); err != nil {
 			return err
 		}
 	}
@@ -474,7 +292,7 @@ func writeImpacts(ctx context.Context, q *store.Queries, id int64, ims []statusI
 }
 
 func (c *Core) incidentView(ctx context.Context, a Actor, p store.StatusPage, row store.StatusIncident) (apitypes.StatusIncident, error) {
-	inc, err := c.loadIncident(ctx, row)
+	inc, err := c.pages.Incident(ctx, row)
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
@@ -508,11 +326,11 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	inc, err := c.loadIncident(ctx, row)
+	inc, err := c.pages.Incident(ctx, row)
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	if err := c.checkIncidentScope(ctx, a, p, inc.impacts); err != nil {
+	if err := c.checkIncidentScope(ctx, a, p, inc.Impacts); err != nil {
 		return apitypes.StatusIncident{}, err
 	}
 	next := incidentNext(row)
@@ -553,7 +371,7 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 		}
 	}
 	if req.Draft != nil {
-		if inc.published() {
+		if inc.Published() {
 			return apitypes.StatusIncident{}, conflict("incident %s is published, so it has no draft; post an update instead", row.PublicID)
 		}
 		d, err := cleanMessage(*req.Draft)
@@ -565,7 +383,7 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 			changes = append(changes, "draft words")
 		}
 	}
-	var ims []statusImpact
+	var ims []status.Impact
 	if req.Components != nil {
 		if ims, err = c.resolveImpacts(ctx, a, p, *req.Components, apitypes.IncidentKind(row.Kind)); err != nil {
 			return apitypes.StatusIncident{}, err
@@ -574,7 +392,7 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 	}
 
 	if maint && (req.StartsAt != nil || req.EndsAt != nil || req.Components != nil) {
-		covers := inc.impacts
+		covers := inc.Impacts
 		if req.Components != nil {
 			covers = ims
 		}
@@ -611,13 +429,13 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 	return c.GetIncident(ctx, a, row.PublicID)
 }
 
-func impactsText(ims []statusImpact) string {
+func impactsText(ims []status.Impact) string {
 	if len(ims) == 0 {
 		return "none"
 	}
 	parts := make([]string, len(ims))
 	for i, im := range ims {
-		parts[i] = im.name + " " + string(im.impact)
+		parts[i] = im.Name + " " + string(im.Impact)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -651,14 +469,14 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 	if msg == "" {
 		return apitypes.StatusIncident{}, invalid("an update needs a message: what the public reads")
 	}
-	inc, err := c.loadIncident(ctx, row)
+	inc, err := c.pages.Incident(ctx, row)
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	if err := c.checkIncidentScope(ctx, a, p, inc.impacts); err != nil {
+	if err := c.checkIncidentScope(ctx, a, p, inc.Impacts); err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	var ims []statusImpact
+	var ims []status.Impact
 	if req.Components != nil {
 		if ims, err = c.resolveImpacts(ctx, a, p, *req.Components, apitypes.IncidentKind(row.Kind)); err != nil {
 			return apitypes.StatusIncident{}, err
@@ -667,7 +485,7 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 
 	if maint && (req.State == apitypes.MaintenanceInProgress || req.State == apitypes.MaintenanceScheduled) &&
 		(action == "maintenance.start" || req.Components != nil) {
-		covers := inc.impacts
+		covers := inc.Impacts
 		if req.Components != nil {
 			covers = ims
 		}
@@ -676,7 +494,7 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 		}
 	}
 	t := now()
-	wasDraft := !inc.published()
+	wasDraft := !inc.Published()
 	next := incidentNext(row)
 	next.State, next.Draft = string(req.State), ""
 	if wasDraft {
@@ -749,11 +567,11 @@ func (c *Core) EditIncidentUpdate(ctx context.Context, a Actor, id string, updat
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	inc, err := c.loadIncident(ctx, row)
+	inc, err := c.pages.Incident(ctx, row)
 	if err != nil {
 		return apitypes.StatusIncident{}, err
 	}
-	if err := c.checkIncidentScope(ctx, a, p, inc.impacts); err != nil {
+	if err := c.checkIncidentScope(ctx, a, p, inc.Impacts); err != nil {
 		return apitypes.StatusIncident{}, err
 	}
 	msg, err := cleanMessage(req.Message)
@@ -822,7 +640,7 @@ func (c *Core) statusAlertOpened(ctx context.Context, al store.Alert) {
 	}
 	type draft struct {
 		page  store.StatusDraftTargetsRow
-		ims   []statusImpact
+		ims   []status.Impact
 		names []string
 	}
 	var drafts []*draft
@@ -836,7 +654,7 @@ func (c *Core) statusAlertOpened(ctx context.Context, al store.Alert) {
 			drafts = append(drafts, &draft{page: t})
 		}
 		d := drafts[len(drafts)-1]
-		d.ims = append(d.ims, statusImpact{t.ComponentID, t.Name, impact})
+		d.ims = append(d.ims, status.Impact{Component: t.ComponentID, Name: t.Name, Impact: impact})
 		d.names = append(d.names, t.Name)
 	}
 	for _, d := range drafts {
@@ -890,78 +708,23 @@ func (c *Core) statusAlertResolved(ctx context.Context, al store.Alert) {
 }
 
 // PublicStatusIncident is one published incident of the published page
-// with ID page, as anyone sees it. CodeNotFound for anything else.
+// with ID page, as anyone sees it, and the page's title. CodeNotFound for
+// anything else.
 func (c *Core) PublicStatusIncident(ctx context.Context, page int64, id string) (apitypes.PublicIncident, string, error) {
-	gone := notFound("no status page here")
 	if !ValidPublicID(id) {
-		return apitypes.PublicIncident{}, "", gone
+		return apitypes.PublicIncident{}, "", notFound("no status page here")
 	}
-	row, err := c.store.GetStatusIncident(ctx, id)
-	switch {
-	case store.IsNotFound(err):
-		return apitypes.PublicIncident{}, "", gone
-	case err != nil:
-		return apitypes.PublicIncident{}, "", err
-	case row.StatusPage.ID != page || !row.StatusPage.Published || row.StatusIncident.State == string(apitypes.IncidentDraft):
-		return apitypes.PublicIncident{}, "", gone
-	}
-	inc, err := c.loadIncident(ctx, row.StatusIncident)
-	if err != nil {
-		return apitypes.PublicIncident{}, "", err
-	}
-	return toPublicIncident(inc), row.StatusPage.Title, nil
+	return c.pages.PublicIncident(ctx, page, id)
 }
 
 // PublicStatusHistory is every published incident of the published page
-// with ID page, newest first, up to statusHistoryMax.
+// with ID page, newest first (status.Service.History).
 func (c *Core) PublicStatusHistory(ctx context.Context, page int64) (apitypes.PublicStatusHistory, error) {
-	p, err := c.publishedPage(ctx, page)
-	if err != nil {
-		return apitypes.PublicStatusHistory{}, err
-	}
-	rows, err := c.store.ListStatusHistory(ctx, store.ListStatusHistoryParams{PageID: p.ID, Max: statusHistoryMax + 1})
-	if err != nil {
-		return apitypes.PublicStatusHistory{}, err
-	}
-	out := apitypes.PublicStatusHistory{Title: p.Title, More: len(rows) > statusHistoryMax}
-	for _, r := range rows[:min(len(rows), statusHistoryMax)] {
-		out.Incidents = append(out.Incidents, apitypes.PublicIncident{ID: r.PublicID, Title: r.Title,
-			State: apitypes.IncidentState(r.State), StartedAt: r.StartsAt, ResolvedAt: r.ResolvedAt})
-	}
-	return out, nil
+	return c.pages.History(ctx, page)
 }
 
 // PublicStatusFeed is the newest posted updates of the published page
 // with ID page, for its Atom feed.
 func (c *Core) PublicStatusFeed(ctx context.Context, page int64) (apitypes.PublicStatusFeed, error) {
-	p, err := c.publishedPage(ctx, page)
-	if err != nil {
-		return apitypes.PublicStatusFeed{}, err
-	}
-	rows, err := c.store.ListStatusFeed(ctx, store.ListStatusFeedParams{PageID: p.ID, Max: statusFeedMax})
-	if err != nil {
-		return apitypes.PublicStatusFeed{}, err
-	}
-	out := apitypes.PublicStatusFeed{Title: p.Title, Updated: p.CreatedAt}
-	for _, r := range rows {
-		e := apitypes.PublicFeedEntry{Incident: r.PublicID, Title: r.Title, Update: r.ID,
-			State: apitypes.IncidentState(r.State), Message: r.Body, At: r.At, Edited: r.EditedAt != nil}
-		out.Entries = append(out.Entries, e)
-		updated := r.At
-		if r.EditedAt != nil {
-			updated = *r.EditedAt
-		}
-		if updated.After(out.Updated) {
-			out.Updated = updated
-		}
-	}
-	return out, nil
-}
-
-func (c *Core) publishedPage(ctx context.Context, id int64) (store.StatusPage, error) {
-	p, err := c.store.GetStatusPageByID(ctx, id)
-	if store.IsNotFound(err) || (err == nil && !p.Published) {
-		return p, notFound("no status page here")
-	}
-	return p, err
+	return c.pages.Feed(ctx, page)
 }

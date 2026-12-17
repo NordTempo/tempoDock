@@ -1,7 +1,6 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -12,7 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/uptime"
+	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -26,12 +25,7 @@ import (
 // when it is viewed after a change and serves the cached bytes
 // otherwise. A renamed page's old generated addresses answer 301 to its
 // address (StatusPageMoved) until another of the organization's pages
-// takes the name.
-//
-// A component's status is worked out from memory: the checks' states
-// (checkStatus), the open crash loop and unhealthy alerts, and whether
-// the environment is asleep. Its history is the checks' rows in
-// uptime_stats, whose day rows cover 90 days.
+// takes the name. What a page shows is worked out in internal/core/status.
 
 const (
 	statusMaxPages      = 5
@@ -698,246 +692,13 @@ func (c *Core) ListStatusSourceCandidates(ctx context.Context, a Actor) ([]apity
 	return out, nil
 }
 
-type statusComputed struct {
-	comp    store.StatusComponent
-	status  apitypes.ComponentStatus
-	sources []apitypes.StatusSource
-	uptime  *float64
-	days    []apitypes.StatusDay
-}
+type pagesHost struct{ c *Core }
 
-func statusSince(at time.Time) int64 {
-	today := at.Unix() - at.Unix()%uptime.Day
-	return today - (apitypes.StatusDays-1)*uptime.Day
-}
+var _ status.Host = pagesHost{}
 
-func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, at time.Time, incs []statusIncident) ([]statusComputed, error) {
-	comps, err := c.store.ListStatusComponents(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	srcs, err := c.store.ListStatusPageSources(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	since := statusSince(at)
-	dayRows, err := c.store.StatusPageDays(ctx, store.StatusPageDaysParams{PageID: p.ID, Since: since,
-		DayFrom: c.uptime.DayFrom(at), MinuteFrom: c.uptime.MinuteFrom(at)})
-	if err != nil {
-		return nil, err
-	}
-	// Days are coloured and their percentages worked out from the checks'
-	// confirmed downs (ADR 0073, day colours), not from probe counts:
-	// blips never count, and days from before blips were held back
-	// recolour at once.
-	outages, err := c.store.StatusPageOutages(ctx, store.StatusPageOutagesParams{PageID: p.ID, Since: new(time.Unix(since, 0))})
-	if err != nil {
-		return nil, err
-	}
-	type sums struct{ up, total int64 }
-	days := map[int64]map[int64]sums{}
-	for _, r := range dayRows {
-		if r.Day < since {
-			continue
-		}
-		if days[r.ComponentID] == nil {
-			days[r.ComponentID] = map[int64]sums{}
-		}
-		d := days[r.ComponentID][r.Day]
-		days[r.ComponentID][r.Day] = sums{d.up + r.Up, d.total + r.Total}
-	}
-	bySrc := map[int64][]store.ListStatusPageSourcesRow{}
-	var order []int64
-	for _, s := range srcs {
-		if _, ok := bySrc[s.SourceID]; !ok {
-			order = append(order, s.SourceID)
-		}
-		bySrc[s.SourceID] = append(bySrc[s.SourceID], s)
-	}
-	out := make([]statusComputed, len(comps))
-	index := make(map[int64]int, len(comps))
-	for i, comp := range comps {
-		out[i] = statusComputed{comp: comp, sources: []apitypes.StatusSource{}}
-		index[comp.ID] = i
-	}
-
-	type tally struct {
-		checks, down    int
-		seen            map[int64]bool
-		worst           apitypes.ComponentStatus
-		asleep, sources int
-	}
-	tallies := make([]tally, len(comps))
-	for _, id := range order {
-		rows := bySrc[id]
-		r := rows[0]
-		i, ok := index[r.ComponentID]
-		if !ok || r.OrgID != p.OrgID {
-			continue
-		}
-		src := apitypes.StatusSource{}
-		if r.SourceCheck != nil {
-			src.Check = *r.SourceCheck
-		} else {
-			src.Service = r.Project + "/" + r.Environment + "/" + r.Service
-		}
-		t := &tallies[i]
-		gone := r.ArchivedAt != nil || r.ProjectArchivedAt != nil || r.Preview
-		asleep := !gone && c.isAsleep(r.EnvironmentID)
-		switch {
-		case r.ArchivedAt != nil || r.ProjectArchivedAt != nil:
-			src.Problem = "archived"
-		case r.Preview:
-			src.Problem = "a preview"
-		case asleep:
-			src.Problem = "asleep"
-		}
-		for _, row := range rows {
-			if row.CheckID != 0 {
-				src.Checks++
-			}
-		}
-
-		if a != nil && r.ProjectID != 0 && !a.canSee(p.OrgID, r.ProjectID, r.EnvironmentID) {
-			src = apitypes.StatusSource{Hidden: true, Checks: src.Checks, Problem: src.Problem}
-		}
-		out[i].sources = append(out[i].sources, src)
-		if gone {
-			continue
-		}
-		t.sources++
-		if asleep {
-			t.asleep++
-			continue
-		}
-		if t.seen == nil {
-			t.seen = map[int64]bool{}
-		}
-		for _, row := range rows {
-			if row.CheckID == 0 || t.seen[row.CheckID] {
-				continue
-			}
-			t.seen[row.CheckID] = true
-			t.checks++
-			if state, _ := c.uptime.Status(row.CheckID); state == apitypes.UptimeDown {
-				t.down++
-			}
-		}
-		if r.SourceCheck == nil {
-			t.worst = worseStatus(t.worst, c.serviceHealth(r.ServiceID))
-		}
-	}
-	dates := make([]string, apitypes.StatusDays)
-	for d := range dates {
-		dates[d] = time.Unix(since+int64(d)*uptime.Day, 0).UTC().Format(time.DateOnly)
-	}
-	for i := range out {
-		t := tallies[i]
-		st := apitypes.StatusOperational
-		switch {
-		case !out[i].comp.Auto:
-		case t.sources > 0 && t.asleep == t.sources:
-			st = apitypes.StatusIdle
-		case t.checks > 0 && t.down == t.checks:
-			st = apitypes.StatusMajorOutage
-		case t.down > 0:
-			st = apitypes.StatusPartialOutage
-		}
-		if out[i].comp.Auto && st != apitypes.StatusIdle {
-			st = worseStatus(st, t.worst)
-		}
-		out[i].status = st
-	}
-	spans := map[int64][]downSpan{}
-	for _, o := range outages {
-		end := at
-		if o.EndedAt != nil {
-			end = *o.EndedAt
-		}
-
-		archived := false
-		for _, arch := range []*time.Time{o.ArchivedAt, o.ProjectArchivedAt} {
-			if arch != nil && arch.Before(end) {
-				end, archived = *arch, true
-			}
-		}
-		if archived && !o.StartedAt.Before(end) {
-			continue
-		}
-
-		spans[o.ComponentID] = append(spans[o.ComponentID], downSpan{o.StartedAt.Unix(), max(end.Unix(), o.StartedAt.Unix()+1)})
-	}
-	for i := range out {
-		id := out[i].comp.ID
-		down := dayDowntime(spans[id], since, at.Unix())
-		out[i].days = make([]apitypes.StatusDay, apitypes.StatusDays)
-		var shown, up int64
-		for d := range apitypes.StatusDays {
-			day := since + int64(d)*uptime.Day
-			out[i].days[d] = apitypes.StatusDay{Date: dates[d]}
-			if days[id][day].total == 0 && down[d] == 0 {
-				continue
-			}
-			length := min(at.Unix()-day, uptime.Day)
-			if length <= 0 {
-				continue
-			}
-			dn := min(down[d], length)
-			shown, up = shown+length, up+length-dn
-			out[i].days[d].Uptime = percent(length-dn, length)
-			if dn > 0 {
-				out[i].days[d].Outage, out[i].days[d].DownMinutes = true, int(max(dn/60, 1))
-			}
-		}
-		out[i].uptime = percent(up, shown)
-	}
-	applyIncidents(out, incs, since, at)
-	return out, nil
-}
-
-type downSpan struct{ start, end int64 }
-
-func dayDowntime(spans []downSpan, since, now int64) []int64 {
-	out := make([]int64, apitypes.StatusDays)
-	if len(spans) == 0 {
-		return out
-	}
-	slices.SortFunc(spans, func(a, b downSpan) int { return cmp.Compare(a.start, b.start) })
-	add := func(sp downSpan) {
-		for t := max(sp.start, since); t < min(sp.end, now); {
-			d := (t - since) / uptime.Day
-			if d >= int64(len(out)) {
-				return
-			}
-			next := min(since+(d+1)*uptime.Day, sp.end, now)
-			out[d] += next - t
-			t = next
-		}
-	}
-	now++
-	cur := spans[0]
-	for _, sp := range spans[1:] {
-		if sp.start <= cur.end {
-			cur.end = max(cur.end, sp.end)
-			continue
-		}
-		add(cur)
-		cur = sp
-	}
-	add(cur)
-	return out
-}
-
-var statusRank = map[apitypes.ComponentStatus]int{
-	"": 0, apitypes.StatusOperational: 1, apitypes.StatusIdle: 1, apitypes.StatusMaintenance: 2, apitypes.StatusDegraded: 3,
-	apitypes.StatusPartialOutage: 4, apitypes.StatusMajorOutage: 5,
-}
-
-func worseStatus(a, b apitypes.ComponentStatus) apitypes.ComponentStatus {
-	if statusRank[b] > statusRank[a] {
-		return b
-	}
-	return a
+func (h pagesHost) Asleep(envID int64) bool { return h.c.isAsleep(envID) }
+func (h pagesHost) Health(serviceID int64) apitypes.ComponentStatus {
+	return h.c.serviceHealth(serviceID)
 }
 
 func (c *Core) serviceHealth(serviceID int64) apitypes.ComponentStatus {
@@ -950,32 +711,22 @@ func (c *Core) serviceHealth(serviceID int64) apitypes.ComponentStatus {
 	return ""
 }
 
-func pageStatus(comps []statusComputed) apitypes.ComponentStatus {
-	st := apitypes.StatusOperational
-	for _, c := range comps {
-		if c.status != apitypes.StatusIdle {
-			st = worseStatus(st, c.status)
-		}
-	}
-	return st
-}
-
 func (c *Core) statusPage(ctx context.Context, a Actor, p store.StatusPage) (apitypes.StatusPage, error) {
 	base, err := c.publicBase(ctx)
 	if err != nil {
 		return apitypes.StatusPage{}, err
 	}
 	t := now()
-	incs, err := c.loadStatusIncidents(ctx, p.ID, time.Unix(statusSince(t), 0))
+	incs, err := c.pages.Incidents(ctx, p.ID, time.Unix(status.Since(t), 0))
 	if err != nil {
 		return apitypes.StatusPage{}, err
 	}
-	comps, err := c.computeStatus(ctx, p, &a, t, incs)
+	comps, err := c.pages.Compute(ctx, p, func(project, env int64) bool { return a.canSee(p.OrgID, project, env) }, t, incs)
 	if err != nil {
 		return apitypes.StatusPage{}, err
 	}
 	out := apitypes.StatusPage{StatusPageSummary: c.toStatusSummary(p, base, len(comps)), BaseDomain: base, Address: statusHostname(p.Slug, p.AddressKey, base), ShowUptime: p.ShowUptime, Drafts: p.Drafts,
-		Status: pageStatus(comps), Components: make([]apitypes.StatusComponent, len(comps)), Incidents: make([]apitypes.StatusIncident, len(incs))}
+		Status: status.PageStatus(comps), Components: make([]apitypes.StatusComponent, len(comps)), Incidents: make([]apitypes.StatusIncident, len(incs))}
 	if out.Hostname, err = c.statusHostnameView(ctx, p, base); err != nil {
 		return apitypes.StatusPage{}, err
 	}
@@ -987,77 +738,14 @@ func (c *Core) statusPage(ctx context.Context, a Actor, p store.StatusPage) (api
 		out.Incidents[i] = toStatusIncident(a, inc, p.Slug, url)
 	}
 	for i, cc := range comps {
-		out.Components[i] = apitypes.StatusComponent{ID: cc.comp.ID, Name: cc.comp.Name, Group: cc.comp.Grp, Description: cc.comp.Description,
-			Auto: cc.comp.Auto, Status: cc.status, Sources: cc.sources, Uptime: cc.uptime, Days: cc.days}
+		out.Components[i] = apitypes.StatusComponent{ID: cc.Row.ID, Name: cc.Row.Name, Group: cc.Row.Grp, Description: cc.Row.Description,
+			Auto: cc.Row.Auto, Status: cc.Status, Sources: cc.Sources, Uptime: cc.Uptime, Days: cc.Days}
 	}
 	return out, nil
 }
 
-// PublicStatusPage is what the published page with ID id shows anyone:
-// public names, statuses and percentages, nothing else. CodeNotFound
-// once it isn't published (any more). Anyone may ask; api.StatusPages
-// caches the answer.
+// PublicStatusPage is what the published page with ID id shows anyone
+// (status.Service.PublicPage).
 func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicStatusPage, error) {
-	p, err := c.store.GetStatusPageByID(ctx, id)
-	if store.IsNotFound(err) || (err == nil && !p.Published) {
-		return apitypes.PublicStatusPage{}, notFound("no status page here")
-	}
-	if err != nil {
-		return apitypes.PublicStatusPage{}, err
-	}
-	t := now()
-	incs, err := c.loadStatusIncidents(ctx, p.ID, time.Unix(statusSince(t), 0))
-	if err != nil {
-		return apitypes.PublicStatusPage{}, err
-	}
-	comps, err := c.computeStatus(ctx, p, nil, t, incs)
-	if err != nil {
-		return apitypes.PublicStatusPage{}, err
-	}
-	out := apitypes.PublicStatusPage{Title: p.Title, Status: pageStatus(comps), ShowUptime: p.ShowUptime, GeneratedAt: t}
-	recent := t.AddDate(0, 0, -apitypes.StatusRecentDays)
-	for _, inc := range incs {
-		maint := inc.row.Kind == string(apitypes.KindMaintenance)
-		switch {
-		case !inc.published() || inc.row.State == string(apitypes.MaintenanceCancelled):
-		case maint && inc.row.ResolvedAt == nil:
-			out.Maintenance = append(out.Maintenance, toPublicIncident(inc))
-		case inc.row.ResolvedAt == nil:
-			out.Open = append(out.Open, toPublicIncident(inc))
-		case inc.row.ResolvedAt.After(recent):
-			out.Recent = append(out.Recent, toPublicIncident(inc))
-		}
-	}
-
-	slices.Reverse(out.Maintenance)
-	for _, cc := range comps {
-		if n := len(out.Groups); n == 0 || out.Groups[n-1].Name != cc.comp.Grp {
-			out.Groups = append(out.Groups, apitypes.PublicStatusGroup{Name: cc.comp.Grp})
-		}
-		pc := apitypes.PublicStatusComponent{Name: cc.comp.Name, Description: cc.comp.Description, Status: cc.status, Days: cc.days}
-		if p.ShowUptime {
-			pc.Uptime = cc.uptime
-		} else {
-			pc.Days = make([]apitypes.StatusDay, len(cc.days))
-			for i, d := range cc.days {
-
-				pc.Days[i] = apitypes.StatusDay{Date: d.Date, Uptime: roundedDay(d.Uptime), Impact: d.Impact, Incident: d.Incident, Maintenance: d.Maintenance,
-					Outage: d.Outage, DownMinutes: d.DownMinutes}
-			}
-		}
-		g := &out.Groups[len(out.Groups)-1]
-		g.Components = append(g.Components, pc)
-	}
-	return out, nil
-}
-
-func roundedDay(p *float64) *float64 {
-	if p == nil {
-		return nil
-	}
-	v := 99.0
-	if *p >= 100 {
-		v = 100
-	}
-	return &v
+	return c.pages.PublicPage(ctx, id)
 }
