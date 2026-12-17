@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
-import { api, list } from "../../api/client";
 import { useIsAdmin } from "../../data/queries";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { since } from "../../ui/format";
@@ -20,6 +19,7 @@ import {
   type Alert,
   type AlertChannel,
   type AlertScope,
+  fetchAlerts,
   scopeFlag,
   scopeQuery,
   useAlertChannels,
@@ -32,7 +32,6 @@ import {
   type VulnAlerts,
 } from "./data";
 import { Heartbeat } from "./Heartbeat";
-import { groupAlerts } from "./summary";
 
 // Alerts (ADR 0062): open alerts (worst first), recent history, and the
 
@@ -44,12 +43,7 @@ const Scope = createContext<AlertScope>("org");
 const useOlderAlerts = (scope: AlertScope, enabled: boolean) =>
   useQuery({
     queryKey: ["alerts", scope, "all", MAX],
-    queryFn: () =>
-      list(
-        api.GET("/api/v1/alerts", {
-          params: { query: { ...scopeQuery(scope), all: true, limit: MAX } },
-        }),
-      ),
+    queryFn: () => fetchAlerts({ ...scopeQuery(scope), all: true, limit: MAX }),
     enabled,
   });
 
@@ -71,9 +65,8 @@ export function AlertsPage({ scope }: { scope: AlertScope }) {
 }
 
 /**
- * Open alerts, worst first, one row each, except error alerts about one
- * site or service, which are one row ("3 new errors on shop.example.com");
- * each row has the button that leads to the fix. Resolved ones fold under
+ * Open alerts, worst first, one row each with the button that leads to
+ * the fix; error alerts live on the Errors page instead. Resolved ones fold under
  * a line that shows them, only when there are some. `skip` leaves some
  * out: the Inbox's access request alerts, which its own section lists for
  * admins. `title` heads the open ones ("Alerts" in the Inbox).
@@ -104,7 +97,7 @@ export function AlertLists({
           {title}
         </SectionHead>
         {open.length > 0 ? (
-          <AlertTable scope={scope} groups={groupAlerts(open)} resolvable />
+          <AlertTable scope={scope} alerts={open} resolvable />
         ) : (
           <p className="py-2 text-mut">No open alerts.</p>
         )}
@@ -139,12 +132,7 @@ export function AlertLists({
               ? `Last ${more ? MAX : HISTORY} resolved`
               : "Resolved"}
           </SectionHead>
-          {shown && (
-            <AlertTable
-              scope={scope}
-              groups={resolved.map((a) => ({ lead: a, alerts: [a] }))}
-            />
-          )}
+          {shown && <AlertTable scope={scope} alerts={resolved} />}
           {older.error && (
             <ErrorBlock error={older.error} onRetry={() => older.refetch()} />
           )}

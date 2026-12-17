@@ -7,7 +7,6 @@ import { useResizeObserver } from "../../ui/hooks";
 import { Glyph } from "../../ui/kit";
 import { serviceState, toneText } from "../../ui/status";
 import { AlertLink, alertText } from "../alerts/source";
-import { groupAlerts, groupTitle } from "../alerts/summary";
 import { Spark } from "../analytics/parts";
 import { dockBuilt } from "../service/builtImage";
 import { shortImage } from "../service/releases";
@@ -130,7 +129,6 @@ function Cell({
     ...(previews.length > 0 ? [plural(previews.length, "preview")] : []),
   ];
   const tone = edge[p.rank] ?? "";
-  const groups = groupAlerts(p.alerts);
   const total = hours?.reduce((a, b) => a + b, 0) ?? 0;
   return (
     <section
@@ -161,40 +159,37 @@ function Cell({
         </button>
       )}
       <Services project={project} services={p.services} />
-      {groups.slice(0, ALERTS_SHOWN).map((g) => {
-        const { text, cli } = alertText(g.lead);
-        const title = groupTitle(g);
+      {p.alerts.slice(0, ALERTS_SHOWN).map((a) => {
+        const { text, cli } = alertText(a);
         return (
-          <div key={g.lead.id} className="flex items-center gap-2.5">
+          <div key={a.id} className="flex items-center gap-2.5">
             <span
-              className={
-                g.lead.severity === "critical" ? "text-fail" : "text-warn"
-              }
+              className={a.severity === "critical" ? "text-fail" : "text-warn"}
             >
-              <Glyph char={g.lead.severity === "critical" ? "✕" : "▲"} />
-              <span className="sr-only">{g.lead.severity}</span>
+              <Glyph char={a.severity === "critical" ? "✕" : "▲"} />
+              <span className="sr-only">{a.severity}</span>
             </span>
             <span
               className="relative min-w-0 flex-1 truncate"
-              title={text ? `${title}\n${text}` : title}
+              title={text ? `${a.title}\n${text}` : a.title}
             >
-              {title}
+              {a.title}
             </span>
             <AlertLink
-              alert={g.lead}
+              alert={a}
               className="btn sm relative no-underline"
               title={cli}
             />
           </div>
         );
       })}
-      {groups.length > ALERTS_SHOWN && (
+      {p.alerts.length > ALERTS_SHOWN && (
         <Link
           to="/$org/inbox"
           params={{ org }}
           className="relative self-start text-xs text-mut"
         >
-          {groups.length - ALERTS_SHOWN} more in the Inbox
+          {p.alerts.length - ALERTS_SHOWN} more in the Inbox
         </Link>
       )}
       {p.staged && (

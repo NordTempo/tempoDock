@@ -9,8 +9,7 @@ const command = /`(dock [^`]+)`/;
 function siteOf(a: Alert) {
   if (a.target?.site) return a.target.site;
   if (!legacy(a)) return undefined;
-  return (a.message?.match(/`dock analytics errors ([^\s`]+)/) ??
-    a.title.match(/^(?:Errors spiking|Traffic dropped) on (\S+)/))?.[1];
+  return a.title.match(/^Traffic dropped on (\S+)/)?.[1];
 }
 
 /**
@@ -40,7 +39,7 @@ export function alertText(a: Alert): { text: string; cli?: string } {
 }
 
 /**
- * The link to an alert's source, named for where it goes ("Open error",
+ * The link to an alert's source, named for where it goes ("See why",
  * "Review request"); nothing for kinds with no page of their own.
  */
 export function AlertLink({
@@ -67,30 +66,6 @@ export function AlertLink({
       : undefined;
   const site = siteOf(a);
   switch (a.kind) {
-    case "new_error":
-    case "error_regressed":
-    case "error_spike":
-      if (!site && svc)
-        return (
-          <Link
-            to="/$org/$project/$environment/$service/errors"
-            params={svc}
-            {...props}
-          >
-            Open errors
-          </Link>
-        );
-      if (!a.project || !site) break;
-      return (
-        <Link
-          to="/$org/errors"
-          params={{ org }}
-          search={{ project: a.project, environment: a.environment }}
-          {...props}
-        >
-          Open errors
-        </Link>
-      );
     case "traffic_drop":
       if (!a.project || !site) break;
       return (
@@ -307,9 +282,6 @@ const connectionPages: Record<
 /** The kind of an alert in a word or two, for a problem row's label. */
 export const alertLabel = (a: Alert) =>
   ({
-    new_error: "New error",
-    error_regressed: "Error is back",
-    error_spike: "Error spike",
     traffic_drop: "Traffic drop",
     access_request: "Request",
     disk: "Disk filling up",

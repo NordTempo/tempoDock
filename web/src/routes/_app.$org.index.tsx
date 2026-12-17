@@ -9,7 +9,6 @@ import {
 } from "../data/queries";
 import { AlertTable } from "../features/alerts/AlertTable";
 import { useOrgOpenAlerts } from "../features/alerts/data";
-import { groupAlerts } from "../features/alerts/summary";
 import { canCreateProject } from "../features/create/access";
 import { openCreate } from "../features/create/open";
 import { Board } from "../features/overview/Board";
@@ -111,12 +110,7 @@ function Home() {
       />
       <Page>
         {elsewhere.length > 0 && (
-          <AlertTable
-            scope="org"
-            groups={groupAlerts(elsewhere)}
-            resolvable
-            brief
-          />
+          <AlertTable scope="org" alerts={elsewhere} resolvable brief />
         )}
         {shown.length > 0 ? (
           <Board projects={shown} fold={!q} traffic={lines} />

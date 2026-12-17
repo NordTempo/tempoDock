@@ -5,7 +5,10 @@ deploy, backup or scheduled job, a failing uptime check or health check,
 a domain that stopped working, a new or regressed error, a drop in
 traffic, an access request. Most resolve themselves once the cause goes away. The
 **Inbox** in the top bar lists open alerts and the access requests that
-wait for an admin ([locked environments](locks.md)).
+wait for an admin ([locked environments](locks.md)). Error alerts (a
+new, regressed or spiking error) show only on the
+[Errors](watching.md#errors) page, not in the Inbox, its count or on
+project pages; channels still send them.
 
 Alert channels send them on: a webhook, Slack, Discord, Pushover,
 Telegram, ntfy or email, each with a minimum severity, when an alert opens, while it stays

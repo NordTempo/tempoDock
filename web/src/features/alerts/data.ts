@@ -5,7 +5,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { ApiError, api, body, done, list } from "../../api/client";
-import type { components } from "../../api/schema";
+import type { components, operations } from "../../api/schema";
 import { useAction } from "../../data/action";
 import { useSeesPlatform } from "../../data/queries";
 
@@ -27,6 +27,29 @@ export type VulnAlertStatus = Schemas["VulnAlertStatus"];
 export type AlertScope = "org" | "platform";
 
 const HISTORY_LIMIT = 100;
+
+const errorKinds = new Set<string>([
+  "new_error",
+  "error_regressed",
+  "error_spike",
+]);
+
+/**
+ * A new, returning or spiking error: the Errors page lists those, so no
+ * alert list, count or project shows them (ADR 2026-12-17).
+ */
+export const isErrorAlert = (a: Alert) => errorKinds.has(a.kind);
+
+/**
+ * GET /api/v1/alerts with the given query, less its error alerts
+ * (isErrorAlert): every alert list in the UI reads through it.
+ */
+export const fetchAlerts = async (
+  query: NonNullable<operations["list-alerts"]["parameters"]["query"]>,
+) =>
+  (await list(api.GET("/api/v1/alerts", { params: { query } }))).filter(
+    (a) => !isErrorAlert(a),
+  );
 
 /** The API's query for a scope: platform=true for the platform's. */
 export const scopeQuery = (scope: AlertScope) =>
@@ -68,24 +91,13 @@ export const alertQueries = {
   open: (scope: AlertScope) =>
     queryOptions({
       queryKey: alertKeys.open(scope),
-      queryFn: () =>
-        list(
-          api.GET("/api/v1/alerts", {
-            params: { query: scopeQuery(scope) },
-          }),
-        ),
+      queryFn: () => fetchAlerts(scopeQuery(scope)),
     }),
   all: (scope: AlertScope) =>
     queryOptions({
       queryKey: alertKeys.all(scope),
       queryFn: () =>
-        list(
-          api.GET("/api/v1/alerts", {
-            params: {
-              query: { ...scopeQuery(scope), all: true, limit: HISTORY_LIMIT },
-            },
-          }),
-        ),
+        fetchAlerts({ ...scopeQuery(scope), all: true, limit: HISTORY_LIMIT }),
     }),
   channels: (scope: AlertScope) =>
     queryOptions({
@@ -134,9 +146,10 @@ export const byUrgency = (a: Alert, b: Alert) =>
 
 /**
  * An alert opened, changed or resolved: patch its scope's open list and
- * full history, where cached.
+ * full history, where cached. Error alerts stay out (isErrorAlert).
  */
 export function applyAlertEvent(queryClient: QueryClient, alert: Alert) {
+  if (isErrorAlert(alert)) return;
   const scope: AlertScope = alert.platform ? "platform" : "org";
   queryClient.setQueryData<Alert[]>(alertKeys.open(scope), (list) => {
     if (!list) return list;

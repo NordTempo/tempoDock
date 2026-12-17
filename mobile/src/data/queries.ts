@@ -11,6 +11,7 @@ import type {
   ProjectOverview,
   QueueItem,
 } from "../api/schema.ts";
+import { isErrorAlert } from "../inbox/rank.ts";
 import { today } from "../ui/format.ts";
 
 /** A value with the account it came from, for its server label and links. */
@@ -82,51 +83,69 @@ function useEveryAccount<T>(
   });
 }
 
-/** Every account's open alerts, and each platform login's. */
-export const useOpenAlerts = () =>
-  useEveryAccount<From<Alert>>(
-    "alerts",
-    (account) =>
-      list(
-        api(account).GET("/api/v1/alerts", {
-          params: { query: { platform: !!account.platform } },
-        }),
-      ).then(tag(account)),
-    { platform: true },
+const withErrors = <T extends Alert>(merged: Merged<T>, errors: boolean) =>
+  errors
+    ? merged
+    : { ...merged, data: merged.data.filter((a) => !isErrorAlert(a)) };
+
+/**
+ * Every account's open alerts, and each platform login's, less error
+ * alerts (isErrorAlert) unless `errors` asks for them: an alert's own
+ * screen, which a push about one opens.
+ */
+export const useOpenAlerts = ({ errors = false } = {}) =>
+  withErrors(
+    useEveryAccount<From<Alert>>(
+      "alerts",
+      (account) =>
+        list(
+          api(account).GET("/api/v1/alerts", {
+            params: { query: { platform: !!account.platform } },
+          }),
+        ).then(tag(account)),
+      { platform: true },
+    ),
+    errors,
   );
 
-/** Every alert resolved today, on every account and platform login. */
-export const useRecentlyResolved = () =>
-  useEveryAccount<From<Alert>>(
-    "resolved",
-    async (account) => {
-      const resolved: Alert[] = [];
-      const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
-      const limit = 500;
-      let before: number | undefined;
-      for (;;) {
-        const page = await list(
-          api(account).GET("/api/v1/alerts", {
-            params: {
-              query: {
-                platform: !!account.platform,
-                resolved_since: since,
-                limit,
-                before,
+/**
+ * Every alert resolved today, on every account and platform login; error
+ * alerts only with `errors`, as useOpenAlerts.
+ */
+export const useRecentlyResolved = ({ errors = false } = {}) =>
+  withErrors(
+    useEveryAccount<From<Alert>>(
+      "resolved",
+      async (account) => {
+        const resolved: Alert[] = [];
+        const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+        const limit = 500;
+        let before: number | undefined;
+        for (;;) {
+          const page = await list(
+            api(account).GET("/api/v1/alerts", {
+              params: {
+                query: {
+                  platform: !!account.platform,
+                  resolved_since: since,
+                  limit,
+                  before,
+                },
               },
-            },
-          }),
-        );
-        // A server without resolved_since sends its open alerts, once.
-        resolved.push(...page.filter((a) => a.resolved_at));
-        const last = page.at(-1);
-        if (!last || page.length < limit || last.id >= (before ?? Infinity))
-          break;
-        before = last.id;
-      }
-      return tag<Alert>(account)(resolved);
-    },
-    { platform: true },
+            }),
+          );
+          // A server without resolved_since sends its open alerts, once.
+          resolved.push(...page.filter((a) => a.resolved_at));
+          const last = page.at(-1);
+          if (!last || page.length < limit || last.id >= (before ?? Infinity))
+            break;
+          before = last.id;
+        }
+        return tag<Alert>(account)(resolved);
+      },
+      { platform: true },
+    ),
+    errors,
   );
 
 /** Every deploy today on every account, paging back through the audit log. */
