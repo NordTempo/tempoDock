@@ -38,12 +38,12 @@ import {
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import {
+  envServerState,
   failurePhrase,
   healthRestarts,
   isCrashLooping,
   isUnhealthy,
   oomPhrase,
-  serverState,
   serviceState,
   stepPhrase,
 } from "../../ui/status";
@@ -270,8 +270,8 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const params = { org, ...ref };
   const server = environment.server;
   const serverDown =
-    environment.server_status !== "online"
-      ? serverState(environment.server_status)
+    environment.server_status !== "online" || environment.server_updating
+      ? envServerState(environment)
       : undefined;
   return (
     <div className="grid gap-x-12 border-b border-soft @3xl:grid-cols-2">

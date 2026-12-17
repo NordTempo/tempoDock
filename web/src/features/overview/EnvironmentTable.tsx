@@ -18,7 +18,6 @@ import {
   PreviewLine,
   PullRequestLink,
 } from "../previews/PreviewParts";
-import { EnvServer } from "../servers/parts";
 import { ArchivedServices } from "./Archived";
 import { SleepState } from "./EnvironmentSleep";
 import { hiddenFailures } from "./failed";
@@ -36,18 +35,12 @@ export function EnvironmentTable({ env }: { env: EnvironmentView }) {
   const pr = environment.preview;
   const newService = () => openCreate({ kind: "service", env: ref });
   const hidden = hiddenFailures(services);
-  const offline = environment.server_status !== "online";
   return (
     <section aria-label={`${environment.name} services`}>
-      {(pr || offline || environment.sleep?.state === "asleep") && (
+      {(pr || environment.sleep?.state === "asleep") && (
         <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
           {pr && <PullRequestLink pr={pr} />}
           <SleepState environment={environment} />
-          {offline && (
-            <span className="text-xs">
-              <EnvServer environment={environment} />
-            </span>
-          )}
         </div>
       )}
       {pr && <PreviewLine env={ref} />}

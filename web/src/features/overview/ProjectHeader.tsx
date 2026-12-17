@@ -9,7 +9,7 @@ import {
   useSession,
 } from "../../data/queries";
 import type { EnvironmentView } from "../../data/types";
-import { envSegment, ServerDots } from "../../shell/context";
+import { envSegment } from "../../shell/context";
 import { EnvButtons } from "../../shell/EnvButtons";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
@@ -147,7 +147,6 @@ export function ProjectHeader({
                 tab={tab}
                 canNew={canNewEnv}
               />
-              <ServerDots project={project} />
             </>
           }
           actions={
