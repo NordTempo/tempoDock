@@ -157,6 +157,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 			}
 		})
 		lines.OnDownload(func(d traffic.Download) { in.analytics.Download(ingest.Download(d)) })
+		lines.OnPage(func(p traffic.Page) { in.analytics.PageServed(p.Host, p.IP, p.End) })
 	}
 	st := stats.New(stats.Options{Disks: []string{dockerRoot(), cfg.DataDir}, Container: containers.MemoryOwner})
 	tunnel := docker.NewCloudflared(containers, cfg.Ingress.CloudflaredImage, owner, proxy.SetTunnelHostname)

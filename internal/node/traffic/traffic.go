@@ -54,6 +54,7 @@ type Counter struct {
 
 	edge     atomic.Pointer[func(Edge)]
 	download atomic.Pointer[func(Download)]
+	page     atomic.Pointer[func(Page)]
 }
 
 type hostCount struct {
@@ -96,17 +97,18 @@ type accessLine struct {
 	// the bot counts (ADR 0116); nil from a config without it, which
 	// counts no bots. Only which bot it is gets counted.
 	UA *string `json:"ua"`
-	// Document and Prefetch are what the request's Sec-Fetch-Dest and
+	// Dest and Prefetch are what the request's Sec-Fetch-Dest and
 	// Sec-Purpose, which log_append adds for the page loads (ADR 0119),
-	// say: a browser opening a page, and fetching one ahead of time.
-	Document document `json:"dest"`
-	Prefetch said     `json:"purpose"`
+	// say: what the browser loads the response as, and that it fetches
+	// it ahead of time.
+	Dest     dest `json:"dest"`
+	Prefetch said `json:"purpose"`
 	// Crawl is what Dock's Caddy did with a bot's request by the site's
 	// crawler rules (dock_crawl, ADR 0123): refused or slowed it.
 	Crawl crawl `json:"crawl"`
-	// DL and IP mark a request for one of a site's download paths: its
-	// site and service ("3.40") and the client's address, which Caddy's
-	// log_append adds only to those.
+	// DL marks a request for one of a site's download paths with its
+	// site and service ("3.40"). IP is the client's address, which
+	// Caddy's log_append adds on analytics hostnames.
 	DL string `json:"dl"`
 	IP string `json:"ip"`
 }
@@ -132,11 +134,29 @@ func (c *crawl) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-type document bool
+type dest uint8
+
+const (
+	// destNone is a request without Sec-Fetch-Dest: not from a browser,
+	// or from one that doesn't send it.
+	destNone dest = iota
+	destDocument
+	destFrame
+	destOther
+)
 
 // UnmarshalJSON implements json.Unmarshaler.
-func (d *document) UnmarshalJSON(b []byte) error {
-	*d = string(b) == `"document"`
+func (d *dest) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case `"document"`:
+		*d = destDocument
+	case `"iframe"`, `"frame"`:
+		*d = destFrame
+	case `""`, `null`:
+		*d = destNone
+	default:
+		*d = destOther
+	}
 	return nil
 }
 
@@ -179,6 +199,19 @@ type Download struct {
 // reader's goroutine: fn must not block for long.
 func (c *Counter) OnDownload(fn func(Download)) { c.download.Store(&fn) }
 
+// Page is a page Dock's proxy served on an analytics hostname, from its
+// access log line: the client's address as the proxy determined it, and
+// when the request ended.
+type Page struct {
+	Host, IP string
+	End      time.Time
+}
+
+// OnPage sends each GET on an analytics hostname a browser may load as a
+// page (a document, a frame, or a request that doesn't say) to fn, on
+// the reader's goroutine: fn must not block.
+func (c *Counter) OnPage(fn func(Page)) { c.page.Store(&fn) }
+
 // Add counts one access log line. Lines that don't parse are ignored.
 func (c *Counter) Add(line []byte) {
 	var l accessLine
@@ -219,6 +252,10 @@ func (c *Counter) Add(line []byte) {
 			End: time.UnixMicro(int64(math.Round(l.TS * 1e6)))})
 	}
 
+	if fn := c.page.Load(); fn != nil && l.IP != "" && l.Dest <= destFrame && key.method == "GET" {
+		(*fn)(Page{Host: host, IP: l.IP, End: time.UnixMicro(int64(math.Round(l.TS * 1e6)))})
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	h := c.hosts[host]
@@ -243,7 +280,7 @@ func (c *Counter) Add(line []byte) {
 		return
 	}
 	bot, isBot := c.bots.Match(*l.UA)
-	if !isBot && bool(l.Document) && !bool(l.Prefetch) && key.method == "GET" && l.Status < 300 && (l.Status >= 200 || l.Status == 0) {
+	if !isBot && l.Dest == destDocument && !bool(l.Prefetch) && key.method == "GET" && l.Status < 300 && (l.Status >= 200 || l.Status == 0) {
 		h.Documents++
 	}
 	if isBot {

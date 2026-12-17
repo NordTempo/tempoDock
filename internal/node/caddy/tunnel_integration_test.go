@@ -3,6 +3,7 @@
 package caddy
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/traffic"
 )
 
 // echoBackend answers with the forwarding headers it received, and tries
@@ -256,5 +258,67 @@ func TestIntegrationAskFromLastRoutes(t *testing.T) {
 	current.Store(fresh)
 	if code, _, body := tc.get(t, tc.url("https", "later.test", "/")); code != 200 || body != "L" {
 		t.Errorf("later.test after restart: got %d %q", code, body)
+	}
+}
+
+// TestIntegrationTunnelPageAndBeaconAgree sends a visitor's page and beacon
+// through cloudflared, to a tunnel-mode Caddy and to a direct Caddy's
+// tunnel listener: the access log and the ingest must name the same
+// client, the visitor's, or the ingest would leave the beacon out as one
+// without a page.
+func TestIntegrationTunnelPageAndBeaconAgree(t *testing.T) {
+	for name, mod := range map[string]func(*Options){
+		"tunnel mode": func(o *Options) {
+			o.Ingress, o.ServerMarker, o.HTTPSPort, o.PublicIPs = IngressCloudflareTunnel, "srv-1", 0, nil
+		},
+		"tunnel listener": func(o *Options) { o.DisableTLS, o.TunnelPort = true, freePorts(t, 1)[0] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			beacon := make(chan string, 1)
+			ingest := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				beacon <- r.Header.Get(analyticsIPHeader)
+			}))
+			t.Cleanup(ingest.Close)
+			tc := startCaddyWith(t, func(o *Options) {
+				mod(o)
+				o.TrafficAddr, o.AnalyticsAddr = conn.LocalAddr().String(), strings.TrimPrefix(ingest.URL, "http://")
+			})
+			tc.applyRoutes(t, []node.Route{{
+				Hostnames: []string{"shop.test"}, Upstream: backend(t, "app"), Traffic: true, TunnelOnly: true,
+				Analytics: []node.AnalyticsHosts{{Hostnames: []string{"shop.test"}, Tag: "3.40.981"}},
+			}})
+			port := cmp.Or(tc.opts.TunnelPort, tc.opts.HTTPPort)
+			url := func(path string) string { return fmt.Sprintf("http://shop.test:%d%s", port, path) }
+
+			page := cloudflaredRequest(t, url("/"))
+			page.Header.Set("Sec-Fetch-Dest", "document")
+			if code, _, body := do(t, tc.client, page); code != 200 || body != "app" {
+				t.Fatalf("page: %d %q", code, body)
+			}
+			post := cloudflaredRequest(t, url("/_dock/a/e"))
+			post.Method = http.MethodPost
+			do(t, tc.client, post)
+
+			counter := traffic.NewCounter()
+			var pages []traffic.Page
+			counter.OnPage(func(p traffic.Page) { pages = append(pages, p) })
+			buf := make([]byte, 64<<10)
+			for len(pages) == 0 {
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				n, _, err := conn.ReadFrom(buf)
+				if err != nil {
+					t.Fatalf("no page in the access log: %v", err)
+				}
+				counter.Add(buf[:n])
+			}
+			if got := <-beacon; pages[0].IP != "203.0.113.9" || got != pages[0].IP {
+				t.Errorf("the access log names %q, the ingest %q; both must be the visitor 203.0.113.9", pages[0].IP, got)
+			}
+		})
 	}
 }

@@ -39,10 +39,12 @@ func BenchmarkIngestVitals(b *testing.B) {
 	benchIngest(b, `{"k":5,"u":"https://shop.example.com/products/kayak-pro","v":{"lcp":1834.6,"inp":72,"cls":0.04213,"fcp":912,"ttfb":180},"w":1440,"h":900,"l":"nb-NO"}`)
 }
 
-// benchIngest posts body to the ingest b.N times.
+// benchIngest posts body to the ingest b.N times, from an address Dock's
+// proxy served a page.
 func benchIngest(b *testing.B, body string) {
 	in, _ := newIngest(b)
 	in.Now = benchClock()
+	in.PageServed("shop.example.com", "203.0.113.77", now)
 	r := httptest.NewRequest(http.MethodPost, EventPath, nil)
 	r.Host = "shop.example.com"
 	r.Header.Set(TagHeader, "3.40.981")
@@ -148,4 +150,31 @@ func benchReplay(b *testing.B, size int) {
 func benchClock() func() time.Time {
 	var calls atomic.Int64
 	return func() time.Time { return now.Add(time.Duration(calls.Add(1)%3600) * time.Second) }
+}
+
+// BenchmarkPageServed is the ingest's part of each page request the
+// traffic counter hands it: a page from one of 100,000 addresses.
+func BenchmarkPageServed(b *testing.B) {
+	in, _ := newIngest(b)
+	ips := make([]string, 100_000)
+	for i := range ips {
+		ips[i] = "10." + strconv.Itoa(i>>16) + "." + strconv.Itoa(i>>8&255) + "." + strconv.Itoa(i&255)
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		in.PageServed("shop.example.com", ips[i%len(ips)], now)
+		i++
+	}
+}
+
+// BenchmarkPageMissed is a beacon from an address that loaded no page:
+// the table's miss and the edge range check after it.
+func BenchmarkPageMissed(b *testing.B) {
+	in, _ := newIngest(b)
+	in.PageServed("shop.example.com", "203.0.113.77", now)
+	b.ReportAllocs()
+	for b.Loop() {
+		in.pages.loaded("shop.example.com", "198.51.100.9", now)
+	}
 }

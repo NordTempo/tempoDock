@@ -141,7 +141,7 @@ decided.
 | [0113](0113-builders-set-from-dock.md) | Builders set from Dock | accepted |
 | [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase | accepted |
 | [0115](0115-data-access-in-grants.md) | Data access is a grant | accepted |
-| [0116](0116-recognising-bots.md) | Recognising bots | accepted |
+| [0116](0116-recognising-bots.md) | Recognising bots | accepted; amended by [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) |
 | [0117](0117-analytics-map.md) | The analytics map | accepted |
 | [0118](0118-analytics-servers-layer.md) | The map's Servers layer | accepted |
 | [0119](0119-release-verdicts.md) | Release verdicts, outages and missed visitors in analytics | accepted |
@@ -176,6 +176,7 @@ decided.
 | [2026-12-17-clickhouse-in-the-data-panel](2026-12-17-clickhouse-in-the-data-panel.md) | ClickHouse in the Data panel | accepted |
 | [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) | Dock's own answers aren't an app's traffic | accepted |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
+| [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
 
 ## Template

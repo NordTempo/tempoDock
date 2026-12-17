@@ -890,9 +890,9 @@ func TestIntegrationTraffic(t *testing.T) {
 }
 
 // TestIntegrationDownloads marks the access log line of a request for a
-// group's download path with the group's site and service and the
-// client's address, which the counter hands on; other paths stay
-// unmarked and keep the address out of the log.
+// group's download path with the group's site and service, which the
+// counter hands on; every line on the group's hostname has the client's
+// address, which the counter hands on as page requests.
 func TestIntegrationDownloads(t *testing.T) {
 	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -911,6 +911,8 @@ func TestIntegrationDownloads(t *testing.T) {
 	counter := traffic.NewCounter()
 	var got []traffic.Download
 	counter.OnDownload(func(d traffic.Download) { got = append(got, d) })
+	var pages []traffic.Page
+	counter.OnPage(func(p traffic.Page) { pages = append(pages, p) })
 	buf := make([]byte, 64<<10)
 	for i := range 3 {
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -918,14 +920,17 @@ func TestIntegrationDownloads(t *testing.T) {
 		if err != nil {
 			t.Fatalf("line %d: %v", i, err)
 		}
-		if i == 1 && bytes.Contains(buf[:n], []byte(`"ip"`)) {
-			t.Errorf("a line for another path has the address: %s", buf[:n])
+		if i == 1 && bytes.Contains(buf[:n], []byte(`"dl"`)) {
+			t.Errorf("a line for another path is a download's: %s", buf[:n])
 		}
 		counter.Add(buf[:n])
 	}
 	if len(got) != 2 || got[0].Group != "3.40" || got[0].Path != "/install.sh" || got[0].IP != "127.0.0.1" || got[0].Status != 200 ||
 		got[1].Path != "/releases/v1/dock.tar.gz" {
 		t.Errorf("downloads = %+v", got)
+	}
+	if len(pages) != 3 || pages[1].Host != "dock.test" || pages[1].IP != "127.0.0.1" {
+		t.Errorf("pages = %+v", pages)
 	}
 }
 

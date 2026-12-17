@@ -95,6 +95,8 @@ type Ingest struct {
 
 	bots bots.Cache
 
+	pages pageTable
+
 	replaying atomic.Int32
 
 	scriptMu sync.Mutex
@@ -260,6 +262,9 @@ type beacon struct {
 	Signals int `json:"a"`
 
 	FirstByte int `json:"f"`
+	// Cached is 1 when the browser had the page without asking the
+	// server for it: from its cache, a service worker or a prefetch.
+	Cached int `json:"c"`
 }
 
 type beaconVitals struct {
@@ -382,6 +387,13 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 
 	if reason == 0 && in.limits.burst(t, ip, e.Kind == analytics.KindPageview) {
 		reason = analytics.BotRate
+	}
+	switch {
+	case reason != 0:
+	case b.Cached != 0:
+		in.pages.served(host, ip, t, false)
+	case !in.pages.loaded(host, ip, t):
+		reason = analytics.BotNoPage
 	}
 	if reason != 0 {
 		in.stats.Bots.Add(1)

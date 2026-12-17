@@ -38,6 +38,10 @@
       // a prerendered page counts from when it was shown.
       var t = w.performance && performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
       if (t && t.responseStart - (t.activationStart || 0) > 0) e.f = Math.round(t.responseStart - (t.activationStart || 0));
+      // The ingest counts a page view only after a page request it saw
+      // from this address; one from the browser's cache, a service worker
+      // or a prefetch (perhaps through another address) says so.
+      if (t && (t.transferSize === 0 || t.workerStart > 0 || t.deliveryType)) e.c = 1;
       first = false;
     }
     var b = JSON.stringify(e);
@@ -102,6 +106,9 @@
   };
   /*ev*/
   record();
+  // A page still streaming waits until it is all there, so the proxy has
+  // logged its request before the page view arrives.
   if (d.visibilityState === "prerender") d.addEventListener("visibilitychange", page, { once: true });
+  else if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", page);
   else page();
 })(/*c*/{});

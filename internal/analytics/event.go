@@ -59,6 +59,9 @@ const (
 	// BotRate: its address loaded pages faster than a person can, over
 	// 120 a minute.
 	BotRate BotReason = 7
+	// BotNoPage: its address loaded no page on the hostname from Dock's
+	// proxy before it: the beacon was posted without one.
+	BotNoPage BotReason = 8
 )
 
 // Event is one thing a visitor did on a site, as the ingest records it and
