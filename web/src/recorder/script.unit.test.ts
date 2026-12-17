@@ -43,7 +43,7 @@ function load(page: {
     readyState: page.loading ? "loading" : "complete",
     querySelector: () => null,
     addEventListener: (type: string, fn: () => void) => {
-      (on[type] ??= []).push(fn);
+      on[type] = [...(on[type] ?? []), fn];
     },
     createElement: () => ({}) as { src?: string },
     head: { appendChild: (el: { src?: string }) => loaded.push(el.src ?? "") },
