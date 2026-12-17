@@ -54,6 +54,7 @@
   // the page is hidden. g says whether the visitor engaged by then.
   var held, eng = 0, wait;
   function post(e) {
+    if (!eng && gl) e.a |= 32;
     e.g = eng;
     var b = JSON.stringify(e);
     if (!(n.sendBeacon && n.sendBeacon("/_dock/a/e", b))) {
@@ -63,10 +64,10 @@
   function release() {
     var h = held;
     held = 0;
-    if (h) h.forEach(function (e) {
-      if (!eng && soft()) e.a |= 32;
-      post(e);
-    });
+    if (h) {
+      if (!eng) soft();
+      h.forEach(post);
+    }
   }
   function engage(ev) {
     if (eng || (ev && !ev.isTrusted)) return;
@@ -119,7 +120,8 @@
   // soft is 32 when WebGL renders in software (SwiftShader, llvmpipe), as
   // headless Chrome on a server does. A context takes milliseconds to
   // make, so only a page view the visitor never engaged with asks, once,
-  // as the page is hidden.
+  // as the page is hidden; every beacon until the visitor engages carries
+  // the answer.
   var gl;
   function soft() {
     if (gl == null) {

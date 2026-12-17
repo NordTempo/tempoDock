@@ -42,6 +42,7 @@ function load(page: {
   renderer?: string;
 }) {
   let contexts = 0;
+  let released = 0;
   const loaded: string[] = [];
   const beacons: string[] = [];
   const on: Record<string, (() => void)[]> = {};
@@ -63,7 +64,10 @@ function load(page: {
               contexts++;
               return {
                 RENDERER: 7937,
-                getExtension: () => null,
+                getExtension: (name: string) =>
+                  name === "WEBGL_lose_context"
+                    ? { loseContext: () => released++ }
+                    : null,
                 getParameter: () =>
                   page.renderer ??
                   "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
@@ -137,6 +141,9 @@ function load(page: {
       (window.dock as { track: (n: string) => void }).track(name),
     get contexts() {
       return contexts;
+    },
+    get released() {
+      return released;
     },
     /** Runs out the wait for the visitor. */
     wait: () => timer?.(),
@@ -250,6 +257,10 @@ test("WebGL in software is a sign, asked once and only of a visitor who never en
     headless.beacons.map((b) => b.a),
     [32, 32],
   );
+  assert.equal(headless.contexts, 1);
+  assert.equal(headless.released, 1, "the context is let go");
+  headless.track("after");
+  assert.equal(headless.beacons[2].a, 32, "later beacons carry the answer");
   assert.equal(headless.contexts, 1);
 
   const loading = load({ idle: true, loading: true });

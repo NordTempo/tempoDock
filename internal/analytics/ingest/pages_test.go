@@ -72,13 +72,18 @@ func TestBeaconsRenewTheVisit(t *testing.T) {
 // TestCachedPageKeepsItsVisit keeps the route changes of a page the
 // browser had from its cache, which no page request precedes.
 func TestCachedPageKeepsItsVisit(t *testing.T) {
-	in, sp := newIngest(t)
-	in.PageServed("shop.example.com", "198.51.100.1", now)
-	post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com/","w":1512,"h":982,"c":1}`, chromeMac, "203.0.113.77")
-	post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com/route","w":1512,"h":982}`, chromeMac, "203.0.113.77")
-	for i, e := range spooled(t, sp) {
-		if e.Kind != analytics.KindPageview {
-			t.Errorf("page view %d: got %+v, want a page view", i, e)
+	for name, first := range map[string]string{
+		"a page view": `{"k":1,"u":"https://shop.example.com/","w":1512,"h":982,"c":1}`,
+		// Left out as idle, but the visitor engages later: the page was
+		// still loaded.
+		"an idle page view": `{"k":1,"u":"https://shop.example.com/","w":1512,"h":982,"c":1,"a":64,"g":0}`,
+	} {
+		in, sp := newIngest(t)
+		in.PageServed("shop.example.com", "198.51.100.1", now)
+		post(in, "shop.example.com", first, chromeMac, "203.0.113.77")
+		post(in, "shop.example.com", `{"k":1,"u":"https://shop.example.com/route","w":1512,"h":982,"g":1}`, chromeMac, "203.0.113.77")
+		if evs := spooled(t, sp); evs[len(evs)-1].Kind != analytics.KindPageview {
+			t.Errorf("%s: the route change got %+v, want a page view", name, evs[len(evs)-1])
 		}
 	}
 }

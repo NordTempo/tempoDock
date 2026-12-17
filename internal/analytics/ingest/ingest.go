@@ -415,10 +415,11 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 	if reason == 0 && in.limits.burst(t, ip, e.Kind == analytics.KindPageview) {
 		reason = analytics.BotRate
 	}
+	// An idle page view was still loaded: the visitor may engage after it.
 	switch {
-	case reason != 0:
-	case b.Cached != 0:
+	case b.Cached != 0 && (reason == 0 || reason == analytics.BotIdle):
 		in.pages.served(host, ip, t, false)
+	case reason != 0:
 	case !in.pages.loaded(host, ip, t):
 		reason = analytics.BotNoPage
 	}

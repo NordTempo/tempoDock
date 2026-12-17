@@ -95,12 +95,15 @@ and can start the GPU process, so the script never does it at load or
 on a visitor's input. It asks only when the page is hidden with the
 page view still held, that is never engaged, once a page load; it keeps
 the answer and releases the context at once, so a page using WebGL
-itself keeps all of its contexts. A visitor who engages never pays for
-it. Software
-WebGL only matters without engagement anyway: with any sign, that
-leaves the page load out as `idle`.
+itself keeps all of its contexts. Every later beacon sent before the
+visitor engages (a custom event, an error, the vitals) carries the
+answer too. A visitor who engages never pays for it. Software WebGL
+only matters without engagement anyway: with any sign, that leaves the
+page load out as `idle`. An idle page view from the browser's cache
+still adds its address to the page table, as a page request would: the
+page was loaded, and the visitor may engage after it.
 
-The three signs cost the core script 219 bytes gzipped, to 1,889. The
+The three signs cost the core script 221 bytes gzipped, to 1,891. The
 ingest's check is three more bit tests.
 
 Left out: `navigator.hardwareConcurrency`, `deviceMemory` and screen
