@@ -40,6 +40,8 @@ type pitrState struct {
 	mu sync.Mutex
 	on map[int64]bool
 
+	// first holds the databases whose first base backups are being
+	// taken (holdFirstBase); true when asked to look again.
 	first map[int64]bool
 
 	leaving map[int64]bool
@@ -557,7 +559,7 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	}
 	c.goCounted("the first base backup", func() {
 		for {
-			c.firstBase(c.ctx, ss)
+			c.safely("the first base backup", func() { c.firstBase(c.ctx, ss.svc.ID) })
 			if !c.releaseFirstBase(ss.svc.ID) {
 				return
 			}
@@ -565,9 +567,13 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	})
 }
 
-// firstBase takes the base backup that opens the database's current
+// firstBase takes the base backup that opens a database's current
 // archive generation, unless it has one or point-in-time restore is off.
-func (c *Core) firstBase(ctx context.Context, ss svcScope) {
+func (c *Core) firstBase(ctx context.Context, serviceID int64) {
+	ss, err := c.scopeOf(ctx, serviceID)
+	if err != nil {
+		return
+	}
 	row, err := c.store.GetPITR(ctx, ss.svc.ID)
 	if err != nil || !row.Enabled {
 		return
