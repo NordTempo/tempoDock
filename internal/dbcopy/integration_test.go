@@ -92,9 +92,8 @@ func (l *lab) sql(name string, client []string, stmt string) string {
 	return l.docker(append(append([]string{"exec", l.prefix + "-" + name}, client...), stmt)...)
 }
 
-// waitFor retries ready in a container until it succeeds. The images
-// run a server on the socket alone while they initialize and then
-// restart it, so ready asks over TCP: pgReady or mysqlReady.
+// waitFor retries ready (pgReady or mysqlReady) in a container until it
+// succeeds.
 func (l *lab) waitFor(name string, ready []string) {
 	l.t.Helper()
 	for range 120 {
