@@ -126,6 +126,8 @@
     consent: function (yes) {
       var was = ok;
       ok = !!yes;
+      // Withdrawn consent drops a page view still held for the visitor.
+      if (!ok && c.c > 1) held = held && [];
       if (!ok && rec) {
         rec.off = 1;
         if (rec.stop) rec.stop();

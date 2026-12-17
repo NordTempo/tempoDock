@@ -30,6 +30,8 @@ function load(page: {
   idle?: boolean;
   /** The site collects errors and Web Vitals: ev.js is spliced in. */
   errors?: boolean;
+  /** Everything waits for consent, which the page gave before the script. */
+  consentAll?: boolean;
 }) {
   const loaded: string[] = [];
   const beacons: string[] = [];
@@ -89,10 +91,12 @@ function load(page: {
     String,
   };
   if (page.driver) window.__playwright__binding__ = {};
+  if (page.consentAll) window.dock = { consent: true };
   window.window = window;
   // Every page load records (r: 100), as a site sampling all of them.
   const script = page.errors ? source.replace("/*ev*/", errorsSource) : source;
-  runInNewContext(script.replace("/*c*/{}", '{"r":100}'), window);
+  const config = page.consentAll ? '{"r":100,"c":2}' : '{"r":100}';
+  runInNewContext(script.replace("/*c*/{}", config), window);
   if (!page.idle) onWindow.pointerdown?.({ isTrusted: true });
   return {
     loaded,
@@ -101,6 +105,8 @@ function load(page: {
     },
     on,
     onWindow,
+    withdraw: () =>
+      (window.dock as { consent: (yes: boolean) => void }).consent(false),
     /** Runs out the wait for the visitor. */
     wait: () => timer?.(),
     hide: () => {
@@ -175,4 +181,11 @@ test("with errors and vitals, a held page view still goes when the page is hidde
   page.hide();
   assert.equal(page.beacons[0].k, 1);
   assert.equal(page.beacons[0].g, 0);
+});
+
+test("a held page view is dropped when consent is withdrawn", () => {
+  const page = load({ idle: true, consentAll: true });
+  page.withdraw();
+  page.hide();
+  assert.equal(page.beacons.length, 0);
 });
