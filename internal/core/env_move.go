@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -539,7 +540,7 @@ func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server
 	}
 	m := moveKiB.FindStringSubmatch(out)
 	if m == nil {
-		return 0, fmt.Errorf("measure the volumes on %s: no size%s", from.Name, withOutput(out))
+		return 0, fmt.Errorf("measure the volumes on %s: no size%s", from.Name, jobrun.WithOutput(out))
 	}
 	need, _ := strconv.ParseInt(m[1], 10, 64)
 	need <<= 10
@@ -851,10 +852,10 @@ func (c *Core) movePrepare(ctx context.Context, es envScope, m store.Environment
 	if !stateful {
 		return nil
 	}
-	if err := c.ensureImage(ctx, m.FromServerID, src, c.cfg.Backup.ResticImage); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, m.FromServerID, src, c.cfg.Backup.ResticImage); err != nil {
 		return err
 	}
-	return c.ensureImage(ctx, to.ID, dst, c.cfg.Backup.ResticImage)
+	return c.jobrun.EnsureImage(ctx, to.ID, dst, c.cfg.Backup.ResticImage)
 }
 
 func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release, rt node.Runtime, srv store.Server) error {
@@ -1024,23 +1025,6 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 		return rep, fmt.Errorf("write it on the target: %w", got.err)
 	}
 	return rep, nil
-}
-
-func (c *Core) runSyncJob(ctx context.Context, serverID int64, rt node.Runtime, spec node.JobSpec, stderr *tail) error {
-	spec.Image = c.cfg.Backup.ResticImage
-	spec.Resources = node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9}
-	res, err := rt.RunJob(ctx, spec)
-	if err != nil {
-		return c.nodeErr(serverID, err)
-	}
-	if res.ExitCode != 0 {
-		out := stderr.String()
-		if out == "" {
-			out = res.Output
-		}
-		return fmt.Errorf("exit code %d%s", res.ExitCode, withOutput(out))
-	}
-	return nil
 }
 
 func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {

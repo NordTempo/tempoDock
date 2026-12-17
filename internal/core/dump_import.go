@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/dbimport"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -323,7 +324,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 	if err != nil {
 		return err
 	}
-	if err := c.ensureImage(ctx, ss.env.ServerID, rt, t.image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, t.image); err != nil {
 		return err
 	}
 	network := ""
@@ -372,7 +373,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 	res, err := rt.RunJob(jctx, node.JobSpec{
 		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_import_%d", ss.project.ID, ss.env.ID, ss.svc.ID, now().UnixNano()),
 		Image: t.image, Labels: c.labels(ss, 0), Env: d.Env(target), Script: d.Script(), Network: network, Mounts: mounts,
-		Resources: node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9},
+		Resources: node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9},
 		Stream:    &node.JobStream{Stdin: pr, Stdout: &out, Stderr: &out},
 	})
 	close(ran)
@@ -392,7 +393,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 	case err != nil:
 		return c.nodeErr(ss.env.ServerID, err)
 	case res.ExitCode != 0:
-		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, withOutput(cmp.Or(out.String(), res.Output)))
+		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, jobrun.WithOutput(cmp.Or(out.String(), res.Output)))
 	case werr != nil:
 		return werr
 	}

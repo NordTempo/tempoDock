@@ -12,6 +12,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -198,7 +199,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 			backups += v.Bytes
 		case strings.HasPrefix(v.Name, snapshotVolumePrefix):
 			snapshots += v.Bytes
-		case strings.HasPrefix(v.Name, resticVolumePrefix), strings.HasPrefix(v.Name, rcloneVolumePrefix):
+		case jobrun.ToolVolume(v.Name):
 			restic += v.Bytes
 		case v.Service != "":
 			name, ok := names[v.Service]

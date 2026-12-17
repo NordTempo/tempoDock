@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -409,22 +410,42 @@ func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runti
 	return c.runToolJob(ctx, serverID, rt, spec)
 }
 
+// runSyncJob runs spec in the restic image with the job memory limit,
+// for one side of a volume's copy between servers (ADR 0053). A job that
+// exits non-zero is an error with the end of stderr, or of its output.
+func (c *Core) runSyncJob(ctx context.Context, serverID int64, rt node.Runtime, spec node.JobSpec, stderr *tail) error {
+	spec.Image = c.cfg.Backup.ResticImage
+	spec.Resources = node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9}
+	res, err := rt.RunJob(ctx, spec)
+	if err != nil {
+		return c.nodeErr(serverID, err)
+	}
+	if res.ExitCode != 0 {
+		out := stderr.String()
+		if out == "" {
+			out = res.Output
+		}
+		return fmt.Errorf("exit code %d%s", res.ExitCode, jobrun.WithOutput(out))
+	}
+	return nil
+}
+
 // runToolJob runs spec in the restic image, a small Alpine with busybox's
 // cp, du and tar, with the job memory limit: snapshots (ADR 0047) and
 // moving volumes (ADR 0053). A job that exits non-zero is an error with
 // the end of its output.
 func (c *Core) runToolJob(ctx context.Context, serverID int64, rt node.Runtime, spec node.JobSpec) (string, error) {
 	spec.Image = c.cfg.Backup.ResticImage
-	if err := c.ensureImage(ctx, serverID, rt, spec.Image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, serverID, rt, spec.Image); err != nil {
 		return "", err
 	}
-	spec.Resources = node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9}
+	spec.Resources = node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9}
 	res, err := rt.RunJob(ctx, spec)
 	if err != nil {
 		return res.Output, c.nodeErr(serverID, err)
 	}
 	if res.ExitCode != 0 {
-		return res.Output, fmt.Errorf("exit code %d%s", res.ExitCode, withOutput(res.Output))
+		return res.Output, fmt.Errorf("exit code %d%s", res.ExitCode, jobrun.WithOutput(res.Output))
 	}
 	return res.Output, nil
 }

@@ -3,12 +3,9 @@ package core
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
@@ -31,8 +29,6 @@ import (
 
 const volumeBackupWarning = "File-level backup of a running service's volumes: files a database is writing can be inconsistent. Database templates back up with the database's own tool. A backup restores in place: the service stops, a snapshot keeps what its volumes hold, and they are replaced."
 
-const jobMemoryMB = 768
-
 const serviceBackupRuns = 50
 
 const backupLogRuns = 20
@@ -45,8 +41,6 @@ type backupState struct {
 	running map[int64]bool
 
 	freed chan struct{}
-
-	tools map[toolVolume]bool
 
 	controlPlane bool
 
@@ -69,7 +63,7 @@ func (c *Core) backupsMoving() bool {
 }
 
 func newBackupState() backupState {
-	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), tools: map[toolVolume]bool{}, started: now()}
+	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), started: now()}
 }
 
 func (c *Core) kickBackups() {
@@ -764,25 +758,16 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 		Script: script, Network: networkName(ss.envScope), Mounts: mounts,
 	}
 	spec.Env["DOCK_FORGET"] = strings.Join(forget, " ")
-	out, err := c.runResticJob(ctx, ss.env.ServerID, rt, repo, spec)
+	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	log = jobLog(spec.Env, out)
 	if err != nil {
 		return backup.Result{}, log, err
 	}
 	res, err = backup.ParseBackup(out)
 	if err != nil {
-		return res, log, fmt.Errorf("%w%s", err, withOutput(out))
+		return res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
 	return res, log, nil
-}
-
-func jobOutput(out string) string { return cleanLine(backup.ErrorText(out), 2048) }
-
-func withOutput(out string) string {
-	if text := jobOutput(out); text != "" {
-		return ": " + text
-	}
-	return ""
 }
 
 func notRunningErr(ss svcScope, err error) error {
@@ -816,147 +801,6 @@ func (c *Core) activeEnv(ctx context.Context, ss svcScope) (map[string]string, e
 		return nil, err
 	}
 	return cfg.Env, nil
-}
-
-func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime, repo backup.Repo, spec node.JobSpec) (string, error) {
-	tools := []jobTool{c.resticTool()}
-	if backup.UsesRclone(spec.Env) {
-		tools = append(tools, c.rcloneTool())
-	}
-	for _, t := range tools {
-		m, err := c.ensureTool(ctx, serverID, rt, t)
-		if err != nil {
-			return "", err
-		}
-		spec.Mounts = append(spec.Mounts, m)
-	}
-	if repo.Local() {
-		vol := c.localRepoVolume()
-		if err := rt.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
-			return "", fmt.Errorf("create the local backup volume: %w", c.nodeErr(serverID, err))
-		}
-		spec.Mounts = append(spec.Mounts, node.Mount{Volume: vol, Path: backup.LocalPath})
-	}
-
-	netLabels := node.Labels{ControlPlane: c.install, Project: spec.Labels.Project, Environment: spec.Labels.Environment}
-	if spec.Network == "" {
-		spec.Network, netLabels = c.jobsNetwork(), node.Labels{ControlPlane: c.install}
-	}
-	if err := rt.EnsureNetwork(ctx, spec.Network, netLabels); err != nil {
-		return "", c.nodeErr(serverID, err)
-	}
-	if err := c.ensureImage(ctx, serverID, rt, spec.Image); err != nil {
-		return "", err
-	}
-	spec.Resources = node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9}
-	res, err := rt.RunJob(ctx, spec)
-	if err != nil {
-		return res.Output, c.nodeErr(serverID, err)
-	}
-	storage := "storage:" + repo.URL
-	if res.ExitCode == backup.UnreachableExit {
-		if text := jobOutput(res.Output); text != "" {
-			err := errors.New(strings.TrimPrefix(text, "dock: "))
-			if !repo.Local() {
-				where := "a server"
-				if srv, gerr := c.store.GetServer(ctx, serverID); gerr == nil {
-					where = "server " + srv.Name
-				}
-				c.connectionFailed(ctx, storage, storage, "Backup storage "+repo.URL+" can't be reached",
-					fmt.Sprintf("A backup job on %s got no answer from it: %v. Backups and restores there fail until it answers; check the storage and its credentials with `dock storage`.", where, err), "dock storage")
-			}
-			return res.Output, err
-		}
-	}
-	if res.ExitCode != 0 {
-		return res.Output, fmt.Errorf("exit code %d%s", res.ExitCode, withOutput(res.Output))
-	}
-	if !repo.Local() {
-		c.connectionWorks(ctx, storage)
-	}
-	return res.Output, nil
-}
-
-func (c *Core) jobsNetwork() string {
-	sum := sha256.Sum256([]byte(c.install))
-	return "dock_jobs_" + hex.EncodeToString(sum[:4])
-}
-
-func (c *Core) localRepoVolume() string {
-	sum := sha256.Sum256([]byte(c.install))
-	return backup.LocalVolumePrefix + hex.EncodeToString(sum[:4])
-}
-
-const (
-	resticVolumePrefix = "dock_restic_"
-	rcloneVolumePrefix = "dock_rclone_"
-)
-
-// A job tool: a binary copied out of its image into a per-server volume
-// once, and mounted read-only into the jobs that need it (restic in
-// every backup job, rclone in those reaching SFTP or WebDAV).
-type jobTool struct {
-	name, image, volumePrefix, dir, install string
-}
-
-func (c *Core) resticTool() jobTool {
-	return jobTool{"restic", c.cfg.Backup.ResticImage, resticVolumePrefix, backup.BinDir, backup.InstallScript}
-}
-
-func (c *Core) rcloneTool() jobTool {
-	return jobTool{"rclone", c.cfg.Backup.RcloneImage, rcloneVolumePrefix, backup.RcloneDir, backup.RcloneInstallScript}
-}
-
-type toolVolume struct {
-	server int64
-	volume string
-}
-
-// ensureTool installs t on the server if this daemon hasn't yet and
-// answers the mount for it.
-func (c *Core) ensureTool(ctx context.Context, serverID int64, rt node.Runtime, t jobTool) (node.Mount, error) {
-	sum := sha256.Sum256([]byte(c.install + "\x00" + t.image))
-	vol := t.volumePrefix + hex.EncodeToString(sum[:6])
-	mount := node.Mount{Volume: vol, Path: t.dir, ReadOnly: true}
-	key := toolVolume{serverID, vol}
-	c.backups.mu.Lock()
-	ready := c.backups.tools[key]
-	c.backups.mu.Unlock()
-	if ready {
-		return mount, nil
-	}
-	labels := node.Labels{ControlPlane: c.install}
-	if err := rt.EnsureVolume(ctx, vol, labels); err != nil {
-		return mount, fmt.Errorf("create the %s volume: %w", t.name, c.nodeErr(serverID, err))
-	}
-	if err := c.ensureImage(ctx, serverID, rt, t.image); err != nil {
-		return mount, err
-	}
-	res, err := rt.RunJob(ctx, node.JobSpec{
-		Name: fmt.Sprintf("dock_%s_install_%d", t.name, now().UnixNano()), Image: t.image, Labels: labels,
-		Script: t.install, Mounts: []node.Mount{{Volume: vol, Path: t.dir}},
-	})
-	if err != nil {
-		return mount, fmt.Errorf("install %s: %w", t.name, c.nodeErr(serverID, err))
-	}
-	if res.ExitCode != 0 {
-		return mount, fmt.Errorf("install %s: exit code %d%s", t.name, res.ExitCode, withOutput(res.Output))
-	}
-	c.backups.mu.Lock()
-	c.backups.tools[key] = true
-	c.backups.mu.Unlock()
-	return mount, nil
-}
-
-func (c *Core) ensureImage(ctx context.Context, serverID int64, rt node.Runtime, image string) error {
-	ok, err := rt.HasImage(ctx, image)
-	if err != nil || ok {
-		return c.nodeErr(serverID, err)
-	}
-	if _, err := rt.Pull(ctx, image, io.Discard); err != nil {
-		return fmt.Errorf("pull %s: %w", image, c.nodeErr(serverID, err))
-	}
-	return nil
 }
 
 func (c *Core) failInterruptedBackups(ctx context.Context) error {
@@ -1002,3 +846,16 @@ func (c *Core) latestBackups(ctx context.Context, projectID int64) (map[int64]st
 	}
 	return out, nil
 }
+
+// jobrunHost is core as the job runner's jobrun.Host.
+type jobrunHost struct{ c *Core }
+
+var _ jobrun.Host = jobrunHost{}
+
+func (h jobrunHost) NodeErr(serverID int64, err error) error { return h.c.nodeErr(serverID, err) }
+
+func (h jobrunHost) ConnectionFailed(ctx context.Context, key, conn, title, msg, command string) {
+	h.c.connectionFailed(ctx, key, conn, title, msg, command)
+}
+
+func (h jobrunHost) ConnectionWorks(ctx context.Context, key string) { h.c.connectionWorks(ctx, key) }

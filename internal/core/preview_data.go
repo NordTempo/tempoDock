@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/dbcopy"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -563,18 +564,18 @@ func (c *Core) runCopyJob(ctx context.Context, ss svcScope, spec node.JobSpec) (
 	if err != nil {
 		return "", err
 	}
-	if err := c.ensureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
 		return "", err
 	}
 	spec.Labels = c.labels(ss, 0)
-	spec.Resources = node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9}
+	spec.Resources = node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9}
 	res, err := rt.RunJob(ctx, spec)
 	out := jobLog(spec.Env, res.Output)
 	if err != nil {
 		return out, c.nodeErr(ss.env.ServerID, err)
 	}
 	if res.ExitCode != 0 {
-		return out, conflict("%s", cmp.Or(jobOutput(out), fmt.Sprintf("exit code %d", res.ExitCode)))
+		return out, conflict("%s", cmp.Or(jobrun.Output(out), fmt.Sprintf("exit code %d", res.ExitCode)))
 	}
 	return out, nil
 }
