@@ -253,7 +253,9 @@ func TestIntegrationBrowse(t *testing.T) {
 	if page, err = e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.named", Limit: 1, After: page.Next}); err != nil || len(page.Rows) != 1 || !strings.Contains(string(page.Rows[0]), `"2"`) {
 		t.Errorf("named's second page %s, %v", page.Rows, err)
 	}
-	s, err = e.Schema(ctx, tg, data.Call{}, nil)
+	if s, err = e.Schema(ctx, tg, data.Call{}, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, tb := range s.Tables {
 		if tb.Name == "loose" && tb.Editable || tb.Name == "pairs" && !tb.Editable {
 			t.Errorf("%s editable: %v", tb.Name, tb.Editable)
