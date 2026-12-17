@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -49,7 +50,7 @@ func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force boo
 		if ctx.Err() != nil {
 			break
 		}
-		at := verifyDue(last[cand.ID], int(set.Hour), c.backups.started, time.Local)
+		at := c.verifyDue(last[cand.ID], int(set.Hour))
 		if at.IsZero() {
 			continue
 		}
@@ -71,7 +72,7 @@ func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force boo
 			return next, err
 		}
 		row.Status = string(c.runDrill(ctx, ss, row, snap.SizeBytes, set))
-		sooner(verifyDue(&row, int(set.Hour), c.backups.started, time.Local))
+		sooner(c.verifyDue(&row, int(set.Hour)))
 	}
 	return next, nil
 }
@@ -135,7 +136,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 		defer c.kickBackups()
 		c.runDrill(c.ctx, ss, row, snap.SizeBytes, set)
 	})
-	return toBackupCheck(row, "", ss.svc.Name), nil
+	return backupcheck.ToAPI(row, "", ss.svc.Name), nil
 }
 
 func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCheck, error) {
@@ -146,7 +147,7 @@ func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCh
 	if err != nil {
 		return nil, err
 	}
-	return new(toBackupCheck(r, "", ss.svc.Name)), nil
+	return new(backupcheck.ToAPI(r, "", ss.svc.Name)), nil
 }
 
 func shortSnapshot(id string) string { return id[:min(8, len(id))] }

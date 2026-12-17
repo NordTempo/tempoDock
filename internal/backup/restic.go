@@ -374,6 +374,9 @@ func ParseS3URL(u string) (endpoint, bucket, path string, err error) {
 }
 
 // ValidPath checks a folder in a bucket for a repository: relative,
+// Label names a repository URL for people: "local" for a server's own.
+func Label(repository string) string { return cmp.Or(repository, "local") }
+
 // slash-separated names of letters, digits, dots, dashes and underscores.
 func ValidPath(p string) error {
 	if p == "" || len(p) > 200 {

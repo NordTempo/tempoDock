@@ -86,7 +86,7 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 			return apitypes.RecoveryPlan{}, nil, "", err
 		}
 	}
-	plan := apitypes.RecoveryPlan{Since: r.At, From: r.From, Repository: repoLabel(set.Repository), Services: make([]apitypes.RecoveryService, 0, len(rows))}
+	plan := apitypes.RecoveryPlan{Since: r.At, From: r.From, Repository: backup.Label(set.Repository), Services: make([]apitypes.RecoveryService, 0, len(rows))}
 	byID := make(map[int64]apitypes.RecoveryService, len(rows))
 	for _, row := range rows {
 		s := apitypes.RecoveryService{
@@ -124,11 +124,11 @@ func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (ma
 	}
 	out, err := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w", repoLabel(set.Repository), err)
+		return nil, fmt.Errorf("read the backup repository %s: %w", backup.Label(set.Repository), err)
 	}
 	newest, err := backup.ParseNewest(out)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w%s", repoLabel(set.Repository), err, jobrun.WithOutput(out))
+		return nil, fmt.Errorf("read the backup repository %s: %w%s", backup.Label(set.Repository), err, jobrun.WithOutput(out))
 	}
 	return newest, nil
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
@@ -213,13 +214,14 @@ type Core struct {
 
 	stats *statsState
 
-	alerts    *alertEngine
-	alerting  *alerts.Service
-	channels  *channels.Service
-	sitewatch *sitewatch.Service
-	sites     *sites.Service
-	jobrun    *jobrun.Runner
-	retention *retention
+	alerts       *alertEngine
+	alerting     *alerts.Service
+	channels     *channels.Service
+	sitewatch    *sitewatch.Service
+	sites        *sites.Service
+	jobrun       *jobrun.Runner
+	backupChecks *backupcheck.Service
+	retention    *retention
 
 	heartbeat heartbeat
 
@@ -495,6 +497,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if err := c.registerLocalServer(ctx); err != nil {
 		return nil, err
 	}
+	c.backupChecks = backupcheck.New(backupcheck.Deps{
+		Store: c.store, Log: c.log, Host: backupCheckHost{c}, Alerts: c.alerting, Jobs: c.jobrun,
+		LocalID: c.localID, Install: c.install, ResticImage: c.cfg.Backup.ResticImage, Started: c.backups.started,
+	})
 	if err := c.loadPlatformSecurity(ctx); err != nil {
 		return nil, err
 	}

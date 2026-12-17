@@ -109,12 +109,12 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		if s.label != "" {
 			server = ""
 		}
-		move.Sources = append(move.Sources, apitypes.BackupMoveSource{Repository: repoLabel(s.label), Server: server, Status: "waiting"})
+		move.Sources = append(move.Sources, apitypes.BackupMoveSource{Repository: backup.Label(s.label), Server: server, Status: "waiting"})
 	}
 	c.backups.move = move
 	c.backups.moveTo = conn.ID
 	c.backups.mu.Unlock()
-	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", repoLabel(set.Repository), targetURL))
+	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", backup.Label(set.Repository), targetURL))
 	c.wg.Add(1)
 	c.goCaught("moving the backups", func() {
 		defer c.wg.Done()
@@ -235,7 +235,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 			listed, err = backup.ParseMoved(out)
 		}
 		if err != nil {
-			err = fmt.Errorf("copy from %s on %s: %w", repoLabel(src.label), src.server, err)
+			err = fmt.Errorf("copy from %s on %s: %w", backup.Label(src.label), src.server, err)
 			c.setMoveStatus(i, "failed", err.Error())
 			return 0, 0, nil, err
 		}
@@ -245,7 +245,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 		maps.Copy(origins[src.label], listed)
 		c.setMoveStatus(i, "copied", "")
 
-		c.audit(ctx, System, "backup.move_copied", nil, nil, "backups", fmt.Sprintf("copied %s on %s to %s", repoLabel(src.label), src.server, target.URL))
+		c.audit(ctx, System, "backup.move_copied", nil, nil, "backups", fmt.Sprintf("copied %s on %s to %s", backup.Label(src.label), src.server, target.URL))
 	}
 
 	copies := map[string]string{}
@@ -349,7 +349,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 	for i, src := range sources {
 		if err := c.emptySource(ctx, src); err != nil {
 			c.setMoveStatus(i, "copied", "not emptied: "+err.Error())
-			failed = append(failed, fmt.Errorf("%s on %s wasn't emptied (%w); delete it by hand", repoLabel(src.label), src.server, err))
+			failed = append(failed, fmt.Errorf("%s on %s wasn't emptied (%w); delete it by hand", backup.Label(src.label), src.server, err))
 			continue
 		}
 		c.setMoveStatus(i, "emptied", "")
@@ -425,7 +425,7 @@ func (c *Core) backupRepositories(ctx context.Context, current string) ([]apityp
 		k := key{repo, server}
 		r := sums[k]
 		if r == nil {
-			r = &apitypes.BackupRepository{Repository: repoLabel(repo), Server: server, Current: repo == current}
+			r = &apitypes.BackupRepository{Repository: backup.Label(repo), Server: server, Current: repo == current}
 			sums[k] = r
 		}
 		r.Snapshots += n
