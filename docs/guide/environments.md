@@ -35,7 +35,8 @@ dock environment clone production staging --deploy     # and run the same images
 Creates a new environment with the source's services, settings, variables
 and volumes as they are live there.
 It is placed like `dock environment create`: the kind comes from `--kind`
-or the name, and it goes to the project's server for that kind.
+or the name, and it goes to the project's server for that kind, or to
+the one an operator names with `--server`.
 
 | What | In the clone |
 |---|---|

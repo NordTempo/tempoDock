@@ -3620,7 +3620,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. Scope: deploy.
+         * @description Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. A platform operator may name the `server` instead. Scope: deploy.
          */
         post: operations["create-environment"];
         delete?: never;
@@ -3761,7 +3761,7 @@ export interface paths {
         put?: never;
         /**
          * Clone an environment
-         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.
+         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind, or on the `server` a platform operator names. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.
          */
         post: operations["clone-environment"];
         delete?: never;
@@ -8963,6 +8963,8 @@ export interface components {
             kind?: "production" | "non_production";
             /** @description The new environment's DNS-safe name */
             name: string;
+            /** @description Platform operators only: the server to put it on, instead of automatic placement (as for creating an environment) */
+            server?: string;
         };
         CloneResult: {
             /** @description Literal values copied from an environment of the other kind (copy_values) */
@@ -9321,6 +9323,8 @@ export interface components {
             kind?: "production" | "non_production";
             /** @description DNS-safe name */
             name: string;
+            /** @description Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless automatic placement would pick it too (the project's server for the kind). */
+            server?: string;
         };
         CreateFunnelRequest: {
             name: string;

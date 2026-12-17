@@ -13,15 +13,16 @@ import (
 
 func newEnvironmentCloneCmd(g *globals) *cobra.Command {
 	var f targetFlags
-	var kind string
+	var kind, server string
 	var deploy, detach, copyValues bool
 	cmd := &cobra.Command{
-		Use:   "clone <from> <to> [--kind production|non-production] [--deploy] [--copy-values]",
+		Use:   "clone <from> <to> [--kind production|non-production] [--server <server>] [--deploy] [--copy-values]",
 		Short: "Create an environment as a copy of another one",
 		Long: `Create environment <to> with <from>'s services, settings, variables and
 volumes (new and empty), as they are live in <from>. It is placed like
 ` + "`dock environment create`" + `: its kind comes from --kind or the name, and it goes to
-the server the project's environments of that kind are on.
+the server the project's environments of that kind are on, or to --server
+when a platform operator picks one.
 
 Values that are only references (${{postgres.DATABASE_URL}}) are always
 copied. Other values are copied only if you may read them (admin), and
@@ -51,7 +52,7 @@ same server, otherwise by reference) and follows them unless --detach. Needs rea
 			ctx := cmd.Context()
 			from := target{Project: t.Project, Environment: args[0]}
 			res, err := send[apitypes.CloneResult](ctx, s, http.MethodPost, from.envPath()+"/clone", apitypes.CloneEnvironmentRequest{
-				Name: args[1], Kind: k, Deploy: deploy, CopyValues: copyValues,
+				Name: args[1], Kind: k, Server: server, Deploy: deploy, CopyValues: copyValues,
 			})
 			if err != nil {
 				return err
@@ -91,6 +92,7 @@ same server, otherwise by reference) and follows them unless --detach. Needs rea
 	}
 	f.add(cmd, needProject)
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production (default: from the name)")
+	cmd.Flags().StringVar(&server, "server", "", "put it on this server instead of placing it automatically (platform operators)")
 	cmd.Flags().BoolVar(&deploy, "deploy", false, "also deploy the images serving in <from>")
 	cmd.Flags().BoolVar(&copyValues, "copy-values", false, "admin: also copy literal values between production and non-production")
 	addDetachFlag(cmd, &detach)

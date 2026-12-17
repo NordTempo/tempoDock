@@ -388,3 +388,86 @@ func TestServerShellStartsOff(t *testing.T) {
 		t.Fatalf("audit = %+v", audit)
 	}
 }
+
+func TestChooseServer(t *testing.T) {
+	p := newPool(t,
+		poolServer{"cp", true, false, 8},
+		poolServer{"lab", false, true, 16},
+		poolServer{"lab2", false, true, 8},
+		poolServer{"off", false, true, 64},
+	)
+	p.setOffline("off", true)
+	p.project("shop")
+	create := func(a Actor, name, server string) (string, error) {
+		e, err := p.c.CreateEnvironment(p.ctx, a, "shop", apitypes.CreateEnvironmentRequest{Name: name, Server: server})
+		return e.Server, err
+	}
+
+	// The first non-production environment goes where the operator says,
+	// and the next one follows it there.
+	if got, err := create(testSystem, "staging", "lab2"); err != nil || got != "lab2" {
+		t.Fatalf("staging on %q, %v; want lab2", got, err)
+	}
+	p.mustEnv("shop", "dev", "", "lab2")
+	// A later choice places only that environment.
+	if got, err := create(testSystem, "load", "lab"); err != nil || got != "lab" {
+		t.Fatalf("load on %q, %v; want lab", got, err)
+	}
+	p.mustEnv("shop", "qa", "", "lab2")
+	res, err := p.c.CloneEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CloneEnvironmentRequest{Name: "staging-2", Server: "lab"})
+	if err != nil || res.Environment.Server != "lab" {
+		t.Fatalf("clone on %q, %v; want lab", res.Environment.Server, err)
+	}
+
+	// The project's own server is fine even once it stops taking new ones.
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab2", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := create(testSystem, "demo", "lab2"); err != nil || got != "lab2" {
+		t.Fatalf("demo on %q, %v; want lab2", got, err)
+	}
+
+	cases := []struct {
+		name, server string
+		actor        Actor
+		code         apitypes.ErrorCode
+	}{
+		{"unknown server", "nope", testSystem, apitypes.CodeNotFound},
+		{"doesn't accept the kind", p.ids2name("cp"), testSystem, apitypes.CodeValidation},
+		{"offline", "off", testSystem, apitypes.CodeServerOffline},
+		{"org admin", "lab", Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}, apitypes.CodeForbidden},
+		{"platform viewer", "lab", Actor{Kind: "user", OrgID: 1, Name: "viewer", Scope: apitypes.ScopeAdmin, Platform: apitypes.PlatformViewer}, apitypes.CodeForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := create(tc.actor, "x", tc.server); CodeOf(err) != tc.code {
+				t.Fatalf("err = %v (%s), want %s", err, CodeOf(err), tc.code)
+			}
+		})
+	}
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create(testSystem, "x", "lab"); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("disabled server: %v", err)
+	}
+	if _, err := p.c.CloneEnvironment(p.ctx, Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}, EnvRef{"shop", "staging"}, apitypes.CloneEnvironmentRequest{Name: "x", Server: "lab2"}); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("clone by an org admin: %v", err)
+	}
+
+	// An operator's org login (`dock login`) may choose: the platform
+	// login can't create in an org. Not without a second factor when
+	// operators must use one.
+	login := Actor{Kind: "token", OrgID: 1, Name: "op", Scope: apitypes.ScopeDeploy, UserID: 1, userPlatform: apitypes.PlatformOperator}
+	if got, err := create(login, "by-login", "lab2"); err != nil || got != "" {
+		t.Fatalf("org login: on %q, %v; want placed, server name hidden", got, err)
+	}
+	p.c.operators2FA.Store(true)
+	if _, err := create(login, "no-factor", "lab2"); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("org login without a second factor: %v", err)
+	}
+	login.Factor = factorLogin
+	if _, err := create(login, "with-factor", "lab2"); err != nil {
+		t.Fatalf("org login with a second factor: %v", err)
+	}
+}

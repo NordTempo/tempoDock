@@ -13,7 +13,8 @@ import (
 
 // CloneEnvironment creates environment req.Name as a copy of from, in the
 // same project (ADR 0022). It is placed like any new environment of its
-// kind (ADR 0015) and starts with nothing deployed, unless req.Deploy.
+// kind (ADR 0015), or on req.Server when an operator chose one, and
+// starts with nothing deployed, unless req.Deploy.
 //
 // Copied, as they are live in from: every service that isn't archived
 // (settings, template and data panel settings), its volumes (as new, empty
@@ -23,13 +24,14 @@ import (
 // (it holds no secret), except one that references an organization
 // variable, which is copied only for an actor who may add such a
 // reference (addsOrgRefs) and skipped otherwise. A literal value is
-// copied only if the actor may read it (admin, as for --reveal) and, when the clone's kind differs from
-// from's, only with req.CopyValues (admin only), so production's secrets
-// and external database URLs never reach a non-production environment, or
-// the reverse, by default. Otherwise a template service's own variables
-// are set anew (a new password, the template's defaults) and the rest are
-// skipped and listed. Never copied: domains, git connections, releases,
-// backups and staged changes; the result counts them.
+// copied only if the actor may read it (admin, as for --reveal) and,
+// when the clone's kind differs from from's, only with req.CopyValues
+// (admin only), so production's secrets and external database URLs never
+// reach a non-production environment, or the reverse, by default.
+// Otherwise a template service's own variables are set anew (a new
+// password, the template's defaults) and the rest are skipped and listed.
+// Never copied: domains, git connections, releases, backups and staged
+// changes; the result counts them.
 //
 // With req.Deploy the images serving in from are deployed through
 // copyImages, each release taking its service's staged volumes with
@@ -60,8 +62,10 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	if !validKind(kind) {
 		return out, invalid("kind must be production or non_production")
 	}
+	if err := c.mayChooseServer(a, req.Server); err != nil {
+		return out, err
+	}
 	if req.CopyValues {
-
 		if err := a.mayReveal(src, "copying values into a clone"); err != nil {
 			return out, err
 		}
@@ -74,7 +78,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	var dst envScope
 	var left clonedLeft
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err := c.createEnv(ctx, q, p, req.Name, kind)
+		e, err := c.createEnv(ctx, q, p, req.Name, kind, req.Server)
 		if err != nil {
 			return err
 		}
