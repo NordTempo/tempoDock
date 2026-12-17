@@ -24,6 +24,9 @@ type tableMeta struct {
 	*apitypes.DataTable
 
 	col map[string]int
+	// colFold maps a column's name, ASCII lower case, to the name: SQLite
+	// matches names regardless of ASCII case.
+	colFold map[string]string
 
 	// key is what pages go by: the primary key, else the rowid (under a
 	// name no column has), else nothing (views: by offset).
@@ -43,6 +46,60 @@ func (cat *catalog) table(name string) (*tableMeta, error) {
 		return tm, nil
 	}
 	return nil, fmt.Errorf("%w: %s", data.ErrNoTable, name)
+}
+
+// canonical is the column a name means to SQLite, as the catalog spells
+// it; name itself when there is none.
+func (tm *tableMeta) canonical(name string) string {
+	if c, ok := tm.colFold[foldASCII(name)]; ok {
+		return c
+	}
+	return name
+}
+
+func (cat *catalog) canonicalTable(name string) string {
+	for n := range cat.byName {
+		if foldASCII(n) == foldASCII(name) {
+			return n
+		}
+	}
+	return name
+}
+
+// nullableKey reports whether the primary key can hold NULL, which SQLite
+// allows in tables with a rowid unless the column is the rowid itself
+// (INTEGER PRIMARY KEY) or declared NOT NULL; such keys can't page.
+func (tm *tableMeta) nullableKey() bool {
+	if len(tm.PrimaryKey) == 1 && strings.EqualFold(tm.declared(tm.PrimaryKey[0]), "INTEGER") {
+		return false
+	}
+	for _, k := range tm.PrimaryKey {
+		if tm.Columns[tm.col[k]].Nullable {
+			return true
+		}
+	}
+	return false
+}
+
+// untypedKey reports whether a key column has no declared type, so it
+// keeps each value's storage class: text '42' and integer 42 are two keys
+// the panel can't tell apart.
+func (tm *tableMeta) untypedKey() bool {
+	for _, k := range tm.PrimaryKey {
+		if affinityOf(tm.declared(k)) == affBlob && !strings.Contains(strings.ToUpper(tm.declared(k)), "BLOB") {
+			return true
+		}
+	}
+	return false
+}
+
+func foldASCII(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // declared is a column's declared type; the rowid's is INTEGER.
@@ -65,7 +122,7 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, _ data.Call, sensiti
 
 func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 	e.mu.Lock()
-	cat := e.schemas[t.ServiceID]
+	cat, gen := e.schemas[t.ServiceID], e.forgets[t.ServiceID]
 	e.mu.Unlock()
 	if cat != nil && time.Since(cat.readAt) < data.SchemaTTL {
 		return cat, nil
@@ -75,7 +132,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target) (*catalog, error) {
 		return nil, err
 	}
 	e.mu.Lock()
-	if !e.closed {
+	if !e.closed && e.forgets[t.ServiceID] == gen {
 		e.schemas[t.ServiceID] = cat
 	}
 	e.mu.Unlock()
@@ -118,7 +175,7 @@ func num(v value) int64 {
 
 func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 	cat := &catalog{readAt: time.Now(), byName: map[string]*tableMeta{}, incoming: map[string][]incomingFK{}}
-	virtual := map[string]bool{}
+	virtual, withoutRowid := map[string]bool{}, map[string]bool{}
 	for _, r := range tables.Rows {
 		if len(r) < 3 {
 			continue
@@ -129,11 +186,13 @@ func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 		if str(r[1]) == "view" {
 			tb.Kind = apitypes.TableKindView
 		}
-		virtual[tb.Name] = strings.HasPrefix(strings.ToUpper(strings.TrimSpace(str(r[2]))), "CREATE VIRTUAL")
+		def := strings.ToUpper(strings.TrimSpace(str(r[2])))
+		virtual[tb.Name] = strings.HasPrefix(def, "CREATE VIRTUAL")
+		withoutRowid[tb.Name] = strings.Contains(def, "WITHOUT ROWID")
 		cat.tables = append(cat.tables, tb)
 	}
 	for i := range cat.tables {
-		cat.byName[cat.tables[i].Name] = &tableMeta{DataTable: &cat.tables[i], col: map[string]int{}}
+		cat.byName[cat.tables[i].Name] = &tableMeta{DataTable: &cat.tables[i], col: map[string]int{}, colFold: map[string]string{}}
 	}
 	pk := map[string]map[int]string{}
 	for _, r := range columns.Rows {
@@ -154,6 +213,7 @@ func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 			pk[tm.Name][int(n)] = col.Name
 		}
 		tm.col[col.Name] = len(tm.Columns)
+		tm.colFold[foldASCII(col.Name)] = col.Name
 		tm.Columns = append(tm.Columns, col)
 	}
 	for _, tm := range cat.byName {
@@ -198,27 +258,32 @@ func buildCatalog(tables, columns, indexes, fks *result) *catalog {
 		}
 		id := num(r[1])
 		if prev, ok := lastFK[tm.Name]; !ok || prev != id {
-			tm.ForeignKeys = append(tm.ForeignKeys, apitypes.DataForeignKey{Name: tm.Name + "_fk" + strconv.FormatInt(id, 10), RefSchema: schemaName, RefTable: str(r[2])})
+			tm.ForeignKeys = append(tm.ForeignKeys, apitypes.DataForeignKey{Name: tm.Name + "_fk" + strconv.FormatInt(id, 10), RefSchema: schemaName, RefTable: cat.canonicalTable(str(r[2]))})
 			lastFK[tm.Name] = id
 		}
 		fk := &tm.ForeignKeys[len(tm.ForeignKeys)-1]
-		fk.Columns = append(fk.Columns, str(r[3]))
-		fk.RefColumns = append(fk.RefColumns, str(r[4]))
+		fk.Columns = append(fk.Columns, tm.canonical(str(r[3])))
+		to := str(r[4])
+		if ref := cat.byName[fk.RefTable]; ref != nil && to != "" {
+			to = ref.canonical(to)
+		}
+		fk.RefColumns = append(fk.RefColumns, to)
 	}
 	for i := range cat.tables {
 		tm := cat.byName[cat.tables[i].Name]
+		hasRowid := tm.Kind == apitypes.TableKindTable && !virtual[tm.Name] && !withoutRowid[tm.Name]
 		switch {
-		case len(tm.PrimaryKey) > 0:
+		case len(tm.PrimaryKey) > 0 && (!hasRowid || !tm.nullableKey()):
 			tm.key = tm.PrimaryKey
-			tm.Editable = tm.Kind == apitypes.TableKindTable && !virtual[tm.Name]
-		case tm.Kind == apitypes.TableKindTable:
+		case hasRowid:
 			for _, name := range []string{"rowid", "_rowid_", "oid"} {
-				if _, taken := tm.col[name]; !taken {
+				if _, taken := tm.colFold[foldASCII(name)]; !taken {
 					tm.rowid, tm.key = name, []string{name}
 					break
 				}
 			}
 		}
+		tm.Editable = len(tm.PrimaryKey) > 0 && tm.Kind == apitypes.TableKindTable && !virtual[tm.Name] && !tm.untypedKey()
 		for j := range tm.ForeignKeys {
 			fk := &tm.ForeignKeys[j]
 			ref := cat.byName[fk.RefTable]
@@ -259,6 +324,9 @@ func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef) apitypes.Da
 	return apitypes.DataSchema{Tables: tables, ReadAt: cat.readAt}
 }
 
+// masks is the columns a call sees masked in tm: its sensitive ones and,
+// when there are any, every generated column, which may be computed from
+// them.
 func masks(c data.Call, tm *tableMeta) map[string]bool {
 	if !c.Masked {
 		return nil
@@ -270,6 +338,13 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 				out = map[string]bool{}
 			}
 			out[s.Column] = true
+		}
+	}
+	if out != nil {
+		for _, col := range tm.Columns {
+			if col.Generated {
+				out[col.Name] = true
+			}
 		}
 	}
 	return out

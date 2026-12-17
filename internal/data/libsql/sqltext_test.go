@@ -2,6 +2,7 @@ package libsql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -56,6 +57,15 @@ func TestRedact(t *testing.T) {
 	got := New().Redact("SELECT * FROM \"t\" WHERE a = 'x''y' AND b > 1.5e3 AND c = X'00' -- why\n")
 	if want := "SELECT * FROM \"t\" WHERE a = ? AND b > ? AND c = ?  \n"; got != want {
 		t.Errorf("Redact = %q, want %q", got, want)
+	}
+	if got := New().Redact("SELECT " + strings.Repeat("1E+", 1<<18) + "1"); got != "SELECT ?" {
+		t.Errorf("a long number: %.40q", got)
+	}
+}
+
+func TestTypedLiteral(t *testing.T) {
+	if got, err := (typed{T: "text", V: "a\x00b"}).literal(); err != nil || got != "CAST(X'610062' AS TEXT)" {
+		t.Errorf("text with NUL: %s, %v", got, err)
 	}
 }
 

@@ -82,6 +82,9 @@ func (tv typed) literal() (string, error) {
 	case "blob":
 		return blobLiteral(tv.V)
 	case "text":
+		if strings.IndexByte(tv.V, 0) >= 0 {
+			return "CAST(X'" + hex.EncodeToString([]byte(tv.V)) + "' AS TEXT)", nil
+		}
 		return quoteString(tv.V)
 	}
 	return "", fmt.Errorf("%w: unknown value type %q", data.ErrInvalid, tv.T)
@@ -260,8 +263,9 @@ func scanSQL(sql string, fn func(kind tokenKind, text string, at int)) error {
 			i += end + 1
 			kind = tokWord
 		case c >= '0' && c <= '9' || c == '.' && i+1 < len(sql) && sql[i+1] >= '0' && sql[i+1] <= '9':
+			isHex := c == '0' && start+1 < len(sql) && (sql[start+1] == 'x' || sql[start+1] == 'X')
 			for i < len(sql) && (isIdentChar(sql[i]) || sql[i] == '.' ||
-				(sql[i] == '+' || sql[i] == '-') && (sql[i-1] == 'e' || sql[i-1] == 'E') && !strings.HasPrefix(strings.ToLower(sql[start:]), "0x")) {
+				(sql[i] == '+' || sql[i] == '-') && (sql[i-1] == 'e' || sql[i-1] == 'E') && !isHex) {
 				i++
 			}
 			kind = tokNumber

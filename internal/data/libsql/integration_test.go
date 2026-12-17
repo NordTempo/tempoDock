@@ -226,6 +226,39 @@ func TestIntegrationBrowse(t *testing.T) {
 	if err != nil || len(refs) != 1 || refs[0].Table != "items" || len(refs[0].Page.Rows) != 2 {
 		t.Errorf("references %+v, %v", refs, err)
 	}
+
+	// A nullable key pages by rowid; an untyped key is read-only; a
+	// column named ROWID isn't the rowid.
+	tg = setUp(t, e, 6, "DROP TABLE IF EXISTS pairs", "DROP TABLE IF EXISTS loose", "DROP TABLE IF EXISTS named",
+		"CREATE TABLE pairs(a INT, b TEXT, PRIMARY KEY (a, b))", "INSERT INTO pairs VALUES (1, NULL), (1, 'x'), (2, NULL)",
+		"CREATE TABLE loose(k PRIMARY KEY, v TEXT)", "CREATE TABLE named(ROWID TEXT, v TEXT)", "INSERT INTO named VALUES ('a', '1'), ('a', '2')")
+	var rows int
+	for after := ""; ; {
+		page, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.pairs", Limit: 1, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows += len(page.Rows); page.Next == "" {
+			break
+		}
+		after = page.Next
+	}
+	if rows != 3 {
+		t.Errorf("pairs paged %d rows", rows)
+	}
+	page, err = e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.named", Limit: 1})
+	if err != nil || page.Next == "" {
+		t.Fatal(page, err)
+	}
+	if page, err = e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.named", Limit: 1, After: page.Next}); err != nil || len(page.Rows) != 1 || !strings.Contains(string(page.Rows[0]), `"2"`) {
+		t.Errorf("named's second page %s, %v", page.Rows, err)
+	}
+	s, err = e.Schema(ctx, tg, data.Call{}, nil)
+	for _, tb := range s.Tables {
+		if tb.Name == "loose" && tb.Editable || tb.Name == "pairs" && !tb.Editable {
+			t.Errorf("%s editable: %v", tb.Name, tb.Editable)
+		}
+	}
 }
 
 func TestIntegrationQuery(t *testing.T) {
@@ -286,7 +319,7 @@ func TestIntegrationCommit(t *testing.T) {
 		{Op: apitypes.DataChangeDelete, Table: "main.notes", Key: map[string]string{"id": "2"}, Old: map[string]*string{"data": str(`\x01`)}},
 	}
 	sql, err := e.Render(ctx, tg, changes)
-	if err != nil || !strings.Contains(sql, `UPDATE "main"."notes" SET "body" = 'it''s one', "n" = 6 WHERE "id" = 1 AND "body" IS 'one' AND "n" IS 5`) {
+	if err != nil || !strings.Contains(sql, `UPDATE "main"."notes" SET "body" = 'it''s one', "n" = 6 WHERE "id" = 1 AND "body" IS 'one' COLLATE BINARY AND "n" IS 5 COLLATE BINARY`) {
 		t.Fatalf("render %s, %v", sql, err)
 	}
 	res, err := e.Commit(ctx, tg, data.Call{}, changes)
@@ -313,5 +346,23 @@ func TestIntegrationCommit(t *testing.T) {
 	res, err = e.Commit(ctx, tg, data.Call{}, []apitypes.DataChange{{Op: apitypes.DataChangeInsert, Table: "main.notes", New: map[string]*string{"id": str("1")}}})
 	if err != nil || len(res.Conflicts) != 1 || res.Conflicts[0].Reason != apitypes.ConflictFailed {
 		t.Errorf("a failing insert %+v, %v", res, err)
+	}
+
+	// A statement that ends the transaction stops the run, an insert a
+	// constraint skips is a failure, and old values match exactly.
+	tg = setUp(t, e, 5, "DROP TABLE IF EXISTS tags", "CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE UNIQUE ON CONFLICT ROLLBACK, code TEXT UNIQUE ON CONFLICT IGNORE)",
+		"INSERT INTO tags VALUES (1, 'alice', 'a')")
+	for _, run := range [][]apitypes.DataChange{
+		{{Op: apitypes.DataChangeInsert, Table: "main.tags", New: map[string]*string{"name": str("Alice")}}, {Op: apitypes.DataChangeInsert, Table: "main.tags", New: map[string]*string{"name": str("after")}}},
+		{{Op: apitypes.DataChangeInsert, Table: "main.tags", New: map[string]*string{"name": str("bob"), "code": str("a")}}},
+		{{Op: apitypes.DataChangeUpdate, Table: "main.tags", Key: map[string]string{"id": "1"}, Old: map[string]*string{"name": str("Alice")}, New: map[string]*string{"name": str("carol")}}},
+	} {
+		res, err := e.Commit(ctx, tg, data.Call{}, run)
+		if err != nil || len(res.Conflicts) != 1 {
+			t.Errorf("%+v: %+v, %v", run, res, err)
+		}
+	}
+	if page, _ := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "main.tags"}); len(page.Rows) != 1 || !strings.Contains(string(page.Rows[0]), `"alice"`) {
+		t.Errorf("tags after conflicts: %s", page.Rows)
 	}
 }

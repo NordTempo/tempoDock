@@ -119,10 +119,12 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 		stats.Outcome = apitypes.OutcomeCanceled
 		return stats, nil
 	}
-	_ = send(apitypes.DataQueryFrame{
+	if err := send(apitypes.DataQueryFrame{
 		Type: apitypes.FrameEnd, RowCount: stats.Rows, Truncated: truncated,
 		Command: commandTag(body, stats.Rows), DurationMS: stats.Duration.Milliseconds(),
-	})
+	}); err != nil {
+		stats.Outcome = apitypes.OutcomeCanceled
+	}
 	return stats, nil
 }
 

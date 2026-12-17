@@ -53,6 +53,9 @@ type Engine struct {
 	mu      sync.Mutex
 	clients map[int64]*http.Client
 	schemas map[int64]*catalog
+	// forgets counts each service's Forget calls: a schema read that
+	// started before one isn't cached.
+	forgets map[int64]uint64
 	closed  bool
 }
 
@@ -65,7 +68,7 @@ var (
 
 // New returns an engine. It opens nothing until the first call.
 func New() *Engine {
-	return &Engine{slots: make(chan struct{}, data.MaxConns), clients: map[int64]*http.Client{}, schemas: map[int64]*catalog{}}
+	return &Engine{slots: make(chan struct{}, data.MaxConns), clients: map[int64]*http.Client{}, schemas: map[int64]*catalog{}, forgets: map[int64]uint64{}}
 }
 
 // Kind is libSQL.
@@ -129,6 +132,15 @@ func (e *Engine) Logins(owner data.Credentials) (reader, writer string, err erro
 	return reader, writer, err
 }
 
+// dialKey carries a request's data.Target.Dial to the transport, so new
+// connections always reach the container the caller resolved, never one
+// a cached client was made for.
+type dialKey struct{}
+
+func withDial(ctx context.Context, t data.Target) context.Context {
+	return context.WithValue(ctx, dialKey{}, t.Dial)
+}
+
 func (e *Engine) client(t data.Target) (*http.Client, error) {
 	if t.Dial == nil {
 		return nil, fmt.Errorf("%w: no way to reach the database", data.ErrUnreachable)
@@ -141,9 +153,12 @@ func (e *Engine) client(t data.Target) (*http.Client, error) {
 	if c := e.clients[t.ServiceID]; c != nil {
 		return c, nil
 	}
-	dial := t.Dial
 	c := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			dial, ok := ctx.Value(dialKey{}).(func(context.Context) (net.Conn, error))
+			if !ok {
+				return nil, fmt.Errorf("%w: no way to reach the database", data.ErrUnreachable)
+			}
 			ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 			defer cancel()
 			return dial(ctx)
@@ -275,7 +290,7 @@ func (e *Engine) pipeline(ctx context.Context, t data.Target, token, baton strin
 		return nil, "", ctx.Err()
 	}
 	defer func() { <-e.slots }()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://libsql/v2/pipeline", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(withDial(ctx, t), http.MethodPost, "http://libsql/v2/pipeline", bytes.NewReader(payload))
 	if err != nil {
 		return nil, "", err
 	}
@@ -356,7 +371,7 @@ func (e *Engine) version(ctx context.Context, t data.Target) (data.ServerInfo, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://libsql/version", nil)
+	req, err := http.NewRequestWithContext(withDial(ctx, t), http.MethodGet, "http://libsql/version", nil)
 	if err != nil {
 		return data.ServerInfo{}, err
 	}
@@ -490,6 +505,7 @@ func (e *Engine) Forget(id int64) {
 	c := e.clients[id]
 	delete(e.clients, id)
 	delete(e.schemas, id)
+	e.forgets[id]++
 	e.mu.Unlock()
 	if c != nil {
 		c.CloseIdleConnections()

@@ -37,12 +37,13 @@ func (e *Engine) Render(ctx context.Context, t data.Target, changes []apitypes.D
 }
 
 // Commit applies changes with the writer's token in one transaction,
-// which spans two requests of one stream: the first runs BEGIN and the
-// statements, the second COMMIT, or reads the rows that conflicted and
-// rolls back. Updates and deletes match the primary key and the Old
-// values (null-safe, IS); one that matches no row is a conflict (missing,
-// or changed with the row's current values), and a failing statement is a
-// "failed" conflict that ends the run.
+// which runs over one stream a statement at a time, so nothing is sent
+// after a statement fails: BEGIN, each change, then COMMIT, or ROLLBACK
+// on any conflict. Updates and deletes match the primary key and the Old
+// values (null-safe and binary, whatever the column's collation); one
+// that matches no row is a conflict (missing, or changed with the row's
+// current values, read at once), and an insert that writes no row or a
+// failing statement is a "failed" conflict that ends the run.
 func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes []apitypes.DataChange) (data.CommitResult, error) {
 	start := time.Now()
 	var res data.CommitResult
@@ -61,14 +62,14 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		return res, err
 	}
 	res.SQL = renderTx(plans)
-	reqs := []request{execute("BEGIN")}
-	for _, p := range plans {
-		reqs = append(reqs, execute(p.sql))
+	step := func(baton string, reqs ...request) ([]outcome, string, error) {
+		out, next, err := e.pipeline(ctx, t, token, baton, reqs)
+		if d, ok := errors.AsType[*errDenied](err); ok && d.status == http.StatusUnauthorized {
+			return nil, "", fmt.Errorf("%w: the server refused the writer's token: %s", data.ErrNotSetUp, d.msg)
+		}
+		return out, next, err
 	}
-	out, baton, err := e.pipeline(ctx, t, token, "", reqs)
-	if d, ok := errors.AsType[*errDenied](err); ok && d.status == http.StatusUnauthorized {
-		return res, fmt.Errorf("%w: the server refused the writer's token: %s", data.ErrNotSetUp, d.msg)
-	}
+	out, baton, err := step("", execute("BEGIN"))
 	if err != nil {
 		return res, err
 	}
@@ -76,39 +77,41 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		return res, fmt.Errorf("%w: begin: %w", data.ErrUnreachable, err)
 	}
 	affected := make([]int64, 0, len(plans))
-	var checks []int
 	for i, p := range plans {
-		o := out[i+1]
-		if err := o.err(); err != nil {
+		if out, baton, err = step(baton, execute(p.sql)); err != nil {
+			return res, err
+		}
+		if err := out[0].err(); err != nil {
 			res.Conflicts = append(res.Conflicts, apitypes.DataConflict{Change: i, Reason: apitypes.ConflictFailed, Message: err.Error()})
 			break
 		}
-		n := o.result().Affected
+		n := out[0].result().Affected
 		affected = append(affected, n)
-		if n == 0 && p.op != apitypes.DataChangeInsert {
-			checks = append(checks, i)
-		}
-	}
-	if len(res.Conflicts) > 0 || len(checks) > 0 {
-		end := make([]request, 0, len(checks)+2)
-		for _, i := range checks {
-			end = append(end, execute(plans[i].checkSQL))
-		}
-		end = append(end, execute("ROLLBACK"), closeStream)
-		got, _, err := e.pipeline(ctx, t, token, baton, end)
-		if err != nil {
-			return res, err
-		}
-		for j, i := range checks {
-			if err := got[j].err(); err != nil {
+		switch {
+		case n > 0:
+		case p.op == apitypes.DataChangeInsert:
+			res.Conflicts = append(res.Conflicts, apitypes.DataConflict{Change: i, Reason: apitypes.ConflictFailed, Message: "the insert wrote no row: a constraint with ON CONFLICT IGNORE skipped it"})
+		default:
+			if out, baton, err = step(baton, execute(p.checkSQL)); err != nil {
+				return res, err
+			}
+			if err := out[0].err(); err != nil {
 				return res, dbError(err)
 			}
-			res.Conflicts = append(res.Conflicts, diagnose(i, plans[i], got[j].result()))
+			res.Conflicts = append(res.Conflicts, diagnose(i, p, out[0].result()))
+		}
+		if len(res.Conflicts) > 0 && res.Conflicts[len(res.Conflicts)-1].Reason == apitypes.ConflictFailed {
+			break
+		}
+	}
+	if len(res.Conflicts) > 0 {
+		if _, _, err := step(baton, execute("ROLLBACK"), closeStream); err != nil {
+			return res, err
 		}
 		res.Duration = time.Since(start)
 		return res, nil
 	}
-	got, _, err := e.pipeline(ctx, t, token, baton, []request{execute("COMMIT"), closeStream})
+	got, _, err := step(baton, execute("COMMIT"), closeStream)
 	if err != nil {
 		return res, err
 	}
@@ -269,6 +272,9 @@ func matchClause(tm *tableMeta, key map[string]string, old map[string]*string, o
 		v, err := val(col, old[col])
 		if err != nil {
 			return "", fmt.Errorf("old %s: %w", col, err)
+		}
+		if old[col] != nil {
+			v += " COLLATE BINARY"
 		}
 		b.WriteString(" AND " + quoteIdent(col) + " IS " + v)
 	}
