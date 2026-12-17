@@ -853,6 +853,7 @@ const databaseChoices: { value: DatabaseSetting; label: string }[] = [
   { value: "redis", label: "redis" },
   { value: "mongodb", label: "mongodb" },
   { value: "libsql", label: "libsql" },
+  { value: "clickhouse", label: "clickhouse" },
   { value: "none", label: "none" },
 ];
 
@@ -862,6 +863,7 @@ const engineNames: Record<NonNullable<Service["data_engine"]>, string> = {
   redis: "Redis or Valkey",
   mongodb: "MongoDB",
   libsql: "libSQL",
+  clickhouse: "ClickHouse",
 };
 
 function detectedText(service: Service) {

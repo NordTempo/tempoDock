@@ -139,14 +139,16 @@ func newDBSetupCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := dbCmd(g, &cobra.Command{
 		Use:   "setup",
-		Short: "Create or rotate Dock's database roles (Data panel full)",
-		Long: `Create Dock's least-privilege roles (dock_reader, dock_writer) in the
-database with the owner's credentials, or rotate their passwords. Writes to
-the database, so it asks first; --yes skips the question.`,
+		Short: "Create or rotate Dock's database logins (Data panel full)",
+		Long: `Create Dock's least-privilege logins in the database with the owner's
+credentials, or rotate them: roles dock_reader and dock_writer (ClickHouse:
+read-only users dock_reader and dock_reader_masked; libSQL: a read-only and
+a read-write token). Writes to the database, so it asks first; --yes skips
+the question.`,
 		Args: cobra.NoArgs,
 	}, func(ctx context.Context, s *session, t target, data string, _ []string) error {
 		if !yes {
-			if err := g.io.Confirm(fmt.Sprintf("Create or rotate roles dock_reader and dock_writer in %s?", t), "yes"); err != nil {
+			if err := g.io.Confirm(fmt.Sprintf("Create or rotate Dock's database logins in %s?", t), "yes"); err != nil {
 				return err
 			}
 		}
@@ -167,7 +169,7 @@ func newDBSettingsCmd(g *globals) *cobra.Command {
 	var database, urlVariable string
 	var cmd *cobra.Command
 	cmd = dbCmd(g, &cobra.Command{
-		Use:   "settings [--database postgres|mysql|redis|mongodb|libsql|none|detect] [--url-variable NAME]",
+		Use:   "settings [--database postgres|mysql|redis|mongodb|libsql|clickhouse|none|detect] [--url-variable NAME]",
 		Short: "Mark a service as a database, or name its connection URL variable",
 		Long: `Change Dock-side database settings. They apply immediately and never create
 a release. --database overrides detection from the image (detect goes back to
@@ -182,9 +184,9 @@ POSTGRES_*).`,
 			switch database {
 			case "detect":
 				d = apitypes.DatabaseDetect
-			case "postgres", "mysql", "redis", "mongodb", "libsql", "none":
+			case "postgres", "mysql", "redis", "mongodb", "libsql", "clickhouse", "none":
 			default:
-				return usageError(fmt.Sprintf("invalid --database %q", database), "Use postgres, mysql, redis, mongodb, libsql, none or detect.")
+				return usageError(fmt.Sprintf("invalid --database %q", database), "Use postgres, mysql, redis, mongodb, libsql, clickhouse, none or detect.")
 			}
 			req.Database = &d
 		}

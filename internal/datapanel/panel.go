@@ -424,6 +424,9 @@ func (p *Panel[D]) Setup(ctx context.Context, a Actor, db *Database[D]) (apitype
 	}
 	reader, writer := newRolePassword(), newRolePassword()
 	what := fmt.Sprintf("created or rotated %s, %s, %s and %s", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, data.RoleMonitor)
+	if tg.eng.Kind() == apitypes.EngineClickHouse {
+		what = fmt.Sprintf("created or rotated %s and %s", data.RoleReader, data.RoleReaderMasked)
+	}
 	if s, ok := tg.eng.(data.SignsLogins); ok {
 		if reader, writer, err = s.Logins(tg.conn.Owner); err != nil {
 			return apitypes.DataInfo{}, p.dataError(db, err)

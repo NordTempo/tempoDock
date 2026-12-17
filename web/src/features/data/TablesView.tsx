@@ -20,7 +20,7 @@ import {
   rowId,
   toChanges,
 } from "./edits";
-import { engines } from "./engines";
+import { engines, readOnly } from "./engines";
 import { FilterBar } from "./FilterBar";
 import { Grid, type GridCol } from "./Grid";
 import { Btn, CopyBtn, Head, Kbd } from "./kit";
@@ -296,7 +296,9 @@ export function TablesView({
             <span className="text-(--g-fail)"> {exact.error.message}</span>
           )}
           {!table.editable &&
-            (pk.length ? ", a view" : ", no primary key: can't be edited")}
+            (pk.length || readOnly(info.engine)
+              ? `, ${table.kind === "table" ? "read only" : "a view"}`
+              : ", no primary key: can't be edited")}
         </span>
       </Head>
       {isBson(table.columns?.[0]?.type_name ?? "") && (

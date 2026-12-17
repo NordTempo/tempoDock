@@ -91,6 +91,7 @@ function namespace(tables: readonly DataTable[]): SQLNamespace {
 const dialects: Partial<Record<DataEngine, typeof PostgreSQL>> = {
   mysql: MySQL,
   libsql: SQLite,
+  clickhouse: MySQL,
 };
 
 const language = (tables: readonly DataTable[], dialect: DataEngine) =>
