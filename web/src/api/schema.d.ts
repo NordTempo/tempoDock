@@ -10606,6 +10606,8 @@ export interface components {
              * @enum {string}
              */
             server_status: "online" | "offline" | "incompatible" | "joining" | "revoked";
+            /** @description The environment's server is being updated; its link may drop for a few minutes */
+            server_updating?: boolean;
             sleep?: components["schemas"]["EnvironmentSleep"];
         };
         EnvironmentAccess: {
@@ -10916,6 +10918,7 @@ export interface components {
             run?: components["schemas"]["CommandRun"];
             scan?: components["schemas"]["ImageScan"];
             server?: components["schemas"]["Server"];
+            server_link?: components["schemas"]["ServerLink"];
             service?: string;
             service_status?: components["schemas"]["ServiceStatus"];
             sleep?: components["schemas"]["EnvironmentSleep"];
@@ -10923,7 +10926,7 @@ export interface components {
             time: string;
             traffic?: components["schemas"]["TrafficUpdate"];
             /** @enum {string} */
-            type: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "server" | "alert" | "update" | "project_renamed" | "disk" | "analytics" | "environment_lock" | "access_request" | "run" | "uptime" | "job" | "environment_move" | "server_drain" | "cloudflare_redirect" | "sleep" | "scan" | "email" | "git" | "deploy_queue";
+            type: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "server" | "alert" | "update" | "project_renamed" | "disk" | "analytics" | "environment_lock" | "access_request" | "run" | "uptime" | "job" | "environment_move" | "server_drain" | "cloudflare_redirect" | "sleep" | "scan" | "email" | "git" | "deploy_queue" | "server_link";
             update?: components["schemas"]["UpdateStatus"];
             uptime?: components["schemas"]["UptimeUpdate"];
             usage?: components["schemas"]["UsageUpdate"];
@@ -13045,6 +13048,12 @@ export interface components {
             /** Format: date-time */
             since: string;
         };
+        ServerLink: {
+            /** @enum {string} */
+            status: "online" | "offline" | "incompatible" | "joining" | "revoked";
+            /** @description The control plane is updating the server */
+            updating?: boolean;
+        };
         ServerPlacement: {
             environments: string[] | null;
             /** @enum {string} */
@@ -13409,6 +13418,8 @@ export interface components {
              * @enum {string}
              */
             server_status?: "offline" | "incompatible" | "revoked";
+            /** @description With server_offline: the server is offline for its update */
+            server_updating?: boolean;
             /**
              * Format: date-time
              * @description When the running container started; empty unless it runs

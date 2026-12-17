@@ -8818,6 +8818,10 @@
             ],
             "type": "string"
           },
+          "server_updating": {
+            "description": "The environment's server is being updated; its link may drop for a few minutes",
+            "type": "boolean"
+          },
           "sleep": {
             "$ref": "#/components/schemas/EnvironmentSleep"
           }
@@ -9825,6 +9829,9 @@
           "server": {
             "$ref": "#/components/schemas/Server"
           },
+          "server_link": {
+            "$ref": "#/components/schemas/ServerLink"
+          },
           "service": {
             "type": "string"
           },
@@ -9871,7 +9878,8 @@
               "scan",
               "email",
               "git",
-              "deploy_queue"
+              "deploy_queue",
+              "server_link"
             ],
             "type": "string"
           },
@@ -17046,6 +17054,29 @@
         ],
         "type": "object"
       },
+      "ServerLink": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "online",
+              "offline",
+              "incompatible",
+              "joining",
+              "revoked"
+            ],
+            "type": "string"
+          },
+          "updating": {
+            "description": "The control plane is updating the server",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "ServerPlacement": {
         "additionalProperties": false,
         "properties": {
@@ -18192,6 +18223,10 @@
               "revoked"
             ],
             "type": "string"
+          },
+          "server_updating": {
+            "description": "With server_offline: the server is offline for its update",
+            "type": "boolean"
           },
           "started_at": {
             "description": "When the running container started; empty unless it runs",

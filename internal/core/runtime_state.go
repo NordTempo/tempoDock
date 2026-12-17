@@ -29,26 +29,53 @@ func (c *Core) getStatus(serviceID int64) apitypes.ServiceStatus {
 }
 
 type serverLink struct {
-	name   string
-	status apitypes.ServerStatus
+	name     string
+	status   apitypes.ServerStatus
+	updating bool
 }
 
 func (c *Core) linkOf(ctx context.Context, a Actor, serverID int64) serverLink {
 	if c.online(serverID) {
-		return serverLink{status: apitypes.ServerOnline}
+		return serverLink{status: apitypes.ServerOnline, updating: c.serverUpdating(serverID)}
 	}
 	s, err := c.store.GetServer(ctx, serverID)
 	if err != nil {
 		return serverLink{status: apitypes.ServerOffline}
 	}
-	return serverLink{name: a.serverName(s.Name), status: c.serverStatus(s)}
+	return c.linkOfServer(a, s)
+}
+
+func (c *Core) linkOfServer(a Actor, s store.Server) serverLink {
+	return serverLink{name: a.serverName(s.Name), status: c.serverStatus(s), updating: c.serverUpdating(s.ID)}
 }
 
 func (l serverLink) mark(s apitypes.ServiceStatus) apitypes.ServiceStatus {
 	if l.status != apitypes.ServerOnline {
-		s.ServerOffline, s.Server, s.ServerStatus = true, l.name, l.status
+		s.ServerOffline, s.Server, s.ServerStatus, s.ServerUpdating = true, l.name, l.status, l.updating
 	}
 	return s
+}
+
+// serverLinkChanged tells the members of every environment on a server
+// that its link or update changed, so their pages stop (or start) showing
+// what the server last reported.
+func (c *Core) serverLinkChanged(ctx context.Context, serverID int64) {
+	srv, err := c.store.GetServer(ctx, serverID)
+	if err != nil {
+		return
+	}
+	envs, err := c.store.ListServerEnvironments(ctx, serverID)
+	if err != nil {
+		c.log.Warn("publish a server's link", "server", srv.Name, "err", err)
+		return
+	}
+	l := c.linkOfServer(System, srv)
+	link := &apitypes.ServerLink{Status: l.status, Updating: l.updating}
+	for _, e := range envs {
+		c.bus.publish(busEvent{orgID: e.OrgID, projectID: e.ProjectID, envID: e.ID, ev: apitypes.Event{
+			Type: apitypes.EventServerLink, Project: e.ProjectName, Environment: e.Name, ServerLink: link,
+		}})
+	}
 }
 
 func (c *Core) setStatus(ss svcScope, s apitypes.ServiceStatus) {

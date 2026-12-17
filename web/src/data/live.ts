@@ -85,6 +85,7 @@ const busEvents = [
   "email",
   "git",
   "deploy_queue",
+  "server_link",
 ] as const satisfies readonly Exclude<LiveEvent["type"], "build_log">[];
 
 const refOf = (e: LiveEvent): ServiceRef | null =>
@@ -321,6 +322,12 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
     case "environment_lock":
       // Locked, unlocked or opened for a while (ADR 0044).
       applyLock(queryClient, event);
+      return;
+    case "server_link":
+      if (event.project)
+        queryClient.invalidateQueries({
+          queryKey: keys.overview(event.project),
+        });
       return;
     case "sleep":
       invalidateStatusPages(queryClient);

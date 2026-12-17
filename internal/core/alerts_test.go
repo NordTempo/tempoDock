@@ -509,6 +509,26 @@ func TestServerOfflineAlert(t *testing.T) {
 	h.openAlert(key, false)
 }
 
+// A server the control plane is updating isn't reported offline while
+// its update is within its limit; past the limit it is.
+func TestServerOfflineAlertWaitsForUpdate(t *testing.T) {
+	h := newHarness(t)
+	seen := time.Now().Add(-time.Hour).UTC()
+	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", AcceptsProduction: true, LastSeenAt: &seen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "server:" + itoa(srv.ID)
+	at := h.c.alerts.started.Add(10 * time.Minute)
+	h.c.setNode(srv.ID, nodeUpdating, "")
+	h.c.nodeApplying(srv.ID, time.Now().Add(time.Minute))
+	h.c.offlineAlert(h.ctx, srv, at)
+	h.openAlert(key, false)
+	h.c.nodeApplying(srv.ID, time.Now().Add(-time.Second))
+	h.c.offlineAlert(h.ctx, srv, at)
+	h.openAlert(key, true)
+}
+
 // A delivery that fails is retried; one that keeps failing shows on the
 // channel with its error.
 func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {

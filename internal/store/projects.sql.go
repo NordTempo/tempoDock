@@ -625,16 +625,20 @@ func (q *Queries) ListProjects(ctx context.Context, orgID int64) ([]Project, err
 }
 
 const listServerEnvironments = `-- name: ListServerEnvironments :many
-SELECT environments.project_id, environments.name, environments.kind
+SELECT environments.id, environments.project_id, environments.name, environments.kind,
+    projects.org_id, projects.name AS project_name
 FROM environments JOIN projects ON projects.id = environments.project_id
 WHERE environments.server_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
 ORDER BY environments.project_id, environments.name
 `
 
 type ListServerEnvironmentsRow struct {
-	ProjectID int64
-	Name      string
-	Kind      string
+	ID          int64
+	ProjectID   int64
+	Name        string
+	Kind        string
+	OrgID       int64
+	ProjectName string
 }
 
 func (q *Queries) ListServerEnvironments(ctx context.Context, serverID int64) ([]ListServerEnvironmentsRow, error) {
@@ -646,7 +650,14 @@ func (q *Queries) ListServerEnvironments(ctx context.Context, serverID int64) ([
 	var items []ListServerEnvironmentsRow
 	for rows.Next() {
 		var i ListServerEnvironmentsRow
-		if err := rows.Scan(&i.ProjectID, &i.Name, &i.Kind); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Kind,
+			&i.OrgID,
+			&i.ProjectName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

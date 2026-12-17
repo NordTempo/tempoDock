@@ -328,7 +328,11 @@ type Environment struct {
 	// ServerStatus is that server's link status, for everyone: deploys
 	// wait while it isn't online.
 	ServerStatus ServerStatus `json:"server_status" enum:"online,offline,incompatible,joining,revoked" doc:"Whether the environment's server can be reached"`
-	CreatedAt    time.Time    `json:"created_at"`
+	// ServerUpdating is set while the control plane updates that server's
+	// dock (ADR 2026-12-17-server-updates-are-not-outages): its link may
+	// drop while the node restarts, and its services keep running.
+	ServerUpdating bool      `json:"server_updating,omitempty" doc:"The environment's server is being updated; its link may drop for a few minutes"`
+	CreatedAt      time.Time `json:"created_at"`
 	// Lock is set while the environment is locked (ADR 0044), also while
 	// it is opened for a while.
 	Lock *EnvironmentLock `json:"lock,omitempty"`
@@ -408,6 +412,9 @@ type ServiceStatus struct {
 	ServerOffline bool         `json:"server_offline,omitempty" doc:"The service's server can't be reached: state is the last known one"`
 	Server        string       `json:"server,omitempty" doc:"With server_offline: the server's name, for platform operators only"`
 	ServerStatus  ServerStatus `json:"server_status,omitempty" enum:"offline,incompatible,revoked" doc:"With server_offline: the server's status"`
+	// ServerUpdating, with ServerOffline: the server is offline because
+	// the control plane is updating it.
+	ServerUpdating bool `json:"server_updating,omitempty" doc:"With server_offline: the server is offline for its update"`
 
 	// Health is the ongoing health check's state while the container
 	// runs (ADR 0043). Empty when the service has none: nothing to
@@ -1238,27 +1245,6 @@ type AuditEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// ServerStatus is a server's link status (ADR 0014 section 5).
-type ServerStatus string
-
-// Server statuses. The local server is always online.
-const (
-	// ServerOnline: connected and compatible; deploys go through.
-	ServerOnline ServerStatus = "online"
-	// ServerOffline: not connected since LastSeenAt; deploys are rejected
-	// with server_offline.
-	ServerOffline ServerStatus = "offline"
-	// ServerIncompatible: connected, but its dock is too old for this
-	// control plane; nothing is deployed there until it is upgraded.
-	ServerIncompatible ServerStatus = "incompatible"
-	// ServerJoining: a join token was issued (`dock server add`) and the
-	// server hasn't joined with it yet.
-	ServerJoining ServerStatus = "joining"
-	// ServerRevoked: its key was revoked; it stays out until it joins
-	// again with a new token. Its environments stay.
-	ServerRevoked ServerStatus = "revoked"
-)
-
 // Ingress is how a server receives public traffic (ADR 0013).
 type Ingress string
 
@@ -1837,11 +1823,14 @@ const (
 	// deploy from GitHub was recorded on it (its last event, a queued
 	// commit), so the push that was ignored shows without a refetch.
 	EventGit EventType = "git"
+	// EventServerLink: an environment's server went offline, came back or
+	// started or finished updating. ServerLink is its new link.
+	EventServerLink EventType = "server_link"
 )
 
 // Event is a live update. Exactly one payload field is set, matching Type.
 type Event struct {
-	Type           EventType           `json:"type" enum:"release,release_event,build_log,service_status,domain,audit,drift,lagged,usage,traffic,server,alert,update,project_renamed,disk,analytics,environment_lock,access_request,run,uptime,job,environment_move,server_drain,cloudflare_redirect,sleep,scan,email,git,deploy_queue"`
+	Type           EventType           `json:"type" enum:"release,release_event,build_log,service_status,domain,audit,drift,lagged,usage,traffic,server,alert,update,project_renamed,disk,analytics,environment_lock,access_request,run,uptime,job,environment_move,server_drain,cloudflare_redirect,sleep,scan,email,git,deploy_queue,server_link"`
 	Time           time.Time           `json:"time"`
 	ProjectRenamed *ProjectRenamed     `json:"project_renamed,omitempty"`
 	Project        string              `json:"project,omitempty"`
@@ -1871,6 +1860,7 @@ type Event struct {
 	Scan           *ImageScan          `json:"scan,omitempty"`
 	Email          *EmailDelivery      `json:"email,omitempty"`
 	Git            *GitConnection      `json:"git,omitempty"`
+	ServerLink     *ServerLink         `json:"server_link,omitempty"`
 	Message        string              `json:"message,omitempty"`
 }
 

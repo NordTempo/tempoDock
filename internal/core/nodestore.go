@@ -255,6 +255,7 @@ func (c *Core) NodeStatus(s remote.State) {
 		c.log.Error("record server status", "server", s.Server, "status", s.Status, "err", err)
 	}
 	c.publishServer(ctx, s.ServerID)
+	c.serverLinkChanged(ctx, s.ServerID)
 	if s.Status == remote.StatusOnline {
 		c.kickServer(s.ServerID)
 	}
