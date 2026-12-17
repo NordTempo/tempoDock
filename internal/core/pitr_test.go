@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -175,9 +176,23 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	h.baseJobs()
 	var keys atomic.Pointer[[]string] // the bucket's objects
 	keys.Store(&[]string{})
-	var lists atomic.Int64 // the bucket's listings
+	var mu sync.Mutex
+	lists := map[string]int{} // the bucket's listings, by prefix
+	listedBut := func(prefix string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for p, k := range lists {
+			if p != prefix {
+				n += k
+			}
+		}
+		return n
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lists.Add(1)
+		mu.Lock()
+		lists[r.URL.Query().Get("prefix")]++
+		mu.Unlock()
 		_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>false</IsTruncated>`)
 		for _, k := range *keys.Load() {
 			if strings.HasPrefix(k, r.URL.Query().Get("prefix")) {
@@ -249,10 +264,12 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	if !w.From.Equal(w.Ranges[0].From) || !w.Through.Equal(end2) {
 		t.Fatalf("outer bounds = %v to %v", w.From, w.Through)
 	}
-	// The ended generation was listed once; the page costs no listing now.
-	before := lists.Load()
+	// The ended generation was listed once; the page costs no listing now
+	// (the WAL pruning after a base backup lists the whole service).
+	pruning := walarchive.ServicePrefix("dock-backups", ss.svc.ID)
+	before := listedBut(pruning)
 	window()
-	if n := lists.Load() - before; n != 0 {
+	if n := listedBut(pruning) - before; n != 0 {
 		t.Fatalf("%d bucket listings for a window that was read before", n)
 	}
 	_, err = h.c.planToTime(h.ctx, ss, gap)

@@ -40,6 +40,8 @@ type pitrState struct {
 	mu sync.Mutex
 	on map[int64]bool
 
+	// first holds the databases whose first base backups are being
+	// taken (holdFirstBase); true when asked to look again.
 	first map[int64]bool
 
 	leaving map[int64]bool
@@ -47,40 +49,65 @@ type pitrState struct {
 	ended map[int64]map[string]time.Time
 
 	archivers map[int64]*sync.Mutex
+
+	turns map[int64]*sync.Mutex
 }
 
 func (c *Core) holdArchiver(serviceID int64) (release func()) {
+	return c.holdOne(&c.pitr.archivers, serviceID)
+}
+
+// holdTurn serializes what turns a database's point-in-time restore on or
+// off: its row's enabled and the on and leaving marks change together, so
+// a turn-off that finishes never undoes a turn-on that came meanwhile.
+func (c *Core) holdTurn(serviceID int64) (release func()) {
+	return c.holdOne(&c.pitr.turns, serviceID)
+}
+
+func (c *Core) holdOne(locks *map[int64]*sync.Mutex, serviceID int64) (release func()) {
 	c.pitr.mu.Lock()
-	if c.pitr.archivers == nil {
-		c.pitr.archivers = map[int64]*sync.Mutex{}
+	if *locks == nil {
+		*locks = map[int64]*sync.Mutex{}
 	}
-	mu := c.pitr.archivers[serviceID]
+	mu := (*locks)[serviceID]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		c.pitr.archivers[serviceID] = mu
+		(*locks)[serviceID] = mu
 	}
 	c.pitr.mu.Unlock()
 	mu.Lock()
 	return mu.Unlock
 }
 
+// holdFirstBase claims taking a database's first base backups. When
+// another caller holds it, it asks that one to look again once it is
+// done (releaseFirstBase) and returns false.
 func (c *Core) holdFirstBase(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
-	if c.pitr.first[serviceID] {
+	if _, held := c.pitr.first[serviceID]; held {
+		c.pitr.first[serviceID] = true
 		return false
 	}
 	if c.pitr.first == nil {
 		c.pitr.first = map[int64]bool{}
 	}
-	c.pitr.first[serviceID] = true
+	c.pitr.first[serviceID] = false
 	return true
 }
 
-func (c *Core) releaseFirstBase(serviceID int64) {
+// releaseFirstBase gives up holdFirstBase's claim, unless another caller
+// asked to look again meanwhile: then the caller keeps it, and again is
+// true.
+func (c *Core) releaseFirstBase(serviceID int64) (again bool) {
 	c.pitr.mu.Lock()
+	defer c.pitr.mu.Unlock()
+	if c.pitr.first[serviceID] {
+		c.pitr.first[serviceID] = false
+		return true
+	}
 	delete(c.pitr.first, serviceID)
-	c.pitr.mu.Unlock()
+	return false
 }
 
 func (c *Core) pitrOn(serviceID int64) bool {
@@ -137,10 +164,22 @@ func (c *Core) takeLeaving(serviceID int64) bool {
 // the row says off and the archiver goes (ADR 0093). A no-op for any
 // other database, and when it was turned on again since.
 func (c *Core) pitrOffDone(ctx context.Context, ss svcScope) {
-	if !c.takeLeaving(ss.svc.ID) {
-		return
+	defer c.holdTurn(ss.svc.ID)()
+	if c.isLeaving(ss.svc.ID) {
+		c.recordPITROff(ctx, ss)
+		c.setLeaving(ss.svc.ID, false)
 	}
-	c.recordPITROff(ctx, ss)
+}
+
+// pitrRow is the database's point-in-time restore row as the window and
+// restores see it: not enabled while a turn-off finishes. A finishing
+// turn-off writes the row off before it stops leaving, so leaving is read
+// first.
+func (c *Core) pitrRow(ctx context.Context, serviceID int64) (store.Pitr, error) {
+	leaving := c.isLeaving(serviceID)
+	row, err := c.store.GetPITR(ctx, serviceID)
+	row.Enabled = row.Enabled && !leaving
+	return row, err
 }
 
 func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
@@ -170,10 +209,13 @@ func (c *Core) pitrRestartFailed(ctx context.Context, ss svcScope, rel store.Rel
 		c.pitrOffDone(ctx, ss)
 		return
 	}
+	unlock := c.holdTurn(ss.svc.ID)
 	if !c.takeLeaving(ss.svc.ID) {
+		unlock()
 		return
 	}
 	c.setPITROn(ss.svc.ID, true)
+	unlock()
 	c.audit(ctx, System, "backup.pitr", &ss.project, &ss.env, ss.String(), fmt.Sprintf(
 		"point-in-time restore of %s stays on: release %d, the restart that turns it off, failed before %s stopped, so it still archives; turn it off again once what failed the release is fixed",
 		ss.svc.Name, rel.Number, ss.svc.Name))
@@ -397,6 +439,8 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
+	unlock := sync.OnceFunc(c.holdTurn(ss.svc.ID))
+	defer unlock()
 	cur, err := c.store.GetPITR(ctx, ss.svc.ID)
 	exists := err == nil
 	if err != nil && !store.IsNotFound(err) {
@@ -462,11 +506,14 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 
 		c.setPITROn(ss.svc.ID, next.Enabled)
 		c.setLeaving(ss.svc.ID, turnOff)
+		unlock()
 		restarting, err := c.restartForPITR(ctx, a, ss, turnOff)
 		if err != nil {
+			release := c.holdTurn(ss.svc.ID)
 			if turnOff && c.takeLeaving(ss.svc.ID) {
 				c.setPITROn(ss.svc.ID, true)
 			}
+			release()
 			return apitypes.ServiceBackups{}, err
 		}
 		if turnOff && !restarting {
@@ -498,7 +545,7 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 		}
 		return
 	}
-	row, on, err := c.keepArchiver(ctx, ss)
+	_, on, err := c.keepArchiver(ctx, ss)
 	if err != nil {
 		c.log.Warn("start the WAL archiver", "service", ss.String(), "err", err)
 		c.alerting.Signal(ctx, pitrAlert(ss, "its archiver couldn't start: "+err.Error()))
@@ -510,20 +557,37 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	if !c.holdFirstBase(ss.svc.ID) {
 		return
 	}
-	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
-	if err != nil || slices.ContainsFunc(bases, func(b store.Backup) bool { return b.WalGeneration == row.Generation && b.WalStart != "" }) {
-		c.releaseFirstBase(ss.svc.ID)
+	c.goCounted("the first base backup", func() {
+		for {
+			c.safely("the first base backup", func() { c.firstBase(c.ctx, ss.svc.ID) })
+			if !c.releaseFirstBase(ss.svc.ID) {
+				return
+			}
+		}
+	})
+}
+
+// firstBase takes the base backup that opens a database's current
+// archive generation, unless it has one or point-in-time restore is off.
+func (c *Core) firstBase(ctx context.Context, serviceID int64) {
+	ss, err := c.scopeOf(ctx, serviceID)
+	if err != nil {
 		return
 	}
-	c.goCounted("the first base backup", func() {
-		defer c.releaseFirstBase(ss.svc.ID)
-		row, err := c.startBase(c.ctx, System, ss, "manual")
-		if err != nil {
-			c.log.Warn("first base backup", "service", ss.String(), "err", err)
-			return
-		}
-		c.runBase(c.ctx, ss, row)
-	})
+	row, err := c.store.GetPITR(ctx, ss.svc.ID)
+	if err != nil || !row.Enabled {
+		return
+	}
+	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
+	if err != nil || slices.ContainsFunc(bases, func(b store.Backup) bool { return b.WalGeneration == row.Generation && b.WalStart != "" }) {
+		return
+	}
+	base, err := c.startBase(ctx, System, ss, "manual")
+	if err != nil {
+		c.log.Warn("first base backup", "service", ss.String(), "err", err)
+		return
+	}
+	c.runBase(ctx, ss, base)
 }
 
 // pitrNeedsBucket refuses moving the backups to storage name of kind
@@ -606,12 +670,13 @@ func (c *Core) pitrArchived(ctx context.Context, ss svcScope) {
 	c.pitr.mu.Lock()
 	delete(c.pitr.ended, ss.svc.ID)
 	c.pitr.mu.Unlock()
-	leaving := c.takeLeaving(ss.svc.ID)
-	if !c.pitrOn(ss.svc.ID) && !leaving {
+	defer c.holdTurn(ss.svc.ID)()
+	if !c.pitrOn(ss.svc.ID) && !c.isLeaving(ss.svc.ID) {
 		return
 	}
 	c.setPITROn(ss.svc.ID, false)
 	c.recordPITROff(ctx, ss)
+	c.setLeaving(ss.svc.ID, false)
 }
 
 func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Status, error) {
@@ -648,11 +713,11 @@ func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSettin
 		return nil, nil
 	}
 	out := &apitypes.PITR{Days: pitrDefaultDays}
-	row, err := c.store.GetPITR(ctx, ss.svc.ID)
+	row, err := c.pitrRow(ctx, ss.svc.ID)
 	switch {
 	case err == nil:
 
-		out.Enabled, out.Days = row.Enabled && !c.isLeaving(ss.svc.ID), int(row.Days)
+		out.Enabled, out.Days = row.Enabled, int(row.Days)
 	case !store.IsNotFound(err):
 		return nil, err
 	}
