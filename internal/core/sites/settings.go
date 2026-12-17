@@ -11,7 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-func defaults() apitypes.SiteSettings {
+func builtinDefaults() apitypes.SiteSettings {
 	f, t := false, true
 	sample, events, replays, errs := 20, 396, 30, 90
 	paths, ips, downloads, domain, consent, crawlers := []string{}, []string{}, []string{}, "", apitypes.ConsentReplay, map[string]string{}
@@ -180,7 +180,7 @@ func parseIPRange(s string) (netip.Prefix, error) {
 // Defaults are the settings every site starts from: Dock's own with the
 // operator's site defaults over them.
 func (s *Service) Defaults(ctx context.Context) (apitypes.SiteSettings, error) {
-	defaults := defaults()
+	defaults := builtinDefaults()
 	st, err := s.d.Store.GetAnalyticsSettings(ctx)
 	if store.IsNotFound(err) {
 		return defaults, nil
