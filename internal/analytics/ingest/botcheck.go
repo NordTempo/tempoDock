@@ -28,7 +28,9 @@ func chromeAt(t time.Time) int {
 }
 
 // botScore is the score of headers and signs that makes a hit a bot's.
-// No single weak sign reaches it: it takes two (ADR 0116).
+// No single weak sign reaches it: it takes two (ADR 0116). Below it, any
+// sign makes a page load whose visitor never engaged a bot's
+// (analytics.BotIdle).
 const botScore = 5
 
 func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, page *url.URL, t time.Time) (reason analytics.BotReason, bot string, signs uint8) {
@@ -72,6 +74,8 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 		weak += 2
 	}
 	switch {
+	case headers+weak > 0 && b.Engaged == engagementNone && headers+weak < botScore:
+		return analytics.BotIdle, "", 0
 	case headers+weak < botScore:
 		return 0, "", uint8(headers + weak)
 	case headers >= weak:

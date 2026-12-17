@@ -21,10 +21,14 @@ function load(page: {
   headless?: boolean;
   cached?: boolean;
   loading?: boolean;
+  /** Leaves the page alone: no press, no pointer moving. */
+  idle?: boolean;
 }) {
   const loaded: string[] = [];
   const beacons: string[] = [];
   const on: Record<string, () => void> = {};
+  const onWindow: Record<string, (ev: { isTrusted: boolean }) => void> = {};
+  let timer: (() => void) | undefined;
   const document = {
     currentScript: null,
     referrer: "",
@@ -48,7 +52,18 @@ function load(page: {
     },
     screen: { width: 1512, height: 982 },
     history: { pushState: () => {} },
-    addEventListener: () => {},
+    addEventListener: (
+      type: string,
+      fn: (ev: { isTrusted: boolean }) => void,
+    ) => {
+      onWindow[type] = fn;
+    },
+    setTimeout: (fn: () => void) => {
+      timer = fn;
+    },
+    clearTimeout: () => {
+      timer = undefined;
+    },
     CompressionStream: class {},
     chrome: page.headless ? undefined : {},
     outerWidth: page.outer ?? 1512,
@@ -70,12 +85,20 @@ function load(page: {
   window.window = window;
   // Every page load records (r: 100), as a site sampling all of them.
   runInNewContext(source.replace("/*c*/{}", '{"r":100}'), window);
+  if (!page.idle) onWindow.pointerdown?.({ isTrusted: true });
   return {
     loaded,
     get beacons() {
       return beacons.map((b) => JSON.parse(b));
     },
     on,
+    onWindow,
+    /** Runs out the wait for the visitor. */
+    wait: () => timer?.(),
+    hide: () => {
+      document.visibilityState = "hidden";
+      on.visibilitychange?.();
+    },
   };
 }
 
@@ -120,4 +143,21 @@ test("a page still streaming sends its page view once it is all there", () => {
   assert.ok(loaded);
   loaded();
   assert.equal(page.beacons.length, 1);
+});
+
+test("a page view waits for the visitor and says whether they engaged", () => {
+  const pressed = load({ idle: true });
+  assert.equal(pressed.beacons.length, 0);
+  pressed.onWindow.pointerdown?.({ isTrusted: false });
+  assert.equal(pressed.beacons.length, 0, "a page's own events are no visitor");
+  pressed.onWindow.pointerdown?.({ isTrusted: true });
+  assert.equal(pressed.beacons[0].g, 1);
+
+  const reading = load({ idle: true });
+  reading.wait();
+  assert.equal(reading.beacons[0].g, 1, "5 s visible is engaged");
+
+  const bounced = load({ idle: true });
+  bounced.hide();
+  assert.equal(bounced.beacons[0].g, 0);
 });

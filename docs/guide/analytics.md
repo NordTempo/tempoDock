@@ -77,12 +77,14 @@ every browser sends, when one address loads more than 120 pages a
 minute, when its address loaded no page from Dock's proxy before it
 (a beacon posted directly; hostnames whose pages Dock doesn't serve,
 pages from the browser's cache and beacons from Cloudflare's edge
-addresses aren't checked), or when weaker signs
-add up, such as a headless window, a test
+addresses aren't checked), when it shows a sign
+of automation and nobody pressed, typed, touched or moved the pointer
+before leaving within 5 s, or when weaker signs add up, such as a headless window, a test
 screen size, Chrome without its own globals or plugins, or a Chrome over
 a year old. Hits from scanner networks are left out too, and hits from
 hosting providers' networks (about 9,700 of them) that also look
-automated; someone on a VPN still counts. Left-out page loads are only counted, per
+automated or were left without any interaction; someone on a VPN still
+counts. Left-out page loads are only counted, per
 day. A site's **Bots** view shows each bot's requests at Dock's proxy,
 crawlers that never run the script included, grouped by what they do (AI
 training, AI search, search, link previews, monitoring), and what was

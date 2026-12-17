@@ -19,6 +19,8 @@ func TestBotCheck(t *testing.T) {
 		body, ua string
 		browser  bool // the browser's headers
 		noFetch  bool // but no Sec-Fetch-Site
+		noLang   bool // nor Accept-Language
+		idle     bool
 		bot      analytics.BotReason
 		botID    string
 		signs    uint8
@@ -39,6 +41,10 @@ func TestBotCheck(t *testing.T) {
 		"a phone lists no plugins":                     {body: page(`,"a":16`), ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36", browser: true},
 		"Chrome over a year old":                       {body: page(""), ua: strings.Replace(chromeMac, "Chrome/156", "Chrome/130", 1), browser: true, signs: 2},
 		"old Chrome without window.chrome, no plugins": {body: page(`,"a":24`), ua: strings.Replace(chromeMac, "Chrome/156", "Chrome/130", 1), browser: true, bot: analytics.BotSigns},
+		"a headless visit: a sign, no interaction":     {body: `{"k":1,"u":"https://shop.example.com/","w":1024,"h":768,"g":0}`, ua: chromeMac, browser: true, bot: analytics.BotIdle},
+		"a sign, and the visitor engaged":              {body: `{"k":1,"u":"https://shop.example.com/","w":1024,"h":768,"g":1}`, ua: chromeMac, browser: true, signs: 2},
+		"a bouncing visitor without a sign":            {body: page(`,"g":0`), ua: chromeMac, browser: true, idle: true},
+		"no browser headers, no interaction":           {body: page(`,"g":0`), ua: chromeMac, browser: true, noLang: true, bot: analytics.BotIdle},
 	} {
 		in, sp := newIngest(t)
 		r := httptest.NewRequest(http.MethodPost, EventPath, strings.NewReader(c.body))
@@ -50,6 +56,9 @@ func TestBotCheck(t *testing.T) {
 			browserHeaders(r.Header)
 			if c.noFetch || strings.Contains(c.body, "http://") {
 				r.Header.Del("Sec-Fetch-Site")
+			}
+			if c.noLang {
+				r.Header.Del("Accept-Language")
 			}
 		}
 		w := httptest.NewRecorder()
@@ -73,8 +82,8 @@ func TestBotCheck(t *testing.T) {
 		switch {
 		case c.bot != 0 && (e.Kind != analytics.KindBot || e.Reason != c.bot || e.Name != c.botID || e.Site != 3 || e.Service != 40):
 			t.Errorf("%s: got %+v, want a bot hit for %v %q", name, e, c.bot, c.botID)
-		case c.bot == 0 && (e.Kind != analytics.KindPageview || e.Signs != c.signs):
-			t.Errorf("%s: got kind %d signs %d, want a page view with signs %d", name, e.Kind, e.Signs, c.signs)
+		case c.bot == 0 && (e.Kind != analytics.KindPageview || e.Signs != c.signs || e.Idle != c.idle):
+			t.Errorf("%s: got kind %d signs %d idle %t, want a page view with signs %d idle %t", name, e.Kind, e.Signs, e.Idle, c.signs, c.idle)
 		}
 	}
 }

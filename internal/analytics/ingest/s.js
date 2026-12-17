@@ -44,11 +44,44 @@
       if (t && (t.transferSize === 0 || t.workerStart > 0 || t.deliveryType)) e.c = 1;
       first = false;
     }
+    if (k === 1 && !eng && !held) held = [];
+    if (held) held.push(e);
+    else post(e);
+  }
+  // A page view waits for the visitor, for the ingest's bot check: until
+  // they press, type, touch or move the pointer, or the page has been
+  // visible for 5 s, it is held with every beacon after it, and sent when
+  // the page is hidden. g says whether the visitor engaged by then.
+  var held, eng = 0, wait;
+  function post(e) {
+    e.g = eng;
     var b = JSON.stringify(e);
     if (!(n.sendBeacon && n.sendBeacon("/_dock/a/e", b))) {
       fetch("/_dock/a/e", { method: "POST", body: b, keepalive: true }).catch(function () {});
     }
   }
+  function release() {
+    var h = held;
+    held = 0;
+    if (h) h.forEach(post);
+  }
+  function engage(ev) {
+    if (eng || (ev && !ev.isTrusted)) return;
+    clearTimeout(wait);
+    eng = 1;
+    release();
+  }
+  function seen() {
+    clearTimeout(wait);
+    if (d.visibilityState !== "visible") release();
+    else if (!eng) wait = setTimeout(engage, 5000);
+  }
+  "pointerdown pointermove keydown touchstart wheel".split(" ").forEach(function (t) {
+    w.addEventListener(t, engage, true);
+  });
+  d.addEventListener("visibilitychange", seen);
+  w.addEventListener("pagehide", release);
+  seen();
   function page() {
     if (l.href === last) return;
     last = l.href;

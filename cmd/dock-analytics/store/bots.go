@@ -16,7 +16,8 @@ import (
 // tell from the request and the page (KindBot); the store adds what only
 // the address's network tells: anything from a crawler's or scanner's
 // network, and hits from a hosting provider's network that showed some
-// signs of automation (Event.Signs). Either way only a count is kept.
+// signs of automation (Event.Signs) or whose visitor never engaged
+// (Event.Idle). Either way only a count is kept.
 
 const botsSchema = `
 CREATE TABLE IF NOT EXISTS bot_days (
@@ -51,7 +52,7 @@ func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Ev
 			loc := locate(e.IPPrefix)
 			e.Country, e.Region, e.City, e.IPPrefix = loc.Country, loc.Region, loc.City, ""
 			e.Lat, e.Lon = loc.Lat, loc.Lon
-			if n, ok := bots.NetworkOf(loc.ASN); ok && (n.Crawler || e.Signs >= analytics.HostingSigns) {
+			if n, ok := bots.NetworkOf(loc.ASN); ok && (n.Crawler || e.Signs >= analytics.HostingSigns || e.Idle) {
 				if e.Kind == analytics.KindPageview {
 					reason := analytics.BotHosting
 					if n.Crawler {
