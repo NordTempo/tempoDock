@@ -119,11 +119,6 @@
       "bytes_op": 24,
       "allocs_op": 1
     },
-    "core.BenchmarkAnalyticsWritten": {
-      "ns_op": 61179,
-      "bytes_op": 248,
-      "allocs_op": 11
-    },
     "core.BenchmarkBusFanOut/subscribers=1": {
       "ns_op": 3062,
       "bytes_op": 1577,
@@ -353,6 +348,11 @@
       "ns_op": 51.2,
       "bytes_op": 0,
       "allocs_op": 0
+    },
+    "core/sitewatch.BenchmarkWritten": {
+      "ns_op": 61179,
+      "bytes_op": 248,
+      "allocs_op": 11
     },
     "core/uptime.BenchmarkUptimeRecord/io=sqlite": {
       "ns_op": 34700,

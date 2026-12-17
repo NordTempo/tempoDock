@@ -62,10 +62,6 @@ type analyticsState struct {
 
 	binMu sync.Mutex
 
-	live liveSites
-
-	alerts analyticsAlerts
-
 	public publicIndex
 
 	switching sync.Mutex
@@ -97,7 +93,7 @@ func analyticsSource(sp spoolOf) string {
 func (c *Core) startAnalytics(ctx context.Context) error {
 	c.analytics.wake = make(chan struct{})
 	c.analytics.forwarding = map[spoolOf]bool{}
-	c.analyticsServersChanged()
+	c.sitewatch.ServersChanged(now())
 	if err := c.assignPublicSlugs(ctx); err != nil {
 		c.log.Error("analytics: give sites their public dashboard addresses", "err", err)
 	}
@@ -266,7 +262,7 @@ func (c *Core) updateGeoIP() {
 }
 
 func (c *Core) analyticsServerChanged(serverID int64, online bool) {
-	c.analyticsServersChanged()
+	c.sitewatch.ServersChanged(now())
 	if online {
 		c.tracesServerChanged(serverID)
 		c.pushSalts(serverID)
@@ -583,8 +579,7 @@ func (c *Core) forwardOnce(sp spoolOf) error {
 				return err
 			}
 			c.overBudget(res, "events", "site_day_events")
-			c.observeLive(b.Events)
-			c.analyticsWritten(ctx, res, b.Events)
+			c.sitewatch.Forwarded(ctx, res, b.Events)
 			c.frontendErrors(serverID, b.Events)
 		}
 		if err := rt.AckSpool(ctx, sp.spool, b.Position, b.Count); err != nil {

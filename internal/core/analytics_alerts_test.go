@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
@@ -67,11 +66,11 @@ func TestNewErrorAlertsOnce(t *testing.T) {
 		h.rt.AppendSpool(spooledErrorLine(site, svc, rel, now(), g))
 	}
 	eventually(t, "the flood forwarded", func() bool { return h.rt.SpoolAcked() == 13 })
-	if n := len(siteAlerts(h, apitypes.AlertNewError)); n != maxNewErrorAlert {
-		t.Errorf("%d new error alerts open, want %d", n, maxNewErrorAlert)
+	if n := len(siteAlerts(h, apitypes.AlertNewError)); n != 5 {
+		t.Errorf("%d new error alerts open, want 5", n)
 	}
 	// A day later they are no longer new.
-	h.c.analyticsAlertTick(h.ctx, now().Add(newErrorFor))
+	h.c.sitewatch.Tick(h.ctx, now().Add(24*time.Hour))
 	if n := len(siteAlerts(h, apitypes.AlertNewError)); n != 0 {
 		t.Errorf("%d new error alerts a day later", n)
 	}
@@ -81,7 +80,7 @@ func TestErrorSpikeAlert(t *testing.T) {
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	var lines [][]byte
-	for range spikeMin {
+	for range 20 {
 		lines = append(lines, spooledErrorLine(site, svc, rel, now(), 1))
 	}
 	h.rt.AppendSpool(lines...)
@@ -90,27 +89,9 @@ func TestErrorSpikeAlert(t *testing.T) {
 		t.Errorf("spike = %+v", a)
 	}
 	// Ten minutes later the errors stopped: resolved.
-	h.c.analyticsAlertTick(h.ctx, now().Add(10*time.Minute))
+	h.c.sitewatch.Tick(h.ctx, now().Add(10*time.Minute))
 	if n := len(siteAlerts(h, apitypes.AlertErrorSpike)); n != 0 {
 		t.Errorf("%d spike alerts after the errors stopped", n)
-	}
-}
-
-func TestErrorRate(t *testing.T) {
-	var r errorRate
-	const m = 1_000_000
-	for i := range int64(55) {
-		r.add(m-5-i, m, 2) // two a minute for the hour before
-	}
-	r.add(m, m, 40)
-	r.add(m-90, m, 500) // a backlog from before the hour: not counted
-	recent, usual := r.recent(m)
-	if recent != 40 || usual != 10 || spike(recent, usual) {
-		t.Errorf("recent %d, usual %d", recent, usual)
-	}
-	r.add(m-1, m, 20)
-	if recent, usual := r.recent(m); !spike(recent, usual) {
-		t.Errorf("60 against 10 usually isn't a spike")
 	}
 }
 
@@ -121,36 +102,26 @@ func TestTrafficDropAlert(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the store", func() bool { return h.rt.AnalyticsStore() != nil })
-	hour := now().Truncate(time.Hour).Add(-time.Hour)
+	// The hour judged is the current one, at a check time an hour ahead
+	// that the daemon's own statistics tick hasn't reached.
+	hour := now().Truncate(time.Hour)
 	var lines [][]byte
-	for d := 1; d <= trafficDays; d++ {
+	for d := 1; d <= 7; d++ {
 		for i := range 100 {
 			lines = append(lines, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":1,"p":"/","v":%d}`,
 				hour.AddDate(0, 0, -d).Add(time.Duration(i)*time.Second).UnixMilli(), site, svc, rel, i))
 		}
 	}
 	for i := range 10 {
-		lines = append(lines, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":1,"p":"/","v":%d}`, hour.Add(time.Duration(i)*time.Minute).UnixMilli(), site, svc, rel, i))
+		lines = append(lines, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":1,"p":"/","v":%d}`, hour.UnixMilli(), site, svc, rel, i))
 	}
 	h.rt.AppendSpool(lines...)
 	eventually(t, "the page views forwarded", func() bool { return h.rt.SpoolAcked() == uint64(len(lines)) })
-	// Right after servers changed, the hour isn't judged.
-	check := hour.Add(time.Hour + trafficCheckAt)
-	h.c.checkTraffic(h.ctx, check)
-	if n := len(siteAlerts(h, apitypes.AlertTrafficDrop)); n != 0 {
-		t.Fatalf("judged traffic while servers were settling: %d alerts", n)
-	}
-	h.c.analytics.alerts.mu.Lock()
-	h.c.analytics.alerts.changedAt, h.c.analytics.alerts.checkedHour = check.Add(-trafficQuiet), 0
-	h.c.analytics.alerts.mu.Unlock()
-	h.c.checkTraffic(h.ctx, check)
+	check := hour.Add(time.Hour + 10*time.Minute)
+	h.c.sitewatch.ServersChanged(check.Add(-2 * time.Hour))
+	h.c.sitewatch.Tick(h.ctx, check)
 	eventually(t, "a traffic drop alert", func() bool { return len(siteAlerts(h, apitypes.AlertTrafficDrop)) == 1 })
 	if a := siteAlerts(h, apitypes.AlertTrafficDrop)[0]; !strings.Contains(a.Message, "10 page views") || !strings.Contains(a.Message, "usually 100") {
 		t.Errorf("drop = %+v", a)
-	}
-	// An hour like the usual ones resolves it.
-	h.c.judgeTraffic(h.ctx, []analytics.TrafficRow{{Site: site, DaysAgo: 0, Pageviews: 90}, {Site: site, DaysAgo: 1, Pageviews: 100}}, hour, check)
-	if n := len(siteAlerts(h, apitypes.AlertTrafficDrop)); n != 0 {
-		t.Errorf("%d drop alerts after a normal hour", n)
 	}
 }

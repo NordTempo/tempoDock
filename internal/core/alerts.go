@@ -431,7 +431,7 @@ func (c *Core) alertTick(ctx context.Context, now time.Time, servers []store.Ser
 	}
 	c.calmCrashLoops(ctx, now)
 	c.alerting.Settle(ctx, now)
-	c.analyticsAlertTick(ctx, now)
+	c.sitewatch.Tick(ctx, now)
 	c.channels.Remind(ctx, now)
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -362,8 +363,8 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 	r, _ := analyticsRoute(h, "shop.example.com")
 	var site, svc, rel int64
 	_, _ = fmt.Sscanf(r.Tag, "%d.%d.%d", &site, &svc, &rel)
-	h.c.newErrorAlert(h.ctx, analytics.NewError{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}, time.Now())
-	key := newErrorKey + itoa(site) + ":00000000000000ff"
+	h.c.sitewatch.Forwarded(h.ctx, analytics.WriteResult{NewErrors: []analytics.NewError{{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}}}, nil)
+	key := sitewatch.NewErrorKey + itoa(site) + ":00000000000000ff"
 	h.openAlert(key, true)
 	h.c.frontendErrors(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
 		time.Now().UnixMilli(), site, svc, rel))
@@ -378,7 +379,7 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	h.c.newErrorAlert(h.ctx, analytics.NewError{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}, time.Now())
+	h.c.sitewatch.Forwarded(h.ctx, analytics.WriteResult{NewErrors: []analytics.NewError{{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}}}, nil)
 	h.openAlert(key, false)
 }
 
