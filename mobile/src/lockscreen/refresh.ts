@@ -3,6 +3,7 @@ import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import { loadAccounts } from "../api/accounts.ts";
 import { api, body, list } from "../api/client.ts";
+import { isErrorAlert } from "../inbox/rank.ts";
 import { summarize } from "./summary.ts";
 import {
   advance,
@@ -58,7 +59,9 @@ export async function refreshLockscreen() {
         accounts: accounts.length,
         servers: new Set(accounts.map((a) => a.server)).size,
         alerts: alerts.flatMap((r) =>
-          r.status === "fulfilled" ? r.value : [],
+          r.status === "fulfilled"
+            ? r.value.filter((a) => !isErrorAlert(a))
+            : [],
         ),
         unreachable: new Set(
           signedIn

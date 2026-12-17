@@ -32,6 +32,14 @@ const harmless = new Set([
   "host_security",
 ]);
 
+const errorKinds = new Set(["new_error", "error_regressed", "error_spike"]);
+
+/**
+ * A new, returning or spiking error: the web's Errors page lists those,
+ * so the Inbox, its badge and the lock screen leave them out.
+ */
+export const isErrorAlert = (a: Pick<Alert, "kind">) => errorKinds.has(a.kind);
+
 type Ranked = Pick<Alert, "kind" | "severity" | "updated_at">;
 
 /**

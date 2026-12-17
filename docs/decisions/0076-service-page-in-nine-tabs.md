@@ -3,6 +3,8 @@
 Status: accepted (the coordinator picked option C of the navigation mocks,
 Postplan `ehelv1jcks2r`, on Saile's behalf; the details are the agent's).
 Built screen by screen; this ADR says where each step stands.
+Amended by [2026-12-17](2026-12-17-errors-only-on-the-errors-page.md)
+(error alerts are not in the Inbox).
 
 ## Context
 

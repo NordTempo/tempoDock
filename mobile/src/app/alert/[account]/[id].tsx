@@ -27,8 +27,8 @@ export default function AlertScreen() {
   const orgs = useAccounts();
   const platformLogins = usePlatformLogins();
   const accounts = orgs && [...orgs, ...(platformLogins ?? [])];
-  const open = useOpenAlerts();
-  const resolved = useRecentlyResolved();
+  const open = useOpenAlerts({ errors: true });
+  const resolved = useRecentlyResolved({ errors: true });
   const alert = [...open.data, ...resolved.data].find(
     (a) => a.account.key === account && String(a.id) === id,
   );
