@@ -7,7 +7,7 @@ go 1.27.4
 
 require (
 	github.com/caddyserver/caddy/v2 v2.11.7
-	github.com/klauspost/compress v1.20.1
+	github.com/klauspost/compress v1.20.2
 	go.uber.org/zap v1.28.0
 )
 
