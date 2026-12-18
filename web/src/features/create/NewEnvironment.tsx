@@ -72,11 +72,10 @@ export function NewEnvironment({
   );
   const [deploy, setDeploy] = useState(false);
   const [copyValues, setCopyValues] = useState(false);
-  const [picked, setPicked] = useState("");
+  const [server, setServer] = useState("");
 
   const effective = kind ?? kindOf(name);
   const placement = usePlacement(project, effective);
-  const server = placement.fits(picked) ? picked : "";
   const source = environments.find((e) => e.name === from);
   const cloning = start === "clone" && !!source;
   const cross = cloning && source.kind !== effective;
@@ -160,7 +159,7 @@ export function NewEnvironment({
             <select
               aria-label="Server"
               value={server}
-              onChange={(e) => setPicked(e.target.value)}
+              onChange={(e) => setServer(e.target.value)}
               className="field py-[5px] font-mono"
             >
               <option value="">automatic</option>
@@ -248,20 +247,25 @@ const free = (s: Server) =>
 
 /**
  * Where a new environment of kind goes, for operators (the only ones who
- * see servers; for everyone else `servers` is empty): the servers to
- * pick from, why one can't take it (placement's rules, except that the
- * project's own server for the kind always can), and what a pick means.
+ * see servers; for everyone else, and until the project's placements are
+ * read, `servers` is empty): the servers to pick from, why one can't take
+ * it (placement's rules, except that the project's own server for the kind
+ * always can), and what a pick means. A pick that stops fitting stays
+ * picked, and says why, so the API refuses it rather than placing
+ * elsewhere.
  */
 function usePlacement(project: string, kind: EnvironmentKind) {
   const operator = useIsOperator();
   const environments = useProjectOverview(project).environments.map(
     (e) => e.environment,
   );
-  const servers = useServersIfOperator().filter((s) => s.status !== "revoked");
-  const placed = useQuery({
+  const listed = useServersIfOperator().filter((s) => s.status !== "revoked");
+  const placements = useQuery({
     ...queries.placements(project),
     enabled: operator,
-  }).data?.find((p) => p.kind === kind)?.server;
+  }).data;
+  const servers = placements ? listed : [];
+  const placed = placements?.find((p) => p.kind === kind)?.server;
   const unfit = (s: Server) => {
     if (s.name === placed) return "";
     if (s.status !== "online") return s.status;
@@ -276,9 +280,10 @@ function usePlacement(project: string, kind: EnvironmentKind) {
   return {
     servers,
     unfit,
-    fits: (name: string) =>
-      !!name && servers.some((s) => s.name === name && !unfit(s)),
     where: (server: string, name: string, kindWords: string) => {
+      const chosen = servers.find((s) => s.name === server);
+      const why = chosen && unfit(chosen);
+      if (why) return `${server} can't take it now: ${why}.`;
       if (!placed)
         return server
           ? `Later ${kindWords} environments follow it there.`
@@ -341,6 +346,17 @@ function Cloned({
         <p className="text-warn">
           Values not copied: <span className="font-mono">{skipped}</span>. Set
           them before deploying.
+        </p>
+      )}
+      {(result.deploy?.skipped?.length ?? 0) > 0 && (
+        <p className="text-warn">
+          Not deployed:{" "}
+          {result.deploy?.skipped?.map((s, i) => (
+            <span key={s.service}>
+              {i > 0 && "; "}
+              <span className="font-mono">{s.service}</span> ({s.message})
+            </span>
+          ))}
         </p>
       )}
       {(result.generated?.length ?? 0) > 0 && (

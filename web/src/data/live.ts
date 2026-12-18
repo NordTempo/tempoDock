@@ -764,6 +764,8 @@ function invalidateForAudit(
   if (kind === "server") invalidate(["builders"]);
   if (kind === "server" || kind === "environment" || kind === "preview")
     invalidate(keys.servers);
+  if (kind === "environment" && audit.project)
+    invalidate(keys.placements(audit.project));
   // The Security page lists every server (ADR 0109): a server that joined
   if (audit.action === "server.add" || audit.action === "server.join")
     invalidate(hostChecksKey);
