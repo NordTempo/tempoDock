@@ -21,7 +21,7 @@ func TestHidden(t *testing.T) {
 		{"CVE-1", "x", nil, false},
 	} {
 		if got := ig.Hidden(c.vuln, c.pkg, c.uses); got != c.want {
-			t.Errorf("hidden(%s, %s, %v) = %v", c.vuln, c.pkg, c.uses, got)
+			t.Errorf("Hidden(%s, %s, %v) = %v", c.vuln, c.pkg, c.uses, got)
 		}
 	}
 }

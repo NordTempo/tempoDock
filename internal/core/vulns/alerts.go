@@ -29,12 +29,11 @@ import (
 // Everything here runs after a match, on the scanner's goroutine, or
 // after an ignore or the setting changed: never on a deploy's path.
 
-// AlertPrefix starts the key of every vulnerability alert.
-const AlertPrefix = "vulns:"
+const alertPrefix = "vulns:"
 
 // AlertKey is the key of a service's vulnerability alert.
 func AlertKey(serviceID int64) string {
-	return AlertPrefix + "service:" + strconv.FormatInt(serviceID, 10)
+	return alertPrefix + "service:" + strconv.FormatInt(serviceID, 10)
 }
 
 // Check is what a scan's alerts are checked against.
