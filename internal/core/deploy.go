@@ -99,7 +99,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 	} else {
 		c.afterActive(ctx, d.ss)
 		if d.archives {
-			c.pitr.SetArriving(d.ss.svc.ID, false)
+			c.pitr.Arrived(d.ss.svc.ID)
 		}
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff, d.archives)
 		c.backupSched.Kick()
@@ -728,13 +728,7 @@ func (d *deployment) fail(ctx context.Context, err error) {
 		later := isOffline(removeErr)
 		switch {
 		case removeErr == nil:
-			runErr := c.ensureRunning(ctx, d.ss, *d.old)
-			later = isOffline(runErr)
-			if runErr == nil && d.oldStopped {
-				// It came back with the current archive settings.
-				c.pitr.SetArriving(d.ss.svc.ID, false)
-				c.pitrAfterActive(ctx, d.ss, false, true)
-			}
+			later = isOffline(c.ensureRunning(ctx, d.ss, *d.old))
 		case !later:
 
 			d.event(ctx, fmt.Sprintf("Not starting release %d again while the new container may still be running; redeploy or roll back once it is gone", d.old.Number))
@@ -844,7 +838,8 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 			return fmt.Errorf("remove the leftover containers of %s: %w", ss, err)
 		}
 	}
-	ctr, err := rt.Start(ctx, c.containerSpec(ss, rel, cfg))
+	spec := c.containerSpec(ss, rel, cfg)
+	ctr, err := rt.Start(ctx, spec)
 	if err != nil {
 		return err
 	}
@@ -853,6 +848,9 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ctr)})
 	c.adoptHealth(ctx, ss, ctr.ID)
+	if pitr.Archives(spec, ss.svc.ID) && c.pitr.Arrived(ss.svc.ID) {
+		c.pitrAfterActive(ctx, ss, false, true)
+	}
 	return nil
 }
 

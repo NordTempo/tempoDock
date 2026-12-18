@@ -448,7 +448,7 @@ func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off boo
 	}
 	queued := func() {
 		if !off {
-			c.pitr.SetArriving(ss.svc.ID, true)
+			c.pitr.SetArriving(ss.svc.ID)
 		}
 		turn()
 	}
