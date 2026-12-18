@@ -44,6 +44,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
+	"github.com/NordTempo/tempoDock/internal/core/updates"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -318,7 +319,7 @@ type Core struct {
 	// maint is the status pages' maintenance windows (ADR 0073).
 	maint status.Maintenance
 
-	updates updates
+	updates *updates.Service
 
 	address atomic.Pointer[string]
 
@@ -420,7 +421,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		data:            o.DataEngines,
 		git:             newGitState(o.GitHubAPI),
 		previews:        newPreviewState(),
-		updates:         newUpdates(o),
 		cf:              newCFState(o.CloudflareAPI),
 		dns:             newDNSState(o.DNSProviderAPI, o.NewDNSProvider),
 		wild:            newWildState(),
@@ -472,6 +472,14 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Store: c.store, Log: c.log, Host: emailHost{c}, Box: c.box,
 		SealedPassword: sealedEmailPassword, SealedBody: sealedEmailBody, Channels: c.channels,
 		Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
+	src := o.Updates
+	if src == nil {
+		src = update.NewSource(o.Config.Updates.Source, o.Config.Updates.TokenFile)
+	}
+	c.updates = updates.New(updates.Deps{
+		Store: c.store, Log: c.log, Host: updatesHost{c}, Alerts: c.alerting, DataDir: c.cfg.DataDir,
+		Source: src, PathUnit: o.UpdaterUnit, DrainWait: updateDrainWait, Ctx: c.ctx, Go: c.goCounted,
 	})
 	c.statusHooks = hooks.New(hooks.Deps{
 		Store: c.store, Log: c.log, Pages: c.pages, PageURL: c.statusPageURL, Box: c.box, Sealed: sealedStatusHook,
@@ -672,7 +680,7 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.startLogDrains(ctx); err != nil {
 		return err
 	}
-	c.loadLastUpdate()
+	c.updates.LoadLast()
 	c.UpdateFinished(ctx)
 	if err := c.startAnalytics(ctx); err != nil {
 

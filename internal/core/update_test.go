@@ -268,8 +268,10 @@ func TestUpdateHoldsChanges(t *testing.T) {
 // A change admitted before the hold that outlasts drainWait stops the
 // update before the updater is asked: its backup could miss the change.
 func TestUpdateStopsForUnfinishedChanges(t *testing.T) {
+	saved := updateDrainWait
+	updateDrainWait = time.Millisecond
+	t.Cleanup(func() { updateDrainWait = saved })
 	p, _ := updatePool(t)
-	p.c.updates.drainWait = time.Millisecond
 	done, err := p.c.BeginChange()
 	if err != nil {
 		t.Fatal(err)

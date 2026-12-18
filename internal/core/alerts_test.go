@@ -520,11 +520,10 @@ func TestServerOfflineAlertWaitsForUpdate(t *testing.T) {
 	}
 	key := "server:" + itoa(srv.ID)
 	at := h.c.alerts.started.Add(10 * time.Minute)
-	h.c.setNode(srv.ID, nodeUpdating, "")
-	h.c.nodeApplying(srv.ID, time.Now().Add(time.Minute))
+	h.c.updates.Applying(srv.ID, time.Now().Add(time.Minute))
 	h.c.offlineAlert(h.ctx, srv, at)
 	h.openAlert(key, false)
-	h.c.nodeApplying(srv.ID, time.Now().Add(-time.Second))
+	h.c.updates.Applying(srv.ID, time.Now().Add(-time.Second))
 	h.c.offlineAlert(h.ctx, srv, at)
 	h.openAlert(key, true)
 }

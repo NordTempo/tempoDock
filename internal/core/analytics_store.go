@@ -154,7 +154,7 @@ func (c *Core) storeBinary(ctx context.Context, arch string) (string, string, er
 		}
 		return abs, sum, nil
 	}
-	bin, sum, err := update.StageAnalytics(ctx, c.updates.src, c.cfg.DataDir, version.Version, arch)
+	bin, sum, err := update.StageAnalytics(ctx, c.updates.Source(), c.cfg.DataDir, version.Version, arch)
 	if err != nil {
 		return "", "", fmt.Errorf("download the analytics store for %s: %w", arch, err)
 	}

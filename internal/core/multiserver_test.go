@@ -288,8 +288,7 @@ func TestStatusOnOfflineServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.c.setNode(lab.ID, nodeUpdating, "")
-	p.c.nodeApplying(lab.ID, time.Now().Add(time.Minute))
+	p.c.updates.Applying(lab.ID, time.Now().Add(time.Minute))
 	want.ServerUpdating = true
 	if s := status(); s != want {
 		t.Fatalf("updating: %+v", s)
@@ -298,10 +297,10 @@ func TestStatusOnOfflineServer(t *testing.T) {
 	if i := slices.IndexFunc(o.Environments, func(e apitypes.EnvironmentOverview) bool { return e.Environment.Name == "staging" }); err != nil || !o.Environments[i].Environment.ServerUpdating {
 		t.Fatalf("overview while updating: %+v, %v", o.Environments, err)
 	}
-	p.c.setNode(lab.ID, nodeFailed, "didn't come back")
+	p.c.updates.Applying(lab.ID, time.Now().Add(-time.Second))
 	want.ServerUpdating = false
 	if s := status(); s != want {
-		t.Fatalf("update failed: %+v", s)
+		t.Fatalf("update window over: %+v", s)
 	}
 	if _, err := p.c.RevokeServer(p.ctx, testSystem, "homelab"); err != nil {
 		t.Fatal(err)

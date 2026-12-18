@@ -36,7 +36,7 @@ type serverLink struct {
 
 func (c *Core) linkOf(ctx context.Context, a Actor, serverID int64) serverLink {
 	if c.online(serverID) {
-		return serverLink{status: apitypes.ServerOnline, updating: c.serverUpdating(serverID)}
+		return serverLink{status: apitypes.ServerOnline, updating: c.updates.Updating(serverID)}
 	}
 	s, err := c.store.GetServer(ctx, serverID)
 	if err != nil {
@@ -46,7 +46,7 @@ func (c *Core) linkOf(ctx context.Context, a Actor, serverID int64) serverLink {
 }
 
 func (c *Core) linkOfServer(a Actor, s store.Server) serverLink {
-	return serverLink{name: a.serverName(s.Name), status: c.serverStatus(s), updating: c.serverUpdating(s.ID)}
+	return serverLink{name: a.serverName(s.Name), status: c.serverStatus(s), updating: c.updates.Updating(s.ID)}
 }
 
 func (l serverLink) mark(s apitypes.ServiceStatus) apitypes.ServiceStatus {
