@@ -103,7 +103,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	c.wg.Add(1)
 	c.goCaught("moving the backups", func() {
 		defer c.wg.Done()
-		err := c.backupMove.Run(c.ctx, t, sources)
+		err := c.backupMove.Run(c.ctx)
 		c.backupSched.Kick()
 		if err == nil {
 			c.pitrAfterMove(c.ctx)

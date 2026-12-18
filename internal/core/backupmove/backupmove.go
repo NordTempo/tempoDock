@@ -79,16 +79,18 @@ type Target struct {
 type Service struct {
 	d Deps
 
-	mu   sync.Mutex
-	move *apitypes.BackupMove
-	to   int64
+	mu      sync.Mutex
+	move    *apitypes.BackupMove
+	target  Target
+	sources []Source
 }
 
 // New returns a Service with no move.
 func New(d Deps) *Service { return &Service{d: d} }
 
-// Start claims the backups for a move to t, refused while a move,
-// backup or restore runs, and publishes the move as waiting. Run it next.
+// Start claims the backups for a move of sources to t, refused while a
+// move, backup or restore runs, and publishes the move as waiting. Run
+// runs it.
 func (s *Service) Start(t Target, sources []Source) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,7 +108,7 @@ func (s *Service) Start(t Target, sources []Source) error {
 		}
 		m.Sources = append(m.Sources, apitypes.BackupMoveSource{Repository: backup.Label(src.Label), Server: server, Status: "waiting"})
 	}
-	s.move, s.to = m, t.ConnID
+	s.move, s.target, s.sources = m, t, sources
 	return nil
 }
 
@@ -114,7 +116,10 @@ func (s *Service) Start(t Target, sources []Source) error {
 // backup.moved or backup.move_failed. A failure before the switch
 // changes nothing but a partial copy in the target, which a new move
 // continues; the error says what failed.
-func (s *Service) Run(ctx context.Context, t Target, sources []Source) error {
+func (s *Service) Run(ctx context.Context) error {
+	s.mu.Lock()
+	t, sources := s.target, s.sources
+	s.mu.Unlock()
 	moved, gone, cleanup, err := s.run(ctx, t, sources)
 	s.mu.Lock()
 	m := s.move
@@ -159,7 +164,7 @@ func (s *Service) Status() *apitypes.BackupMove {
 // connection connID.
 func (s *Service) MovingTo(ctx context.Context, connID int64) bool {
 	s.mu.Lock()
-	moving, to := s.d.Claims.Moving(), s.to
+	moving, to := s.d.Claims.Moving(), s.target.ConnID
 	s.mu.Unlock()
 	if !moving {
 		return false
@@ -324,7 +329,7 @@ func (s *Service) empty(ctx context.Context, src Source) error {
 
 func (s *Service) job(name, script string, env map[string]string) node.JobSpec {
 	return node.JobSpec{
-		Name: fmt.Sprintf("%s_%d", name, time.Now().UnixNano()), Image: s.d.ResticImage,
+		Name: fmt.Sprintf("%s_%d", name, now().UnixNano()), Image: s.d.ResticImage,
 		Labels: node.Labels{ControlPlane: s.d.Install}, Script: script, Env: env,
 	}
 }
