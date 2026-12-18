@@ -105,7 +105,7 @@ WHERE i.org_id = +sqlc.arg(org_id) AND i.last_seen >= +sqlc.arg(seen_since);
 -- since_hour. environment '' is every environment.
 SELECT i.service_id, i.project_id, i.environment_id, p.name AS project, e.name AS environment, s.name AS service,
        count(*) AS issues,
-       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen >= sqlc.arg(new_since)) AS INTEGER) AS new_issues,
+       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen > sqlc.arg(new_since)) AS INTEGER) AS new_issues,
        CAST(sum((SELECT coalesce(sum(c.count), 0) FROM error_counts c
                  WHERE c.issue_id = i.id AND c.hour >= +sqlc.arg(since_hour))) AS INTEGER) AS events
 FROM error_issues i

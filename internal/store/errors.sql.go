@@ -305,7 +305,7 @@ func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssuePara
 const listErrorFacets = `-- name: ListErrorFacets :many
 SELECT i.service_id, i.project_id, i.environment_id, p.name AS project, e.name AS environment, s.name AS service,
        count(*) AS issues,
-       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen >= ?1) AS INTEGER) AS new_issues,
+       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen > ?1) AS INTEGER) AS new_issues,
        CAST(sum((SELECT coalesce(sum(c.count), 0) FROM error_counts c
                  WHERE c.issue_id = i.id AND c.hour >= +?2)) AS INTEGER) AS events
 FROM error_issues i
