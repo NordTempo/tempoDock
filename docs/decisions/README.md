@@ -184,7 +184,7 @@ decided.
 | [2026-12-18-a-refused-pitr-turn-changes-nothing](2026-12-18-a-refused-pitr-turn-changes-nothing.md) | A refused point-in-time restore turn changes nothing | accepted |
 | [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
-| [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | proposed |
+| [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 
 ## Template
 

@@ -31,6 +31,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "reading your access"}:                                 PermEnvView,
 	{apitypes.ScopeAdmin, "removing alert channels"}:                            PermAlertsManage,
 	{apitypes.ScopeAdmin, "testing alert channels"}:                             PermAlertsManage,
+	{apitypes.ScopeAdmin, "changing alert channels"}:                            PermAlertsManage,
 	{apitypes.ScopeDeploy, "editing an incident update"}:                        PermStatusPagesPost,
 	{apitypes.ScopeRead, "reading a site"}:                                      PermAnalyticsRead,
 	{apitypes.ScopeRead, "applying a project file to a new project"}:            PermEnvView,

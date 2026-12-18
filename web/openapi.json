@@ -953,6 +953,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "errors": {
+            "description": "Sends error alerts too: new, back and spiking errors",
+            "type": "boolean"
+          },
           "failures": {
             "format": "int64",
             "type": "integer"
@@ -1005,6 +1009,7 @@
           "target",
           "min_severity",
           "renotify_minutes",
+          "errors",
           "created_at",
           "failures"
         ],
@@ -4125,6 +4130,10 @@
             "description": "telegram: the chat's ID (-100... for groups and channels) or a public channel's @name. Stored encrypted",
             "maxLength": 64,
             "type": "string"
+          },
+          "errors": {
+            "description": "Send error alerts too (new, back and spiking errors); off by default",
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -18678,6 +18687,16 @@
         ],
         "type": "object"
       },
+      "SetAlertChannelRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "description": "Send error alerts (new, back and spiking errors)",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "SetAnalyticsServerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -26422,6 +26441,154 @@
           }
         ],
         "summary": "Remove an alert channel",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "patch": {
+        "description": "Changes whether the channel sends error alerts: new, back and spiking errors. Organization admins; operators for the platform's.",
+        "operationId": "set-alert-channel",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Channel name",
+            "in": "path",
+            "name": "channel",
+            "required": true,
+            "schema": {
+              "description": "Channel name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The platform's alerts or channels (servers, Dock itself) instead of the organization's. Operators only.",
+            "explode": false,
+            "in": "query",
+            "name": "platform",
+            "schema": {
+              "description": "The platform's alerts or channels (servers, Dock itself) instead of the organization's. Operators only.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAlertChannelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertChannel"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change an alert channel",
         "tags": [
           "alerts"
         ]

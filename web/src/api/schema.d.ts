@@ -177,7 +177,11 @@ export interface paths {
         delete: operations["remove-alert-channel"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change an alert channel
+         * @description Changes whether the channel sends error alerts: new, back and spiking errors. Organization admins; operators for the platform's.
+         */
+        patch: operations["set-alert-channel"];
         trace?: never;
     };
     "/api/v1/alerts/channels/{channel}/test": {
@@ -8408,6 +8412,8 @@ export interface components {
         AlertChannel: {
             /** Format: date-time */
             created_at: string;
+            /** @description Sends error alerts too: new, back and spiking errors */
+            errors: boolean;
             /** Format: int64 */
             failures: number;
             /** @enum {string} */
@@ -9303,6 +9309,8 @@ export interface components {
         CreateAlertChannelRequest: {
             /** @description telegram: the chat's ID (-100... for groups and channels) or a public channel's @name. Stored encrypted */
             chat?: string;
+            /** @description Send error alerts too (new, back and spiking errors); off by default */
+            errors?: boolean;
             /** @enum {string} */
             kind: "webhook" | "slack" | "discord" | "pushover" | "telegram" | "ntfy" | "email" | "phone";
             /** @enum {string} */
@@ -13611,6 +13619,10 @@ export interface components {
             /** @example dock.example.com */
             hostname: string;
         };
+        SetAlertChannelRequest: {
+            /** @description Send error alerts (new, back and spiking errors) */
+            errors?: boolean;
+        };
         SetAnalyticsServerRequest: {
             /** @description The server the analytics store runs on; empty for the control plane's own */
             server: string;
@@ -16574,6 +16586,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "set-alert-channel": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description The platform's alerts or channels (servers, Dock itself) instead of the organization's. Operators only. */
+                platform?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Channel name */
+                channel: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAlertChannelRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertChannel"];
+                };
             };
             /** @description Bad Request */
             400: {

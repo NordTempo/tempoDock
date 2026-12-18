@@ -552,6 +552,10 @@
     "email": {
      "type": "string"
     },
+    "errors": {
+     "type": "bool",
+     "bare": "true"
+    },
     "from": {
      "type": "string"
     },
@@ -614,7 +618,8 @@
     "dock alerts channel add ntfy --ntfy https://ntfy.sh/acme-dock-alerts",
     "dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical",
     "dock alerts channel add mail --email ops@example.com,oncall@example.com",
-    "dock alerts channel add oncall --phones --min-severity critical --renotify 0"
+    "dock alerts channel add oncall --phones --min-severity critical --renotify 0",
+    "dock alerts channel add dev --slack - --errors \u003c slack-webhook-url"
    ]
   },
   "alerts channel list": {
@@ -636,6 +641,21 @@
      "bare": "true"
     }
    }
+  },
+  "alerts channel set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "errors": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock alerts channel set team --errors",
+    "dock alerts channel set phones --errors=false"
+   ]
   },
   "alerts channel test": {
    "args": [

@@ -100,6 +100,7 @@ type AlertChannel struct {
 	LastError       string
 	LastErrorAt     *time.Time
 	Failures        int64
+	Errors          bool
 }
 
 type AlertChannelCopy struct {

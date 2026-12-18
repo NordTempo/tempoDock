@@ -169,6 +169,12 @@ func Settles(kind apitypes.AlertKind) bool {
 	}
 }
 
+// AboutErrors reports whether alerts of kind are about a service's or a
+// site's errors, which a channel sends only when it opts in.
+func AboutErrors(kind apitypes.AlertKind) bool {
+	return kind == apitypes.AlertNewError || kind == apitypes.AlertErrorRegressed || kind == apitypes.AlertErrorSpike
+}
+
 // Repeats reports whether an open alert of kind whose target changed is
 // another occurrence (ADR 0097): another release or backup failed, or a
 // host check found something new (ADR 0109).

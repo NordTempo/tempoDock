@@ -602,6 +602,37 @@ func TestSeverityFilterAndReminders(t *testing.T) {
 	}
 }
 
+// A channel sends error alerts only once it opts in, and opting out stops
+// the reminders of those it was sent.
+func TestChannelsOptInToErrorAlerts(t *testing.T) {
+	h := newHarness(t)
+	k := newReceiver(h)
+	one := 1
+	h.channel(apitypes.CreateAlertChannelRequest{Name: "team", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x", RenotifyMinutes: &one})
+	t0 := time.Now()
+	raise := func(title string) {
+		h.c.alerting.Raise(h.ctx, alerts.Signal{Key: title, Kind: apitypes.AlertErrorSpike, Severity: apitypes.SeverityWarning, Title: title, OrgID: 1}, t0)
+	}
+	optIn := func(on bool) {
+		if ch, err := h.c.SetAlertChannel(h.ctx, testSystem, false, "team", apitypes.SetAlertChannelRequest{Errors: &on}); err != nil || ch.Errors != on {
+			t.Fatalf("errors %v = %+v, %v", on, ch, err)
+		}
+	}
+	raise("before")
+	optIn(true)
+	raise("after")
+	k.events(t, 1)
+	h.outboxSent()
+	optIn(false)
+	h.c.channels.Remind(h.ctx, t0.Add(61*time.Second))
+	h.outboxSent()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.got) != 1 || k.got[0].Alert.Title != "after" {
+		t.Fatalf("deliveries = %+v, want only the alert after opting in, not reminded once out", k.got)
+	}
+}
+
 // Members read their org's alerts; channels are for its unlimited admins,
 // platform alerts and channels for operators. Channel secrets are sealed
 // in the DB and never come back.

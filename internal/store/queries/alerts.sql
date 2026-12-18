@@ -56,8 +56,12 @@ WHERE services.id = +?;
 DELETE FROM alerts WHERE resolved_at < +?;
 
 -- name: CreateAlertChannel :one
-INSERT INTO alert_channels (org_id, name, kind, target, config, min_severity, renotify_minutes, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO alert_channels (org_id, name, kind, target, config, min_severity, renotify_minutes, errors, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: SetAlertChannelErrors :one
+UPDATE alert_channels SET errors = ? WHERE id = +?
 RETURNING *;
 
 -- name: ListAlertChannels :many

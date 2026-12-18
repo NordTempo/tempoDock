@@ -88,6 +88,16 @@ func registerAlerts(s *Server, a huma.API) {
 		return nil, s.core.RemoveAlertChannel(ctx, actor, in.Platform, in.Channel)
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "set-alert-channel", Method: http.MethodPatch, Path: channelPathT,
+		Summary: "Change an alert channel", Tags: tags,
+		Description: "Changes whether the channel sends error alerts: new, back and spiking errors. Organization admins; operators for the platform's.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ChannelInput
+		Body apitypes.SetAlertChannelRequest
+	}) (*out[apitypes.AlertChannel], error) {
+		return reply(s.core.SetAlertChannel(ctx, actor, in.Platform, in.Channel, in.Body))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "test-alert-channel", Method: http.MethodPost, Path: channelPathT + "/test",
 		Summary: "Send a test alert", Tags: tags,
 		Description: "Sends a test notification once, without retries, and says whether it went through. Organization admins; operators for the platform's.",
