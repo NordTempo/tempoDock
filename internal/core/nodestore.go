@@ -245,7 +245,7 @@ func (c *Core) NodeStatus(s remote.State) {
 		}
 		if err == nil {
 			if prev.PublicIps != srv.PublicIps || prev.Ingress != srv.Ingress {
-				c.retryServerDNS(ctx, srv.ID)
+				c.dnsConns.RetryServer(ctx, srv.ID)
 			}
 			c.wantWildcard(srv)
 			c.firewallReported(ctx, srv.ID, srv.Name, "dock-node", s.Hello.FirewallApplied)

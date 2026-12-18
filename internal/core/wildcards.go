@@ -312,7 +312,7 @@ func wildcardNext(r store.WildcardCertificate, at time.Time) time.Time {
 // Cloudflare's or another DNS provider's, holds base.
 func (c *Core) wildcardZoned(base string) bool {
 	_, cf := c.zoneFor(0, base)
-	_, other := c.dnsZoneFor(0, base)
+	_, other := c.dnsConns.ZoneFor(0, base)
 	return cf || other
 }
 
@@ -348,23 +348,23 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 			return c.wildcardFailed(ctx, r, out.retryAt == nil, "Cloudflare: "+out.reason)
 		}
 	case dz != nil:
-		dc, err := c.dnsConnFor(ctx, map[int64]*dnsConn{}, dz.ConnectionID)
+		dc, err := c.dnsConns.Conn(ctx, dz.ConnectionID)
 		if err != nil {
 			return c.wildcardFailed(ctx, r, false, "read the DNS connection: "+err.Error())
 		}
-		if dc.row.Status == string(apitypes.CloudflareInvalid) {
-			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.row.Name, dc.row.StatusReason))
+		if dc.Row.Status == string(apitypes.CloudflareInvalid) {
+			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.Row.Name, dc.Row.StatusReason))
 		}
-		dns = &providerDNS{c: c, p: dc.p, zone: dz.zone()}
+		dns = &providerDNS{c: c, p: dc.Provider, zone: dz.Ref()}
 		failure = func(err error) store.WildcardCertificate {
 			if _, isDNS := dnsprovider.AsError(err); !isDNS {
 				return c.wildcardFailed(ctx, r, false, err.Error())
 			}
-			out, ferr := c.dnsStepFailed(ctx, dc, r.Attempts, err)
+			out, ferr := c.dnsConns.Failed(ctx, dc, r.Attempts, err)
 			if ferr != nil {
 				return c.wildcardFailed(ctx, r, false, err.Error())
 			}
-			return c.wildcardFailed(ctx, r, out.retryAt == nil, dz.provider.Title()+": "+out.reason)
+			return c.wildcardFailed(ctx, r, out.RetryAt == nil, dz.Provider.Title()+": "+out.Reason)
 		}
 	default:
 		return c.wildcardFailed(ctx, r, true, fmt.Sprintf("%s isn't in a zone of the platform's DNS connections, so its certificate can't be renewed; add the zone, or its names go back to a certificate each when it expires", base))

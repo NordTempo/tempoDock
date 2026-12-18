@@ -389,7 +389,7 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes []string, stopped *sync.WaitGroup) {
 	stopped = &sync.WaitGroup{}
 	c.kickCloudflare()
-	c.kickDNS()
+	c.dnsConns.Kick()
 	c.uptime.Kick()
 	links := map[int64]serverLink{}
 	stopping := map[int64]int{}

@@ -37,6 +37,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/core/certificates"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
+	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
@@ -328,7 +329,7 @@ type Core struct {
 
 	cf cfState
 
-	dns dnsState
+	dnsConns *dnsconn.Service
 
 	wild wildState
 
@@ -425,7 +426,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		git:             newGitState(o.GitHubAPI),
 		previews:        newPreviewState(),
 		cf:              newCFState(o.CloudflareAPI),
-		dns:             newDNSState(o.DNSProviderAPI, o.NewDNSProvider),
 		wild:            newWildState(),
 		obtain:          o.ObtainCertificate,
 		waitTXT:         o.WaitTXT,
@@ -458,6 +458,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	}
 	c.backupSched = backupsched.New(backupsched.Deps{Store: c.store, Log: c.log, Host: backupSchedHost{c}, Claims: c.claims})
 	c.alerting = alerts.New(alerts.Deps{Store: c.store, Log: c.log, Host: alertsHost{c}, Settle: time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute})
+	c.dnsConns = dnsconn.New(dnsconn.Deps{
+		Store: c.store, Log: c.log, Host: dnsHost{c}, Box: c.box, Sealed: sealedDNSCredentials,
+		NewProvider: o.NewDNSProvider, API: o.DNSProviderAPI, Go: c.goCounted, Safely: c.safely,
+	})
 	c.errorIssues = errorissues.New(errorissues.Deps{Store: c.store, Log: c.log, Host: errorIssuesHost{c}, Alerts: c.alerting})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
 	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})
@@ -725,8 +729,11 @@ func (c *Core) Start(ctx context.Context) error {
 	c.goCaught("working on Cloudflare", func() { c.runCloudflare() })
 	// The control plane's address comes from its config, which may have
 	// changed since the last start.
-	c.retryServerDNS(c.ctx, c.localID)
-	c.goCaught("working on DNS records", func() { c.runDNS() })
+	c.dnsConns.RetryServer(c.ctx, c.localID)
+	c.goCaught("working on DNS records", func() {
+		defer c.wg.Done()
+		c.dnsConns.Run(c.ctx)
+	})
 	c.goCaught("keeping wildcard certificates", func() { c.runWildcards() })
 
 	c.goCaught("running the control plane's tunnel", func() {
