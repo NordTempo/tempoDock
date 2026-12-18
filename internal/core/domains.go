@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -160,7 +161,7 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 		}
 	}
 	var zone *store.CloudflareZone
-	var dz *dnsZone
+	var dz *dnsconn.Zone
 	if req.DNS && !req.Cloudflare {
 		org := ss.project.OrgID
 		srv, err := c.store.GetServer(ctx, ss.env.ServerID)
@@ -309,7 +310,7 @@ func (c *Core) checkOwnHost(host string) error {
 // claim that needs no proof (needsProof) is verified at once, and other
 // orgs' unverified claims on host lose; any other waits for its TXT
 // record (proveDomain).
-func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redirect string, generated bool, zone *store.CloudflareZone, dz *dnsZone) (apitypes.DomainChange, error) {
+func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redirect string, generated bool, zone *store.CloudflareZone, dz *dnsconn.Zone) (apitypes.DomainChange, error) {
 	if err := c.checkNewDomain(ss, host); err != nil {
 		return apitypes.DomainChange{}, err
 	}
@@ -390,7 +391,7 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 		c.kickCloudflare()
 	}
 	if dz != nil {
-		c.kickDNS()
+		c.dnsConns.Kick()
 	}
 
 	var out apitypes.DomainChange
@@ -466,7 +467,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 		return err
 	}
 	c.kickCloudflare()
-	c.kickDNS()
+	c.dnsConns.Kick()
 	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
 		c.log.Error("apply routes after removing domain", "domain", host, "err", err)
 	}

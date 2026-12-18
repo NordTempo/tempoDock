@@ -217,7 +217,7 @@ func TestDNSProviderAddOutlivesItsPass(t *testing.T) {
 		"daemon stops": func(h *harness) func() { return h.c.cancel },
 		"record asked again": func(h *harness) func() {
 			c := h.c
-			return func() { c.retryServerDNS(context.Background(), c.localID) }
+			return func() { c.dnsConns.RetryServer(context.Background(), c.localID) }
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

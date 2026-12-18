@@ -666,7 +666,7 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 		}
 	}
 	c.kickCloudflare()
-	c.kickDNS()
+	c.dnsConns.Kick()
 	c.kickWildcards()
 	if c.nodes != nil {
 		c.nodes.Disconnect(srv.ID)

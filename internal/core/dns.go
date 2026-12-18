@@ -3,135 +3,27 @@ package core
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
-	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // DNS connections besides Cloudflare (ADR 2026-12-16-dns-providers):
-// credentials for Hetzner, Route 53, DigitalOcean, OVH or Porkbun, with
-// which Dock adds A/AAAA records for domains from their zones
-// (dns_records.go) and DNS-01 records for wildcard certificates
-// (wildcards.go). They are the platform's or an org's own, as Cloudflare
-// connections are, and their zones are kept in memory to match
-// hostnames. Credentials are sealed with c.box and never returned.
-
-type dnsState struct {
-	newProvider func(dnsprovider.Kind, dnsprovider.Credentials) (dnsprovider.Provider, error)
-
-	kick chan struct{}
-
-	mu sync.Mutex
-
-	zones []dnsZone
-
-	pause map[int64]time.Time
-}
-
-type dnsZone struct {
-	store.DnsZone
-	org      int64
-	shared   bool
-	conn     string
-	provider dnsprovider.Kind
-}
-
-func (z dnsZone) usableBy(org int64) bool {
-	if z.org == 0 {
-		return org == 0 || z.shared
-	}
-	return z.org == org
-}
-
-func (z dnsZone) zone() dnsprovider.Zone { return dnsprovider.Zone{ID: z.ZoneID, Name: z.Name} }
-
-func newDNSState(api string, newProvider func(dnsprovider.Kind, dnsprovider.Credentials) (dnsprovider.Provider, error)) dnsState {
-	if newProvider == nil {
-		newProvider = func(k dnsprovider.Kind, cr dnsprovider.Credentials) (dnsprovider.Provider, error) {
-			return dnsprovider.New(k, cr, dnsprovider.Options{API: api})
-		}
-	}
-	return dnsState{newProvider: newProvider, kick: make(chan struct{}, 1), pause: map[int64]time.Time{}}
-}
-
-func (c *Core) kickDNS() {
-	select {
-	case c.dns.kick <- struct{}{}:
-	default:
-	}
-}
+// who may add, change and remove them, and their audits. The
+// connections, their zones and their records' worker are dnsconn's.
 
 func (c *Core) loadDNSZones(ctx context.Context) error {
-	rows, err := c.store.ListDNSZones(ctx)
-	if err != nil {
+	if err := c.dnsConns.Load(ctx); err != nil {
 		return err
 	}
-	zones := toDNSZones(rows)
-	c.dns.mu.Lock()
-	c.dns.zones = zones
-	c.dns.mu.Unlock()
 	c.kickWildcards()
 	return nil
-}
-
-func toDNSZones(rows []store.ListDNSZonesRow) []dnsZone {
-	zones := make([]dnsZone, len(rows))
-	for i, r := range rows {
-		zones[i] = dnsZone{DnsZone: r.DnsZone, org: r.OrgID, shared: r.Shared, conn: r.ConnectionName, provider: dnsprovider.Kind(r.Provider)}
-	}
-	slices.SortStableFunc(zones, func(a, b dnsZone) int { return cmp.Compare(len(b.Name), len(a.Name)) })
-	return zones
-}
-
-// pickDNSZone is pickZone for DNS zones: the org's own first, else the
-// platform's (shared, unless org is 0); zones are longest name first.
-func pickDNSZone(zones []dnsZone, org int64, match func(dnsZone) bool) (dnsZone, bool) {
-	var platform *dnsZone
-	for i, z := range zones {
-		if !z.usableBy(org) || !match(z) {
-			continue
-		}
-		if z.org != 0 {
-			return z, true
-		}
-		if platform == nil {
-			platform = &zones[i]
-		}
-	}
-	if platform == nil {
-		return dnsZone{}, false
-	}
-	return *platform, true
-}
-
-func (c *Core) dnsZoneFor(org int64, hostname string) (dnsZone, bool) {
-	c.dns.mu.Lock()
-	defer c.dns.mu.Unlock()
-	return pickDNSZone(c.dns.zones, org, func(z dnsZone) bool { return inZone(hostname, z.Name) })
-}
-
-func (c *Core) usableDNSZones(org int64) []apitypes.DNSZone {
-	c.dns.mu.Lock()
-	defer c.dns.mu.Unlock()
-	var out []apitypes.DNSZone
-	for _, z := range c.dns.zones {
-		if !z.usableBy(org) || slices.ContainsFunc(out, func(o apitypes.DNSZone) bool { return o.Name == z.Name }) {
-			continue
-		}
-		if z, ok := pickDNSZone(c.dns.zones, org, func(o dnsZone) bool { return o.Name == z.Name }); ok {
-			out = append(out, apitypes.DNSZone{Name: z.Name, Provider: string(z.provider), Connection: z.conn, Platform: z.org == 0})
-		}
-	}
-	return out
 }
 
 // ListDNSZones returns every zone the actor's org may add domains from,
@@ -148,7 +40,7 @@ func (c *Core) ListDNSZones(_ context.Context, a Actor) ([]apitypes.DNSZone, err
 	for _, z := range c.usableZones(a.OrgID) {
 		out = append(out, apitypes.DNSZone{Name: z.Name, Provider: "cloudflare", Connection: z.Connection, Platform: z.Platform})
 	}
-	for _, z := range c.usableDNSZones(a.OrgID) {
+	for _, z := range c.dnsConns.Usable(a.OrgID) {
 		if !slices.ContainsFunc(out, func(o apitypes.DNSZone) bool { return o.Name == z.Name }) {
 			out = append(out, z)
 		}
@@ -157,46 +49,11 @@ func (c *Core) ListDNSZones(_ context.Context, a Actor) ([]apitypes.DNSZone, err
 	return out, nil
 }
 
-func dnsAAD(org *int64, name string) secrets.AAD {
-	if org == nil {
-		return sealedDNSCredentials.AAD(name)
-	}
-	return sealedDNSCredentials.AAD(strconv.FormatInt(*org, 10) + "/" + name)
-}
-
-func dnsOwner(row store.DnsConnection) int64 {
-	if row.OrgID == nil {
-		return 0
-	}
-	return *row.OrgID
-}
-
-func (c *Core) dnsCredentials(row store.DnsConnection) (dnsprovider.Credentials, error) {
-	var cr dnsprovider.Credentials
-	raw, err := c.box.Open(row.Credentials, dnsAAD(row.OrgID, row.Name))
-	if err != nil {
-		return cr, fmt.Errorf("open the credentials of DNS connection %s: %w", row.Name, err)
-	}
-	return cr, json.Unmarshal(raw, &cr)
-}
-
-func (c *Core) dnsProvider(row store.DnsConnection) (dnsprovider.Provider, error) {
-	cr, err := c.dnsCredentials(row)
-	if err != nil {
-		return nil, err
-	}
-	return c.dns.newProvider(dnsprovider.Kind(row.Provider), cr)
-}
-
 func toCredentials(in apitypes.DNSCredentials) dnsprovider.Credentials {
 	return dnsprovider.Credentials{
 		Token: strings.TrimSpace(in.Token), KeyID: strings.TrimSpace(in.KeyID), Secret: strings.TrimSpace(in.Secret),
 		ConsumerKey: strings.TrimSpace(in.ConsumerKey), Endpoint: strings.TrimSpace(in.Endpoint),
 	}
-}
-
-func dnsSetCommand(row store.DnsConnection) string {
-	return "dock dns set " + row.Name + cfFlag(row.OrgID) + " --credentials-stdin"
 }
 
 // ListDNS returns the org's DNS connections (with platform, the
@@ -284,26 +141,19 @@ func (c *Core) AddDNS(ctx context.Context, a Actor, platform bool, req apitypes.
 	} else if !store.IsNotFound(err) {
 		return apitypes.DNSConnection{}, err
 	}
-	zones, err := c.checkDNS(ctx, kind, creds)
+	zones, err := c.dnsConns.Check(ctx, kind, creds)
 	if err != nil {
 		return apitypes.DNSConnection{}, err
 	}
-	sealed, err := c.sealDNS(ref, req.Name, creds)
+	sealed, err := c.dnsConns.Seal(ref, req.Name, creds)
 	if err != nil {
 		return apitypes.DNSConnection{}, err
 	}
 	t := now()
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		row, err := q.CreateDNSConnection(ctx, store.CreateDNSConnectionParams{
-			OrgID: ref, Name: req.Name, Provider: string(kind), Shared: req.Shared, Credentials: sealed,
-			CreatedAt: t, UpdatedAt: t, UpdatedBy: a.Name,
-		})
-		if err != nil {
-			return err
-		}
-		_, _, err = saveDNSZones(ctx, q, row.ID, zones)
-		return err
-	})
+	err = c.dnsConns.Create(ctx, store.CreateDNSConnectionParams{
+		OrgID: ref, Name: req.Name, Provider: string(kind), Shared: req.Shared, Credentials: sealed,
+		CreatedAt: t, UpdatedAt: t, UpdatedBy: a.Name,
+	}, zones)
 	if err != nil {
 		return apitypes.DNSConnection{}, err
 	}
@@ -314,14 +164,6 @@ func (c *Core) AddDNS(ctx context.Context, a Actor, platform bool, req apitypes.
 	c.audit(ctx, cfAudit(a, org), "dns.connection_add", nil, nil, req.Name, summary)
 	c.dnsChanged(ctx)
 	return c.dnsView(ctx, org, req.Name)
-}
-
-func (c *Core) sealDNS(org *int64, name string, creds dnsprovider.Credentials) ([]byte, error) {
-	raw, err := json.Marshal(creds)
-	if err != nil {
-		return nil, err
-	}
-	return c.box.Seal(raw, dnsAAD(org, name))
 }
 
 // UpdateDNS gives a DNS connection new credentials, checked like new
@@ -340,13 +182,13 @@ func (c *Core) UpdateDNS(ctx context.Context, a Actor, platform bool, name strin
 	case req.Shared != nil && org != 0:
 		return apitypes.DNSConnection{}, invalid("only the platform's DNS connections are shared; an organization's own serve its domains only")
 	case req.Credentials == nil && req.Shared == nil:
-		return apitypes.DNSConnection{}, invalid("give DNS connection %s new credentials (`%s`)", name, dnsSetCommand(row))
+		return apitypes.DNSConnection{}, invalid("give DNS connection %s new credentials (`%s`)", name, dnsconn.SetCommand(row))
 	}
 	var changed *zoneChange
 	if req.Credentials != nil {
 		creds := toCredentials(*req.Credentials)
 		if creds.Endpoint == "" && dnsprovider.Kind(row.Provider) == dnsprovider.OVH {
-			old, err := c.dnsCredentials(row)
+			old, err := c.dnsConns.Credentials(row)
 			if err != nil {
 				return apitypes.DNSConnection{}, err
 			}
@@ -396,7 +238,7 @@ func (c *Core) RefreshDNS(ctx context.Context, a Actor, platform bool, name stri
 	if err != nil {
 		return apitypes.DNSConnection{}, err
 	}
-	creds, err := c.dnsCredentials(row)
+	creds, err := c.dnsConns.Credentials(row)
 	if err != nil {
 		return apitypes.DNSConnection{}, err
 	}
@@ -413,35 +255,12 @@ func (c *Core) RefreshDNS(ctx context.Context, a Actor, platform bool, name stri
 }
 
 func (c *Core) recheckDNS(ctx context.Context, a Actor, row store.DnsConnection, creds dnsprovider.Credentials) (zoneChange, error) {
-	zones, err := c.checkDNS(ctx, dnsprovider.Kind(row.Provider), creds)
+	ch, err := c.dnsConns.Recheck(ctx, row, creds, a.Name)
 	if err != nil {
 		return zoneChange{}, err
 	}
-	sealed, err := c.sealDNS(row.OrgID, row.Name, creds)
-	if err != nil {
-		return zoneChange{}, err
-	}
-	t := now()
-	ch := zoneChange{zones: len(zones)}
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		if err := q.UpdateDNSConnection(ctx, store.UpdateDNSConnectionParams{Credentials: sealed, UpdatedAt: t, UpdatedBy: a.Name, ID: row.ID}); err != nil {
-			return err
-		}
-		if err := q.RetryConnectionDNSRecords(ctx, store.RetryConnectionDNSRecordsParams{UpdatedAt: t, ConnectionID: row.ID}); err != nil {
-			return err
-		}
-		if ch.added, ch.dropped, err = saveDNSZones(ctx, q, row.ID, zones); err != nil {
-			return err
-		}
-		ch.failed, err = c.rehomeDNSRecords(ctx, q, row, false)
-		return err
-	})
-	if err != nil {
-		return zoneChange{}, err
-	}
-	c.connectionWorks(ctx, dnsAlertKey(row.ID))
 	c.dnsChanged(ctx)
-	return ch, nil
+	return zoneChange{zones: ch.Zones, added: ch.Added, dropped: ch.Dropped, failed: ch.Failed}, nil
 }
 
 // RemoveDNS deletes one of the org's DNS connections (with platform, the
@@ -457,19 +276,9 @@ func (c *Core) RemoveDNS(ctx context.Context, a Actor, platform bool, name strin
 	if err != nil {
 		return err
 	}
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		if err := q.DeleteDNSZones(ctx, row.ID); err != nil {
-			return err
-		}
-		if _, err := c.rehomeDNSRecords(ctx, q, row, true); err != nil {
-			return err
-		}
-		return q.DeleteDNSConnection(ctx, row.ID)
-	})
-	if err != nil {
+	if err := c.dnsConns.Remove(ctx, row); err != nil {
 		return err
 	}
-	c.connectionWorks(ctx, dnsAlertKey(row.ID))
 	c.audit(ctx, cfAudit(a, org), "dns.connection_remove", nil, nil, name,
 		"removed DNS connection "+name+"; its domains moved to another connection with their zone, or their records stay in "+dnsprovider.Kind(row.Provider).Title())
 	c.dnsChanged(ctx)
@@ -491,7 +300,7 @@ func (c *Core) RetryDNS(ctx context.Context, a Actor) (apitypes.DNSRetried, erro
 	if err != nil {
 		return apitypes.DNSRetried{}, err
 	}
-	c.kickDNS()
+	c.dnsConns.Kick()
 	c.kickWildcards()
 	return apitypes.DNSRetried{Retried: n + wildcards}, nil
 }
@@ -501,155 +310,170 @@ func (c *Core) dnsChanged(ctx context.Context) {
 		c.log.Error("load DNS zones", "err", err)
 		return
 	}
-	c.kickDNS()
+	c.dnsConns.Kick()
 }
 
-func saveDNSZones(ctx context.Context, q *store.Queries, connID int64, zones []dnsprovider.Zone) (added, dropped []string, err error) {
-	held, err := q.ListDNSZones(ctx)
+// Domains from a DNS provider's zone (ADR 2026-12-16-dns-providers): an
+// A record per IPv4 and an AAAA per IPv6 address of the domain's server,
+// which dnsconn's worker keeps at the provider.
+
+const dnsNameCheckTimeout = 15 * time.Second
+
+// prepareDNSDomain checks that host, in zone z, can point at srv: the
+// server takes traffic on public addresses, the connection works, and
+// no record Dock didn't add points host elsewhere.
+func (c *Core) prepareDNSDomain(ctx context.Context, srv store.Server, z dnsconn.Zone, host string) error {
+	title := z.Provider.Title()
+	if _, wild := wildcardParent(host); wild {
+		return invalid("wildcard domains need a Cloudflare zone; %s is at %s, so add single hostnames under it", z.Name, title)
+	}
+	ing := c.ingressOf(srv)
+	if ing.mode != apitypes.IngressDirect || len(ing.publicIPs) == 0 {
+		return invalid("domains from %s point at the server's public addresses, and server %s has none (it takes traffic through a tunnel); add the domain as your own hostname, or from a Cloudflare zone", title, srv.Name)
+	}
+	conn, err := c.store.GetDNSConnectionByID(ctx, z.ConnectionID)
 	if err != nil {
-		return nil, nil, err
-	}
-	before := map[string]bool{}
-	for _, h := range held {
-		if h.DnsZone.ConnectionID == connID {
-			before[h.DnsZone.Name] = true
-		}
-	}
-	if err := q.DeleteDNSZones(ctx, connID); err != nil {
-		return nil, nil, err
-	}
-	for _, z := range zones {
-		if err := q.SaveDNSZone(ctx, store.SaveDNSZoneParams{ConnectionID: connID, ZoneID: z.ID, Name: z.Name}); err != nil {
-			return nil, nil, err
-		}
-		if !before[z.Name] {
-			added = append(added, z.Name)
-		}
-		delete(before, z.Name)
-	}
-	for name := range before {
-		dropped = append(dropped, name)
-	}
-	slices.Sort(added)
-	slices.Sort(dropped)
-	return added, dropped, nil
-}
-
-// rehomeDNSRecords moves the records of conn whose zone it no longer
-// holds (all of them when removing) to another connection the domain's
-// org may use that holds the zone, and fails the rest; it returns the
-// hostnames that failed. Removing, the rest go with the connection.
-func (c *Core) rehomeDNSRecords(ctx context.Context, q *store.Queries, conn store.DnsConnection, removing bool) ([]string, error) {
-	recs, err := q.ListConnectionDNSRecords(ctx, conn.ID)
-	if err != nil || len(recs) == 0 {
-		return nil, err
-	}
-	rows, err := q.ListDNSZones(ctx)
-	if err != nil {
-		return nil, err
-	}
-	zones := toDNSZones(rows)
-	var failed []string
-	t := now()
-	for _, rr := range recs {
-		r, org := rr.DnsRecord, rr.OrgID
-		if rr.DnsRecord.DomainID == nil {
-			org = dnsOwner(conn)
-		}
-		if !removing && slices.ContainsFunc(zones, func(z dnsZone) bool { return z.ConnectionID == conn.ID && z.Name == r.ZoneName }) {
-			continue
-		}
-		if z, ok := pickDNSZone(zones, org, func(z dnsZone) bool { return z.ConnectionID != conn.ID && z.Name == r.ZoneName }); ok {
-			if err := q.MoveDNSRecord(ctx, store.MoveDNSRecordParams{ConnectionID: z.ConnectionID, ZoneID: z.ZoneID, UpdatedAt: t, ID: r.ID}); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if removing {
-			continue
-		}
-		reason := fmt.Sprintf("DNS connection %s no longer reaches the zone %s, and no other connection this domain may use has it; give a connection's credentials that zone, then refresh it (`dock dns refresh <name>`)", conn.Name, r.ZoneName)
-		if r.Status == "error" && r.Reason == reason {
-			continue
-		}
-		if err := q.FailDNSRecord(ctx, store.FailDNSRecordParams{Reason: reason, UpdatedAt: t, ID: r.ID}); err != nil {
-			return nil, err
-		}
-		failed = append(failed, r.Hostname)
-	}
-	return failed, nil
-}
-
-// dnsCheckParallel is how many zones checkDNS reads at once: Route 53
-// allows an account five requests a second, and Porkbun answers each
-// read with the whole zone.
-func dnsCheckParallel(kind dnsprovider.Kind) int {
-	switch kind {
-	case dnsprovider.Route53, dnsprovider.Porkbun:
-		return 1
-	default:
-		return 8
-	}
-}
-
-// checkDNS signs in with creds, lists the zones and reads one name in
-// each, a few at a time; zones it may not read are left out.
-func (c *Core) checkDNS(ctx context.Context, kind dnsprovider.Kind, creds dnsprovider.Credentials) ([]dnsprovider.Zone, error) {
-	p, err := c.dns.newProvider(kind, creds)
-	if err != nil {
-		return nil, invalid("%v", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, cfCheckTimeout)
-	defer cancel()
-	zones, err := p.Zones(ctx)
-	if err != nil {
-		return nil, dnsCheckErr(err, "list zones")
-	}
-	readable := make([]bool, len(zones))
-	errs := make([]error, len(zones))
-	sem := make(chan struct{}, dnsCheckParallel(kind))
-	var wg sync.WaitGroup
-	for i, z := range zones {
-		goErr(&wg, c.log, "checking a DNS zone", &errs[i], func() error {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			_, err := p.Records(ctx, z, "_dock."+z.Name)
-			if e, ok := dnsprovider.AsError(err); ok && (e.Denied() || e.Status == 404) {
-				return nil
-			}
-			readable[i] = err == nil
-			return err
-		})
-	}
-	wg.Wait()
-	var usable []dnsprovider.Zone
-	for i, z := range zones {
-		if errs[i] != nil {
-			return nil, dnsCheckErr(errs[i], "read the records of "+z.Name)
-		}
-		if readable[i] {
-			usable = append(usable, z)
-		}
-	}
-	return usable, nil
-}
-
-func dnsCheckErr(err error, what string) error {
-	e, ok := dnsprovider.AsError(err)
-	switch {
-	case !ok:
 		return err
-	case e.Temporary():
-		return errf(apitypes.CodeConflict, "could not %s: %v; try again", what, e)
-	case e.Denied():
-		return invalid("%s refused the credentials when Dock tried to %s (%s); check that they were copied whole and may read and change DNS", e.Kind.Title(), what, e.Message)
 	}
-	return invalid("could not %s: %v", what, e)
+	if conn.Status != string(apitypes.CloudflareOK) {
+		return invalid("DNS connection %s doesn't work (%s); give it new credentials with `%s`", conn.Name, conn.StatusReason, dnsconn.SetCommand(conn))
+	}
+	p, err := c.dnsConns.Provider(conn)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, dnsNameCheckTimeout)
+	defer cancel()
+	existing, err := p.Records(cctx, z.Ref(), host)
+	if err != nil {
+		return dnsconn.CheckErr(err, "look up "+host+" at "+title)
+	}
+	if inWay := recordsInWay(existing, ing.publicIPs); len(inWay) > 0 {
+		return errf(apitypes.CodeHostnameTaken, "%s already has %s at %s that Dock didn't make; pick another name, or remove it there", host, strings.Join(inWay, " and "), title)
+	}
+	return nil
 }
 
-func dnsAlertKey(id int64) string { return "dns:" + strconv.FormatInt(id, 10) }
+// recordsInWay describes the A, AAAA and CNAME values at a name that
+// aren't one of ips.
+func recordsInWay(existing []dnsprovider.Record, ips []string) []string {
+	var out []string
+	for _, r := range existing {
+		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
+			continue
+		}
+		for _, v := range r.Values {
+			if r.Type == "CNAME" || !slices.ContainsFunc(ips, func(ip string) bool { return dnsprovider.Same(r.Type, ip, v) }) {
+				out = append(out, fmt.Sprintf("a %s record to %s", r.Type, v))
+			}
+		}
+	}
+	return out
+}
 
-func (c *Core) dnsFailed(ctx context.Context, conn store.DnsConnection, msg, command string) {
-	c.connectionFailedIn(ctx, dnsOwner(conn), dnsAlertKey(conn.ID), "dns:"+conn.Name,
-		"DNS connection "+conn.Name+" is failing", msg, command)
+// managedZone is the connected zone a hostname added with --dns comes
+// from: the longest zone name of either kind, Cloudflare's on a tie.
+func (c *Core) managedZone(org int64, host string) (*store.CloudflareZone, *dnsconn.Zone) {
+	cf, cfOK := c.zoneFor(org, host)
+	dz, dnsOK := c.dnsConns.ZoneFor(org, host)
+	switch {
+	case cfOK && (!dnsOK || len(cf.Name) >= len(dz.Name)):
+		return &cf, nil
+	case dnsOK:
+		return nil, &dz
+	}
+	return nil, nil
+}
+
+func (c *Core) dnsZoneForDomain(ctx context.Context, ss svcScope, host string) (*dnsconn.Zone, error) {
+	if err := c.checkNewDomain(ss, host); err != nil {
+		return nil, err
+	}
+	claims, err := c.store.ListHostnameClaims(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkClaims(claims, ss.project.OrgID, host); err != nil {
+		return nil, err
+	}
+	srv, err := c.store.GetServer(ctx, ss.env.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	org := ss.project.OrgID
+	if atOrUnderBase(host, c.ingressOf(srv).baseDomain) {
+		org = 0
+	}
+	z, ok := c.dnsConns.ZoneFor(org, host)
+	if !ok {
+		return nil, invalid("%s isn't in a zone this organization may use", host)
+	}
+	if err := c.prepareDNSDomain(ctx, srv, z, host); err != nil {
+		return nil, err
+	}
+	return &z, nil
+}
+
+func (c *Core) noManagedZone(org int64, host string) error {
+	var names []string
+	for _, z := range c.usableZones(org) {
+		names = append(names, z.Name)
+	}
+	for _, z := range c.dnsConns.Usable(org) {
+		names = append(names, z.Name)
+	}
+	if len(names) == 0 {
+		return invalid("no DNS zone is connected for this organization; its admins add a connection with `dock dns add` or `dock cloudflare add`, or the platform's operator shares one")
+	}
+	slices.Sort(names)
+	return invalid("%s isn't in a connected zone this organization may use (%s)", host, strings.Join(slices.Compact(names), ", "))
+}
+
+func dnsRecordStatus(r store.DnsRecord) apitypes.DNSRecordStatus {
+	switch {
+	case r.Want == cfAbsent:
+		return apitypes.DNSDeleting
+	case r.Status == "ok":
+		return apitypes.DNSReady
+	}
+	return apitypes.DNSRecordStatus(r.Status)
+}
+
+// withDNSRecord sets a domain's DNS from its row in dns_records: the
+// provider's progress, and the records it points at the server.
+func (c *Core) withDNSRecord(dom *apitypes.Domain, r *store.DnsRecord, ing serverIngress) {
+	if r == nil || r.Want == cfAbsent {
+		return
+	}
+	z, _ := c.dnsConns.ZoneByID(r.ConnectionID, r.ZoneName)
+	dom.DNS = &apitypes.DomainDNS{Connection: z.Connection, Zone: r.ZoneName, Status: dnsRecordStatus(*r), Reason: r.Reason, Provider: string(z.Provider)}
+	dom.DNSRecords = []apitypes.DNSRecord{}
+	for _, ip := range ing.publicIPs {
+		dom.DNSRecords = append(dom.DNSRecords, apitypes.DNSRecord{Type: dnsconn.AddrType(ip), Name: dom.Hostname, Value: ip})
+	}
+}
+
+// dnsHost is core as dnsconn.Host.
+type dnsHost struct{ c *Core }
+
+var _ dnsconn.Host = dnsHost{}
+
+func (h dnsHost) PublicIPs(srv store.Server) []string {
+	ing := h.c.ingressOf(srv)
+	if ing.mode != apitypes.IngressDirect {
+		return nil
+	}
+	return ing.publicIPs
+}
+
+func (h dnsHost) ConnectionWorks(ctx context.Context, key string) { h.c.connectionWorks(ctx, key) }
+
+func (h dnsHost) ConnectionFailing(ctx context.Context, org int64, key, conn, title, msg, command string) {
+	h.c.connectionFailedIn(ctx, org, key, conn, title, msg, command)
+}
+
+func (h dnsHost) RouteReady(hostname string) { h.c.routeReady(hostname) }
+
+func (h dnsHost) RecordChanged(ctx context.Context, hostname string) {
+	h.c.publishRecord(ctx, hostname)
 }

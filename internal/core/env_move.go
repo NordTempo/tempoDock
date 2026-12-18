@@ -1385,7 +1385,7 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	if len(retargeted) > 0 {
 		c.kickCloudflare()
 	}
-	c.kickDNS()
+	c.dnsConns.Kick()
 	c.kickDomains()
 	return nil
 }
