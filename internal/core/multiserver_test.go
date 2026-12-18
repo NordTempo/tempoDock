@@ -300,7 +300,7 @@ func TestStatusOnOfflineServer(t *testing.T) {
 	p.c.updates.Applying(lab.ID, time.Now().Add(-time.Second))
 	want.ServerUpdating = false
 	if s := status(); s != want {
-		t.Fatalf("update failed: %+v", s)
+		t.Fatalf("update window over: %+v", s)
 	}
 	if _, err := p.c.RevokeServer(p.ctx, testSystem, "homelab"); err != nil {
 		t.Fatal(err)

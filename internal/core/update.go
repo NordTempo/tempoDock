@@ -10,8 +10,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// updateDrainWait is updates.Deps.DrainWait; tests shorten it.
-var updateDrainWait = time.Minute
+// updateDrainWait is updates.Deps.DrainWait, zero for its default;
+// tests shorten it.
+var updateDrainWait time.Duration
 
 type updatesHost struct{ c *Core }
 

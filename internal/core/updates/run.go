@@ -334,8 +334,8 @@ func (s *Service) setNode(id int64, state, msg string) {
 	}
 }
 
-// Applying marks server id as updating until then: Updating holds for it
-// until then, so its link dropping meanwhile is no outage.
+// Applying marks server id as updating until then, so its link dropping
+// meanwhile is no outage.
 func (s *Service) Applying(id int64, until time.Time) {
 	s.mu.Lock()
 	n := s.nodes[id]
