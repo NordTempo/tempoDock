@@ -23,7 +23,7 @@ func TestErrorIssueQueryPlans(t *testing.T) {
 		{"ListErrorIssueCounts", listErrorIssueCounts, []any{1, 0}},
 		{"ResolveErrorIssue", resolveErrorIssue, []any{now, "a", 1}},
 		{"AutoResolveErrorIssues", autoResolveErrorIssues, []any{now, now}},
-		{"PruneErrorIssues", pruneErrorIssues, []any{now}},
+		{"PruneErrorIssues", pruneErrorIssues, []any{now, now}},
 		{"PruneErrorCounts", pruneErrorCounts, []any{0}},
 		{"CountReleaseNewErrors", countReleaseNewErrors, []any{1, 3}},
 		{"ListFollowContainers", listFollowContainers, []any{1}},

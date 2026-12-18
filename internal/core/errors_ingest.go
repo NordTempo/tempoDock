@@ -154,6 +154,9 @@ type issueEvent struct {
 	issue  store.ErrorIssue
 	target store.GetErrorTargetRow
 	kind   issueEventKind
+	// wasIgnored: a regressed issue came back from being ignored for a
+	// while.
+	wasIgnored bool
 }
 
 type issueEventKind int
@@ -255,28 +258,38 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 						upd.LastRelease = release
 					}
 				}
-				regressed := cur.ResolvedAt != nil && cur.IgnoredAt == nil
+				ignored := cur.IgnoredAt != nil && !ignoreEnds(cur.IgnoredUntil, cur.IgnoredUntilCount, upd.Count, now)
+				regressed := cur.ResolvedAt != nil && !ignored
 				if regressed {
 					at := now.UTC()
 					upd.RegressedAt = &at
 				}
-				if cur.IgnoredAt != nil {
+				if ignored {
 					upd.ResolvedAt, upd.ResolvedBy = cur.ResolvedAt, cur.ResolvedBy
+				}
+				if cur.IgnoredAt != nil && !ignored {
+					if err := q.ReopenErrorIssue(ctx, cur.ID); err != nil {
+						return err
+					}
 				}
 				if err := q.UpdateErrorIssueSeen(ctx, upd); err != nil {
 					return err
 				}
+				cur.Count = upd.Count
 				if regressed {
+					ev := issueEvent{target: *t, kind: issueRegressed, wasIgnored: cur.IgnoredAt != nil}
 					cur.ResolvedAt, cur.ResolvedBy, cur.RegressedAt, cur.LastRelease = nil, "", upd.RegressedAt, upd.LastRelease
 					cur.Title, cur.Culprit, cur.Sample, cur.LastSeen = upd.Title, upd.Culprit, upd.Sample, upd.LastSeen
-					events = append(events, issueEvent{issue: cur, target: *t, kind: issueRegressed})
+					cur.IgnoredAt, cur.IgnoredUntil, cur.IgnoredUntilCount, cur.IgnoredUntilSpike = nil, nil, 0, false
+					ev.issue = cur
+					events = append(events, ev)
 				}
 			}
 			hour := p.last.Unix() - p.last.Unix()%3600
 			if err := q.AddErrorCount(ctx, store.AddErrorCountParams{IssueID: cur.ID, Hour: hour, Count: p.count}); err != nil {
 				return err
 			}
-			if issueState(cur, now) == apitypes.ErrorOngoing {
+			if state := issueState(cur, now); state == apitypes.ErrorOngoing || state == apitypes.ErrorIgnored && cur.IgnoredUntilSpike {
 				ongoing[cur.ID] = issueEvent{issue: cur, target: *t, kind: issueBusy}
 			}
 		}
@@ -453,13 +466,17 @@ func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
 		s = issueSignal(ev, "regressed")
 		s.Kind, s.Title, s.Target.Release = apitypes.AlertErrorRegressed, "Error back in "+where, i.LastRelease
 		s.Message = "It was resolved, and was seen again " + inRelease(i.LastRelease) + "."
+		if ev.wasIgnored {
+			s.Message = "It was ignored for a while, and was seen again " + inRelease(i.LastRelease) + "."
+		}
 	}
 	c.raiseIssueAlert(ctx, s, i, now)
 }
 
 // spikeAlert raises the spike alert of a busy issue that spikes, unless
 // it is open already or its service has as many error alerts open as it
-// may: endSpikeAlerts resolves it when the spike ends.
+// may: endSpikeAlerts resolves it when the spike ends. An issue ignored
+// until it spikes comes back first.
 func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 	s := issueSignal(ev, "spike")
 	if _, open := c.alerting.Open(s.Key); open || c.serviceAlertsFull(ev.issue.ServiceID) {
@@ -471,6 +488,12 @@ func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 			c.log.Warn("errors: read an issue's counts", "issue", ev.issue.ID, "err", err)
 		}
 		return
+	}
+	if ev.issue.IgnoredAt != nil {
+		if err := c.store.ReopenErrorIssue(ctx, ev.issue.ID); err != nil {
+			c.log.Warn("errors: reopen an issue ignored until it spiked", "issue", ev.issue.ID, "err", err)
+			return
+		}
 	}
 	t := ev.target
 	s.Kind = apitypes.AlertErrorSpike

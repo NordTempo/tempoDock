@@ -600,26 +600,29 @@ type ErrorCount struct {
 }
 
 type ErrorIssue struct {
-	ID            int64
-	OrgID         int64
-	ProjectID     int64
-	EnvironmentID int64
-	ServiceID     int64
-	Fingerprint   string
-	Source        string
-	Title         string
-	Culprit       string
-	Sample        string
-	Count         int64
-	FirstSeen     time.Time
-	LastSeen      time.Time
-	FirstRelease  int64
-	LastRelease   int64
-	ResolvedAt    *time.Time
-	ResolvedBy    string
-	RegressedAt   *time.Time
-	IgnoredAt     *time.Time
-	IgnoredBy     string
+	ID                int64
+	OrgID             int64
+	ProjectID         int64
+	EnvironmentID     int64
+	ServiceID         int64
+	Fingerprint       string
+	Source            string
+	Title             string
+	Culprit           string
+	Sample            string
+	Count             int64
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	FirstRelease      int64
+	LastRelease       int64
+	ResolvedAt        *time.Time
+	ResolvedBy        string
+	RegressedAt       *time.Time
+	IgnoredAt         *time.Time
+	IgnoredBy         string
+	IgnoredUntil      *time.Time
+	IgnoredUntilCount int64
+	IgnoredUntilSpike bool
 }
 
 type ErrorSeen struct {

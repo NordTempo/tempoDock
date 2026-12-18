@@ -74,15 +74,22 @@ func registerErrors(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "ignore-error", Method: http.MethodPost, Path: Prefix + "/errors/{id}/ignore",
 		Summary: "Ignore an error issue", Tags: tags,
-		Description: "Ignores an issue for good: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. Scope: deploy.",
-	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
-		return reply(s.core.IgnoreError(ctx, actor, in.ID, true))
+		Description: "Ignores an issue: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. With until, more or spike it is ignored until then: seen after the time or the count, it comes back and alerts; spiking, it comes back with a spike alert. Without, for good. Ignoring an ignored issue changes how long. Scope: deploy.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ErrorPath
+		Body *apitypes.IgnoreErrorRequest
+	}) (*out[apitypes.ErrorIssue], error) {
+		var req apitypes.IgnoreErrorRequest
+		if in.Body != nil {
+			req = *in.Body
+		}
+		return reply(s.core.IgnoreError(ctx, actor, in.ID, req))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "unignore-error", Method: http.MethodDelete, Path: Prefix + "/errors/{id}/ignore",
 		Summary: "Stop ignoring an error issue", Tags: tags,
 		Description: "Stops ignoring an issue. It stays resolved: seen again, it regresses and alerts. Scope: deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
-		return reply(s.core.IgnoreError(ctx, actor, in.ID, false))
+		return reply(s.core.UnignoreError(ctx, actor, in.ID))
 	})
 }

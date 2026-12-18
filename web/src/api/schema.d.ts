@@ -1883,7 +1883,7 @@ export interface paths {
         put?: never;
         /**
          * Ignore an error issue
-         * @description Ignores an issue for good: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. Scope: deploy.
+         * @description Ignores an issue: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. With until, more or spike it is ignored until then: seen after the time or the count, it comes back and alerts; spiking, it comes back with a spike alert. Without, for good. Ignoring an ignored issue changes how long. Scope: deploy.
          */
         post: operations["ignore-error"];
         /**
@@ -10878,6 +10878,18 @@ export interface components {
             /** Format: date-time */
             ignored_at?: string;
             ignored_by?: string;
+            /**
+             * Format: date-time
+             * @description Ignored until then: after it, seen again, it comes back
+             */
+            ignored_until?: string;
+            /**
+             * Format: int64
+             * @description Ignored until its count reaches this
+             */
+            ignored_until_count?: number;
+            /** @description Ignored until it spikes: then it comes back with an alert */
+            ignored_until_spike?: boolean;
             /** Format: int64 */
             last_release?: number;
             /** Format: date-time */
@@ -10915,6 +10927,18 @@ export interface components {
             /** Format: date-time */
             ignored_at?: string;
             ignored_by?: string;
+            /**
+             * Format: date-time
+             * @description Ignored until then: after it, seen again, it comes back
+             */
+            ignored_until?: string;
+            /**
+             * Format: int64
+             * @description Ignored until its count reaches this
+             */
+            ignored_until_count?: number;
+            /** @description Ignored until it spikes: then it comes back with an alert */
+            ignored_until_spike?: boolean;
             /** Format: int64 */
             last_release?: number;
             /** Format: date-time */
@@ -11508,6 +11532,20 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             ticket: string;
+        };
+        IgnoreErrorRequest: {
+            /**
+             * Format: int64
+             * @description Ignore for this many more errors
+             */
+            more?: number;
+            /** @description Ignore until it spikes: an hour with 20 errors and 10 times its usual rate */
+            spike?: boolean;
+            /**
+             * Format: date-time
+             * @description Ignore until this time; seen after it, the issue comes back
+             */
+            until?: string;
         };
         IgnoreVulnRequest: {
             always?: boolean;
@@ -26100,7 +26138,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["IgnoreErrorRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
