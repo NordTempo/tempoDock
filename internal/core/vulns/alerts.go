@@ -1,4 +1,4 @@
-package core
+package vulns
 
 import (
 	"context"
@@ -29,16 +29,26 @@ import (
 // Everything here runs after a match, on the scanner's goroutine, or
 // after an ignore or the setting changed: never on a deploy's path.
 
-const vulnAlertKey = "vulns:"
+// AlertPrefix starts the key of every vulnerability alert.
+const AlertPrefix = "vulns:"
 
-type vulnCheck int
+// AlertKey is the key of a service's vulnerability alert.
+func AlertKey(serviceID int64) string {
+	return AlertPrefix + "service:" + strconv.FormatInt(serviceID, 10)
+}
+
+// Check is what a scan's alerts are checked against.
+type Check int
 
 const (
-	vulnRecheck vulnCheck = iota
-
-	vulnRematched
-
-	vulnNewImage
+	// Recheck changes nothing new: open alerts follow ignores and the
+	// setting.
+	Recheck Check = iota
+	// Rematched is the same image matched again: what fresh holds is new.
+	Rematched
+	// NewImage is an image new to its service: what its release before
+	// didn't have is new.
+	NewImage
 )
 
 func vulnLevel(setting string) node.Severity {
@@ -52,11 +62,14 @@ func vulnLevel(setting string) node.Severity {
 	}
 }
 
-func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnCheck, fresh map[scans.FindingKey]bool, only int64) {
+// Alert checks the alerts of the services whose live release runs scan
+// (only that service when only is set) after a match: check says what
+// counts as new.
+func (s *Service) Alert(ctx context.Context, scan store.ImageScan, check Check, fresh map[scans.FindingKey]bool, only int64) {
 	ctx = context.WithoutCancel(ctx)
-	rows, err := c.store.ListImageScanLiveUses(ctx, &scan.ID)
+	rows, err := s.d.Store.ListImageScanLiveUses(ctx, &scan.ID)
 	if err != nil {
-		c.log.Warn("vulnerability alerts: list releases", "scan", scan.ID, "err", err)
+		s.d.Log.Warn("vulnerability alerts: list releases", "scan", scan.ID, "err", err)
 		return
 	}
 	uses := make([]liveUse, 0, len(rows))
@@ -65,7 +78,7 @@ func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnC
 			uses = append(uses, liveUse{u, scan.ID})
 		}
 	}
-	c.alertUses(ctx, uses, check, fresh)
+	s.alertUses(ctx, uses, check, fresh)
 }
 
 type liveUse struct {
@@ -73,23 +86,23 @@ type liveUse struct {
 	scan int64
 }
 
-func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, fresh map[scans.FindingKey]bool) {
+func (s *Service) alertUses(ctx context.Context, uses []liveUse, check Check, fresh map[scans.FindingKey]bool) {
 	settings := map[int64]node.Severity{}
-	ignores := map[int64]ignoreSet{}
+	ignores := map[int64]Ignores{}
 	var found map[int64][]store.ListScanFindingsAtLeastRow
 	for _, u := range uses {
 		level, ok := settings[u.OrgID]
 		if !ok {
-			s, err := c.store.GetOrgVulnAlerts(ctx, u.OrgID)
+			setting, err := s.d.Store.GetOrgVulnAlerts(ctx, u.OrgID)
 			if err != nil {
 				continue
 			}
-			level = vulnLevel(s)
+			level = vulnLevel(setting)
 			settings[u.OrgID] = level
 		}
-		key := vulnAlertKey + alertServiceKey(u.ServiceID, "", "", "")
+		key := AlertKey(u.ServiceID)
 		if level == 0 {
-			c.alerting.Resolve(ctx, key, time.Now())
+			s.d.Alerts.Resolve(ctx, key, time.Now())
 			continue
 		}
 		if found == nil {
@@ -100,9 +113,9 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 					ids = append(ids, u.scan)
 				}
 			}
-			rows, err := c.store.ListScanFindingsAtLeast(ctx, store.ListScanFindingsAtLeastParams{ScanIds: ids, MinSeverity: int64(node.SeverityHigh)})
+			rows, err := s.d.Store.ListScanFindingsAtLeast(ctx, store.ListScanFindingsAtLeastParams{ScanIds: ids, MinSeverity: int64(node.SeverityHigh)})
 			if err != nil {
-				c.log.Warn("vulnerability alerts: read findings", "scans", ids, "err", err)
+				s.d.Log.Warn("vulnerability alerts: read findings", "scans", ids, "err", err)
 				return
 			}
 			found = make(map[int64][]store.ListScanFindingsAtLeastRow, len(ids))
@@ -113,26 +126,26 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 		ig, ok := ignores[u.OrgID]
 		if !ok {
 			var err error
-			if ig, err = c.ignoresOf(ctx, u.OrgID); err != nil {
+			if ig, err = s.Ignores(ctx, u.OrgID); err != nil {
 				continue
 			}
 			ignores[u.OrgID] = ig
 		}
-		at := vulnUse{u.ProjectID, u.ServiceID}
+		at := Use{u.ProjectID, u.ServiceID}
 		var current []store.ListScanFindingsAtLeastRow
 		for _, f := range found[u.scan] {
-			if f.Severity >= int64(level) && !ig.hides(f.VulnID, f.Package, at) {
+			if f.Severity >= int64(level) && !ig.Hides(f.VulnID, f.Package, at) {
 				current = append(current, f)
 			}
 		}
 		var isNew func(store.ListScanFindingsAtLeastRow) bool
 		switch check {
-		case vulnRematched:
+		case Rematched:
 			isNew = func(f store.ListScanFindingsAtLeastRow) bool {
 				return fresh[scans.FindingKey{ID: f.VulnID, Package: f.Package}]
 			}
-		case vulnNewImage:
-			before, err := c.previousFindings(ctx, u.ServiceID, u.Number)
+		case NewImage:
+			before, err := s.previousFindings(ctx, u.ServiceID, u.Number)
 			if err != nil {
 				continue
 			}
@@ -143,19 +156,19 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 			}
 		default:
 		}
-		c.raiseVulnAlert(ctx, key, u.scan, u.ListImageScanLiveUsesRow, current, isNew)
+		s.raise(ctx, key, u.scan, u.ListImageScanLiveUsesRow, current, isNew)
 	}
 }
 
-func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (map[scans.FindingKey]bool, error) {
-	prev, err := c.store.PreviousServiceScan(ctx, store.PreviousServiceScanParams{ServiceID: serviceID, Number: number})
+func (s *Service) previousFindings(ctx context.Context, serviceID, number int64) (map[scans.FindingKey]bool, error) {
+	prev, err := s.d.Store.PreviousServiceScan(ctx, store.PreviousServiceScanParams{ServiceID: serviceID, Number: number})
 	if store.IsNotFound(err) || err == nil && prev == nil {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.store.ListScanFindingsAtLeast(ctx, store.ListScanFindingsAtLeastParams{ScanIds: []int64{*prev}, MinSeverity: int64(node.SeverityHigh)})
+	rows, err := s.d.Store.ListScanFindingsAtLeast(ctx, store.ListScanFindingsAtLeastParams{ScanIds: []int64{*prev}, MinSeverity: int64(node.SeverityHigh)})
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +179,8 @@ func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (m
 	return out, nil
 }
 
-func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u store.ListImageScanLiveUsesRow, current []store.ListScanFindingsAtLeastRow, isNew func(store.ListScanFindingsAtLeastRow) bool) {
-	open, isOpen := c.alerting.Open(key)
+func (s *Service) raise(ctx context.Context, key string, scan int64, u store.ListImageScanLiveUsesRow, current []store.ListScanFindingsAtLeastRow, isNew func(store.ListScanFindingsAtLeastRow) bool) {
+	open, isOpen := s.d.Alerts.Open(key)
 	var named []string
 	if isOpen {
 		if t := alerts.ToAPI(open).Target; t != nil {
@@ -195,17 +208,19 @@ func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u sto
 	case len(keep) == 0:
 
 		if isOpen {
-			c.alerting.ResolveID(ctx, key, open.ID, time.Now())
+			s.d.Alerts.ResolveID(ctx, key, open.ID, time.Now())
 		}
 		return
 	case !isOpen && !added:
 		return
 	}
-	c.alerting.Raise(ctx, vulnAlert(key, scan, u, keep), time.Now())
+	s.d.Alerts.Raise(ctx, Signal(scan, u, keep), time.Now())
 }
 
-func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alerts.Signal {
-	svc := serviceKey(u.Project, u.Environment, u.Service)
+// Signal is the alert about found, in the image (scan) of u's live
+// release.
+func Signal(scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alerts.Signal {
+	svc := u.Project + "/" + u.Environment + "/" + u.Service
 	slices.SortStableFunc(found, func(x, y store.ListScanFindingsAtLeastRow) int {
 		if x.Severity != y.Severity {
 			return int(y.Severity - x.Severity)
@@ -271,16 +286,18 @@ func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found [
 		severity = apitypes.SeverityCritical
 	}
 	return alerts.Signal{
-		Key: key, Kind: apitypes.AlertNewVulnerability, Severity: severity, Title: title, Message: msg,
-		Command: "dock vulns " + svcFlags(u.Project, u.Environment, u.Service),
+		Key: AlertKey(u.ServiceID), Kind: apitypes.AlertNewVulnerability, Severity: severity, Title: title, Message: msg,
+		Command: "dock vulns -p " + u.Project + " -e " + u.Environment + " -s " + u.Service,
 		Target:  &apitypes.AlertTarget{Image: scan, Vulnerabilities: ids},
 		Project: u.Project, Environment: u.Environment, Service: u.Service, ProjectID: u.ProjectID, ServiceID: u.ServiceID,
 	}
 }
 
-func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
+// Recheck brings org's open vulnerability alerts up to its ignores and
+// setting, and resolves those of services with no live release.
+func (s *Service) Recheck(ctx context.Context, org int64) {
 	var services []int64
-	for _, a := range c.alerting.Find(func(a store.Alert) bool {
+	for _, a := range s.d.Alerts.Find(func(a store.Alert) bool {
 		return a.Kind == string(apitypes.AlertNewVulnerability) && alerts.OrgOf(a) == org && a.ServiceID != nil
 	}) {
 		services = append(services, *a.ServiceID)
@@ -288,9 +305,9 @@ func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	if len(services) == 0 {
 		return
 	}
-	rows, err := c.store.ListServicesLiveUses(ctx, services)
+	rows, err := s.d.Store.ListServicesLiveUses(ctx, services)
 	if err != nil {
-		c.log.Warn("vulnerability alerts: list live releases", "org", org, "err", err)
+		s.d.Log.Warn("vulnerability alerts: list live releases", "org", org, "err", err)
 		return
 	}
 	live := make(map[int64]bool, len(rows))
@@ -306,41 +323,8 @@ func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	}
 	for _, id := range services {
 		if !live[id] {
-			c.alerting.Resolve(ctx, vulnAlertKey+alertServiceKey(id, "", "", ""), time.Now())
+			s.d.Alerts.Resolve(ctx, AlertKey(id), time.Now())
 		}
 	}
-	c.alertUses(context.WithoutCancel(ctx), uses, vulnRecheck, nil)
-}
-
-// VulnAlertSetting is the org's vulnerability alert setting, and whether
-// it has an alert channel to send alerts to. Scope: read.
-func (c *Core) VulnAlertSetting(ctx context.Context, a Actor) (apitypes.VulnAlertStatus, error) {
-	if err := a.require(apitypes.ScopeRead, "reading alert settings"); err != nil {
-		return apitypes.VulnAlertStatus{}, err
-	}
-	s, err := c.store.GetOrgVulnAlertStatus(ctx, a.OrgID)
-	return apitypes.VulnAlertStatus{
-		Alert:       apitypes.VulnAlerts(s.VulnAlerts),
-		HasChannels: s.HasChannels,
-	}, err
-}
-
-// SetVulnAlerts sets which new vulnerabilities in live images alert:
-// critical, high (and critical) or off. Open alerts follow at once.
-// Admins, like the channels.
-func (c *Core) SetVulnAlerts(ctx context.Context, a Actor, req apitypes.VulnAlertSettings) (apitypes.VulnAlertSettings, error) {
-	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing alert settings"); err != nil {
-		return apitypes.VulnAlertSettings{}, err
-	}
-	switch req.Alert {
-	case apitypes.VulnAlertsCritical, apitypes.VulnAlertsHigh, apitypes.VulnAlertsOff:
-	default:
-		return apitypes.VulnAlertSettings{}, invalid("alert on critical, high or off, not %q", req.Alert)
-	}
-	if err := c.store.SetOrgVulnAlerts(ctx, store.SetOrgVulnAlertsParams{VulnAlerts: string(req.Alert), ID: a.OrgID}); err != nil {
-		return apitypes.VulnAlertSettings{}, err
-	}
-	c.audit(ctx, a, "alerts.vulns", nil, nil, "vulnerabilities", "vulnerability alerts: "+string(req.Alert))
-	c.recheckVulnAlerts(ctx, a.OrgID)
-	return req, nil
+	s.alertUses(context.WithoutCancel(ctx), uses, Recheck, nil)
 }

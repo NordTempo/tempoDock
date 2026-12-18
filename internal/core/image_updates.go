@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -52,7 +53,7 @@ func (c *Core) CheckImageTag(ctx context.Context, a Actor, ref ServiceRef) (apit
 		return apitypes.ImageScan{}, invalid("%s's image follows no tag: it was deployed by digest, or built without a base image Dock knows; deploy it by tag (--image name:tag) to have it followed", ss)
 	}
 	if row.BaseCheckedAt != nil && now().Sub(time.Unix(*row.BaseCheckedAt, 0)) < tagCheckAgain {
-		return toImageScan(row, c.imageName(r.ImageRef, use)), nil
+		return vulns.ToImageScan(row, c.imageName(r.ImageRef, use)), nil
 	}
 	srv, err := c.store.GetServer(ctx, ss.env.ServerID)
 	if err != nil {
@@ -76,7 +77,7 @@ func (c *Core) CheckImageTag(ctx context.Context, a Actor, ref ServiceRef) (apit
 			row = s
 		}
 	}
-	return toImageScan(row, c.imageName(r.ImageRef, use)), nil
+	return vulns.ToImageScan(row, c.imageName(r.ImageRef, use)), nil
 }
 
 // SetAutoUpdate turns a service's automatic image updates on or off.

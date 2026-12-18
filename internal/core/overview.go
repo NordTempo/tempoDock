@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -153,7 +154,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			}
 			so.Service = c.serviceOf(ss, link, pending, active, stateful[s.ID])
 			if sc, ok := scanOf[s.ID]; ok && rh.active != nil {
-				scan := toImageScan(sc, c.imageName(rh.active.ImageRef, apitypes.ImageUse{Project: p.Name, Service: s.Name, Release: rh.active.Number}))
+				scan := vulns.ToImageScan(sc, c.imageName(rh.active.ImageRef, apitypes.ImageUse{Project: p.Name, Service: s.Name, Release: rh.active.Number}))
 				so.Scan = &scan
 			}
 			if b, ok := backups[s.ID]; ok {

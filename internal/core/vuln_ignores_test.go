@@ -7,12 +7,13 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // vulnAlert is the open vulnerability alert of ref, if any.
 func (h *harness) vulnAlert(ref ServiceRef) (store.Alert, bool) {
-	a, ok := h.c.alerting.Open(vulnAlertKey + alertServiceKey(h.serviceID(ref), "", "", ""))
+	a, ok := h.c.alerting.Open(vulns.AlertKey(h.serviceID(ref)))
 	return a, ok
 }
 
@@ -241,31 +242,7 @@ func TestVulnIgnoreScopes(t *testing.T) {
 	if s := h.overviewScan(a); s.Critical != 1 {
 		t.Fatalf("an expired ignore applied: %+v", s)
 	}
-	if n, err := h.c.pruneVulnIgnores(h.ctx); err != nil || n != 1 {
+	if n, err := h.c.vulns.Prune(h.ctx); err != nil || n != 1 {
 		t.Fatalf("pruned %d, %v", n, err)
-	}
-}
-
-func TestIgnoreSetHidden(t *testing.T) {
-	ig := ignoreSet{
-		{VulnID: "CVE-1", ServiceID: 7, ProjectID: 1},
-		{VulnID: "CVE-2", Package: "zlib"},
-	}
-	a, b := vulnUse{1, 7}, vulnUse{1, 8}
-	for _, c := range []struct {
-		vuln, pkg string
-		uses      []vulnUse
-		want      bool
-	}{
-		{"CVE-1", "x", []vulnUse{a}, true},
-		{"CVE-1", "x", []vulnUse{a, b}, false},
-		{"CVE-2", "zlib", []vulnUse{a, b}, true},
-		{"CVE-2", "openssl", []vulnUse{a}, false},
-		{"CVE-3", "x", []vulnUse{a}, false},
-		{"CVE-1", "x", nil, false},
-	} {
-		if got := ig.hidden(c.vuln, c.pkg, c.uses); got != c.want {
-			t.Errorf("hidden(%s, %s, %v) = %v", c.vuln, c.pkg, c.uses, got)
-		}
 	}
 }

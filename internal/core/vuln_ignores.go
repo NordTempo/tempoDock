@@ -4,191 +4,16 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/scans"
-	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Ignores (ADR 0074, phase 2): an org says a vulnerability doesn't
-// matter in a service, a project or the whole org, with a reason, for
-// 90 days unless an admin makes it for good. They apply when findings are
-// read: an image's stored findings and counts are its own, shared with
-// every org that runs it, and each read leaves out what the reader's
-// ignores hide where the image runs. An org without ignores pays one
-// indexed read.
-
-const (
-	ignoreDays = 90
-
-	keepExpiredIgnores = 30 * 24 * time.Hour
-)
-
-type ignoreSet []store.VulnIgnore
-
-type vulnUse struct{ project, service int64 }
-
-func (c *Core) ignoresOf(ctx context.Context, org int64) (ignoreSet, error) {
-	return c.store.ListActiveVulnIgnores(ctx, store.ListActiveVulnIgnoresParams{OrgID: org, Now: new(now().Unix())})
-}
-
-func covers(g store.VulnIgnore, vuln, pkg string, u vulnUse) bool {
-	return g.VulnID == vuln && (g.Package == "" || g.Package == pkg) &&
-		(g.ProjectID == 0 || g.ProjectID == u.project) && (g.ServiceID == 0 || g.ServiceID == u.service)
-}
-
-func (s ignoreSet) hides(vuln, pkg string, u vulnUse) bool {
-	return slices.ContainsFunc(s, func(g store.VulnIgnore) bool { return covers(g, vuln, pkg, u) })
-}
-
-func (s ignoreSet) hidden(vuln, pkg string, uses []vulnUse) bool {
-	if len(s) == 0 || len(uses) == 0 {
-		return false
-	}
-	for _, u := range uses {
-		if !s.hides(vuln, pkg, u) {
-			return false
-		}
-	}
-	return true
-}
-
-func (s ignoreSet) vulnIDs() []string {
-	out := make([]string, 0, len(s))
-	for _, g := range s {
-		if !slices.Contains(out, g.VulnID) {
-			out = append(out, g.VulnID)
-		}
-	}
-	return out
-}
-
-type netScan struct {
-	scan *store.ImageScan
-	uses []vulnUse
-}
-
-func (c *Core) netScans(ctx context.Context, ig ignoreSet, items []netScan) error {
-	if len(ig) == 0 {
-		return nil
-	}
-	var ids []int64
-	for _, it := range items {
-		if it.scan.MatchedAt != nil && !slices.Contains(ids, it.scan.ID) {
-			ids = append(ids, it.scan.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	rows, err := c.store.ListScanFindingsOf(ctx, store.ListScanFindingsOfParams{ScanIds: ids, VulnIds: ig.vulnIDs()})
-	if err != nil {
-		return err
-	}
-	byScan := map[int64][]store.ListScanFindingsOfRow{}
-	for _, r := range rows {
-		byScan[r.ScanID] = append(byScan[r.ScanID], r)
-	}
-
-	var again []int
-	for i, it := range items {
-		before := worstLevel(*it.scan)
-		var fixHidden [node.SeverityCritical + 1]bool
-		for _, f := range byScan[it.scan.ID] {
-			if !ig.hidden(f.VulnID, f.Package, it.uses) {
-				continue
-			}
-			uncount(it.scan, f.Severity, f.FixedIn != "", f.Kev != 0)
-			if f.FixedIn != "" {
-				fixHidden[node.Severity(f.Severity)] = true
-			}
-		}
-		switch after := worstLevel(*it.scan); {
-		case after == 0:
-			it.scan.WorstFix = ""
-		case after != before || fixHidden[after]:
-			again = append(again, i)
-		}
-	}
-	if len(again) == 0 {
-		return nil
-	}
-	ids = ids[:0]
-	for _, i := range again {
-		if !slices.Contains(ids, items[i].scan.ID) {
-			ids = append(ids, items[i].scan.ID)
-		}
-	}
-	fixes, err := c.store.ListScanFixesAtLeast(ctx, store.ListScanFixesAtLeastParams{ScanIds: ids, MinSeverity: int64(node.SeverityHigh)})
-	if err != nil {
-		return err
-	}
-	for _, i := range again {
-		it := items[i]
-		level, fix := int64(worstLevel(*it.scan)), apitypes.FixNone
-		for _, f := range fixes {
-			if f.ScanID != it.scan.ID || f.Severity != level || ig.hidden(f.VulnID, f.Package, it.uses) {
-				continue
-			}
-			if scans.SystemPackage(f.PkgType) {
-				fix = apitypes.FixRebuild
-				break
-			}
-			fix = apitypes.FixUpgrade
-		}
-		it.scan.WorstFix = string(fix)
-	}
-	return nil
-}
-
-func worstLevel(s store.ImageScan) node.Severity {
-	switch {
-	case s.Critical > 0:
-		return node.SeverityCritical
-	case s.High > 0:
-		return node.SeverityHigh
-	}
-	return 0
-}
-
-func uncount(s *store.ImageScan, severity int64, fixable, kev bool) {
-	switch node.Severity(severity) {
-	case node.SeverityCritical:
-		s.Critical--
-	case node.SeverityHigh:
-		s.High--
-	case node.SeverityMedium:
-		s.Medium--
-	case node.SeverityLow:
-		s.Low--
-	default:
-		s.Other--
-	}
-	if fixable {
-		s.Fixable--
-	}
-	if kev {
-		s.Kev--
-	}
-}
-
-func (c *Core) netScan1(ctx context.Context, org int64, s store.ImageScan, u vulnUse) store.ImageScan {
-	ig, err := c.ignoresOf(ctx, org)
-	if err == nil {
-		err = c.netScans(ctx, ig, []netScan{{scan: &s, uses: []vulnUse{u}}})
-	}
-	if err != nil {
-		c.log.Warn("apply vulnerability ignores", "scan", s.ID, "err", err)
-	}
-	return s
-}
-
 type ignoreWhere struct {
-	use     vulnUse
+	use     vulns.Use
 	project *store.Project
 	env     *store.Environment
 	service string
@@ -215,7 +40,7 @@ func (c *Core) ignorePlace(ctx context.Context, a Actor, scope apitypes.IgnoreSc
 		if err != nil {
 			return ignoreWhere{}, err
 		}
-		return ignoreWhere{use: vulnUse{ss.project.ID, ss.svc.ID}, project: &ss.project, env: &ss.env, service: ss.svc.Name}, nil
+		return ignoreWhere{use: vulns.Use{Project: ss.project.ID, Service: ss.svc.ID}, project: &ss.project, env: &ss.env, service: ss.svc.Name}, nil
 	case apitypes.IgnoreProject:
 		if ref.Project == "" {
 			return ignoreWhere{}, invalid("name the project to ignore it in")
@@ -224,7 +49,7 @@ func (c *Core) ignorePlace(ctx context.Context, a Actor, scope apitypes.IgnoreSc
 		if err != nil {
 			return ignoreWhere{}, err
 		}
-		return ignoreWhere{use: vulnUse{project: p.ID}, project: &p}, nil
+		return ignoreWhere{use: vulns.Use{Project: p.ID}, project: &p}, nil
 	case apitypes.IgnoreOrg:
 		return ignoreWhere{}, nil
 	}
@@ -238,13 +63,13 @@ func (c *Core) ignorePlaceOf(ctx context.Context, g store.VulnIgnore) (ignoreWhe
 		if err != nil {
 			return ignoreWhere{}, err
 		}
-		return ignoreWhere{use: vulnUse{ss.project.ID, ss.svc.ID}, project: &ss.project, env: &ss.env, service: ss.svc.Name}, nil
+		return ignoreWhere{use: vulns.Use{Project: ss.project.ID, Service: ss.svc.ID}, project: &ss.project, env: &ss.env, service: ss.svc.Name}, nil
 	case g.ProjectID != 0:
 		p, err := c.store.GetProject(ctx, g.ProjectID)
 		if err != nil {
 			return ignoreWhere{}, err
 		}
-		return ignoreWhere{use: vulnUse{project: p.ID}, project: &p}, nil
+		return ignoreWhere{use: vulns.Use{Project: p.ID}, project: &p}, nil
 	}
 	return ignoreWhere{}, nil
 }
@@ -299,18 +124,18 @@ func (c *Core) IgnoreVulnerability(ctx context.Context, a Actor, req apitypes.Ig
 			return apitypes.VulnIgnore{}, err
 		}
 	} else {
-		days := cmp.Or(req.Days, ignoreDays)
+		days := cmp.Or(req.Days, vulns.IgnoreDays)
 		at := now().Add(time.Duration(days) * 24 * time.Hour)
 		expires, until = new(at.Unix()), at.Format("2006-01-02")
 	}
 	row, err := c.store.UpsertVulnIgnore(ctx, store.UpsertVulnIgnoreParams{
-		OrgID: a.OrgID, ProjectID: where.use.project, ServiceID: where.use.service, VulnID: vuln, Package: pkg,
+		OrgID: a.OrgID, ProjectID: where.use.Project, ServiceID: where.use.Service, VulnID: vuln, Package: pkg,
 		Reason: reason, ExpiresAt: expires, CreatedBy: a.Name, CreatedAt: now().Unix(),
 	})
 	if err != nil {
 		return apitypes.VulnIgnore{}, err
 	}
-	if _, err := c.pruneVulnIgnores(ctx); err != nil {
+	if _, err := c.vulns.Prune(ctx); err != nil {
 		c.log.Warn("delete expired ignores", "err", err)
 	}
 	in := ""
@@ -318,7 +143,7 @@ func (c *Core) IgnoreVulnerability(ctx context.Context, a Actor, req apitypes.Ig
 		in = " in " + pkg
 	}
 	c.audit(ctx, a, "vulns.ignore", where.project, where.env, vuln, fmt.Sprintf("ignored %s%s for %s until %s: %s", vuln, in, where, until, reason))
-	c.recheckVulnAlerts(ctx, a.OrgID)
+	c.vulns.Recheck(ctx, a.OrgID)
 	return where.named(row), nil
 }
 
@@ -329,7 +154,7 @@ func (c *Core) ListVulnIgnores(ctx context.Context, a Actor) (apitypes.VulnIgnor
 	if err := a.require(apitypes.ScopeRead, "reading ignores"); err != nil {
 		return apitypes.VulnIgnores{}, err
 	}
-	rows, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: new(now().Add(-keepExpiredIgnores).Unix())})
+	rows, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: new(now().Add(-vulns.KeepExpired).Unix())})
 	if err != nil {
 		return apitypes.VulnIgnores{}, err
 	}
@@ -338,7 +163,7 @@ func (c *Core) ListVulnIgnores(ctx context.Context, a Actor) (apitypes.VulnIgnor
 		if r.ProjectID != 0 && !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) {
 			continue
 		}
-		out.Ignores = append(out.Ignores, toVulnIgnoreRow(r))
+		out.Ignores = append(out.Ignores, vulns.RowToAPI(r))
 	}
 	return out, nil
 }
@@ -382,28 +207,6 @@ func envID(e *store.Environment) int64 {
 	return e.ID
 }
 
-func (c *Core) pruneVulnIgnores(ctx context.Context) (int64, error) {
-	return c.store.PruneVulnIgnores(ctx, new(now().Add(-keepExpiredIgnores).Unix()))
-}
-
-func toVulnIgnore(g store.VulnIgnore, project, env, service string) apitypes.VulnIgnore {
-	out := apitypes.VulnIgnore{
-		ID: g.ID, Vulnerability: g.VulnID, Package: g.Package, Scope: apitypes.IgnoreOrg, Reason: g.Reason, By: g.CreatedBy,
-		Created: time.Unix(g.CreatedAt, 0).UTC(),
-	}
-	switch {
-	case g.ServiceID != 0:
-		out.Scope, out.Project, out.Environment, out.Service = apitypes.IgnoreService, project, env, service
-	case g.ProjectID != 0:
-		out.Scope, out.Project = apitypes.IgnoreProject, project
-	}
-	if g.ExpiresAt != nil {
-		at := time.Unix(*g.ExpiresAt, 0).UTC()
-		out.Expires, out.Expired = &at, !at.After(now())
-	}
-	return out
-}
-
 func (w ignoreWhere) named(g store.VulnIgnore) apitypes.VulnIgnore {
 	var project, env string
 	if w.project != nil {
@@ -412,12 +215,5 @@ func (w ignoreWhere) named(g store.VulnIgnore) apitypes.VulnIgnore {
 	if w.env != nil {
 		env = w.env.Name
 	}
-	return toVulnIgnore(g, project, env, w.service)
-}
-
-func toVulnIgnoreRow(r store.ListVulnIgnoresRow) apitypes.VulnIgnore {
-	return toVulnIgnore(store.VulnIgnore{
-		ID: r.ID, OrgID: r.OrgID, ProjectID: r.ProjectID, ServiceID: r.ServiceID, VulnID: r.VulnID, Package: r.Package,
-		Reason: r.Reason, ExpiresAt: r.ExpiresAt, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt,
-	}, r.Project, r.Environment, r.Service)
+	return vulns.ToAPI(g, project, env, w.service)
 }

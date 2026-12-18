@@ -47,6 +47,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
 	"github.com/NordTempo/tempoDock/internal/core/updates"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/clickhouse"
@@ -292,6 +293,7 @@ type Core struct {
 
 	jobs  jobState
 	scans *scans.Service
+	vulns *vulns.Service
 
 	enforceGrants atomic.Bool
 
@@ -508,6 +510,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Store: c.store, Host: jobrunHost{c}, Install: c.install,
 		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,
 	})
+	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{
 		Store: c.store, Log: c.log, Host: scansHost{c}, Config: c.cfg.Scan, Tool: c.cfg.Backup.ResticImage,
 		DataDir: c.cfg.DataDir, Install: c.install, Quiet: o.ScanQuiet, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,

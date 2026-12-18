@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -662,7 +663,7 @@ func (a Actor) seesAlert(r store.Alert) bool {
 func (c *Core) resolveServiceAlerts(ctx context.Context, serviceID int64, hostnames []string) {
 	now := time.Now()
 	svc := alertServiceKey(serviceID, "", "", "")
-	for _, kind := range []string{"deploy:", "backup:", "backup-drill:", "restore:", "crash:", "health:", vulnAlertKey} {
+	for _, kind := range []string{"deploy:", "backup:", "backup-drill:", "restore:", "crash:", "health:", vulns.AlertPrefix} {
 		c.alerting.ResolveNow(ctx, kind+svc, now)
 	}
 	for _, h := range hostnames {
