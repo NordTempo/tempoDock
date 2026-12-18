@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -73,6 +74,8 @@ func (h *harness) baseJobs() *int {
 	})
 	return n
 }
+
+func init() { offRetryDelay = time.Millisecond }
 
 func setPITR(on bool, days int) apitypes.SetPITRRequest {
 	return apitypes.SetPITRRequest{Enabled: &on, Days: &days}
@@ -463,6 +466,75 @@ func TestPITROnThatCantRestartChangesNothing(t *testing.T) {
 	_, archiver := h.rt.Sidecars()[archiverName(ss)]
 	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
 		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
+	}
+}
+
+// TestPITROffRowWriteFails: a turn-off whose row can't be written off
+// is tried again, and until it is, it is still finishing: the page says
+// off, the row on and the archiver stays, which is what a daemon
+// restart then needs. Turning it off again finishes it, and says so when
+// it can't.
+func TestPITROffRowWriteFails(t *testing.T) {
+	h := newHarness(t)
+	gaveUp := make(chan struct{}, 1)
+	h.opts.Logger = slog.New(slog.NewTextHandler(signalWriter{"attempt=6", gaveUp}, nil))
+	h.restart()
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.baseJobs()
+	h.offBoxBackups()
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `CREATE TRIGGER no_off BEFORE UPDATE ON pitr WHEN NEW.enabled = 0
+		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(false, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 3); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 3: %s (%s)", rel.Status, rel.Error)
+	}
+	select {
+	case <-gaveUp:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn-off never gave up")
+	}
+	state := func() (row, page, archiver bool) {
+		t.Helper()
+		r, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, archiver = h.rt.Sidecars()[archiverName(ss)]
+		return r.Enabled, b.PITR.Enabled, archiver
+	}
+	if row, page, archiver := state(); !row || page || !archiver {
+		t.Fatalf("with the write failing: row on %v, page on %v, archiver %v; want the row on, the page off, the archiver kept", row, page, archiver)
+	}
+
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(false, 7)); err == nil || !strings.Contains(err.Error(), "turn it off again") {
+		t.Fatalf("off again with the write failing: %v", err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `DROP TRIGGER no_off`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(false, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if row, page, archiver := state(); row || page || archiver {
+		t.Fatalf("turned off again: row on %v, page on %v, archiver %v; want all off", row, page, archiver)
 	}
 }
 

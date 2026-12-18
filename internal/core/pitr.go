@@ -37,14 +37,46 @@ const archiverMemoryMB = 128
 // stopped and the restart failed, or nothing had to restart. Until then
 // the old container still archives, and at shutdown Postgres hands over
 // its last segment, which holds the commits of the last minute. Only now
-// the row says off and the archiver goes (ADR 0093). A no-op for any
-// other database, and when it was turned on again since.
-func (c *Core) pitrOffDone(ctx context.Context, ss svcScope) {
-	defer c.pitr.HoldTurn(ss.svc.ID)()
-	if c.pitr.Leaving(ss.svc.ID) {
-		c.recordPITROff(ctx, ss)
-		c.pitr.SetLeaving(ss.svc.ID, false)
+// the row says off and the archiver goes (ADR 0093). A row that can't be
+// written off is tried again a few times, then the last error is
+// returned: the turn-off stays finishing (the page says off, the row and
+// the archiver stay) and turning it off again (SetPITR) tries again. A
+// no-op for any other database, and when it was turned on again since.
+func (c *Core) pitrOffDone(ctx context.Context, ss svcScope) error {
+	delay := offRetryDelay
+	for attempt := 1; ; attempt++ {
+		err := c.tryPITROff(ctx, ss)
+		if err == nil {
+			return nil
+		}
+		c.log.Error("turn off point-in-time restore", "service", ss.String(), "attempt", attempt, "err", err)
+		if attempt == offAttempts {
+			return err
+		}
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return err
+		}
+		delay *= 2
 	}
+}
+
+const offAttempts = 6
+
+var offRetryDelay = 100 * time.Millisecond
+
+func (c *Core) tryPITROff(ctx context.Context, ss svcScope) error {
+	defer c.pitr.HoldTurn(ss.svc.ID)()
+	if !c.pitr.Leaving(ss.svc.ID) {
+		return nil
+	}
+	if err := c.recordPITROff(ctx, ss); err != nil {
+		c.pitr.SetUnrecorded(ss.svc.ID)
+		return err
+	}
+	c.pitr.SetLeaving(ss.svc.ID, false)
+	return nil
 }
 
 // pitrRow is the database's point-in-time restore row as the window and
@@ -58,17 +90,22 @@ func (c *Core) pitrRow(ctx context.Context, serviceID int64) (store.Pitr, error)
 	return row, err
 }
 
-func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
-	if row, err := c.store.GetPITR(ctx, ss.svc.ID); err == nil && row.Enabled {
+func (c *Core) recordPITROff(ctx context.Context, ss svcScope) error {
+	row, err := c.store.GetPITR(ctx, ss.svc.ID)
+	switch {
+	case err == nil && row.Enabled:
 		if err := c.store.UpsertPITR(ctx, store.UpsertPITRParams{
 			ServiceID: row.ServiceID, Enabled: false, Days: row.Days, Generation: row.Generation, ServerID: row.ServerID,
 			UpdatedBy: row.UpdatedBy, UpdatedAt: now(),
 		}); err != nil {
-			c.log.Warn("turn off point-in-time restore", "service", ss.String(), "err", err)
+			return err
 		}
+	case err != nil && !store.IsNotFound(err):
+		return err
 	}
 	c.removeArchiver(ctx, ss)
 	c.alerting.Signal(ctx, alerts.Signal{Key: pitrAlertKey(ss), Resolve: true})
+	return nil
 }
 
 // pitrRestartFailed settles a turn-off whose restart release failed
@@ -82,7 +119,7 @@ func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
 // audit log says the turn-off failed.
 func (c *Core) pitrRestartFailed(ctx context.Context, ss svcScope, rel store.Release, oldStopped bool) {
 	if oldStopped {
-		c.pitrOffDone(ctx, ss)
+		_ = c.pitrOffDone(ctx, ss)
 		return
 	}
 	unlock := c.pitr.HoldTurn(ss.svc.ID)
@@ -363,12 +400,15 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	}); err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
+	finish := leaving && !next.Enabled && c.pitr.Unrecorded(ss.svc.ID)
 	summary := fmt.Sprintf("kept %d days of point-in-time restore", next.Days)
 	switch {
 	case turnOn:
 		summary = fmt.Sprintf("turned on point-in-time restore, %d days", next.Days)
 	case turnOff:
 		summary = "turned off point-in-time restore; its window ages out"
+	case finish:
+		summary = "finished turning off point-in-time restore; its window ages out"
 	}
 	if turnOn || turnOff {
 		restarting, err := c.restartForPITR(ctx, a, ss, turnOff, func() {
@@ -380,7 +420,13 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		}
 		unlock()
 		if turnOff && !restarting {
-			c.pitrOffDone(ctx, ss)
+			finish = true
+		}
+	}
+	if finish {
+		unlock()
+		if err := c.pitrOffDone(ctx, ss); err != nil {
+			return apitypes.ServiceBackups{}, fmt.Errorf("%s no longer archives, but recording point-in-time restore off failed (%w); turn it off again", ss, err)
 		}
 	}
 	c.audit(ctx, a, "backup.pitr", &ss.project, &ss.env, ss.String(), summary)
@@ -437,7 +483,7 @@ func (c *Core) undoTurn(ctx context.Context, ss svcScope, was store.Pitr, existe
 func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	if !c.pitr.On(ss.svc.ID) {
 		if off {
-			c.pitrOffDone(ctx, ss)
+			_ = c.pitrOffDone(ctx, ss)
 		}
 		return
 	}
@@ -564,13 +610,17 @@ func (c *Core) loadPITR(ctx context.Context) error {
 
 func (c *Core) pitrArchived(ctx context.Context, ss svcScope) {
 	c.pitr.SetEnded(ss.svc.ID, nil)
-	defer c.pitr.HoldTurn(ss.svc.ID)()
+	unlock := c.pitr.HoldTurn(ss.svc.ID)
 	if !c.pitr.On(ss.svc.ID) && !c.pitr.Leaving(ss.svc.ID) {
+		unlock()
 		return
 	}
 	c.pitr.SetOn(ss.svc.ID, false)
-	c.recordPITROff(ctx, ss)
-	c.pitr.SetLeaving(ss.svc.ID, false)
+	c.pitr.SetLeaving(ss.svc.ID, true)
+	unlock()
+	if err := c.pitrOffDone(ctx, ss); err != nil {
+		c.removeArchiver(ctx, ss)
+	}
 }
 
 func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Status, error) {
