@@ -1,13 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ChangesView, useChanges } from "../features/errors/ChangesView";
 import { type ErrorFilter, errorsQuery } from "../features/errors/data";
-import {
-  ErrorsPicker,
-  ErrorsSummary,
-  ErrorsView,
-} from "../features/errors/ErrorsView";
+import { ErrorsPicker } from "../features/errors/ErrorsView";
 import { Page, PageBar } from "../ui/kit";
 
-// The org's errors (ADR 0062): error issues from every service grouped by
+// The org's errors (ADR 2026-12-18-errors-page-shows-what-changed): what
+// changed since you last looked, next to the releases that went live.
 const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 export const Route = createFileRoute("/_app/$org/errors")({
@@ -19,30 +17,34 @@ export const Route = createFileRoute("/_app/$org/errors")({
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ context: { queryClient }, deps }) =>
-    queryClient.ensureQueryData(errorsQuery(deps)),
+    queryClient.fetchQuery(errorsQuery({ ...deps, since: "seen" })),
   component: Errors,
 });
 
 function Errors() {
   const filter = Route.useSearch();
   const navigate = Route.useNavigate();
+  const changes = useChanges(filter);
+  const onFilter = (next: ErrorFilter) =>
+    navigate({ search: next, replace: true });
   return (
     <>
       <PageBar
         title="Errors"
-        after={<ErrorsSummary filter={filter} />}
         actions={
-          <ErrorsPicker
-            filter={filter}
-            onFilter={(next) => navigate({ search: next, replace: true })}
-          />
+          changes && (
+            <ErrorsPicker
+              facets={changes.list.facets ?? []}
+              filter={filter}
+              onFilter={onFilter}
+            />
+          )
         }
       />
       <Page>
-        <ErrorsView
-          filter={filter}
-          onFilter={(next) => navigate({ search: next, replace: true })}
-        />
+        {changes && (
+          <ChangesView changes={changes} filter={filter} onFilter={onFilter} />
+        )}
       </Page>
     </>
   );

@@ -85,6 +85,13 @@ usual rate, **regressed** when it comes back after being resolved, and
 **resolved** by a person or by itself after 7 days without an error.
 An error you never want to see again you **ignore**: it keeps counting,
 but it never shows among the open issues, regresses or alerts.
+
+The organization's page shows what changed since you last looked (the
+last day on your first visit): new and regressed issues and spikes,
+newest first, between the releases that went live. The top bar counts
+them. Every other open issue folds into one line, and **Earlier** widens
+the window a day at a time.
+
 A deploy that fails opens issues for the errors its app logged, like a
 live release. Two things are left out: lines about Dock's own health
 check getting a 404, and what the app wrote while Dock stopped it.
