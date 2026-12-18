@@ -142,8 +142,9 @@ connection's token Pull requests write access for the comment.
 - Closing or merging archives it: services stopped, network, volumes,
   variables and addresses removed, and the environment hidden. Its history stays in the
   audit log. A deploy still running finishes first.
-- `dock env previews close pr-12` does the same by hand. Reopening the pull
-  request (or a new commit to it) makes a new preview.
+- `dock env previews close pr-12`, or Close preview at the end of the
+  preview's settings (Settings, then the preview), does the same by hand.
+  Reopening the pull request (or a new commit to it) makes a new preview.
 
 Events are safe to deliver twice or late: an event older than the last one
 applied changes nothing.
@@ -160,14 +161,14 @@ requests (an API call, a webhook) wait up to 30 seconds. A deploy, a new
 commit, `dock run` and the Data panel wake it too, and an open websocket
 keeps it awake. Uptime checks pause while it sleeps and never wake it.
 
-- `dock env wake pr-12` wakes it and waits; `dock env sleep pr-12` puts
-  it to sleep now.
+- `dock env wake pr-12` wakes it and waits; `dock env sleep pr-12`, or
+  Sleep now in the Sleep row of its settings, puts it to sleep now.
 - `dock env previews set staging --sleep-after 2h` changes the time for
   the previews cloned from staging, open ones included; `--sleep-after
   off` keeps them up.
-- Other non-production environments can sleep too: "Sleep after…" in the
-  environment's `···` menu on the project page, or `dock env sleep-after
-  staging 2h`. Production never sleeps.
+- Other non-production environments can sleep too: Change in the Sleep
+  row of the environment's settings, or `dock env sleep-after staging
+  2h`. Production never sleeps.
 
 Sleeping keeps every container, so a preview comes back as it was, except
 for what its apps kept in memory. On a server whose dock is older than

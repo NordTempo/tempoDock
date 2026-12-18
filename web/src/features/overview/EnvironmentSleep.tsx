@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
-import { keys } from "../../data/queries";
-import type { Environment } from "../../data/types";
+import { canDeploy, keys, useIsAdmin, useSession } from "../../data/queries";
+import type { Environment, EnvironmentView } from "../../data/types";
 import { bytes, since } from "../../ui/format";
 import { focusOnMount } from "../../ui/hooks";
 import { Act, Button, ErrorText, StateText } from "../../ui/kit";
@@ -125,11 +125,70 @@ export function SleepState({ environment }: { environment: Environment }) {
 const choices = [0, 15, 30, 60, 120, 360, 1440];
 
 /**
- * The one-line form under an environment's heading that sets when it
- * sleeps (mock A): Never, a few common times, or a custom number of
- * minutes (5 to 1440). Admins of non-preview, non-production
- * environments open it from the heading's menu; previews take their
- * base's preview limits.
+ * The Sleep row of a non-production environment's settings: when it
+ * sleeps on its own, Change (admins; previews take their base's preview
+ * limits) and Sleep now while a service runs, or its sleep state and
+ * Wake once it sleeps.
+ */
+export function SleepRow({ view }: { view: EnvironmentView }) {
+  const e = view.environment;
+  const ref = { project: e.project, environment: e.name };
+  const admin = useIsAdmin();
+  const session = useSession();
+  const sleep = useSleepEnvironment();
+  const [editing, setEditing] = useState(false);
+  const after = e.sleep?.after_minutes ?? 0;
+  const awake = (e.sleep?.state ?? "awake") === "awake";
+  const running = view.services.some(
+    (s) => s.service.status.state === "running",
+  );
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="min-w-0 flex-1">
+          {after > 0 ? (
+            <>
+              after <span className="font-mono">{duration(after)}</span>{" "}
+              <span className="text-mut">without requests</span>
+            </>
+          ) : (
+            <span className="text-mut">never on its own</span>
+          )}
+        </span>
+        {!awake && <SleepState environment={e} />}
+        {admin && !e.preview && (
+          <Act
+            small
+            cli={`dock env sleep-after ${e.name} <duration>|off -p ${e.project}`}
+            aria-expanded={editing}
+            onClick={() => setEditing(!editing)}
+          >
+            Change
+          </Act>
+        )}
+        {awake && running && canDeploy(session, ref) && (
+          <Act
+            small
+            cli={sleepCli("sleep", ref)}
+            disabled={sleep.isPending}
+            onClick={() => sleep.mutate(ref)}
+          >
+            Sleep now
+          </Act>
+        )}
+      </div>
+      {editing && (
+        <SleepForm environment={e} onDone={() => setEditing(false)} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The one-line form that sets when an environment sleeps (mock A):
+ * Never, a few common times, or a custom number of minutes (5 to 1440).
+ * The Sleep row opens it for admins of non-preview, non-production
+ * environments.
  */
 export function SleepForm({
   environment,

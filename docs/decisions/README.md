@@ -179,8 +179,9 @@ decided.
 | [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 | [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
-| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted |
+| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
+| [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
 
 ## Template
 

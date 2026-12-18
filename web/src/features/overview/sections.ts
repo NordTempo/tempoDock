@@ -19,6 +19,12 @@ export const projectSettingSections = [
     words: ["server", "move", "which server", "placement"],
   },
   {
+    id: "sleep",
+    label: "Sleep",
+    scope: "environment",
+    words: ["sleep", "sleep after", "sleep now", "wake", "idle"],
+  },
+  {
     id: "compose",
     label: "Compose",
     scope: "environment",
@@ -35,6 +41,12 @@ export const projectSettingSections = [
     label: "Delete environment",
     scope: "environment",
     words: ["delete environment", "remove environment"],
+  },
+  {
+    id: "close",
+    label: "Close preview",
+    scope: "environment",
+    words: ["close preview", "remove preview"],
   },
   {
     id: "general",
