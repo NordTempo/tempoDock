@@ -1808,6 +1808,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/errors/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count what changed in the errors
+         * @description Your seen time on the Errors page, and how many open issues are new, came back or began to spike since then (since 24 hours ago if you never looked). Scope: read.
+         */
+        get: operations["get-error-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/errors/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the errors seen
+         * @description Moves your seen time on the Errors page to now, so its changes count from here. For a person, or a token of one. Scope: read.
+         */
+        post: operations["mark-errors-seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/errors/{id}": {
         parameters: {
             query?: never;
@@ -10763,6 +10803,20 @@ export interface components {
             /** @description URI identifying the problem type */
             type?: string;
         };
+        ErrorChanges: {
+            /** Format: int64 */
+            changes: number;
+            /**
+             * Format: date-time
+             * @description When you last opened the Errors page with nothing picked; absent if never, and for a token of no one
+             */
+            seen_at?: string;
+            /**
+             * Format: date-time
+             * @description What changes count from: seen_at, or 24 hours ago without one
+             */
+            since: string;
+        };
         ErrorDetail: {
             /** @example body.name */
             location?: string;
@@ -10800,6 +10854,7 @@ export interface components {
             visitors: number;
         };
         ErrorIssue: {
+            changed?: boolean;
             /** Format: int64 */
             count: number;
             culprit?: string;
@@ -10821,6 +10876,8 @@ export interface components {
             last_seen: string;
             project: string;
             /** Format: date-time */
+            regressed_at?: string;
+            /** Format: date-time */
             resolved_at?: string;
             resolved_by?: string;
             service: string;
@@ -10833,6 +10890,7 @@ export interface components {
             trend: number[] | null;
         };
         ErrorIssueDetail: {
+            changed?: boolean;
             /** Format: int64 */
             count: number;
             culprit?: string;
@@ -10856,6 +10914,8 @@ export interface components {
             latest_trace?: components["schemas"]["TraceRef"];
             project: string;
             /** Format: date-time */
+            regressed_at?: string;
+            /** Format: date-time */
             resolved_at?: string;
             resolved_by?: string;
             sample: string;
@@ -10871,6 +10931,11 @@ export interface components {
         ErrorList: {
             facets: components["schemas"]["ErrorFacet"][] | null;
             issues: components["schemas"]["ErrorIssue"][] | null;
+            releases?: components["schemas"]["ErrorRelease"][] | null;
+            /** Format: date-time */
+            seen_at?: string;
+            /** Format: date-time */
+            since?: string;
             truncated?: boolean;
         };
         ErrorOccurrence: {
@@ -10886,6 +10951,16 @@ export interface components {
             release?: string;
             replay?: string;
             session?: string;
+        };
+        ErrorRelease: {
+            environment: string;
+            /** Format: date-time */
+            live_at: string;
+            /** Format: int64 */
+            number: number;
+            project: string;
+            service: string;
+            source: string;
         };
         ErrorSpike: {
             /** Format: date-time */
@@ -25552,6 +25627,8 @@ export interface operations {
                 state?: "open" | "resolved" | "all";
                 /** @description How many issues at most */
                 limit?: number;
+                /** @description seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then */
+                since?: string;
             };
             header?: never;
             path?: never;
@@ -25615,6 +25692,169 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-error-changes": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorChanges"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "mark-errors-seen": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorChanges"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

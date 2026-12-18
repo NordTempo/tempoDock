@@ -69,6 +69,12 @@ type ErrorIssue struct {
 	ResolvedBy   string     `json:"resolved_by,omitempty"`
 	IgnoredAt    *time.Time `json:"ignored_at,omitempty"`
 	IgnoredBy    string     `json:"ignored_by,omitempty"`
+	// RegressedAt is when it was seen again after it was resolved, while
+	// it is regressed.
+	RegressedAt *time.Time `json:"regressed_at,omitempty"`
+	// Changed is set in a list with a since time for an open issue that
+	// is new, came back or began to spike since then.
+	Changed bool `json:"changed,omitempty"`
 	// Spike is set while an ongoing issue spikes: the last full hour or
 	// the one running has at least 20 errors and 10 times its usual rate.
 	Spike *ErrorSpike `json:"spike,omitempty"`
@@ -116,4 +122,32 @@ type ErrorList struct {
 	Facets []ErrorFacet `json:"facets"`
 	// Truncated says there were more issues than the list holds.
 	Truncated bool `json:"truncated,omitempty"`
+	// Since is the list's since time, which Changed counts from; SeenAt
+	// is your seen time when since was seen.
+	Since  *time.Time `json:"since,omitempty"`
+	SeenAt *time.Time `json:"seen_at,omitempty"`
+	// Releases are the releases you can see that went live since the
+	// list's since time, newest first, at most 100; absent without one.
+	Releases []ErrorRelease `json:"releases,omitempty"`
+}
+
+// ErrorRelease is a release that went live, which the Errors page shows
+// its changes next to.
+type ErrorRelease struct {
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	Service     string `json:"service"`
+	Number      int64  `json:"number"`
+	// Source is how it was made: upload, image, config, rollback, restart
+	// or promote.
+	Source string    `json:"source"`
+	LiveAt time.Time `json:"live_at"`
+}
+
+// ErrorChanges is how many of an org's open error issues changed since a
+// person last looked at them: new, came back or began to spike.
+type ErrorChanges struct {
+	SeenAt  *time.Time `json:"seen_at,omitempty" doc:"When you last opened the Errors page with nothing picked; absent if never, and for a token of no one"`
+	Since   time.Time  `json:"since" doc:"What changes count from: seen_at, or 24 hours ago without one"`
+	Changes int        `json:"changes"`
 }

@@ -235,6 +235,28 @@ func (q *Queries) GetErrorIssueByFingerprint(ctx context.Context, arg GetErrorIs
 	return i, err
 }
 
+const getErrorSeen = `-- name: GetErrorSeen :one
+SELECT seen_at, spiking, last_issue FROM error_seen WHERE user_id = +? AND org_id = +?
+`
+
+type GetErrorSeenParams struct {
+	UserID int64
+	OrgID  int64
+}
+
+type GetErrorSeenRow struct {
+	SeenAt    time.Time
+	Spiking   string
+	LastIssue int64
+}
+
+func (q *Queries) GetErrorSeen(ctx context.Context, arg GetErrorSeenParams) (GetErrorSeenRow, error) {
+	row := q.db.QueryRowContext(ctx, getErrorSeen, arg.UserID, arg.OrgID)
+	var i GetErrorSeenRow
+	err := row.Scan(&i.SeenAt, &i.Spiking, &i.LastIssue)
+	return i, err
+}
+
 const getErrorTarget = `-- name: GetErrorTarget :one
 SELECT services.id, services.environment_id, environments.project_id, projects.org_id, environments.server_id,
        projects.name AS project, environments.name AS environment, services.name AS service,
@@ -637,6 +659,70 @@ func (q *Queries) ListOrgErrorIssues(ctx context.Context, arg ListOrgErrorIssues
 	return items, nil
 }
 
+const listOrgReleasesLive = `-- name: ListOrgReleasesLive :many
+SELECT r.number, r.source, r.finished_at, e.project_id, s.environment_id,
+       p.name AS project, e.name AS environment, s.name AS service
+FROM releases r
+JOIN services s ON s.id = r.service_id
+JOIN environments e ON e.id = s.environment_id
+JOIN projects p ON p.id = e.project_id
+WHERE p.org_id = +?1 AND r.finished_at >= ?2 AND r.status IN ('active', 'superseded')
+  AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+ORDER BY r.finished_at DESC
+LIMIT +?3
+`
+
+type ListOrgReleasesLiveParams struct {
+	OrgID   int64
+	Since   *time.Time
+	MaxRows int64
+}
+
+type ListOrgReleasesLiveRow struct {
+	Number        int64
+	Source        string
+	FinishedAt    *time.Time
+	ProjectID     int64
+	EnvironmentID int64
+	Project       string
+	Environment   string
+	Service       string
+}
+
+// The releases of an org's live services that went live since a time,
+// newest first: what the Errors page shows its changes next to.
+func (q *Queries) ListOrgReleasesLive(ctx context.Context, arg ListOrgReleasesLiveParams) ([]ListOrgReleasesLiveRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrgReleasesLive, arg.OrgID, arg.Since, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrgReleasesLiveRow
+	for rows.Next() {
+		var i ListOrgReleasesLiveRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Source,
+			&i.FinishedAt,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectErrorIssues = `-- name: ListProjectErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
@@ -869,6 +955,29 @@ func (q *Queries) ResolveErrorIssue(ctx context.Context, arg ResolveErrorIssuePa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setErrorSeen = `-- name: SetErrorSeen :exec
+INSERT INTO error_seen (user_id, org_id, seen_at, spiking, last_issue)
+VALUES (?, ?, ?, ?, (SELECT coalesce(max(id), 0) FROM error_issues))
+ON CONFLICT (user_id, org_id) DO UPDATE SET seen_at = excluded.seen_at, spiking = excluded.spiking, last_issue = excluded.last_issue
+`
+
+type SetErrorSeenParams struct {
+	UserID  int64
+	OrgID   int64
+	SeenAt  time.Time
+	Spiking string
+}
+
+func (q *Queries) SetErrorSeen(ctx context.Context, arg SetErrorSeenParams) error {
+	_, err := q.db.ExecContext(ctx, setErrorSeen,
+		arg.UserID,
+		arg.OrgID,
+		arg.SeenAt,
+		arg.Spiking,
+	)
+	return err
 }
 
 const sumErrorCounts = `-- name: SumErrorCounts :many
