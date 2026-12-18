@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +42,8 @@ import (
 // statistics tick (once a minute, nothing of its own) the sink's issues
 // are written in one transaction: a new fingerprint opens an issue, a
 // known one counts again and a resolved one regresses. New and regressed
-// issues raise alerts. The sink is bounded per service and in all, and a
+// issues raise alerts, and so does an ongoing one that begins to spike;
+// its alert resolves when the spike ends. The sink is bounded per service and in all, and a
 // batch opens at most maxNewIssues issues per service, so a flood of
 // unique errors can't blow up memory or the table.
 
@@ -129,23 +133,38 @@ func (c *Core) errorsTick(ctx context.Context, now time.Time) {
 		c.log.Warn("errors: dropped errors past the sink's bounds", "errors", dropped)
 	}
 	if len(batch) > 0 {
-		alerts, err := c.writeErrors(ctx, batch, now)
+		events, err := c.writeErrors(ctx, batch, now)
 		if err != nil {
 			c.log.Warn("errors: store issues", "err", err)
 		}
-		for _, a := range alerts {
-			c.issueAlert(ctx, a, now)
+		for _, ev := range events {
+			if ev.kind == issueBusy {
+				c.spikeAlert(ctx, ev, now)
+			} else {
+				c.issueAlert(ctx, ev, now)
+			}
 		}
 	}
 	c.stops.prune(now)
+	c.endSpikeAlerts(ctx, now)
 	c.expireErrorAlerts(ctx, now)
 }
 
 type issueEvent struct {
-	issue     store.ErrorIssue
-	target    store.GetErrorTargetRow
-	regressed bool
+	issue  store.ErrorIssue
+	target store.GetErrorTargetRow
+	kind   issueEventKind
 }
+
+type issueEventKind int
+
+const (
+	issueOpened issueEventKind = iota
+	issueRegressed
+	// issueBusy: an ongoing issue had errorSpikeMin errors in an hour,
+	// enough that it may spike.
+	issueBusy
+)
 
 func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError, now time.Time) ([]issueEvent, error) {
 	var events []issueEvent
@@ -156,6 +175,7 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 		targets := map[int64]*store.GetErrorTargetRow{}
 		fates := map[releaseKey]logFate{}
 		opened := map[int64]int{}
+		ongoing := map[int64]issueEvent{}
 		for k, p := range batch {
 			t, ok := targets[k.service]
 			if !ok {
@@ -249,15 +269,18 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 				if regressed {
 					cur.ResolvedAt, cur.ResolvedBy, cur.RegressedAt, cur.LastRelease = nil, "", upd.RegressedAt, upd.LastRelease
 					cur.Title, cur.Culprit, cur.Sample, cur.LastSeen = upd.Title, upd.Culprit, upd.Sample, upd.LastSeen
-					events = append(events, issueEvent{issue: cur, target: *t, regressed: true})
+					events = append(events, issueEvent{issue: cur, target: *t, kind: issueRegressed})
 				}
 			}
 			hour := p.last.Unix() - p.last.Unix()%3600
 			if err := q.AddErrorCount(ctx, store.AddErrorCountParams{IssueID: cur.ID, Hour: hour, Count: p.count}); err != nil {
 				return err
 			}
+			if issueState(cur, now) == apitypes.ErrorOngoing {
+				ongoing[cur.ID] = issueEvent{issue: cur, target: *t, kind: issueBusy}
+			}
 		}
-		return nil
+		return busyIssues(ctx, q, ongoing, now, &events)
 	})
 	if dropped > 0 {
 		c.log.Warn("errors: services had more new issues than a minute opens; their errors were dropped", "issues", dropped)
@@ -268,6 +291,38 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 		}
 	}
 	return events, err
+}
+
+// busyIssues adds to events the ongoing issues that had errorSpikeMin
+// errors in the last full hour or the one running.
+func busyIssues(ctx context.Context, q *store.Queries, ongoing map[int64]issueEvent, now time.Time, events *[]issueEvent) error {
+	if len(ongoing) == 0 {
+		return nil
+	}
+	from, before := usualWindow(now)
+	busy, err := q.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: slices.Collect(maps.Keys(ongoing)), FromHour: before, MinCount: errorSpikeMin})
+	if err != nil || len(busy) == 0 {
+		return err
+	}
+	ids := make([]int64, len(busy))
+	for x, b := range busy {
+		ids[x] = b.IssueID
+	}
+	sums, err := q.SumErrorCounts(ctx, store.SumErrorCountsParams{Ids: ids, FromHour: from, BeforeHour: before})
+	if err != nil {
+		return err
+	}
+	week := make(map[int64]int64, len(sums))
+	for _, n := range sums {
+		week[n.IssueID] = n.Count
+	}
+	for _, b := range busy {
+		ev := ongoing[b.IssueID]
+		if float64(b.Count) >= errorSpikeTimes*usualRate(week[b.IssueID], ev.issue.FirstSeen, now) {
+			*events = append(*events, ev)
+		}
+	}
+	return nil
 }
 
 type releaseKey struct{ service, number int64 }
@@ -390,30 +445,135 @@ func errorRelease(ctx context.Context, q *store.Queries, service int64, p *pendi
 }
 
 func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
+	i := ev.issue
+	where := serviceKey(ev.target.Project, ev.target.Environment, ev.target.Service) + ": " + cutText(i.Title, 120)
+	s := issueSignal(ev, "new")
+	s.Kind, s.Title, s.Message, s.Target.Release = apitypes.AlertNewError, "New error in "+where, "First seen "+inRelease(i.FirstRelease)+".", i.FirstRelease
+	if ev.kind == issueRegressed {
+		s = issueSignal(ev, "regressed")
+		s.Kind, s.Title, s.Target.Release = apitypes.AlertErrorRegressed, "Error back in "+where, i.LastRelease
+		s.Message = "It was resolved, and was seen again " + inRelease(i.LastRelease) + "."
+	}
+	c.raiseIssueAlert(ctx, s, i, now)
+}
+
+// spikeAlert raises the spike alert of a busy issue that spikes, unless
+// it is open already or its service has as many error alerts open as it
+// may: endSpikeAlerts resolves it when the spike ends.
+func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
+	s := issueSignal(ev, "spike")
+	if _, open := c.alerting.Open(s.Key); open || c.serviceAlertsFull(ev.issue.ServiceID) {
+		return
+	}
+	spike, err := c.issueSpike(ctx, ev.issue, now)
+	if err != nil || spike == nil {
+		if err != nil {
+			c.log.Warn("errors: read an issue's counts", "issue", ev.issue.ID, "err", err)
+		}
+		return
+	}
+	t := ev.target
+	s.Kind = apitypes.AlertErrorSpike
+	s.Title = "Error spiking in " + serviceKey(t.Project, t.Environment, t.Service) + ": " + cutText(ev.issue.Title, 120)
+	s.Message = "Since " + spike.Since.Format("15:04") + " UTC, against " + perHour(spike.Usual) + " usually."
+	c.raiseIssueAlert(ctx, s, ev.issue, now)
+}
+
+// endSpikeAlerts resolves the spike alerts of issues no longer spiking,
+// once an hour (again on the next tick if a read failed): within an hour
+// counts only grow, so a spike can't end.
+func (c *Core) endSpikeAlerts(ctx context.Context, now time.Time) {
+	hour := now.Truncate(time.Hour).Unix()
+	if c.spikesChecked.Load() == hour {
+		return
+	}
+	checked := true
+	open := c.alerting.Find(func(a store.Alert) bool {
+		return a.Kind == string(apitypes.AlertErrorSpike) && strings.HasPrefix(a.Key, errorAlertKey)
+	})
+	for _, a := range open {
+		_, id, _ := strings.Cut(strings.TrimPrefix(a.Key, errorAlertKey), ":spike:")
+		issue, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			continue
+		}
+		r, err := c.store.GetErrorIssue(ctx, issue)
+		var spike *apitypes.ErrorSpike
+		switch {
+		case err == nil && issueState(r.ErrorIssue, now) == apitypes.ErrorOngoing:
+			if spike, err = c.issueSpike(ctx, r.ErrorIssue, now); err != nil {
+				c.log.Warn("errors: read an issue's counts", "issue", issue, "err", err)
+				checked = false
+				continue
+			}
+		case err != nil && !store.IsNotFound(err):
+			c.log.Warn("errors: read a spiking issue", "issue", issue, "err", err)
+			checked = false
+			continue
+		}
+		if spike == nil {
+			c.alerting.Resolve(ctx, a.Key, now)
+		}
+	}
+	if checked {
+		c.spikesChecked.Store(hour)
+	}
+}
+
+// issueSpike is issue i's spike at t from its kept hourly counts, nil when
+// it doesn't spike.
+func (c *Core) issueSpike(ctx context.Context, i store.ErrorIssue, t time.Time) (*apitypes.ErrorSpike, error) {
+	from, before := usualWindow(t)
+	counts, err := c.store.ListErrorIssueCounts(ctx, store.ListErrorIssueCountsParams{IssueID: i.ID, Hour: from})
+	if err != nil {
+		return nil, err
+	}
+	since := trendStart(t)
+	trend := make([]int64, errorTrendHours)
+	var week int64
+	for _, n := range counts {
+		if n.Hour < before {
+			week += n.Count
+		}
+		addTrend(trend, since, n.Hour, n.Count)
+	}
+	return errorSpike(trend, week, i.FirstSeen, t), nil
+}
+
+func perHour(usual float64) string {
+	if usual < 1 {
+		return "less than 1 an hour"
+	}
+	return "about " + strconv.FormatFloat(math.Round(usual), 'f', 0, 64) + " an hour"
+}
+
+// issueSignal is the alert about ev's issue under errors:<service>:<what>:<issue>.
+func issueSignal(ev issueEvent, what string) alerts.Signal {
 	t, i := ev.target, ev.issue
-	prefix := errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":"
-	open := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
-	if len(open) >= errorAlertsPerService {
+	return alerts.Signal{
+		Severity: apitypes.SeverityWarning,
+		Key:      errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":" + what + ":" + strconv.FormatInt(i.ID, 10),
+		Command:  "dock errors show " + strconv.FormatInt(i.ID, 10),
+		Target:   &apitypes.AlertTarget{ErrorIssue: i.ID},
+		Project:  t.Project, Environment: t.Environment, Service: t.Service, ProjectID: t.ProjectID, ServiceID: i.ServiceID,
+	}
+}
+
+// raiseIssueAlert raises s unless its service has errorAlertsPerService
+// alerts about issues open already.
+func (c *Core) raiseIssueAlert(ctx context.Context, s alerts.Signal, i store.ErrorIssue, now time.Time) {
+	if c.serviceAlertsFull(i.ServiceID) {
 		c.log.Info("errors: an issue without an alert; its service has enough open", "issue", i.ID, "service", i.ServiceID)
 		return
 	}
-	where := serviceKey(t.Project, t.Environment, t.Service)
-	s := alerts.Signal{
-		Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
-		Key:     prefix + "new:" + strconv.FormatInt(i.ID, 10),
-		Title:   "New error in " + where + ": " + cutText(i.Title, 120),
-		Message: "First seen " + inRelease(i.FirstRelease) + ".",
-		Command: "dock errors show " + strconv.FormatInt(i.ID, 10),
-		Target:  &apitypes.AlertTarget{ErrorIssue: i.ID, Release: i.FirstRelease},
-		Project: t.Project, Environment: t.Environment, Service: t.Service, ProjectID: t.ProjectID, ServiceID: i.ServiceID,
-	}
-	if ev.regressed {
-		s.Kind, s.Key = apitypes.AlertErrorRegressed, prefix+"regressed:"+strconv.FormatInt(i.ID, 10)
-		s.Title = "Error back in " + where + ": " + cutText(i.Title, 120)
-		s.Message = "It was resolved, and was seen again " + inRelease(i.LastRelease) + "."
-		s.Target.Release = i.LastRelease
-	}
 	c.alerting.Raise(ctx, s, now)
+}
+
+// serviceAlertsFull says whether service has errorAlertsPerService error
+// alerts open, so no more are raised.
+func (c *Core) serviceAlertsFull(service int64) bool {
+	prefix := errorAlertKey + strconv.FormatInt(service, 10) + ":"
+	return len(c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })) >= errorAlertsPerService
 }
 
 func inRelease(n int64) string {
@@ -425,7 +585,7 @@ func inRelease(n int64) string {
 
 func (c *Core) expireErrorAlerts(ctx context.Context, now time.Time) {
 	old := c.alerting.Find(func(a store.Alert) bool {
-		return strings.HasPrefix(a.Key, errorAlertKey) && now.Sub(a.OpenedAt) >= errorNewFor
+		return strings.HasPrefix(a.Key, errorAlertKey) && a.Kind != string(apitypes.AlertErrorSpike) && now.Sub(a.OpenedAt) >= errorNewFor
 	})
 	for _, a := range old {
 		c.alerting.Resolve(ctx, a.Key, now)
@@ -435,7 +595,7 @@ func (c *Core) expireErrorAlerts(ctx context.Context, now time.Time) {
 func (c *Core) resolveIssueAlerts(ctx context.Context, i store.ErrorIssue, env string, now time.Time) {
 	prefix := errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":"
 	id := ":" + strconv.FormatInt(i.ID, 10)
-	for _, kind := range []string{"new", "regressed"} {
+	for _, kind := range []string{"new", "regressed", "spike"} {
 		c.alerting.Resolve(ctx, prefix+kind+id, now)
 	}
 	group, ok := strings.CutPrefix(i.Fingerprint, frontendPrefix)

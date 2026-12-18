@@ -278,7 +278,8 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         applyAlertEvent(queryClient, event.alert);
         if (
           event.alert.kind === "new_error" ||
-          event.alert.kind === "error_regressed"
+          event.alert.kind === "error_regressed" ||
+          event.alert.kind === "error_spike"
         )
           queryClient.invalidateQueries({ queryKey: ["errors"] });
         // longer served (ADR 0112), which no audit event says.

@@ -471,6 +471,11 @@ func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	return apitypes.ErrorOngoing
 }
 
+// issueState is a stored issue's state at t.
+func issueState(i store.ErrorIssue, t time.Time) apitypes.ErrorState {
+	return errorState(issueRow{FirstSeen: i.FirstSeen, ResolvedAt: i.ResolvedAt, RegressedAt: i.RegressedAt, IgnoredAt: i.IgnoredAt}, t)
+}
+
 func stateRank(s apitypes.ErrorState) int {
 	return slices.Index([]apitypes.ErrorState{apitypes.ErrorNew, apitypes.ErrorRegressed, apitypes.ErrorOngoing, apitypes.ErrorResolved, apitypes.ErrorIgnored}, s)
 }

@@ -235,6 +235,8 @@ type Core struct {
 	logDrains *drainManager
 
 	issues errorSink
+	// spikesChecked is the hour endSpikeAlerts last ran in.
+	spikesChecked atomic.Int64
 
 	stops releaseStops
 

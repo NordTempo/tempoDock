@@ -708,7 +708,7 @@ func (h channelsHost) UIURL() string { return h.c.uiURL() }
 func (c *Core) publishAlert(a store.Alert) {
 	out := alerts.ToAPI(a)
 	var projectID int64
-	if a.ProjectID != nil && a.ResolvedAt == nil {
+	if a.ProjectID != nil {
 		projectID = *a.ProjectID
 	}
 	org := alerts.OrgOf(a)

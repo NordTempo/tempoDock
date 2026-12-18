@@ -333,6 +333,42 @@ func TestErrorUsualAndSpike(t *testing.T) {
 	}
 }
 
+// An ongoing issue that begins to spike raises an alert about it, once
+// while the spike runs, which stays while the last full hour spikes and
+// resolves when the spike ends.
+func TestIssueSpikeAlert(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	h.sinkError(web, "pool timeout", time.Now())
+	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
+	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), issue.ID)
+	_, before := usualWindow(time.Now())
+	for hr := before - 4*24*3600; hr < before; hr += 3600 {
+		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: hr, Count: 3}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := "errors:" + itoa(h.serviceID(web)) + ":spike:" + itoa(issue.ID)
+	burst := func() {
+		h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: 40, first: time.Now(), last: time.Now(), release: 1})
+		h.c.errorsTick(h.ctx, time.Now())
+	}
+	burst()
+	a := h.openAlert(key, true)
+	if a.Kind != string(apitypes.AlertErrorSpike) || !strings.Contains(a.Target, `"error_issue":`+itoa(issue.ID)) || !strings.Contains(a.Message, "about 3 an hour") {
+		t.Fatalf("alert = %+v", a)
+	}
+	burst()
+	if b := h.openAlert(key, true); b.ID != a.ID || b.UpdatedAt != a.UpdatedAt {
+		t.Fatalf("the spike going on changed its alert: %+v, was %+v", b, a)
+	}
+	h.c.endSpikeAlerts(h.ctx, time.Now().Add(time.Hour))
+	h.openAlert(key, true)
+	h.c.endSpikeAlerts(h.ctx, time.Now().Add(3*time.Hour))
+	h.openAlert(key, false)
+}
+
 // Another org's members don't see or resolve an org's issues; reading
 // takes read and resolving deploy; a token limited to another
 // environment sees none.

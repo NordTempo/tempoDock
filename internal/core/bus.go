@@ -216,7 +216,7 @@ func (b *bus) projectName(id int64, fallback string) string {
 }
 
 func currentProjectEvent(ev apitypes.Event, name string) apitypes.Event {
-	if name == "" || name == ev.Project {
+	if name == "" || name == ev.Project || ev.Alert != nil && ev.Alert.ResolvedAt != nil {
 		return ev
 	}
 	ev.Project = name
@@ -230,7 +230,7 @@ func currentProjectEvent(ev apitypes.Event, name string) apitypes.Event {
 		d.Project = name
 		ev.Domain = &d
 	}
-	if ev.Alert != nil && ev.Alert.ResolvedAt == nil {
+	if ev.Alert != nil {
 		a := *ev.Alert
 		a.Title = strings.Replace(a.Title, a.Project+"/", name+"/", 1)
 		a.Project = name

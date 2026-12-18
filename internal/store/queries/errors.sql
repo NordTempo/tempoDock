@@ -28,6 +28,13 @@ SELECT count(*) FROM error_issues WHERE service_id = +?;
 INSERT INTO error_counts (issue_id, hour, count) VALUES (?, ?, ?)
 ON CONFLICT (issue_id, hour) DO UPDATE SET count = count + excluded.count;
 
+-- name: ListBusyErrorIssues :many
+-- Which of some issues had at least min_count errors in an hour since
+-- from_hour, with their busiest such hour: the ones that may spike.
+SELECT issue_id, CAST(max(count) AS INTEGER) AS count FROM error_counts
+WHERE hour >= +sqlc.arg(from_hour) AND count >= +sqlc.arg(min_count) AND issue_id IN (sqlc.slice(ids))
+GROUP BY issue_id;
+
 -- name: GetErrorTarget :one
 -- Where a service's errors go: its environment, project and org (with
 -- their names, for alerts), the server it runs on, its active release's

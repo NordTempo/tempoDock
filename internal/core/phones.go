@@ -300,12 +300,12 @@ func phonePush(d store.PhoneDevice, group []apitypes.AlertNotification) expoMess
 }
 
 // phoneText is a push's title and one line for n: the alert's title
-// (without the error text a new error quotes) and where it is. Neither
+// (without the error text an error alert quotes) and where it is. Neither
 // carries the alert's message or command, which can quote logs.
 func phoneText(n apitypes.AlertNotification) (title, line string) {
 	a := n.Alert
 	title = a.Title
-	if a.Kind == apitypes.AlertNewError || a.Kind == apitypes.AlertErrorRegressed {
+	if a.Kind == apitypes.AlertNewError || a.Kind == apitypes.AlertErrorRegressed || a.Kind == apitypes.AlertErrorSpike {
 		title, _, _ = strings.Cut(title, ": ")
 	}
 	switch n.Event {
