@@ -656,3 +656,21 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 		t.Fatalf("releases without since = %+v", list.Releases)
 	}
 }
+
+// The error issues read a release's health check path from its sealed
+// config, to tell a failed deploy's probe 404s from its app's errors.
+func TestErrorIssuesHealthPath(t *testing.T) {
+	h := newHarness(t)
+	svc := h.serviceID(h.service("web", apitypes.CreateServiceRequest{}))
+	cfg, err := h.c.sealConfig(releaseConfig{HealthCheckPath: "/health"}, svc, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := h.c.store.CreateRelease(h.ctx, store.CreateReleaseParams{ServiceID: svc, Number: 2, Source: "image", Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (errorIssuesHost{h.c}).HealthPath(rel); got != "/health" {
+		t.Fatalf("health path %q, want /health", got)
+	}
+}
