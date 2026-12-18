@@ -1,10 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useCloneEnvironment } from "../../data/mutations";
-import { useProjectOverview, useSession } from "../../data/queries";
-import type { Clone, EnvironmentKind } from "../../data/types";
+import {
+  queries,
+  useIsOperator,
+  useProjectOverview,
+  useServersIfOperator,
+  useSession,
+} from "../../data/queries";
+import type { Clone, EnvironmentKind, Server } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { plural } from "../../ui/format";
+import { bytes, plural } from "../../ui/format";
 import { Button, Check } from "../../ui/kit";
 import { kindLabel } from "../../ui/status";
 import {
@@ -34,7 +41,8 @@ const kinds = [
  * `dock environment create` and `dock environment clone` side by side:
  * a name, a kind, and whether it starts empty or as a copy of another
  * environment (ADR 0022). Into the other kind, a clone leaves literal
- * values behind unless an admin ticks "copy values".
+ * values behind unless an admin ticks "copy values". Operators may pick
+ * the server instead of automatic placement.
  */
 export function NewEnvironment({
   project,
@@ -64,8 +72,11 @@ export function NewEnvironment({
   );
   const [deploy, setDeploy] = useState(false);
   const [copyValues, setCopyValues] = useState(false);
+  const [picked, setPicked] = useState("");
 
   const effective = kind ?? kindOf(name);
+  const placement = usePlacement(project, effective);
+  const server = placement.fits(picked) ? picked : "";
   const source = environments.find((e) => e.name === from);
   const cloning = start === "clone" && !!source;
   const cross = cloning && source.kind !== effective;
@@ -83,9 +94,10 @@ export function NewEnvironment({
 
   const kindFlag =
     effective === kindOf(name) ? "" : ` --kind ${kindLabel[effective]}`;
+  const serverFlag = server ? ` --server ${server}` : "";
   const cli = cloning
-    ? `dock environment clone ${from} ${name || "<name>"}${kindFlag}${deploy ? " --deploy" : ""}${cross && copyValues ? " --copy-values" : ""} -p ${project}`
-    : `dock environment create ${name || "<name>"}${kindFlag} -p ${project}`;
+    ? `dock environment clone ${from} ${name || "<name>"}${kindFlag}${serverFlag}${deploy ? " --deploy" : ""}${cross && copyValues ? " --copy-values" : ""} -p ${project}`
+    : `dock environment create ${name || "<name>"}${kindFlag}${serverFlag} -p ${project}`;
   const pending = create.isPending || clone.isPending;
 
   return (
@@ -100,13 +112,14 @@ export function NewEnvironment({
             env: { project, environment: from },
             name,
             kind: effective,
+            server: server || undefined,
             deploy,
             copy_values: isAdmin && cross && copyValues,
           });
           return;
         }
         create.mutate(
-          { project, name, kind: effective },
+          { project, name, kind: effective, server: server || undefined },
           {
             onSuccess: async () => {
               await navigate({
@@ -142,6 +155,26 @@ export function NewEnvironment({
           />
           <span className="text-xs text-mut">never changes</span>
         </Group>
+        {placement.servers.length > 0 && (
+          <Group label="Server">
+            <select
+              aria-label="Server"
+              value={server}
+              onChange={(e) => setPicked(e.target.value)}
+              className="field py-[5px] font-mono"
+            >
+              <option value="">automatic</option>
+              {placement.servers.map((s) => {
+                const why = placement.unfit(s);
+                return (
+                  <option key={s.id} value={s.name} disabled={!!why}>
+                    {s.name} · {why || `${bytes(free(s))} free`}
+                  </option>
+                );
+              })}
+            </select>
+          </Group>
+        )}
         {environments.length > 0 && (
           <Group label="Start">
             <Choice
@@ -190,7 +223,12 @@ export function NewEnvironment({
         <span className="col-start-2 text-xs text-mut">
           {cloning
             ? "Services, settings, variables and new empty volumes. No domains, releases or backups."
-            : "No services yet. Placed on a server automatically."}
+            : "No services yet."}{" "}
+          {placement.servers.length === 0
+            ? cloning
+              ? ""
+              : "Placed on a server automatically."
+            : placement.where(server, name, kindLabel[effective])}
         </span>
       </Fields>
       <Footer
@@ -203,6 +241,56 @@ export function NewEnvironment({
       />
     </form>
   );
+}
+
+const free = (s: Server) =>
+  Math.max(0, s.memory_bytes - s.reserved_memory_bytes);
+
+/**
+ * Where a new environment of kind goes, for operators (the only ones who
+ * see servers; for everyone else `servers` is empty): the servers to
+ * pick from, why one can't take it (placement's rules, except that the
+ * project's own server for the kind always can), and what a pick means.
+ */
+function usePlacement(project: string, kind: EnvironmentKind) {
+  const operator = useIsOperator();
+  const environments = useProjectOverview(project).environments.map(
+    (e) => e.environment,
+  );
+  const servers = useServersIfOperator().filter((s) => s.status !== "revoked");
+  const placed = useQuery({
+    ...queries.placements(project),
+    enabled: operator,
+  }).data?.find((p) => p.kind === kind)?.server;
+  const unfit = (s: Server) => {
+    if (s.name === placed) return "";
+    if (s.status !== "online") return s.status;
+    const accepts =
+      kind === "production" ? s.accepts_production : s.accepts_non_production;
+    if (!accepts) return `no ${kindLabel[kind]}`;
+    return s.disabled_for_placement ? "disabled for placement" : "";
+  };
+  const there = environments
+    .filter((e) => e.kind === kind && e.server === placed)
+    .map((e) => e.name);
+  return {
+    servers,
+    unfit,
+    fits: (name: string) =>
+      !!name && servers.some((s) => s.name === name && !unfit(s)),
+    where: (server: string, name: string, kindWords: string) => {
+      if (!placed)
+        return server
+          ? `Later ${kindWords} environments follow it there.`
+          : "Placed on a server automatically.";
+      if (!server)
+        return there.length > 0
+          ? `Goes to ${placed}, with ${there.join(", ")}.`
+          : `Goes to ${placed}.`;
+      if (server === placed) return "";
+      return `Only ${name || "it"} goes to ${server}; later ${kindWords} environments still go to ${placed}.`;
+    },
+  };
 }
 
 const names = (vs: Clone["skipped"]) =>

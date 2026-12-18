@@ -29,7 +29,8 @@ environment of that kind exists:
 dock project pin shop --kind production --server vps-2
 ```
 
-Or name the server when you create or clone an environment, which puts
+Or name the server when you create or clone an environment (the New
+environment dialog's Server, or `--server`), which puts
 that one environment there (and its kind's later ones, if the project
 has no server for the kind yet). The server has to accept the kind, be
 online and not be disabled for placement, unless it is the project's
