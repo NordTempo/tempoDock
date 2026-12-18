@@ -125,7 +125,7 @@ func TestCancelWhileWaitingForTheRegistry(t *testing.T) {
 	p.withRegistry(&fakeRegistry{})
 	p.buildsProduction("homelab")
 	web := p.createService("production", "web", apitypes.CreateServiceRequest{})
-	release, err := p.c.holdRegistry()
+	release, err := p.c.regUpkeep.Hold()
 	if err != nil {
 		t.Fatal(err)
 	}

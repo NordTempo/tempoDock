@@ -103,7 +103,7 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	c.uptime.Kick()
 	c.kickJobs()
 	c.backupSched.Kick()
-	c.maybePruneRegistry()
+	c.regUpkeep.MaybePrune()
 	out := apitypes.ProjectDeleted{Project: p.Name, Environments: len(d.envs), Services: len(d.svcs), Volumes: d.volumes(), Notes: notes}
 	c.audit(ctx, a, "project.delete", &p, nil, p.Name, archiveSummary(fmt.Sprintf("deleted archived project %s for good: %s, %s, %s and their history; its activity stays",
 		p.Name, count(out.Environments, "environment"), count(out.Services, "service"), count(out.Volumes, "volume")), notes))

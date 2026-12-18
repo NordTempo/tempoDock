@@ -360,9 +360,10 @@ func TestArchiveOnUnreachableServer(t *testing.T) {
 }
 
 // Archived services keep no release a rollback or restore could need, so
-// their images leave the registry's and the servers' keep sets, and the
-// archive starts a registry prune and a prune of the server's images
-// that names them: a test project can be removed for good.
+// their images leave the registry's and the servers' keep sets: the
+// archive starts a prune of the server's images that names them, and the
+// next registry prune keeps only the live services' images. A test
+// project can be removed for good.
 func TestArchiveReleasesImages(t *testing.T) {
 	p, _ := labPool(t)
 	reg := &fakeRegistry{}
@@ -392,9 +393,6 @@ func TestArchiveReleasesImages(t *testing.T) {
 		t.Fatalf("before the archive: digests %v, image IDs %v", digests, ids)
 	}
 
-	p.c.images.mu.Lock()
-	p.c.images.lastPrune = time.Time{} // the deploys' prune was just now
-	p.c.images.mu.Unlock()
 	if _, err := p.c.ArchiveService(p.ctx, testSystem, web); err != nil {
 		t.Fatal(err)
 	}
@@ -403,8 +401,8 @@ func TestArchiveReleasesImages(t *testing.T) {
 		t.Fatalf("after archiving web: digests %v (web %s, api %s), image IDs %v", digests, webRel.ImageDigest, apiRel.ImageDigest, ids)
 	}
 	waitOps(t, p.rt, "prune images keep="+apiRel.ImageID+" repos="+p.c.reg.Host()+"/dock/p unneeded="+webRel.ImageID)
-	// The archive prunes the registry, keeping only api's image. A deploy's
-	// own background prune can take the hourly slot first; then prune again
+	// The next prune keeps only api's image. The deploys' own background
+	// prune may still hold the registry; prune again until one runs
 	// (anything from now on keeps only api).
 	deadline := time.Now().Add(5 * time.Second)
 	for !slices.Contains(reg.Ops(), "prune keep="+apiRel.ImageDigest) {
@@ -412,12 +410,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 			t.Fatalf("registry ops: %v", reg.Ops())
 		}
 		time.Sleep(20 * time.Millisecond)
-		p.c.images.mu.Lock()
-		if !p.c.images.pruning {
-			p.c.images.lastPrune = time.Time{}
-		}
-		p.c.images.mu.Unlock()
-		p.c.maybePruneRegistry()
+		_, _ = p.c.PruneRegistry(p.ctx, testSystem)
 	}
 }
 
@@ -441,10 +434,11 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			p.c.images.mu.Lock()
-			pruning := p.c.images.pruning
-			p.c.images.mu.Unlock()
-			if !pruning {
+			info, err := p.c.GetRegistry(p.ctx, testSystem)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !info.Pruning {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -556,11 +550,11 @@ func TestReconnectReconcilesServer(t *testing.T) {
 func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 	p, lab := labPool(t)
 	reg := &fakeRegistry{pruned: 1}
+	// A rollback window of one: the second deploy removes release 1's
+	// images, and the registry's prune keeps one release a service.
+	p.opts.Config.Defaults.KeepReleases = 1
 	p.withRegistry(reg)
 	p.buildsProduction("homelab")
-	// A rollback window of one: the second deploy removes release 1's
-	// images. Set before deploying, since deploys read it as they finish.
-	p.c.cfg.Defaults.KeepReleases = 1
 	web := ServiceRef{"shop", "production", "web"}
 	p.createService("production", "web", apitypes.CreateServiceRequest{})
 

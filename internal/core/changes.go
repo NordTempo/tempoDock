@@ -590,7 +590,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 	}
 	if len(archived) > 0 {
 		notes, _ := c.finishArchive(ctx, archived)
-		c.maybePruneRegistry()
+		c.regUpkeep.MaybePrune()
 		for _, as := range archived {
 			c.audit(ctx, a, "service.archive", &as.project, &as.env, as.String(), archiveSummary("archived service (staged); volumes kept", notes))
 		}

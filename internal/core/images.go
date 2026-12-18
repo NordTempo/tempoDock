@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/distribution/reference"
@@ -31,42 +30,16 @@ import (
 //
 // Upkeep runs after deploys and archives, never on a timer: a service's
 // images past its rollback window are removed from its server (and its
-// builder), and at most once per registryPruneEvery the registry drops
-// manifests no release keeps, then collects their blobs. Archived
+// builder), and at most once an hour the registry drops manifests no
+// release keeps, then collects their blobs (registryupkeep). Archived
 // services keep no release (they can't be rolled back or restored), so
 // their images leave the registry with the next prune. Both only touch
 // images the platform made (build tags and registry references), never
 // CI images.
 
-const registryPruneEvery = time.Hour
-
 const imageSweep = 3
 
 const buildTagPrefix = node.BuildTagPrefix
-
-type imageUpkeep struct {
-	gate registryGate
-
-	mu        sync.Mutex
-	pruning   bool
-	lastPrune time.Time
-
-	collect bool
-
-	lastPruned int
-	lastErr    string
-
-	lastSkipped []string
-
-	migration  *apitypes.RegistryMigration
-	migrateIDs [2]*int64
-}
-
-func (u *imageUpkeep) migrating() bool { return u.migration != nil && u.migration.Running }
-
-func (c *Core) useRegistry(ctx context.Context) (release func(), err error) {
-	return c.images.gate.use(ctx)
-}
 
 func repoOf(ref, host string) string {
 	ref = strings.TrimPrefix(ref, host+"/")
@@ -349,115 +322,6 @@ func (c *Core) imageNames(r store.Release) []string {
 		}
 	}
 	return names
-}
-
-var errPruneYielded = errors.New("the prune stopped early for a build or pull that needs the registry; the next prune goes on")
-
-func (c *Core) maybePruneRegistry() {
-	if c.reg == nil {
-		return
-	}
-	ctx, yield := context.WithCancel(c.ctx)
-	u := &c.images
-	u.mu.Lock()
-	due := !u.pruning && time.Since(u.lastPrune) >= registryPruneEvery && u.gate.tryHold(yield)
-	u.pruning = u.pruning || due
-	u.mu.Unlock()
-	if !due {
-		yield()
-		return
-	}
-	c.wg.Add(1)
-	c.goCaught("pruning the registry", func() {
-		defer c.wg.Done()
-		defer yield()
-		_, _ = c.pruneRegistry(ctx)
-	})
-}
-
-func (c *Core) pruneRegistry(ctx context.Context) (n int, err error) {
-	u := &c.images
-	var skipped []error
-	defer func() {
-		if err != nil && ctx.Err() != nil && c.ctx.Err() == nil {
-			err = errPruneYielded
-		}
-		u.gate.release()
-		if errors.Is(err, errPruneYielded) {
-			u.mu.Lock()
-			u.pruning, u.lastPruned = false, n
-			u.mu.Unlock()
-			c.log.Info("registry prune stopped early: a build or pull needs the registry; the next prune goes on")
-			return
-		}
-		if err != nil {
-			c.log.Warn("registry prune", "err", err)
-		}
-		for _, e := range skipped {
-			c.log.Warn("registry prune skipped an image", "err", e)
-		}
-		u.mu.Lock()
-		u.pruning, u.lastPruned, u.lastErr = false, n, ""
-		if err != nil {
-			u.lastErr = err.Error()
-		} else {
-			u.lastPrune = time.Now()
-			u.lastSkipped = nil
-			for _, e := range skipped {
-				u.lastSkipped = append(u.lastSkipped, e.Error())
-			}
-		}
-		u.mu.Unlock()
-
-		switch {
-		case err != nil:
-			c.connectionFailed(ctx, "registry:prune", "registry:prune", "The registry's prune is failing",
-				fmt.Sprintf("Pruning old images from the platform registry failed: %v. Its storage keeps growing until a prune works; the next deploy tries again.", err), "dock registry prune")
-		case len(skipped) > 0:
-			c.connectionFailed(ctx, "registry:prune", "registry:prune", "The registry's prune skipped images it couldn't read",
-				fmt.Sprintf("The prune passed over what it couldn't read or delete, and pruned the rest: %s. Those images stay in storage until a prune gets through them; the next one tries again. One that keeps failing is likely an object stuck in the registry's bucket.", skippedSummary(skipped)), "dock registry prune")
-		default:
-			c.connectionWorks(ctx, "registry:prune")
-		}
-	}()
-	keep, err := c.store.ListKeptDigests(ctx, int64(c.keepReleases()))
-	if err != nil {
-		return 0, err
-	}
-	if len(keep) == 0 {
-		return 0, nil
-	}
-	n, skipped, err = c.reg.Prune(ctx, keep)
-	u.mu.Lock()
-	collect := u.collect || n > 0
-	u.collect = collect
-	u.mu.Unlock()
-	if n > 0 {
-		c.log.Info("registry: pruned images no release keeps", "manifests", n)
-	}
-	if err != nil || !collect {
-		return n, err
-	}
-	if err := c.reg.GarbageCollect(ctx); err != nil {
-		return n, fmt.Errorf("garbage collection: %w", err)
-	}
-	u.mu.Lock()
-	u.collect = false
-	u.mu.Unlock()
-	return n, nil
-}
-
-func skippedSummary(skipped []error) string {
-	const shown = 3
-	parts := make([]string, 0, shown)
-	for _, e := range skipped[:min(len(skipped), shown)] {
-		parts = append(parts, e.Error())
-	}
-	s := strings.Join(parts, "; ")
-	if more := len(skipped) - shown; more > 0 {
-		s += fmt.Sprintf("; and %d more (see the daemon's log)", more)
-	}
-	return s
 }
 
 func (c *Core) keepReleases() int { return max(c.cfg.Defaults.KeepReleases, 1) }

@@ -20,6 +20,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
+	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -736,13 +737,13 @@ func TestArchiveServiceResolvesAlerts(t *testing.T) {
 func TestRegistryBucketAlert(t *testing.T) {
 	h := newHarness(t)
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "degraded", Bad: 9, Calls: 64, Waiting: 3, WaitingBytes: 412 << 20})
-	a := h.openAlert(registryBucketAlertKey, true)
+	a := h.openAlert(registryupkeep.BucketAlertKey, true)
 	if a.Severity != string(apitypes.SeverityWarning) || !strings.Contains(a.Message, "9 of the last 64 calls") {
 		t.Fatalf("degraded alert = %+v", a)
 	}
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "failing", Refusing: "spool", WaitingBytes: 20 << 30})
 	deadline := time.Now().Add(5 * time.Second)
-	for a = h.openAlert(registryBucketAlertKey, true); a.Severity != string(apitypes.SeverityCritical); a = h.openAlert(registryBucketAlertKey, true) {
+	for a = h.openAlert(registryupkeep.BucketAlertKey, true); a.Severity != string(apitypes.SeverityCritical); a = h.openAlert(registryupkeep.BucketAlertKey, true) {
 		if time.Now().After(deadline) {
 			t.Fatalf("refusing alert = %+v", a)
 		}
@@ -752,7 +753,7 @@ func TestRegistryBucketAlert(t *testing.T) {
 		t.Errorf("title = %q", a.Title)
 	}
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "healthy"})
-	h.openAlert(registryBucketAlertKey, false)
+	h.openAlert(registryupkeep.BucketAlertKey, false)
 }
 
 // The vulnerability alert setting says whether the org has a channel of

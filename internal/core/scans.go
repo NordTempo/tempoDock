@@ -36,7 +36,7 @@ func (h scansHost) HoldRegistry(ctx context.Context, ref string) (release func()
 	if _, ok := h.c.inRegistry(ref); !ok {
 		return func() {}, nil
 	}
-	return h.c.useRegistry(ctx)
+	return h.c.regUpkeep.Use(ctx)
 }
 
 func (h scansHost) VulnAlerts(ctx context.Context, scan store.ImageScan, rematched bool, fresh map[scans.FindingKey]bool, serviceID int64) {

@@ -17,7 +17,7 @@ import (
 var (
 	// registryWait bounds waiting for the platform registry while a
 	// migration or a storage change holds it; a prune yields within
-	// seconds (registryGate).
+	// seconds (registryupkeep.Service.Use).
 	registryWait = 10 * time.Minute
 	// pullWait bounds pulling an image onto the release's server.
 	pullWait = 30 * time.Minute
@@ -64,15 +64,14 @@ func (d *deployment) within(ctx context.Context, phase stalledPhase, fn func(con
 // under registryWait. While a prune or migration holds it the release
 // says so: the step would otherwise show nothing at all.
 func (d *deployment) registry(ctx context.Context) (release func(), err error) {
-	gate := &d.c.images.gate
-	if gate.busy() {
+	if d.c.regUpkeep.Busy() {
 		d.event(ctx, "Waiting for the platform registry: it is being pruned or its images are moving (`dock registry`)")
 	}
 	err = d.within(ctx, stalledPhase{what: "waiting for the platform registry", limit: registryWait, code: apitypes.CodeBuildFailed,
 		hint: "it was busy (its images moving to other storage, or a storage change); `dock registry` says what it does"},
 		func(ctx context.Context) error {
 			var err error
-			release, err = gate.use(ctx)
+			release, err = d.c.regUpkeep.Use(ctx)
 			return err
 		})
 	return release, err
