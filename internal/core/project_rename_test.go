@@ -236,7 +236,8 @@ func TestRenameProjectPreservesOpenAlerts(t *testing.T) {
 }
 
 // Alert updates queued before a rename must not revert the live label.
-// Closed occurrences remain snapshots, not current-name views.
+// Closed occurrences remain snapshots, not current-name views, and keep
+// their project, so only those who see it hear they closed.
 func TestRenameProjectQueuedAlertEvent(t *testing.T) {
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
@@ -264,5 +265,8 @@ func TestRenameProjectQueuedAlertEvent(t *testing.T) {
 	event = <-sub.ch
 	if event.Project != "shop" || event.Alert.Project != "shop" {
 		t.Fatalf("closed snapshot changed: %+v", event.Event)
+	}
+	if event.projectID != ss.project.ID {
+		t.Fatalf("closed alert's event lost its project: %d, want %d", event.projectID, ss.project.ID)
 	}
 }

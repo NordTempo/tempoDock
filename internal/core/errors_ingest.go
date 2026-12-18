@@ -479,11 +479,14 @@ func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 }
 
 // endSpikeAlerts resolves the spike alerts of issues no longer spiking,
-// once an hour: within an hour counts only grow, so a spike can't end.
+// once an hour (again on the next tick if a read failed): within an hour
+// counts only grow, so a spike can't end.
 func (c *Core) endSpikeAlerts(ctx context.Context, now time.Time) {
-	if hour := now.Truncate(time.Hour).Unix(); c.spikesChecked.Swap(hour) == hour {
+	hour := now.Truncate(time.Hour).Unix()
+	if c.spikesChecked.Load() == hour {
 		return
 	}
+	checked := true
 	open := c.alerting.Find(func(a store.Alert) bool {
 		return a.Kind == string(apitypes.AlertErrorSpike) && strings.HasPrefix(a.Key, errorAlertKey)
 	})
@@ -499,15 +502,20 @@ func (c *Core) endSpikeAlerts(ctx context.Context, now time.Time) {
 		case err == nil && issueState(r.ErrorIssue, now) == apitypes.ErrorOngoing:
 			if spike, err = c.issueSpike(ctx, r.ErrorIssue, now); err != nil {
 				c.log.Warn("errors: read an issue's counts", "issue", issue, "err", err)
+				checked = false
 				continue
 			}
 		case err != nil && !store.IsNotFound(err):
 			c.log.Warn("errors: read a spiking issue", "issue", issue, "err", err)
+			checked = false
 			continue
 		}
 		if spike == nil {
 			c.alerting.Resolve(ctx, a.Key, now)
 		}
+	}
+	if checked {
+		c.spikesChecked.Store(hour)
 	}
 }
 

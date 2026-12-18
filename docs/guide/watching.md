@@ -83,8 +83,8 @@ so an issue survives a deploy. An issue is **new** for its first day,
 **spiking** while its last hour has at least 20 errors and 10 times its
 usual rate, **regressed** when it comes back after being resolved, and
 **resolved** by a person or by itself after 7 days without an error.
-New, regressed and spiking issues alert; a spike's alert resolves when
-the spike ends.
+New, regressed and spiking issues alert, at most 3 open at a time per
+service; a spike's alert resolves when the spike ends.
 An error you never want to see again you **ignore**: it keeps counting,
 but it never shows among the open issues, regresses or alerts.
 
