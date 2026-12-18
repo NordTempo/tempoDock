@@ -702,7 +702,7 @@ func (d *deployment) fail(ctx context.Context, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 
-	c.stops.mark(releaseKey{d.ss.svc.ID, d.rel.Number}, now())
+	c.errorIssues.Stopped(d.ss.svc.ID, d.rel.Number, now())
 
 	var captured containerCapture
 	if !canceled {

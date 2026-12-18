@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -210,7 +211,7 @@ func TestErrorIssuesNameTheirLatestTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := now()
-	h.c.issues.add(web.Service, "0123456789abcdef", pendingError{source: apitypes.ErrorFromLogs, title: "QueryFailedError: timeout", count: 1, first: at, last: at, release: 1})
+	h.c.errorIssues.Add(web.Service, "0123456789abcdef", errorissues.Error{Source: apitypes.ErrorFromLogs, Title: "QueryFailedError: timeout", Count: 1, First: at, Last: at, Release: 1})
 	h.c.errorsTick(h.ctx, at)
 	list, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
 	if err != nil || len(list.Issues) != 1 {

@@ -581,7 +581,7 @@ func (c *Core) forwardOnce(sp spoolOf) error {
 			}
 			c.overBudget(res, "events", "site_day_events")
 			c.sitewatch.Forwarded(ctx, res, b.Events)
-			c.frontendErrors(serverID, b.Events)
+			c.errorIssues.Frontend(serverID, b.Events)
 		}
 		if err := rt.AckSpool(ctx, sp.spool, b.Position, b.Count); err != nil {
 

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -93,7 +93,7 @@ func TestLogErrorsBecomeIssues(t *testing.T) {
 	if panicked.Count != 1 || panicked.Culprit != "main.total (/app/cart.go:42)" {
 		t.Fatalf("panic issue = %+v", panicked)
 	}
-	if got := charge.Trend[len(charge.Trend)-1]; len(charge.Trend) != errorTrendHours || got != 2 {
+	if got := charge.Trend[len(charge.Trend)-1]; len(charge.Trend) != errorissues.TrendHours || got != 2 {
 		t.Fatalf("trend = %v, want 2 in its last hour", charge.Trend)
 	}
 	if len(list.Facets) != 1 || list.Facets[0] != (apitypes.ErrorFacet{Project: "shop", Environment: "production", Service: "web", Issues: 2, New: 2, Events: 3}) {
@@ -116,14 +116,14 @@ func TestLogErrorsBecomeIssues(t *testing.T) {
 		t.Fatalf("release 1 new errors = %d, %v; want 2", rel.NewErrors, err)
 	}
 	// A day on, the alert resolves itself.
-	h.c.expireErrorAlerts(h.ctx, time.Now().Add(errorNewFor+time.Minute))
+	h.c.errorsTick(h.ctx, time.Now().Add(errorissues.NewFor+time.Minute))
 	h.openAlert(key, false)
 }
 
 // sinkError puts one log error of a service into the sink, as a
 // follower would.
 func (h *harness) sinkError(ref ServiceRef, title string, at time.Time) {
-	h.c.issues.add(h.serviceID(ref), "fp-"+title, pendingError{source: apitypes.ErrorFromLogs, title: title, count: 1, first: at, last: at, release: 1})
+	h.c.errorIssues.Add(h.serviceID(ref), "fp-"+title, errorissues.Error{Source: apitypes.ErrorFromLogs, Title: title, Count: 1, First: at, Last: at, Release: 1})
 }
 
 // A resolved issue leaves the open list; seen again, it regresses and
@@ -156,7 +156,7 @@ func TestErrorResolveAndRegress(t *testing.T) {
 	// It comes back in other words (its numbers changed): the alert says
 	// those.
 	at := time.Now()
-	h.c.issues.add(h.serviceID(web), "fp-db down", pendingError{source: apitypes.ErrorFromLogs, title: "db down on shard 2", count: 1, first: at, last: at, release: 1})
+	h.c.errorIssues.Add(h.serviceID(web), "fp-db down", errorissues.Error{Source: apitypes.ErrorFromLogs, Title: "db down on shard 2", Count: 1, First: at, Last: at, Release: 1})
 	back := h.errorsFor(ErrorFilter{}, 1).Issues[0]
 	if back.ID != issue.ID || back.State != apitypes.ErrorRegressed || back.Count != 2 || back.ResolvedAt != nil {
 		t.Fatalf("regressed = %+v", back)
@@ -165,14 +165,14 @@ func TestErrorResolveAndRegress(t *testing.T) {
 		t.Fatalf("regression alert = %+v", a)
 	}
 
-	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorQuietFor+time.Hour)); err != nil {
+	if _, _, err := h.c.errorIssues.Retain(h.ctx, time.Now().Add(errorissues.QuietFor+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	quiet, err := h.c.GetError(h.ctx, testSystem, issue.ID)
 	if err != nil || quiet.State != apitypes.ErrorResolved || quiet.ResolvedBy != "" {
 		t.Fatalf("after 7 quiet days = %+v, %v", quiet.ErrorIssue, err)
 	}
-	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+	if _, _, err := h.c.errorIssues.Retain(h.ctx, time.Now().Add(errorissues.KeepFor+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.c.GetError(h.ctx, testSystem, issue.ID); CodeOf(err) != apitypes.CodeNotFound {
@@ -213,7 +213,7 @@ func TestErrorIgnore(t *testing.T) {
 	}
 	h.openAlert("errors:"+itoa(h.serviceID(web))+":regressed:"+itoa(issue.ID), false)
 
-	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+	if _, _, err := h.c.errorIssues.Retain(h.ctx, time.Now().Add(errorissues.KeepFor+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorIgnored {
@@ -234,59 +234,6 @@ func TestErrorIgnore(t *testing.T) {
 	}
 }
 
-// An issue is new for its first day, even in the release it started in;
-// after that it is ongoing.
-func TestErrorState(t *testing.T) {
-	at := time.Now()
-	for _, tc := range []struct {
-		age  time.Duration
-		want apitypes.ErrorState
-	}{
-		{age: time.Hour, want: apitypes.ErrorNew},
-		{age: 25 * time.Hour, want: apitypes.ErrorOngoing},
-	} {
-		r := issueRow{FirstRelease: 3, LastRelease: 3, FirstSeen: at.Add(-tc.age)}
-		if got := errorState(r, at); got != tc.want {
-			t.Errorf("%s old: %s, want %s", tc.age, got, tc.want)
-		}
-	}
-}
-
-// An issue spikes from the first hour of a run at 20 errors and 10
-// times its usual rate, if it is a day old; the hour running may still
-// be short of it.
-func TestErrorSpike(t *testing.T) {
-	at := time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
-	old := at.Add(-30 * 24 * time.Hour)
-	_, before := usualWindow(at)
-	weekOf := func(perHour int64) int64 { from, _ := usualWindow(at); return perHour * (before - from) / 3600 }
-	hour := func(i int) *time.Time { h := time.Unix(trendStart(at)+int64(i)*3600, 0).UTC(); return &h }
-	trend := func(tail ...int64) []int64 { return append(make([]int64, errorTrendHours-len(tail)), tail...) }
-	for _, tc := range []struct {
-		name  string
-		trend []int64
-		week  int64
-		first time.Time
-		want  *time.Time
-	}{
-		{"steady", trend(80, 90, 85), weekOf(84), old, nil},
-		{"jump", trend(3, 96, 412), weekOf(3), old, hour(22)},
-		{"hour running still low", trend(3, 96, 412, 5), weekOf(3), old, hour(21)},
-		{"too few", trend(0, 19), 0, old, nil},
-		{"new", trend(3, 96, 412), 0, at.Add(-3 * time.Hour), nil},
-		{"two days old, quiet before", trend(0, 40), 0, at.Add(-48 * time.Hour), hour(23)},
-	} {
-		got := errorSpike(tc.trend, tc.week, tc.first, at)
-		var since *time.Time
-		if got != nil {
-			since = &got.Since
-		}
-		if !reflect.DeepEqual(since, tc.want) {
-			t.Errorf("%s: spike since %v, want %v", tc.name, since, tc.want)
-		}
-	}
-}
-
 // An issue's usual rate comes from the week before its last two hours,
 // over the hours since it was first seen; the list and the issue flag
 // the spike in the hour running while the issue is open and not
@@ -298,7 +245,7 @@ func TestErrorUsualAndSpike(t *testing.T) {
 	h.sinkError(web, "context deadline exceeded", time.Now())
 	h.sinkError(web, "connection reset by peer", time.Now())
 	issues := h.errorsFor(ErrorFilter{}, 2).Issues
-	_, before := usualWindow(time.Now())
+	_, before := errorissues.UsualWindow(time.Now())
 	running := before + 3600
 	for _, i := range issues {
 		h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), i.ID)
@@ -343,7 +290,7 @@ func TestIssueSpikeAlert(t *testing.T) {
 	h.sinkError(web, "pool timeout", time.Now())
 	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
 	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), issue.ID)
-	_, before := usualWindow(time.Now())
+	_, before := errorissues.UsualWindow(time.Now())
 	for hr := before - 4*24*3600; hr < before; hr += 3600 {
 		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: hr, Count: 3}); err != nil {
 			t.Fatal(err)
@@ -351,7 +298,7 @@ func TestIssueSpikeAlert(t *testing.T) {
 	}
 	key := "errors:" + itoa(h.serviceID(web)) + ":spike:" + itoa(issue.ID)
 	burst := func() {
-		h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: 40, first: time.Now(), last: time.Now(), release: 1})
+		h.c.errorIssues.Add(h.serviceID(web), "fp-pool timeout", errorissues.Error{Source: apitypes.ErrorFromLogs, Title: "pool timeout", Count: 40, First: time.Now(), Last: time.Now(), Release: 1})
 		h.c.errorsTick(h.ctx, time.Now())
 	}
 	burst()
@@ -363,9 +310,9 @@ func TestIssueSpikeAlert(t *testing.T) {
 	if b := h.openAlert(key, true); b.ID != a.ID || b.UpdatedAt != a.UpdatedAt {
 		t.Fatalf("the spike going on changed its alert: %+v, was %+v", b, a)
 	}
-	h.c.endSpikeAlerts(h.ctx, time.Now().Add(time.Hour))
+	h.c.errorsTick(h.ctx, time.Now().Add(time.Hour))
 	h.openAlert(key, true)
-	h.c.endSpikeAlerts(h.ctx, time.Now().Add(3*time.Hour))
+	h.c.errorsTick(h.ctx, time.Now().Add(3*time.Hour))
 	h.openAlert(key, false)
 }
 
@@ -418,7 +365,7 @@ func TestErrorIgnoreEnds(t *testing.T) {
 	}
 	seen(apitypes.ErrorIgnored)
 	h.openAlert(regressed, false)
-	_, before := usualWindow(time.Now())
+	_, before := errorissues.UsualWindow(time.Now())
 	for hr := before - 3*24*3600; hr < before; hr += 3600 {
 		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: hr, Count: 3}); err != nil {
 			t.Fatal(err)
@@ -426,7 +373,7 @@ func TestErrorIgnoreEnds(t *testing.T) {
 	}
 	spike := "errors:" + svc + ":spike:" + itoa(issue.ID)
 	burst := func(n int64) {
-		h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: n, first: time.Now(), last: time.Now(), release: 1})
+		h.c.errorIssues.Add(h.serviceID(web), "fp-pool timeout", errorissues.Error{Source: apitypes.ErrorFromLogs, Title: "pool timeout", Count: n, First: time.Now(), Last: time.Now(), Release: 1})
 		h.c.errorsTick(h.ctx, time.Now())
 	}
 	burst(40)
@@ -463,7 +410,7 @@ func TestErrorIgnoreRetention(t *testing.T) {
 		}
 	}
 	h.exec("UPDATE error_issues SET ignored_until = ? WHERE id = ?", time.Now().Add(-time.Minute).UTC(), ids["until time"])
-	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+	if _, _, err := h.c.errorIssues.Retain(h.ctx, time.Now().Add(errorissues.KeepFor+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	for title, id := range ids {
@@ -552,8 +499,8 @@ func TestTrafficAndFrontendErrors(t *testing.T) {
 			strconv.FormatUint(group, 10) + `}}`
 	}
 	batch := line(255) + "\n" + `{"t":1,"s":1,"sv":1,"k":1,"p":"/"}` + "\n" + line(255) + "\n"
-	h.c.frontendErrors(h.c.localID, []byte(batch))
-	h.c.frontendErrors(h.c.localID+99, []byte(line(4096)))
+	h.c.errorIssues.Frontend(h.c.localID, []byte(batch))
+	h.c.errorIssues.Frontend(h.c.localID+99, []byte(line(4096)))
 	list := h.errorsFor(ErrorFilter{Project: "shop", Environment: "production", Service: "web"}, 2)
 	var fe apitypes.ErrorIssue
 	for _, i := range list.Issues {
@@ -586,7 +533,7 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 	h.c.sitewatch.Forwarded(h.ctx, analytics.WriteResult{NewErrors: []analytics.NewError{{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}}}, nil)
 	key := sitewatch.NewErrorKey + itoa(site) + ":00000000000000ff"
 	h.openAlert(key, true)
-	h.c.frontendErrors(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
+	h.c.errorIssues.Frontend(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
 		time.Now().UnixMilli(), site, svc, rel))
 	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
 	if _, err := h.c.ResolveError(h.ctx, testSystem, issue.ID); err != nil {
@@ -617,10 +564,10 @@ func TestErrorDetailWeek(t *testing.T) {
 	r, _ := analyticsRoute(h, "shop.example.com")
 	var site, svc, relID int64
 	_, _ = fmt.Sscanf(r.Tag, "%d.%d.%d", &site, &svc, &relID)
-	h.c.frontendErrors(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
+	h.c.errorIssues.Frontend(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
 		time.Now().UnixMilli(), site, svc, relID))
 	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
-	from, _ := usualWindow(time.Now())
+	from, _ := errorissues.UsualWindow(time.Now())
 	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: from + 3600, Count: 7}); err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +577,7 @@ func TestErrorDetailWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, at := len(d.Week), (from+3600-d.WeekFrom.Unix())/3600
-	if n != 7*24 || at < 0 || at > 1 || d.Week[at] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorTrendHours:], d.Trend) {
+	if n != 7*24 || at < 0 || at > 1 || d.Week[at] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorissues.TrendHours:], d.Trend) {
 		t.Fatalf("week = %v, trend %v", d.Week, d.Trend)
 	}
 	if len(d.Releases) != 1 || d.Releases[0].Number != rel.Number {
@@ -638,125 +585,6 @@ func TestErrorDetailWeek(t *testing.T) {
 	}
 	if d.Site != "shop.example.com" || d.Group != "00000000000000ff" {
 		t.Fatalf("site %q, group %q", d.Site, d.Group)
-	}
-}
-
-// A flood of distinct errors is bounded: the sink keeps 50 fingerprints
-// per service, a tick opens 10 issues per service, and a service has at
-// most three error alerts open. The flood goes into a sink of its own and
-// is written as a tick writes it, so the daemon's own statistics tick
-// (once a minute) can't take part of it midway.
-func TestErrorFloodIsBounded(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{})
-	h.deploy(web, "app:1")
-	var sink errorSink
-	at := time.Now()
-	for i := range 80 {
-		title := "error " + strconv.Itoa(i)
-		sink.add(h.serviceID(web), "fp-"+title, pendingError{source: apitypes.ErrorFromLogs, title: title, count: 1, first: at, last: at, release: 1})
-	}
-	batch, dropped := sink.take()
-	if len(batch) != maxPendingPerService || dropped != 80-maxPendingPerService {
-		t.Fatalf("pending = %d, dropped %d; want %d and %d", len(batch), dropped, maxPendingPerService, 80-maxPendingPerService)
-	}
-	events, err := h.c.writeErrors(h.ctx, batch, at.Add(errorQuiet))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range events {
-		h.c.issueAlert(h.ctx, e, at)
-	}
-	list, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
-	if err != nil || len(list.Facets) != 1 || list.Facets[0].Issues != maxNewIssues {
-		t.Fatalf("facets = %+v, %v; want %d issues", list.Facets, err, maxNewIssues)
-	}
-	prefix := "errors:" + itoa(h.serviceID(web)) + ":"
-	open := h.c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
-	if len(open) != errorAlertsPerService {
-		t.Fatalf("%d error alerts open, want %d", len(open), errorAlertsPerService)
-	}
-}
-
-// A release that fails its health check opens an issue for what its app
-// really logged, and none for the noise of the failed deploy: the app's
-// lines about Dock's probe getting a 404, and what it first wrote while
-// Dock stopped it. While it deploys its errors wait in the sink. The
-// probe's line in the release that is live is an issue.
-func TestFailedReleaseErrorsKeepTheRealOnes(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{})
-	h.deploy(web, "app:1")
-	svc := h.serviceID(web)
-	cfg, err := h.c.sealConfig(releaseConfig{HealthCheckPath: "/health"}, svc, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := h.c.store.CreateRelease(h.ctx, store.CreateReleaseParams{ServiceID: svc, Number: 2, Source: "image", Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now()
-	logged := func(title string, when time.Time) pendingError {
-		return pendingError{source: apitypes.ErrorFromLogs, title: title, count: 3, first: when, last: when, release: 2}
-	}
-	stop := at.Add(10 * time.Second)
-	add := func(sink *errorSink) {
-		sink.add(svc, "fp-probe", logged(`error: GET /health 404`, at))
-		sink.add(svc, "fp-crash", logged(`panic: no DATABASE_URL`, at))
-		sink.add(svc, "fp-other", logged(`error: GET /healthz 404 not found`, at))
-		sink.add(svc, "fp-shutdown", logged(`error: connection closed during shutdown`, stop.Add(time.Second)))
-	}
-	// Batches come from a sink of the test's own, so the daemon's
-	// statistics tick can't write one first; only held errors go back
-	// into the daemon's.
-	write := func(sink *errorSink) []issueEvent {
-		t.Helper()
-		batch, _ := sink.take()
-		events, err := h.c.writeErrors(h.ctx, batch, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return events
-	}
-	titles := func() []string {
-		t.Helper()
-		list, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out []string
-		for _, i := range list.Issues {
-			out = append(out, i.Title)
-		}
-		slices.Sort(out)
-		return out
-	}
-
-	var sink errorSink
-	add(&sink)
-	if events := write(&sink); len(events) != 0 || len(titles()) != 0 {
-		t.Fatalf("while release 2 deploys: %d alerts, issues %q; want none", len(events), titles())
-	}
-	h.c.stops.mark(releaseKey{svc, 2}, stop)
-	if err := h.c.store.FailRelease(h.ctx, store.FailReleaseParams{Error: "health check failed", ErrorCode: string(apitypes.CodeHealthCheckFailed), FinishedAt: new(at), ID: rel.ID}); err != nil {
-		t.Fatal(err)
-	}
-	// The held errors went back into the daemon's sink: the app's own
-	// become issues, the deploy's noise goes.
-	want := []string{`error: GET /healthz 404 not found`, `panic: no DATABASE_URL`}
-	if events := write(&h.c.issues); len(events) != 2 || !slices.Equal(titles(), want) {
-		t.Fatalf("after release 2 failed: %d alerts, issues %q; want 2 and %q", len(events), titles(), want)
-	}
-	if batch, _ := h.c.issues.take(); len(batch) != 0 {
-		t.Fatalf("a failed release's errors stay in the sink: %d", len(batch))
-	}
-
-	probe := logged(`error: GET /health 404`, at)
-	probe.release = 1
-	sink.add(svc, "fp-probe", probe)
-	if events := write(&sink); len(events) != 1 || len(titles()) != 3 {
-		t.Fatalf("in the live release: %d alerts, issues %q; want 1 alert and 3 issues", len(events), titles())
 	}
 }
 
@@ -800,7 +628,7 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 
 	quiet := issues[0].ID
 	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), quiet)
-	_, before := usualWindow(time.Now())
+	_, before := errorissues.UsualWindow(time.Now())
 	for hr := before - 4*24*3600; hr <= before+3600; hr += 3600 {
 		n := int64(3)
 		if hr > before {
@@ -826,5 +654,23 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 	}
 	if list, _ := h.c.ListErrors(h.ctx, ada, ErrorFilter{}); list.Releases != nil {
 		t.Fatalf("releases without since = %+v", list.Releases)
+	}
+}
+
+// The error issues read a release's health check path from its sealed
+// config, to tell a failed deploy's probe 404s from its app's errors.
+func TestErrorIssuesHealthPath(t *testing.T) {
+	h := newHarness(t)
+	svc := h.serviceID(h.service("web", apitypes.CreateServiceRequest{}))
+	cfg, err := h.c.sealConfig(releaseConfig{HealthCheckPath: "/health"}, svc, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := h.c.store.CreateRelease(h.ctx, store.CreateReleaseParams{ServiceID: svc, Number: 2, Source: "image", Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (errorIssuesHost{h.c}).HealthPath(rel); got != "/health" {
+		t.Fatalf("health path %q, want /health", got)
 	}
 }
