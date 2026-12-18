@@ -480,7 +480,7 @@ func TestErrorDetailWeek(t *testing.T) {
 		time.Now().UnixMilli(), site, svc, relID))
 	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
 	from, _ := usualWindow(time.Now())
-	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: from, Count: 7}); err != nil {
+	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: from + 3600, Count: 7}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -488,7 +488,8 @@ func TestErrorDetailWeek(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Week) != 7*24 || d.Week[0] != 7 || d.Week[len(d.Week)-1] != 1 || !slices.Equal(d.Week[len(d.Week)-errorTrendHours:], d.Trend) {
+	n := len(d.Week)
+	if n != 7*24 || d.Week[0]+d.Week[1] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorTrendHours:], d.Trend) {
 		t.Fatalf("week = %v, trend %v", d.Week, d.Trend)
 	}
 	if len(d.Releases) != 1 || d.Releases[0].Number != rel.Number {

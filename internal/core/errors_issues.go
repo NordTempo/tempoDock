@@ -236,13 +236,14 @@ func (c *Core) GetError(ctx context.Context, a Actor, id int64) (apitypes.ErrorI
 	if err != nil {
 		return apitypes.ErrorIssueDetail{}, err
 	}
-	d, err := c.errorDetail(ctx, r)
+	t := now()
+	d, err := c.errorDetail(ctx, r, t)
 	if err != nil {
 		return d, err
 	}
 	d.LatestTrace = c.errorTrace(ctx, r.ErrorIssue)
 	i := r.ErrorIssue
-	from, _ := usualWindow(now())
+	from, _ := usualWindow(t)
 	since := time.Unix(from, 0).UTC()
 	rels, err := c.store.ListServiceReleasesLive(ctx, store.ListServiceReleasesLiveParams{ServiceID: i.ServiceID, Since: &since, MaxRows: maxErrorReleases})
 	if err != nil {
@@ -278,8 +279,7 @@ func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.Tra
 	return &apitypes.TraceRef{ID: res.Trace.String(), At: time.UnixMicro(res.Start).UTC()}
 }
 
-func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apitypes.ErrorIssueDetail, error) {
-	t := now()
+func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow, t time.Time) (apitypes.ErrorIssueDetail, error) {
 	since := trendStart(t)
 	from, before := usualWindow(t)
 	counts, err := c.store.ListErrorIssueCounts(ctx, store.ListErrorIssueCountsParams{IssueID: r.ErrorIssue.ID, Hour: from})
@@ -405,7 +405,7 @@ func (c *Core) changeError(ctx context.Context, a Actor, id int64, action string
 			return apitypes.ErrorIssue{}, err
 		}
 	}
-	d, err := c.errorDetail(ctx, r)
+	d, err := c.errorDetail(ctx, r, now())
 	return d.ErrorIssue, err
 }
 
