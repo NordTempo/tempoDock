@@ -616,10 +616,11 @@ func TestPITRMoveDuringAFailingDeploy(t *testing.T) {
 	}
 }
 
-// TestPITRMoveAfterAFailedTurnOn: after the restart that turns
-// point-in-time restore on fails its health check, the old container,
-// which doesn't archive, stays live, and a backups move takes no base
-// backup from it.
+// TestPITRMoveAfterAFailedTurnOn: when the restart that turns
+// point-in-time restore on fails its health check after the old
+// container stopped, the old release comes back in a container that
+// archives, and a backups move takes the new archive's first base backup
+// from it.
 func TestPITRMoveAfterAFailedTurnOn(t *testing.T) {
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
@@ -642,10 +643,14 @@ func TestPITRMoveAfterAFailedTurnOn(t *testing.T) {
 	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseFailed {
 		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
 	}
+	h.until("release 1 runs again, archiving", func() bool {
+		spec, ok := h.rt.Spec(h.ctr(db, 1))
+		return ok && slices.Contains(h.rt.Running(), h.ctr(db, 1)) && pitr.Archives(spec, ss.svc.ID)
+	})
 	h.c.pitrAfterMove(h.ctx)
-	h.untilNoFirstBase(ss)
-	if n, seen := bases.taken(), bases.nonArchiving(); n > 0 || len(seen) > 0 {
-		t.Fatalf("%d base backups, while %v didn't archive; want none", n, seen)
+	h.until("the new archive's base backup", func() bool { return bases.taken() == 1 })
+	if seen := bases.nonArchiving(); len(seen) > 0 {
+		t.Fatalf("base backups ran while %v didn't archive", seen)
 	}
 }
 
