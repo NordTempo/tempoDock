@@ -29,10 +29,10 @@ per service. They come from the services' containers' logs (a stated
 error level, a stack trace, a panic), from the frontend errors Dock
 Analytics collects, and from minutes with many 5xx answers.
 
-New issues come first (first seen in the service's running release, or
-in the last 24 hours), then regressed ones (seen again after being
-resolved), then ongoing ones. --project, --environment and --service
-narrow the list; --service takes the linked project and environment.
+New issues come first (first seen in the last 24 hours), then regressed
+ones (seen again after being resolved), then ongoing ones. --project,
+--environment and --service narrow the list; --service takes the linked
+project and environment.
 Issues resolve by themselves after 7 days without an error. Ignored
 issues are resolved for good: --state resolved or all shows them.`,
 		Args: cobra.NoArgs,

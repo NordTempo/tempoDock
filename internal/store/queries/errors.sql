@@ -48,13 +48,11 @@ WHERE services.id = +?;
 -- 2 resolved ones.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.org_id = +sqlc.arg(org_id)
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
@@ -66,13 +64,11 @@ LIMIT +sqlc.arg(max_rows);
 -- ListOrgErrorIssues for one project.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.project_id = +sqlc.arg(project_id)
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
@@ -84,13 +80,11 @@ LIMIT +sqlc.arg(max_rows);
 -- ListOrgErrorIssues for one service.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.service_id = +sqlc.arg(service_id)
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
@@ -107,36 +101,30 @@ WHERE i.org_id = +sqlc.arg(org_id) AND i.last_seen >= +sqlc.arg(seen_since);
 
 -- name: ListErrorFacets :many
 -- An org's open issues per live service: how many, how many are new or
--- regressed (first seen since new_since, or in the service's active
--- release), and their errors since since_hour. environment '' is every
--- environment.
+-- regressed (first seen since new_since), and their errors since
+-- since_hour. environment '' is every environment.
 SELECT i.service_id, i.project_id, i.environment_id, p.name AS project, e.name AS environment, s.name AS service,
        count(*) AS issues,
-       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen >= sqlc.arg(new_since)
-                OR (i.first_release != 0 AND i.first_release = coalesce(r.number, 0))) AS INTEGER) AS new_issues,
+       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen >= sqlc.arg(new_since)) AS INTEGER) AS new_issues,
        CAST(sum((SELECT coalesce(sum(c.count), 0) FROM error_counts c
                  WHERE c.issue_id = i.id AND c.hour >= +sqlc.arg(since_hour))) AS INTEGER) AS events
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.org_id = +sqlc.arg(org_id) AND i.resolved_at IS NULL
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
 GROUP BY i.service_id;
 
 -- name: GetErrorIssue :one
--- One issue with its sample, where it is and its service's active
--- release number.
+-- One issue with its sample and where it is.
 SELECT sqlc.embed(error_issues), p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release,
        CAST(s.archived_at IS NOT NULL OR e.archived_at IS NOT NULL OR p.archived_at IS NOT NULL AS INTEGER) AS archived
 FROM error_issues
 JOIN services s ON s.id = error_issues.service_id
 JOIN environments e ON e.id = error_issues.environment_id
 JOIN projects p ON p.id = error_issues.project_id
-LEFT JOIN releases r ON r.service_id = error_issues.service_id AND r.status = 'active'
 WHERE error_issues.id = +?;
 
 -- name: ListErrorIssueCounts :many

@@ -79,8 +79,7 @@ errors from three places into issues:
 | Traffic | A minute in which at least 5 requests, and 5% of them, answered 5xx |
 
 Errors that differ only in numbers, IDs or line numbers are one issue,
-so an issue survives a deploy. An issue is **new** in its first release
-or day, **regressed** when it comes back after being resolved, and
+so an issue survives a deploy. An issue is **new** for its first day, **regressed** when it comes back after being resolved, and
 **resolved** by a person or by itself after 7 days without an error.
 An error you never want to see again you **ignore**: it keeps counting,
 but it never shows among the open issues, regresses or alerts.

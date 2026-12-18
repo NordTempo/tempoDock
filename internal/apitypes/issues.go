@@ -26,13 +26,12 @@ type ErrorState string
 
 // Error states, the order an issue list puts them in.
 const (
-	// ErrorNew: first seen in the service's active release, or in the
-	// last 24 hours.
+	// ErrorNew: first seen in the last 24 hours.
 	ErrorNew ErrorState = "new"
 	// ErrorRegressed: seen again after it was resolved (by a person, or
 	// by itself after 7 days without one).
 	ErrorRegressed ErrorState = "regressed"
-	// ErrorOngoing: seen before this release and still seen.
+	// ErrorOngoing: first seen more than 24 hours ago and still seen.
 	ErrorOngoing ErrorState = "ongoing"
 	// ErrorResolved: resolved and not seen since.
 	ErrorResolved ErrorState = "resolved"
