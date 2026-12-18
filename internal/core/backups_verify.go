@@ -102,7 +102,7 @@ func (c *Core) UpdateBackupChecks(ctx context.Context, a Actor, req apitypes.Upd
 		}
 	}
 	c.audit(ctx, a.platform(), "backup.configure", nil, nil, "backups", summary)
-	c.kickBackups()
+	c.backupSched.Kick()
 	return c.GetBackupSettings(ctx, a, false)
 }
 
@@ -127,6 +127,6 @@ func (c *Core) RunBackupChecks(ctx context.Context, a Actor) (apitypes.BackupSet
 		return apitypes.BackupSettings{}, err
 	}
 	c.audit(ctx, a.platform(), "backup.check", nil, nil, "backups", "started a check of the backups")
-	c.kickBackups()
+	c.backupSched.Kick()
 	return c.GetBackupSettings(ctx, a, false)
 }

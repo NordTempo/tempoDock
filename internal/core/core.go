@@ -33,6 +33,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
+	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
@@ -221,6 +222,7 @@ type Core struct {
 	sites        *sites.Service
 	jobrun       *jobrun.Runner
 	backupChecks *backupcheck.Service
+	backupSched  *backupsched.Service
 	retention    *retention
 
 	heartbeat heartbeat
@@ -449,6 +451,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if o.CutoverDrain > 0 {
 		c.drain = o.CutoverDrain
 	}
+	c.backupSched = backupsched.New(backupsched.Deps{Store: c.store, Log: c.log, Host: backupSchedHost{c}, Claims: c.claims})
 	c.alerting = alerts.New(alerts.Deps{Store: c.store, Log: c.log, Host: alertsHost{c}, Settle: time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
 	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})

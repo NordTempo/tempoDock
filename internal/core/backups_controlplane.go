@@ -73,7 +73,7 @@ func (c *Core) startControlPlaneBackup(ctx context.Context, a Actor, trigger str
 }
 
 func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlaneBackup) {
-	defer c.kickBackups()
+	defer c.backupSched.Kick()
 	res, err := c.controlPlaneJob(ctx, row)
 	c.claims.Release(claims.ControlPlane)
 	if ctx.Err() != nil {

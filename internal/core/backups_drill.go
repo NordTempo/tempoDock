@@ -133,7 +133,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 	c.wg.Add(1)
 	c.goCaught("running a restore drill", func() {
 		defer c.wg.Done()
-		defer c.kickBackups()
+		defer c.backupSched.Kick()
 		c.runDrill(c.ctx, ss, row, snap.SizeBytes, set)
 	})
 	return backupcheck.ToAPI(row, "", ss.svc.Name), nil

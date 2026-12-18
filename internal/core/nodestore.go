@@ -351,7 +351,7 @@ func (c *Core) reconnected(ctx context.Context, serverID int64) {
 		c.syncServerRecords(ctx, srv)
 	}
 	c.kickDomains()
-	c.kickBackups()
+	c.backupSched.Kick()
 	c.followServer(ctx, serverID)
 	c.kickJobs()
 	c.scans.Kick() // a builder, or a live CI image to pin, may be back (ADR 0074)

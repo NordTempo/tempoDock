@@ -95,7 +95,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 	} else {
 		c.afterActive(ctx, d.ss)
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff)
-		c.kickBackups()
+		c.backupSched.Kick()
 	}
 	if c.ctx.Err() == nil {
 

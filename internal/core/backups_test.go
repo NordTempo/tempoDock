@@ -518,14 +518,14 @@ func TestScheduledBackupRunsWhenDue(t *testing.T) {
 		return node.JobResult{Output: resticOutput("ffff6666", 1, "ffff6666")}, nil
 	})
 	id := h.serviceID(db)
-	if due, next, err := h.c.dueBackups(h.ctx); err != nil || len(due) != 0 || next.IsZero() {
+	if due, next, err := h.c.backupSched.Due(h.ctx); err != nil || len(due) != 0 || next.IsZero() {
 		t.Fatalf("new service: due %v, next %v, %v", due, next, err)
 	}
 	// Created two days ago: due now.
 	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE services SET created_at = ? WHERE id = ?", time.Now().UTC().Add(-48*time.Hour), id); err != nil {
 		t.Fatal(err)
 	}
-	h.c.kickBackups()
+	h.c.backupSched.Kick()
 	deadline := time.Now().Add(5 * time.Second)
 	var b apitypes.ServiceBackups
 	for {
@@ -544,7 +544,7 @@ func TestScheduledBackupRunsWhenDue(t *testing.T) {
 	if b.Runs[0].Trigger != "schedule" || b.Runs[0].CreatedBy != "system" {
 		t.Errorf("run = %+v", b.Runs[0])
 	}
-	due, _, err := h.c.dueBackups(h.ctx)
+	due, _, err := h.c.backupSched.Due(h.ctx)
 	if err != nil || len(due) != 0 || b.Schedule.NextAt == nil || time.Until(*b.Schedule.NextAt) > 25*time.Hour {
 		t.Fatalf("after the backup: due %v, next %v", due, b.Schedule.NextAt)
 	}
@@ -554,7 +554,7 @@ func TestScheduledBackupRunsWhenDue(t *testing.T) {
 	if _, err := h.c.UpdateBackupSchedule(h.ctx, testSystem, db, apitypes.UpdateBackupScheduleRequest{Enabled: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if _, next, _ := h.c.dueBackups(h.ctx); !next.IsZero() {
+	if _, next, _ := h.c.backupSched.Due(h.ctx); !next.IsZero() {
 		t.Errorf("disabled schedule still has a next run: %v", next)
 	}
 	on, hour := true, 5
