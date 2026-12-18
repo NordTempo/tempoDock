@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -38,6 +39,9 @@ type deployment struct {
 	stateful   bool
 	oldRemoved bool
 	oldStopped bool
+	// archives is whether its container archives WAL for point-in-time
+	// restore (ADR 0093).
+	archives bool
 	// cancel is this deploy's registration with CancelRelease (ADR 0086).
 	cancel *deployRun
 
@@ -94,7 +98,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		d.fail(ctx, err)
 	} else {
 		c.afterActive(ctx, d.ss)
-		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff)
+		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff, d.archives)
 		c.backupSched.Kick()
 	}
 	if c.ctx.Err() == nil {
@@ -252,8 +256,10 @@ func (d *deployment) startContainer(ctx context.Context) (node.Container, error)
 		var ctr node.Container
 		err := d.within(ctx, stalledPhase{what: "starting the container", limit: startWait, code: apitypes.CodeDeployFailed,
 			hint: "the server's Docker didn't answer in time"}, func(ctx context.Context) error {
+			spec := c.containerSpec(d.ss, d.rel, d.cfg)
+			d.archives = pitr.Archives(spec, d.ss.svc.ID)
 			var err error
-			ctr, err = d.rt.Start(ctx, c.containerSpec(d.ss, d.rel, d.cfg))
+			ctr, err = d.rt.Start(ctx, spec)
 			return err
 		})
 		switch {

@@ -7,6 +7,7 @@
 package pitr
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,8 +205,19 @@ func ArchiverHost(serviceID int64) string {
 func ArchiveFlags(serviceID int64) []string {
 	return []string{
 		"-c", "archive_mode=on", "-c", "archive_timeout=" + strconv.Itoa(archiveTimeout), "-c", "wal_recycle=off",
-		"-c", "archive_command=" + node.ProbePath + " wal-push " + ArchiverHost(serviceID) + ":" + strconv.Itoa(walarchive.Port) + " %p %f",
+		"-c", archiveCommand(serviceID),
 	}
+}
+
+func archiveCommand(serviceID int64) string {
+	return "archive_command=" + node.ProbePath + " wal-push " + ArchiverHost(serviceID) + ":" + strconv.Itoa(walarchive.Port) + " %p %f"
+}
+
+// Archives reports whether a database's container starts with
+// ArchiveFlags: it archives to the database's archiver.
+func Archives(spec node.ContainerSpec, serviceID int64) bool {
+	cmd := archiveCommand(serviceID)
+	return slices.Contains(spec.Args, cmd) || strings.Contains(spec.Cmd, cmd)
 }
 
 // RunsPostgres reports whether a start command runs the Postgres image's

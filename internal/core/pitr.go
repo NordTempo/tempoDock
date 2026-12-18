@@ -480,8 +480,14 @@ func (c *Core) undoTurn(ctx context.Context, ss svcScope, was store.Pitr, existe
 	return nil
 }
 
-func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
-	if !c.pitr.On(ss.svc.ID) {
+// pitrAfterActive follows a database's release going live: off when it
+// is the restart that turns point-in-time restore off, archives when its
+// container archives. One that archives keeps its archiver running and
+// gets its archive generation's first base backup; one that doesn't
+// takes none, even when it was turned on since: the restart that turns
+// it on starts a container that archives, and takes it then.
+func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off, archives bool) {
+	if !archives || !c.pitr.On(ss.svc.ID) {
 		if off {
 			_ = c.pitrOffDone(ctx, ss)
 		}
@@ -552,6 +558,10 @@ func (c *Core) pitrNeedsBucket(ctx context.Context, name string, kind apitypes.S
 	return nil
 }
 
+// pitrAfterMove starts a new archive generation for each database with
+// point-in-time restore on, once the backups moved. Its first base
+// backup comes now, or, with a release in flight (a turn-on's restart),
+// when that release goes live in a container that archives.
 func (c *Core) pitrAfterMove(ctx context.Context) {
 	if err := c.store.DetachBaseBackupsWAL(ctx); err != nil {
 		c.log.Warn("detach base backups from their WAL", "err", err)
@@ -570,7 +580,9 @@ func (c *Core) pitrAfterMove(ctx context.Context) {
 			continue
 		}
 		c.pitrNewGeneration(ctx, ss)
-		c.pitrAfterActive(ctx, ss, false)
+		if _, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); store.IsNotFound(err) {
+			c.pitrAfterActive(ctx, ss, false, true)
+		}
 	}
 }
 
