@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/twofactor"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -15,31 +16,6 @@ const (
 	adaPasswd  = "correct horse battery"
 	testClient = "192.0.2.1"
 )
-
-func TestTOTPCodes(t *testing.T) {
-	// RFC 6238 appendix B, SHA-1, cut to six digits.
-	key := []byte("12345678901234567890")
-	for _, tc := range []struct {
-		unix int64
-		code string
-	}{{59, "287082"}, {1111111109, "081804"}, {1234567890, "005924"}, {2000000000, "279037"}} {
-		if got := totpCode(key, tc.unix/totpPeriod); got != tc.code {
-			t.Errorf("code at %d = %s, want %s", tc.unix, got, tc.code)
-		}
-	}
-
-	at := time.Unix(1234567890, 0)
-	step := totpStep(at)
-	for d, ok := range map[int64]bool{-2: false, -1: true, 0: true, 1: true, 2: false} {
-		got, matched := matchTOTP(key, totpCode(key, step+d), at)
-		if matched != ok || (ok && got != step+d) {
-			t.Errorf("drift %d steps: matched %v at step %d, want %v", d, matched, got, ok)
-		}
-	}
-	if _, ok := matchTOTP(key, "12345", at); ok {
-		t.Error("a 5-digit code matched")
-	}
-}
 
 // freshLimits gives every address its full sign-in budget again: these
 // tests sign in more often than one person could in a minute.
@@ -95,13 +71,13 @@ func addTOTPStep(t *testing.T, h *harness, s signedIn) ([]byte, []string, int64)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := totpEncoding.DecodeString(setup.Secret)
+	key, err := twofactor.Encoding.DecodeString(setup.Secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The setup's code is spent: sign-ins need a later step.
-	spent := totpStep(now()) - 1
-	added, err := h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: setup.Ceremony, Code: totpCode(key, spent)})
+	spent := twofactor.Step(now()) - 1
+	added, err := h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: setup.Ceremony, Code: twofactor.Code(key, spent)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +95,7 @@ func TestTOTPSecondFactor(t *testing.T) {
 	h := newHarness(t)
 	first := adaSession(t, h)
 	key, codes, spent := addTOTPStep(t, h, first)
-	if len(codes) != recoveryCodeCount {
+	if len(codes) != twofactor.RecoveryCodeCount {
 		t.Fatalf("recovery codes: %v", codes)
 	}
 	// The first factor ends the user's other sessions; this one now counts
@@ -138,10 +114,10 @@ func TestTOTPSecondFactor(t *testing.T) {
 
 	_, err = h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: "000000"}, testClient)
 	wantCode(t, "wrong code", err, apitypes.CodeUnauthorized)
-	_, err = h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: totpCode(key, spent)}, testClient)
+	_, err = h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: twofactor.Code(key, spent)}, testClient)
 	wantCode(t, "the setup's code again", err, apitypes.CodeUnauthorized)
 
-	code := totpCode(key, totpStep(now()))
+	code := twofactor.Code(key, twofactor.Step(now()))
 	done, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: code}, testClient)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +207,7 @@ func TestSensitiveActionsNeedARecentStepUp(t *testing.T) {
 	freshLimits(h)
 	wantCode(t, "password step-up", h.c.Reauth(h.ctx, s.a, apitypes.Verification{Password: adaPasswd}, testClient), apitypes.CodeValidation)
 	wantCode(t, "recovery code step-up", h.c.Reauth(h.ctx, s.a, apitypes.Verification{RecoveryCode: codes[0]}, testClient), apitypes.CodeValidation)
-	if err := h.c.Reauth(h.ctx, s.a, apitypes.Verification{Code: totpCode(key, totpStep(now()))}, testClient); err != nil {
+	if err := h.c.Reauth(h.ctx, s.a, apitypes.Verification{Code: twofactor.Code(key, twofactor.Step(now()))}, testClient); err != nil {
 		t.Fatal(err)
 	}
 	if err := create(session(t, h, s.secret)); err != nil {
@@ -413,7 +389,7 @@ func TestCodeGuesserCantLockOutTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("owner's password: %v", err)
 	}
-	if _, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: totpCode(key, totpStep(now()))}, testClient); err != nil {
+	if _, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: twofactor.Code(key, twofactor.Step(now()))}, testClient); err != nil {
 		t.Fatalf("owner's code: %v", err)
 	}
 }
@@ -432,29 +408,6 @@ func TestLockDecisionsNeedAStepUp(t *testing.T) {
 	wantCode(t, "unlocking from a stale session", err, apitypes.CodeReauthRequired)
 }
 
-func TestFactorWait(t *testing.T) {
-	at := time.Unix(1_800_000_000, 0)
-	for _, tc := range []struct {
-		failures int64
-		since    time.Duration
-		wait     time.Duration
-		locked   bool
-	}{
-		{9, 0, 0, false},
-		{10, 0, time.Second, false},
-		{12, time.Second, 3 * time.Second, false},
-		{40, 0, maxFactorWait, false},
-		{40, maxFactorWait, 0, false},
-		{100, 0, 0, true},
-	} {
-		last := at.Add(-tc.since)
-		wait, locked := factorWait(tc.failures, &last, at)
-		if wait != tc.wait || locked != tc.locked {
-			t.Errorf("%d failures, last %s ago: wait %s locked %v, want %s %v", tc.failures, tc.since, wait, locked, tc.wait, tc.locked)
-		}
-	}
-}
-
 // Codes from every sign-in count against one budget per user: a few in a
 // row slow the next try down, many lock codes until a password reset.
 func TestCodeGuessingHasAnOverallCap(t *testing.T) {
@@ -471,22 +424,22 @@ func TestCodeGuessingHasAnOverallCap(t *testing.T) {
 		_, err = h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: code}, testClient)
 		return err
 	}
-	for range factorBackoffAfter {
+	for range twofactor.BackoffAfter {
 		wantCode(t, "wrong code", tryCode("000000"), apitypes.CodeUnauthorized)
 	}
-	wantCode(t, "right code right after ten wrong ones", tryCode(totpCode(key, totpStep(now()))), apitypes.CodeRateLimited)
-	for range factorLockAt {
-		if _, err := h.store.FailFactor(h.ctx, store.FailFactorParams{Now: new(now().Add(-2 * maxFactorWait)), ID: s.a.UserID}); err != nil {
+	wantCode(t, "right code right after ten wrong ones", tryCode(twofactor.Code(key, twofactor.Step(now()))), apitypes.CodeRateLimited)
+	for range twofactor.LockAt {
+		if _, err := h.store.FailFactor(h.ctx, store.FailFactorParams{Now: new(now().Add(-2 * twofactor.MaxWait)), ID: s.a.UserID}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wantCode(t, "right code once locked", tryCode(totpCode(key, totpStep(now()))), apitypes.CodeForbidden)
+	wantCode(t, "right code once locked", tryCode(twofactor.Code(key, twofactor.Step(now()))), apitypes.CodeForbidden)
 
 	// A password reset lifts the lock, and a right code clears the count.
 	if _, err := h.c.ResetPassword(h.ctx, System, s.a.UserID, apitypes.ResetPasswordRequest{Password: adaPasswd}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tryCode(totpCode(key, totpStep(now()))); err != nil {
+	if err := tryCode(twofactor.Code(key, twofactor.Step(now()))); err != nil {
 		t.Fatalf("after a password reset: %v", err)
 	}
 	u, _ := h.store.GetUser(h.ctx, s.a.UserID)
@@ -524,8 +477,8 @@ func TestOneAppSetupPerUser(t *testing.T) {
 	if _, err := h.c.StartTOTP(h.ctx, s.a); err != nil {
 		t.Fatal(err)
 	}
-	key, _ := totpEncoding.DecodeString(first.Secret)
-	_, err = h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: first.Ceremony, Code: totpCode(key, totpStep(now()))})
+	key, _ := twofactor.Encoding.DecodeString(first.Secret)
+	_, err = h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: first.Ceremony, Code: twofactor.Code(key, twofactor.Step(now()))})
 	wantCode(t, "the replaced setup", err, apitypes.CodeExpired)
 	if n := len(h.c.ceremonies.m); n != 1 {
 		t.Fatalf("%d setups held, want 1", n)
