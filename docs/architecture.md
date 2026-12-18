@@ -422,7 +422,7 @@ internal/node/       runtime interface; docker/, build/ (BuildKit), caddy/, remo
 internal/cli/        Cobra commands, human and --json output
 internal/registry/   the platform registry next to the control plane; gateway/ in front of its bucket
 internal/analytics/  analytics events, store interface, client and ingest (stdlib only)
-internal/backup/     restic jobs; internal/cpbackup the control plane's own backup
+internal/restic/     restic jobs; internal/cpbackup the control plane's own backup
 internal/update/     finding and verifying releases; internal/updater applies them
 internal/cloudflare/ the slice of Cloudflare's API Dock uses
 internal/datapanel/  the Data panel's rules (policy, setup, changesets, masking, cursors) behind a Host interface core implements

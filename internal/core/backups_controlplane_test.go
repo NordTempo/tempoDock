@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -77,8 +77,8 @@ func TestControlPlaneBackup(t *testing.T) {
 	if done.Status != apitypes.BackupSucceeded || done.Snapshot != "cccc1111dddd" || done.SizeBytes != int64(archive.Len()) || done.Repository != "local" {
 		t.Fatalf("done = %+v", done)
 	}
-	if spec.Image != h.opts.Config.Backup.ResticImage || spec.Env["DOCK_TAG"] != backup.ControlPlaneTag ||
-		!strings.Contains(spec.Script, "--stdin-filename "+backup.ControlPlaneFile) || !strings.HasPrefix(spec.Network, "dock_jobs_") {
+	if spec.Image != h.opts.Config.Backup.ResticImage || spec.Env["DOCK_TAG"] != restic.ControlPlaneTag ||
+		!strings.Contains(spec.Script, "--stdin-filename "+restic.ControlPlaneFile) || !strings.HasPrefix(spec.Network, "dock_jobs_") {
 		t.Errorf("job = %+v", spec)
 	}
 	names := map[string]bool{}

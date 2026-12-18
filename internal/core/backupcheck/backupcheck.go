@@ -19,11 +19,11 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -36,7 +36,7 @@ type Host interface {
 	// Settings are the platform's backup settings, Repository resolved.
 	Settings(ctx context.Context) (store.BackupSetting, error)
 	// Repo opens the repository the settings point at.
-	Repo(ctx context.Context, set store.BackupSetting) (backup.Repo, error)
+	Repo(ctx context.Context, set store.BackupSetting) (restic.Repo, error)
 	// Runtime is a connected server's runtime, or nil when it is offline.
 	Runtime(serverID int64) node.Runtime
 	// Audit records what the system did to the backups.
@@ -81,7 +81,7 @@ type Target struct {
 
 // AlertKey is the key of the alert a failed check of t raises.
 func AlertKey(t Target) string {
-	return fmt.Sprintf("backup-check:%d:%s", t.ServerID, backup.Label(t.Repository))
+	return fmt.Sprintf("backup-check:%d:%s", t.ServerID, restic.Label(t.Repository))
 }
 
 // Due is when a check (or restore drill) whose last run is last falls
@@ -112,7 +112,7 @@ func Due(last *store.BackupCheck, hour int, started time.Time, loc *time.Locatio
 // where it ran, when known.
 func ToAPI(r store.BackupCheck, server, service string) apitypes.BackupCheck {
 	return apitypes.BackupCheck{
-		ID: r.ID, Kind: r.Kind, Server: server, Service: service, Repository: backup.Label(r.Repository),
+		ID: r.ID, Kind: r.Kind, Server: server, Service: service, Repository: restic.Label(r.Repository),
 		Snapshot: r.SnapshotID, Trigger: r.Trigger, Status: apitypes.BackupStatus(r.Status),
 		Error: r.Error, Detail: r.Detail, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
@@ -326,7 +326,7 @@ func (s *Service) run(ctx context.Context, t Target, row store.BackupCheck) *sto
 	if srv, err := s.d.Store.GetServer(ctx, t.ServerID); err == nil {
 		server = srv.Name
 	}
-	where := backup.Label(t.Repository)
+	where := restic.Label(t.Repository)
 	if t.Repository == "" {
 		where = "local on " + server
 	}
@@ -371,12 +371,12 @@ func (s *Service) job(ctx context.Context, t Target, id int64) error {
 	if err != nil {
 		return err
 	}
-	if backup.Label(set.Repository) != backup.Label(t.Repository) {
+	if restic.Label(set.Repository) != restic.Label(t.Repository) {
 		return errors.New("the backups moved to other storage meanwhile")
 	}
 	_, err = s.d.Jobs.Restic(ctx, t.ServerID, rt, repo, node.JobSpec{
 		Name: fmt.Sprintf("dock_backup_check_%d", id), Image: s.d.ResticImage,
-		Labels: node.Labels{ControlPlane: s.d.Install}, Script: backup.VerifyScript, Env: repo.Env(),
+		Labels: node.Labels{ControlPlane: s.d.Install}, Script: restic.VerifyScript, Env: repo.Env(),
 	})
 	return err
 }

@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
 )
@@ -274,11 +274,11 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan p
 		return "", err
 	}
 	user := cmp.Or(keep["POSTGRES_USER"], "postgres")
-	env := backup.PITRRestoreEnv(repo, plan.cfg.Env(nil), plan.base.SnapshotID, plan.base.WalStart, plan.base.WalSegmentBytes, plan.target, user)
+	env := restic.PITRRestoreEnv(repo, plan.cfg.Env(nil), plan.base.SnapshotID, plan.base.WalStart, plan.base.WalSegmentBytes, plan.target, user)
 	env["PGPASSWORD"] = keep["POSTGRES_PASSWORD"]
 	spec := node.JobSpec{
 		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_pitr%d", to.project.ID, to.env.ID, to.svc.ID, rowID),
-		Image: t.image, Labels: c.labels(to, 0), Env: env, Script: backup.PITRRestoreScript,
+		Image: t.image, Labels: c.labels(to, 0), Env: env, Script: restic.PITRRestoreScript,
 		Network: networkName(to.envScope), Dock: true,
 		Mounts: []node.Mount{{Volume: vol, Path: t.mountPath}},
 	}

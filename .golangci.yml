@@ -77,6 +77,16 @@ linters:
               desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only; put the rest in internal/analytics/ingest or the store's module"
             - pkg: golang.org
               desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only"
+        libraries:
+          # Libraries for one tool (restic, S3, the WAL archive) that
+          # Dock's features build on: they know the tool, not Dock's state.
+          files:
+            - "**/internal/restic/**"
+            - "**/internal/s3/**"
+            - "**/internal/walarchive/**"
+          deny:
+            - pkg: github.com/NordTempo/tempoDock/internal/store
+              desc: "a tool library takes what it needs from its caller: read and write the database in internal/core and pass the values in"
     # A command's output goes through output.IO (g.io), whose writers run()
     # points cobra at, so --json, --json-file and tests see all of it.
     forbidigo:

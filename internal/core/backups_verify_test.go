@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // waitCheck waits until the repository's latest check has finished.
@@ -41,7 +41,7 @@ func TestRepositoryCheck(t *testing.T) {
 	damaged.Store(true)
 	h.rt.OnJob(func(s node.JobSpec) (node.JobResult, error) {
 		switch {
-		case s.Script != backup.VerifyScript:
+		case s.Script != restic.VerifyScript:
 			return node.JobResult{Output: resticOutput("aaaa1111", 1, "aaaa1111")}, nil
 		case damaged.Load():
 			return node.JobResult{ExitCode: 1, Output: "Fatal: repository contains errors\n"}, nil

@@ -13,10 +13,10 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/docker"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // The volume backup and restore scripts on real Docker and restic (ADR
@@ -24,7 +24,7 @@ import (
 // the backup holds and removes what was added since, leaves a volume the
 // backup doesn't hold alone, and changes nothing when the service lost a
 // volume the backup holds. Manual backups keep their own last
-// backup.KeepManual, next to the scheduled ones.
+// restic.KeepManual, next to the scheduled ones.
 func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -67,18 +67,18 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	run := func(script string, env map[string]string, mounts ...node.Mount) node.JobResult {
 		t.Helper()
 		jobs++
-		mounts = append(mounts, node.Mount{Volume: bin, Path: backup.BinDir}, node.Mount{Volume: repoVol, Path: backup.LocalPath})
+		mounts = append(mounts, node.Mount{Volume: bin, Path: restic.BinDir}, node.Mount{Volume: repoVol, Path: restic.LocalPath})
 		res, err := rt.RunJob(ctx, node.JobSpec{Name: fmt.Sprintf("%s-%d", prefix, jobs), Image: image, Labels: labels, Script: script, Env: env, Mounts: mounts})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
 	}
-	if res := run(backup.InstallScript, nil); res.ExitCode != 0 {
+	if res := run(restic.InstallScript, nil); res.ExitCode != 0 {
 		t.Fatalf("install restic: %+v", res)
 	}
 	at := func(vol, name string) node.Mount {
-		return node.Mount{Volume: vol, Path: backup.VolumesPath + "/" + name}
+		return node.Mount{Volume: vol, Path: restic.VolumesPath + "/" + name}
 	}
 	files, data, extra := volume("files"), volume("data"), volume("extra")
 	const list = `cd /volumes && find files data | sort | while read f; do stat -c '%n %u:%g %a %s' "$f"; done`
@@ -88,16 +88,16 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	}
 	want := run(list, nil, at(files, "files"), at(data, "data")).Output
 
-	repo := backup.Repo{Password: "pw"}
-	src := backup.Source{Kind: apitypes.BackupVolume, ServiceID: 5}
-	script, err := backup.BackupScript(apitypes.BackupVolume)
+	repo := restic.Repo{Password: "pw"}
+	src := restic.Source{Kind: apitypes.BackupVolume, ServiceID: 5}
+	script, err := restic.BackupScript(apitypes.BackupVolume)
 	if err != nil {
 		t.Fatal(err)
 	}
-	take := func(manual bool) backup.Result {
+	take := func(manual bool) restic.Result {
 		t.Helper()
-		res := run(script, backup.BackupEnv(src, repo, backup.Retention{Daily: 7, Weekly: 4, Monthly: 6}, manual), at(files, "files"), at(data, "data"))
-		got, err := backup.ParseBackup(res.Output)
+		res := run(script, restic.BackupEnv(src, repo, restic.Retention{Daily: 7, Weekly: 4, Monthly: 6}, manual), at(files, "files"), at(data, "data"))
+		got, err := restic.ParseBackup(res.Output)
 		if res.ExitCode != 0 || err != nil {
 			t.Fatalf("backup: %v %+v", err, res)
 		}
@@ -109,10 +109,10 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 		at(files, "files"), at(data, "data"), at(extra, "extra")); res.ExitCode != 0 {
 		t.Fatalf("change: %+v", res)
 	}
-	env := backup.RestoreEnv(first.SnapshotID, backup.Source{}, repo)
+	env := restic.RestoreEnv(first.SnapshotID, restic.Source{}, repo)
 
 	// The service lost the volume data: nothing is touched.
-	res := run(backup.VolumeRestoreScript, env, at(files, "files"))
+	res := run(restic.VolumeRestoreScript, env, at(files, "files"))
 	if res.ExitCode == 0 || !strings.Contains(res.Output, "the volume data, which the service no longer has") {
 		t.Fatalf("restore without a volume the backup holds: %+v", res)
 	}
@@ -120,7 +120,7 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 		t.Fatalf("a refused restore changed the volume: %q", out)
 	}
 
-	res = run(backup.VolumeRestoreScript, env, at(files, "files"), at(data, "data"), at(extra, "extra"))
+	res = run(restic.VolumeRestoreScript, env, at(files, "files"), at(data, "data"), at(extra, "extra"))
 	if res.ExitCode != 0 || !strings.Contains(res.Output, "the volume extra isn't in the backup") {
 		t.Fatalf("restore: %+v", res)
 	}
@@ -133,12 +133,12 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 
 	// Manual backups keep their own last KeepManual; the scheduled one of
 	// the same day stays next to them.
-	var last backup.Result
-	for range backup.KeepManual + 1 {
+	var last restic.Result
+	for range restic.KeepManual + 1 {
 		last = take(true)
 	}
-	if len(last.Kept) != backup.KeepManual+1 {
-		t.Fatalf("kept %d snapshots, want the scheduled one and %d manual: %v", len(last.Kept), backup.KeepManual, last.Kept)
+	if len(last.Kept) != restic.KeepManual+1 {
+		t.Fatalf("kept %d snapshots, want the scheduled one and %d manual: %v", len(last.Kept), restic.KeepManual, last.Kept)
 	}
 	found := false
 	for _, id := range last.Kept {

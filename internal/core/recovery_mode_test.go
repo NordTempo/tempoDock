@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // recover restarts the harness's daemon in recovery mode, as after
@@ -48,14 +48,14 @@ func (h *harness) recover(lose bool) string {
 }
 
 // listed is how the repository lists ref's newest snapshot to a recovery
-// (backup.NewestScript).
+// (restic.NewestScript).
 func (h *harness) listed(ref ServiceRef, snapshot string, at time.Time) string {
 	h.t.Helper()
 	ss, err := h.c.serviceFor(h.ctx, testSystem, ref, apitypes.ScopeRead, "testing")
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return fmt.Sprintf("\"time\":%q\n\"tags\":[%q]\n\"id\":%q\n", at.Format(time.RFC3339), backup.Tag(ss.svc.ID), snapshot)
+	return fmt.Sprintf("\"time\":%q\n\"tags\":[%q]\n\"id\":%q\n", at.Format(time.RFC3339), restic.Tag(ss.svc.ID), snapshot)
 }
 
 // The plan of a recovery names each stateful service's newest backup in
@@ -69,7 +69,7 @@ func TestRecoveryPlanAndMode(t *testing.T) {
 	// The bucket holds a backup taken after the control plane's own: the
 	// restored database doesn't know it, the plan does.
 	const recorded, snap = "aaaa1111aaaa", "dddd4444dddd"
-	listing := backup.NewestMarker + "\n" + h.listed(db, snap, time.Now())
+	listing := restic.NewestMarker + "\n" + h.listed(db, snap, time.Now())
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
 		switch {
 		case strings.Contains(spec.Name, "_backup"):
@@ -172,7 +172,7 @@ func TestRecoveryRun(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "app:1")
 	files := h.volumeService("files")
-	listing := backup.NewestMarker + "\n" + h.listed(db, "aaaa1111aaaa", time.Now()) + h.listed(files, "aaaa1111aaaa", time.Now())
+	listing := restic.NewestMarker + "\n" + h.listed(db, "aaaa1111aaaa", time.Now()) + h.listed(files, "aaaa1111aaaa", time.Now())
 	var steps []string
 	var mu sync.Mutex
 	step := func(s string) {
@@ -259,7 +259,7 @@ func TestRecoveryRunFailedFillAndNoBackup(t *testing.T) {
 	h := newHarness(t)
 	h.offBoxBackups()
 	files := h.volumeService("files")
-	listing := backup.NewestMarker + "\n" + h.listed(files, "cccc3333cccc", time.Now())
+	listing := restic.NewestMarker + "\n" + h.listed(files, "cccc3333cccc", time.Now())
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
 		switch {
 		case strings.Contains(spec.Name, "_backup"):

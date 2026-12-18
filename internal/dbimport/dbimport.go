@@ -19,7 +19,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // Format is a dump's format, as Open finds it.
@@ -376,7 +376,7 @@ func (d *Dump) Env(t Target) map[string]string {
 	case RedisRDB:
 		return map[string]string{"DOCK_DATA": t.DataDir}
 	case LibSQLSQL:
-		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, backup.LibSQLToken: t.Password, backup.LibSQLReplace: "1"}
+		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, restic.LibSQLToken: t.Password, restic.LibSQLReplace: "1"}
 	}
 	return nil
 }
@@ -394,7 +394,7 @@ func (d *Dump) Script() string {
 	case RedisRDB:
 		return shell + redisLoad
 	case LibSQLSQL:
-		return shell + "cat > /tmp/dock-libsql-load.pl <<'PERL'\n" + backup.LibSQLLoad + "PERL\nperl /tmp/dock-libsql-load.pl\n"
+		return shell + "cat > /tmp/dock-libsql-load.pl <<'PERL'\n" + restic.LibSQLLoad + "PERL\nperl /tmp/dock-libsql-load.pl\n"
 	}
 	return ""
 }

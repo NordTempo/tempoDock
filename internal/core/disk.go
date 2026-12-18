@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -182,7 +182,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 		}
 	}
 
-	var backups, snapshots, dockVolumes, cacheBytes, otherVolumes, scanDB, restic int64
+	var backups, snapshots, dockVolumes, cacheBytes, otherVolumes, scanDB, toolBytes int64
 	for _, v := range du.Volumes {
 		switch {
 		case v.ControlPlane != "" && v.ControlPlane != c.install:
@@ -195,12 +195,12 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 			add(apitypes.DiskDock, node.MemoryAnalyticsStore, "Dock Analytics' events and replays, volume "+v.Name, v.Bytes, 0)
 		case v.Role == node.VolumeTraces:
 			add(apitypes.DiskDock, node.MemoryTraceStore, "spans and app metrics, volume "+v.Name, v.Bytes, 0)
-		case strings.HasPrefix(v.Name, backup.LocalVolumePrefix):
+		case strings.HasPrefix(v.Name, restic.LocalVolumePrefix):
 			backups += v.Bytes
 		case strings.HasPrefix(v.Name, snapshotVolumePrefix):
 			snapshots += v.Bytes
 		case jobrun.ToolVolume(v.Name):
-			restic += v.Bytes
+			toolBytes += v.Bytes
 		case v.Service != "":
 			name, ok := names[v.Service]
 			if !ok {
@@ -242,7 +242,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	add(apitypes.DiskDock, diskPartScanDB, "Grype's database for image scans; downloaded again if removed", scanDB-leftovers, 0)
 	add(apitypes.DiskDock, "local backups", "restic repository on this server, not off-box", backups, 0)
 	add(apitypes.DiskDock, "volume snapshots", "copies of volumes kept on this server (dock volume snapshot)", snapshots, 0)
-	add(apitypes.DiskDock, "backup tool", "the restic (and rclone) binaries backups run", restic, 0)
+	add(apitypes.DiskDock, "backup tool", "the restic (and rclone) binaries backups run", toolBytes, 0)
 	add(apitypes.DiskDock, "other volumes", "Dock's other volumes", dockVolumes, 0)
 	add(apitypes.DiskOther, "volumes not Dock's", "", du.OtherVolumes+otherVolumes, 0)
 

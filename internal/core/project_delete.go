@@ -13,8 +13,8 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -466,8 +466,8 @@ func keptBackupNotes(rows []store.ListProjectKeptBackupsRow) []string {
 		var tags, find []string
 		for _, r := range rows[:end] {
 			n += r.Snapshots
-			tags = append(tags, backup.Tag(r.ServiceID))
-			find = append(find, backup.Tag(r.ServiceID), backup.ManualTag(r.ServiceID))
+			tags = append(tags, restic.Tag(r.ServiceID))
+			find = append(find, restic.Tag(r.ServiceID), restic.ManualTag(r.ServiceID))
 		}
 		rows = rows[end:]
 		stay := "stay"
