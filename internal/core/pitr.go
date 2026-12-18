@@ -134,6 +134,31 @@ func (c *Core) pitrRestartFailed(ctx context.Context, ss svcScope, rel store.Rel
 		ss.svc.Name, rel.Number, ss.svc.Name))
 }
 
+// pitrOnFailed settles a turn-on whose restart release failed, before
+// the failed deploy brings the old release back, as pitrRestartFailed
+// does a turn-off. With the old container stopped, the turn-on stands:
+// the old release comes back in a container that archives. With it still
+// running, nothing ever archived: point-in-time restore goes back off,
+// its row as it was stored before the turn-on (off, or none) and its
+// archiver removed, and the audit log says the turn-on failed.
+func (c *Core) pitrOnFailed(ctx context.Context, ss svcScope, rel store.Release, oldStopped bool, was store.Pitr, existed bool) {
+	if oldStopped {
+		return
+	}
+	unlock := c.pitr.HoldTurn(ss.svc.ID)
+	c.pitr.SetOn(ss.svc.ID, false)
+	was.Enabled = false
+	err := c.undoTurn(ctx, ss, was, existed, true)
+	unlock()
+	msg := fmt.Sprintf(
+		"point-in-time restore of %s stays off: release %d, the restart that turns it on, failed before %s stopped, so it never archived; turn it on again once what failed the release is fixed",
+		ss.svc.Name, rel.Number, ss.svc.Name)
+	if err != nil {
+		msg += "; " + err.Error()
+	}
+	c.audit(ctx, System, "backup.pitr", &ss.project, &ss.env, ss.String(), msg)
+}
+
 func archiverName(ss svcScope) string {
 	return fmt.Sprintf("dock_p%d_e%d_s%d_wal", ss.project.ID, ss.env.ID, ss.svc.ID)
 }
@@ -411,10 +436,16 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		summary = "finished turning off point-in-time restore; its window ages out"
 	}
 	if turnOn || turnOff {
+		var onFailed func(context.Context, store.Release, bool)
+		if turnOn {
+			onFailed = func(ctx context.Context, rel store.Release, oldStopped bool) {
+				c.pitrOnFailed(ctx, ss, rel, oldStopped, stored, exists)
+			}
+		}
 		restarting, err := c.restartForPITR(ctx, a, ss, turnOff, func() {
 			c.pitr.SetOn(ss.svc.ID, next.Enabled)
 			c.pitr.SetLeaving(ss.svc.ID, turnOff)
-		})
+		}, onFailed)
 		if err != nil {
 			return apitypes.ServiceBackups{}, errors.Join(err, c.undoTurn(ctx, ss, stored, exists, turnOn))
 		}
@@ -436,8 +467,9 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 // restartForPITR restarts a database for a turn on or off, calling turn
 // once nothing else can start its container first: when its restart
 // release exists, or at once when it isn't running. Nothing turns when it
-// fails.
-func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off bool, turn func()) (restarting bool, err error) {
+// fails. onFailed, for a turn-on, settles it when the restart release
+// fails once it deploys.
+func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off bool, turn func(), onFailed func(context.Context, store.Release, bool)) (restarting bool, err error) {
 	active, err := c.restartable(ctx, ss)
 	if err != nil {
 		return false, err
@@ -452,13 +484,14 @@ func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off boo
 		}
 		turn()
 	}
-	if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, pitrOff: off, queued: queued}); err != nil {
+	if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, pitrOff: off, pitrOnFailed: onFailed, queued: queued}); err != nil {
 		return false, fmt.Errorf("restart %s with the new archive settings: %w", ss.svc.Name, err)
 	}
 	return true, nil
 }
 
-// undoTurn puts back what a turn whose restart couldn't start changed:
+// undoTurn puts back what a turn whose restart couldn't start changed,
+// or a turn-on whose restart failed before the old container stopped:
 // the row as it was stored (none if there was none) and, turning on, the
 // archiver. It runs to the end even when ctx, the request's, ended.
 func (c *Core) undoTurn(ctx context.Context, ss svcScope, was store.Pitr, existed, turnOn bool) error {
