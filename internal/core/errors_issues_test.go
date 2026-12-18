@@ -462,6 +462,44 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 	h.openAlert(key, false)
 }
 
+// One issue carries its week of hourly counts, its service's releases
+// that went live in that week and, for a browser error, the site and
+// group whose analytics say where it happened.
+func TestErrorDetailWeek(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	rel := h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var site, svc, relID int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d.%d", &site, &svc, &relID)
+	h.c.frontendErrors(h.c.localID, fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":4,"n":"x is undefined","p":"/cart","v":1,"er":{"ty":"TypeError","fr":"total (/assets/cart.js)","g":255}}`,
+		time.Now().UnixMilli(), site, svc, relID))
+	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
+	from, _ := usualWindow(time.Now())
+	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: from + 3600, Count: 7}); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := h.c.GetError(h.ctx, testSystem, issue.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(d.Week)
+	if n != 7*24 || d.Week[0]+d.Week[1] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorTrendHours:], d.Trend) {
+		t.Fatalf("week = %v, trend %v", d.Week, d.Trend)
+	}
+	if len(d.Releases) != 1 || d.Releases[0].Number != rel.Number {
+		t.Fatalf("releases = %+v", d.Releases)
+	}
+	if d.Site != "shop.example.com" || d.Group != "00000000000000ff" {
+		t.Fatalf("site %q, group %q", d.Site, d.Group)
+	}
+}
+
 // A flood of distinct errors is bounded: the sink keeps 50 fingerprints
 // per service, a tick opens 10 issues per service, and a service has at
 // most three error alerts open. The flood goes into a sink of its own and

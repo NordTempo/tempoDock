@@ -98,6 +98,16 @@ type ErrorIssueDetail struct {
 	// whose exception has the issue's fingerprint, around the last time
 	// it was seen. Set for log errors while tracing is on.
 	LatestTrace *TraceRef `json:"latest_trace,omitempty" doc:"The newest trace with this error, while tracing is on"`
+	// Week is the last 7 days' counts, an hour each, oldest first; Trend
+	// is its last 24. Releases are the service's releases that went live
+	// in that week, newest first.
+	Week     []int64        `json:"week"`
+	Releases []ErrorRelease `json:"releases"`
+	// Site is the service's site for a browser error, and Group the
+	// error's group there: the site's analytics tell where it happened
+	// (GET /projects/{project}/sites/{site}/errors/{group}).
+	Site  string `json:"site,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 // ErrorFacet counts the open issues (not resolved) of one service, for

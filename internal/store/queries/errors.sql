@@ -205,3 +205,10 @@ WHERE p.org_id = +sqlc.arg(org_id) AND r.finished_at >= sqlc.arg(since) AND r.st
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
 ORDER BY r.finished_at DESC
 LIMIT +sqlc.arg(max_rows);
+
+-- name: ListServiceReleasesLive :many
+-- ListOrgReleasesLive for one service.
+SELECT number, source, finished_at FROM releases
+WHERE service_id = +sqlc.arg(service_id) AND finished_at >= sqlc.arg(since) AND status IN ('active', 'superseded')
+ORDER BY finished_at DESC
+LIMIT +sqlc.arg(max_rows);

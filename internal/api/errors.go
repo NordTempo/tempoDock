@@ -60,7 +60,7 @@ func registerErrors(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-error", Method: http.MethodGet, Path: Prefix + "/errors/{id}",
 		Summary: "Show an error issue", Tags: tags,
-		Description: "One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked) and its trend over 24 hours. Scope: read.",
+		Description: "One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked), its hourly counts over 7 days, its service's releases that went live in them and, for a browser error, the site whose analytics say where it happened. Scope: read.",
 	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssueDetail], error) {
 		return reply(s.core.GetError(ctx, actor, in.ID))
 	})
