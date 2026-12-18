@@ -121,7 +121,8 @@ func TestPhonePush(t *testing.T) {
 }
 
 // A group of alerts is one push that opens the Inbox; resolutions are
-// silent; an open access request carries Approve and Deny.
+// silent; an open access request carries Approve and Deny; an error
+// alert's push opens its issue.
 func TestPhonePushText(t *testing.T) {
 	d := store.PhoneDevice{PushToken: "ExponentPushToken[x]", Account: "acct"}
 	down := apitypes.Alert{ID: 4, Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityWarning, Title: "web is down", Server: "vps-1", Count: 3}
@@ -140,6 +141,10 @@ func TestPhonePushText(t *testing.T) {
 	}
 	if group.Title != "2 alerts" || group.Body != "web is down; Disk 91% full on vps-1" || group.Data.Alert != 0 || group.Priority != "high" {
 		t.Fatalf("group push = %+v", group)
+	}
+	spike := apitypes.Alert{ID: 7, Kind: apitypes.AlertErrorSpike, Title: "Error spiking in shop/production/web: TypeError: x", Target: &apitypes.AlertTarget{ErrorIssue: 12}}
+	if p := phonePush(d, []apitypes.AlertNotification{{Event: "opened", Alert: spike}}); p.Data.Error != 12 || p.Title != "Error spiking in shop/production/web" {
+		t.Fatalf("error push = %+v, want its issue to open and no error text", p)
 	}
 }
 

@@ -124,10 +124,12 @@ type expoMessage struct {
 }
 
 // pushData is what a tap needs: the app's account, and the alert to open
-// (none for a group, which opens the Inbox).
+// (none for a group, which opens the Inbox), or for an error alert the
+// error issue, whose page the app opens.
 type pushData struct {
 	Account string `json:"account"`
 	Alert   int64  `json:"alert,omitempty"`
+	Error   int64  `json:"error,omitempty"`
 }
 
 type expoTicket struct {
@@ -289,6 +291,9 @@ func phonePush(d store.PhoneDevice, group []apitypes.AlertNotification) expoMess
 	if len(group) == 1 {
 		n := group[0]
 		m.Title, m.Data.Alert = titles[0], n.Alert.ID
+		if n.Alert.Target != nil {
+			m.Data.Error = n.Alert.Target.ErrorIssue
+		}
 		if n.Alert.Kind == apitypes.AlertAccessRequest && n.Event != "resolved" {
 			m.CategoryID = approvalCategory
 		}
