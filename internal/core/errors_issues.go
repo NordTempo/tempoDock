@@ -146,7 +146,7 @@ func (c *Core) GetError(ctx context.Context, a Actor, id int64) (apitypes.ErrorI
 		return d, err
 	}
 	d.LatestTrace = c.errorTrace(ctx, r.ErrorIssue)
-	return d, nil
+	return d, ctx.Err()
 }
 
 func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.TraceRef {

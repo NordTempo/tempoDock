@@ -174,10 +174,15 @@ func TestFloodIsBounded(t *testing.T) {
 		title := "error " + strconv.Itoa(i)
 		sink.add(f.web, "fp-"+title, Error{Source: apitypes.ErrorFromLogs, Title: title, Count: 1, First: at, Last: at, Release: 1})
 	}
-	if n := len(sink.pending); n != maxPendingPerService || sink.dropped != 80-maxPendingPerService {
-		t.Fatalf("pending = %d, dropped %d; want %d and %d", n, sink.dropped, maxPendingPerService, 80-maxPendingPerService)
+	batch, dropped := sink.take()
+	if len(batch) != maxPendingPerService || dropped != 80-maxPendingPerService {
+		t.Fatalf("pending = %d, dropped %d; want %d and %d", len(batch), dropped, maxPendingPerService, 80-maxPendingPerService)
 	}
-	for _, e := range f.write(&sink) {
+	events, err := f.s.write(f.ctx, batch, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
 		f.s.issueAlert(f.ctx, e, at)
 	}
 	if n := len(f.titles()); n != maxNewIssues {
@@ -231,5 +236,29 @@ func TestFailedReleaseErrorsKeepTheRealOnes(t *testing.T) {
 	own.add(f.web, "fp-probe", probe)
 	if events := f.write(&own); len(events) != 1 || len(f.titles()) != 3 {
 		t.Fatalf("in the live release: %d alerts, issues %q; want 1 alert and 3 issues", len(events), f.titles())
+	}
+}
+
+// A service has at most maxServiceIssues issues, however many new ones a
+// tick brings.
+func TestServiceIssuesCapped(t *testing.T) {
+	f := newFixture(t)
+	at := time.Now()
+	for i := range maxServiceIssues - 2 {
+		if _, err := f.st.CreateErrorIssue(f.ctx, store.CreateErrorIssueParams{
+			OrgID: 1, ProjectID: 1, EnvironmentID: 1, ServiceID: f.web, Fingerprint: "old-" + strconv.Itoa(i),
+			Source: string(apitypes.ErrorFromLogs), Title: "old", Count: 1, FirstSeen: at, LastSeen: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var own sink
+	for i := range 5 {
+		title := "new " + strconv.Itoa(i)
+		own.add(f.web, "fp-"+title, Error{Source: apitypes.ErrorFromLogs, Title: title, Count: 1, First: at, Last: at, Release: 1})
+	}
+	f.write(&own)
+	if n, err := f.st.CountServiceErrorIssues(f.ctx, f.web); err != nil || n != maxServiceIssues {
+		t.Fatalf("%d issues, %v; want %d", n, err, maxServiceIssues)
 	}
 }

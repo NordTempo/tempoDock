@@ -44,7 +44,7 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 		events, held, dropped = events[:0], held[:0], 0
 		targets := map[int64]*store.GetErrorTargetRow{}
 		fates := map[releaseKey]logFate{}
-		opened := map[int64]int{}
+		room := map[int64]int64{}
 		ongoing := map[int64]issueEvent{}
 		for k, p := range batch {
 			t, ok := targets[k.service]
@@ -85,22 +85,20 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 			cur, err := q.GetErrorIssueByFingerprint(ctx, store.GetErrorIssueByFingerprintParams{ServiceID: k.service, Fingerprint: k.fingerprint})
 			switch {
 			case store.IsNotFound(err):
-				if opened[k.service] >= maxNewIssues {
-					dropped++
-					continue
-				}
-				if opened[k.service] == 0 {
+				left, ok := room[k.service]
+				if !ok {
 					n, err := q.CountServiceErrorIssues(ctx, k.service)
 					if err != nil {
 						return err
 					}
-					if n >= maxServiceIssues {
-						opened[k.service] = maxNewIssues
-						dropped++
-						continue
-					}
+					left = max(0, min(maxNewIssues, maxServiceIssues-n))
 				}
-				opened[k.service]++
+				if left == 0 {
+					room[k.service] = 0
+					dropped++
+					continue
+				}
+				room[k.service] = left - 1
 				cur, err = q.CreateErrorIssue(ctx, store.CreateErrorIssueParams{
 					OrgID: t.OrgID, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID, ServiceID: k.service,
 					Fingerprint: k.fingerprint, Source: string(p.Source), Title: p.Title, Culprit: p.Culprit, Sample: p.Sample,
