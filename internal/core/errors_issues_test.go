@@ -233,7 +233,7 @@ func TestErrorIgnore(t *testing.T) {
 	}
 }
 
-// An issue is new for its first day, whatever release is running;
+// An issue is new for its first day, even in the release it started in;
 // after that it is ongoing.
 func TestErrorState(t *testing.T) {
 	at := time.Now()
