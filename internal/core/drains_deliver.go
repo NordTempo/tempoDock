@@ -1,34 +1,27 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"net"
-	"net/http"
-	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/egress"
+	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Log followers and log drain delivery (ADR 0046, ADR 0062). Each
-// running service container has a follower: one runtime Logs stream
-// (through the node link for a remote server) that ends with the
-// container's output. Followers start from container start events, when
-// the daemon starts, when a remote server reconnects or resyncs and when
-// an environment gets its first drain. Every line is read for errors
-// (errors_logs.go: a byte scan, no allocation for a plain line); in an
-// environment with drains it also goes into a bounded queue per drain
-// without blocking, and a full queue drops the line and counts it. Each
-// drain with lines queued has one sender goroutine that posts them in
-// batches and exits once the queue is empty.
+// Log followers (ADR 0046, ADR 0062). Each running service container has
+// a follower: one runtime Logs stream (through the node link for a
+// remote server) that ends with the container's output. Followers start
+// from container start events, when the daemon starts, when a remote
+// server reconnects or resyncs and when an environment gets its first
+// drain. Every line is read for errors (errors_logs.go: a byte scan, no
+// allocation for a plain line); in an environment with drains it also
+// goes to each of them (logdrains.Drain.Enqueue).
 //
 // A remote server's followers share its node link's HTTP/2 connection,
 // one stream each, so at most maxServerFollows containers of a server
@@ -36,30 +29,23 @@ import (
 // are always followed.
 
 const (
-	drainQueueLines = 10_000
-	drainQueueBytes = 4 << 20
-
-	drainBatchLines = 1000
-	drainBatchBytes = 1 << 20
-
-	drainSendTimeout = 15 * time.Second
-
 	maxDrainResume = 10_000
 
 	maxServerFollows = 150
 )
 
-var drainBatchWait = time.Second
+// drainBatchWait is logdrains.Deps.BatchWait, zero for its default;
+// tests shorten it.
+var drainBatchWait time.Duration
 
 type drainManager struct {
-	guard  egress.Guard
-	client *http.Client
+	svc *logdrains.Service
 
 	mu sync.Mutex
 
 	envs map[int64]*drainEnv
 
-	byID map[int64]*drain
+	byID map[int64]*logdrains.Drain
 
 	follows map[string]*follower
 
@@ -85,77 +71,30 @@ type drainRestart struct {
 type drainEnv struct {
 	id int64
 
-	drains atomic.Pointer[[]*drain]
+	drains atomic.Pointer[[]*logdrains.Drain]
 
 	followers int
 }
 
 func newDrainEnv(id int64) *drainEnv {
 	env := &drainEnv{id: id}
-	env.drains.Store(&[]*drain{})
+	env.drains.Store(&[]*logdrains.Drain{})
 	return env
 }
 
 func (env *drainEnv) drained() bool { return len(*env.drains.Load()) > 0 }
 
-type drain struct {
-	id, envID int64
-	kind      apitypes.LogDrainKind
-	name      string
-	cfg       drainConfig
-
-	ctx    context.Context
-	cancel context.CancelFunc
-
-	kick chan struct{}
-
-	mu      sync.Mutex
-	queue   []drainRecord
-	queued  int
-	running bool
-	lastErr string
-	errAt   *time.Time
-	sentAt  *time.Time
-
-	sent, dropped atomic.Int64
-
-	conn syslogConn
-}
-
-type drainRecord struct {
-	Time   time.Time
-	Stream string
-	Text   string
-	src    *logSource
-}
-
+// logSource is a drain source with what core reads lines for: the
+// release's redactor and its service, for errors.
 type logSource struct {
-	Project, Environment, Service string
-	Release                       int64
-	ndjson                        []byte
-	host                          string
-	red                           *redactor
-
+	*logdrains.Source
+	red       *redactor
 	serviceID int64
 }
 
-func newLogSource(project, env, service string, release int64) *logSource {
-	s := &logSource{Project: project, Environment: env, Service: service, Release: release, host: project + "." + env}
-	b := append([]byte(nil), `,"project":`...)
-	b = appendJSONString(b, project)
-	b = append(b, `,"environment":`...)
-	b = appendJSONString(b, env)
-	b = append(b, `,"service":`...)
-	b = appendJSONString(b, service)
-	b = append(b, `,"release":`...)
-	b = strconv.AppendInt(b, release, 10)
-	s.ndjson = append(b, "}\n"...)
-	return s
-}
-
-func drainLine(l node.LogLine, src *logSource) drainRecord {
+func drainLine(l node.LogLine, src *logSource) logdrains.Record {
 	text, _ := src.red.line(l.Text)
-	return drainRecord{Time: l.Time, Stream: l.Stream, Text: text, src: src}
+	return logdrains.Record{Time: l.Time, Stream: l.Stream, Text: text, Src: src.Source}
 }
 
 func (c *Core) releaseLogSource(rel store.Release, project, env, service string) (*logSource, error) {
@@ -163,69 +102,44 @@ func (c *Core) releaseLogSource(rel store.Release, project, env, service string)
 	if err != nil {
 		return nil, err
 	}
-	src := newLogSource(project, env, service, rel.Number)
-	src.red, src.serviceID = red, rel.ServiceID
-	return src, nil
+	return &logSource{Source: logdrains.NewSource(project, env, service, rel.Number), red: red, serviceID: rel.ServiceID}, nil
 }
 
-func newDrainManager(allow []netip.Prefix) *drainManager {
-	m := &drainManager{
-		envs: map[int64]*drainEnv{}, byID: map[int64]*drain{},
+func newDrainManager() *drainManager {
+	return &drainManager{
+		envs: map[int64]*drainEnv{}, byID: map[int64]*logdrains.Drain{},
 		follows: map[string]*follower{}, perServer: map[int64]int{}, last: map[string]time.Time{},
 		restart: map[string]drainRestart{},
-	}
-	m.guard.What, m.guard.Private, m.guard.Allow = "logs", true, allow
-	m.client = newDrainClient(&m.guard)
-	return m
-}
-
-func newDrainClient(g *egress.Guard) *http.Client {
-	return &http.Client{
-		Timeout:       drainSendTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: drainSendTimeout, Control: g.Control}).DialContext,
-			TLSHandshakeTimeout: drainSendTimeout,
-			MaxIdleConnsPerHost: 1,
-			IdleConnTimeout:     90 * time.Second,
-			ForceAttemptHTTP2:   true,
-		},
 	}
 }
 
 // AllowLoopbackLogDrains lets log drains deliver to this server's own
 // addresses, which they never may in production (egress.Guard.AddrErr).
 // For tests whose receivers listen on 127.0.0.1.
-func (c *Core) AllowLoopbackLogDrains(allow bool) { c.logDrains.guard.AllowLoopback(allow) }
+func (c *Core) AllowLoopbackLogDrains(allow bool) { c.logDrains.svc.AllowLoopback(allow) }
 
-func (m *drainManager) get(id int64) *drain {
+func (m *drainManager) get(id int64) *logdrains.Drain {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.byID[id]
 }
 
-func (c *Core) addLogDrain(r store.LogDrain, cfg drainConfig) (first bool) {
+func (c *Core) addLogDrain(r store.LogDrain, cfg logdrains.Config) (first bool) {
 	m := c.logDrains
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c.ctx.Err() != nil {
 		return false
 	}
-	d := &drain{
-		id: r.ID, envID: r.EnvironmentID, kind: apitypes.LogDrainKind(r.Kind), name: r.Name, cfg: cfg,
-		kick: make(chan struct{}, 1),
-	}
-	d.ctx, d.cancel = context.WithCancel(c.ctx)
-	context.AfterFunc(d.ctx, d.conn.close)
-	m.byID[d.id] = d
-	env := m.envs[d.envID]
+	d := m.svc.Open(r.ID, r.EnvironmentID, apitypes.LogDrainKind(r.Kind), r.Name, cfg)
+	m.byID[r.ID] = d
+	env := m.envs[r.EnvironmentID]
 	if env == nil {
-		env = newDrainEnv(d.envID)
-		m.envs[d.envID] = env
+		env = newDrainEnv(r.EnvironmentID)
+		m.envs[r.EnvironmentID] = env
 	}
 	first = !env.drained()
-	list := append(append([]*drain(nil), *env.drains.Load()...), d)
+	list := append(append([]*logdrains.Drain(nil), *env.drains.Load()...), d)
 	env.drains.Store(&list)
 	return first
 }
@@ -239,12 +153,12 @@ func (c *Core) removeLogDrain(id int64) {
 		return
 	}
 	delete(m.byID, id)
-	d.cancel()
-	env := m.envs[d.envID]
+	d.Close()
+	env := m.envs[d.EnvID()]
 	if env == nil {
 		return
 	}
-	var list []*drain
+	var list []*logdrains.Drain
 	for _, o := range *env.drains.Load() {
 		if o != d {
 			list = append(list, o)
@@ -402,10 +316,10 @@ func (c *Core) follow(f *follower, id string, releaseID int64, since time.Time, 
 	defer f.errs.end(c)
 	for l := range lines {
 		f.errs.line(c, l)
-		if drains := *env.drains.Load(); len(drains) > 0 {
+		if ds := *env.drains.Load(); len(ds) > 0 {
 			r := drainLine(l, src)
-			for _, d := range drains {
-				c.enqueue(d, r)
+			for _, d := range ds {
+				d.Enqueue(r)
 			}
 		}
 		last = l.Time
@@ -424,142 +338,4 @@ func (c *Core) logSource(env *drainEnv, serverID, releaseID int64, labels *node.
 		return nil, errors.New("the container's labels don't match its release")
 	}
 	return c.releaseLogSource(r.Release, r.Project, r.Environment, r.Service)
-}
-
-func (c *Core) enqueue(d *drain, r drainRecord) {
-	d.mu.Lock()
-	if len(d.queue) >= drainQueueLines || d.queued+len(r.Text) > drainQueueBytes || d.ctx.Err() != nil {
-		d.mu.Unlock()
-		d.dropped.Add(1)
-		return
-	}
-	d.queue = append(d.queue, r)
-	d.queued += len(r.Text)
-	start, full := !d.running, len(d.queue) == drainBatchLines || d.queued >= drainBatchBytes
-	d.running = true
-	d.mu.Unlock()
-	switch {
-	case start:
-
-		c.wg.Add(1)
-		c.goCaught("delivering to a log drain", func() { c.sendDrain(d) })
-	case full:
-		select {
-		case d.kick <- struct{}{}:
-		default:
-		}
-	}
-}
-
-func (c *Core) sendDrain(d *drain) {
-	defer c.wg.Done()
-	batch := make([]drainRecord, 0, drainBatchLines)
-	var buf bytes.Buffer
-	for {
-		if !d.waitBatch() {
-			return
-		}
-		d.mu.Lock()
-		n, size := 0, 0
-		for n < len(d.queue) && n < drainBatchLines && size < drainBatchBytes {
-			size += len(d.queue[n].Text)
-			n++
-		}
-		if n == 0 {
-			d.running = false
-			d.queue = nil
-			d.mu.Unlock()
-			return
-		}
-		batch = append(batch[:0], d.queue[:n]...)
-		rest := copy(d.queue, d.queue[n:])
-		clear(d.queue[rest:])
-		d.queue, d.queued = d.queue[:rest], d.queued-size
-		d.mu.Unlock()
-		if !c.deliverCaught(d, batch, &buf) {
-			return
-		}
-		clear(batch)
-	}
-}
-
-func (c *Core) deliverCaught(d *drain, batch []drainRecord, buf *bytes.Buffer) (more bool) {
-	more = true
-	defer recovered(c.log, "delivering to a log drain")
-	return c.deliverBatch(d, batch, buf)
-}
-
-func (d *drain) waitBatch() bool {
-	select {
-	case <-d.kick:
-	default:
-	}
-	d.mu.Lock()
-	full := len(d.queue) >= drainBatchLines || d.queued >= drainBatchBytes
-	d.mu.Unlock()
-	if full {
-		return d.ctx.Err() == nil
-	}
-	t := time.NewTimer(drainBatchWait)
-	defer t.Stop()
-	select {
-	case <-t.C:
-	case <-d.kick:
-	case <-d.ctx.Done():
-		return false
-	}
-	return true
-}
-
-func (c *Core) deliverBatch(d *drain, batch []drainRecord, buf *bytes.Buffer) bool {
-	wait := drainRetryMin
-	for {
-		err := c.logDrains.deliver(d.ctx, d, batch, buf)
-		if err == nil {
-			d.delivered(len(batch))
-			return true
-		}
-		if d.ctx.Err() != nil {
-			return false
-		}
-		if d.failed(err) {
-			c.log.Warn("log drain failing", "drain", d.name, "environment", d.envID, "err", err)
-		}
-		t := time.NewTimer(wait)
-		select {
-		case <-t.C:
-		case <-d.ctx.Done():
-			t.Stop()
-			return false
-		}
-		wait = min(wait*2, drainRetryMax)
-	}
-}
-
-func (d *drain) delivered(n int) {
-	d.sent.Add(int64(n))
-	t := now()
-	d.mu.Lock()
-	d.sentAt, d.lastErr, d.errAt = &t, "", nil
-	d.mu.Unlock()
-}
-
-func (d *drain) failed(err error) (wasOK bool) {
-	msg := err.Error()
-	if len(msg) > 500 {
-		msg = msg[:500]
-	}
-	t := now()
-	d.mu.Lock()
-	wasOK, d.lastErr, d.errAt = d.lastErr == "", msg, &t
-	d.mu.Unlock()
-	return wasOK
-}
-
-func (d *drain) status() apitypes.LogDrainStatus {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return apitypes.LogDrainStatus{
-		Sent: d.sent.Load(), Dropped: d.dropped.Load(), LastError: d.lastErr, LastErrorAt: d.errAt, LastSentAt: d.sentAt,
-	}
 }

@@ -3,13 +3,11 @@ package core
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +17,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/egress"
+	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -278,29 +276,6 @@ func TestLogDrainsNeverReachTheServer(t *testing.T) {
 	}
 }
 
-// A name that resolves to a private address is refused when connecting,
-// for drains, unless apps may reach it; alert channels, which only
-// operators configure, may still reach the LAN.
-func TestLogDrainGuardRefusesPrivateAddresses(t *testing.T) {
-	drains := newDrainManager([]netip.Prefix{netip.MustParsePrefix("10.9.0.0/16")})
-	for _, addr := range []string{"10.0.0.5:80", "192.168.1.1:443", "100.64.1.1:3100", "[fd00::1]:514", "[::ffff:10.0.0.5]:80"} {
-		if err := drains.guard.Control("tcp", addr, nil); err == nil || !strings.Contains(err.Error(), "private address") {
-			t.Errorf("drain connection to %s: %v", addr, err)
-		}
-	}
-	if err := drains.guard.Control("tcp", "203.0.113.7:443", nil); err != nil {
-		t.Errorf("drain connection to a public address: %v", err)
-	}
-	// What the operator lets apps reach (`[network] allow_private`).
-	if err := drains.guard.Control("tcp", "10.9.4.2:3100", nil); err != nil {
-		t.Errorf("drain connection to an allowed private address: %v", err)
-	}
-	alerts := egress.Guard{What: "alerts"}
-	if err := alerts.Control("tcp", "192.168.1.1:443", nil); err != nil {
-		t.Errorf("alert connection to the LAN: %v", err)
-	}
-}
-
 // A drain that answers with an error shows its status, never its body:
 // that would let whoever adds a drain read what a server says.
 func TestLogDrainErrorHidesTheBody(t *testing.T) {
@@ -399,7 +374,7 @@ func TestSyslogDrainFraming(t *testing.T) {
 	}
 }
 
-// A udp syslog drain sends a datagram per message; stderr is severity err.
+// A udp syslog drain sends a datagram per message.
 func TestSyslogDrainUDP(t *testing.T) {
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
@@ -424,84 +399,6 @@ func TestSyslogDrainUDP(t *testing.T) {
 		t.Fatalf("datagram = %q", msg)
 	}
 
-	src := newLogSource("shop", "production", "web", 1)
-	msg := string(appendSyslog(nil, drainRecord{Time: time.Unix(0, 0), Stream: "stderr", Text: "boom", src: src}))
-	if want := "<11>1 1970-01-01T00:00:00.000000Z shop.production web - stderr - boom"; msg != want {
-		t.Fatalf("stderr message = %q, want %q", msg, want)
-	}
-}
-
-// Loki gets one stream per service and output stream, labelled, with its
-// lines in order and nanosecond timestamps.
-func TestLokiPayload(t *testing.T) {
-	web := newLogSource("shop", "production", "web", 3)
-	worker := newLogSource("shop", "production", "worker", 7)
-	at := time.Unix(1700000000, 123)
-	batch := []drainRecord{
-		{Time: at, Stream: "stdout", Text: "a", src: web},
-		{Time: at.Add(1), Stream: "stderr", Text: "b \"quoted\"", src: web},
-		{Time: at.Add(2), Stream: "stdout", Text: "c", src: worker},
-		{Time: at.Add(3), Stream: "stdout", Text: "d", src: web},
-	}
-	var got struct {
-		Streams []struct {
-			Stream map[string]string `json:"stream"`
-			Values [][2]string       `json:"values"`
-		} `json:"streams"`
-	}
-	body := appendLoki(nil, batch)
-	if err := json.Unmarshal(body, &got); err != nil {
-		t.Fatalf("%s: %v", body, err)
-	}
-	type stream struct {
-		labels string
-		values [][2]string
-	}
-	var streams []stream
-	for _, s := range got.Streams {
-		streams = append(streams, stream{s.Stream["project"] + "/" + s.Stream["environment"] + "/" + s.Stream["service"] + "/" + s.Stream["stream"], s.Values})
-	}
-	ns := func(d int64) string { return strconv.FormatInt(at.UnixNano()+d, 10) }
-	want := []stream{
-		{"shop/production/web/stdout", [][2]string{{ns(0), "a"}, {ns(3), "d"}}},
-		{"shop/production/web/stderr", [][2]string{{ns(1), "b \"quoted\""}}},
-		{"shop/production/worker/stdout", [][2]string{{ns(2), "c"}}},
-	}
-	if len(streams) != len(want) {
-		t.Fatalf("streams = %+v", streams)
-	}
-	for i := range want {
-		if streams[i].labels != want[i].labels || !slices.Equal(streams[i].values, want[i].values) {
-			t.Fatalf("stream %d = %+v, want %+v", i, streams[i], want[i])
-		}
-	}
-}
-
-// JSON lines are valid JSON whatever an app writes: quotes, control
-// characters, invalid UTF-8.
-func TestNDJSONEscaping(t *testing.T) {
-	src := newLogSource("shop", "production", "web", 1)
-	texts := []string{`say "hi"\n`, "tab\there\x01\x1f", "bad \xff utf-8", "ünïcode ✓", "</script>"}
-	var batch []drainRecord
-	for _, s := range texts {
-		batch = append(batch, drainRecord{Time: time.Now(), Stream: "stdout", Text: s, src: src})
-	}
-	lines := strings.Split(strings.TrimSuffix(string(appendNDJSON(nil, batch)), "\n"), "\n")
-	if len(lines) != len(texts) {
-		t.Fatalf("%d lines for %d texts", len(lines), len(texts))
-	}
-	for i, l := range lines {
-		var got drainLineJSON
-		if err := json.Unmarshal([]byte(l), &got); err != nil {
-			t.Fatalf("line %q: %v", l, err)
-		}
-		want, _ := json.Marshal(texts[i]) // encoding/json's view of the text
-		var wantText string
-		_ = json.Unmarshal(want, &wantText)
-		if got.Text != wantText || got.Service != "web" || got.Release != 1 {
-			t.Fatalf("line %d = %+v, want text %q", i, got, wantText)
-		}
-	}
 }
 
 // URLs are checked when a drain is added, and secrets never show.
@@ -524,7 +421,7 @@ func TestLogDrainSettings(t *testing.T) {
 	if d.Target != "https://loki.example.com" {
 		t.Fatalf("target = %q", d.Target)
 	}
-	if got := h.c.logDrains.get(d.ID).cfg.URL; got != "https://user:pw@loki.example.com/loki/api/v1/push" {
+	if got := h.c.logDrains.get(d.ID).Config().URL; got != "https://user:pw@loki.example.com/loki/api/v1/push" {
 		t.Fatalf("push URL = %q", got)
 	}
 	if _, err := h.c.AddLogDrain(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.AddLogDrainRequest{Kind: apitypes.DrainLoki, URL: "https://loki.example.com"}); CodeOf(err) != apitypes.CodeConflict {
@@ -532,7 +429,7 @@ func TestLogDrainSettings(t *testing.T) {
 	}
 	// Drains survive a restart.
 	h.restart()
-	if got := h.c.logDrains.get(d.ID); got == nil || got.cfg.Token != "tok" {
+	if got := h.c.logDrains.get(d.ID); got == nil || got.Config().Token != "tok" {
 		t.Fatalf("after a restart: %+v", got)
 	}
 }
@@ -657,7 +554,7 @@ func newStuckReceiver(h *harness) *stuckReceiver {
 // A drain whose sink never answers holds up neither the followers nor
 // the environment's other drains: those keep receiving while it drops
 // and counts. Removing it ends its send in flight, and so does closing
-// the daemon, without waiting for drainSendTimeout.
+// the daemon, without waiting for logdrains.SendTimeout.
 func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -670,7 +567,7 @@ func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 	h.rt.AddLogs(h.ctr(web, 1), "first")
 	eventually(t, "the healthy drain's first line", func() bool { return slices.Contains(ok.texts(), "first") })
 	eventually(t, "the stuck send", func() bool { return stuck.in.Load() == 1 })
-	flood := make([]string, drainQueueLines+drainBatchLines)
+	flood := make([]string, logdrains.QueueLines+logdrains.BatchLines)
 	for i := range flood {
 		flood[i] = "line " + strconv.Itoa(i)
 	}
@@ -693,7 +590,7 @@ func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the stuck send to end", func() bool { return stuck.ended.Load() == 1 })
-	if d := time.Since(start); d > drainSendTimeout/3 {
+	if d := time.Since(start); d > logdrains.SendTimeout/3 {
 		t.Fatalf("removing a stuck drain took %s", d)
 	}
 
@@ -704,7 +601,7 @@ func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 	eventually(t, "the second stuck send", func() bool { return stuck2.in.Load() == 1 })
 	start = time.Now()
 	h.restart()
-	if d := time.Since(start); d > drainSendTimeout/3 {
+	if d := time.Since(start); d > logdrains.SendTimeout/3 {
 		t.Fatalf("closing with a stuck send took %s", d)
 	}
 	eventually(t, "the second stuck send to end", func() bool { return stuck2.ended.Load() == 1 })
@@ -788,48 +685,5 @@ func TestLogDrainMasksOnEveryPath(t *testing.T) {
 	want := []string{"added " + secretMask, "restarted " + secretMask, "resynced " + secretMask, "new " + secretMask + ", old sk_live_old"}
 	if got := k.texts(); !slices.Equal(got, want) {
 		t.Fatalf("drained %q, want %q", got, want)
-	}
-}
-
-// A syslog write blocked on a server that stopped reading ends as soon
-// as the delivery's context does, not at drainSendTimeout: removing the
-// drain or closing the daemon would otherwise wait for it.
-func TestSyslogDrainStuckWriteEndsOnCancel(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	client, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-	srv, err := ln.Accept() // never read
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = srv.Close() }()
-	_ = client.(*net.TCPConn).SetWriteBuffer(4096)
-	_ = srv.(*net.TCPConn).SetReadBuffer(4096)
-
-	d := &drain{ctx: t.Context(), cfg: drainConfig{URL: "tcp://" + ln.Addr().String()}}
-	d.conn.conn, d.conn.used = client, time.Now()
-	src := newLogSource("shop", "production", "web", 1)
-	batch := make([]drainRecord, 64) // 4 MB: far past both buffers
-	for i := range batch {
-		batch[i] = drainRecord{Time: time.Now(), Stream: "stdout", Text: strings.Repeat("x", 64<<10), src: src}
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	done := make(chan error, 1)
-	go func() { done <- newDrainManager(nil).sendSyslog(ctx, d, batch, new(bytes.Buffer)) }()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("a write to a server that stopped reading succeeded")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the write didn't end with its context")
 	}
 }

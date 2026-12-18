@@ -1,4 +1,4 @@
-package core
+package logdrains
 
 import (
 	"testing"
@@ -13,30 +13,29 @@ const drainBenchLine = `203.0.113.7 - - [03/Nov/2026:10:12:01 +0000] "GET /api/p
 // starts; the queue is emptied as it fills.
 func BenchmarkDrainEnqueue(b *testing.B) {
 	ctx := b.Context()
-	c := &Core{ctx: ctx}
-	d := &drain{ctx: ctx, kick: make(chan struct{}, 1), running: true}
-	r := drainRecord{Time: time.Now(), Stream: "stdout", Text: drainBenchLine, src: newLogSource("shop", "production", "web", 12)}
+	d := &Drain{ctx: ctx, kick: make(chan struct{}, 1), running: true}
+	r := Record{Time: time.Now(), Stream: "stdout", Text: drainBenchLine, Src: NewSource("shop", "production", "web", 12)}
 	b.ReportAllocs()
 	for b.Loop() {
-		c.enqueue(d, r)
-		if len(d.queue) == drainQueueLines {
+		d.Enqueue(r)
+		if len(d.queue) == QueueLines {
 			d.queue, d.queued = d.queue[:0], 0
 		}
 	}
 }
 
 // drainBenchBatch is a full batch from two services.
-func drainBenchBatch() []drainRecord {
-	web := newLogSource("shop", "production", "web", 12)
-	worker := newLogSource("shop", "production", "worker", 4)
-	batch := make([]drainRecord, drainBatchLines)
+func drainBenchBatch() []Record {
+	web := NewSource("shop", "production", "web", 12)
+	worker := NewSource("shop", "production", "worker", 4)
+	batch := make([]Record, BatchLines)
 	at := time.Now()
 	for i := range batch {
 		src, stream := web, "stdout"
 		if i%4 == 0 {
 			src, stream = worker, "stderr"
 		}
-		batch[i] = drainRecord{Time: at.Add(time.Duration(i)), Stream: stream, Text: drainBenchLine, src: src}
+		batch[i] = Record{Time: at.Add(time.Duration(i)), Stream: stream, Text: drainBenchLine, Src: src}
 	}
 	return batch
 }
