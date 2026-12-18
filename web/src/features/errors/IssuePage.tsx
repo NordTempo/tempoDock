@@ -8,11 +8,12 @@ import {
   type ErrorIssueDetail,
   type ErrorRelease,
   errorIssueQuery,
-  useIgnoreError,
   useResolveError,
   useSiteError,
+  useUnignoreError,
 } from "./data";
-import { lastDay, spikeText, stateText } from "./parts";
+import { IgnoreMenu } from "./IgnoreMenu";
+import { ignoreSpan, lastDay, spikeText, stateText } from "./parts";
 
 const hour = 3_600_000;
 
@@ -26,7 +27,7 @@ const sourceText: Record<ErrorIssueDetail["source"], string> = {
  * One error issue as its own page, the address alerts link to: its week
  * an hour a bar with the service's releases on it, what is known about
  * it, its latest sample, and for a browser error where it happens on
- * the site. Resolve and Ignore sit in the bar.
+ * the site. Resolve and Ignore until sit in the bar.
  */
 export function IssuePage({ id }: { id: number }) {
   const org = useOrg();
@@ -146,7 +147,7 @@ export function IssuePage({ id }: { id: number }) {
 function stateNote(i: ErrorIssueDetail, spike: string | undefined) {
   if (spike && i.spike) return `, ${spike}, since ${clock(i.spike.since)}`;
   if (i.state === "ignored" && i.ignored_at)
-    return ` ${ago(i.ignored_at)}${i.ignored_by ? ` by ${i.ignored_by}` : ""}`;
+    return ` ${ignoreSpan(i).long}${i.ignored_by ? `, by ${i.ignored_by}` : ""} ${ago(i.ignored_at)} · no alerts until then`;
   if (i.state === "resolved" && i.resolved_at)
     return ` ${ago(i.resolved_at)}${i.resolved_by ? ` by ${i.resolved_by}` : ""}`;
   if (i.state === "regressed" && i.regressed_at)
@@ -157,10 +158,10 @@ function stateNote(i: ErrorIssueDetail, spike: string | undefined) {
 function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
   const org = useOrg();
   const resolve = useResolveError();
-  const ignore = useIgnoreError();
+  const unignore = useUnignoreError();
   return (
     <>
-      <ErrorText error={resolve.error ?? ignore.error} />
+      <ErrorText error={resolve.error ?? unignore.error} />
       <Link
         to="/$org/$project/$environment/$service/logs"
         params={{
@@ -183,20 +184,18 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
           Resolve
         </Button>
       )}
-      <Button
-        small
-        disabled={ignore.isPending}
-        title={
-          i.state === "ignored"
-            ? "Seen again, it regresses and alerts"
-            : "Never show or alert on this error again"
-        }
-        onClick={() =>
-          ignore.mutate({ id: i.id, ignore: i.state !== "ignored" })
-        }
-      >
-        {i.state === "ignored" ? "Stop ignoring" : "Ignore"}
-      </Button>
+      {i.state === "ignored" ? (
+        <Button
+          small
+          disabled={unignore.isPending}
+          title="Seen again, it regresses and alerts"
+          onClick={() => unignore.mutate(i.id)}
+        >
+          Stop ignoring
+        </Button>
+      ) : (
+        <IgnoreMenu issue={i} />
+      )}
     </>
   );
 }

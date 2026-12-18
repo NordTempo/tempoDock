@@ -11,11 +11,11 @@ import {
   type ErrorIssue,
   type ErrorRelease,
   errorsQuery,
-  useIgnoreError,
   useMarkErrorsSeen,
   useResolveError,
 } from "./data";
 import { IssueTable, ListFoot, Spark } from "./ErrorsView";
+import { IgnoreMenu } from "./IgnoreMenu";
 import { lastDay, spikeText } from "./parts";
 
 const day = 86_400_000;
@@ -234,7 +234,6 @@ const row =
 function IssueEvent({ at, issue: i }: { at: number; issue: ErrorIssue }) {
   const org = useOrg();
   const resolve = useResolveError();
-  const ignore = useIgnoreError();
   const [label, tone] = i.spike
     ? [spikeText(i), "text-fail"]
     : i.state === "regressed"
@@ -278,7 +277,7 @@ function IssueEvent({ at, issue: i }: { at: number; issue: ErrorIssue }) {
         <Spark trend={i.trend ?? []} state={i.spike ? "new" : i.state} />
       </span>
       <span className="col-start-2 flex items-center gap-1.5 pt-1.5 sm:col-start-auto sm:pt-0">
-        <ErrorText error={resolve.error ?? ignore.error} />
+        <ErrorText error={resolve.error} />
         <Button
           small
           disabled={resolve.isPending}
@@ -287,14 +286,7 @@ function IssueEvent({ at, issue: i }: { at: number; issue: ErrorIssue }) {
         >
           Resolve
         </Button>
-        <Button
-          small
-          disabled={ignore.isPending}
-          title="Never show or alert on this error again"
-          onClick={() => ignore.mutate({ id: i.id, ignore: true })}
-        >
-          Ignore
-        </Button>
+        <IgnoreMenu issue={i} />
       </span>
     </li>
   );

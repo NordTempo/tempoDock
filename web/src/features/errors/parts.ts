@@ -1,3 +1,4 @@
+import { clock, day, plural } from "../../ui/format";
 import type { ErrorIssue } from "./data";
 
 /** The text colour of each state. */
@@ -23,4 +24,24 @@ export function spikeText(i: ErrorIssue): string | undefined {
   const last = Math.max(0, ...trend.slice(-2));
   const usual = i.spike.usual < 1 ? "under 1" : Math.round(i.spike.usual);
   return `${last} last hour, usually ${usual}`;
+}
+
+/**
+ * How long an ignored issue stays ignored, short for a list's state
+ * column ("to a spike", "to Dec 25", "100 more") and long for its page
+ * ("until it spikes", "until Dec 25 09:00", "for 100 more errors").
+ */
+export function ignoreSpan(i: ErrorIssue): { short: string; long: string } {
+  if (i.ignored_until_spike)
+    return { short: "to a spike", long: "until it spikes" };
+  if (i.ignored_until)
+    return {
+      short: `to ${day(i.ignored_until)}`,
+      long: `until ${day(i.ignored_until)} ${clock(i.ignored_until)}`,
+    };
+  if (i.ignored_until_count) {
+    const more = Math.max(i.ignored_until_count - i.count, 0);
+    return { short: `${more} more`, long: `for ${plural(more, "more error")}` };
+  }
+  return { short: "", long: "for good" };
 }

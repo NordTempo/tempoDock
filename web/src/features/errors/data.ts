@@ -121,18 +121,30 @@ export const useResolveError = () =>
     (_id, issue) => `Resolved ${issue.title}`,
   );
 
-/** Ignore an issue for good (ignore true), or stop ignoring it. */
+/** How long to ignore an issue: a time, more errors, a spike, or none for good. */
+export type IgnoreUntil = Schemas["IgnoreErrorRequest"];
+
+/** Ignore an issue until `until` says, or for good. */
 export const useIgnoreError = () =>
   useAction(
-    ({ id, ignore }: { id: number; ignore: boolean }) =>
+    ({ id, until }: { id: number; until: IgnoreUntil }) =>
       body(
-        ignore
-          ? api.POST("/api/v1/errors/{id}/ignore", { params: { path: { id } } })
-          : api.DELETE("/api/v1/errors/{id}/ignore", {
-              params: { path: { id } },
-            }),
+        api.POST("/api/v1/errors/{id}/ignore", {
+          params: { path: { id } },
+          body: until,
+        }),
       ),
     () => [errorKeys.all, ["audit"]],
-    ({ ignore }, issue) =>
-      `${ignore ? "Ignored" : "No longer ignoring"} ${issue.title}`,
+    (_vars, issue) => `Ignored ${issue.title}`,
+  );
+
+/** Stop ignoring an issue: it stays resolved until seen again. */
+export const useUnignoreError = () =>
+  useAction(
+    (id: number) =>
+      body(
+        api.DELETE("/api/v1/errors/{id}/ignore", { params: { path: { id } } }),
+      ),
+    () => [errorKeys.all, ["audit"]],
+    (_id, issue) => `No longer ignoring ${issue.title}`,
   );
