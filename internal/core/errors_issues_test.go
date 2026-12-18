@@ -612,9 +612,30 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 	changes(ada, 0)
 	changes(bob, 1)
 
-	h.sinkError(web, "cart total is NaN", time.Now().Add(time.Second))
-	h.errorsFor(ErrorFilter{}, 2)
+	h.sinkError(web, "cart total is NaN", time.Now().Add(-time.Minute))
+	issues := h.errorsFor(ErrorFilter{}, 2).Issues
 	changes(ada, 1)
+	if _, err := h.c.MarkErrorsSeen(h.ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+
+	quiet := issues[0].ID
+	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), quiet)
+	_, before := usualWindow(time.Now())
+	for hr := before - 4*24*3600; hr <= before+3600; hr += 3600 {
+		n := int64(3)
+		if hr > before {
+			n = 412
+		}
+		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: quiet, Hour: hr, Count: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes(ada, 1)
+	if _, err := h.c.MarkErrorsSeen(h.ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+	changes(ada, 0)
 
 	if _, err := h.c.MarkErrorsSeen(h.ctx, testSystem); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("the system marked errors seen: %v", err)

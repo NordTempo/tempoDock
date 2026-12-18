@@ -10854,6 +10854,7 @@ export interface components {
             visitors: number;
         };
         ErrorIssue: {
+            changed?: boolean;
             /** Format: int64 */
             count: number;
             culprit?: string;
@@ -10889,6 +10890,7 @@ export interface components {
             trend: number[] | null;
         };
         ErrorIssueDetail: {
+            changed?: boolean;
             /** Format: int64 */
             count: number;
             culprit?: string;
@@ -10930,6 +10932,10 @@ export interface components {
             facets: components["schemas"]["ErrorFacet"][] | null;
             issues: components["schemas"]["ErrorIssue"][] | null;
             releases?: components["schemas"]["ErrorRelease"][] | null;
+            /** Format: date-time */
+            seen_at?: string;
+            /** Format: date-time */
+            since?: string;
             truncated?: boolean;
         };
         ErrorOccurrence: {
@@ -25621,7 +25627,7 @@ export interface operations {
                 state?: "open" | "resolved" | "all";
                 /** @description How many issues at most */
                 limit?: number;
-                /** @description RFC 3339 time or a duration like 24h: adds the releases that went live since then */
+                /** @description seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then */
                 since?: string;
             };
             header?: never;

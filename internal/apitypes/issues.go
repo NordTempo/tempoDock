@@ -72,6 +72,9 @@ type ErrorIssue struct {
 	// RegressedAt is when it was seen again after it was resolved, while
 	// it is regressed.
 	RegressedAt *time.Time `json:"regressed_at,omitempty"`
+	// Changed is set in a list with a since time for an open issue that
+	// is new, came back or began to spike since then.
+	Changed bool `json:"changed,omitempty"`
 	// Spike is set while an ongoing issue spikes: the last full hour or
 	// the one running has at least 20 errors and 10 times its usual rate.
 	Spike *ErrorSpike `json:"spike,omitempty"`
@@ -119,8 +122,12 @@ type ErrorList struct {
 	Facets []ErrorFacet `json:"facets"`
 	// Truncated says there were more issues than the list holds.
 	Truncated bool `json:"truncated,omitempty"`
-	// Releases are the releases that went live since the list's since
-	// time, newest first, at most 100; absent without one.
+	// Since is the list's since time, which Changed counts from; SeenAt
+	// is your seen time when since was seen.
+	Since  *time.Time `json:"since,omitempty"`
+	SeenAt *time.Time `json:"seen_at,omitempty"`
+	// Releases are the releases you can see that went live since the
+	// list's since time, newest first, at most 100; absent without one.
 	Releases []ErrorRelease `json:"releases,omitempty"`
 }
 

@@ -619,12 +619,14 @@ type ErrorIssue struct {
 	RegressedAt   *time.Time
 	IgnoredAt     *time.Time
 	IgnoredBy     string
+	CreatedAt     *time.Time
 }
 
 type ErrorSeen struct {
-	UserID int64
-	OrgID  int64
-	SeenAt time.Time
+	UserID  int64
+	OrgID   int64
+	SeenAt  time.Time
+	Spiking string
 }
 
 type GitConnection struct {

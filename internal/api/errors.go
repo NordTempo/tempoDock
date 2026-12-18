@@ -31,15 +31,17 @@ func registerErrors(s *Server, a huma.API) {
 		Service     string `query:"service" doc:"Only this service's issues; needs project and environment"`
 		State       string `query:"state" enum:"open,resolved,all" default:"open" doc:"open: not resolved; resolved includes ignored ones"`
 		Limit       int    `query:"limit" default:"200" minimum:"1" maximum:"500" doc:"How many issues at most"`
-		Since       string `query:"since" doc:"RFC 3339 time or a duration like 24h: adds the releases that went live since then"`
+		Since       string `query:"since" doc:"seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then"`
 	}) (*out[apitypes.ErrorList], error) {
-		since, err := parseSince(in.Since)
-		if err != nil {
-			return nil, err
+		f := core.ErrorFilter{Project: in.Project, Environment: in.Environment, Service: in.Service, State: in.State, Limit: in.Limit, SinceSeen: in.Since == "seen"}
+		if !f.SinceSeen {
+			since, err := parseSince(in.Since)
+			if err != nil {
+				return nil, err
+			}
+			f.Since = since
 		}
-		return reply(s.core.ListErrors(ctx, actor, core.ErrorFilter{
-			Project: in.Project, Environment: in.Environment, Service: in.Service, State: in.State, Limit: in.Limit, Since: since,
-		}))
+		return reply(s.core.ListErrors(ctx, actor, f))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-error-changes", Method: http.MethodGet, Path: Prefix + "/errors/changes",

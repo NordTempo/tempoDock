@@ -9468,6 +9468,9 @@
       "ErrorIssue": {
         "additionalProperties": false,
         "properties": {
+          "changed": {
+            "type": "boolean"
+          },
           "count": {
             "format": "int64",
             "type": "integer"
@@ -9580,6 +9583,9 @@
       "ErrorIssueDetail": {
         "additionalProperties": false,
         "properties": {
+          "changed": {
+            "type": "boolean"
+          },
           "count": {
             "format": "int64",
             "type": "integer"
@@ -9726,6 +9732,14 @@
               "array",
               "null"
             ]
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
           },
           "truncated": {
             "type": "boolean"
@@ -38474,12 +38488,12 @@
             }
           },
           {
-            "description": "RFC 3339 time or a duration like 24h: adds the releases that went live since then",
+            "description": "seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then",
             "explode": false,
             "in": "query",
             "name": "since",
             "schema": {
-              "description": "RFC 3339 time or a duration like 24h: adds the releases that went live since then",
+              "description": "seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then",
               "type": "string"
             }
           }
