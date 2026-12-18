@@ -37,7 +37,7 @@ import (
 //     It counts as confirmed when the provider last had the person sign
 //     in (auth_time), so a step-up (SSOStartRequest.Confirm) asks the
 //     provider to sign them in again and, for OpenID Connect, takes only
-//     an answer from since the step-up started (sso.Flow.confirmed).
+//     an answer from since the step-up started (sso.OIDCPerson).
 
 // SSOStart is where StartSSO sends the browser, with Binding for the
 // browser's cookie.

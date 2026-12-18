@@ -399,8 +399,9 @@ func loopbackHost(host string) bool {
 }
 
 // EndSessionURL is where to send the browser to sign out at p as well
-// (RP-initiated logout), coming back to back; "" when p has no https
-// end-session endpoint or doesn't answer in time.
+// (RP-initiated logout), which then sends it on to back. It is "" for
+// GitHub, and when p can't be discovered in time or has no end-session
+// endpoint on https (http only on a loopback host).
 func (c Client) EndSessionURL(ctx context.Context, log *slog.Logger, p store.SsoProvider, idToken, back string) string {
 	if p.Kind == string(apitypes.SSOGitHub) {
 		return ""
