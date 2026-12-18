@@ -2,7 +2,6 @@ package dnsconn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -46,7 +45,7 @@ func (s *Service) Check(ctx context.Context, kind dnsprovider.Kind, creds dnspro
 	sem := make(chan struct{}, checkParallel(kind))
 	var wg sync.WaitGroup
 	for i, z := range zones {
-		errs[i] = errors.New("checking the zone failed")
+		errs[i] = fmt.Errorf("checking the zone %s failed on a bug in Dock", z.Name)
 		wg.Add(1)
 		s.d.Go("checking a DNS zone", func() {
 			defer wg.Done()

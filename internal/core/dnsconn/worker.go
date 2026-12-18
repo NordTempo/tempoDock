@@ -30,8 +30,12 @@ const (
 func (s *Service) Run(ctx context.Context) {
 	var timer *time.Timer
 	for {
-		next := time.Now().Add(time.Minute)
-		s.d.Safely("a pass of the DNS worker", func() { next = s.pass(ctx) })
+		var next time.Time
+		passed := false
+		s.d.Safely("a pass of the DNS worker", func() { next, passed = s.pass(ctx), true })
+		if !passed {
+			next = time.Now().Add(time.Minute)
+		}
 		if timer != nil {
 			timer.Stop()
 		}
