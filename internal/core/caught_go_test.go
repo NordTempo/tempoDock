@@ -26,8 +26,6 @@ import (
 var goAllowed = map[string]string{
 	"backups_controlplane.go:controlPlaneJob": "writes Dock's own database snapshot and data directory into a pipe; reads no tenant input",
 	"data_connect.go:Pipe":                    "copies bytes between a client's connection and a service's without reading them",
-	"drains_deliver.go:addLogDrain":           "context.AfterFunc: only closes the drain's connection when its context ends",
-	"drains_sink.go:sendSyslog":               "discards what a syslog receiver sends back, to notice it closing; reads none of it. Its context.AfterFunc only sets the connection's deadline",
 	"env_move.go:syncVolume":                  "runs Dock's own copier (dock-sync) between two pipes; the caller waits for its result on a channel",
 	"forwards.go:forwardConn":                 "copies bytes between two connections without reading them; its context.AfterFunc only closes them",
 	"forwards.go:serveForward":                "forwardConn defers recovered itself, so a connection costs no second closure; the context.AfterFunc only closes the listener",

@@ -1,4 +1,4 @@
-package core
+package logdrains
 
 import (
 	"bytes"
@@ -33,27 +33,27 @@ import (
 
 const lokiPushPath = "/loki/api/v1/push"
 
-func (m *drainManager) deliver(ctx context.Context, d *drain, batch []drainRecord, buf *bytes.Buffer) error {
+func (s *Service) deliver(ctx context.Context, d *Drain, batch []Record, buf *bytes.Buffer) error {
 	if buf == nil {
 		buf = new(bytes.Buffer)
 	}
-	ctx, cancel := context.WithTimeout(ctx, drainSendTimeout)
+	ctx, cancel := context.WithTimeout(ctx, SendTimeout)
 	defer cancel()
 	buf.Reset()
 	switch d.kind {
 	case apitypes.DrainHTTP:
 		buf.Write(appendNDJSON(buf.AvailableBuffer(), batch))
-		return m.post(ctx, d, "application/x-ndjson", buf.Bytes())
+		return s.post(ctx, d, "application/x-ndjson", buf.Bytes())
 	case apitypes.DrainLoki:
 		buf.Write(appendLoki(buf.AvailableBuffer(), batch))
-		return m.post(ctx, d, "application/json", buf.Bytes())
+		return s.post(ctx, d, "application/json", buf.Bytes())
 	case apitypes.DrainSyslog:
-		return m.sendSyslog(ctx, d, batch, buf)
+		return s.sendSyslog(ctx, d, batch, buf)
 	}
 	return fmt.Errorf("unknown log drain kind %q", d.kind)
 }
 
-func (m *drainManager) post(ctx context.Context, d *drain, contentType string, body []byte) error {
+func (s *Service) post(ctx context.Context, d *Drain, contentType string, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.cfg.URL, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func (m *drainManager) post(ctx context.Context, d *drain, contentType string, b
 	if d.cfg.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+d.cfg.Token)
 	}
-	resp, err := m.client.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
@@ -82,7 +82,7 @@ func (m *drainManager) post(ctx context.Context, d *drain, contentType string, b
 	return nil
 }
 
-func appendNDJSON(b []byte, batch []drainRecord) []byte {
+func appendNDJSON(b []byte, batch []Record) []byte {
 	for _, r := range batch {
 		b = append(b, `{"time":"`...)
 		b = r.Time.UTC().AppendFormat(b, time.RFC3339Nano)
@@ -90,20 +90,20 @@ func appendNDJSON(b []byte, batch []drainRecord) []byte {
 		b = appendJSONString(b, r.Stream)
 		b = append(b, `,"text":`...)
 		b = appendJSONString(b, r.Text)
-		b = append(b, r.src.ndjson...)
+		b = append(b, r.Src.ndjson...)
 	}
 	return b
 }
 
 type lokiStream struct {
-	src    *logSource
+	src    *Source
 	stream string
 }
 
-func appendLoki(b []byte, batch []drainRecord) []byte {
+func appendLoki(b []byte, batch []Record) []byte {
 	streams := make([]lokiStream, 0, 4)
 	for _, r := range batch {
-		k := lokiStream{r.src, r.Stream}
+		k := lokiStream{r.Src, r.Stream}
 		found := slices.Contains(streams, k)
 		if !found {
 			streams = append(streams, k)
@@ -125,7 +125,7 @@ func appendLoki(b []byte, batch []drainRecord) []byte {
 		b = append(b, `},"values":[`...)
 		first := true
 		for _, r := range batch {
-			if r.src != s.src || r.Stream != s.stream {
+			if r.Src != s.src || r.Stream != s.stream {
 				continue
 			}
 			if !first {
@@ -194,7 +194,7 @@ const (
 	syslogConnIdle = time.Minute
 )
 
-func appendSyslog(b []byte, r drainRecord) []byte {
+func appendSyslog(b []byte, r Record) []byte {
 	pri := syslogStdout
 	if r.Stream == "stderr" {
 		pri = syslogStderr
@@ -204,9 +204,9 @@ func appendSyslog(b []byte, r drainRecord) []byte {
 	b = append(b, ">1 "...)
 	b = r.Time.UTC().AppendFormat(b, "2006-01-02T15:04:05.000000Z07:00")
 	b = append(b, ' ')
-	b = appendSyslogField(b, r.src.host, 255)
+	b = appendSyslogField(b, r.Src.host, 255)
 	b = append(b, ' ')
-	b = appendSyslogField(b, r.src.Service, 48)
+	b = appendSyslogField(b, r.Src.Service, 48)
 	b = append(b, " - "...)
 	b = appendSyslogField(b, r.Stream, 32)
 	b = append(b, " - "...)
@@ -257,7 +257,7 @@ func (s *syslogConn) close() {
 	}
 }
 
-func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRecord, buf *bytes.Buffer) error {
+func (s *Service) sendSyslog(ctx context.Context, d *Drain, batch []Record, buf *bytes.Buffer) error {
 	sc := &d.conn
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -273,13 +273,14 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 		sc.conn = nil
 	}
 	if sc.conn == nil {
-		if sc.conn, err = m.dialSyslog(ctx, u); err != nil {
+		if sc.conn, err = s.dialSyslog(ctx, u); err != nil {
 			return err
 		}
 		sc.gone = nil
 		if u.Scheme != "udp" {
-			sc.gone = make(chan struct{})
-			go watchSyslog(sc.conn, sc.gone)
+			conn, gone := sc.conn, make(chan struct{})
+			sc.gone = gone
+			s.d.Go("watching a syslog drain's connection", func() { watchSyslog(conn, gone) })
 		}
 	}
 	if dl, ok := ctx.Deadline(); ok {
@@ -287,7 +288,9 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 	}
 
 	conn := sc.conn
-	defer context.AfterFunc(ctx, func() { _ = conn.SetWriteDeadline(time.Unix(1, 0)) })()
+	defer context.AfterFunc(ctx, func() {
+		s.d.Safely("ending a stuck syslog write", func() { _ = conn.SetWriteDeadline(time.Unix(1, 0)) })
+	})()
 	msg := make([]byte, 0, 512)
 	if u.Scheme == "udp" {
 		for _, r := range batch {
@@ -317,8 +320,8 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 	return nil
 }
 
-func (m *drainManager) dialSyslog(ctx context.Context, u *url.URL) (net.Conn, error) {
-	d := &net.Dialer{Timeout: drainSendTimeout, Control: m.guard.Control}
+func (s *Service) dialSyslog(ctx context.Context, u *url.URL) (net.Conn, error) {
+	d := &net.Dialer{Timeout: SendTimeout, Control: s.guard.Control}
 	var conn net.Conn
 	var err error
 	switch u.Scheme {

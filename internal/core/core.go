@@ -39,6 +39,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
@@ -391,7 +392,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		reg:             o.Registry,
 		stats:           newStatsState(),
 		alerts:          newAlertEngine(o.Config.Network.AllowPrivate),
-		logDrains:       newDrainManager(o.Config.Network.AllowPrivate),
+		logDrains:       newDrainManager(),
 		retention:       newRetention(),
 		log:             o.Logger,
 		bus:             newBus(),
@@ -467,6 +468,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.passwordCost = o.PasswordCost
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.logDrains.svc = logdrains.New(logdrains.Deps{
+		Log: c.log, Allow: o.Config.Network.AllowPrivate, BatchWait: drainBatchWait, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
 	c.channels = channels.New(channels.Deps{
 		Store: c.store, Log: c.log, Host: channelsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedAlertChannel,
 		Platform: channels.Egress{Guard: &c.alerts.guard, Client: c.alerts.client},

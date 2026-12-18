@@ -4,36 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/http"
-	"net/url"
-	"regexp"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Log drains (ADR 0046). A drain sends an environment's app output to an
-// HTTP endpoint (JSON lines), a syslog server or Loki. Admins of the
-// project add them; the URL, headers and token are sealed like alert
-// channels. While an environment has a drain, the control plane follows
-// each of its running service containers and queues every line for each
-// drain (drains_deliver.go); a sender per drain posts them in batches
-// (drains_sink.go). Nothing runs for an environment without one.
-
-type drainConfig struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Token   string            `json:"token,omitempty"`
-}
-
-const maxDrainHeaders = 16
-
-var headerNameRe = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
+// Log drains (ADR 0046, internal/core/logdrains). Admins of the project
+// add them; the URL, headers and token are sealed like alert channels.
+// While an environment has a drain, the control plane follows each of
+// its running service containers and hands every line to each drain
+// (drains_deliver.go). Nothing runs for an environment without one.
 
 // ListLogDrains lists an environment's drains with how their delivery
 // goes, without their secrets. Scope: read.
@@ -67,7 +50,7 @@ func (c *Core) AddLogDrain(ctx context.Context, a Actor, ref EnvRef, req apitype
 	if err := validName("log drain", name); err != nil {
 		return apitypes.LogDrain{}, err
 	}
-	cfg, target, err := c.logDrains.settings(req)
+	cfg, target, err := c.logDrains.svc.Settings(req)
 	if err != nil {
 		return apitypes.LogDrain{}, err
 	}
@@ -134,14 +117,11 @@ func (c *Core) TestLogDrain(ctx context.Context, a Actor, ref EnvRef, id int64) 
 	if d == nil {
 		return apitypes.LogDrainTest{}, notFound("log drain %d isn't running; the daemon may be shutting down", id)
 	}
-	src := newLogSource(es.project.Name, es.env.Name, "dock", 0)
-	line := drainRecord{Time: now(), Stream: "stdout", Text: "Test line from dock: log drain " + row.Name + " works", src: src}
+	src := logdrains.NewSource(es.project.Name, es.env.Name, "dock", 0)
+	line := logdrains.Record{Time: now(), Stream: "stdout", Text: "Test line from dock: log drain " + row.Name + " works", Src: src}
 	out := apitypes.LogDrainTest{OK: true}
-	if err := c.logDrains.deliver(ctx, d, []drainRecord{line}, nil); err != nil {
+	if err := d.Test(ctx, line); err != nil {
 		out.OK, out.Error = false, err.Error()
-		d.failed(err)
-	} else {
-		d.delivered(1)
 	}
 	out.Drain = c.toLogDrain(row)
 	return out, nil
@@ -161,78 +141,13 @@ func (c *Core) toLogDrain(r store.LogDrain) apitypes.LogDrain {
 		CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy,
 	}
 	if d := c.logDrains.get(r.ID); d != nil {
-		out.Status = d.status()
+		out.Status = d.Status()
 	}
 	return out
 }
 
-func (m *drainManager) settings(req apitypes.AddLogDrainRequest) (drainConfig, string, error) {
-	var cfg drainConfig
-	u, err := url.Parse(req.URL)
-	if err != nil || u.Host == "" {
-		return cfg, "", invalid("%q is not a URL; %s", req.URL, drainURLHint(req.Kind))
-	}
-	switch req.Kind {
-	case apitypes.DrainHTTP, apitypes.DrainLoki:
-		if u.Scheme != "http" && u.Scheme != "https" {
-			return cfg, "", invalid("a %s log drain needs an http:// or https:// URL", req.Kind)
-		}
-		if len(req.Headers) > maxDrainHeaders {
-			return cfg, "", invalid("a log drain takes at most %d headers", maxDrainHeaders)
-		}
-		for k, v := range req.Headers {
-			if !headerNameRe.MatchString(k) || strings.ContainsAny(v, "\r\n") {
-				return cfg, "", invalid("header %q is not a valid HTTP header; pass --header Name=value", k)
-			}
-			switch http.CanonicalHeaderKey(k) {
-			case "Host", "Content-Type", "Content-Length", "Content-Encoding", "Transfer-Encoding":
-				return cfg, "", invalid("the %s header is set by dock; leave it out", k)
-			}
-		}
-		if strings.ContainsAny(req.Token, "\r\n") {
-			return cfg, "", invalid("the token must be one line")
-		}
-		cfg.URL, cfg.Headers, cfg.Token = req.URL, req.Headers, req.Token
-		if req.Kind == apitypes.DrainLoki && !strings.HasSuffix(u.Path, lokiPushPath) {
-			pu := *u
-			pu.Path = strings.TrimSuffix(u.Path, "/") + lokiPushPath
-			cfg.URL = pu.String()
-		}
-	case apitypes.DrainSyslog:
-		port, ok := syslogPorts[u.Scheme]
-		if !ok {
-			return cfg, "", invalid("a syslog log drain needs a tcp://, tls:// or udp:// URL")
-		}
-		if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
-			return cfg, "", invalid("a syslog URL is just scheme://host:port, like tcp://logs.example.com:514")
-		}
-		if len(req.Headers) > 0 || req.Token != "" {
-			return cfg, "", invalid("syslog log drains take no headers or token")
-		}
-		if u.Port() == "" {
-			u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
-		}
-		cfg.URL = u.Scheme + "://" + u.Host
-	default:
-		return cfg, "", invalid("log drain kind must be http, syslog or loki")
-	}
-	if err := m.guard.HostErr(u.Hostname()); err != nil {
-		return cfg, "", invalid("%v", err)
-	}
-	return cfg, u.Scheme + "://" + u.Host, nil
-}
-
-var syslogPorts = map[string]int{"tcp": 514, "udp": 514, "tls": 6514}
-
-func drainURLHint(kind apitypes.LogDrainKind) string {
-	if kind == apitypes.DrainSyslog {
-		return "syslog takes tcp://, tls:// or udp:// host:port"
-	}
-	return "pass an http:// or https:// URL"
-}
-
-func (c *Core) openLogDrain(r store.LogDrain) (drainConfig, error) {
-	var cfg drainConfig
+func (c *Core) openLogDrain(r store.LogDrain) (logdrains.Config, error) {
+	var cfg logdrains.Config
 	plain, err := c.box.Open(r.Config, logDrainAAD(r.EnvironmentID, r.Name))
 	if err != nil {
 		return cfg, fmt.Errorf("open log drain settings: %w", err)
@@ -260,8 +175,3 @@ func (c *Core) startLogDrains(ctx context.Context) error {
 	c.followServer(ctx, c.localID)
 	return nil
 }
-
-const (
-	drainRetryMin = time.Second
-	drainRetryMax = time.Minute
-)
