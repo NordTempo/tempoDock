@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -51,20 +52,6 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 	return row, nil
 }
 
-func pitrForget(bases []store.Backup, now time.Time, days int64, on bool) []store.Backup {
-	start := now.Add(-time.Duration(days) * 24 * time.Hour)
-	var before []store.Backup
-	for _, b := range bases {
-		if b.ConsistentAt != nil && b.ConsistentAt.Before(start) {
-			before = append(before, b)
-		}
-	}
-	if on && len(before) > 0 {
-		before = before[:len(before)-1]
-	}
-	return before
-}
-
 func snapshotIDs(rows []store.Backup) []string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -85,13 +72,13 @@ func (c *Core) baseForget(ctx context.Context, ss svcScope) ([]store.Backup, sto
 		c.log.Warn("list base backups", "service", ss.String(), "err", err)
 		return nil, row
 	}
-	return pitrForget(bases, now(), row.Days, row.Enabled), row
+	return pitr.Forget(bases, now(), row.Days, row.Enabled), row
 }
 
 func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	defer c.backupSched.Kick()
-	forget, pitr := c.baseForget(ctx, ss)
-	base, res, log, err := c.baseJob(ctx, ss, row, pitr, forget)
+	forget, pr := c.baseForget(ctx, ss)
+	base, res, log, err := c.baseJob(ctx, ss, row, pr, forget)
 	c.claims.Release(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
@@ -108,7 +95,7 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 		c.alerting.Signal(ctx, alerts.Signal{Key: "backup:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name), Resolve: true})
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		if err := c.store.SetBackupBase(ctx, store.SetBackupBaseParams{
-			WalGeneration: pitr.Generation, WalStart: base.Start, WalSegmentBytes: base.SegmentBytes, ConsistentAt: &base.Consistent, ID: row.ID,
+			WalGeneration: pr.Generation, WalStart: base.Start, WalSegmentBytes: base.SegmentBytes, ConsistentAt: &base.Consistent, ID: row.ID,
 		}); err != nil {
 			c.log.Error("record base backup", "backup", row.ID, "err", err)
 		}
@@ -137,7 +124,7 @@ func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log str
 	}
 }
 
-func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pitr store.Pitr, forget []store.Backup) (walarchive.Base, backup.Result, string, error) {
+func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr store.Pitr, forget []store.Backup) (walarchive.Base, backup.Result, string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
 		return walarchive.Base{}, backup.Result{}, "", err
@@ -149,7 +136,7 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pitr 
 	if set.Repository != row.Repository {
 		return walarchive.Base{}, backup.Result{}, "", fmt.Errorf("the backup repository changed after this backup started; run it again")
 	}
-	if !pitr.Enabled {
+	if !pr.Enabled {
 		return walarchive.Base{}, backup.Result{}, "", invalid("point-in-time restore is off for %s", ss)
 	}
 	repo, err := c.repoOf(ctx, set)
@@ -199,7 +186,7 @@ func (c *Core) pruneWAL(ctx context.Context, ss svcScope) {
 }
 
 func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
-	pitr, err := c.store.GetPITR(ctx, ss.svc.ID)
+	pr, err := c.store.GetPITR(ctx, ss.svc.ID)
 	if err != nil {
 		return err
 	}
@@ -234,7 +221,7 @@ func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
 	var kept int64
 	err = cl.List(ctx, prefix, func(objs []s3.Object) error {
 		for _, o := range objs {
-			if walDroppable(prefix, o.Key, from, pitr.Enabled, pitr.Generation) {
+			if pitr.Droppable(prefix, o.Key, from, pr.Enabled, pr.Generation) {
 				drop = append(drop, o.Key)
 			} else {
 				kept += o.Size
@@ -254,25 +241,8 @@ func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
 	return cl.Delete(ctx, drop)
 }
 
-func walDroppable(prefix, key string, from map[string]string, on bool, current string) bool {
-	rest, ok := strings.CutPrefix(key, prefix)
-	if !ok {
-		return false
-	}
-	gen, _, ok := strings.Cut(rest, "/")
-	if !ok {
-		return false
-	}
-	start, kept := from[gen]
-	if !kept {
-		return !on || gen != current
-	}
-	file, _, ok := walarchive.ParseKey(prefix+gen+"/", key)
-	return ok && walarchive.IsSegment(file) && file < start
-}
-
 func (c *Core) scheduledBase(ctx context.Context, ss svcScope) {
-	if !c.pitrOn(ss.svc.ID) {
+	if !c.pitr.On(ss.svc.ID) {
 		return
 	}
 	row, err := c.startBase(ctx, System, ss, "schedule")

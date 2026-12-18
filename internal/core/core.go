@@ -37,6 +37,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
@@ -261,7 +262,7 @@ type Core struct {
 	recovery atomic.Pointer[cpbackup.Recovery]
 
 	recoveryRun recoveryRun
-	pitr        pitrState
+	pitr        pitr.State
 
 	volumes volumeWriters
 

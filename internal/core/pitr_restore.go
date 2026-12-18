@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -90,7 +91,7 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 func (c *Core) restorableText(ctx context.Context, ss svcScope, set store.BackupSetting, bases []store.Backup) string {
 	row, _ := c.pitrRow(ctx, ss.svc.ID)
 	live, _ := c.archiverLive(ctx, ss, row.Enabled)
-	ranges := c.pitrRanges(ctx, ss, row, pitrGenerations(bases, set.Repository), live)
+	ranges := c.pitrRanges(ctx, ss, row, pitr.Generations(bases, set.Repository), live)
 	if len(ranges) == 0 {
 		return "pick a time before or after that"
 	}
@@ -110,11 +111,11 @@ func (c *Core) latestRestorable(ctx context.Context, ss svcScope) (time.Time, er
 	if err != nil {
 		return time.Time{}, err
 	}
-	gens := pitrGenerations(bases, set.Repository)
+	gens := pitr.Generations(bases, set.Repository)
 	if len(gens) == 0 {
 		return time.Time{}, invalid("%s has no base backup to restore to a time from; point-in-time restore takes one when it is turned on (`dock backup pitr on`)", ss)
 	}
-	base := gens[len(gens)-1].last
+	base := gens[len(gens)-1].Last
 	cfg, err := c.walConfig(ctx, ss.svc.ID, base.WalGeneration)
 	if err != nil {
 		return time.Time{}, err
@@ -349,10 +350,10 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 }
 
 func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
-	if !c.pitrOn(ss.svc.ID) {
+	if !c.pitr.On(ss.svc.ID) {
 		return
 	}
-	gen := newGeneration()
+	gen := pitr.NewGeneration()
 	if err := c.store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: gen, ServiceID: ss.svc.ID}); err != nil {
 		c.log.Warn("start a new WAL archive generation", "service", ss.String(), "err", err)
 		return

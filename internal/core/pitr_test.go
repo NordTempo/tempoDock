@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
@@ -110,12 +111,12 @@ func TestPITROnOff(t *testing.T) {
 	if !ok {
 		t.Fatal("no archiver")
 	}
-	if !slices.Equal(side.Aliases, []string{archiverHost(ss.svc.ID)}) || !side.Mounts[0].ReadOnly ||
+	if !slices.Equal(side.Aliases, []string{pitr.ArchiverHost(ss.svc.ID)}) || !side.Mounts[0].ReadOnly ||
 		!strings.Contains(side.Env["DOCK_WAL_PREFIX"], "dock-backups/dock-wal/s") || side.Image != jobImage(ss) || side.Health == nil {
 		t.Fatalf("archiver = %+v", side)
 	}
 	spec, _ := h.rt.Spec(h.ctr(db, 2))
-	if !strings.Contains(spec.Cmd, "'archive_command=/.dock-probe wal-push "+archiverHost(ss.svc.ID)+":8432 %p %f'") ||
+	if !strings.Contains(spec.Cmd, "'archive_command=/.dock-probe wal-push "+pitr.ArchiverHost(ss.svc.ID)+":8432 %p %f'") ||
 		!strings.Contains(spec.Cmd, "'wal_recycle=off'") || spec.Health == nil {
 		t.Fatalf("container command = %s", spec.Cmd)
 	}
@@ -361,9 +362,9 @@ func TestPITROffRestartFails(t *testing.T) {
 			// Whatever the outcome, the four agree: the row, what new
 			// containers get, the archiver, and the running container.
 			want := !tc.stopped
-			if row.Enabled != want || h.c.pitrOn(ss.svc.ID) != want || archiver != want || archives != want || b.PITR.Enabled != want || h.c.isLeaving(ss.svc.ID) {
+			if row.Enabled != want || h.c.pitr.On(ss.svc.ID) != want || archiver != want || archives != want || b.PITR.Enabled != want || h.c.pitr.Leaving(ss.svc.ID) {
 				t.Fatalf("row on %v, containers archive %v, archiver %v, release 2 archives %v, page on %v, leaving %v; want all %v and not leaving",
-					row.Enabled, h.c.pitrOn(ss.svc.ID), archiver, archives, b.PITR.Enabled, h.c.isLeaving(ss.svc.ID), want)
+					row.Enabled, h.c.pitr.On(ss.svc.ID), archiver, archives, b.PITR.Enabled, h.c.pitr.Leaving(ss.svc.ID), want)
 			}
 			evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "backup.pitr"})
 			if err != nil {
@@ -499,50 +500,6 @@ func TestStalledArchiverAlerts(t *testing.T) {
 	}
 	h.rt.SidecarHealth(archiverName(ss), node.HealthHealthy)
 	h.openAlert(pitrAlertKey(ss), false)
-}
-
-func TestPITRForget(t *testing.T) {
-	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	base := func(id int64, daysAgo int) store.Backup {
-		at := now.Add(-time.Duration(daysAgo) * 24 * time.Hour)
-		return store.Backup{ID: id, SnapshotID: "s", ConsistentAt: &at}
-	}
-	bases := []store.Backup{base(1, 10), base(2, 9), base(3, 8), base(4, 3), base(5, 0)}
-	ids := func(bs []store.Backup) []int64 {
-		var out []int64
-		for _, b := range bs {
-			out = append(out, b.ID)
-		}
-		return out
-	}
-	// On: the newest before the window stays, the window's start replays from it.
-	if got := ids(pitrForget(bases, now, 7, true)); !slices.Equal(got, []int64{1, 2}) {
-		t.Fatalf("on: forget %v", got)
-	}
-	// Off: the window ages out.
-	if got := ids(pitrForget(bases, now, 7, false)); !slices.Equal(got, []int64{1, 2, 3}) {
-		t.Fatalf("off: forget %v", got)
-	}
-}
-
-func TestWALDroppable(t *testing.T) {
-	p := "dock-backups/dock-wal/s7/"
-	from := map[string]string{"g2": "000000010000000000000010"}
-	for key, drop := range map[string]bool{
-		p + "g2/00000001000000000000000F@1": true,  // before the oldest kept base
-		p + "g2/000000010000000000000010@1": false, // its start
-		p + "g2/00000002.history@1":         false, // history stays
-		p + "g1/000000010000000000000099@1": true,  // no base of g1 left
-		p + "g3/000000010000000000000001@1": false, // the current one, before its first base
-		"elsewhere/x":                       false,
-	} {
-		if got := walDroppable(p, key, from, true, "g3"); got != drop {
-			t.Errorf("%s: drop %v", key, got)
-		}
-	}
-	if !walDroppable(p, p+"g3/000000010000000000000001@1", from, false, "g3") {
-		t.Error("off: the old current generation was kept")
-	}
 }
 
 // TestPITRSecretsStayWithDock: the archive's key and the bucket's secret
