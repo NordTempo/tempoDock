@@ -1169,13 +1169,13 @@ func (q *Queries) ListProjectImageScans(ctx context.Context, projectID int64) ([
 
 const listScanFindingsAtLeast = `-- name: ListScanFindingsAtLeast :many
 SELECT scan_id, severity, vuln_id, package, version, pkg_type, fixed_in, kev
-FROM image_findings WHERE scan_id IN (/*SLICE:scan_ids*/?) AND severity >= +?2
+FROM image_findings WHERE severity >= +?1 AND scan_id IN (/*SLICE:scan_ids*/?)
 ORDER BY scan_id, severity DESC, vuln_id
 `
 
 type ListScanFindingsAtLeastParams struct {
-	ScanIds     []int64
 	MinSeverity int64
+	ScanIds     []int64
 }
 
 type ListScanFindingsAtLeastRow struct {
@@ -1194,6 +1194,7 @@ type ListScanFindingsAtLeastRow struct {
 func (q *Queries) ListScanFindingsAtLeast(ctx context.Context, arg ListScanFindingsAtLeastParams) ([]ListScanFindingsAtLeastRow, error) {
 	query := listScanFindingsAtLeast
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.MinSeverity)
 	if len(arg.ScanIds) > 0 {
 		for _, v := range arg.ScanIds {
 			queryParams = append(queryParams, v)
@@ -1202,7 +1203,6 @@ func (q *Queries) ListScanFindingsAtLeast(ctx context.Context, arg ListScanFindi
 	} else {
 		query = strings.Replace(query, "/*SLICE:scan_ids*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.MinSeverity)
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
@@ -1309,12 +1309,12 @@ func (q *Queries) ListScanFindingsOf(ctx context.Context, arg ListScanFindingsOf
 
 const listScanFixesAtLeast = `-- name: ListScanFixesAtLeast :many
 SELECT scan_id, severity, vuln_id, package, pkg_type
-FROM image_findings WHERE scan_id IN (/*SLICE:scan_ids*/?) AND severity >= +?2 AND fixed_in != ''
+FROM image_findings WHERE severity >= +?1 AND fixed_in != '' AND scan_id IN (/*SLICE:scan_ids*/?)
 `
 
 type ListScanFixesAtLeastParams struct {
-	ScanIds     []int64
 	MinSeverity int64
+	ScanIds     []int64
 }
 
 type ListScanFixesAtLeastRow struct {
@@ -1330,6 +1330,7 @@ type ListScanFixesAtLeastRow struct {
 func (q *Queries) ListScanFixesAtLeast(ctx context.Context, arg ListScanFixesAtLeastParams) ([]ListScanFixesAtLeastRow, error) {
 	query := listScanFixesAtLeast
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.MinSeverity)
 	if len(arg.ScanIds) > 0 {
 		for _, v := range arg.ScanIds {
 			queryParams = append(queryParams, v)
@@ -1338,7 +1339,6 @@ func (q *Queries) ListScanFixesAtLeast(ctx context.Context, arg ListScanFixesAtL
 	} else {
 		query = strings.Replace(query, "/*SLICE:scan_ids*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.MinSeverity)
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err

@@ -225,14 +225,14 @@ FROM image_findings WHERE scan_id IN (sqlc.slice(scan_ids)) AND vuln_id IN (sqlc
 -- The findings of some images at or above a severity, worst first: what
 -- alerts.
 SELECT scan_id, severity, vuln_id, package, version, pkg_type, fixed_in, kev
-FROM image_findings WHERE scan_id IN (sqlc.slice(scan_ids)) AND severity >= +sqlc.arg(min_severity)
+FROM image_findings WHERE severity >= +sqlc.arg(min_severity) AND scan_id IN (sqlc.slice(scan_ids))
 ORDER BY scan_id, severity DESC, vuln_id;
 
 -- name: ListScanFixesAtLeast :many
 -- The fixable findings of some images at or above a severity: what fixes
 -- the worst once ignores hide some.
 SELECT scan_id, severity, vuln_id, package, pkg_type
-FROM image_findings WHERE scan_id IN (sqlc.slice(scan_ids)) AND severity >= +sqlc.arg(min_severity) AND fixed_in != '';
+FROM image_findings WHERE severity >= +sqlc.arg(min_severity) AND fixed_in != '' AND scan_id IN (sqlc.slice(scan_ids));
 
 -- name: PreviousServiceScan :one
 -- The scanned image of a service's release before release number: what
