@@ -98,6 +98,9 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		d.fail(ctx, err)
 	} else {
 		c.afterActive(ctx, d.ss)
+		if d.archives {
+			c.pitr.SetArriving(d.ss.svc.ID, false)
+		}
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff, d.archives)
 		c.backupSched.Kick()
 	}
@@ -719,14 +722,19 @@ func (d *deployment) fail(ctx context.Context, err error) {
 		// container archives (ADR 0093).
 		c.pitrRestartFailed(ctx, d.ss, d.rel, d.oldStopped)
 	}
-	c.pitr.SetArriving(d.ss.svc.ID, false)
 	// A stopped service's old release had no container to bring back: it
 	// stays stopped (ADR 0050).
 	if d.oldRemoved && d.old != nil && d.ss.svc.StoppedAt == nil {
 		later := isOffline(removeErr)
 		switch {
 		case removeErr == nil:
-			later = isOffline(c.ensureRunning(ctx, d.ss, *d.old))
+			runErr := c.ensureRunning(ctx, d.ss, *d.old)
+			later = isOffline(runErr)
+			if runErr == nil && d.oldStopped {
+				// It came back with the current archive settings.
+				c.pitr.SetArriving(d.ss.svc.ID, false)
+				c.pitrAfterActive(ctx, d.ss, false, true)
+			}
 		case !later:
 
 			d.event(ctx, fmt.Sprintf("Not starting release %d again while the new container may still be running; redeploy or roll back once it is gone", d.old.Number))

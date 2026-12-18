@@ -342,6 +342,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		c.unlockVolumes(ss.svc.ID)
 		c.finishToTime(ctx, ss, ss.svc.Name, row, log, err)
 		if err == nil {
+			c.pitr.SetArriving(ss.svc.ID, false)
 			c.pitrAfterActive(ctx, ss, false, true)
 		}
 	})

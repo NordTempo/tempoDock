@@ -499,7 +499,6 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off, archives b
 		}
 		return
 	}
-	c.pitr.SetArriving(ss.svc.ID, false)
 	_, on, err := c.keepArchiver(ctx, ss)
 	if err != nil {
 		c.log.Warn("start the WAL archiver", "service", ss.String(), "err", err)
@@ -523,8 +522,12 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off, archives b
 }
 
 // firstBase takes the base backup that opens a database's current
-// archive generation, unless it has one or point-in-time restore is off.
+// archive generation, unless it has one, point-in-time restore is off,
+// or its live container doesn't archive yet.
 func (c *Core) firstBase(ctx context.Context, serviceID int64) {
+	if !c.pitr.LiveArchives(serviceID) {
+		return
+	}
 	ss, err := c.scopeOf(ctx, serviceID)
 	if err != nil {
 		return
@@ -587,9 +590,7 @@ func (c *Core) pitrAfterMove(ctx context.Context) {
 			continue
 		}
 		c.pitrNewGeneration(ctx, ss)
-		if c.pitr.LiveArchives(ss.svc.ID) {
-			c.pitrAfterActive(ctx, ss, false, true)
-		}
+		c.pitrAfterActive(ctx, ss, false, true)
 	}
 }
 

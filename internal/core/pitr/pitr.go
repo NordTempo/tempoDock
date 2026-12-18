@@ -127,7 +127,7 @@ func (s *State) SetOn(serviceID int64, on bool) {
 // SetArriving marks whether a database's live container still runs
 // without archiving while it is on: set it before SetOn when a turn-on
 // restarts the database, clear it once a container that archives is
-// live or the restart failed.
+// live, or the restart failed after the old container stopped.
 func (s *State) SetArriving(serviceID int64, arriving bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
