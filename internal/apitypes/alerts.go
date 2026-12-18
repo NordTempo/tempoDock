@@ -52,7 +52,8 @@ const (
 	// is resolved.
 	AlertErrorRegressed AlertKind = "error_regressed"
 	// AlertErrorSpike: a site's errors in the last five minutes are many
-	// times its usual rate.
+	// times its usual rate, or an error issue spikes (Target.ErrorIssue):
+	// it resolves when the spike ends.
 	AlertErrorSpike AlertKind = "error_spike"
 	// AlertTrafficDrop: a site's page views in the last hour fell far
 	// below the same hour's usual number.
@@ -137,8 +138,8 @@ type Alert struct {
 
 // AlertTarget is what an alert points at, beyond its project,
 // environment, service and server: the site and error group of
-// new_error, error_spike and traffic_drop, the error issue of new_error
-// and error_regressed from a service's errors, the release number of
+// new_error, error_spike and traffic_drop, the error issue of new_error,
+// error_regressed and error_spike from a service's errors, the release number of
 // deploy_failed, the access request of access_request, the job and run
 // of job_failed, the backup run of a service's backup_failed.
 type AlertTarget struct {
@@ -149,8 +150,8 @@ type AlertTarget struct {
 	Job        string `json:"job,omitempty"`
 	Run        int64  `json:"run,omitempty"`
 	Backup     int64  `json:"backup,omitempty"`
-	// ErrorIssue is the ID of the error issue a new_error or
-	// error_regressed alert is about (GET /errors/{id}).
+	// ErrorIssue is the ID of the error issue a new_error,
+	// error_regressed or error_spike alert is about (GET /errors/{id}).
 	ErrorIssue int64 `json:"error_issue,omitempty"`
 	// Connection names the connection of connection_failed:
 	// cloudflare:<name>, github:<App slug>, storage:<repository>,
