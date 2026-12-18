@@ -3,19 +3,19 @@ package core
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Single sign-on, the platform's side (ADR 0058, 0065): operators manage
 // the identity providers and the sign-in switches (passwords, invite
 // only) after a recent step-up; client secrets are sealed and never
-// returned. Signing in through a provider is sso_signin.go.
+// returned. Signing in through a provider is sso_signin.go; talking to
+// providers is internal/core/sso.
 
 // SSOCallbackPath is where identity providers send the browser back, on
 // Dock's URL; the API serves it. One for every provider: the flow in
@@ -70,16 +70,16 @@ func (c *Core) CreateSSOProvider(ctx context.Context, a Actor, req apitypes.Crea
 	case req.Kind == apitypes.SSOGoogle:
 		issuer = googleIssuer
 	case req.Kind == apitypes.SSOOIDC:
-		issuer, err = validIssuer(req.Issuer)
-	case namedKind(req.Kind):
-		if issuer, err = c.sso.presetIssuer(req.Kind, req.SSOWhere); err == nil {
-			issuer, err = c.sso.resolveIssuer(ctx, c.log, req.Kind, issuer)
+		issuer, err = sso.ValidIssuer(req.Issuer)
+	case sso.NamedKind(req.Kind):
+		if issuer, err = c.sso.PresetIssuer(req.Kind, req.SSOWhere); err == nil {
+			issuer, err = c.sso.ResolveIssuer(ctx, c.log, req.Kind, issuer)
 		}
 	}
 	if err != nil {
 		return apitypes.SSOProvider{}, err
 	}
-	if !namedKind(req.Kind) && req.SSOWhere != (apitypes.SSOWhere{}) {
+	if !sso.NamedKind(req.Kind) && req.SSOWhere != (apitypes.SSOWhere{}) {
 		return apitypes.SSOProvider{}, invalid("only microsoft takes a tenant, and okta, auth0, keycloak, authentik and gitlab a domain or realm; %s takes neither", req.Kind)
 	}
 	if req.Label != "" || req.Kind == apitypes.SSOOIDC {
@@ -92,7 +92,7 @@ func (c *Core) CreateSSOProvider(ctx context.Context, a Actor, req apitypes.Crea
 		return apitypes.SSOProvider{}, invalid("a provider needs the client ID and client secret of the app registered for Dock at it")
 	}
 	if issuer != "" {
-		if _, err := c.sso.discover(ctx, c.log, issuer); err != nil {
+		if _, err := c.sso.Discover(ctx, c.log, issuer); err != nil {
 			return apitypes.SSOProvider{}, err
 		}
 	}
@@ -136,16 +136,16 @@ func (c *Core) UpdateSSOProvider(ctx context.Context, a Actor, name string, req 
 		if p.Kind != string(apitypes.SSOOIDC) {
 			return apitypes.SSOProvider{}, invalid("only an oidc provider takes an issuer; %s's is built in", p.Label)
 		}
-		if params.Issuer, err = validIssuer(*req.Issuer); err != nil {
+		if params.Issuer, err = sso.ValidIssuer(*req.Issuer); err != nil {
 			return apitypes.SSOProvider{}, err
 		}
 	}
 	if req.Tenant != nil || req.Domain != nil || req.Realm != nil {
 		kind := apitypes.SSOKind(p.Kind)
-		if !namedKind(kind) {
+		if !sso.NamedKind(kind) {
 			return apitypes.SSOProvider{}, invalid("%s takes no tenant, domain or realm; only microsoft, gitlab, okta, auth0, keycloak and authentik do", p.Name)
 		}
-		w := c.sso.ssoWhere(kind, p.Issuer)
+		w := c.sso.Where(kind, p.Issuer)
 		if req.Tenant != nil {
 			w.Tenant = *req.Tenant
 		}
@@ -155,15 +155,15 @@ func (c *Core) UpdateSSOProvider(ctx context.Context, a Actor, name string, req 
 		if req.Realm != nil {
 			w.Realm = *req.Realm
 		}
-		if params.Issuer, err = c.sso.presetIssuer(kind, w); err != nil {
+		if params.Issuer, err = c.sso.PresetIssuer(kind, w); err != nil {
 			return apitypes.SSOProvider{}, err
 		}
-		if params.Issuer, err = c.sso.resolveIssuer(ctx, c.log, kind, params.Issuer); err != nil {
+		if params.Issuer, err = c.sso.ResolveIssuer(ctx, c.log, kind, params.Issuer); err != nil {
 			return apitypes.SSOProvider{}, err
 		}
 	}
 	if params.Issuer != p.Issuer {
-		if _, err := c.sso.discover(ctx, c.log, params.Issuer); err != nil {
+		if _, err := c.sso.Discover(ctx, c.log, params.Issuer); err != nil {
 			return apitypes.SSOProvider{}, err
 		}
 		changed = append(changed, "issuer "+params.Issuer)
@@ -370,7 +370,7 @@ func (c *Core) ssoProviderNamed(ctx context.Context, name string) (store.SsoProv
 func (c *Core) toSSOProvider(p store.SsoProvider, linked int64) apitypes.SSOProvider {
 	return apitypes.SSOProvider{
 		Name: p.Name, Kind: apitypes.SSOKind(p.Kind), Label: p.Label, Issuer: p.Issuer,
-		SSOWhere: c.sso.ssoWhere(apitypes.SSOKind(p.Kind), p.Issuer), ClientID: p.ClientID,
+		SSOWhere: c.sso.Where(apitypes.SSOKind(p.Kind), p.Issuer), ClientID: p.ClientID,
 		Linked: linked, CreatedAt: p.CreatedAt, CreatedBy: p.CreatedBy,
 	}
 }
@@ -388,27 +388,4 @@ func validLabel(s string) (string, error) {
 		return "", invalid("a provider needs a label of 1 to %d characters, the button's \"Continue with <label>\"", maxSSOLabel)
 	}
 	return clean(s, maxSSOLabel, s), nil
-}
-
-func validIssuer(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	u, err := url.Parse(s)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", invalid("issuer %q is not a URL like https://accounts.example.com", s)
-	}
-	switch {
-	case u.Scheme == "https":
-	case u.Scheme == "http" && loopbackHost(u.Hostname()):
-	default:
-		return "", invalid("issuer %q must use https (http only on localhost, for trying a provider out)", s)
-	}
-	return s, nil
-}
-
-func loopbackHost(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }

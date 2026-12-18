@@ -7,6 +7,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 )
 
@@ -55,7 +56,7 @@ type ceremony struct {
 	client    string
 	webauthn  webauthn.SessionData
 	totpKey   []byte
-	sso       *ssoFlow
+	sso       *sso.Flow
 	attempts  int
 	started   time.Time
 	expires   time.Time

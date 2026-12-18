@@ -35,13 +35,13 @@ func TestSSONamedProviders(t *testing.T) {
 			h := newHarness(t)
 			freshLimits(h)
 			idp := oidctest.NewAt(t, tc.path, "/contoso.com/v2.0")
-			h.c.sso.microsoft = idp.URL
+			h.c.sso.Microsoft = idp.URL
 			p, err := h.addPreset(tc.kind, tc.where(idp.URL))
 			if err != nil || p.Issuer != idp.Issuer || p.Label != tc.label {
 				t.Fatalf("added %+v, %v; want issuer %s", p, err, idp.Issuer)
 			}
 			// The fields read back from the issuer build it again.
-			if again, err := h.c.sso.presetIssuer(tc.kind, p.SSOWhere); err != nil || again != p.Issuer {
+			if again, err := h.c.sso.PresetIssuer(tc.kind, p.SSOWhere); err != nil || again != p.Issuer {
 				t.Fatalf("%+v builds %s, %v", p.SSOWhere, again, err)
 			}
 			h.cliUser(adaEmail, apitypes.ScopeDeploy)
@@ -63,7 +63,7 @@ func TestSSOMicrosoftIsOneTenant(t *testing.T) {
 	h := newHarness(t)
 	freshLimits(h)
 	idp := oidctest.NewAt(t, "/"+tenantID+"/v2.0")
-	h.c.sso.microsoft = idp.URL
+	h.c.sso.Microsoft = idp.URL
 
 	// The shared endpoints sign in every tenant's people: refused.
 	for _, tenant := range []string{"common", "organizations", "consumers", "", "not a tenant"} {

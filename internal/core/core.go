@@ -48,6 +48,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
 	"github.com/NordTempo/tempoDock/internal/core/updates"
@@ -256,7 +257,8 @@ type Core struct {
 
 	routesChanged atomic.Uint64
 
-	sso ssoState
+	sso      sso.Client
+	ssoFlows *ceremonies
 
 	data  []data.Engine
 	panel *dataPanel
@@ -413,7 +415,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		cliLogins:       newCLILogins(),
 		streams:         streamCounts{perSession: o.Config.Demo.Enabled()},
 		ceremonies:      newCeremonies(),
-		sso:             newSSOState(),
+		sso:             sso.New(),
+		ssoFlows:        newCeremonies(),
 		backups:         newBackupState(),
 		claims:          claims.New(),
 		volumes:         newVolumeWriters(),

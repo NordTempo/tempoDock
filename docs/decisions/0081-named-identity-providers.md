@@ -85,7 +85,7 @@ refused for every kind. Without an `auth_time`:
 for this flow's state and nonce. That shows the provider answered this
 request, not that the person gave their credentials again, so it is the
 weaker check; the warning in the log names the provider. The table is
-`ssoSendsAuthTime` (sso_presets.go). None of this was tried against the
+`sendsAuthTime` (internal/core/sso/presets.go). None of this was tried against the
 real providers; a kind moves to "refused" once someone has.
 
 ### Not added

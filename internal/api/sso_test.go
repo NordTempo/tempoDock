@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core"
 	"github.com/NordTempo/tempoDock/internal/core/oidctest"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 )
 
 // redirect is a redirect response: its status, where to and the cookies
@@ -130,7 +131,7 @@ func TestSSOReasonsHaveWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, reason := range core.SSOReasons {
+	for _, reason := range sso.Reasons {
 		if !regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(reason) + `: `).Match(src) {
 			t.Errorf("%s has no sentence for %q: add one, in the words of core's error", page, reason)
 		}

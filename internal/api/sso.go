@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 )
 
 // Single sign-on (ADR 0058, 0065): the platform's identity providers and
@@ -80,8 +81,8 @@ func blockedLanding(b *core.SSOBlocked) string {
 }
 
 func failedLanding(err error) string {
-	q := url.Values{"error": {core.SSOFailed}}
-	if f, ok := errors.AsType[*core.SSOFailure](err); ok {
+	q := url.Values{"error": {sso.Failed}}
+	if f, ok := errors.AsType[*sso.Failure](err); ok {
 		q.Set("error", f.Reason)
 		if f.Provider != "" {
 			q.Set("provider", f.Provider)
