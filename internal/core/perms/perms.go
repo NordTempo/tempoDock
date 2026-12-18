@@ -163,10 +163,6 @@ func (p Perm) String() string { return permTable[p].name }
 // Level is where p applies.
 func (p Perm) Level() Level { return permTable[p].level }
 
-// Secret reports whether p reveals or runs something secret (deploying,
-// a shell, a secret variable's value).
-func (p Perm) Secret() bool { return permTable[p].secret }
-
 // Read reports whether p only reads.
 func (p Perm) Read() bool { return permTable[p].read }
 
@@ -226,8 +222,8 @@ type AreaLevel struct {
 	Adds Set
 }
 
-// OnOrg reports whether a's permissions apply to the whole org, not an
-// environment or project.
+// OnOrg reports whether a is an org role: its first permission applies
+// to the whole org (Members, Org settings), not per environment.
 func (a Area) OnOrg() bool { return a.Levels[0].Adds.First().Level() == AtOrg }
 
 // Areas lists the built-in roles, the same in every org.
@@ -291,9 +287,7 @@ var Areas = []Area{
 	{"full", "Full access", []AreaLevel{{"", All}}},
 }
 
-// Builtin returns what the built-in role key at level holds, each level
-// including the ones below it.
-func Builtin(key, level string) (Set, bool) {
+func builtin(key, level string) (Set, bool) {
 	for _, r := range Areas {
 		if r.Key != key {
 			continue
@@ -310,7 +304,7 @@ func Builtin(key, level string) (Set, bool) {
 }
 
 func mustRole(key, level string) Set {
-	s, ok := Builtin(key, level)
+	s, ok := builtin(key, level)
 	if !ok {
 		panic("no built-in role " + key + ":" + level)
 	}
@@ -339,7 +333,7 @@ const Data = Set(1<<DataSchema | 1<<DataRead | 1<<DataPropose | 1<<DataWrite |
 // holds.
 func Role(role string) (Set, bool) {
 	key, level, _ := strings.Cut(role, ":")
-	return Builtin(key, level)
+	return builtin(key, level)
 }
 
 // Parts returns what an org's own role holds from its stored parts:
