@@ -326,8 +326,9 @@ func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssuePara
 }
 
 const listBusyErrorIssues = `-- name: ListBusyErrorIssues :many
-SELECT DISTINCT issue_id FROM error_counts
+SELECT issue_id, CAST(max(count) AS INTEGER) AS count FROM error_counts
 WHERE hour >= +?1 AND count >= +?2 AND issue_id IN (/*SLICE:ids*/?)
+GROUP BY issue_id
 `
 
 type ListBusyErrorIssuesParams struct {
@@ -336,9 +337,14 @@ type ListBusyErrorIssuesParams struct {
 	Ids      []int64
 }
 
+type ListBusyErrorIssuesRow struct {
+	IssueID int64
+	Count   int64
+}
+
 // Which of some issues had at least min_count errors in an hour since
-// from_hour: the ones that may spike.
-func (q *Queries) ListBusyErrorIssues(ctx context.Context, arg ListBusyErrorIssuesParams) ([]int64, error) {
+// from_hour, with their busiest such hour: the ones that may spike.
+func (q *Queries) ListBusyErrorIssues(ctx context.Context, arg ListBusyErrorIssuesParams) ([]ListBusyErrorIssuesRow, error) {
 	query := listBusyErrorIssues
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.FromHour)
@@ -356,13 +362,13 @@ func (q *Queries) ListBusyErrorIssues(ctx context.Context, arg ListBusyErrorIssu
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	var items []ListBusyErrorIssuesRow
 	for rows.Next() {
-		var issue_id int64
-		if err := rows.Scan(&issue_id); err != nil {
+		var i ListBusyErrorIssuesRow
+		if err := rows.Scan(&i.IssueID, &i.Count); err != nil {
 			return nil, err
 		}
-		items = append(items, issue_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

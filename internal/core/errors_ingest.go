@@ -299,12 +299,30 @@ func busyIssues(ctx context.Context, q *store.Queries, ongoing map[int64]issueEv
 	if len(ongoing) == 0 {
 		return nil
 	}
-	ids := slices.Collect(maps.Keys(ongoing))
-	busy, err := q.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: ids, FromHour: now.Truncate(time.Hour).Unix() - 3600, MinCount: errorSpikeMin})
-	for _, id := range busy {
-		*events = append(*events, ongoing[id])
+	from, before := usualWindow(now)
+	busy, err := q.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: slices.Collect(maps.Keys(ongoing)), FromHour: before, MinCount: errorSpikeMin})
+	if err != nil || len(busy) == 0 {
+		return err
 	}
-	return err
+	ids := make([]int64, len(busy))
+	for x, b := range busy {
+		ids[x] = b.IssueID
+	}
+	sums, err := q.SumErrorCounts(ctx, store.SumErrorCountsParams{Ids: ids, FromHour: from, BeforeHour: before})
+	if err != nil {
+		return err
+	}
+	week := make(map[int64]int64, len(sums))
+	for _, n := range sums {
+		week[n.IssueID] = n.Count
+	}
+	for _, b := range busy {
+		ev := ongoing[b.IssueID]
+		if float64(b.Count) >= errorSpikeTimes*usualRate(week[b.IssueID], ev.issue.FirstSeen, now) {
+			*events = append(*events, ev)
+		}
+	}
+	return nil
 }
 
 type releaseKey struct{ service, number int64 }
@@ -479,13 +497,12 @@ func (c *Core) endSpikeAlerts(ctx context.Context, now time.Time) {
 		var spike *apitypes.ErrorSpike
 		switch {
 		case err == nil && issueState(r.ErrorIssue, now) == apitypes.ErrorOngoing:
-			spike, err = c.issueSpike(ctx, r.ErrorIssue, now)
+			if spike, err = c.issueSpike(ctx, r.ErrorIssue, now); err != nil {
+				c.log.Warn("errors: read an issue's counts", "issue", issue, "err", err)
+				continue
+			}
 		case err != nil && !store.IsNotFound(err):
 			c.log.Warn("errors: read a spiking issue", "issue", issue, "err", err)
-			continue
-		}
-		if err != nil {
-			c.log.Warn("errors: read an issue's counts", "issue", issue, "err", err)
 			continue
 		}
 		if spike == nil {

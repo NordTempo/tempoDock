@@ -334,7 +334,8 @@ func TestErrorUsualAndSpike(t *testing.T) {
 }
 
 // An ongoing issue that begins to spike raises an alert about it, once
-// while the spike runs, which resolves when the spike ends.
+// while the spike runs, which stays while the last full hour spikes and
+// resolves when the spike ends.
 func TestIssueSpikeAlert(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -362,6 +363,8 @@ func TestIssueSpikeAlert(t *testing.T) {
 	if b := h.openAlert(key, true); b.ID != a.ID || b.UpdatedAt != a.UpdatedAt {
 		t.Fatalf("the spike going on changed its alert: %+v, was %+v", b, a)
 	}
+	h.c.endSpikeAlerts(h.ctx, time.Now().Add(time.Hour))
+	h.openAlert(key, true)
 	h.c.endSpikeAlerts(h.ctx, time.Now().Add(3*time.Hour))
 	h.openAlert(key, false)
 }
