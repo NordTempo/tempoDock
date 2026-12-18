@@ -113,7 +113,7 @@ func (s *Service) MailChannel(ctx context.Context, ch store.AlertChannel, n apit
 // SendNow sends content to the addresses to at once, skipping the
 // outbox, and returns how it went; the outcome is the server's status.
 func (s *Service) SendNow(ctx context.Context, to []string, content mail.Content) error {
-	srv, ok, err := s.server(ctx)
+	srv, ok, err := s.smtp(ctx)
 	if err != nil {
 		return err
 	}

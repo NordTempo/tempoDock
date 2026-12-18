@@ -86,13 +86,13 @@ func New(d Deps) *Service {
 	}
 }
 
-type server struct {
+type smtpServer struct {
 	server  mail.Server
 	from    mail.Address
 	replyTo *mail.Address
 }
 
-func (s *Service) server(ctx context.Context) (out server, ok bool, err error) {
+func (s *Service) smtp(ctx context.Context) (out smtpServer, ok bool, err error) {
 	st, err := s.d.Store.GetEmailSettings(ctx)
 	if store.IsNotFound(err) {
 		return out, false, nil

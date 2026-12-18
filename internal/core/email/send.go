@@ -204,7 +204,7 @@ func (s *Service) pass(ctx context.Context) (time.Time, error) {
 		}
 		return time.Unix(next, 0), nil
 	}
-	srv, ok, err := s.server(ctx)
+	srv, ok, err := s.smtp(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
