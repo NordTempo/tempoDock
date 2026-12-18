@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
 // Error issues (ADR 0062, "One place for errors"): the org's errors from
@@ -263,8 +264,9 @@ func ignoreRequest(until string, more int64) (*apitypes.IgnoreErrorRequest, erro
 			break
 		}
 		t, err := parseWhen("until", until)
-		if err != nil {
-			return nil, err
+		if err != nil || until == "now" {
+			return nil, &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("--until %q isn't spike, a duration or a time", until),
+				Hint: "Use spike, 24h, 7d or 2026-12-25T09:00Z (UTC)."}
 		}
 		req.Until = &t
 	}
