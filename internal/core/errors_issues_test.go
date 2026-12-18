@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -248,6 +249,87 @@ func TestErrorState(t *testing.T) {
 		if got := errorState(r, at); got != tc.want {
 			t.Errorf("%s old: %s, want %s", tc.age, got, tc.want)
 		}
+	}
+}
+
+// An issue spikes from the first hour of a run at 20 errors and 10
+// times its usual rate, if it is a day old; the hour running may still
+// be short of it.
+func TestErrorSpike(t *testing.T) {
+	at := time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
+	old := at.Add(-30 * 24 * time.Hour)
+	_, before := usualWindow(at)
+	weekOf := func(perHour int64) int64 { from, _ := usualWindow(at); return perHour * (before - from) / 3600 }
+	hour := func(i int) *time.Time { h := time.Unix(trendStart(at)+int64(i)*3600, 0).UTC(); return &h }
+	trend := func(tail ...int64) []int64 { return append(make([]int64, errorTrendHours-len(tail)), tail...) }
+	for _, tc := range []struct {
+		name  string
+		trend []int64
+		week  int64
+		first time.Time
+		want  *time.Time
+	}{
+		{"steady", trend(80, 90, 85), weekOf(84), old, nil},
+		{"jump", trend(3, 96, 412), weekOf(3), old, hour(22)},
+		{"hour running still low", trend(3, 96, 412, 5), weekOf(3), old, hour(21)},
+		{"too few", trend(0, 19), 0, old, nil},
+		{"new", trend(3, 96, 412), 0, at.Add(-3 * time.Hour), nil},
+		{"two days old, quiet before", trend(0, 40), 0, at.Add(-48 * time.Hour), hour(23)},
+	} {
+		got := errorSpike(tc.trend, tc.week, tc.first, at)
+		var since *time.Time
+		if got != nil {
+			since = &got.Since
+		}
+		if !reflect.DeepEqual(since, tc.want) {
+			t.Errorf("%s: spike since %v, want %v", tc.name, since, tc.want)
+		}
+	}
+}
+
+// An issue's usual rate comes from the week before its last two hours,
+// over the hours since it was first seen; the list and the issue flag
+// the spike in the hour running while the issue is open and not
+// regressed.
+func TestErrorUsualAndSpike(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	h.sinkError(web, "context deadline exceeded", time.Now())
+	h.sinkError(web, "connection reset by peer", time.Now())
+	issues := h.errorsFor(ErrorFilter{}, 2).Issues
+	_, before := usualWindow(time.Now())
+	running := before + 3600
+	for _, i := range issues {
+		h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), i.ID)
+		for hr := before - 4*24*3600; hr < before; hr += 3600 {
+			if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: i.ID, Hour: hr, Count: 3}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: i.ID, Hour: running, Count: 412}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spiking := func(s *apitypes.ErrorSpike) bool {
+		return s != nil && s.Usual >= 2.9 && s.Usual <= 3.1 && s.Since.Unix() == running
+	}
+	got, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range got.Issues {
+		if !spiking(i.Spike) {
+			t.Fatalf("%s: spike %+v; want usual about 3 since %v", i.Title, i.Spike, time.Unix(running, 0).UTC())
+		}
+	}
+	d, err := h.c.GetError(h.ctx, testSystem, issues[0].ID)
+	if err != nil || !spiking(d.Spike) {
+		t.Fatalf("detail spike %+v, %v; want the list's", d.Spike, err)
+	}
+	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issues[0].ID, true)
+	if err != nil || ignored.Spike != nil {
+		t.Fatalf("ignored spike %+v, %v; want none", ignored.Spike, err)
 	}
 }
 

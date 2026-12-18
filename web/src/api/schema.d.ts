@@ -10826,6 +10826,7 @@ export interface components {
             service: string;
             /** @enum {string} */
             source: "frontend" | "logs" | "traffic";
+            spike?: components["schemas"]["ErrorSpike"];
             /** @enum {string} */
             state: "new" | "regressed" | "ongoing" | "resolved" | "ignored";
             title: string;
@@ -10861,6 +10862,7 @@ export interface components {
             service: string;
             /** @enum {string} */
             source: "frontend" | "logs" | "traffic";
+            spike?: components["schemas"]["ErrorSpike"];
             /** @enum {string} */
             state: "new" | "regressed" | "ongoing" | "resolved" | "ignored";
             title: string;
@@ -10884,6 +10886,12 @@ export interface components {
             release?: string;
             replay?: string;
             session?: string;
+        };
+        ErrorSpike: {
+            /** Format: date-time */
+            since: string;
+            /** Format: double */
+            usual: number;
         };
         ErrorSummary: {
             /** Format: int64 */

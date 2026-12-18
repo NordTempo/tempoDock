@@ -30,7 +30,9 @@ error level, a stack trace, a panic), from the frontend errors Dock
 Analytics collects, and from minutes with many 5xx answers.
 
 New issues come first (first seen in the last 24 hours), then regressed
-ones (seen again after being resolved), then ongoing ones. --project,
+ones (seen again after being resolved), then ongoing ones; an ongoing
+issue shows as spiking while its last hour has 10 times its usual
+errors per hour, and at least 20. --project,
 --environment and --service narrow the list; --service takes the linked
 project and environment.
 Issues resolve by themselves after 7 days without an error. Ignored
@@ -71,7 +73,7 @@ issues are resolved for good: --state resolved or all shows them.`,
 				}
 				tb := g.io.Table("id", "state", "service", "errors", "last seen", "error")
 				for _, i := range list.Issues {
-					tb.Row(itoa(i.ID), string(i.State), i.Project+"/"+i.Environment+"/"+i.Service, itoa(i.Count), ago(i.LastSeen), i.Title)
+					tb.Row(itoa(i.ID), errorStateText(i), i.Project+"/"+i.Environment+"/"+i.Service, itoa(i.Count), ago(i.LastSeen), i.Title)
 				}
 				if err := tb.Flush(); err != nil {
 					return err
@@ -136,7 +138,7 @@ func newErrorShowCmd(g *globals) *cobra.Command {
 				}
 				err := g.io.Fields(
 					"error", d.Title,
-					"state", string(d.State),
+					"state", errorStateText(d.ErrorIssue),
 					"service", d.Project+"/"+d.Environment+"/"+d.Service,
 					"source", string(d.Source),
 					"culprit", dash(d.Culprit),
@@ -154,6 +156,18 @@ func newErrorShowCmd(g *globals) *cobra.Command {
 			})
 		},
 	}
+}
+
+// errorStateText is an issue's state, or "spiking ×N" while it spikes.
+func errorStateText(i apitypes.ErrorIssue) string {
+	if i.Spike == nil {
+		return string(i.State)
+	}
+	last := i.Trend[len(i.Trend)-1]
+	if len(i.Trend) > 1 {
+		last = max(last, i.Trend[len(i.Trend)-2])
+	}
+	return fmt.Sprintf("spiking ×%.0f", float64(last)/max(i.Spike.Usual, 1))
 }
 
 func releaseNote(n int64) string {

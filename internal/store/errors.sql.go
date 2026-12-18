@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -868,6 +869,61 @@ func (q *Queries) ResolveErrorIssue(ctx context.Context, arg ResolveErrorIssuePa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sumErrorCounts = `-- name: SumErrorCounts :many
+SELECT issue_id, CAST(sum(count) AS INTEGER) AS count
+FROM error_counts
+WHERE hour >= +?1 AND hour < +?2 AND issue_id IN (/*SLICE:ids*/?)
+GROUP BY issue_id
+`
+
+type SumErrorCountsParams struct {
+	FromHour   int64
+	BeforeHour int64
+	Ids        []int64
+}
+
+type SumErrorCountsRow struct {
+	IssueID int64
+	Count   int64
+}
+
+// Some issues' errors from from_hour up to before_hour: the week spike
+// detection compares an issue's last hours with.
+func (q *Queries) SumErrorCounts(ctx context.Context, arg SumErrorCountsParams) ([]SumErrorCountsRow, error) {
+	query := sumErrorCounts
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.FromHour)
+	queryParams = append(queryParams, arg.BeforeHour)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SumErrorCountsRow
+	for rows.Next() {
+		var i SumErrorCountsRow
+		if err := rows.Scan(&i.IssueID, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unignoreErrorIssue = `-- name: UnignoreErrorIssue :execrows

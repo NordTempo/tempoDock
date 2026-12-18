@@ -9506,6 +9506,9 @@
             ],
             "type": "string"
           },
+          "spike": {
+            "$ref": "#/components/schemas/ErrorSpike"
+          },
           "state": {
             "enum": [
               "new",
@@ -9618,6 +9621,9 @@
             ],
             "type": "string"
           },
+          "spike": {
+            "$ref": "#/components/schemas/ErrorSpike"
+          },
           "state": {
             "enum": [
               "new",
@@ -9729,6 +9735,24 @@
         "required": [
           "at",
           "path"
+        ],
+        "type": "object"
+      },
+      "ErrorSpike": {
+        "additionalProperties": false,
+        "properties": {
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "usual": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "since",
+          "usual"
         ],
         "type": "object"
       },
