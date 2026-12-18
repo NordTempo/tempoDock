@@ -24,10 +24,10 @@ import (
 	"golang.org/x/term"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/storagecheck"
 )
 
@@ -53,12 +53,12 @@ const fetchReachTimeout = 3 * time.Minute
 type resticFunc func(ctx context.Context, image string, env map[string]string, volumes, args []string, stdout io.Writer) (stderr string, err error)
 
 // rcloneFunc puts the rclone binary of image into a new volume for restic
-// to mount at backup.RcloneDir, and answers it and how to remove it.
+// to mount at restic.RcloneDir, and answers it and how to remove it.
 type rcloneFunc func(ctx context.Context, image string) (volume string, remove func(), err error)
 
 // remoteCheck signs in to an SFTP server (its host key pinned) or WebDAV
 // folder.
-type remoteCheck func(ctx context.Context, r backup.Remote) (hostKey string, err error)
+type remoteCheck func(ctx context.Context, r restic.Remote) (hostKey string, err error)
 
 type asker func(label string, secret bool) (string, error)
 
@@ -158,7 +158,7 @@ func terminalAsker(in *os.File, out io.Writer) asker {
 	}
 }
 
-func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, error) {
+func restoreRepo(getenv func(string) (string, bool), ask asker) (restic.Repo, error) {
 	var missing []string
 
 	var value envValue = func(name, label string, secret, mayBeEmpty bool) (string, error) {
@@ -188,17 +188,17 @@ func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, er
 	if whole == "" && ask != nil && strings.TrimSpace(firstEnv(getenv, envRestoreEndpoint, envRestoreBucket)) == "" {
 		var err error
 		if whole, err = askRemote(ask); err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 	}
 	if strings.HasPrefix(whole, "sftp:") || strings.HasPrefix(whole, "webdav:") {
 		return remoteRepo(whole, getenv, ask, value, &missing)
 	}
 
-	var repo backup.Repo
+	var repo restic.Repo
 	var err error
 	if repo.URL = whole; repo.URL != "" {
-		if _, _, _, err := backup.ParseS3URL(repo.URL); err != nil {
+		if _, _, _, err := restic.ParseS3URL(repo.URL); err != nil {
 			return repo, usageError(envRestoreRepository+": "+err.Error(), "It is the restic URL of the backup repository: s3:https://<endpoint>/<bucket>/<folder>, or sftp://<user>@<host>/<folder> or webdav:https://<host>/<folder> as dock backup status names it.")
 		}
 	} else {
@@ -213,11 +213,11 @@ func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, er
 			return repo, err
 		}
 		if folder = strings.Trim(folder, "/"); folder != "" {
-			if err := backup.ValidPath(folder); err != nil {
+			if err := restic.ValidPath(folder); err != nil {
 				return repo, usageError(envRestorePath+": "+err.Error(), "It is the folder the backup repository is in, as the storage connection had it.")
 			}
 		}
-		repo.URL = backup.S3URL(endpoint, bucket, folder)
+		repo.URL = restic.S3URL(endpoint, bucket, folder)
 	}
 	if repo.AccessKeyID, err = value(envRestoreAccessKey, "Access key ID", false, false); err != nil {
 		return repo, err
@@ -232,7 +232,7 @@ func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, er
 		return repo, usageError("missing "+strings.Join(missing, ", "),
 			"Set them in the environment, or run it on a terminal to be asked. "+envRestoreRepository+" (s3:https://<endpoint>/<bucket>/<folder>) can stand in for endpoint, bucket and folder; for an SFTP server or WebDAV folder it is sftp://<user>@<host>/<folder> or webdav:https://<host>/<folder>.")
 	}
-	if err := backup.ValidateURL(repo.URL); err != nil {
+	if err := restic.ValidateURL(repo.URL); err != nil {
 		return repo, usageError(err.Error(), "Check "+envRestoreEndpoint+" and "+envRestoreBucket+".")
 	}
 	region, _ := getenv(envRestoreRegion)
@@ -299,10 +299,10 @@ func askRemote(ask asker) (string, error) {
 // remoteRepo is the SFTP or WebDAV repository named whole, with what signs
 // in to it from the environment or the terminal. An SFTP server's host
 // key is pinned later, by pinHostKey.
-func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, value envValue, missing *[]string) (backup.Repo, error) {
-	remote, err := backup.ParseRemoteURL(whole)
+func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, value envValue, missing *[]string) (restic.Repo, error) {
+	remote, err := restic.ParseRemoteURL(whole)
 	if err != nil {
-		return backup.Repo{}, usageError(envRestoreRepository+": "+err.Error(), "It is the repository as dock backup status names it.")
+		return restic.Repo{}, usageError(envRestoreRepository+": "+err.Error(), "It is the repository as dock backup status names it.")
 	}
 	if remote.Kind == apitypes.StorageSFTP {
 		keyFile := strings.TrimSpace(firstEnv(getenv, envRestoreSFTPKey))
@@ -310,11 +310,11 @@ func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, val
 			pw := firstEnv(getenv, envRestoreSFTPPass)
 			if pw == "" && ask != nil {
 				if pw, err = ask("SFTP password (not shown; Enter to sign in with a key file)", true); err != nil {
-					return backup.Repo{}, fmt.Errorf("read %s from the terminal: %w", envRestoreSFTPPass, err)
+					return restic.Repo{}, fmt.Errorf("read %s from the terminal: %w", envRestoreSFTPPass, err)
 				}
 				if pw == "" {
 					if keyFile, err = value(envRestoreSFTPKey, "Private key file", false, false); err != nil {
-						return backup.Repo{}, err
+						return restic.Repo{}, err
 					}
 				}
 			}
@@ -326,24 +326,24 @@ func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, val
 		if keyFile != "" {
 			key, err := os.ReadFile(keyFile)
 			if err != nil {
-				return backup.Repo{}, usageError(envRestoreSFTPKey+": "+err.Error(), "It is the file with the private key that signs in to the SFTP server.")
+				return restic.Repo{}, usageError(envRestoreSFTPKey+": "+err.Error(), "It is the file with the private key that signs in to the SFTP server.")
 			}
 			remote.PrivateKey = string(key)
 		}
 	} else {
 		if remote.User, err = value(envRestoreDAVUser, "WebDAV user", false, false); err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		if remote.Password, err = value(envRestoreDAVPass, "WebDAV password (not shown)", true, false); err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 	}
 	password, err := value(envRestorePassword, "Backup repository password (not shown)", true, false)
 	if err != nil {
-		return backup.Repo{}, err
+		return restic.Repo{}, err
 	}
 	if len(*missing) > 0 {
-		return backup.Repo{}, usageError("missing "+strings.Join(*missing, ", "), "Set them in the environment, or run it on a terminal to be asked.")
+		return restic.Repo{}, usageError("missing "+strings.Join(*missing, ", "), "Set them in the environment, or run it on a terminal to be asked.")
 	}
 	return remote.Repo(password), nil
 }
@@ -352,7 +352,7 @@ func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, val
 // signs in to it: the one DOCK_RESTORE_SFTP_HOST_KEY names (a key, or a
 // fingerprint the server's key of that type must have), else the one it
 // shows if a person says yes on the terminal.
-func pinHostKey(ctx context.Context, stderr io.Writer, remote *backup.Remote, getenv func(string) (string, bool), ask asker, probe storagecheck.HostKeyProbe) error {
+func pinHostKey(ctx context.Context, stderr io.Writer, remote *restic.Remote, getenv func(string) (string, bool), ask asker, probe storagecheck.HostKeyProbe) error {
 	given := strings.TrimSpace(firstEnv(getenv, envRestoreHostKey))
 	unreachable := func(err error) error {
 		return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(),
@@ -411,7 +411,7 @@ func signInError(t fetchTarget, err error) error {
 }
 
 // checkRemote is remoteCheck over the network.
-func checkRemote(ctx context.Context, r backup.Remote) (string, error) {
+func checkRemote(ctx context.Context, r restic.Remote) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if r.Kind == apitypes.StorageSFTP {
@@ -462,7 +462,7 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 				Hint: "Check that Docker runs (docker info) and can pull images, then run it again. --rclone-image names another image."}
 		}
 		defer remove()
-		volumes = []string{vol + ":" + backup.RcloneDir + ":ro"}
+		volumes = []string{vol + ":" + restic.RcloneDir + ":ro"}
 	}
 	env := repo.Env()
 
@@ -474,7 +474,7 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 	_, _ = fmt.Fprintf(stderr, "Opening the backup repository at %s...\n", t.where)
 	reach, cancel := context.WithTimeout(ctx, fetchReachTimeout)
 	var list bytes.Buffer
-	errText, err := o.restic(reach, o.image, env, volumes, slices.Concat(opts, []string{"snapshots", "--tag", backup.ControlPlaneTag, "--latest", "1", "--json"}), &list)
+	errText, err := o.restic(reach, o.image, env, volumes, slices.Concat(opts, []string{"snapshots", "--tag", restic.ControlPlaneTag, "--latest", "1", "--json"}), &list)
 	timedOut := reach.Err() != nil && ctx.Err() == nil
 	cancel()
 	if err != nil {
@@ -508,7 +508,7 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 		return err
 	}
 	cw := &countWriter{w: f}
-	if errText, err := o.restic(ctx, o.image, env, volumes, slices.Concat(opts, []string{"dump", snap.ID, "/" + backup.ControlPlaneFile}), cw); err != nil {
+	if errText, err := o.restic(ctx, o.image, env, volumes, slices.Concat(opts, []string{"dump", snap.ID, "/" + restic.ControlPlaneFile}), cw); err != nil {
 		return fail(resticError(t, errText, err, false))
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -519,7 +519,7 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 		return fail(&output.Error{
 			Exit:    output.ExitError,
 			Message: fmt.Sprintf("snapshot %s came out of the repository, but its archive doesn't check out: %v", snap.ShortID, err),
-			Hint:    "Nothing was written. Run it again; if it fails the same way, that backup is damaged: `restic snapshots --tag " + backup.ControlPlaneTag + "` lists older ones to dump by hand.",
+			Hint:    "Nothing was written. Run it again; if it fails the same way, that backup is damaged: `restic snapshots --tag " + restic.ControlPlaneTag + "` lists older ones to dump by hand.",
 			Err:     err,
 		})
 	}
@@ -546,7 +546,7 @@ type fetchTarget struct {
 	reach, keys, folder    string
 }
 
-func targetOf(repo backup.Repo) fetchTarget {
+func targetOf(repo restic.Repo) fetchTarget {
 	if r := repo.Remote; r != nil {
 		noun, keys := "SFTP server", "Check the user in "+envRestoreRepository+" and "+envRestoreSFTPPass+" or "+envRestoreSFTPKey+"."
 		if r.Kind == apitypes.StorageWebDAV {
@@ -667,7 +667,7 @@ func dockerRclone(ctx context.Context, image string) (string, func(), error) {
 		return "", nil, err
 	}
 	remove := func() { _ = osexec.Command("docker", "volume", "rm", "-f", vol).Run() }
-	if err := docker("run", "--rm", "-v", vol+":"+backup.RcloneDir, "--entrypoint", "sh", image, "-c", backup.RcloneInstallScript); err != nil {
+	if err := docker("run", "--rm", "-v", vol+":"+restic.RcloneDir, "--entrypoint", "sh", image, "-c", restic.RcloneInstallScript); err != nil {
 		remove()
 		return "", nil, err
 	}

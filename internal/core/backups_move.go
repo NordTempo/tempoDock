@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -58,7 +58,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	if path == "" {
 		path = defaultBackupPath
 	}
-	if err := backup.ValidPath(path); err != nil {
+	if err := restic.ValidPath(path); err != nil {
 		return apitypes.BackupSettings{}, invalid("%v", err)
 	}
 	conn, err := c.store.GetStorageConnection(ctx, req.Storage)
@@ -99,7 +99,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	if err := c.backupMove.Start(t, sources); err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", backup.Label(set.Repository), targetURL))
+	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", restic.Label(set.Repository), targetURL))
 	c.wg.Add(1)
 	c.goCaught("moving the backups", func() {
 		defer c.wg.Done()
@@ -112,7 +112,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	return c.GetBackupSettings(ctx, a, false)
 }
 
-func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to storageSpec, toPath string) ([]backupmove.Source, error) {
+func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur restic.Repo, to storageSpec, toPath string) ([]backupmove.Source, error) {
 	if set.Repository != "" {
 		if set.StorageID == nil {
 			return nil, invalid("backups go to %s, set before storage connections; restart the daemon so it becomes one, then move", set.Repository)
@@ -160,7 +160,7 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 		if c.connected(id) == nil {
 			return nil, errf(apitypes.CodeServerOffline, "server %s holds backups and is offline; move once it is back", srv.Name)
 		}
-		out = append(out, backupmove.Source{ServerID: id, Server: srv.Name, From: backup.Repo{Password: cur.Password}})
+		out = append(out, backupmove.Source{ServerID: id, Server: srv.Name, From: restic.Repo{Password: cur.Password}})
 	}
 	return out, nil
 }
@@ -187,7 +187,7 @@ func (c *Core) backupRepositories(ctx context.Context, current string) ([]apityp
 		k := key{repo, server}
 		r := sums[k]
 		if r == nil {
-			r = &apitypes.BackupRepository{Repository: backup.Label(repo), Server: server, Current: repo == current}
+			r = &apitypes.BackupRepository{Repository: restic.Label(repo), Server: server, Current: repo == current}
 			sums[k] = r
 		}
 		r.Snapshots += n
@@ -225,7 +225,7 @@ func (c *Core) convertBackupRepository(ctx context.Context) error {
 	if err != nil || s.StorageID != nil || s.Repository == "" {
 		return err
 	}
-	endpoint, bucket, path, err := backup.ParseS3URL(s.Repository)
+	endpoint, bucket, path, err := restic.ParseS3URL(s.Repository)
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func (c *Core) convertBackupRepository(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	url := backup.S3URL(endpoint, bucket, path)
+	url := restic.S3URL(endpoint, bucket, path)
 	t := now()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		conn, err := q.CreateStorageConnection(ctx, store.CreateStorageConnectionParams{

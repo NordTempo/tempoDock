@@ -17,8 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -63,9 +63,9 @@ func New(d Deps) *Runner { return &Runner{d: d, tools: map[toolVolume]bool{}} }
 // local, and a job network unless spec names one. It answers what the
 // job printed; a job that couldn't reach the storage raises its
 // connection alert, and one that ran resolves it.
-func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, repo backup.Repo, spec node.JobSpec) (string, error) {
+func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec) (string, error) {
 	tools := []jobTool{r.resticTool()}
-	if backup.UsesRclone(spec.Env) {
+	if restic.UsesRclone(spec.Env) {
 		tools = append(tools, r.rcloneTool())
 	}
 	for _, t := range tools {
@@ -80,7 +80,7 @@ func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, re
 		if err := rt.EnsureVolume(ctx, vol, node.Labels{ControlPlane: r.d.Install}); err != nil {
 			return "", fmt.Errorf("create the local backup volume: %w", r.d.Host.NodeErr(serverID, err))
 		}
-		spec.Mounts = append(spec.Mounts, node.Mount{Volume: vol, Path: backup.LocalPath})
+		spec.Mounts = append(spec.Mounts, node.Mount{Volume: vol, Path: restic.LocalPath})
 	}
 
 	netLabels := node.Labels{ControlPlane: r.d.Install, Project: spec.Labels.Project, Environment: spec.Labels.Environment}
@@ -99,7 +99,7 @@ func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, re
 		return res.Output, r.d.Host.NodeErr(serverID, err)
 	}
 	storage := "storage:" + repo.URL
-	if res.ExitCode == backup.UnreachableExit {
+	if res.ExitCode == restic.UnreachableExit {
 		if text := Output(res.Output); text != "" {
 			err := errors.New(strings.TrimPrefix(text, "dock: "))
 			if !repo.Local() {
@@ -138,7 +138,7 @@ func (r *Runner) EnsureImage(ctx context.Context, serverID int64, rt node.Runtim
 // each server.
 func (r *Runner) LocalRepoVolume() string {
 	sum := sha256.Sum256([]byte(r.d.Install))
-	return backup.LocalVolumePrefix + hex.EncodeToString(sum[:4])
+	return restic.LocalVolumePrefix + hex.EncodeToString(sum[:4])
 }
 
 func (r *Runner) network() string {
@@ -148,7 +148,7 @@ func (r *Runner) network() string {
 
 // Output is the line of a job's output worth showing: its error, cut
 // to fit.
-func Output(out string) string { return cleanLine(backup.ErrorText(out), 2048) }
+func Output(out string) string { return cleanLine(restic.ErrorText(out), 2048) }
 
 // WithOutput is Output after a colon, to end a sentence with; empty when
 // the job said nothing worth showing.
@@ -191,11 +191,11 @@ type jobTool struct {
 }
 
 func (r *Runner) resticTool() jobTool {
-	return jobTool{"restic", r.d.ResticImage, resticVolumePrefix, backup.BinDir, backup.InstallScript}
+	return jobTool{"restic", r.d.ResticImage, resticVolumePrefix, restic.BinDir, restic.InstallScript}
 }
 
 func (r *Runner) rcloneTool() jobTool {
-	return jobTool{"rclone", r.d.RcloneImage, rcloneVolumePrefix, backup.RcloneDir, backup.RcloneInstallScript}
+	return jobTool{"rclone", r.d.RcloneImage, rcloneVolumePrefix, restic.RcloneDir, restic.RcloneInstallScript}
 }
 
 type toolVolume struct {

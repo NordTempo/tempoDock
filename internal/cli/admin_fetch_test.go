@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // restoreEnv is a whole DOCK_RESTORE_* environment for a bucket.
@@ -73,7 +73,7 @@ func TestFetchBackupRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := backup.Repo{
+	want := restic.Repo{
 		URL: "s3:https://s3.example.com/backups/dock/prod", AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "s3-secret-value",
 		Region: "eu-central-1", PathStyle: true, Password: "repo-password-value",
 	}
@@ -194,11 +194,11 @@ func TestFetchBackupFailures(t *testing.T) {
 	}
 
 	// restic's own words decide what the error says to do.
-	err = resticError(targetOf(backup.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: wrong password or no key found\n", errors.New("exit status 12"), false)
+	err = resticError(targetOf(restic.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: wrong password or no key found\n", errors.New("exit status 12"), false)
 	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitAuth || !strings.Contains(oe.Hint, envRestorePassword) || !strings.Contains(oe.Message, "wrong password or no key found") {
 		t.Errorf("wrong password: %v", err)
 	}
-	err = resticError(targetOf(backup.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: unable to open config file: Stat: dial tcp: lookup s3.example.com: no such host\nIs there a repository at the following location?\n", errors.New("exit status 1"), false)
+	err = resticError(targetOf(restic.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: unable to open config file: Stat: dial tcp: lookup s3.example.com: no such host\nIs there a repository at the following location?\n", errors.New("exit status 1"), false)
 	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitUnreachable || !strings.Contains(oe.Hint, envRestoreEndpoint) {
 		t.Errorf("unreachable: %v", err)
 	}
@@ -223,10 +223,10 @@ func TestFetchBackupFromSFTP(t *testing.T) {
 		envRestorePassword: "repo-password-value",
 	}
 	var argv []string
-	var checked backup.Remote
+	var checked restic.Remote
 	o := fetchBackupOptions{
 		out: filepath.Join(t.TempDir(), "dock.tar"), image: "restic:test", rcloneImage: "rclone:test", getenv: envFrom(env),
-		check: func(_ context.Context, r backup.Remote) (string, error) {
+		check: func(_ context.Context, r restic.Remote) (string, error) {
 			if r.HostKey == "" {
 				t.Error("signed in before the host key was pinned")
 			}

@@ -20,11 +20,11 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -59,7 +59,7 @@ type Source struct {
 	Label    string
 	ServerID int64
 	Server   string
-	From     backup.Repo
+	From     restic.Repo
 	// Bucket is set when the source is a bucket folder, Prefix, that
 	// Dock empties with S3 calls rather than restic.
 	Bucket *s3.Bucket
@@ -69,7 +69,7 @@ type Source struct {
 // Target is where a move copies to: Path in storage connection ConnID,
 // named Name.
 type Target struct {
-	Repo   backup.Repo
+	Repo   restic.Repo
 	ConnID int64
 	Name   string
 	Path   string
@@ -106,7 +106,7 @@ func (s *Service) Start(t Target, sources []Source) error {
 		if src.Label != "" {
 			server = ""
 		}
-		m.Sources = append(m.Sources, apitypes.BackupMoveSource{Repository: backup.Label(src.Label), Server: server, Status: "waiting"})
+		m.Sources = append(m.Sources, apitypes.BackupMoveSource{Repository: restic.Label(src.Label), Server: server, Status: "waiting"})
 	}
 	s.move, s.target, s.sources = m, t, sources
 	return nil
@@ -186,13 +186,13 @@ func (s *Service) run(ctx context.Context, t Target, sources []Source) (moved, g
 			s.status(i, "failed", err.Error())
 			return 0, 0, nil, err
 		}
-		out, err := s.d.Jobs.Restic(ctx, src.ServerID, rt, src.From, s.job("dock_backup_move", backup.CopyScript, backup.CopyEnv(src.From, t.Repo)))
+		out, err := s.d.Jobs.Restic(ctx, src.ServerID, rt, src.From, s.job("dock_backup_move", restic.CopyScript, restic.CopyEnv(src.From, t.Repo)))
 		var listed map[string]string
 		if err == nil {
-			listed, err = backup.ParseMoved(out)
+			listed, err = restic.ParseMoved(out)
 		}
 		if err != nil {
-			err = fmt.Errorf("copy from %s on %s: %w", backup.Label(src.Label), src.Server, err)
+			err = fmt.Errorf("copy from %s on %s: %w", restic.Label(src.Label), src.Server, err)
 			s.status(i, "failed", err.Error())
 			return 0, 0, nil, err
 		}
@@ -201,15 +201,15 @@ func (s *Service) run(ctx context.Context, t Target, sources []Source) (moved, g
 		}
 		maps.Copy(origins[src.Label], listed)
 		s.status(i, "copied", "")
-		s.d.Host.Audit(ctx, "backup.move_copied", fmt.Sprintf("copied %s on %s to %s", backup.Label(src.Label), src.Server, t.Repo.URL))
+		s.d.Host.Audit(ctx, "backup.move_copied", fmt.Sprintf("copied %s on %s to %s", restic.Label(src.Label), src.Server, t.Repo.URL))
 	}
 
 	copies := map[string]string{}
 	if len(sources) > 0 {
-		out, err := s.d.Jobs.Restic(ctx, s.d.LocalID, s.d.Host.Runtime(s.d.LocalID), t.Repo, s.job("dock_backup_move_check", backup.CheckScript, t.Repo.Env()))
+		out, err := s.d.Jobs.Restic(ctx, s.d.LocalID, s.d.Host.Runtime(s.d.LocalID), t.Repo, s.job("dock_backup_move_check", restic.CheckScript, t.Repo.Env()))
 		var listed map[string]string
 		if err == nil {
-			listed, err = backup.ParseMoved(out)
+			listed, err = restic.ParseMoved(out)
 		}
 		if err != nil {
 			return 0, 0, nil, fmt.Errorf("check %s: %w", t.Repo.URL, err)
@@ -293,7 +293,7 @@ func (s *Service) run(ctx context.Context, t Target, sources []Source) (moved, g
 	for i, src := range sources {
 		if err := s.empty(ctx, src); err != nil {
 			s.status(i, "copied", "not emptied: "+err.Error())
-			failed = append(failed, fmt.Errorf("%s on %s wasn't emptied (%w); delete it by hand", backup.Label(src.Label), src.Server, err))
+			failed = append(failed, fmt.Errorf("%s on %s wasn't emptied (%w); delete it by hand", restic.Label(src.Label), src.Server, err))
 			continue
 		}
 		s.status(i, "emptied", "")
@@ -303,7 +303,7 @@ func (s *Service) run(ctx context.Context, t Target, sources []Source) (moved, g
 
 func (s *Service) empty(ctx context.Context, src Source) error {
 	if src.From.Remote != nil {
-		_, err := s.d.Jobs.Restic(ctx, s.d.LocalID, s.d.Host.Runtime(s.d.LocalID), src.From, s.job("dock_backup_move_empty", backup.PurgeScript, src.From.Env()))
+		_, err := s.d.Jobs.Restic(ctx, s.d.LocalID, s.d.Host.Runtime(s.d.LocalID), src.From, s.job("dock_backup_move_empty", restic.PurgeScript, src.From.Env()))
 		return err
 	}
 	if src.Bucket != nil {
@@ -323,7 +323,7 @@ func (s *Service) empty(ctx context.Context, src Source) error {
 	if rt == nil {
 		return fmt.Errorf("server %s went offline", src.Server)
 	}
-	_, err := s.d.Jobs.Restic(ctx, src.ServerID, rt, src.From, s.job("dock_backup_move_empty", backup.ClearLocalScript, nil))
+	_, err := s.d.Jobs.Restic(ctx, src.ServerID, rt, src.From, s.job("dock_backup_move_empty", restic.ClearLocalScript, nil))
 	return err
 }
 

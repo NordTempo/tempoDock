@@ -16,9 +16,9 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // Templates, backups and restores on the real Docker runtime: create a
@@ -195,7 +195,7 @@ func TestIntegrationControlPlaneBackup(t *testing.T) {
 	out, err := c.jobrun.Restic(ctx, c.localID, c.rt, repo, node.JobSpec{
 		Name: fmt.Sprintf("dock_it_cp_dump_%d", time.Now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install}, Env: repo.Env(),
-		Script: backup.BinDir + "/restic dump --tag " + backup.ControlPlaneTag + " latest /" + backup.ControlPlaneFile + " | tar -xOf - " + cpbackup.ManifestName,
+		Script: restic.BinDir + "/restic dump --tag " + restic.ControlPlaneTag + " latest /" + restic.ControlPlaneFile + " | tar -xOf - " + cpbackup.ManifestName,
 	})
 	if err != nil {
 		t.Fatalf("dump: %v: %s", err, out)

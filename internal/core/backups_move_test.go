@@ -9,18 +9,18 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // listing is what a move job prints after the copy or check: a token
 // line per snapshot's original (if it is a copy) and its ID, as
-// backup.CopyScript and CheckScript emit them. snaps maps ID to original
+// restic.CopyScript and CheckScript emit them. snaps maps ID to original
 // ("" for none).
 func listing(snaps map[string]string) string {
 	var b strings.Builder
-	b.WriteString("done\n" + backup.MoveMarker + "\n")
+	b.WriteString("done\n" + restic.MoveMarker + "\n")
 	for id, orig := range snaps {
 		if orig != "" {
 			fmt.Fprintf(&b, "\"original\":%q\n", orig)
@@ -102,7 +102,7 @@ func TestMoveBackups(t *testing.T) {
 	close(gate)
 	set = h.waitMoved()
 
-	url := backup.S3URL(endpoint, "images", "dock-backups")
+	url := restic.S3URL(endpoint, "images", "dock-backups")
 	if set.Move.Error != "" || set.Move.Moved != 2 || set.Storage != "hetzner" || set.Repository != url || !set.OffBox || set.Move.Sources[0].Status != "emptied" {
 		t.Fatalf("after the move: %+v %+v", set, set.Move)
 	}
@@ -121,10 +121,10 @@ func TestMoveBackups(t *testing.T) {
 	local := func(j *node.JobSpec) bool {
 		return j != nil && slices.ContainsFunc(j.Mounts, func(m node.Mount) bool { return m.Volume == h.c.jobrun.LocalRepoVolume() })
 	}
-	if !local(copyJob) || copyJob.Env["RESTIC_FROM_REPOSITORY"] != backup.LocalPath || copyJob.Env["RESTIC_REPOSITORY"] != url || copyJob.Env["DOCK_RESTIC_OPTS"] != "-o s3.bucket-lookup=path" {
+	if !local(copyJob) || copyJob.Env["RESTIC_FROM_REPOSITORY"] != restic.LocalPath || copyJob.Env["RESTIC_REPOSITORY"] != url || copyJob.Env["DOCK_RESTIC_OPTS"] != "-o s3.bucket-lookup=path" {
 		t.Errorf("copy job = %+v", copyJob)
 	}
-	if !local(emptyJob) || emptyJob.Script != backup.ClearLocalScript {
+	if !local(emptyJob) || emptyJob.Script != restic.ClearLocalScript {
 		t.Errorf("empty job = %+v", emptyJob)
 	}
 
@@ -335,7 +335,7 @@ func TestMoveBackupsAgainAndGone(t *testing.T) {
 	if set := h.waitMoved(); set.Move.Error != "" || set.Move.Moved != 1 || set.Path != "b" {
 		t.Fatalf("second move: %+v", set.Move)
 	}
-	if b, _ := h.c.ServiceBackups(h.ctx, testSystem, db); b.Runs[0].Snapshot != inB || b.Runs[0].Repository != backup.S3URL(endpoint, "images", "b") {
+	if b, _ := h.c.ServiceBackups(h.ctx, testSystem, db); b.Runs[0].Snapshot != inB || b.Runs[0].Repository != restic.S3URL(endpoint, "images", "b") {
 		t.Fatalf("backup after the second move: %+v", b.Runs[0])
 	}
 }

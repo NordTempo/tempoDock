@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -211,12 +211,12 @@ func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string,
 		if err := rt.EnsureVolume(ctx, v.DockerName, c.labels(ss, 0)); err != nil {
 			return "", fmt.Errorf("create volume %s: %w", v.Name, c.nodeErr(ss.env.ServerID, err))
 		}
-		mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: backup.VolumesPath + "/" + v.Name})
+		mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: restic.VolumesPath + "/" + v.Name})
 	}
 	spec := node.JobSpec{
 		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_restore%d", ss.project.ID, ss.env.ID, ss.svc.ID, runID),
-		Image: c.cfg.Backup.ResticImage, Labels: c.labels(ss, 0), Env: backup.RestoreEnv(snapshot, backup.Source{}, repo),
-		Script: backup.VolumeRestoreScript, Network: networkName(ss.envScope), Mounts: mounts,
+		Image: c.cfg.Backup.ResticImage, Labels: c.labels(ss, 0), Env: restic.RestoreEnv(snapshot, restic.Source{}, repo),
+		Script: restic.VolumeRestoreScript, Network: networkName(ss.envScope), Mounts: mounts,
 	}
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	return jobLog(spec.Env, out), err

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // templateDB creates a database from a template and waits for its first
@@ -128,7 +128,7 @@ func resticOutput(snapshot string, size int64, kept ...string) string {
 		ids[i] = fmt.Sprintf(`{"id":%q}`, k)
 	}
 	return fmt.Sprintf(`{"message_type":"summary","total_bytes_processed":%d,"snapshot_id":%q}`+"\n%s\n[%s]\n",
-		size, snapshot, backup.SnapshotsMarker, strings.Join(ids, ","))
+		size, snapshot, restic.SnapshotsMarker, strings.Join(ids, ","))
 }
 
 // waitRun waits until a service's backup or restore run finished.
@@ -185,7 +185,7 @@ func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
 	jobs := h.rt.Jobs()
 	job := jobs[len(jobs)-1]
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
-	want, _ := backup.BackupScript(apitypes.BackupPostgres)
+	want, _ := restic.BackupScript(apitypes.BackupPostgres)
 	switch {
 	case job.Image != templates[apitypes.TemplatePostgres].image:
 		t.Errorf("job image %q, want the template's", job.Image)
@@ -193,9 +193,9 @@ func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
 		t.Errorf("script = %q", job.Script)
 	case job.Network != networkName(ss.envScope):
 		t.Errorf("network = %q", job.Network)
-	case job.Env["PGHOST"] != "db" || job.Env["PGPASSWORD"] != pw || job.Env["PGDATABASE"] != "app" || job.Env["DOCK_TAG"] != backup.Tag(ss.svc.ID):
+	case job.Env["PGHOST"] != "db" || job.Env["PGPASSWORD"] != pw || job.Env["PGDATABASE"] != "app" || job.Env["DOCK_TAG"] != restic.Tag(ss.svc.ID):
 		t.Errorf("env = %v", job.Env)
-	case !slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Path == backup.BinDir && m.ReadOnly }) ||
+	case !slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Path == restic.BinDir && m.ReadOnly }) ||
 		!slices.ContainsFunc(job.Mounts, func(m node.Mount) bool { return m.Volume == h.c.jobrun.LocalRepoVolume() }):
 		t.Errorf("mounts = %+v", job.Mounts)
 	}
@@ -299,7 +299,7 @@ func TestBackupUnreachableRepository(t *testing.T) {
 	const msg = "can't reach the backup storage at http://127.0.0.1:9000/b from a backup job (no answer in 60s)"
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
 		if strings.Contains(spec.Name, "_backup") {
-			return node.JobResult{ExitCode: backup.UnreachableExit, Output: "dock: " + msg + "\n"}, nil
+			return node.JobResult{ExitCode: restic.UnreachableExit, Output: "dock: " + msg + "\n"}, nil
 		}
 		return node.JobResult{}, nil
 	})
@@ -321,7 +321,7 @@ func TestVolumeBackupRestoresInPlace(t *testing.T) {
 		switch {
 		case strings.Contains(spec.Name, "_backup"):
 			return &node.JobResult{Output: resticOutput(snap, 10, snap)}
-		case spec.Script == backup.VolumeRestoreScript:
+		case spec.Script == restic.VolumeRestoreScript:
 			close(filling)
 			<-release
 		}
@@ -361,7 +361,7 @@ func TestVolumeBackupRestoresInPlace(t *testing.T) {
 	// Stopped, the safety snapshot, the fill into the writable volume,
 	// then started again.
 	jobs = h.rt.Jobs()
-	fill := slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == backup.VolumeRestoreScript })
+	fill := slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == restic.VolumeRestoreScript })
 	safety := slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == snapshotScript })
 	if safety < 0 || fill < safety || jobs[fill].Env["DOCK_SNAPSHOT"] != snap ||
 		!slices.ContainsFunc(jobs[fill].Mounts, func(m node.Mount) bool { return m.Path == "/volumes/files" && !m.ReadOnly }) {
@@ -383,7 +383,7 @@ func TestVolumeBackupRestorePutsTheDataBackOnFailure(t *testing.T) {
 		switch {
 		case strings.Contains(spec.Name, "_backup"):
 			return &node.JobResult{Output: resticOutput(snap, 10, snap)}
-		case spec.Script == backup.VolumeRestoreScript:
+		case spec.Script == restic.VolumeRestoreScript:
 			return &node.JobResult{ExitCode: 1, Output: "dock: the backup holds the volume cache, which the service no longer has"}
 		}
 		return nil
@@ -680,7 +680,7 @@ func TestTemplateMongoDBBackupAndRestore(t *testing.T) {
 	}
 	jobs := h.rt.Jobs()
 	job := jobs[len(jobs)-1]
-	if !strings.HasPrefix(job.Image, "mongo:8.0") || job.Env["DOCK_DB_USER"] != "root" || job.Env[backup.MongoPassword] != vars["MONGO_INITDB_ROOT_PASSWORD"] ||
+	if !strings.HasPrefix(job.Image, "mongo:8.0") || job.Env["DOCK_DB_USER"] != "root" || job.Env[restic.MongoPassword] != vars["MONGO_INITDB_ROOT_PASSWORD"] ||
 		job.Env["DOCK_DB_HOST"] != "db" || job.Env["DOCK_DB_PORT"] != "27017" {
 		t.Fatalf("backup job = %+v", job)
 	}
@@ -695,7 +695,7 @@ func TestTemplateMongoDBBackupAndRestore(t *testing.T) {
 	jobs = h.rt.Jobs()
 	job = jobs[len(jobs)-1]
 	newPw := h.revealed(ServiceRef{"shop", "production", "db-old"})["MONGO_INITDB_ROOT_PASSWORD"]
-	if !strings.Contains(job.Name, "_restore") || job.Env["DOCK_DB_HOST"] != "db-old" || job.Env[backup.MongoPassword] != newPw || newPw == vars["MONGO_INITDB_ROOT_PASSWORD"] {
+	if !strings.Contains(job.Name, "_restore") || job.Env["DOCK_DB_HOST"] != "db-old" || job.Env[restic.MongoPassword] != newPw || newPw == vars["MONGO_INITDB_ROOT_PASSWORD"] {
 		t.Fatalf("restore job = %+v", job)
 	}
 }
@@ -735,7 +735,7 @@ func TestVolumeBackupRestoreInterruptedByCrash(t *testing.T) {
 		switch {
 		case strings.Contains(spec.Name, "_backup"):
 			return &node.JobResult{Output: resticOutput(snap, 10, snap)}
-		case spec.Script == backup.VolumeRestoreScript:
+		case spec.Script == restic.VolumeRestoreScript:
 			close(filling)
 			<-stuck // the daemon dies first
 		}

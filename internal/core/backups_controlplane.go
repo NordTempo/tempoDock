@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -94,24 +94,24 @@ func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlane
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		c.audit(ctx, System, "backup.succeeded", nil, nil, "control plane",
-			fmt.Sprintf("control plane backup: snapshot %s, %s, to %s", short, humanBytes(res.Bytes), backup.Label(row.Repository)))
+			fmt.Sprintf("control plane backup: snapshot %s, %s, to %s", short, humanBytes(res.Bytes), restic.Label(row.Repository)))
 	}
 	if err := c.store.FinishControlPlaneBackup(ctx, fin); err != nil {
 		c.log.Error("record control plane backup", "err", err)
 	}
 }
 
-func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup) (backup.Result, error) {
+func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup) (restic.Result, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
-		return backup.Result{}, err
+		return restic.Result{}, err
 	}
 	if set.Repository != row.Repository {
-		return backup.Result{}, errors.New("the backup repository changed after this backup started; run it again")
+		return restic.Result{}, errors.New("the backup repository changed after this backup started; run it again")
 	}
 	repo, err := c.repoOf(ctx, set)
 	if err != nil {
-		return backup.Result{}, err
+		return restic.Result{}, err
 	}
 	pr, pw := io.Pipe()
 	written := make(chan error, 1)
@@ -132,18 +132,18 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 	spec := node.JobSpec{
 		Name: fmt.Sprintf("dock_control_plane_backup_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
 		Labels: node.Labels{ControlPlane: c.install},
-		Env:    backup.ControlPlaneEnv(repo, backup.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}),
-		Script: backup.ControlPlaneScript(), Stdin: pr,
+		Env:    restic.ControlPlaneEnv(repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}),
+		Script: restic.ControlPlaneScript(), Stdin: pr,
 	}
 	out, jobErr := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
 	_ = pr.CloseWithError(errJobEnded)
 	if werr := <-written; werr != nil && !errors.Is(werr, errJobEnded) {
-		return backup.Result{}, fmt.Errorf("write the control plane archive: %w", werr)
+		return restic.Result{}, fmt.Errorf("write the control plane archive: %w", werr)
 	}
 	if jobErr != nil {
-		return backup.Result{}, jobErr
+		return restic.Result{}, jobErr
 	}
-	res, err := backup.ParseBackup(out)
+	res, err := restic.ParseBackup(out)
 	if err != nil {
 		return res, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
@@ -167,7 +167,7 @@ func (c *Core) controlPlaneBackupDue(ctx context.Context) (time.Time, error) {
 	case err != nil && !store.IsNotFound(err):
 		return time.Time{}, err
 	}
-	return backup.NextDue(int(set.Hour), since, now(), time.Local), nil
+	return restic.NextDue(int(set.Hour), since, now(), time.Local), nil
 }
 
 func (c *Core) controlPlaneBackupPass(ctx context.Context) (time.Time, error) {
@@ -240,7 +240,7 @@ func AfterRestore(ctx context.Context, st *store.Store, from string, oldServerBe
 func toControlPlaneRun(r store.ControlPlaneBackup) apitypes.ControlPlaneBackupRun {
 	return apitypes.ControlPlaneBackupRun{
 		Trigger: r.Trigger, Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
-		Repository: backup.Label(r.Repository), OffBox: r.Repository != "", Error: r.Error, CreatedBy: r.CreatedBy,
+		Repository: restic.Label(r.Repository), OffBox: r.Repository != "", Error: r.Error, CreatedBy: r.CreatedBy,
 		StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 }

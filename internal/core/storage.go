@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/storagecheck"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -51,8 +51,8 @@ func (s storageSpec) bucket() s3.Bucket {
 	}
 }
 
-func (s storageSpec) remote(path string) backup.Remote {
-	return backup.Remote{
+func (s storageSpec) remote(path string) restic.Remote {
+	return restic.Remote{
 		Kind: s.Kind, Address: s.Endpoint, User: s.User, Password: s.Password,
 		PrivateKey: s.PrivateKey, HostKey: s.HostKey, Path: path,
 	}
@@ -61,17 +61,17 @@ func (s storageSpec) remote(path string) backup.Remote {
 // repoURL names the backup repository in folder path of s.
 func (s storageSpec) repoURL(path string) string {
 	if s.Kind == apitypes.StorageS3 {
-		return backup.S3URL(s.Endpoint, s.Bucket, path)
+		return restic.S3URL(s.Endpoint, s.Bucket, path)
 	}
 	return s.remote(path).URL()
 }
 
 // repo is the backup repository in folder path of s.
-func (s storageSpec) repo(path, password string) backup.Repo {
+func (s storageSpec) repo(path, password string) restic.Repo {
 	if s.Kind != apitypes.StorageS3 {
 		return s.remote(path).Repo(password)
 	}
-	return backup.Repo{
+	return restic.Repo{
 		URL: s.repoURL(path), AccessKeyID: s.AccessKeyID, SecretAccessKey: s.SecretAccessKey,
 		Region: s.Region, PathStyle: s.PathStyle, Password: password,
 	}

@@ -20,7 +20,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // Engine is a database engine copies support.
@@ -89,7 +89,7 @@ func DumpScript(e Engine) (string, error) {
 	case Mongo:
 		return prelude + mongoAuth + room + mongoDump, nil
 	case LibSQL:
-		return prelude + libSQLScript("dump", backup.LibSQLDump) + room + libSQLDump, nil
+		return prelude + libSQLScript("dump", restic.LibSQLDump) + room + libSQLDump, nil
 	}
 	return "", fmt.Errorf("no copies of %s databases", e)
 }
@@ -106,7 +106,7 @@ func LoadScript(e Engine) (string, error) {
 	case Mongo:
 		return prelude + mongoAuth + mongoLoad, nil
 	case LibSQL:
-		return prelude + libSQLScript("load", backup.LibSQLLoad) + `perl /tmp/dock-libsql-load.pl <"$D/dump.sql"
+		return prelude + libSQLScript("load", restic.LibSQLLoad) + `perl /tmp/dock-libsql-load.pl <"$D/dump.sql"
 `, nil
 	}
 	return "", fmt.Errorf("no copies of %s databases", e)
@@ -136,7 +136,7 @@ func DumpEnv(e Engine, src Source) map[string]string {
 	case Mongo:
 		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env["DOCK_DB_USER"], env[MongoPassword] = src.Host, strconv.Itoa(src.Port), src.User, src.Password
 	case LibSQL:
-		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env[backup.LibSQLToken] = src.Host, strconv.Itoa(src.Port), src.Password
+		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env[restic.LibSQLToken] = src.Host, strconv.Itoa(src.Port), src.Password
 	}
 	return env
 }
@@ -153,18 +153,18 @@ func LoadEnv(e Engine, to Target) map[string]string {
 	case Mongo:
 		return map[string]string{"DOCK_DB_HOST": to.Host, "DOCK_DB_PORT": strconv.Itoa(to.Port), "DOCK_DB_USER": to.User, MongoPassword: to.Password}
 	case LibSQL:
-		return map[string]string{"DOCK_DB_HOST": to.Host, "DOCK_DB_PORT": strconv.Itoa(to.Port), backup.LibSQLToken: to.Password}
+		return map[string]string{"DOCK_DB_HOST": to.Host, "DOCK_DB_PORT": strconv.Itoa(to.Port), restic.LibSQLToken: to.Password}
 	}
 	return nil
 }
 
 // MongoPassword is the jobs' environment key for a MongoDB user's
 // password, which the tools read from a config file (mongoAuth). The same
-// as backup.MongoPassword.
+// as restic.MongoPassword.
 const MongoPassword = "DOCK_MONGO_PASSWORD"
 
 // Secrets are the environment keys a job's log must not show.
-var Secrets = []string{"PGPASSWORD", "MYSQL_PWD", "REDISCLI_AUTH", MongoPassword, backup.LibSQLToken}
+var Secrets = []string{"PGPASSWORD", "MYSQL_PWD", "REDISCLI_AUTH", MongoPassword, restic.LibSQLToken}
 
 // Stats is what a dump job reports: the database's size, and how many
 // tables and columns it masked.
@@ -466,7 +466,7 @@ func libSQLScript(name, perl string) string {
 const libSQLDump = `size=$(perl -MIO::Socket::INET -e '
 my $b = q({"requests":[{"type":"execute","stmt":{"sql":"SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"}},{"type":"close"}]});
 my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30) or die "dock: cannot reach the database: $!\n";
-print $s "POST /v2/pipeline HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + backup.LibSQLToken + `}\r\nContent-Type: application/json\r\nContent-Length: " . length($b) . "\r\n\r\n$b";
+print $s "POST /v2/pipeline HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + restic.LibSQLToken + `}\r\nContent-Type: application/json\r\nContent-Length: " . length($b) . "\r\n\r\n$b";
 local $/; my $r = <$s> // "";
 $r =~ /"value":"(\d+)"/ or die "dock: the database did not say its size\n";
 print $1')

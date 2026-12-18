@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/data/libsql"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -185,14 +185,14 @@ const clickHousePort = 8123
 // clickHouseConfig is what the ClickHouse template adds to the image's
 // configuration: logs on the console only, none of the system log tables
 // that fill the disk on their own (metrics, traces, text logs; query_log
-// stays, for a week), and BACKUP allowed into backup.ClickHouseBackups.
+// stays, for a week), and BACKUP allowed into restic.ClickHouseBackups.
 const clickHouseConfig = `<clickhouse>` +
 	`<logger><level>warning</level><log remove="1"/><errorlog remove="1"/><console>1</console></logger>` +
 	`<trace_log remove="1"/><metric_log remove="1"/><asynchronous_metric_log remove="1"/><text_log remove="1"/>` +
 	`<processors_profile_log remove="1"/><background_schedule_pool_log remove="1"/><error_log remove="1"/>` +
 	`<part_log remove="1"/><query_metric_log remove="1"/><latency_log remove="1"/>` +
 	`<query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>` +
-	`<backups><allowed_path>` + backup.ClickHouseBackups + `/</allowed_path></backups>` +
+	`<backups><allowed_path>` + restic.ClickHouseBackups + `/</allowed_path></backups>` +
 	`</clickhouse>`
 
 // clickHouseTemplate is the ClickHouse template running image, the

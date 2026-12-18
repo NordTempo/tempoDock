@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -22,7 +22,7 @@ func (h backupCheckHost) Settings(ctx context.Context) (store.BackupSetting, err
 	return h.c.backupSettings(ctx)
 }
 
-func (h backupCheckHost) Repo(ctx context.Context, set store.BackupSetting) (backup.Repo, error) {
+func (h backupCheckHost) Repo(ctx context.Context, set store.BackupSetting) (restic.Repo, error) {
 	return h.c.repoOf(ctx, set)
 }
 

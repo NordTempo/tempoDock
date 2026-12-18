@@ -1,11 +1,11 @@
-// Package backup builds the restic jobs that back up and restore
+// Package restic builds the restic jobs that back up and restore
 // stateful services (ADR 0019), and computes their schedule. It is pure:
 // core runs the scripts as node jobs and records the results.
 //
 // Every job runs `/bin/sh -c <script>` with its parameters in environment
 // variables, never spliced into the script, so names and passwords need no
 // quoting. restic is mounted read-only at BinDir from a per-server volume.
-package backup
+package restic
 
 import (
 	"bufio"

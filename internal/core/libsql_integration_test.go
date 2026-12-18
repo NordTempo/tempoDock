@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -46,11 +46,11 @@ func TestIntegrationLibSQL(t *testing.T) {
 	run := func(ref ServiceRef, sql string) {
 		t.Helper()
 		execIn(t, c, ref, "sh", "-c", `printf '%s\n' "$0" | DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$1"`,
-			sql, backup.LibSQLLoad)
+			sql, restic.LibSQLLoad)
 	}
 	dump := func(ref ServiceRef) string {
 		t.Helper()
-		return execIn(t, c, ref, "sh", "-c", `DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, backup.LibSQLDump)
+		return execIn(t, c, ref, "sh", "-c", `DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, restic.LibSQLDump)
 	}
 	run(db, "CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT);\n"+
 		"INSERT INTO notes(body) VALUES('it''s' || char(10) || 'two lines');\n"+
@@ -93,7 +93,7 @@ func TestIntegrationLibSQL(t *testing.T) {
 	}
 	// A dump of several requests whose end comes later than the server
 	// keeps an idle stream still loads in one transaction.
-	execIn(t, c, restored, "sh", "-c", `perl -e '$| = 0; print "BEGIN;\nCREATE TABLE big(v TEXT);\n"; print "INSERT INTO big VALUES(\x27", "x" x 1000, "\x27);\n" for 1..5000; $| = 1; sleep 12; print "COMMIT;\n"' | DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, backup.LibSQLLoad)
+	execIn(t, c, restored, "sh", "-c", `perl -e '$| = 0; print "BEGIN;\nCREATE TABLE big(v TEXT);\n"; print "INSERT INTO big VALUES(\x27", "x" x 1000, "\x27);\n" for 1..5000; $| = 1; sleep 12; print "COMMIT;\n"' | DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, restic.LibSQLLoad)
 	if n := strings.Count(dump(restored), "INSERT INTO big"); n != 5000 {
 		t.Errorf("%d of 5000 rows loaded", n)
 	}

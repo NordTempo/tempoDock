@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -142,7 +142,7 @@ func (s *Service) Due(ctx context.Context) (due []int64, next time.Time, err err
 		if cand.Hour != nil {
 			hour = int(*cand.Hour)
 		}
-		at := backup.NextDue(hour, later(cand.CreatedAt, last[cand.ID]), n, time.Local)
+		at := restic.NextDue(hour, later(cand.CreatedAt, last[cand.ID]), n, time.Local)
 		if at.After(n) {
 			if next.IsZero() || at.Before(next) {
 				next = at
@@ -186,7 +186,7 @@ func (s *Service) Schedule(ctx context.Context, svc store.Service, set store.Bac
 		}
 	}
 	n := now()
-	next := later(backup.NextDue(out.Hour, since, n, time.Local), n).In(time.Local)
+	next := later(restic.NextDue(out.Hour, since, n, time.Local), n).In(time.Local)
 	out.NextAt = &next
 	return out, nil
 }

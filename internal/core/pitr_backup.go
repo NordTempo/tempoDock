@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
@@ -112,7 +112,7 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 }
 
 func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log string, forget []store.Backup, kept []string) {
-	if len(forget) > 0 && !strings.Contains(log, backup.ForgetFailed) {
+	if len(forget) > 0 && !strings.Contains(log, restic.ForgetFailed) {
 		for _, b := range forget {
 			if err := c.store.PruneBackup(ctx, b.ID); err != nil {
 				c.log.Warn("mark base backup pruned", "backup", b.ID, "err", err)
@@ -124,34 +124,34 @@ func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log str
 	}
 }
 
-func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr store.Pitr, forget []store.Backup) (walarchive.Base, backup.Result, string, error) {
+func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr store.Pitr, forget []store.Backup) (walarchive.Base, restic.Result, string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, "", err
+		return walarchive.Base{}, restic.Result{}, "", err
 	}
 	set, err := c.backupSettings(ctx)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, "", err
+		return walarchive.Base{}, restic.Result{}, "", err
 	}
 	if set.Repository != row.Repository {
-		return walarchive.Base{}, backup.Result{}, "", fmt.Errorf("the backup repository changed after this backup started; run it again")
+		return walarchive.Base{}, restic.Result{}, "", fmt.Errorf("the backup repository changed after this backup started; run it again")
 	}
 	if !pr.Enabled {
-		return walarchive.Base{}, backup.Result{}, "", invalid("point-in-time restore is off for %s", ss)
+		return walarchive.Base{}, restic.Result{}, "", invalid("point-in-time restore is off for %s", ss)
 	}
 	repo, err := c.repoOf(ctx, set)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, "", err
+		return walarchive.Base{}, restic.Result{}, "", err
 	}
 	conn, err := c.dbConnection(ctx, ss)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, "", notRunningErr(ss, err)
+		return walarchive.Base{}, restic.Result{}, "", notRunningErr(ss, err)
 	}
 	vol, err := c.dataVolume(ctx, ss)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, "", err
+		return walarchive.Base{}, restic.Result{}, "", err
 	}
-	src := backup.Source{
+	src := restic.Source{
 		Kind: apitypes.BackupPostgres, ServiceID: ss.svc.ID, Host: ss.svc.Name, Port: conn.port,
 		User: conn.owner.User, Password: conn.owner.Password, Database: conn.database,
 	}
@@ -159,16 +159,16 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr st
 		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_base%d", ss.project.ID, ss.env.ID, ss.svc.ID, row.ID),
 		Image:  jobImage(ss),
 		Labels: c.labels(ss, 0),
-		Env:    backup.BaseEnv(src, repo, snapshotIDs(forget)),
-		Script: backup.BaseScript(), Network: networkName(ss.envScope), Dock: true,
-		Mounts: []node.Mount{{Volume: vol.DockerName, Path: backup.BaseDir, ReadOnly: true}},
+		Env:    restic.BaseEnv(src, repo, snapshotIDs(forget)),
+		Script: restic.BaseScript(), Network: networkName(ss.envScope), Dock: true,
+		Mounts: []node.Mount{{Volume: vol.DockerName, Path: restic.BaseDir, ReadOnly: true}},
 	}
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	log := jobLog(spec.Env, out)
 	if err != nil {
-		return walarchive.Base{}, backup.Result{}, log, err
+		return walarchive.Base{}, restic.Result{}, log, err
 	}
-	res, err := backup.ParseBackup(out)
+	res, err := restic.ParseBackup(out)
 	if err != nil {
 		return walarchive.Base{}, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}

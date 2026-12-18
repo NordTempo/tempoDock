@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 )
 
 // copySource is a running service with a volume, a variable of its own
@@ -20,7 +20,7 @@ func (h *harness) copySource(snap string, fill func(node.JobSpec) *node.JobResul
 		switch {
 		case strings.Contains(spec.Name, "_backup"):
 			return &node.JobResult{Output: resticOutput(snap, 10, snap)}
-		case spec.Script == backup.VolumeRestoreScript:
+		case spec.Script == restic.VolumeRestoreScript:
 			return fill(spec)
 		}
 		return nil
@@ -83,7 +83,7 @@ func TestRestoreCopyFillsANewServiceBeforeItStarts(t *testing.T) {
 	}
 	// The fill wrote the copy's own new volume, not the source's.
 	jobs := h.rt.Jobs()
-	fill := jobs[slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == backup.VolumeRestoreScript })]
+	fill := jobs[slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == restic.VolumeRestoreScript })]
 	want := node.Mount{Volume: volumeName(to, "files"), Path: "/volumes/files"}
 	if fill.Env["DOCK_SNAPSHOT"] != snap || !slices.Contains(fill.Mounts, want) ||
 		slices.ContainsFunc(fill.Mounts, func(m node.Mount) bool { return m.Volume == volumeName(src, "files") }) {

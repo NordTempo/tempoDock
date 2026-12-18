@@ -6,11 +6,11 @@ import (
 	"fmt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -80,13 +80,13 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 	}
 
 	local := set.Repository == ""
-	var newest map[int64]backup.Newest
+	var newest map[int64]restic.Newest
 	if !local {
 		if newest, err = c.newestSnapshots(ctx, set); err != nil {
 			return apitypes.RecoveryPlan{}, nil, "", err
 		}
 	}
-	plan := apitypes.RecoveryPlan{Since: r.At, From: r.From, Repository: backup.Label(set.Repository), Services: make([]apitypes.RecoveryService, 0, len(rows))}
+	plan := apitypes.RecoveryPlan{Since: r.At, From: r.From, Repository: restic.Label(set.Repository), Services: make([]apitypes.RecoveryService, 0, len(rows))}
 	byID := make(map[int64]apitypes.RecoveryService, len(rows))
 	for _, row := range rows {
 		s := apitypes.RecoveryService{
@@ -113,22 +113,22 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 	return plan, byID, set.Repository, nil
 }
 
-func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (map[int64]backup.Newest, error) {
+func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (map[int64]restic.Newest, error) {
 	repo, err := c.repoOf(ctx, set)
 	if err != nil {
 		return nil, err
 	}
 	spec := node.JobSpec{
 		Name: fmt.Sprintf("dock_recovery_list_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
-		Labels: node.Labels{ControlPlane: c.install}, Env: repo.Env(), Script: backup.NewestScript,
+		Labels: node.Labels{ControlPlane: c.install}, Env: repo.Env(), Script: restic.NewestScript,
 	}
 	out, err := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w", backup.Label(set.Repository), err)
+		return nil, fmt.Errorf("read the backup repository %s: %w", restic.Label(set.Repository), err)
 	}
-	newest, err := backup.ParseNewest(out)
+	newest, err := restic.ParseNewest(out)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w%s", backup.Label(set.Repository), err, jobrun.WithOutput(out))
+		return nil, fmt.Errorf("read the backup repository %s: %w%s", restic.Label(set.Repository), err, jobrun.WithOutput(out))
 	}
 	return newest, nil
 }

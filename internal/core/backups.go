@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
 )
@@ -84,45 +84,45 @@ type s3Credentials struct {
 	Region          string `json:"region,omitempty"`
 }
 
-func (c *Core) repoOf(ctx context.Context, s store.BackupSetting) (backup.Repo, error) {
+func (c *Core) repoOf(ctx context.Context, s store.BackupSetting) (restic.Repo, error) {
 	if s.Password == nil {
 		sealed, err := c.box.Seal([]byte(newPassword()), backupPasswordAAD)
 		if err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		if err := c.store.CreateBackupPassword(ctx, store.CreateBackupPasswordParams{Password: sealed, UpdatedAt: now()}); err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		stored, err := c.store.GetBackupSettings(ctx)
 		if err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		s.Password = stored.Password
 	}
 	pw, err := c.box.Open(s.Password, backupPasswordAAD)
 	if err != nil {
-		return backup.Repo{}, fmt.Errorf("open the backup password: %w", err)
+		return restic.Repo{}, fmt.Errorf("open the backup password: %w", err)
 	}
-	repo := backup.Repo{URL: s.Repository, Password: string(pw)}
+	repo := restic.Repo{URL: s.Repository, Password: string(pw)}
 	if s.StorageID != nil {
 		conn, err := c.storageByID(ctx, *s.StorageID)
 		if err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		spec, err := c.specOf(conn)
 		if err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		return spec.repo(s.StoragePath, repo.Password), nil
 	}
 	if s.Credentials != nil {
 		b, err := c.box.Open(s.Credentials, backupKeysAAD)
 		if err != nil {
-			return backup.Repo{}, fmt.Errorf("open the backup credentials: %w", err)
+			return restic.Repo{}, fmt.Errorf("open the backup credentials: %w", err)
 		}
 		var cr s3Credentials
 		if err := json.Unmarshal(b, &cr); err != nil {
-			return backup.Repo{}, err
+			return restic.Repo{}, err
 		}
 		repo.AccessKeyID, repo.SecretAccessKey, repo.Region = cr.AccessKeyID, cr.SecretAccessKey, cr.Region
 	}
@@ -375,7 +375,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 }
 
 func notRestorableHere(from, current string) string {
-	if backup.Label(from) == backup.Label(current) {
+	if restic.Label(from) == restic.Label(current) {
 		return ""
 	}
 	return fmt.Sprintf("its snapshot is in %s, but Dock restores only from where backups go now, %s; restore it by hand with restic and the repository password (docs/guide/restore.md#restore)",
@@ -383,7 +383,7 @@ func notRestorableHere(from, current string) string {
 }
 
 func repoWords(repository string) string {
-	if backup.Label(repository) == "local" {
+	if restic.Label(repository) == "local" {
 		return "the local repository on the service's server"
 	}
 	return repository
@@ -421,7 +421,7 @@ func jobLog(env map[string]string, out string) string {
 		return ""
 	}
 	secrets := map[string]string{}
-	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", backup.MongoPassword, "CLICKHOUSE_PASSWORD", backup.LibSQLToken}, slices.Concat(walarchive.Secrets, backup.RemoteSecrets)...) {
+	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken}, slices.Concat(walarchive.Secrets, restic.RemoteSecrets)...) {
 		if v := env[k]; v != "" {
 			secrets[k] = v
 		}
@@ -452,7 +452,7 @@ func toBackupRun(r store.Backup, service string, names map[int64]string) apitype
 	out := apitypes.BackupRun{
 		ID: r.ID, Service: service, Operation: r.Operation, Kind: apitypes.BackupKind(r.Kind), Trigger: r.Trigger,
 		Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
-		Repository: backup.Label(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
+		Repository: restic.Label(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
 		CreatedBy: r.CreatedBy, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		ConsistentAt: r.ConsistentAt, ToTime: r.RestoreToTime,
 	}
@@ -551,7 +551,7 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 		}
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		c.audit(ctx, System, "backup.succeeded", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), backup.Label(row.Repository)))
+			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), restic.Label(row.Repository)))
 	}
 	if err := c.store.FinishBackup(ctx, fin); err != nil {
 		c.log.Error("record backup", "backup", row.ID, "err", err)
@@ -586,55 +586,55 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, forget []string) (res backup.Result, log string, err error) {
+func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, forget []string) (res restic.Result, log string, err error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
-		return backup.Result{}, "", err
+		return restic.Result{}, "", err
 	}
 	set, err := c.backupSettings(ctx)
 	if err != nil {
-		return backup.Result{}, "", err
+		return restic.Result{}, "", err
 	}
 	if set.Repository != row.Repository {
-		return backup.Result{}, "", errors.New("the backup repository changed after this backup started; run it again")
+		return restic.Result{}, "", errors.New("the backup repository changed after this backup started; run it again")
 	}
 	repo, err := c.repoOf(ctx, set)
 	if err != nil {
-		return backup.Result{}, "", err
+		return restic.Result{}, "", err
 	}
 	kind, vols, err := c.backupKindOf(ctx, ss)
 	if err != nil {
-		return backup.Result{}, "", err
+		return restic.Result{}, "", err
 	}
-	src := backup.Source{Kind: kind, ServiceID: ss.svc.ID, Host: ss.svc.Name}
+	src := restic.Source{Kind: kind, ServiceID: ss.svc.ID, Host: ss.svc.Name}
 	image := c.cfg.Backup.ResticImage
 	var mounts []node.Mount
 	switch kind {
 	case apitypes.BackupPostgres:
 		conn, err := c.dbConnection(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", notRunningErr(ss, err)
+			return restic.Result{}, "", notRunningErr(ss, err)
 		}
 		src.Port, src.User, src.Password, src.Database = conn.port, conn.owner.User, conn.owner.Password, conn.database
 		image = jobImage(ss)
 	case apitypes.BackupRedis:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", err
+			return restic.Result{}, "", err
 		}
 		t, _ := templateOf(ss.svc)
 		src.Port, src.Password, image = t.port, env["REDIS_PASSWORD"], jobImage(ss)
 	case apitypes.BackupMySQL:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", err
+			return restic.Result{}, "", err
 		}
 		t, _ := templateOf(ss.svc)
 		src.Port, src.Password, image = t.port, mysqlRootPassword(env), jobImage(ss)
 	case apitypes.BackupMongoDB:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", err
+			return restic.Result{}, "", err
 		}
 		t, _ := templateOf(ss.svc)
 		src.User, src.Password = mongoRoot(env)
@@ -642,7 +642,7 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 	case apitypes.BackupClickHouse:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", err
+			return restic.Result{}, "", err
 		}
 		t, _ := templateOf(ss.svc)
 		src.User, src.Password = clickHouseUser(env)
@@ -657,34 +657,34 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 	case apitypes.BackupLibSQL:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
-			return backup.Result{}, "", err
+			return restic.Result{}, "", err
 		}
 		t, _ := templateOf(ss.svc)
 		src.Port, src.Password, image = t.port, env["LIBSQL_AUTH_TOKEN"], jobImage(ss)
 	case apitypes.BackupVolume:
 		for _, v := range vols {
-			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: backup.VolumesPath + "/" + v.Name, ReadOnly: true})
+			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: restic.VolumesPath + "/" + v.Name, ReadOnly: true})
 		}
 	default:
 	}
-	script, err := backup.BackupScript(kind)
+	script, err := restic.BackupScript(kind)
 	if err != nil {
-		return backup.Result{}, "", err
+		return restic.Result{}, "", err
 	}
 	spec := node.JobSpec{
 		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_backup%d", ss.project.ID, ss.env.ID, ss.svc.ID, row.ID),
 		Image:  image,
 		Labels: c.labels(ss, 0),
-		Env:    backup.BackupEnv(src, repo, backup.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}, row.Trigger == "manual"),
+		Env:    restic.BackupEnv(src, repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}, row.Trigger == "manual"),
 		Script: script, Network: networkName(ss.envScope), Mounts: mounts,
 	}
 	spec.Env["DOCK_FORGET"] = strings.Join(forget, " ")
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
 	log = jobLog(spec.Env, out)
 	if err != nil {
-		return backup.Result{}, log, err
+		return restic.Result{}, log, err
 	}
-	res, err = backup.ParseBackup(out)
+	res, err = restic.ParseBackup(out)
 	if err != nil {
 		return res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
 	}
