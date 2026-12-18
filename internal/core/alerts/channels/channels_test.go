@@ -152,8 +152,8 @@ func TestSettingsRefuseWhatAKindDoesNotTake(t *testing.T) {
 }
 
 // Notifications link to the page that shows them, once Dock knows its
-// UI's address: the release a deploy alert names, a platform alert's
-// server, else the alerts page.
+// UI's address: the release a deploy alert names, an error alert's
+// issue, a platform alert's server, else the alerts page.
 func TestLinks(t *testing.T) {
 	st := storetest.Open(t, filepath.Join(t.TempDir(), "dock.db"))
 	t.Cleanup(func() { _ = st.Close() })
@@ -175,6 +175,7 @@ func TestLinks(t *testing.T) {
 	}{
 		{&o.ID, deploy, ui + "/acme/shop/production/web/releases/7"},
 		{&o.ID, apitypes.Alert{Project: "shop", Environment: "production", Service: "web"}, ui + "/acme/shop/production/web"},
+		{&o.ID, apitypes.Alert{Project: "shop", Environment: "production", Service: "web", Target: &apitypes.AlertTarget{ErrorIssue: 12}}, ui + "/acme/errors/12"},
 		{&o.ID, apitypes.Alert{Title: "Cloudflare connection cf is failing"}, ui + "/acme/alerts"},
 		{nil, apitypes.Alert{Server: "edge"}, ui + "/console/servers/edge"},
 		{nil, apitypes.Alert{Title: "Registry push failing"}, ui + "/console/alerts"},

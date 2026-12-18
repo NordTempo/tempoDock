@@ -56,6 +56,7 @@ import { Route as AppOrgProjectCompareRouteImport } from './routes/_app.$org.$pr
 import { Route as AppOrgProjectProjectSettingsRouteImport } from './routes/_app.$org.$project.project-settings'
 import { Route as AppOrgProjectSettingsRouteImport } from './routes/_app.$org.$project.settings'
 import { Route as AppOrgAnalyticsIndexRouteImport } from './routes/_app.$org.analytics.index'
+import { Route as AppOrgErrorsIdRouteImport } from './routes/_app.$org.errors_.$id'
 import { Route as AppOrgHelpIndexRouteImport } from './routes/_app.$org.help.index'
 import { Route as AppOrgHelpTopicRouteImport } from './routes/_app.$org.help.$topic'
 import { Route as AppOrgImagesIndexRouteImport } from './routes/_app.$org.images.index'
@@ -376,6 +377,11 @@ const AppOrgProjectSettingsRoute = AppOrgProjectSettingsRouteImport.update({
 const AppOrgAnalyticsIndexRoute = AppOrgAnalyticsIndexRouteImport.update({
   id: '/analytics/',
   path: '/analytics/',
+  getParentRoute: () => AppOrgRoute,
+} as any)
+const AppOrgErrorsIdRoute = AppOrgErrorsIdRouteImport.update({
+  id: '/errors_/$id',
+  path: '/errors/$id',
   getParentRoute: () => AppOrgRoute,
 } as any)
 const AppOrgHelpIndexRoute = AppOrgHelpIndexRouteImport.update({
@@ -915,6 +921,7 @@ export interface FileRoutesByFullPath {
   '/$org/$project/compare': typeof AppOrgProjectCompareRoute
   '/$org/$project/project-settings': typeof AppOrgProjectProjectSettingsRoute
   '/$org/$project/settings': typeof AppOrgProjectSettingsRouteWithChildren
+  '/$org/errors/$id': typeof AppOrgErrorsIdRoute
   '/$org/help/$topic': typeof AppOrgHelpTopicRoute
   '/$org/images/$id': typeof AppOrgImagesIdRoute
   '/$org/images/ignores': typeof AppOrgImagesIgnoresRoute
@@ -1044,6 +1051,7 @@ export interface FileRoutesByTo {
   '/console': typeof AppConsoleIndexRoute
   '/$org/$project/compare': typeof AppOrgProjectCompareRoute
   '/$org/$project/project-settings': typeof AppOrgProjectProjectSettingsRoute
+  '/$org/errors/$id': typeof AppOrgErrorsIdRoute
   '/$org/help/$topic': typeof AppOrgHelpTopicRoute
   '/$org/images/$id': typeof AppOrgImagesIdRoute
   '/$org/images/ignores': typeof AppOrgImagesIgnoresRoute
@@ -1176,6 +1184,7 @@ export interface FileRoutesById {
   '/_app/$org/$project/compare': typeof AppOrgProjectCompareRoute
   '/_app/$org/$project/project-settings': typeof AppOrgProjectProjectSettingsRoute
   '/_app/$org/$project/settings': typeof AppOrgProjectSettingsRouteWithChildren
+  '/_app/$org/errors_/$id': typeof AppOrgErrorsIdRoute
   '/_app/$org/help/$topic': typeof AppOrgHelpTopicRoute
   '/_app/$org/images/$id': typeof AppOrgImagesIdRoute
   '/_app/$org/images/ignores': typeof AppOrgImagesIgnoresRoute
@@ -1312,6 +1321,7 @@ export interface FileRouteTypes {
     | '/$org/$project/compare'
     | '/$org/$project/project-settings'
     | '/$org/$project/settings'
+    | '/$org/errors/$id'
     | '/$org/help/$topic'
     | '/$org/images/$id'
     | '/$org/images/ignores'
@@ -1441,6 +1451,7 @@ export interface FileRouteTypes {
     | '/console'
     | '/$org/$project/compare'
     | '/$org/$project/project-settings'
+    | '/$org/errors/$id'
     | '/$org/help/$topic'
     | '/$org/images/$id'
     | '/$org/images/ignores'
@@ -1572,6 +1583,7 @@ export interface FileRouteTypes {
     | '/_app/$org/$project/compare'
     | '/_app/$org/$project/project-settings'
     | '/_app/$org/$project/settings'
+    | '/_app/$org/errors_/$id'
     | '/_app/$org/help/$topic'
     | '/_app/$org/images/$id'
     | '/_app/$org/images/ignores'
@@ -2002,6 +2014,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/$org/analytics/'
       preLoaderRoute: typeof AppOrgAnalyticsIndexRouteImport
+      parentRoute: typeof AppOrgRoute
+    }
+    '/_app/$org/errors_/$id': {
+      id: '/_app/$org/errors_/$id'
+      path: '/errors/$id'
+      fullPath: '/$org/errors/$id'
+      preLoaderRoute: typeof AppOrgErrorsIdRouteImport
       parentRoute: typeof AppOrgRoute
     }
     '/_app/$org/help/': {
@@ -2884,6 +2903,7 @@ interface AppOrgRouteChildren {
   AppOrgProjectCompareRoute: typeof AppOrgProjectCompareRoute
   AppOrgProjectProjectSettingsRoute: typeof AppOrgProjectProjectSettingsRoute
   AppOrgProjectSettingsRoute: typeof AppOrgProjectSettingsRouteWithChildren
+  AppOrgErrorsIdRoute: typeof AppOrgErrorsIdRoute
   AppOrgImagesIdRoute: typeof AppOrgImagesIdRoute
   AppOrgImagesIgnoresRoute: typeof AppOrgImagesIgnoresRoute
   AppOrgStatusPagesSplatRoute: typeof AppOrgStatusPagesSplatRoute
@@ -2912,6 +2932,7 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgProjectCompareRoute: AppOrgProjectCompareRoute,
   AppOrgProjectProjectSettingsRoute: AppOrgProjectProjectSettingsRoute,
   AppOrgProjectSettingsRoute: AppOrgProjectSettingsRouteWithChildren,
+  AppOrgErrorsIdRoute: AppOrgErrorsIdRoute,
   AppOrgImagesIdRoute: AppOrgImagesIdRoute,
   AppOrgImagesIgnoresRoute: AppOrgImagesIgnoresRoute,
   AppOrgStatusPagesSplatRoute: AppOrgStatusPagesSplatRoute,

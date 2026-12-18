@@ -1,26 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
-import { ago, since } from "../../ui/format";
+import { ago } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { Button, ErrorText, Menu, menuItem } from "../../ui/kit";
+import { Menu, menuItem } from "../../ui/kit";
 import {
   type ErrorFacet,
   type ErrorFilter,
   type ErrorIssue,
-  useErrorIssue,
   useErrors,
-  useIgnoreError,
-  useResolveError,
 } from "./data";
-
-const stateText: Record<ErrorIssue["state"], string> = {
-  new: "text-fail",
-  regressed: "text-warn-text",
-  ongoing: "text-mut",
-  resolved: "text-faint",
-  ignored: "text-faint",
-};
+import { lastDay, spikeText, stateText } from "./parts";
 
 /**
  * Error issues as one list: new and regressed first, then the busiest
@@ -120,8 +110,6 @@ const colsWithService =
   "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_minmax(0,180px)_64px_72px_72px]";
 const colsOneService =
   "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_64px_72px_72px]";
-
-const lastDay = (i: ErrorIssue) => (i.trend ?? []).reduce((n, c) => n + c, 0);
 
 /** Ongoing or resolved, and nothing in the last 24 hours; or ignored. */
 const isQuiet = (i: ErrorIssue) =>
@@ -363,23 +351,26 @@ function IssueRow({
   cols: string;
   withService: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const org = useOrg();
   const day = lastDay(i);
   const where = `${i.project}/${i.service}`;
-  const note = releaseNote(i);
+  const note = spikeText(i) ?? releaseNote(i);
   const sub = [
     i.culprit && { key: "culprit", text: i.culprit, mono: "font-mono" },
     note && { key: "note", text: note, mono: "" },
   ].filter((p) => !!p);
   return (
     <li className="border-b border-soft">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left hover:bg-hover`}
+      <Link
+        to="/$org/errors/$id"
+        params={{ org, id: String(i.id) }}
+        className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left text-fg no-underline hover:bg-hover`}
       >
-        <span className={`text-xs ${stateText[i.state]}`}>{i.state}</span>
+        <span
+          className={`text-xs ${i.spike ? "text-fail" : stateText[i.state]}`}
+        >
+          {i.spike ? "spiking" : i.state}
+        </span>
         <span className="min-w-0">
           <span
             className={`block truncate ${day ? "" : "text-sec"}`}
@@ -430,8 +421,7 @@ function IssueRow({
         >
           {ago(i.last_seen)}
         </span>
-      </button>
-      {open && <IssueDetail issue={i} />}
+      </Link>
     </li>
   );
 }
@@ -475,126 +465,5 @@ function Spark({
       />
       <path d={bars((n) => n > 0)} stroke={fill} strokeWidth={2} />
     </svg>
-  );
-}
-
-function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
-  const org = useOrg();
-  const detail = useErrorIssue(i.id);
-  const resolve = useResolveError();
-  const ignore = useIgnoreError();
-  const svc = {
-    org,
-    project: i.project,
-    environment: i.environment,
-    service: i.service,
-  };
-  return (
-    <div className="flex flex-col gap-2 bg-panel px-3 py-3">
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs [&_dt]:text-mut">
-        <dt>First seen</dt>
-        <dd>
-          {since(i.first_seen)} ago
-          {i.first_release ? (
-            <>
-              {" in "}
-              <Link
-                to="/$org/$project/$environment/$service/history/$number"
-                params={{ ...svc, number: String(i.first_release) }}
-              >
-                release {i.first_release}
-              </Link>
-            </>
-          ) : null}
-        </dd>
-        <dt>Events</dt>
-        <dd>
-          {lastDay(i)} in 24 hours, {i.count} in all, from {i.source}
-        </dd>
-        <dt>Last seen</dt>
-        <dd>
-          {since(i.last_seen)} ago
-          {i.last_release ? ` in release ${i.last_release}` : ""}
-        </dd>
-        {detail.data?.latest_trace && (
-          <>
-            <dt>Latest trace</dt>
-            <dd>
-              <Link
-                to="/$org/$project/$environment/$service/requests/traces/$trace"
-                params={{ ...svc, trace: detail.data.latest_trace.id }}
-                search={{ at: detail.data.latest_trace.at }}
-              >
-                {detail.data.latest_trace.id.slice(0, 8)}
-              </Link>{" "}
-              {since(detail.data.latest_trace.at)} ago
-            </dd>
-          </>
-        )}
-        {i.ignored_at && (
-          <>
-            <dt>Ignored</dt>
-            <dd>
-              {since(i.ignored_at)} ago
-              {i.ignored_by && ` by ${i.ignored_by}`}
-            </dd>
-          </>
-        )}
-        {i.resolved_at && !i.ignored_at && (
-          <>
-            <dt>Resolved</dt>
-            <dd>
-              {since(i.resolved_at)} ago
-              {i.resolved_by && ` by ${i.resolved_by}`}
-            </dd>
-          </>
-        )}
-      </dl>
-      {detail.data?.sample ? (
-        <pre className="max-h-[320px] overflow-auto rounded-panel border border-line bg-side px-3 py-2 font-mono text-xs whitespace-pre-wrap text-sec">
-          {detail.data.sample}
-        </pre>
-      ) : (
-        <ErrorText error={detail.error} />
-      )}
-      <div className="flex items-center gap-2">
-        {i.state !== "resolved" && i.state !== "ignored" && (
-          <Button
-            small
-            disabled={resolve.isPending}
-            title="Mark it fixed; it comes back as regressed if it happens again"
-            onClick={() => resolve.mutate(i.id)}
-          >
-            Resolve
-          </Button>
-        )}
-        <Button
-          small
-          disabled={ignore.isPending}
-          title={
-            i.state === "ignored"
-              ? "Seen again, it regresses and alerts"
-              : "Never show or alert on this error again"
-          }
-          onClick={() =>
-            ignore.mutate({ id: i.id, ignore: i.state !== "ignored" })
-          }
-        >
-          {i.state === "ignored" ? "Stop ignoring" : "Ignore"}
-        </Button>
-        <ErrorText error={resolve.error ?? ignore.error} />
-        <Link
-          to="/$org/$project/$environment/$service/logs"
-          params={svc}
-          className="text-xs text-mut hover:text-fg hover:underline"
-        >
-          Logs →
-        </Link>
-        <span className="ml-auto text-xs text-faint">
-          fingerprint{" "}
-          <span className="font-mono">{i.fingerprint.slice(0, 12)}</span>
-        </span>
-      </div>
-    </div>
   );
 }
