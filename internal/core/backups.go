@@ -522,7 +522,7 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 	// A database whose point-in-time restore is off lets its base
 	// backups age out with its dumps (ADR 0093).
 	var forget []store.Backup
-	if f, pitr := c.baseForget(ctx, ss); !pitr.Enabled && row.Kind == string(apitypes.BackupPostgres) {
+	if f, pr := c.baseForget(ctx, ss); !pr.Enabled && row.Kind == string(apitypes.BackupPostgres) {
 		forget = f
 	}
 	res, log, err := c.backupJob(ctx, ss, row, snapshotIDs(forget))
