@@ -95,7 +95,7 @@ decided.
 | [0067](0067-landing-site-and-console-address.md) | The landing site, and the console's address | accepted |
 | [0068](0068-redirects-on-cloudflare-zones.md) | Redirects on Cloudflare zones | accepted |
 | [0069](0069-database-insights.md) | Database insights | accepted |
-| [0070](0070-sleeping-environments.md) | Sleeping environments (scale to zero) | accepted; amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) |
+| [0070](0070-sleeping-environments.md) | Sleeping environments (scale to zero) | accepted; amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md), [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [0071](0071-deploy-diagnosis.md) | Deploy diagnosis | accepted |
 | [0072](0072-mysql-and-redis-in-the-data-panel.md) | MySQL/MariaDB and Redis/Valkey in the Data panel | accepted |
 | [0073](0073-public-status-pages.md) | Public status pages | accepted; amended by [0087](0087-unguessable-generated-hostnames.md) |
@@ -179,8 +179,9 @@ decided.
 | [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 | [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
-| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted |
+| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
+| [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
 
 ## Template
 

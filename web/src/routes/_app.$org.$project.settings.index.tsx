@@ -6,12 +6,14 @@ import {
   useSeesPlatform,
   useSession,
 } from "../data/queries";
-import type { Environment, EnvironmentView } from "../data/types";
+import type { Environment, EnvironmentView, EnvRef } from "../data/types";
 import { ComposeRow } from "../features/compose/ComposeRow";
 import { composeQueries } from "../features/compose/data";
+import { canCreateEnvironment } from "../features/create/access";
 import { logDrainQueries } from "../features/logdrains/data";
 import { LogDrains } from "../features/logdrains/LogDrains";
 import { DeleteEnvironment } from "../features/overview/DeleteEnvironment";
+import { SleepRow } from "../features/overview/EnvironmentSleep";
 import { defaultEnvironment } from "../features/overview/load";
 import { Placements } from "../features/overview/Placements";
 import {
@@ -23,20 +25,27 @@ import {
   environmentScoped,
   projectScoped,
 } from "../features/overview/sections";
+import { ClosePreview } from "../features/previews/PreviewParts";
 import { VariablesEditor } from "../features/variables/VariablesEditor";
-import { Act, Page } from "../ui/kit";
+import { Act, Button, Page } from "../ui/kit";
 import { SettingRow, SettingsSection } from "../ui/sections";
+
+/** The sections only some environments' settings hold, by #hash. */
+const holds: Record<string, (e: Environment) => boolean> = {
+  sleep: (e) => e.kind === "non_production",
+  close: (e) => !!e.preview,
+};
 
 const MovePanel = lazy(() => import("../features/move/MovePanel"));
 const ApplyFile = lazy(() => import("../features/apply/ApplyFile"));
 const SaveTemplate = lazy(() => import("../features/templates/SaveTemplate"));
 
 // The settings the column beside them picks: with ?env=, that
-// environment's (shared variables, server, compose, log drains,
-// deleting it); without, the project's own (name, where new
+// environment's (shared variables, server, sleep, compose, log drains,
+// deleting it or closing its preview); without, the project's own (name, where new
 // environments go, its config file, archiving it). A link to a section
 // on the wrong side (#archive with an environment, #log-drains without)
-// lands on the side that holds it.
+// lands on the side that holds it, and on an environment that holds it.
 export const Route = createFileRoute("/_app/$org/$project/settings/")({
   beforeLoad: async ({
     context: { queryClient },
@@ -57,7 +66,9 @@ export const Route = createFileRoute("/_app/$org/$project/settings/")({
       const overview = await queryClient.ensureQueryData(
         queries.overview(params.project),
       );
-      const env = defaultEnvironment(overview);
+      const env =
+        overview.environments.find((e) => holds[hash]?.(e.environment))
+          ?.environment.name ?? defaultEnvironment(overview);
       if (env) {
         throw redirect({
           to: "/$org/$project/settings",
@@ -194,6 +205,11 @@ function EnvironmentSettings({ view }: { view: EnvironmentView }) {
         <SettingRow id="server" label="Server">
           <EnvironmentServer environment={view.environment} />
         </SettingRow>
+        {view.environment.kind === "non_production" && (
+          <SettingRow id="sleep" label="Sleep">
+            <SleepRow view={view} />
+          </SettingRow>
+        )}
         {!view.environment.preview && (
           <SettingRow id="compose" label="Compose">
             <Suspense fallback={null}>
@@ -207,6 +223,16 @@ function EnvironmentSettings({ view }: { view: EnvironmentView }) {
           </Suspense>
         </SettingRow>
       </SettingsSection>
+      {view.environment.preview
+        ? canCreateEnvironment(session, project) && (
+            <SettingsSection
+              id="close"
+              title={<span className="text-fail">Close {name}</span>}
+            >
+              <ClosePreviewRow env={env} />
+            </SettingsSection>
+          )
+        : null}
       {!view.environment.preview && (
         <SettingsSection
           id="delete"
@@ -222,6 +248,26 @@ function EnvironmentSettings({ view }: { view: EnvironmentView }) {
         </SettingsSection>
       )}
     </>
+  );
+}
+
+function ClosePreviewRow({ env }: { env: EnvRef }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="min-w-0 flex-1 text-mut">
+          removes its services and volumes; the pull request's next push opens a
+          new one
+        </span>
+        <Button danger onClick={() => setConfirming(true)}>
+          Close preview
+        </Button>
+      </div>
+      {confirming && (
+        <ClosePreview env={env} onDone={() => setConfirming(false)} />
+      )}
+    </div>
   );
 }
 

@@ -14,19 +14,11 @@ import { EnvButtons } from "../../shell/EnvButtons";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
-import { Act, MoreItem, MoreMenu, MoreSeparator, PageBar } from "../../ui/kit";
+import { Act, PageBar } from "../../ui/kit";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
-import { previewsCli } from "../previews/data";
-import { ClosePreview } from "../previews/PreviewParts";
 import { LockForm, LockPill } from "./EnvironmentLock";
-import {
-  duration,
-  SleepForm,
-  sleepCli,
-  useSleepEnvironment,
-} from "./EnvironmentSleep";
 import { lockRequestDone, useLockRequested } from "./lockRequest";
 import { useProblemTones } from "./Problems";
 
@@ -44,10 +36,10 @@ export type ProjectTab = "services" | "activity" | "settings" | "project";
  * The header every project page shares (Services, Activity, Settings),
  * one row per scope. The project's row: its name and the environment
  * switch. The environment's row: its tabs, then its lock (a pill that
- * opens the lock's details and controls) or Lock, New service and a
- * "···" with what changes that environment. Under it, whatever the
- * picked environment needs said or asked: a running move, and the forms
- * its menu or Lock opens. On the project's own settings, which no
+ * opens the lock's details and controls) or Lock, and New service. Its
+ * other actions are rows of its settings. Under it, whatever the picked
+ * environment needs said or asked: a running move and its details, and
+ * the form Lock opens. On the project's own settings, which no
  * environment scopes, no environment is marked and its actions, lock and
  * strips stay away.
  */
@@ -66,7 +58,6 @@ export function ProjectHeader({
   const overview = useSuspenseQuery(queries.overview(project)).data;
   const session = useSession();
   const admin = useIsAdmin();
-  const operator = useSeesPlatform();
   const env = overview.environments.find(
     (e) => e.environment.name === environment,
   );
@@ -84,10 +75,7 @@ export function ProjectHeader({
           env: { project, environment: target.environment.name },
         })
     : undefined;
-  const sleep = useSleepEnvironment();
-  const [open, setOpen] = useState<"lock" | "sleep" | "close" | "move" | null>(
-    null,
-  );
+  const [open, setOpen] = useState<"lock" | "move" | null>(null);
   const toggle = (what: NonNullable<typeof open>) =>
     setOpen(open === what ? null : what);
   if (useLockRequested(ref) && open !== "lock") {
@@ -113,15 +101,6 @@ export function ProjectHeader({
   ]);
 
   const e = env?.environment;
-  const pr = e?.preview;
-  const canClone = canCreateEnvironment(session, project);
-  const mayDeploy = !!e && canDeploy(session, ref);
-  const canSleep =
-    mayDeploy &&
-    e?.kind === "non_production" &&
-    e.sleep?.state !== "asleep" &&
-    !!env?.services.some((s) => s.service.status.state === "running");
-  const canSetSleep = admin && e?.kind === "non_production" && !pr;
   const envCli = (args: string) => `dock environment ${args} -p ${project}`;
   const projectWide = tab === "project";
 
@@ -172,78 +151,6 @@ export function ProjectHeader({
                     New service <kbd>N</kbd>
                   </Act>
                 )}
-                {e && (canClone || canSetSleep || canSleep || operator) && (
-                  <MoreMenu label={`${e.name}: more actions`}>
-                    {(close) => (
-                      <>
-                        {canClone && (
-                          <MoreItem
-                            close={close}
-                            cli={envCli(`clone ${e.name} <name>`)}
-                            onClick={() =>
-                              openCreate({
-                                kind: "environment",
-                                project,
-                                cloneFrom: e.name,
-                              })
-                            }
-                          >
-                            Clone {e.name} into a new environment
-                          </MoreItem>
-                        )}
-                        {canClone && (canSetSleep || canSleep || pr) && (
-                          <MoreSeparator />
-                        )}
-                        {canSetSleep && (
-                          <MoreItem
-                            close={close}
-                            cli={`dock env sleep-after ${e.name} <duration>|off -p ${project}`}
-                            onClick={() => toggle("sleep")}
-                          >
-                            Sleep after…
-                            {!!e.sleep?.after_minutes && (
-                              <span className="ml-1.5 font-mono text-2xs text-faint">
-                                {duration(e.sleep.after_minutes)}
-                              </span>
-                            )}
-                          </MoreItem>
-                        )}
-                        {canSleep && (
-                          <MoreItem
-                            close={close}
-                            cli={sleepCli("sleep", ref)}
-                            onClick={() => sleep.mutate(ref)}
-                          >
-                            Put {e.name} to sleep now
-                          </MoreItem>
-                        )}
-                        {pr && canClone && (
-                          <MoreItem
-                            close={close}
-                            cli={previewsCli(`close ${e.name}`, project)}
-                            onClick={() => toggle("close")}
-                          >
-                            Close this preview
-                          </MoreItem>
-                        )}
-                        {operator && (
-                          <>
-                            {(canClone || canSetSleep || canSleep) && (
-                              <MoreSeparator />
-                            )}
-                            <MoreItem
-                              close={close}
-                              cli={envCli(`move ${e.name} --to <server>`)}
-                              onClick={() => toggle("move")}
-                            >
-                              Move {e.name} to another server
-                            </MoreItem>
-                          </>
-                        )}
-                      </>
-                    )}
-                  </MoreMenu>
-                )}
               </div>
             )}
           </div>
@@ -283,8 +190,6 @@ function EnvironmentStrips({
     (open === "lock" && !e.lock && (
       <LockForm envRef={ref} onDone={onClose} />
     )) ||
-    (open === "sleep" && <SleepForm environment={e} onDone={onClose} />) ||
-    (open === "close" && <ClosePreview env={ref} onDone={onClose} />) ||
     (open === "move" && (
       <Suspense fallback={null}>
         <MovePanel
