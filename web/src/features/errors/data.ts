@@ -63,9 +63,6 @@ export const errorIssueQuery = (id: number) =>
       body(api.GET("/api/v1/errors/{id}", { params: { path: { id } } })),
   });
 
-export const useErrorIssue = (id: number) =>
-  useSuspenseQuery(errorIssueQuery(id)).data;
-
 /**
  * A browser error's week on its site: pages, browsers, devices and the
  * latest visits with their replays. Only for an issue with a site.

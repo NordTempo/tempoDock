@@ -1,3 +1,4 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import { ago, clock, day, plural } from "../../ui/format";
@@ -6,7 +7,7 @@ import {
   type AnalyticsRow,
   type ErrorIssueDetail,
   type ErrorRelease,
-  useErrorIssue,
+  errorIssueQuery,
   useIgnoreError,
   useResolveError,
   useSiteError,
@@ -29,7 +30,7 @@ const sourceText: Record<ErrorIssueDetail["source"], string> = {
  */
 export function IssuePage({ id }: { id: number }) {
   const org = useOrg();
-  const i = useErrorIssue(id);
+  const { data: i, dataUpdatedAt } = useSuspenseQuery(errorIssueQuery(id));
   const svc = {
     org,
     project: i.project,
@@ -58,7 +59,12 @@ export function IssuePage({ id }: { id: number }) {
         actions={<Actions issue={i} />}
       />
       <Page>
-        <WeekChart week={week} releases={i.releases ?? []} issue={i} />
+        <WeekChart
+          week={week}
+          at={dataUpdatedAt}
+          releases={i.releases ?? []}
+          issue={i}
+        />
         <dl className="props grid-cols-[88px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)]">
           <Prop label="State">
             <span className={spike ? "text-fail" : stateText[i.state]}>
@@ -201,17 +207,19 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
  */
 function WeekChart({
   week,
+  at,
   releases,
   issue,
 }: {
   week: number[];
+  at: number;
   releases: ErrorRelease[];
   issue: ErrorIssueDetail;
 }) {
   const h = 64;
   const n = week.length;
   if (n === 0) return null;
-  const start = (Math.floor(Date.now() / hour) - (n - 1)) * hour;
+  const start = (Math.floor(at / hour) - (n - 1)) * hour;
   const top = Math.max(1, ...week);
   const spikeFrom = issue.spike ? Date.parse(issue.spike.since) : Infinity;
   const pct = (ms: number) => ((ms - start) / (n * hour)) * 100;
@@ -221,13 +229,13 @@ function WeekChart({
     .sort((a, b) => b.ms - a.ms || b.r.number - a.r.number);
   let shown = Infinity;
   const labels = marks.filter(({ ms }) => {
-    if (shown - pct(ms) < 3) return false;
+    if (shown - pct(ms) < 8) return false;
     shown = pct(ms);
     return true;
   });
   const days = week
     .map((_, x) => start + x * hour)
-    .filter((ms) => new Date(ms).getHours() === 0);
+    .filter((ms) => new Date(ms).getHours() === 0 && pct(ms) < 96);
   const total = week.reduce((s, c) => s + c, 0);
   return (
     <figure className="flex flex-col gap-1">
