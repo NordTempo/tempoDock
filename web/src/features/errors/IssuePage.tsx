@@ -146,8 +146,12 @@ export function IssuePage({ id }: { id: number }) {
 
 function stateNote(i: ErrorIssueDetail, spike: string | undefined) {
   if (spike && i.spike) return `, ${spike}, since ${clock(i.spike.since)}`;
-  if (i.state === "ignored" && i.ignored_at)
-    return ` ${ignoreSpan(i).long}${i.ignored_by ? `, by ${i.ignored_by}` : ""} ${ago(i.ignored_at)} · no alerts until then`;
+  if (i.state === "ignored" && i.ignored_at) {
+    const span = ignoreSpan(i).long;
+    const by = i.ignored_by ? ` by ${i.ignored_by}` : "";
+    const quiet = span === "for good" ? "" : " · no alerts until then";
+    return ` ${span},${by} ${ago(i.ignored_at)}${quiet}`;
+  }
   if (i.state === "resolved" && i.resolved_at)
     return ` ${ago(i.resolved_at)}${i.resolved_by ? ` by ${i.resolved_by}` : ""}`;
   if (i.state === "regressed" && i.regressed_at)
