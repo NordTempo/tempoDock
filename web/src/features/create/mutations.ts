@@ -49,15 +49,18 @@ export const useCreateEnvironment = () =>
       project,
       name,
       kind,
+      server,
     }: {
       project: string;
       name: string;
       kind: EnvironmentKind;
+      /** A platform operator's choice; omitted for automatic placement. */
+      server?: string;
     }) =>
       body(
         api.POST("/api/v1/projects/{project}/environments", {
           params: { path: { project } },
-          body: { name, kind },
+          body: { name, kind, server },
         }),
       ),
     ({ project }) => [keys.project(project), keys.servers, ["audit"]],
