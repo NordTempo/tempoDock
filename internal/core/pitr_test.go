@@ -571,6 +571,84 @@ func TestPITRMoveDuringATurnOn(t *testing.T) {
 	}
 }
 
+// TestPITRMoveDuringAFailingDeploy: a backups move that ends while a
+// deploy of a database that archives is in flight takes the new
+// archive's first base backup then, so the deploy failing leaves no gap.
+func TestPITRMoveDuringAFailingDeploy(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := h.watchBases(ss)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the first base backup", func() bool { return bases.taken() == 1 })
+
+	bases.watch()
+	health := h.rt.HoldHealthChecks()
+	defer health()
+	if _, err := h.c.Restart(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(db, 3, apitypes.ReleaseHealthChecking)
+	h.c.pitrAfterMove(h.ctx)
+	h.untilNoFirstBase(ss)
+	h.rt.FailHealthCheck(func(s node.ContainerSpec) error {
+		if s.Name == h.ctr(db, 3) {
+			return errors.New("connection refused")
+		}
+		return nil
+	})
+	health()
+	if rel := h.wait(db, 3); rel.Status != apitypes.ReleaseFailed {
+		t.Fatalf("release 3: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the new archive's base backup", func() bool { return bases.taken() == 2 })
+	if seen := bases.nonArchiving(); len(seen) > 0 {
+		t.Fatalf("base backups ran while %v didn't archive", seen)
+	}
+}
+
+// TestPITRMoveAfterAFailedTurnOn: after the restart that turns
+// point-in-time restore on fails its health check, the old container,
+// which doesn't archive, stays live, and a backups move takes no base
+// backup from it.
+func TestPITRMoveAfterAFailedTurnOn(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bases := h.watchBases(ss)
+	bases.watch()
+	h.rt.FailHealthCheck(func(s node.ContainerSpec) error {
+		if s.Name == h.ctr(db, 2) {
+			return errors.New("connection refused")
+		}
+		return nil
+	})
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseFailed {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	h.c.pitrAfterMove(h.ctx)
+	h.untilNoFirstBase(ss)
+	if n, seen := bases.taken(), bases.nonArchiving(); n > 0 || len(seen) > 0 {
+		t.Fatalf("%d base backups, while %v didn't archive; want none", n, seen)
+	}
+}
+
 // baseWatch answers a database's base backup jobs like baseJobs, and,
 // once watching, notes its containers running without archiving while
 // one runs.

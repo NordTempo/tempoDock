@@ -36,7 +36,10 @@ type State struct {
 	// unrecorded: leaving, with nothing archiving any more, but the row
 	// couldn't be written off.
 	unrecorded map[int64]bool
-	ended      map[int64]map[string]time.Time
+	// arriving: on, with the turn-on's restart not yet live in a
+	// container that archives.
+	arriving map[int64]bool
+	ended    map[int64]map[string]time.Time
 
 	archivers map[int64]*sync.Mutex
 	turns     map[int64]*sync.Mutex
@@ -110,11 +113,33 @@ func (s *State) On(serviceID int64) bool {
 	return s.on[serviceID]
 }
 
-// SetOn marks whether a database archives.
+// SetOn marks whether a database archives. Off, it is no longer
+// arriving.
 func (s *State) SetOn(serviceID int64, on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	setMark(&s.on, serviceID, on)
+	if !on {
+		delete(s.arriving, serviceID)
+	}
+}
+
+// SetArriving marks whether a database's live container still runs
+// without archiving while it is on: set it before SetOn when a turn-on
+// restarts the database, clear it once a container that archives is
+// live.
+func (s *State) SetArriving(serviceID int64, arriving bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	setMark(&s.arriving, serviceID, arriving)
+}
+
+// LiveArchives reports whether a database's live container archives:
+// it is on, and not still arriving.
+func (s *State) LiveArchives(serviceID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.on[serviceID] && !s.arriving[serviceID]
 }
 
 // Leaving reports whether a database's turn-off waits for its restart
