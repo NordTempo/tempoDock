@@ -488,8 +488,8 @@ func TestErrorDetailWeek(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := len(d.Week)
-	if n != 7*24 || d.Week[0]+d.Week[1] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorTrendHours:], d.Trend) {
+	n, at := len(d.Week), (from+3600-d.WeekFrom.Unix())/3600
+	if n != 7*24 || at < 0 || at > 1 || d.Week[at] != 7 || d.Week[n-2]+d.Week[n-1] != 1 || !slices.Equal(d.Week[n-errorTrendHours:], d.Trend) {
 		t.Fatalf("week = %v, trend %v", d.Week, d.Trend)
 	}
 	if len(d.Releases) != 1 || d.Releases[0].Number != rel.Number {

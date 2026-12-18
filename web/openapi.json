@@ -9709,11 +9709,17 @@
               "array",
               "null"
             ]
+          },
+          "week_from": {
+            "description": "The hour Week's first count is for",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
           "sample",
           "week",
+          "week_from",
           "releases",
           "id",
           "fingerprint",

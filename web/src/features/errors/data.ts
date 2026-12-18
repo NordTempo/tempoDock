@@ -13,6 +13,9 @@ type Schemas = components["schemas"];
 export type ErrorIssue = Schemas["ErrorIssue"];
 export type ErrorFacet = Schemas["ErrorFacet"];
 export type ErrorState = ErrorIssue["state"];
+export type ErrorIssueDetail = Schemas["ErrorIssueDetail"];
+export type ErrorRelease = Schemas["ErrorRelease"];
+export type AnalyticsRow = Schemas["AnalyticsRow"];
 
 /** What the list shows: one project, environment or service, or all. */
 export type ErrorFilter = {
@@ -27,6 +30,8 @@ export const errorKeys = {
   all: ["errors"] as const,
   list: (f: ErrorFilter) => ["errors", "list", f] as const,
   issue: (id: number) => ["errors", "issue", id] as const,
+  site: (project: string, site: string, group: string) =>
+    ["errors", "site", project, site, group] as const,
 };
 
 export const errorsQuery = (f: ErrorFilter) =>
@@ -50,17 +55,35 @@ export const errorsQuery = (f: ErrorFilter) =>
 export const useErrors = (f: ErrorFilter) =>
   useSuspenseQuery(errorsQuery(f)).data;
 
-/** One issue with its latest sample, loaded when it is opened. */
-export const useErrorIssue = (id: number | undefined) =>
+/** One issue with its sample, its week an hour a bar and its releases. */
+export const errorIssueQuery = (id: number) =>
+  queryOptions({
+    queryKey: errorKeys.issue(id),
+    queryFn: () =>
+      body(api.GET("/api/v1/errors/{id}", { params: { path: { id } } })),
+  });
+
+/**
+ * A browser error's week on its site: pages, browsers, devices and the
+ * latest visits with their replays. Only for an issue with a site.
+ */
+export const useSiteError = (
+  project: string,
+  site: string | undefined,
+  group: string | undefined,
+) =>
   useQuery({
-    queryKey: errorKeys.issue(id ?? 0),
+    queryKey: errorKeys.site(project, site ?? "", group ?? ""),
     queryFn: () =>
       body(
-        api.GET("/api/v1/errors/{id}", {
-          params: { path: { id: id ?? 0 } },
+        api.GET("/api/v1/projects/{project}/sites/{site}/errors/{group}", {
+          params: {
+            path: { project, site: site ?? "", group: group ?? "" },
+            query: { range: "7d" },
+          },
         }),
       ),
-    enabled: id !== undefined,
+    enabled: !!site && !!group,
   });
 
 export const useResolveError = () =>

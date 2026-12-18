@@ -10931,6 +10931,11 @@ export interface components {
             title: string;
             trend: number[] | null;
             week: number[] | null;
+            /**
+             * Format: date-time
+             * @description The hour Week's first count is for
+             */
+            week_from: string;
         };
         ErrorList: {
             facets: components["schemas"]["ErrorFacet"][] | null;

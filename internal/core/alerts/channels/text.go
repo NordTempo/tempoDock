@@ -93,6 +93,9 @@ func (s *Service) links(ctx context.Context, org *int64) func(apitypes.Alert) st
 }
 
 func orgAlertLink(base string, a apitypes.Alert) string {
+	if a.Target != nil && a.Target.ErrorIssue != 0 {
+		return base + "/errors/" + strconv.FormatInt(a.Target.ErrorIssue, 10)
+	}
 	if a.Project == "" || a.Environment == "" || a.Service == "" {
 		return base + "/alerts"
 	}

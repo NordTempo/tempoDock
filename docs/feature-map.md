@@ -53,6 +53,7 @@ parameter a real value, as in
 | analytics › users | `/$org/analytics/$project/$site/users` | org | Analytics | routes/_app.$org.analytics.$project.$site.users.tsx, features/analytics |  |
 | analytics › vitals | `/$org/analytics/$project/$site/vitals` | org | Analytics | routes/_app.$org.analytics.$project.$site.vitals.tsx, features/analytics |  |
 | Errors | `/$org/errors` | org | Errors | routes/_app.$org.errors.tsx, features/errors | `dock errors` |
+| errors › one | `/$org/errors/$id` | org | Errors | routes/_app.$org.errors_.$id.tsx, features/errors |  |
 | help | `/$org/help` | org | Getting around | routes/_app.$org.help.tsx, features/help |  |
 | help › one | `/$org/help/$topic` | org | Getting around | routes/_app.$org.help.$topic.tsx, features/help |  |
 | help › guide › one | `/$org/help/guide/$page` | org | Getting around | routes/_app.$org.help.guide.$page.tsx, features/help |  |
