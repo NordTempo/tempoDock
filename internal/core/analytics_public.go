@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -193,7 +194,7 @@ func (c *Core) checkPublicDomain(ctx context.Context, q *store.Queries, siteID i
 	if host == "" {
 		return "", nil
 	}
-	h, err := normalizeHostname(host)
+	h, err := hostnames.Normalize(host)
 	if err != nil {
 		return "", invalid("public domain %q isn't a hostname, like stats.example.com", host)
 	}

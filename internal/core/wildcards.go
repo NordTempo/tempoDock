@@ -171,7 +171,7 @@ func (c *Core) wildcardBases(ctx context.Context) (map[string][]store.Server, er
 }
 
 // runWildcards is the certificate worker. It runs from Start until Close,
-// for the wildcards and the orgs' uploaded certificates (ownCertPass,
+// for the wildcards and the orgs' uploaded certificates (certs.Pass,
 // ADR 0112).
 //
 // Its timer exists while a certificate is issued or uploaded, or an
@@ -190,7 +190,7 @@ func (c *Core) runWildcards() {
 		if err != nil {
 			next = now().Add(wildcardRetryMin)
 		}
-		own, err := caught(c.log, "a pass over the uploaded certificates", func() (time.Time, error) { return c.ownCertPass(c.ctx), nil })
+		own, err := caught(c.log, "a pass over the uploaded certificates", func() (time.Time, error) { return c.certs.Pass(c.ctx), nil })
 		if err != nil {
 			own = now().Add(wildcardRetryMin)
 		}

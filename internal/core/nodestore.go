@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -155,7 +156,7 @@ func joinBaseDomain(srv store.Server, h remote.Hello) string {
 	if srv.BaseDomain != "" || h.BaseDomain == "" {
 		return ""
 	}
-	base, err := normalizeHostname(strings.TrimPrefix(strings.TrimSpace(h.BaseDomain), "*."))
+	base, err := hostnames.Normalize(strings.TrimPrefix(strings.TrimSpace(h.BaseDomain), "*."))
 	if err != nil {
 		return ""
 	}

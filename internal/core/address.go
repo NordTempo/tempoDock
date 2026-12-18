@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -79,7 +80,7 @@ func (c *Core) SetAddress(ctx context.Context, a Actor, req apitypes.SetAddressR
 	if err := a.requirePlatform(PlatformSettings, "setting Dock's address"); err != nil {
 		return apitypes.Address{}, err
 	}
-	host, err := normalizeHostname(req.Hostname)
+	host, err := hostnames.Normalize(req.Hostname)
 	if err != nil {
 		return apitypes.Address{}, err
 	}

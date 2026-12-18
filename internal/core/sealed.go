@@ -150,12 +150,6 @@ func orgVariableAAD(orgID int64, key string) secrets.AAD {
 
 // registrySecretAAD binds an org's password or token for a registry host
 // (ADR 0051).
-// certificateKeyAAD binds an uploaded certificate's key to its org and
-// leaf.
-func certificateKeyAAD(orgID int64, fingerprint string) secrets.AAD {
-	return sealedCertificateKey.AAD(strconv.FormatInt(orgID, 10), fingerprint)
-}
-
 func registrySecretAAD(orgID int64, host string) secrets.AAD {
 	return sealedRegistrySecret.AAD(strconv.FormatInt(orgID, 10), host)
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -165,7 +166,7 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 		return apitypes.AccessGrant{}, invalid("this sign-in link is incomplete; open https://%s/ again to sign in", host)
 	}
 	d, err := c.store.GetDomainByHostname(ctx, host)
-	if label, _, _ := strings.Cut(host, "."); store.IsNotFound(err) && labelRe.MatchString(label) {
+	if label, _, _ := strings.Cut(host, "."); store.IsNotFound(err) && hostnames.IsLabel(label) {
 
 		d, err = c.store.GetDomainByHostname(ctx, wildcardOf(host))
 	}

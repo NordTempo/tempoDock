@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/projectfile"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -970,7 +971,7 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 		_, wild := wildcardParent(host)
 		redirect := ""
 		if d.RedirectTo != "" {
-			if redirect, err = normalizeHostname(d.RedirectTo); err != nil {
+			if redirect, err = hostnames.Normalize(d.RedirectTo); err != nil {
 				return invalid("service %s: %v", service, err)
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -51,7 +52,7 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 		c.kickCloudflare()
 		return "removed hostname " + cur, nil
 	}
-	host, err := normalizeHostname(host)
+	host, err := hostnames.Normalize(host)
 	if err != nil {
 		return "", err
 	}

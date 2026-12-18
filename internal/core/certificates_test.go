@@ -1,14 +1,7 @@
 package core
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"errors"
-	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -16,158 +9,9 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/certificates/certtest"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
-
-// testPKI issues certificates for the upload tests: a root and an
-// intermediate under it, as an internal CA would.
-type testPKI struct {
-	t                 *testing.T
-	root, inter       *x509.Certificate
-	rootKey, interKey *ecdsa.PrivateKey
-}
-
-func newTestPKI(t *testing.T) *testPKI {
-	p := &testPKI{t: t}
-	p.root, p.rootKey = p.sign("Test Root CA", nil, true, nil, nil, time.Now().Add(-time.Hour), time.Now().Add(10*365*24*time.Hour))
-	p.inter, p.interKey = p.sign("Test Issuing CA", nil, true, p.root, p.rootKey, time.Now().Add(-time.Hour), time.Now().Add(5*365*24*time.Hour))
-	return p
-}
-
-// sign makes a certificate for names, a CA's or a leaf's, signed by
-// parent (nil: itself). eku, when given (even empty), replaces the
-// extended key usage: serverAuth for a leaf, none for a CA.
-func (p *testPKI) sign(cn string, names []string, ca bool, parent *x509.Certificate, parentKey *ecdsa.PrivateKey, from, until time.Time, eku ...x509.ExtKeyUsage) (*x509.Certificate, *ecdsa.PrivateKey) {
-	p.t.Helper()
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: cn}, DNSNames: names,
-		NotBefore: from, NotAfter: until, BasicConstraintsValid: true, IsCA: ca,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature,
-	}
-	if ca {
-		tmpl.KeyUsage, tmpl.ExtKeyUsage = x509.KeyUsageCertSign, nil
-	}
-	if eku != nil {
-		tmpl.ExtKeyUsage = eku
-	}
-	if parent == nil {
-		parent, parentKey = tmpl, key
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &key.PublicKey, parentKey)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	c, _ := x509.ParseCertificate(der)
-	return c, key
-}
-
-// issue makes a leaf for names, signed by the intermediate.
-func (p *testPKI) issue(names []string, from, until time.Time) (*x509.Certificate, *ecdsa.PrivateKey) {
-	cn := "nameless"
-	if len(names) > 0 {
-		cn = names[0]
-	}
-	return p.sign(cn, names, false, p.inter, p.interKey, from, until)
-}
-
-// leaf issues a leaf for names valid from..until and returns its chain
-// (leaf, intermediate) and key in PEM.
-func (p *testPKI) leaf(names []string, from, until time.Time) (chain, key string) {
-	c, k := p.issue(names, from, until)
-	return pemCerts(c, p.inter), pemKey(p.t, k)
-}
-
-func pemCerts(cs ...*x509.Certificate) string {
-	var b strings.Builder
-	for _, c := range cs {
-		b.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
-	}
-	return b.String()
-}
-
-func pemKey(t *testing.T, k *ecdsa.PrivateKey) string {
-	der, err := x509.MarshalECPrivateKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
-}
-
-// TestParseUpload: what an upload must be, the chain put in order, and
-// whether it is public.
-func TestParseUpload(t *testing.T) {
-	p := newTestPKI(t)
-	at := time.Now()
-	leaf, key := p.issue([]string{"App.Example.com", "*.example.com"}, at.Add(-time.Hour), at.Add(90*24*time.Hour))
-	keyPEM := pemKey(t, key)
-
-	// Out of order, root included: leaf first after, every certificate kept.
-	got, err := parseUpload(pemCerts(p.root, p.inter, leaf), keyPEM, at, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := pemCerts(leaf, p.inter, p.root); string(got.chainPEM) != want {
-		t.Error("chain not put in order leaf, intermediate, root")
-	}
-	if !slices.Equal(got.names, []string{"app.example.com", "*.example.com"}) || got.issuer != "Test Issuing CA" || got.public {
-		t.Errorf("parsed %v from %q, public %v", got.names, got.issuer, got.public)
-	}
-	// An issuer's control characters never reach a terminal.
-	evil := &testPKI{t: t}
-	evil.inter, evil.interKey = p.sign("Evil\x1b[2J CA\n", nil, true, nil, nil, at.Add(-time.Hour), at.Add(time.Hour))
-	evilLeaf, evilKey := evil.issue([]string{"evil.example.com"}, at.Add(-time.Hour), at.Add(time.Hour))
-	if got, err := parseUpload(pemCerts(evilLeaf), pemKey(t, evilKey), at, nil); err != nil || got.issuer != "Evil[2J CA" {
-		t.Errorf("issuer with control characters: %q, %v", got.issuer, err)
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(p.root)
-	if got, err := parseUpload(pemCerts(leaf, p.inter), keyPEM, at, roots); err != nil || !got.public {
-		t.Errorf("chaining to a trusted root: public %v, %v", got.public, err)
-	}
-
-	// No extended key usage means any use, a private CA's included.
-	anyUse, anyUseKey := p.sign("any.example.com", []string{"any.example.com"}, false, p.inter, p.interKey, at.Add(-time.Hour), at.Add(time.Hour), []x509.ExtKeyUsage{}...)
-	if _, err := parseUpload(pemCerts(anyUse, p.inter), pemKey(t, anyUseKey), at, nil); err != nil {
-		t.Errorf("a leaf without extended key usage: %v", err)
-	}
-
-	other, otherKey := p.issue([]string{"other.example.com"}, at.Add(-time.Hour), at.Add(time.Hour))
-	expired, expiredKey := p.issue([]string{"old.example.com"}, at.Add(-48*time.Hour), at.Add(-time.Hour))
-	future, futureKey := p.issue([]string{"new.example.com"}, at.Add(time.Hour), at.Add(48*time.Hour))
-	nameless, namelessKey := p.issue(nil, at.Add(-time.Hour), at.Add(time.Hour))
-	dotted, dottedKey := p.issue([]string{"shop.example.com."}, at.Add(-time.Hour), at.Add(time.Hour))
-	oldCA, oldKey := p.sign("Old Issuing CA", nil, true, p.root, p.rootKey, at.Add(-48*time.Hour), at.Add(-time.Hour))
-	underOld, underOldKey := p.sign("under.example.com", []string{"under.example.com"}, false, oldCA, oldKey, at.Add(-time.Hour), at.Add(time.Hour))
-	// Named like a self-signed root, but signed by another CA of that name:
-	// still an intermediate, and expired.
-	twinRoot, twinRootKey := p.sign("Twin CA", nil, true, nil, nil, at.Add(-48*time.Hour), at.Add(48*time.Hour))
-	twin, twinKey := p.sign("Twin CA", nil, true, twinRoot, twinRootKey, at.Add(-48*time.Hour), at.Add(-time.Hour))
-	underTwin, underTwinKey := p.sign("twin.example.com", []string{"twin.example.com"}, false, twin, twinKey, at.Add(-time.Hour), at.Add(time.Hour))
-	client, clientKey := p.sign("client.example.com", []string{"client.example.com"}, false, p.inter, p.interKey, at.Add(-time.Hour), at.Add(time.Hour), x509.ExtKeyUsageClientAuth)
-	clientCA, clientCAKey := p.sign("Client Issuing CA", nil, true, p.root, p.rootKey, at.Add(-time.Hour), at.Add(time.Hour), x509.ExtKeyUsageClientAuth)
-	underClient, underClientKey := p.sign("uc.example.com", []string{"uc.example.com"}, false, clientCA, clientCAKey, at.Add(-time.Hour), at.Add(time.Hour))
-	for _, c := range []struct{ name, chain, key, want string }{
-		{"a client authentication leaf", pemCerts(client, p.inter), pemKey(t, clientKey), "doesn't include server authentication"},
-		{"a client authentication intermediate", pemCerts(underClient, clientCA), pemKey(t, underClientKey), "Client Issuing CA may not issue server certificates"},
-		{"an expired intermediate", pemCerts(underOld, oldCA), pemKey(t, underOldKey), "Old Issuing CA isn't valid now"},
-		{"an expired intermediate named like its issuer", pemCerts(underTwin, twin), pemKey(t, underTwinKey), "Twin CA isn't valid now"},
-		{"key of another certificate", pemCerts(leaf, p.inter), pemKey(t, otherKey), "doesn't belong to any certificate"},
-		{"a certificate outside the chain", pemCerts(leaf, other), keyPEM, "the certificate for other.example.com, which didn't issue"},
-		{"expired", pemCerts(expired), pemKey(t, expiredKey), "expired on"},
-		{"not valid yet", pemCerts(future), pemKey(t, futureKey), "isn't valid until"},
-		{"no DNS names", pemCerts(nameless), pemKey(t, namelessKey), "names no DNS hostname"},
-		{"only a name with a trailing dot", pemCerts(dotted), pemKey(t, dottedKey), "names no DNS hostname"},
-		{"a key in the chain", pemCerts(leaf) + keyPEM, keyPEM, "holds a private key"},
-		{"no certificate", "hello", keyPEM, "no PEM certificate"},
-		{"encrypted key", pemCerts(leaf), "-----BEGIN ENCRYPTED PRIVATE KEY-----\nAAAA\n-----END ENCRYPTED PRIVATE KEY-----\n", "is encrypted"},
-		{"a certificate as the key", pemCerts(leaf), pemCerts(leaf), "holds a certificate"},
-	} {
-		if _, err := parseUpload(c.chain, c.key, at, nil); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", c.name, err, c.want)
-		}
-	}
-}
 
 // uploaded is the uploaded certificate the fake server loaded for host.
 func uploaded(rt interface{ Certificates() []node.Certificate }, host string) (node.Certificate, bool) {
@@ -185,7 +29,7 @@ func uploaded(rt interface{ Certificates() []node.Certificate }, host string) (n
 // once and removing it goes back to the old one.
 func TestUploadedCertificate(t *testing.T) {
 	h := newHarness(t)
-	p := newTestPKI(t)
+	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")
 	for _, host := range []string{"shop.example.com", "deep.shop.example.com", "elsewhere.test"} {
@@ -193,7 +37,7 @@ func TestUploadedCertificate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	chain, key := p.leaf([]string{"*.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(200*24*time.Hour))
+	chain, key := p.Leaf([]string{"*.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(200*24*time.Hour))
 	if _, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: chain, Key: key, Domain: "elsewhere.test"}); err == nil || !strings.Contains(err.Error(), "not elsewhere.test") {
 		t.Fatalf("upload checked against another domain: %v", err)
 	}
@@ -228,7 +72,7 @@ func TestUploadedCertificate(t *testing.T) {
 	}
 
 	// A renewal that ends later takes over; the first is then unused.
-	chain2, key2 := p.leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(400*24*time.Hour))
+	chain2, key2 := p.Leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(400*24*time.Hour))
 	second, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: chain2, Key: key2})
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +107,7 @@ func TestUploadedCertificate(t *testing.T) {
 		return 0
 	}
 	h.rt.FailApplyRoutes(errors.New("caddy: load refused"))
-	chain3, key3 := p.leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(500*24*time.Hour))
+	chain3, key3 := p.Leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(500*24*time.Hour))
 	third, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: chain3, Key: key3})
 	if err != nil {
 		t.Fatal(err)
@@ -295,7 +139,7 @@ func TestUploadedCertificate(t *testing.T) {
 // and says so.
 func TestUploadedCertificateExpiry(t *testing.T) {
 	h := newHarness(t)
-	p := newTestPKI(t)
+	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -303,7 +147,7 @@ func TestUploadedCertificateExpiry(t *testing.T) {
 	}
 	add := func(names []string, until time.Time) apitypes.Certificate {
 		t.Helper()
-		chain, key := p.leaf(names, time.Now().Add(-time.Hour), until)
+		chain, key := p.Leaf(names, time.Now().Add(-time.Hour), until)
 		c, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: chain, Key: key})
 		if err != nil {
 			t.Fatal(err)
@@ -360,38 +204,13 @@ func TestUploadedCertificateExpiry(t *testing.T) {
 	}
 }
 
-// TestCertStages: when the alerts are due.
-func TestCertStages(t *testing.T) {
-	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	day := 24 * time.Hour
-	for _, c := range []struct {
-		left  time.Duration
-		stage int64
-		next  time.Time
-	}{
-		{90 * day, certFine, at.Add(60 * day)},
-		{30 * day, certWarned, at.Add(23 * day)},
-		{7 * day, certCritical, at.Add(7 * day)},
-		{time.Second, certCritical, at.Add(time.Second)},
-		{0, certExpired, time.Time{}},
-	} {
-		end := at.Add(c.left)
-		if got := certStage(end, at); got != c.stage {
-			t.Errorf("%v left: stage %d, want %d", c.left, got, c.stage)
-		}
-		if got := certNextStage(end, at); !got.Equal(c.next) {
-			t.Errorf("%v left: next %v, want %v", c.left, got, c.next)
-		}
-	}
-}
-
 // Uploads serve every project's domains, so they take domains edit on
 // the whole org (certificates.manage): one project's is not enough, and
 // a viewer can't.
 func TestCertificatesNeedTheWholeOrg(t *testing.T) {
 	h := newTakeHarness(t)
-	p := newTestPKI(t)
-	chain, key := p.leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(90*24*time.Hour))
+	p := certtest.New(t)
+	chain, key := p.Leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(90*24*time.Hour))
 	add := func(a Actor) error {
 		_, err := h.c.AddCertificate(h.ctx, a, apitypes.AddCertificateRequest{Chain: chain, Key: key})
 		return err
@@ -428,7 +247,7 @@ func TestGoneCertificateAlertResolves(t *testing.T) {
 // is what is stored, shown and alerted on (stages run from not_after).
 func TestCertificateEndsWithItsChain(t *testing.T) {
 	h := newHarness(t)
-	p := newTestPKI(t)
+	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -436,13 +255,9 @@ func TestCertificateEndsWithItsChain(t *testing.T) {
 	}
 	at := time.Now()
 	soon := at.Add(5 * 24 * time.Hour).Truncate(time.Second)
-	inter, interKey := p.sign("Short Issuing CA", nil, true, p.root, p.rootKey, at.Add(-time.Hour), soon)
-	leaf, key := p.sign("shop.example.com", []string{"shop.example.com"}, false, inter, interKey, at.Add(-time.Hour), at.Add(300*24*time.Hour))
-	parsed, err := parseUpload(pemCerts(leaf, inter), pemKey(t, key), at, nil)
-	if err != nil || !parsed.notAfter.Equal(soon) {
-		t.Fatalf("parsed end %v, %v; want the intermediate's %v", parsed.notAfter, err, soon)
-	}
-	c, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: pemCerts(leaf, inter), Key: pemKey(t, key)})
+	inter, interKey := p.Sign("Short Issuing CA", nil, true, p.Root, p.RootKey, at.Add(-time.Hour), soon)
+	leaf, key := p.Sign("shop.example.com", []string{"shop.example.com"}, false, inter, interKey, at.Add(-time.Hour), at.Add(300*24*time.Hour))
+	c, err := h.c.AddCertificate(h.ctx, testSystem, apitypes.AddCertificateRequest{Chain: certtest.Certs(leaf, inter), Key: certtest.Key(t, key)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +269,7 @@ func TestCertificateEndsWithItsChain(t *testing.T) {
 	if a := h.openAlert(certAlertKey(c.ID), true); a.Severity != string(apitypes.SeverityCritical) {
 		t.Errorf("alert severity %s, want critical", a.Severity)
 	}
-	if got := certNextStage(c.NotAfter, at); !got.Equal(soon) {
-		t.Errorf("next stage %v, want the end %v: the route refresh happens there", got, soon)
-	}
 }
+
+// certAlertKey is the key of certificate id's expiry alert.
+func certAlertKey(id int64) string { return "certificate:" + itoa(id) }

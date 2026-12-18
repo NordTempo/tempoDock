@@ -4,45 +4,17 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-var labelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
-var numericRe = regexp.MustCompile(`^[0-9]+$`)
-
-func normalizeHostname(h string) (string, error) {
-	h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
-	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil {
-		return "", invalid("%q is an IP address; domains must be hostnames like app.example.com", h)
-	}
-	labels := strings.Split(h, ".")
-	if len(h) > 253 || len(labels) < 2 {
-		return "", invalid("%q is not a valid hostname; use a full name like app.example.com", h)
-	}
-	for _, l := range labels {
-		if !labelRe.MatchString(l) {
-			return "", invalid("%q is not a valid hostname (label %q)", h, l)
-		}
-	}
-	switch tld := labels[len(labels)-1]; {
-	case tld == "localhost":
-		return "", invalid("%q is a localhost name; domains must be public hostnames", h)
-	case numericRe.MatchString(tld):
-		return "", invalid("%q is not a valid hostname (all-numeric top-level label %q)", h, tld)
-	}
-	return h, nil
-}
-
-// normalizeDomain is normalizeHostname for a service's domain, which may
+// normalizeDomain is hostnames.Normalize for a service's domain, which may
 // also be a wildcard: *.<name>, one "*" as the whole first label, which
 // covers every name one level under <name> (ADR 0036, 2026-11-28
 // amendment). Where a wildcard may be used is AddDomain's to decide.
@@ -53,9 +25,9 @@ func normalizeDomain(h string) (string, error) {
 		return "", invalid("%q is not a valid domain; a wildcard has a single * as its first label, like *.example.com", h)
 	}
 	if !wild {
-		return normalizeHostname(h)
+		return hostnames.Normalize(h)
 	}
-	parent, err := normalizeHostname(parent)
+	parent, err := hostnames.Normalize(parent)
 	if err != nil {
 		return "", err
 	}
@@ -177,7 +149,7 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 	}
 	redirect := ""
 	if req.RedirectTo != "" {
-		if redirect, err = normalizeHostname(req.RedirectTo); err != nil {
+		if redirect, err = hostnames.Normalize(req.RedirectTo); err != nil {
 			return apitypes.DomainChange{}, err
 		}
 		if redirect == host {
@@ -513,7 +485,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 // certificates.
 // Remote servers answer their own Caddy from their last routes.
 func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, error) {
-	host, err := normalizeHostname(hostname)
+	host, err := hostnames.Normalize(hostname)
 	if err != nil {
 		return false, nil
 	}
@@ -540,7 +512,7 @@ func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, err
 	if ss.svc.ArchivedAt != nil || ss.env.ServerID != c.localID {
 		return false, nil
 	}
-	if _, own := c.sentCert(c.localID, ss.project.OrgID, host); own {
+	if _, own := c.certs.Served(c.localID, ss.project.OrgID, host); own {
 		return false, nil // Caddy serves the org's uploaded certificate (ADR 0112)
 	}
 	// Served to the Cloudflare tunnel only: Cloudflare's edge has its
@@ -575,8 +547,8 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 	c.checksMu.Unlock()
 
 	if out.Verified && ing.mode == apitypes.IngressDirect && !ing.plainHTTP && c.takesUploads(ss.env.ServerID) {
-		if o, ok := c.sentCert(ss.env.ServerID, ss.project.OrgID, d.Hostname); ok {
-			out.Certificate = &apitypes.DomainCertificate{ID: o.id, Issuer: o.issuer, Public: o.public, NotAfter: o.notAfter}
+		if dc, ok := c.certs.Served(ss.env.ServerID, ss.project.OrgID, d.Hostname); ok {
+			out.Certificate = &dc
 		}
 	}
 	if d.Generated && underBase(d.Hostname, ing.baseDomain) {

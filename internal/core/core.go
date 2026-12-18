@@ -35,6 +35,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
+	"github.com/NordTempo/tempoDock/internal/core/certificates"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
@@ -331,7 +332,7 @@ type Core struct {
 
 	wild wildState
 
-	own ownCerts
+	certs *certificates.Service
 
 	obtain   func(context.Context, acmedns.Request) (acmedns.Certificate, error)
 	waitTXT  func(ctx context.Context, zone, name string, values []string) error
@@ -479,6 +480,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if src == nil {
 		src = update.NewSource(o.Config.Updates.Source, o.Config.Updates.TokenFile)
 	}
+	c.certs = certificates.New(certificates.Deps{
+		Store: c.store, Log: c.log, Host: certsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedCertificateKey, Retry: wildcardRetryMin,
+	})
 	c.updates = updates.New(updates.Deps{
 		Store: c.store, Log: c.log, Host: updatesHost{c}, Alerts: c.alerting, DataDir: c.cfg.DataDir,
 		Source: src, PathUnit: o.UpdaterUnit, DrainWait: updateDrainWait, Ctx: c.ctx, Go: c.goCounted,
@@ -540,7 +544,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if err := c.loadWildcards(ctx); err != nil {
 		return nil, err
 	}
-	if err := c.loadOwnCerts(ctx); err != nil {
+	if err := c.certs.Load(ctx); err != nil {
 		return nil, err
 	}
 
