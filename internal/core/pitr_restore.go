@@ -342,7 +342,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		c.unlockVolumes(ss.svc.ID)
 		c.finishToTime(ctx, ss, ss.svc.Name, row, log, err)
 		if err == nil {
-			c.pitrAfterActive(ctx, ss, false)
+			c.pitrAfterActive(ctx, ss, false, true)
 		}
 	})
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})

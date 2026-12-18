@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -68,5 +69,26 @@ func TestFirstBaseLooksAgain(t *testing.T) {
 	}
 	if !s.HoldFirstBase(1) {
 		t.Fatal("the released claim stayed held")
+	}
+}
+
+func TestArchives(t *testing.T) {
+	quoted := "docker-entrypoint.sh postgres"
+	for _, f := range ArchiveFlags(1) {
+		quoted += " '" + f + "'"
+	}
+	for _, tc := range []struct {
+		spec node.ContainerSpec
+		want bool
+	}{
+		{node.ContainerSpec{Cmd: quoted}, true},
+		{node.ContainerSpec{Args: append([]string{"postgres"}, ArchiveFlags(1)...)}, true},
+		{node.ContainerSpec{Args: append([]string{"postgres"}, ArchiveFlags(2)...)}, false},
+		{node.ContainerSpec{Cmd: "docker-entrypoint.sh postgres -c archive_mode=on -c 'archive_command=cp %p /mnt/%f'"}, false},
+		{node.ContainerSpec{Args: []string{"postgres"}}, false},
+	} {
+		if got := Archives(tc.spec, 1); got != tc.want {
+			t.Errorf("Archives(%+v) = %v", tc.spec, got)
+		}
 	}
 }

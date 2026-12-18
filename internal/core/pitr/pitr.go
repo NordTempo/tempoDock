@@ -7,6 +7,7 @@
 package pitr
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,7 +36,10 @@ type State struct {
 	// unrecorded: leaving, with nothing archiving any more, but the row
 	// couldn't be written off.
 	unrecorded map[int64]bool
-	ended      map[int64]map[string]time.Time
+	// arriving: on, with no container that archives live since the
+	// turn-on.
+	arriving map[int64]bool
+	ended    map[int64]map[string]time.Time
 
 	archivers map[int64]*sync.Mutex
 	turns     map[int64]*sync.Mutex
@@ -109,11 +113,42 @@ func (s *State) On(serviceID int64) bool {
 	return s.on[serviceID]
 }
 
-// SetOn marks whether a database archives.
+// SetOn marks whether a database archives. Off, it is no longer
+// arriving.
 func (s *State) SetOn(serviceID int64, on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	setMark(&s.on, serviceID, on)
+	if !on {
+		delete(s.arriving, serviceID)
+	}
+}
+
+// SetArriving marks that a database's live container still runs
+// without archiving while it is on: call it before SetOn when a turn-on
+// restarts the database.
+func (s *State) SetArriving(serviceID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	setMark(&s.arriving, serviceID, true)
+}
+
+// Arrived ends a database's arriving once a container that archives is
+// live, reporting whether it was arriving.
+func (s *State) Arrived(serviceID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.arriving[serviceID]
+	delete(s.arriving, serviceID)
+	return was
+}
+
+// LiveArchives reports whether a database's live container archives:
+// it is on, and not still arriving.
+func (s *State) LiveArchives(serviceID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.on[serviceID] && !s.arriving[serviceID]
 }
 
 // Leaving reports whether a database's turn-off waits for its restart
@@ -204,8 +239,19 @@ func ArchiverHost(serviceID int64) string {
 func ArchiveFlags(serviceID int64) []string {
 	return []string{
 		"-c", "archive_mode=on", "-c", "archive_timeout=" + strconv.Itoa(archiveTimeout), "-c", "wal_recycle=off",
-		"-c", "archive_command=" + node.ProbePath + " wal-push " + ArchiverHost(serviceID) + ":" + strconv.Itoa(walarchive.Port) + " %p %f",
+		"-c", archiveCommand(serviceID),
 	}
+}
+
+func archiveCommand(serviceID int64) string {
+	return "archive_command=" + node.ProbePath + " wal-push " + ArchiverHost(serviceID) + ":" + strconv.Itoa(walarchive.Port) + " %p %f"
+}
+
+// Archives reports whether a database's container starts with
+// ArchiveFlags: it archives to the database's archiver.
+func Archives(spec node.ContainerSpec, serviceID int64) bool {
+	cmd := archiveCommand(serviceID)
+	return slices.Contains(spec.Args, cmd) || strings.Contains(spec.Cmd, cmd)
 }
 
 // RunsPostgres reports whether a start command runs the Postgres image's
