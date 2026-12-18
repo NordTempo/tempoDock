@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
@@ -76,7 +77,7 @@ func sinkBench(c *Core, ids []int64, perService int, at time.Time) {
 		for j := range perService {
 			fp := fmt.Sprintf("%016x", j)
 			for range 2 {
-				c.issues.add(id, fp, pendingError{source: apitypes.ErrorFromLogs, title: "TypeError: x is undefined", sample: "TypeError: x is undefined\n    at f (/app/a.js:1:1)", count: 1, first: at, last: at, release: 1})
+				c.errorIssues.Add(id, fp, errorissues.Error{Source: apitypes.ErrorFromLogs, Title: "TypeError: x is undefined", Sample: "TypeError: x is undefined\n    at f (/app/a.js:1:1)", Count: 1, First: at, Last: at, Release: 1})
 			}
 		}
 	}
@@ -118,7 +119,7 @@ func BenchmarkListErrorsSpiking(b *testing.B) {
 	ctx := context.Background()
 	sinkBench(c, ids, 4, time.Now())
 	c.errorsTick(ctx, time.Now())
-	from, before := usualWindow(time.Now())
+	from, before := errorissues.UsualWindow(time.Now())
 	for _, q := range []struct {
 		sql  string
 		args []any

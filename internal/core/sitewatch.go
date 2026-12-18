@@ -7,7 +7,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 var liveRefreshEvery = 2 * time.Second
@@ -29,8 +28,7 @@ func (h sitewatchHost) Ignored(ctx context.Context, ne analytics.NewError) bool 
 	if err != nil || site.ServiceID == nil {
 		return false
 	}
-	i, err := h.c.store.GetErrorIssueByFingerprint(ctx, store.GetErrorIssueByFingerprintParams{ServiceID: *site.ServiceID, Fingerprint: frontendPrefix + ne.Group})
-	return err == nil && i.IgnoredAt != nil && !ignoreEnds(i.IgnoredUntil, i.IgnoredUntilCount, i.Count, time.Now())
+	return h.c.errorIssues.FrontendIgnored(ctx, *site.ServiceID, ne.Group, time.Now())
 }
 
 func (h sitewatchHost) ReleaseLabels(ctx context.Context, ids []int64) map[int64]string {

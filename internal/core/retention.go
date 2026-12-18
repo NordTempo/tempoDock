@@ -163,7 +163,7 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	if out.alerts, err = c.store.PruneResolvedAlerts(ctx, new(now.Add(-days(c.cfg.Retention.AlertDays)).UTC())); err != nil {
 		c.log.Warn("retention: alerts", "err", err)
 	}
-	if out.quietErrors, out.errors, err = c.retainErrors(ctx, now); err != nil {
+	if out.quietErrors, out.errors, err = c.errorIssues.Retain(ctx, now); err != nil {
 		c.log.Warn("retention: error issues", "err", err)
 	}
 	if out.diagnoses, err = c.pruneDiagnoses(ctx, now); err != nil {

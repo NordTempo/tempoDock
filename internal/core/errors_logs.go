@@ -1,12 +1,15 @@
 package core
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/errparse"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Errors in containers' logs (ADR 0062, "One place for errors"). Every
@@ -14,7 +17,7 @@ import (
 // errorFollower: an errparse.Assembler that turns lines into errors, one
 // per stack trace however many lines it took. A plain line costs a byte
 // scan and an uncontended lock (BenchmarkErrorFollowerLine). Each error,
-// its secret values masked, goes into the error sink (errors_ingest.go)
+// its secret values masked, goes into the error sink (errorissues.Add)
 // without blocking; the statistics tick writes the sink's issues.
 
 const errorQuiet = 2 * time.Second
@@ -90,8 +93,37 @@ func (c *Core) sinkLogError(src *logSource, ev errparse.Event, at time.Time) {
 	if at.IsZero() {
 		at = now()
 	}
-	c.issues.add(src.serviceID, ev.Fingerprint, pendingError{
-		source: apitypes.ErrorFromLogs, title: title, culprit: culprit, sample: sample,
-		count: 1, first: at, last: at, release: src.Release,
+	c.errorIssues.Add(src.serviceID, ev.Fingerprint, errorissues.Error{
+		Source: apitypes.ErrorFromLogs, Title: title, Culprit: culprit, Sample: sample,
+		Count: 1, First: at, Last: at, Release: src.Release,
 	})
+}
+
+// errorsTick ends the log errors that waited errorQuiet for their next
+// line and writes the error issues (ADR 0062), on the statistics tick.
+func (c *Core) errorsTick(ctx context.Context, now time.Time) {
+	c.flushQuietErrors(now)
+	c.errorIssues.Tick(ctx, now)
+}
+
+// trafficErrors adds the minute at of the services' traffic to the error
+// issues.
+func (c *Core) trafficErrors(services map[int64]*serviceTraffic, at int64) {
+	minute := time.Unix(at, 0)
+	for id, st := range services {
+		c.errorIssues.Traffic(id, st.counts.Status[3], st.counts.Requests, minute)
+	}
+}
+
+// errorIssuesHost is core as errorissues.Host.
+type errorIssuesHost struct{ c *Core }
+
+var _ errorissues.Host = errorIssuesHost{}
+
+func (h errorIssuesHost) HealthPath(r store.Release) string {
+	cfg, err := h.c.openConfig(r)
+	if err != nil {
+		return ""
+	}
+	return cfg.HealthCheckPath
 }

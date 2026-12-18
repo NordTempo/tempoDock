@@ -1298,7 +1298,7 @@ func (c *Core) toReleaseWith(ctx context.Context, ss svcScope, r store.Release, 
 		if err != nil {
 			return out, err
 		}
-		if out.NewErrors, err = c.releaseNewErrors(ctx, r.ServiceID, r.Number); err != nil {
+		if out.NewErrors, err = c.errorIssues.NewInRelease(ctx, r.ServiceID, r.Number); err != nil {
 			return out, err
 		}
 		out.Events = make([]apitypes.ReleaseEvent, 0, len(evs))
