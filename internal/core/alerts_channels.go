@@ -286,3 +286,56 @@ func (c *Core) copyPlatformChannels(ctx context.Context) error {
 	}
 	return nil
 }
+
+// moveEmailChannels moves email channels that carry an SMTP server of
+// their own (added before ADR 0079) onto Dock's email server, on start.
+// A platform channel's server becomes the platform's when the platform
+// has none yet: the operator set it up for this. Every channel keeps only
+// its recipients. Each move is audited in its owner's log; a channel that
+// doesn't open is logged and left as it is.
+func (c *Core) moveEmailChannels(ctx context.Context) error {
+	rows, err := c.store.ListEmailChannels(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ch := range rows {
+		cfg, err := c.channels.Open(ch)
+		if err != nil {
+			c.log.Warn("email channels: open a channel", "channel", ch.Name, "err", err)
+			continue
+		}
+		if cfg.SMTP == nil {
+			continue
+		}
+		old := *cfg.SMTP
+		adopted := false
+		if ch.OrgID == nil {
+			if _, err := c.store.GetEmailSettings(ctx); store.IsNotFound(err) {
+				if err := c.email.AdoptServer(ctx, old); err != nil {
+					c.log.Warn("email channels: use a channel's server for Dock's email", "channel", ch.Name, "err", err)
+				} else {
+					adopted = true
+					c.audit(ctx, System, "platform.email_set", nil, nil, "email",
+						fmt.Sprintf("set Dock's email to send through %s, from alert channel %s", old.Host, ch.Name))
+				}
+			}
+		}
+		sealed, err := c.channels.Seal(ch.OrgID, ch.Name, channels.Config{To: old.To})
+		if err != nil {
+			return err
+		}
+		if err := c.store.SetAlertChannelConfig(ctx, store.SetAlertChannelConfigParams{Config: sealed, Target: strings.Join(old.To, ", "), ID: ch.ID}); err != nil {
+			return err
+		}
+		a := System
+		if ch.OrgID != nil {
+			a = System.InOrg(*ch.OrgID)
+		}
+		summary := fmt.Sprintf("alert channel %s now sends through Dock's email server; its own SMTP server (%s) was removed", ch.Name, old.Host)
+		if adopted {
+			summary = fmt.Sprintf("alert channel %s's SMTP server (%s) is now Dock's email server, which the channel sends through", ch.Name, old.Host)
+		}
+		c.audit(ctx, a, "alert.channel_email", nil, nil, "alert channel "+ch.Name, summary)
+	}
+	return nil
+}

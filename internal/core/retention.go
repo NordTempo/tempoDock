@@ -172,7 +172,7 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	if out.scans, err = c.scans.Trim(ctx, retentionBatch); err != nil {
 		c.log.Warn("retention: image scans", "err", err)
 	}
-	if out.emails, err = c.pruneEmail(ctx, now); err != nil {
+	if out.emails, err = c.email.Prune(ctx, now); err != nil {
 		c.log.Warn("retention: email", "err", err)
 	}
 	if _, err = c.prunePasswordResets(ctx, now); err != nil {

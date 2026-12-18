@@ -87,7 +87,6 @@ var (
 	legacyAppKeyAAD           = secrets.Bind("github_app.private_key")
 	legacyAppWebhookSecretAAD = secrets.Bind("github_app.webhook_secret")
 	legacyAppClientSecretAAD  = secrets.Bind("github_app.client_secret")
-	emailPasswordAAD          = sealedEmailPassword.AAD()
 	heartbeatURLAAD           = sealedHeartbeatURL.AAD()
 )
 

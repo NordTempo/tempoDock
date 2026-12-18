@@ -36,6 +36,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
+	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
@@ -292,8 +293,7 @@ type Core struct {
 
 	agentRules sync.Map
 	rulesGen   atomic.Int64
-	// email is the outbox's sender (email_send.go, ADR 0079).
-	email emailState
+	email      *email.Service
 	// moves holds the environment moves being driven (ADR 0053).
 	moves moveState
 	// fwd holds the listeners of moved services' forwards (ADR 0063).
@@ -413,7 +413,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		starts:          startHolds{held: map[int64]chan struct{}{}},
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},
 		jobs:            newJobState(),
-		email:           newEmailState(),
 		moves:           newMoveState(),
 		fwd:             newForwardState(),
 		drains:          newServerDrainState(),
@@ -468,6 +467,11 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Platform: channels.Egress{Guard: &c.alerts.guard, Client: c.alerts.client},
 		Org:      channels.Egress{Guard: &c.alerts.orgGuard, Client: c.alerts.orgClient},
 		Ctx:      c.ctx, Go: c.goCounted, Safely: c.safely, Backoff: deliveryBackoff, GroupWindow: groupWindow,
+	})
+	c.email = email.New(email.Deps{
+		Store: c.store, Log: c.log, Host: emailHost{c}, Box: c.box,
+		SealedPassword: sealedEmailPassword, SealedBody: sealedEmailBody, Channels: c.channels,
+		Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
 	})
 	c.statusHooks = hooks.New(hooks.Deps{
 		Store: c.store, Log: c.log, Pages: c.pages, PageURL: c.statusPageURL, Box: c.box, Sealed: sealedStatusHook,
@@ -698,10 +702,7 @@ func (c *Core) Start(ctx context.Context) error {
 	c.warmBuilder(ctx, c.localID)
 	c.checkLocalFirewall(ctx)
 
-	c.email.mu.Lock()
-	c.email.started = true
-	c.email.mu.Unlock()
-	c.kickEmail()
+	c.email.Start()
 	c.goCaught("working on Cloudflare", func() { c.runCloudflare() })
 	// The control plane's address comes from its config, which may have
 	// changed since the last start.

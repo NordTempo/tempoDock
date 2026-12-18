@@ -424,7 +424,7 @@ func (c *Core) ChangePassword(ctx context.Context, a Actor, req apitypes.ChangeP
 	}
 	c.endOrphanedRequests(ctx)
 	c.audit(ctx, a.platform(), "user.password", nil, nil, u.Email, "changed own password; other sessions ended"+revokedNote(revoked))
-	c.securityNotice(ctx, u, "Your Tempo Dock password was changed", "")
+	c.email.Notice(ctx, u, "Your Tempo Dock password was changed", "")
 	return secret, expires, nil
 }
 
