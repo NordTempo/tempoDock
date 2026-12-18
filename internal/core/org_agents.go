@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -23,7 +24,7 @@ func grantToken(ctx context.Context, q *store.Queries, t store.Token) error {
 	for _, r := range scopeRoles(apitypes.Scope(t.Scope)) {
 		if _, err := q.CreateGrant(ctx, store.CreateGrantParams{
 			OrgID: *t.OrgID, TokenID: &t.ID, Role: r, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID,
-			Kinds: allKinds, Via: new("token"), GrantedBy: "system",
+			Kinds: perms.AllKinds, Via: new("token"), GrantedBy: "system",
 		}); err != nil {
 			return fmt.Errorf("grant token %d %s: %w", t.ID, r, err)
 		}
@@ -53,8 +54,8 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 		}
 		entries = make([]grantEntry, 0, len(rows))
 		for _, r := range rows {
-			if perms, ok := grantPerms(r.Role, r.Parts); ok {
-				entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms})
+			if ps, ok := perms.OfGrant(r.Role, r.Parts); ok {
+				entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps})
 			}
 		}
 		if c.enforceGrants.Load() {
@@ -62,7 +63,7 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 		}
 	} else {
 
-		entries = []grantEntry{{project: a.ProjectID, env: a.EnvironmentID, kinds: uint8(allKinds), perms: scopePerms(apitypes.Scope(t.Scope))}}
+		entries = []grantEntry{{project: a.ProjectID, env: a.EnvironmentID, kinds: uint8(perms.AllKinds), perms: scopePerms(apitypes.Scope(t.Scope))}}
 	}
 	if !t.RulesBypass {
 
@@ -86,7 +87,7 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 
 func ownScope(grants []grantEntry, project, env int64, kinds uint8) apitypes.Scope {
 	for _, s := range []apitypes.Scope{apitypes.ScopeAdmin, apitypes.ScopeDeploy} {
-		if entriesCover(grants, scopePerms(s)&^dataPerms, project, env, kinds) {
+		if entriesCover(grants, scopePerms(s)&^perms.Data, project, env, kinds) {
 			return s
 		}
 	}

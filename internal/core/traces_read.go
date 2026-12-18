@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -195,7 +196,7 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 		if sp.Parent != 0 {
 			ts.Parent = sp.Parent.String()
 		}
-		if !a.seesEnv(sp.Project, sp.Env) || !a.holdsAt(PermLogsRead, sp.Project, sp.Env, kinds[sp.Env]) {
+		if !a.seesEnv(sp.Project, sp.Env) || !a.holdsAt(perms.LogsRead, sp.Project, sp.Env, kinds[sp.Env]) {
 			ts.Hidden = true
 			out.Spans = append(out.Spans, ts)
 			continue

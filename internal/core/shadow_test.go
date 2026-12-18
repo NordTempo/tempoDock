@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 )
 
 // Every check's permission fits today's scopes exactly (ADR 0080): the
@@ -13,14 +14,14 @@ import (
 func TestPermissionsFitScopes(t *testing.T) {
 	below := map[apitypes.Scope]apitypes.Scope{apitypes.ScopeDeploy: apitypes.ScopeRead, apitypes.ScopeAdmin: apitypes.ScopeDeploy}
 	for key, perm := range actionPerms {
-		if !seededPerms(key.need).has(perm) {
+		if !perms.OfScope(key.need).Has(perm) {
 			t.Errorf("%s %q: %s isn't in the %s group", key.need, key.action, perm, key.need)
 		}
-		if b, ok := below[key.need]; ok && seededPerms(b).has(perm) {
+		if b, ok := below[key.need]; ok && perms.OfScope(b).Has(perm) {
 			t.Errorf("%s %q: %s is in the %s group, which today can't", key.need, key.action, perm, b)
 		}
 	}
-	if seededPerms(apitypes.ScopeAdmin) != allPerms&^dataPerms {
+	if perms.OfScope(apitypes.ScopeAdmin) != perms.All&^perms.Data {
 		t.Error("Admins aren't Full access")
 	}
 }

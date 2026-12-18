@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -20,13 +21,13 @@ func agentMatrix(rows []store.AgentSetting, agent int64) []apitypes.AgentSetting
 	out := []apitypes.AgentSetting{}
 	for _, r := range agentAreas() {
 		for i, k := range agentKinds {
-			s := apitypes.AgentSetting{Area: r.key, Kind: agentKindNames[i], Level: agentDefault(r.key)}
+			s := apitypes.AgentSetting{Area: r.Key, Kind: agentKindNames[i], Level: agentDefault(r.Key)}
 			if agent != 0 {
 				s.Level = agentAll
 			}
 			for _, row := range rows {
-				if row.Area == r.key && uint8(row.Kind) == k && derefOr(row.TokenID) == agent {
-					s.Level, s.Ask = row.Level, row.Ask && askAreas[r.key]
+				if row.Area == r.Key && uint8(row.Kind) == k && derefOr(row.TokenID) == agent {
+					s.Level, s.Ask = row.Level, row.Ask && askAreas[r.Key]
 				}
 			}
 			out = append(out, s)
@@ -74,7 +75,7 @@ func (c *Core) SetAgentSettings(ctx context.Context, a Actor, req apitypes.Agent
 	areas := agentAreas()
 	next := slices.Clone(cur.Settings)
 	for _, s := range req.Settings {
-		ai := slices.IndexFunc(areas, func(r areaRole) bool { return r.key == s.Area })
+		ai := slices.IndexFunc(areas, func(r perms.Area) bool { return r.Key == s.Area })
 		ki := slices.Index(agentKindNames[:], s.Kind)
 		if ai < 0 || ki < 0 {
 			return cur, invalid("%s in %s isn't a setting: areas are the built-in roles' (`dock role list`), kinds production, other and previews", s.Area, s.Kind)
@@ -153,10 +154,10 @@ func (c *Core) AgentRules(ctx context.Context, a Actor) (apitypes.AgentSettings,
 	out := apitypes.AgentSettings{Settings: []apitypes.AgentSetting{}}
 	for _, r := range agentAreas() {
 		for i, k := range agentKinds {
-			s := apitypes.AgentSetting{Area: r.key, Kind: agentKindNames[i], Level: agentAll}
+			s := apitypes.AgentSetting{Area: r.Key, Kind: agentKindNames[i], Level: agentAll}
 			for _, row := range rows {
-				if row.Area == r.key && uint8(row.Kind) == k {
-					s.Level, s.Ask = row.Level, row.Ask && askAreas[r.key]
+				if row.Area == r.Key && uint8(row.Kind) == k {
+					s.Level, s.Ask = row.Level, row.Ask && askAreas[r.Key]
 				}
 			}
 			out.Settings = append(out.Settings, s)
@@ -182,7 +183,7 @@ func (c *Core) SetAgentRules(ctx context.Context, a Actor, req apitypes.AgentSet
 	areas := agentAreas()
 	next := slices.Clone(cur.Settings)
 	for _, s := range req.Settings {
-		ai := slices.IndexFunc(areas, func(r areaRole) bool { return r.key == s.Area })
+		ai := slices.IndexFunc(areas, func(r perms.Area) bool { return r.Key == s.Area })
 		ki := slices.Index(agentKindNames[:], s.Kind)
 		if ai < 0 || ki < 0 {
 			return cur, invalid("%s in %s isn't a rule: areas are the built-in roles' (`dock role list`), kinds production, other and previews", s.Area, s.Kind)

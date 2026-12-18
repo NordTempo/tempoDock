@@ -124,7 +124,7 @@ one decides.
    person, not running the platform), and the bootstrap token stays both
    so install scripts keep working with the one token they get.
 3. **The model, shadowed** (built): the permission list, area roles and
-   seeded groups in code (`perms.go`); `actionPerms` names the
+   seeded groups in code (`internal/core/perms`); `actionPerms` names the
    permission each of today's checks means (until checks take one);
    beside every check, the model's answer from today's state as the
    migration will make it (`shadow.go`), with disagreements counted and

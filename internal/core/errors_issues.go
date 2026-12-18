@@ -8,6 +8,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -86,7 +87,7 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 	return c.errorIssues.List(ctx, errorissues.ListQuery{
 		Org: a.OrgID, Rows: rows, Limit: limit, Environment: env, Since: f.Since, Seen: seen,
 		Reads: func(project, env int64) bool {
-			return a.canSee(a.OrgID, project, env) && a.holdsAt(PermLogsRead, project, env, kinds[env])
+			return a.canSee(a.OrgID, project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
 		},
 		Sees: func(project, env int64) bool { return a.canSee(a.OrgID, project, env) },
 	})
@@ -182,7 +183,7 @@ func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErro
 	if err != nil {
 		return r, err
 	}
-	if !a.holdsAt(PermLogsRead, i.ProjectID, i.EnvironmentID, kind) {
+	if !a.holdsAt(perms.LogsRead, i.ProjectID, i.EnvironmentID, kind) {
 		return r, missing
 	}
 	return r, nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -73,8 +74,8 @@ type kindClass struct {
 }
 
 var kindClasses = [2]kindClass{
-	{string(apitypes.KindProduction), kindProduction},
-	{string(apitypes.KindNonProduction), kindOther | kindPreviews},
+	{string(apitypes.KindProduction), perms.Production},
+	{string(apitypes.KindNonProduction), perms.Other | perms.Previews},
 }
 
 var policyLevels = [...]apitypes.DataLevel{apitypes.LevelNone, apitypes.LevelSchema, apitypes.LevelRead, apitypes.LevelPropose, apitypes.LevelWrite}
@@ -199,7 +200,7 @@ func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform
 	}
 	envs := make([]convEnv, len(rows))
 	for i, e := range rows {
-		envs[i] = convEnv{id: e.ID, project: e.ProjectID, kind: e.Kind, bit: envKind(store.Environment{Kind: e.Kind, Preview: e.Preview})}
+		envs[i] = convEnv{id: e.ID, project: e.ProjectID, kind: e.Kind, bit: perms.EnvKind(store.Environment{Kind: e.Kind, Preview: e.Preview})}
 	}
 	names := placeNames(rows)
 
@@ -326,7 +327,7 @@ func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEn
 				if _, err := q.CreateGrant(ctx, g); err != nil {
 					return nil, err
 				}
-				made = append(made, fmt.Sprintf("%s on %s (%s)", g.Role, names[[2]int64{p.project, p.env}], strings.Join(grantKindNames(kc.kinds), ", ")))
+				made = append(made, fmt.Sprintf("%s on %s (%s)", g.Role, names[[2]int64{p.project, p.env}], strings.Join(perms.KindNames(kc.kinds), ", ")))
 			}
 		}
 
@@ -362,17 +363,17 @@ func tokenScopeNow(ctx context.Context, q *store.Queries, t store.Token) (apityp
 	}
 	entries := make([]grantEntry, 0, len(rows))
 	for _, r := range rows {
-		if perms, ok := grantPerms(r.Role, r.Parts); ok {
-			entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms})
+		if ps, ok := perms.OfGrant(r.Role, r.Parts); ok {
+			entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps})
 		}
 	}
-	reach := uint8(allKinds)
+	reach := uint8(perms.AllKinds)
 	if t.EnvironmentID != nil {
 		e, err := q.GetEnvironment(ctx, *t.EnvironmentID)
 		if err != nil {
 			return "", err
 		}
-		reach = envKind(e)
+		reach = perms.EnvKind(e)
 	}
 	return ownScope(entries, deref(t.ProjectID), deref(t.EnvironmentID), reach), nil
 }

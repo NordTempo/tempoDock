@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -26,10 +27,10 @@ func (a Actor) revealsAt(projectID, envID int64, kind uint8) bool {
 		return a.require(apitypes.ScopeAdmin, "revealing secret values") == nil && a.limitCovers(projectID, envID)
 	}
 	for _, g := range a.grants {
-		if !g.perms.has(PermVariablesReadSecret) {
+		if !g.perms.Has(perms.VariablesReadSecret) {
 			continue
 		}
-		every := g.kinds == uint8(allKinds)
+		every := g.kinds == uint8(perms.AllKinds)
 		switch {
 		case projectID == 0:
 			if g.project == 0 && g.env == 0 && every {
@@ -39,7 +40,7 @@ func (a Actor) revealsAt(projectID, envID int64, kind uint8) bool {
 			if (g.project == 0 || g.project == projectID) && g.env == 0 && every {
 				return true
 			}
-		case modelAllows(g, PermVariablesReadSecret, projectID, envID, kind):
+		case modelAllows(g, perms.VariablesReadSecret, projectID, envID, kind):
 			return true
 		}
 	}
@@ -47,7 +48,7 @@ func (a Actor) revealsAt(projectID, envID int64, kind uint8) bool {
 }
 
 func (a Actor) revealsIn(es envScope) bool {
-	return a.revealsAt(es.project.ID, es.env.ID, envKind(es.env))
+	return a.revealsAt(es.project.ID, es.env.ID, perms.EnvKind(es.env))
 }
 
 // requireReveal checks a may reveal secret values at a place (revealsAt;

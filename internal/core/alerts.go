@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/mail"
@@ -803,7 +804,7 @@ func (c *Core) ResolveAlert(ctx context.Context, a Actor, id int64) (apitypes.Al
 			}
 			env = svc.EnvironmentID
 		}
-		if !a.holdsAt(PermAlertsResolve, *row.ProjectID, env, kind) {
+		if !a.holdsAt(perms.AlertsResolve, *row.ProjectID, env, kind) {
 			err = a.refuseGrant(apitypes.ScopeDeploy, "resolving alerts", row.Project)
 		}
 	}

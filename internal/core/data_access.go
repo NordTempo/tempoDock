@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -20,26 +21,26 @@ import (
 
 var dataLevels = [...]struct {
 	level apitypes.DataLevel
-	perm  Perm
+	perm  perms.Perm
 }{
-	{apitypes.LevelSchema, PermDataSchema},
-	{apitypes.LevelRead, PermDataRead},
-	{apitypes.LevelPropose, PermDataPropose},
-	{apitypes.LevelWrite, PermDataWrite},
+	{apitypes.LevelSchema, perms.DataSchema},
+	{apitypes.LevelRead, perms.DataRead},
+	{apitypes.LevelPropose, perms.DataPropose},
+	{apitypes.LevelWrite, perms.DataWrite},
 }
 
-func levelOf(held Perms) apitypes.DataLevel {
+func levelOf(held perms.Set) apitypes.DataLevel {
 	level := apitypes.LevelNone
 	for _, l := range dataLevels {
-		if held.has(l.perm) {
+		if held.Has(l.perm) {
 			level = l.level
 		}
 	}
 	return level
 }
 
-func heldAt(entries []grantEntry, projectID, envID int64, kind uint8) Perms {
-	var held Perms
+func heldAt(entries []grantEntry, projectID, envID int64, kind uint8) perms.Set {
+	var held perms.Set
 	for _, g := range entries {
 		if (g.project == 0 || g.project == projectID) && (g.env == 0 || g.env == envID) && g.kinds&kind != 0 {
 			held |= g.perms
@@ -48,27 +49,27 @@ func heldAt(entries []grantEntry, projectID, envID int64, kind uint8) Perms {
 	return held
 }
 
-func (a Actor) dataHeld(es envScope) (Perms, bool) {
-	kind := envKind(es.env)
+func (a Actor) dataHeld(es envScope) (perms.Set, bool) {
+	kind := perms.EnvKind(es.env)
 	switch {
 	case a.hasGrants || a.watchGrants:
-		return heldAt(a.grants, es.project.ID, es.env.ID, kind) & dataPerms, true
+		return heldAt(a.grants, es.project.ID, es.env.ID, kind) & perms.Data, true
 	case rank(a.Scope) >= rank(apitypes.ScopeAdmin):
-		return dataPerms, false
-	case a.Scope == apitypes.ScopeDeploy && kind != kindProduction:
-		return permsOf(PermDataSchema, PermDataRead), false
+		return perms.Data, false
+	case a.Scope == apitypes.ScopeDeploy && kind != perms.Production:
+		return perms.Of(perms.DataSchema, perms.DataRead), false
 	}
 	return 0, false
 }
 
-func permissionOf(held Perms, prod bool) apitypes.DataPermission {
+func permissionOf(held perms.Set, prod bool) apitypes.DataPermission {
 	perm := apitypes.DataPermission{
 		Level: levelOf(held), Sensitive: apitypes.SensitiveMasked, ConfirmCommit: prod,
-		Approve: held.has(PermDataApprove),
-		Manage:  held.has(PermDataWrite) && held.has(PermDataSensitive),
+		Approve: held.Has(perms.DataApprove),
+		Manage:  held.Has(perms.DataWrite) && held.Has(perms.DataSensitive),
 		Why:     []apitypes.DataPermissionStep{},
 	}
-	if held.has(PermDataSensitive) {
+	if held.Has(perms.DataSensitive) {
 		perm.Sensitive = apitypes.SensitiveVisible
 	}
 	return perm
@@ -131,7 +132,7 @@ func (a Actor) grantsWords() string {
 	return "your groups and grants"
 }
 
-func (c *Core) creatorCap(ctx context.Context, a Actor, es envScope, held Perms) (Perms, string, error) {
+func (c *Core) creatorCap(ctx context.Context, a Actor, es envScope, held perms.Set) (perms.Set, string, error) {
 	if held == 0 {
 		return 0, "", nil
 	}
@@ -153,16 +154,16 @@ func (c *Core) creatorCap(ctx context.Context, a Actor, es envScope, held Perms)
 	}
 	entries := make([]grantEntry, 0, len(rows))
 	for _, r := range rows {
-		if perms, ok := grantPerms(r.Role, r.Parts); ok {
-			entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms})
+		if ps, ok := perms.OfGrant(r.Role, r.Parts); ok {
+			entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps})
 		}
 	}
-	maker := heldAt(entries, es.project.ID, es.env.ID, envKind(es.env))
+	maker := heldAt(entries, es.project.ID, es.env.ID, perms.EnvKind(es.env))
 	if held&^maker == 0 {
 		return held, "", nil
 	}
 	capped := held & maker
-	return capped, fmt.Sprintf("capped by what its creator %s holds here now: %s", t.CreatedBy, accessWords(permissionOf(maker&dataPerms, false))), nil
+	return capped, fmt.Sprintf("capped by what its creator %s holds here now: %s", t.CreatedBy, accessWords(permissionOf(maker&perms.Data, false))), nil
 }
 
 // DataLevel is the actor's data access level in an environment, for a
@@ -219,7 +220,7 @@ func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string,
 			in[m.GroupID] = in[m.GroupID] || m.UserID == a.UserID
 		}
 	}
-	kind := envKind(es.env)
+	kind := perms.EnvKind(es.env)
 	var out []string
 	for _, r := range grants {
 		var who string
@@ -233,9 +234,9 @@ func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string,
 		default:
 			continue
 		}
-		perms, ok := grantPerms(r.Role, r.CustomParts)
-		g := grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms}
-		if !ok || perms&dataPerms == 0 || heldAt([]grantEntry{g}, es.project.ID, es.env.ID, kind) == 0 {
+		ps, ok := perms.OfGrant(r.Role, r.CustomParts)
+		g := grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps}
+		if !ok || ps&perms.Data == 0 || heldAt([]grantEntry{g}, es.project.ID, es.env.ID, kind) == 0 {
 			continue
 		}
 		gr := toGrant(r)
@@ -289,8 +290,8 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 	}
 	out := []apitypes.DataGrant{}
 	for _, r := range rows {
-		perms, ok := grantPerms(r.Role, r.CustomParts)
-		if !ok || perms&dataPerms == 0 {
+		ps, ok := perms.OfGrant(r.Role, r.CustomParts)
+		if !ok || ps&perms.Data == 0 {
 			continue
 		}
 		var key holder
@@ -308,7 +309,7 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 		}
 		out = append(out, apitypes.DataGrant{
 			Grant: toGrant(r), Holder: name, HolderKind: key.kind,
-			Level: levelOf(perms), Sensitive: perms.has(PermDataSensitive), Approve: perms.has(PermDataApprove),
+			Level: levelOf(ps), Sensitive: ps.Has(perms.DataSensitive), Approve: ps.Has(perms.DataApprove),
 		})
 	}
 	kindRank := map[string]int{"group": 0, "person": 1, "token": 2}

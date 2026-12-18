@@ -65,7 +65,7 @@ func TestExec(t *testing.T) {
 	}
 }
 
-// A shell takes admin on the environment (PermShell): deploy isn't
+// A shell takes admin on the environment (perms.Shell): deploy isn't
 // enough. A locked environment refuses tokens and files no request.
 func TestExecPermissions(t *testing.T) {
 	h := newHarness(t)

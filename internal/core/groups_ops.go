@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -20,23 +21,23 @@ import (
 // AreaRoles lists the built-in roles with their levels and permissions,
 // the same in every org.
 func AreaRoles() []apitypes.AreaRole {
-	out := make([]apitypes.AreaRole, 0, len(areaRoles))
-	for _, r := range areaRoles {
-		ar := apitypes.AreaRole{Key: r.key, Name: r.name, Asks: askAreas[r.key]}
-		var held Perms
-		for _, l := range r.levels {
-			held |= l.adds
-			role := r.key
-			if l.name != "" {
-				role += ":" + l.name
+	out := make([]apitypes.AreaRole, 0, len(perms.Areas))
+	for _, r := range perms.Areas {
+		ar := apitypes.AreaRole{Key: r.Key, Name: r.Name, Asks: askAreas[r.Key]}
+		var held perms.Set
+		for _, l := range r.Levels {
+			held |= l.Adds
+			role := r.Key
+			if l.Name != "" {
+				role += ":" + l.Name
 			}
 			var names []string
-			for p := range permCount {
-				if held.has(p) {
+			for p := range perms.Count {
+				if held.Has(p) {
 					names = append(names, p.String())
 				}
 			}
-			ar.Levels = append(ar.Levels, apitypes.RoleLevel{Name: l.name, Role: role, Permissions: names})
+			ar.Levels = append(ar.Levels, apitypes.RoleLevel{Name: l.Name, Role: role, Permissions: names})
 		}
 		out = append(out, ar)
 	}
@@ -88,7 +89,7 @@ func (c *Core) ListGroups(ctx context.Context, a Actor) ([]apitypes.Group, error
 }
 
 func toGrant(r store.ListOrgGrantsRow) apitypes.Grant {
-	g := apitypes.Grant{ID: r.ID, Role: r.Role, Project: deref(r.ProjectName), Environment: deref(r.EnvironmentName), Kinds: grantKindNames(uint8(r.Kinds)), Via: deref(r.Via)}
+	g := apitypes.Grant{ID: r.ID, Role: r.Role, Project: deref(r.ProjectName), Environment: deref(r.EnvironmentName), Kinds: perms.KindNames(uint8(r.Kinds)), Via: deref(r.Via)}
 	if r.CustomRole != nil {
 		g.Role, g.Custom = *r.CustomRole, true
 	}
@@ -96,42 +97,6 @@ func toGrant(r store.ListOrgGrantsRow) apitypes.Grant {
 		g.ExpiresAt = new(time.Unix(*r.ExpiresAt, 0).UTC())
 	}
 	return g
-}
-
-func grantKindNames(k uint8) []string {
-	if k == uint8(allKinds) {
-		return nil
-	}
-	var out []string
-	for _, x := range []struct {
-		bit  uint8
-		name string
-	}{{kindProduction, "production"}, {kindOther, "other"}, {kindPreviews, "previews"}} {
-		if k&x.bit != 0 {
-			out = append(out, x.name)
-		}
-	}
-	return out
-}
-
-func kindBits(names []string) (int64, error) {
-	if len(names) == 0 {
-		return allKinds, nil
-	}
-	var k uint8
-	for _, n := range names {
-		switch n {
-		case "production":
-			k |= kindProduction
-		case "other", "non_production":
-			k |= kindOther
-		case "previews":
-			k |= kindPreviews
-		default:
-			return 0, invalid("environment kind %q isn't one; use production, other or previews", n)
-		}
-	}
-	return int64(k), nil
 }
 
 func (c *Core) groupFor(ctx context.Context, a Actor, ref, action string) (store.Group, error) {
@@ -334,7 +299,7 @@ func (c *Core) RemoveGroupMember(ctx context.Context, a Actor, ref, who string) 
 
 func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantRequest) (store.CreateGrantParams, string, error) {
 	p := store.CreateGrantParams{OrgID: a.OrgID, Role: strings.TrimSpace(req.Role), GrantedBy: a.Name}
-	perms, ok := rolePerms(p.Role)
+	ps, ok := perms.Role(p.Role)
 	if !ok {
 		r, err := c.store.GetRoleByName(ctx, store.GetRoleByNameParams{OrgID: a.OrgID, Name: p.Role})
 		if store.IsNotFound(err) {
@@ -343,9 +308,9 @@ func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantReque
 		if err != nil {
 			return p, "", err
 		}
-		p.Role, p.RoleID, perms = "", &r.ID, partsPerms(r.Parts)
+		p.Role, p.RoleID, ps = "", &r.ID, perms.Parts(r.Parts)
 	}
-	kinds, err := kindBits(req.Kinds)
+	kinds, err := perms.KindBits(req.Kinds)
 	if err != nil {
 		return p, "", err
 	}
@@ -364,7 +329,7 @@ func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantReque
 			return p, "", err
 		}
 		p.ProjectID, p.EnvironmentID, place = &es.project.ID, &es.env.ID, es.project.Name+"/"+es.env.Name
-		reach = envKind(es.env)
+		reach = perms.EnvKind(es.env)
 	case req.Project != "":
 		pr, err := c.loadProject(ctx, a.OrgID, req.Project)
 		if err != nil {
@@ -378,7 +343,7 @@ func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantReque
 	if len(req.Kinds) > 0 {
 		place += " (" + strings.Join(req.Kinds, ", ") + ")"
 	}
-	if err := a.mayGive(perms, deref(p.ProjectID), deref(p.EnvironmentID), reach, strings.TrimSpace(req.Role), place); err != nil {
+	if err := a.mayGive(ps, deref(p.ProjectID), deref(p.EnvironmentID), reach, strings.TrimSpace(req.Role), place); err != nil {
 		return p, "", err
 	}
 	return p, place, nil
@@ -472,7 +437,7 @@ func (c *Core) GrantMember(ctx context.Context, a Actor, who string, req apitype
 	role := strings.TrimSpace(req.Role)
 	c.accessChanged(accessChange{userID: u.ID, orgID: a.OrgID, changed: true})
 	c.audit(ctx, a, "access.grant", nil, nil, u.Email, fmt.Sprintf("gave %s %s on %s", u.Email, role, place))
-	out := apitypes.Grant{ID: row.ID, Role: role, Custom: row.RoleID != nil, Project: req.Project, Environment: req.Environment, Kinds: grantKindNames(uint8(row.Kinds)), User: u.Email}
+	out := apitypes.Grant{ID: row.ID, Role: role, Custom: row.RoleID != nil, Project: req.Project, Environment: req.Environment, Kinds: perms.KindNames(uint8(row.Kinds)), User: u.Email}
 	if row.ExpiresAt != nil {
 		out.ExpiresAt = new(time.Unix(*row.ExpiresAt, 0).UTC())
 	}
@@ -572,7 +537,7 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 		default:
 			continue
 		}
-		perms, ok := grantPerms(r.Role, r.CustomParts)
+		ps, ok := perms.OfGrant(r.Role, r.CustomParts)
 		if !ok {
 			continue
 		}
@@ -583,41 +548,41 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 		} else if gr.Project != "" {
 			on = gr.Project
 		}
-		mine = append(mine, held{grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms},
+		mine = append(mine, held{grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps},
 			fmt.Sprintf("%s: %s on %s", who, role, on)})
 	}
 
 	levels := func(covers func(grantEntry) bool, orgOnly bool) []apitypes.RoleAt {
-		var hold Perms
+		var hold perms.Set
 		for _, h := range mine {
 			if covers(h.g) {
 				hold |= h.g.perms
 			}
 		}
 		out := []apitypes.RoleAt{}
-		for _, r := range areaRoles {
-			if r.key == "full" || r.key == "approver" && orgOnly {
+		for _, r := range perms.Areas {
+			if r.Key == "full" || r.Key == "approver" && orgOnly {
 				continue
 			}
-			var cum Perms
+			var cum perms.Set
 			level := ""
-			for _, l := range r.levels {
-				cum |= l.adds
-				if l.adds == 0 || hold&cum != cum {
+			for _, l := range r.Levels {
+				cum |= l.Adds
+				if l.Adds == 0 || hold&cum != cum {
 					break
 				}
-				level = cmp.Or(l.name, "yes")
+				level = cmp.Or(l.Name, "yes")
 			}
-			if level == "" || orgOnly != isOrgRole(r) {
+			if level == "" || orgOnly != r.OnOrg() {
 				continue
 			}
 			var from []string
 			for i, h := range mine {
-				if covers(h.g) && h.g.perms&r.levels[0].adds != 0 {
+				if covers(h.g) && h.g.perms&r.Levels[0].Adds != 0 {
 					from = append(from, mine[i].from)
 				}
 			}
-			out = append(out, apitypes.RoleAt{Role: r.key, Level: level, From: from})
+			out = append(out, apitypes.RoleAt{Role: r.Key, Level: level, From: from})
 		}
 		return out
 	}
@@ -626,9 +591,9 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 		out.Groups = append(out.Groups, name)
 	}
 	slices.Sort(out.Groups)
-	out.Org = levels(func(g grantEntry) bool { return g.project == 0 && g.env == 0 && g.kinds == uint8(allKinds) }, true)
+	out.Org = levels(func(g grantEntry) bool { return g.project == 0 && g.env == 0 && g.kinds == uint8(perms.AllKinds) }, true)
 	for _, e := range envs {
-		kind := envKind(store.Environment{Kind: e.Kind, Preview: e.Preview})
+		kind := perms.EnvKind(store.Environment{Kind: e.Kind, Preview: e.Preview})
 		roles := levels(func(g grantEntry) bool {
 			return (g.project == 0 || g.project == e.ProjectID) && (g.env == 0 || g.env == e.ID) && g.kinds&kind != 0
 		}, false)
@@ -636,21 +601,8 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 			continue
 		}
 		out.Environments = append(out.Environments, apitypes.EnvironmentAccess{
-			Project: e.ProjectName, Environment: e.Name, Kind: grantKindNames(kind)[0], Roles: roles,
+			Project: e.ProjectName, Environment: e.Name, Kind: perms.KindNames(kind)[0], Roles: roles,
 		})
 	}
 	return out, nil
-}
-
-func isOrgRole(r areaRole) bool {
-	return permTable[r.levels[0].adds.first()].level == PermOrg
-}
-
-func (s Perms) first() Perm {
-	for p := range permCount {
-		if s.has(p) {
-			return p
-		}
-	}
-	return 0
 }

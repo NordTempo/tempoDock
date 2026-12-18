@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/mcp"
 )
 
@@ -31,7 +31,7 @@ func TestToolsDeclarePermissions(t *testing.T) {
 			continue
 		}
 		readOnly := tl.Annotations != nil && tl.Annotations.ReadOnlyHint
-		if !readOnly && tl.Name != "wake_environment" && core.ScopeHolds(apitypes.ScopeRead, p) {
+		if !readOnly && tl.Name != "wake_environment" && perms.OfScope(apitypes.ScopeRead).Has(p) {
 			t.Errorf("tool %s changes something, but its permission %s is one Viewers hold", tl.Name, p)
 		}
 	}

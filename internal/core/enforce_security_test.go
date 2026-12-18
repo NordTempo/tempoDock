@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 )
 
 // grantedPerson is a member in no group but with grants, as an admin gave
@@ -110,7 +111,7 @@ func TestEnforceSecurityReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := eventPerms[apitypes.EventBuildLog]
-	if viewer.holdsAt(p, prod.project.ID, prod.env.ID, envKind(prod.env)) || !viewer.holdsAt(p, staging.project.ID, staging.env.ID, envKind(staging.env)) {
+	if viewer.holdsAt(p, prod.project.ID, prod.env.ID, perms.EnvKind(prod.env)) || !viewer.holdsAt(p, staging.project.ID, staging.env.ID, perms.EnvKind(staging.env)) {
 		t.Fatal("build logs and errors follow logs:view where it is")
 	}
 }

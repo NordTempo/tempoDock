@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -135,7 +136,7 @@ func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRo
 	}
 	a.OrgID, a.OrgSlug, a.orgs = *t.OrgID, *row.OrgSlug, 1
 	a.suspended = row.OrgSuspendedAt != nil
-	reach := uint8(allKinds)
+	reach := uint8(perms.AllKinds)
 	if t.ProjectID != nil {
 		p, err := c.store.GetProject(ctx, *t.ProjectID)
 		if err != nil {
@@ -149,7 +150,7 @@ func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRo
 			return Actor{}, err
 		}
 		a.EnvironmentID, a.EnvironmentName = e.ID, e.Name
-		reach = envKind(e)
+		reach = perms.EnvKind(e)
 	}
 	if t.Granted {
 
@@ -653,9 +654,9 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 		params.ExpiresAt = &exp
 	}
 
-	reach := uint8(allKinds)
+	reach := uint8(perms.AllKinds)
 	if e != nil {
-		reach = envKind(*e)
+		reach = perms.EnvKind(*e)
 	}
 	if err := a.scopeGive(req.Scope, deref(params.ProjectID), deref(params.EnvironmentID), reach, "a "+string(req.Scope)+" token"); err != nil {
 		return apitypes.CreatedToken{}, err
