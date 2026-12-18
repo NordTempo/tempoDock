@@ -16,6 +16,7 @@ export type ErrorState = ErrorIssue["state"];
 export type ErrorIssueDetail = Schemas["ErrorIssueDetail"];
 export type ErrorRelease = Schemas["ErrorRelease"];
 export type AnalyticsRow = Schemas["AnalyticsRow"];
+export type ErrorList = Schemas["ErrorList"];
 
 /** What the list shows: one project, environment or service, or all. */
 export type ErrorFilter = {
@@ -24,11 +25,17 @@ export type ErrorFilter = {
   service?: string;
   /** Resolved issues too. */
   all?: boolean;
+  /**
+   * Marks the issues that changed since then and adds the releases that
+   * went live since: "seen" for your seen time, or an RFC 3339 time.
+   */
+  since?: string;
 };
 
 export const errorKeys = {
   all: ["errors"] as const,
   list: (f: ErrorFilter) => ["errors", "list", f] as const,
+  changes: ["errors", "changes"] as const,
   issue: (id: number) => ["errors", "issue", id] as const,
   site: (project: string, site: string, group: string) =>
     ["errors", "site", project, site, group] as const,
@@ -46,6 +53,7 @@ export const errorsQuery = (f: ErrorFilter) =>
               environment: f.environment,
               service: f.service,
               state: f.all ? "all" : "open",
+              since: f.since,
             },
           },
         }),
@@ -54,6 +62,23 @@ export const errorsQuery = (f: ErrorFilter) =>
 
 export const useErrors = (f: ErrorFilter) =>
   useSuspenseQuery(errorsQuery(f)).data;
+
+/** How many open issues changed since you last looked, for the nav. */
+export const useErrorChanges = () =>
+  useQuery({
+    queryKey: errorKeys.changes,
+    queryFn: () => body(api.GET("/api/v1/errors/changes")),
+  }).data?.changes ?? 0;
+
+/**
+ * Moves your seen time to now: the nav's count goes to 0, and the next
+ * visit asks for what changed from here.
+ */
+export const useMarkErrorsSeen = () =>
+  useAction(
+    () => body(api.POST("/api/v1/errors/seen")),
+    () => [errorKeys.changes, errorKeys.list({ since: "seen" })],
+  );
 
 /** One issue with its sample, its week an hour a bar and its releases. */
 export const errorIssueQuery = (id: number) =>

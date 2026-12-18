@@ -8,15 +8,14 @@ import {
   type ErrorFacet,
   type ErrorFilter,
   type ErrorIssue,
+  type ErrorList,
   useErrors,
 } from "./data";
 import { lastDay, spikeText, stateText } from "./parts";
 
 /**
- * Error issues as one list: new and regressed first, then the busiest
- * of the last 24 hours. Issues with nothing in 24 hours that need
- * nothing from you fold away at the bottom. The org page shows a
- * Service column; a service's tab, fixed to one service, leaves it out.
+ * A service's error issues as one list (its Errors tab): new and
+ * regressed first, then the busiest of the last 24 hours.
  */
 export function ErrorsView({
   filter,
@@ -26,12 +25,7 @@ export function ErrorsView({
   onFilter: (next: ErrorFilter) => void;
 }) {
   const list = useErrors(filter);
-  const [showQuiet, setShowQuiet] = useState(false);
-  const withService = !filter.service;
-  const issues = [...(list.issues ?? [])].sort(byAttention);
-  const live = issues.filter((i) => !isQuiet(i));
-  const quiet = issues.filter(isQuiet);
-  const cols = withService ? colsWithService : colsOneService;
+  const issues = list.issues ?? [];
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {issues.length === 0 ? (
@@ -41,53 +35,89 @@ export function ErrorsView({
             : "No open errors. New ones show here as they happen."}
         </p>
       ) : (
-        <div>
-          <div
-            aria-hidden
-            className={`grid ${cols} gap-x-3 border-b border-line pb-1.5 text-xs text-faint`}
-          >
-            <span>State</span>
-            <span>Error</span>
-            {withService && <span className="hidden sm:block">Service</span>}
-            <span className="text-right">24 h</span>
-            <span className="hidden sm:block" />
-            <span className="hidden text-right sm:block">Last seen</span>
-          </div>
-          <ul>
-            {live.map((i) => (
-              <IssueRow
-                key={i.id}
-                issue={i}
-                cols={cols}
-                withService={withService}
-              />
-            ))}
-            {showQuiet &&
-              quiet.map((i) => (
-                <IssueRow
-                  key={i.id}
-                  issue={i}
-                  cols={cols}
-                  withService={withService}
-                />
-              ))}
-          </ul>
-          {quiet.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={showQuiet}
-              onClick={() => setShowQuiet(!showQuiet)}
-              className="flex w-full items-center gap-1.5 border-b border-soft py-2.5 text-left text-xs text-mut hover:text-fg"
-            >
-              <Icon
-                name={showQuiet ? "chevronDown" : "chevronRight"}
-                size={12}
-              />
-              {foldLabel(quiet)}
-            </button>
-          )}
-        </div>
+        <IssueTable issues={issues} withService={!filter.service} />
       )}
+      <ListFoot list={list} filter={filter} onFilter={onFilter} />
+    </div>
+  );
+}
+
+/**
+ * Error issues as a table: new and regressed first, then the busiest of
+ * the last 24 hours. Issues with nothing in 24 hours that need nothing
+ * from you fold away at the bottom. withService adds a Service column.
+ */
+export function IssueTable({
+  issues: all,
+  withService,
+}: {
+  issues: ErrorIssue[];
+  withService: boolean;
+}) {
+  const [showQuiet, setShowQuiet] = useState(false);
+  const issues = [...all].sort(byAttention);
+  const live = issues.filter((i) => !isQuiet(i));
+  const quiet = issues.filter(isQuiet);
+  const cols = withService ? colsWithService : colsOneService;
+  return (
+    <div>
+      <div
+        aria-hidden
+        className={`grid ${cols} gap-x-3 border-b border-line pb-1.5 text-xs text-faint`}
+      >
+        <span>State</span>
+        <span>Error</span>
+        {withService && <span className="hidden sm:block">Service</span>}
+        <span className="text-right">24 h</span>
+        <span className="hidden sm:block" />
+        <span className="hidden text-right sm:block">Last seen</span>
+      </div>
+      <ul>
+        {live.map((i) => (
+          <IssueRow
+            key={i.id}
+            issue={i}
+            cols={cols}
+            withService={withService}
+          />
+        ))}
+        {showQuiet &&
+          quiet.map((i) => (
+            <IssueRow
+              key={i.id}
+              issue={i}
+              cols={cols}
+              withService={withService}
+            />
+          ))}
+      </ul>
+      {quiet.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showQuiet}
+          onClick={() => setShowQuiet(!showQuiet)}
+          className="flex w-full items-center gap-1.5 border-b border-soft py-2.5 text-left text-xs text-mut hover:text-fg"
+        >
+          <Icon name={showQuiet ? "chevronDown" : "chevronRight"} size={12} />
+          {foldLabel(quiet)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Under a list: whether it was cut, and the resolved-too switch. */
+export function ListFoot({
+  list,
+  filter,
+  onFilter,
+}: {
+  list: ErrorList;
+  filter: ErrorFilter;
+  onFilter: (next: ErrorFilter) => void;
+}) {
+  return (
+    <>
       {list.truncated && (
         <p className="text-xs text-faint">
           The newest issues only; pick a project or service to see the rest.
@@ -102,7 +132,7 @@ export function ErrorsView({
         />
         Show resolved and ignored issues too
       </label>
-    </div>
+    </>
   );
 }
 
@@ -138,36 +168,6 @@ const stateOrder: Record<ErrorIssue["state"], number> = {
 };
 
 /**
- * How many open issues are new, regressed and ongoing, for the page
- * header: "1 new · 2 regressed · 5 ongoing".
- */
-export function ErrorsSummary({ filter }: { filter: ErrorFilter }) {
-  const issues = useErrors(filter).issues ?? [];
-  const n = (s: ErrorIssue["state"]) =>
-    issues.filter((i) => i.state === s).length;
-  const parts = [
-    { text: `${n("new")} new`, n: n("new"), className: stateText.new },
-    {
-      text: `${n("regressed")} regressed`,
-      n: n("regressed"),
-      className: stateText.regressed,
-    },
-    { text: `${n("ongoing")} ongoing`, n: n("ongoing"), className: "" },
-  ].filter((p) => p.n > 0);
-  if (parts.length === 0) return null;
-  return (
-    <span className="text-sm text-mut">
-      {parts.map((p, x) => (
-        <span key={p.text}>
-          {x > 0 && " · "}
-          <span className={p.className}>{p.text}</span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/**
  * Where errors are, as a path in the page header (plan item 6, a combo
  * of mocks A and B): All projects ▾ / All services ▾, and the
  * environment when there are several. Each segment is a menu with the
@@ -177,13 +177,14 @@ export function ErrorsSummary({ filter }: { filter: ErrorFilter }) {
  * they stay put while you switch.
  */
 export function ErrorsPicker({
+  facets,
   filter,
   onFilter,
 }: {
+  facets: ErrorFacet[];
   filter: ErrorFilter;
   onFilter: (next: ErrorFilter) => void;
 }) {
-  const facets = useErrors(filter).facets ?? [];
   const envs = [...new Set(facets.map((f) => f.environment))].sort();
   const inEnv = facets.filter(
     (f) => !filter.environment || f.environment === filter.environment,
@@ -434,7 +435,7 @@ function releaseNote(i: ErrorIssue): string | undefined {
 }
 
 /** The last 24 hours as one bar an hour; empty hours a faint baseline. */
-function Spark({
+export function Spark({
   trend,
   state,
 }: {

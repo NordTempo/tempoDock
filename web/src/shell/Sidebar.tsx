@@ -31,6 +31,7 @@ import {
   canCreateProject,
 } from "../features/create/access";
 import { openCreate } from "../features/create/open";
+import { useErrorChanges } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
 import { useUpdateNote } from "../features/update/data";
@@ -231,6 +232,7 @@ export function TopBar() {
         {orgViews.map(([to, label]) => (
           <TopLink key={to} to={to}>
             {label}
+            {to === "/$org/errors" && <ErrorCount />}
           </TopLink>
         ))}
       </nav>
@@ -305,6 +307,7 @@ function ViewsMenu() {
               }}
             >
               {label}
+              {to === "/$org/errors" && <ErrorCount />}
             </button>
           ))
         }
@@ -563,6 +566,19 @@ function AccountMenu() {
         </>
       )}
     </Menu>
+  );
+}
+
+/** How many errors changed since you looked, after Errors in the nav. */
+function ErrorCount() {
+  const n = useErrorChanges();
+  if (n === 0) return null;
+  return (
+    <span className="ml-1 text-2xs text-fail">
+      <span className="sr-only">, </span>
+      {n}
+      <span className="sr-only"> changed</span>
+    </span>
   );
 }
 
