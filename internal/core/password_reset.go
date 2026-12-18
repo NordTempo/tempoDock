@@ -3,11 +3,11 @@ package core
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -28,19 +28,19 @@ const PasswordResetTTL = time.Hour
 
 const resetPrefix = "dpr_"
 
-// RequestPasswordReset emails a reset link to the account with email,
+// RequestPasswordReset emails a reset link to the account with address,
 // if there is one, enabled. The answer is the same whether or not there
 // is, so the form can't be used to find accounts. Rate limited like
 // logins.
-func (c *Core) RequestPasswordReset(ctx context.Context, email, clientIP string) error {
-	email = strings.TrimSpace(email)
-	if !c.loginLimit.Allow(email, clientIP, now()) {
+func (c *Core) RequestPasswordReset(ctx context.Context, address, clientIP string) error {
+	address = strings.TrimSpace(address)
+	if !c.loginLimit.Allow(address, clientIP, now()) {
 		return errf(apitypes.CodeRateLimited, "too many attempts; wait a minute and try again")
 	}
 	if err := c.resetsOffered(ctx); err != nil {
 		return err
 	}
-	u, err := c.store.GetUserByEmail(ctx, email)
+	u, err := c.store.GetUserByEmail(ctx, address)
 	if store.IsNotFound(err) || (err == nil && u.DisabledAt != nil) {
 		return nil
 	}
@@ -63,10 +63,10 @@ func (c *Core) RequestPasswordReset(ctx context.Context, email, clientIP string)
 		if err := q.CreatePasswordReset(ctx, store.CreatePasswordResetParams{UserID: u.ID, Hash: hash, CreatedAt: t, ExpiresAt: t.Add(PasswordResetTTL)}); err != nil {
 			return err
 		}
-		row, err = c.queueEmail(ctx, q, outgoing{kind: apitypes.EmailPasswordReset, ref: userRef(u.ID), to: u.Email, content: content})
+		row, err = c.email.Queue(ctx, q, email.Outgoing{Kind: apitypes.EmailPasswordReset, Ref: email.UserRef(u.ID), To: u.Email, Content: content})
 		return err
 	})
-	if isRefused(err) {
+	if email.Refused(err) {
 
 		c.log.Warn("password reset: not emailed", "email", u.Email, "err", err)
 		return nil
@@ -74,7 +74,7 @@ func (c *Core) RequestPasswordReset(ctx context.Context, email, clientIP string)
 	if err != nil {
 		return err
 	}
-	c.emailQueued(ctx, row)
+	c.email.Queued(ctx, row)
 	c.audit(ctx, userActor(u), "user.password_reset_sent", nil, nil, u.Email, "emailed a password reset link, asked for from "+clientIP)
 	return nil
 }
@@ -167,7 +167,7 @@ func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apity
 		summary += fmt.Sprintf("; the link proved the account's email for the first time, so the %d second factors, the recovery codes and the %d tokens set up on it before were removed", factors, len(tokens))
 	}
 	c.audit(ctx, userActor(u), "user.password_reset", nil, nil, u.Email, summary)
-	c.securityNotice(ctx, u, "Your Tempo Dock password was changed", "")
+	c.email.Notice(ctx, u, "Your Tempo Dock password was changed", "")
 	return nil
 }
 
@@ -218,8 +218,6 @@ func (c *Core) canEmailLinks(ctx context.Context) (bool, error) {
 	}
 	return err == nil, err
 }
-
-func userRef(id int64) string { return "user:" + strconv.FormatInt(id, 10) }
 
 func (c *Core) prunePasswordResets(ctx context.Context, n time.Time) (int64, error) {
 	return c.store.DeleteOldPasswordResets(ctx, n.Add(-24*time.Hour))

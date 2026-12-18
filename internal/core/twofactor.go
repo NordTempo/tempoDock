@@ -322,7 +322,7 @@ func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) e
 	}
 	left, _ := c.store.CountRecoveryCodes(ctx, u.ID)
 	c.audit(ctx, userActor(u), "user.recovery_code_used", nil, nil, u.Email, fmt.Sprintf("signed in with a recovery code; %d left", left))
-	c.securityNotice(ctx, u, "A recovery code signed in to your Tempo Dock account", "")
+	c.email.Notice(ctx, u, "A recovery code signed in to your Tempo Dock account", "")
 	return nil
 }
 

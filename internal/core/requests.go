@@ -199,7 +199,7 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 	c.alertRequest(ctx, r, le)
 	if replaced == nil {
 
-		c.requestMail(ctx, r, le)
+		c.email.RequestMail(ctx, r, le.Project, le.Environment)
 	}
 	return r, nil
 }

@@ -692,11 +692,11 @@ func (h alertsHost) Notify(ctx context.Context, a store.Alert, event string, now
 type channelsHost struct{ c *Core }
 
 func (h channelsHost) MailChannel(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) {
-	h.c.mailChannel(ctx, ch, n)
+	h.c.email.MailChannel(ctx, ch, n)
 }
 
 func (h channelsHost) SendMail(ctx context.Context, to []string, subject, text string) error {
-	return h.c.sendNow(ctx, mailAddresses(to), mail.Content{Subject: subject, Text: text})
+	return h.c.email.SendNow(ctx, to, mail.Content{Subject: subject, Text: text})
 }
 
 func (h channelsHost) PostPhones(ctx context.Context, ch store.AlertChannel, group []apitypes.AlertNotification) error {

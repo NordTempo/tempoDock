@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -344,7 +344,7 @@ func (c *Core) CreateInvite(ctx context.Context, a Actor, req apitypes.CreateInv
 	summary := fmt.Sprintf("invited %s as %s", email, req.Role)
 	if mailRow.ID != 0 {
 		summary += " and emailed the link"
-		c.emailQueued(ctx, mailRow)
+		c.email.Queued(ctx, mailRow)
 	}
 	c.audit(ctx, a, "org.invite", nil, nil, email, summary)
 	return out, nil
@@ -374,8 +374,8 @@ func (c *Core) queueInviteMail(ctx context.Context, q *store.Queries, a Actor, i
 	if err != nil {
 		return apitypes.InviteMail{}, store.EmailOutbox{}, err
 	}
-	row, err := c.queueEmail(ctx, q, outgoing{kind: apitypes.EmailInvite, orgID: inv.OrgID, ref: inviteRef(inv.ID), to: to.Address, content: content})
-	if isRefused(err) {
+	row, err := c.email.Queue(ctx, q, email.Outgoing{Kind: apitypes.EmailInvite, OrgID: inv.OrgID, Ref: email.InviteRef(inv.ID), To: to.Address, Content: content})
+	if email.Refused(err) {
 		return apitypes.InviteMail{Status: apitypes.InviteMailRefused, Error: err.Error()}, store.EmailOutbox{}, nil
 	}
 	if err != nil {
@@ -391,8 +391,6 @@ func inviterName(a Actor) string {
 	return cmp.Or(a.DisplayName, a.Name)
 }
 
-func inviteRef(id int64) string { return "invite:" + strconv.FormatInt(id, 10) }
-
 // ListInvites returns the org's open invites, expired ones too.
 func (c *Core) ListInvites(ctx context.Context, a Actor) ([]apitypes.Invite, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "listing invites"); err != nil {
@@ -406,7 +404,7 @@ func (c *Core) ListInvites(ctx context.Context, a Actor) ([]apitypes.Invite, err
 	refs := make([]string, len(rows))
 	for i, r := range rows {
 		out[i] = toInvite(r)
-		refs[i] = inviteRef(r.ID)
+		refs[i] = email.InviteRef(r.ID)
 	}
 
 	mails, err := c.store.LatestEmailForRefs(ctx, refs)
