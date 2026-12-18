@@ -35,7 +35,8 @@ const (
 	ErrorOngoing ErrorState = "ongoing"
 	// ErrorResolved: resolved and not seen since.
 	ErrorResolved ErrorState = "resolved"
-	// ErrorIgnored: ignored by a person; seen again, it stays ignored.
+	// ErrorIgnored: ignored by a person; seen again, it stays ignored
+	// until the time, count or spike it was ignored until.
 	ErrorIgnored ErrorState = "ignored"
 )
 
@@ -69,6 +70,11 @@ type ErrorIssue struct {
 	ResolvedBy   string     `json:"resolved_by,omitempty"`
 	IgnoredAt    *time.Time `json:"ignored_at,omitempty"`
 	IgnoredBy    string     `json:"ignored_by,omitempty"`
+	// IgnoredUntil, IgnoredUntilCount and IgnoredUntilSpike say how long
+	// an ignored issue stays ignored; none of them, for good.
+	IgnoredUntil      *time.Time `json:"ignored_until,omitempty" doc:"Ignored until then: after it, seen again, it comes back"`
+	IgnoredUntilCount int64      `json:"ignored_until_count,omitempty" doc:"Ignored until its count reaches this"`
+	IgnoredUntilSpike bool       `json:"ignored_until_spike,omitempty" doc:"Ignored until it spikes: then it comes back with an alert"`
 	// RegressedAt is when it was seen again after it was resolved, while
 	// it is regressed.
 	RegressedAt *time.Time `json:"regressed_at,omitempty"`
@@ -78,6 +84,14 @@ type ErrorIssue struct {
 	// Spike is set while an ongoing issue spikes: the last full hour or
 	// the one running has at least 20 errors and 10 times its usual rate.
 	Spike *ErrorSpike `json:"spike,omitempty"`
+}
+
+// IgnoreErrorRequest says how long to ignore an issue: until a time,
+// for More errors, or until it spikes; none of them ignores it for good.
+type IgnoreErrorRequest struct {
+	Until *time.Time `json:"until,omitempty" doc:"Ignore until this time; seen after it, the issue comes back"`
+	More  int64      `json:"more,omitempty" minimum:"0" maximum:"1000000000" doc:"Ignore for this many more errors"`
+	Spike bool       `json:"spike,omitempty" doc:"Ignore until it spikes: an hour with 20 errors and 10 times its usual rate"`
 }
 
 // ErrorSpike is an issue's spike: since when, against what rate.

@@ -256,8 +256,8 @@
     },
     "core.BenchmarkErrorsWrite50": {
       "ns_op": 2942094,
-      "bytes_op": 631272,
-      "allocs_op": 14080
+      "bytes_op": 662579,
+      "allocs_op": 14680
     },
     "core.BenchmarkJobPass": {
       "ns_op": 138648,

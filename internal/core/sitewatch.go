@@ -21,8 +21,8 @@ func (h sitewatchHost) Client() *analytics.Client {
 	return cl
 }
 
-// Ignored says whether the error group is an ignored issue of the site's
-// service. Dock Analytics forgets a group once its errors age out and
+// Ignored says whether the error group is an issue of the site's service
+// ignored now. Dock Analytics forgets a group once its errors age out and
 // then reports it as new again; the issue remembers.
 func (h sitewatchHost) Ignored(ctx context.Context, ne analytics.NewError) bool {
 	site, err := h.c.store.GetSite(ctx, ne.Site)
@@ -30,7 +30,7 @@ func (h sitewatchHost) Ignored(ctx context.Context, ne analytics.NewError) bool 
 		return false
 	}
 	i, err := h.c.store.GetErrorIssueByFingerprint(ctx, store.GetErrorIssueByFingerprintParams{ServiceID: *site.ServiceID, Fingerprint: frontendPrefix + ne.Group})
-	return err == nil && i.IgnoredAt != nil
+	return err == nil && i.IgnoredAt != nil && !ignoreEnds(i.IgnoredUntil, i.IgnoredUntilCount, i.Count, time.Now())
 }
 
 func (h sitewatchHost) ReleaseLabels(ctx context.Context, ids []int64) map[int64]string {

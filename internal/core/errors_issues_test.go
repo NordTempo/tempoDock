@@ -193,7 +193,7 @@ func TestErrorIgnore(t *testing.T) {
 	h.openAlert(newKey, true)
 
 	dev := h.in(h.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
-	got, err := h.c.IgnoreError(h.ctx, dev, issue.ID, true)
+	got, err := h.c.IgnoreError(h.ctx, dev, issue.ID, apitypes.IgnoreErrorRequest{})
 	if err != nil || got.State != apitypes.ErrorIgnored || got.IgnoredBy != dev.Name || got.ResolvedAt == nil {
 		t.Fatalf("ignored = %+v, %v", got, err)
 	}
@@ -220,7 +220,7 @@ func TestErrorIgnore(t *testing.T) {
 		t.Fatalf("after retention = %+v, %v", i.ErrorIssue, err)
 	}
 
-	if got, err = h.c.IgnoreError(h.ctx, dev, issue.ID, false); err != nil || got.State != apitypes.ErrorResolved {
+	if got, err = h.c.UnignoreError(h.ctx, dev, issue.ID); err != nil || got.State != apitypes.ErrorResolved {
 		t.Fatalf("unignored = %+v, %v", got, err)
 	}
 	h.sinkError(web, "bad ref", time.Now())
@@ -327,7 +327,7 @@ func TestErrorUsualAndSpike(t *testing.T) {
 	if err != nil || !spiking(d.Spike) {
 		t.Fatalf("detail spike %+v, %v; want the list's", d.Spike, err)
 	}
-	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issues[0].ID, true)
+	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issues[0].ID, apitypes.IgnoreErrorRequest{})
 	if err != nil || ignored.Spike != nil {
 		t.Fatalf("ignored spike %+v, %v; want none", ignored.Spike, err)
 	}
@@ -367,6 +367,111 @@ func TestIssueSpikeAlert(t *testing.T) {
 	h.openAlert(key, true)
 	h.c.endSpikeAlerts(h.ctx, time.Now().Add(3*time.Hour))
 	h.openAlert(key, false)
+}
+
+// An issue ignored for a while comes back when the time passes or its
+// count reaches the mark: seen then, it regresses and alerts. Ignored
+// until it spikes, it comes back with the spike alert of a spike that
+// began after it was ignored.
+func TestErrorIgnoreEnds(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	h.sinkError(web, "pool timeout", time.Now())
+	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
+	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), issue.ID)
+	svc := itoa(h.serviceID(web))
+	regressed := "errors:" + svc + ":regressed:" + itoa(issue.ID)
+	seen := func(want apitypes.ErrorState) {
+		t.Helper()
+		h.sinkError(web, "pool timeout", time.Now())
+		h.c.errorsTick(h.ctx, time.Now().Add(errorQuiet))
+		if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != want {
+			t.Fatalf("seen = %+v, %v; want %s", i.ErrorIssue, err, want)
+		}
+	}
+	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, apitypes.IgnoreErrorRequest{Until: new(time.Now().Add(-time.Minute))}); CodeOf(err) != apitypes.CodeValidation {
+		t.Fatalf("ignoring until a past time: %v", err)
+	}
+
+	got, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, apitypes.IgnoreErrorRequest{More: 2})
+	if err != nil || got.IgnoredUntilCount != issue.Count+2 {
+		t.Fatalf("ignored for 2 more = %+v, %v", got, err)
+	}
+	seen(apitypes.ErrorIgnored)
+	seen(apitypes.ErrorRegressed)
+	if a := h.openAlert(regressed, true); !strings.Contains(a.Message, "ignored for a while") {
+		t.Fatalf("alert = %+v", a)
+	}
+
+	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, apitypes.IgnoreErrorRequest{Until: new(time.Now().Add(time.Hour))}); err != nil {
+		t.Fatal(err)
+	}
+	h.openAlert(regressed, false)
+	seen(apitypes.ErrorIgnored)
+	h.exec("UPDATE error_issues SET ignored_until = ? WHERE id = ?", time.Now().Add(-time.Second).UTC(), issue.ID)
+	seen(apitypes.ErrorRegressed)
+	h.openAlert(regressed, true)
+
+	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, apitypes.IgnoreErrorRequest{Spike: true}); err != nil {
+		t.Fatal(err)
+	}
+	seen(apitypes.ErrorIgnored)
+	h.openAlert(regressed, false)
+	_, before := usualWindow(time.Now())
+	for hr := before - 3*24*3600; hr < before; hr += 3600 {
+		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: hr, Count: 3}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spike := "errors:" + svc + ":spike:" + itoa(issue.ID)
+	burst := func(n int64) {
+		h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: n, first: time.Now(), last: time.Now(), release: 1})
+		h.c.errorsTick(h.ctx, time.Now())
+	}
+	burst(40)
+	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorIgnored {
+		t.Fatalf("a spike that began before the ignore ended it: %+v, %v", i.ErrorIssue, err)
+	}
+	h.openAlert(spike, false)
+
+	h.exec("UPDATE error_issues SET ignored_at = ? WHERE id = ?", time.Now().Add(-2*time.Hour).UTC(), issue.ID)
+	burst(1)
+	h.openAlert(spike, true)
+	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorOngoing || i.IgnoredAt != nil {
+		t.Fatalf("after the spike = %+v, %v", i.ErrorIssue, err)
+	}
+}
+
+// Retention keeps an issue ignored for good or until it spikes, and lets
+// one go whose time ignore has passed.
+func TestErrorIgnoreRetention(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	ignores := map[string]apitypes.IgnoreErrorRequest{
+		"for good":    {},
+		"until spike": {Spike: true},
+		"until time":  {Until: new(time.Now().Add(time.Hour))},
+	}
+	ids := map[string]int64{}
+	for title, req := range ignores {
+		h.sinkError(web, title, time.Now())
+		ids[title] = h.errorsFor(ErrorFilter{}, 1).Issues[0].ID
+		if _, err := h.c.IgnoreError(h.ctx, testSystem, ids[title], req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.exec("UPDATE error_issues SET ignored_until = ? WHERE id = ?", time.Now().Add(-time.Minute).UTC(), ids["until time"])
+	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for title, id := range ids {
+		_, err := h.c.GetError(h.ctx, testSystem, id)
+		if gone := CodeOf(err) == apitypes.CodeNotFound; gone != (title == "until time") {
+			t.Fatalf("%s: after retention %v", title, err)
+		}
+	}
 }
 
 // Another org's members don't see or resolve an org's issues; reading
@@ -491,7 +596,7 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 
 	// Ignored, the group gets no alert when Dock Analytics reports it new
 	// again after forgetting it.
-	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, true); err != nil {
+	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, apitypes.IgnoreErrorRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	h.c.sitewatch.Forwarded(h.ctx, analytics.WriteResult{NewErrors: []analytics.NewError{{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}}}, nil)

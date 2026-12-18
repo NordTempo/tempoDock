@@ -86,8 +86,12 @@ usual rate, **regressed** when it comes back after being resolved, and
 New, regressed and spiking issues alert, on the alert channels that
 opt in to error alerts ([Alerts](alerts.md)), at most 3 open at a time
 per service; a spike's alert resolves when the spike ends.
-An error you never want to see again you **ignore**: it keeps counting,
-but it never shows among the open issues, regresses or alerts.
+An error you don't want to hear about you **ignore**: it keeps counting,
+but it leaves the open issues and doesn't regress or alert until the
+ignore ends. Ignore it until it spikes for an error you expect (it comes
+back with the spike's alert), until a time or for a number of errors
+for one you will fix later (seen after that, it regresses and alerts),
+or for good.
 
 The organization's page shows what changed since you last looked (the
 last day on your first visit): new and regressed issues and spikes,
@@ -109,5 +113,7 @@ dock errors                     # the organization's open issues
 dock errors -p shop -s web      # one service's
 dock errors show 12             # where, how often, since which release, a sample
 dock errors resolve 12          # seen again, it regresses and alerts
-dock errors ignore 12           # never again; unignore undoes it
+dock errors ignore 12 --until spike   # expected: back only when it spikes
+dock errors ignore 12 --until 7d      # or 24h, a time, or --more 100
+dock errors ignore 12           # for good; unignore undoes it
 ```

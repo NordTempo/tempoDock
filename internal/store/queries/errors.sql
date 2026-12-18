@@ -54,7 +54,8 @@ WHERE services.id = +?;
 -- environment '' is every environment; state 0 every issue, 1 open ones,
 -- 2 resolved ones.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -70,7 +71,8 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListProjectErrorIssues :many
 -- ListOrgErrorIssues for one project.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -86,7 +88,8 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListServiceErrorIssues :many
 -- ListOrgErrorIssues for one service.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -152,14 +155,25 @@ WHERE id = +? AND resolved_at IS NULL;
 
 -- name: IgnoreErrorIssue :execrows
 -- Ignoring resolves the issue too, so every open list leaves it out.
+-- Ignoring an ignored issue changes how long.
 UPDATE error_issues SET ignored_at = sqlc.arg(at), ignored_by = sqlc.arg(by), regressed_at = NULL,
+                        ignored_until = sqlc.arg(until), ignored_until_count = sqlc.arg(until_count),
+                        ignored_until_spike = sqlc.arg(until_spike),
                         resolved_by = CASE WHEN resolved_at IS NULL THEN sqlc.arg(by) ELSE resolved_by END,
                         resolved_at = coalesce(resolved_at, sqlc.arg(at))
-WHERE id = +sqlc.arg(id) AND ignored_at IS NULL;
+WHERE id = +sqlc.arg(id) AND (ignored_at IS NULL OR ignored_until IS NOT sqlc.arg(until)
+                              OR ignored_until_count != sqlc.arg(until_count) OR ignored_until_spike != sqlc.arg(until_spike));
 
 -- name: UnignoreErrorIssue :execrows
 -- It stays resolved: seen again, it regresses.
-UPDATE error_issues SET ignored_at = NULL, ignored_by = '' WHERE id = +? AND ignored_at IS NOT NULL;
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0
+WHERE id = +? AND ignored_at IS NOT NULL;
+
+-- name: ReopenErrorIssue :exec
+-- An ignored issue whose time, count or spike came: open again.
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
+                        resolved_at = NULL, resolved_by = ''
+WHERE id = +?;
 
 -- name: AutoResolveErrorIssues :execrows
 -- Open issues without an occurrence since cutoff resolve by themselves.
@@ -168,8 +182,10 @@ WHERE resolved_at IS NULL AND last_seen < +sqlc.arg(cutoff);
 
 -- name: PruneErrorIssues :execrows
 -- Resolved issues not seen since cutoff go, with their counts; ignored
--- ones stay, so the error stays ignored when it comes back.
-DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND ignored_at IS NULL AND last_seen < +?;
+-- ones stay, so the error stays ignored when it comes back, unless they
+-- were ignored until a time that passed.
+DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +sqlc.arg(cutoff)
+  AND (ignored_at IS NULL OR ignored_until < sqlc.arg(now));
 
 -- name: PruneErrorCounts :execrows
 DELETE FROM error_counts WHERE hour < +?;

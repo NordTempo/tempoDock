@@ -4488,6 +4488,26 @@
   "errors ignore": {
    "args": [
     1
+   ],
+   "flags": {
+    "more": {
+     "type": "int64"
+    },
+    "until": {
+     "type": "string"
+    }
+   },
+   "exclusive": [
+    [
+     "until",
+     "more"
+    ]
+   ],
+   "examples": [
+    "dock errors ignore 42 --until spike",
+    "dock errors ignore 42 --until 7d",
+    "dock errors ignore 42 --until 2026-12-25T09:00Z",
+    "dock errors ignore 42 --more 100"
    ]
   },
   "errors resolve": {

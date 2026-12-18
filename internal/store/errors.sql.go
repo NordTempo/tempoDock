@@ -79,7 +79,7 @@ const createErrorIssue = `-- name: CreateErrorIssue :one
 INSERT INTO error_issues (org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample,
                           count, first_seen, last_seen, first_release, last_release)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample, count, first_seen, last_seen, first_release, last_release, resolved_at, resolved_by, regressed_at, ignored_at, ignored_by
+RETURNING id, org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample, count, first_seen, last_seen, first_release, last_release, resolved_at, resolved_by, regressed_at, ignored_at, ignored_by, ignored_until, ignored_until_count, ignored_until_spike
 `
 
 type CreateErrorIssueParams struct {
@@ -138,12 +138,15 @@ func (q *Queries) CreateErrorIssue(ctx context.Context, arg CreateErrorIssuePara
 		&i.RegressedAt,
 		&i.IgnoredAt,
 		&i.IgnoredBy,
+		&i.IgnoredUntil,
+		&i.IgnoredUntilCount,
+		&i.IgnoredUntilSpike,
 	)
 	return i, err
 }
 
 const getErrorIssue = `-- name: GetErrorIssue :one
-SELECT error_issues.id, error_issues.org_id, error_issues.project_id, error_issues.environment_id, error_issues.service_id, error_issues.fingerprint, error_issues.source, error_issues.title, error_issues.culprit, error_issues.sample, error_issues.count, error_issues.first_seen, error_issues.last_seen, error_issues.first_release, error_issues.last_release, error_issues.resolved_at, error_issues.resolved_by, error_issues.regressed_at, error_issues.ignored_at, error_issues.ignored_by, p.name AS project, e.name AS environment, s.name AS service,
+SELECT error_issues.id, error_issues.org_id, error_issues.project_id, error_issues.environment_id, error_issues.service_id, error_issues.fingerprint, error_issues.source, error_issues.title, error_issues.culprit, error_issues.sample, error_issues.count, error_issues.first_seen, error_issues.last_seen, error_issues.first_release, error_issues.last_release, error_issues.resolved_at, error_issues.resolved_by, error_issues.regressed_at, error_issues.ignored_at, error_issues.ignored_by, error_issues.ignored_until, error_issues.ignored_until_count, error_issues.ignored_until_spike, p.name AS project, e.name AS environment, s.name AS service,
        CAST(s.archived_at IS NOT NULL OR e.archived_at IS NOT NULL OR p.archived_at IS NOT NULL AS INTEGER) AS archived
 FROM error_issues
 JOIN services s ON s.id = error_issues.service_id
@@ -185,6 +188,9 @@ func (q *Queries) GetErrorIssue(ctx context.Context, id int64) (GetErrorIssueRow
 		&i.ErrorIssue.RegressedAt,
 		&i.ErrorIssue.IgnoredAt,
 		&i.ErrorIssue.IgnoredBy,
+		&i.ErrorIssue.IgnoredUntil,
+		&i.ErrorIssue.IgnoredUntilCount,
+		&i.ErrorIssue.IgnoredUntilSpike,
 		&i.Project,
 		&i.Environment,
 		&i.Service,
@@ -195,7 +201,7 @@ func (q *Queries) GetErrorIssue(ctx context.Context, id int64) (GetErrorIssueRow
 
 const getErrorIssueByFingerprint = `-- name: GetErrorIssueByFingerprint :one
 
-SELECT id, org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample, count, first_seen, last_seen, first_release, last_release, resolved_at, resolved_by, regressed_at, ignored_at, ignored_by FROM error_issues WHERE service_id = +? AND fingerprint = +?
+SELECT id, org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample, count, first_seen, last_seen, first_release, last_release, resolved_at, resolved_by, regressed_at, ignored_at, ignored_by, ignored_until, ignored_until_count, ignored_until_spike FROM error_issues WHERE service_id = +? AND fingerprint = +?
 `
 
 type GetErrorIssueByFingerprintParams struct {
@@ -231,6 +237,9 @@ func (q *Queries) GetErrorIssueByFingerprint(ctx context.Context, arg GetErrorIs
 		&i.RegressedAt,
 		&i.IgnoredAt,
 		&i.IgnoredBy,
+		&i.IgnoredUntil,
+		&i.IgnoredUntilCount,
+		&i.IgnoredUntilSpike,
 	)
 	return i, err
 }
@@ -305,20 +314,34 @@ func (q *Queries) GetErrorTarget(ctx context.Context, id int64) (GetErrorTargetR
 
 const ignoreErrorIssue = `-- name: IgnoreErrorIssue :execrows
 UPDATE error_issues SET ignored_at = ?1, ignored_by = ?2, regressed_at = NULL,
+                        ignored_until = ?3, ignored_until_count = ?4,
+                        ignored_until_spike = ?5,
                         resolved_by = CASE WHEN resolved_at IS NULL THEN ?2 ELSE resolved_by END,
                         resolved_at = coalesce(resolved_at, ?1)
-WHERE id = +?3 AND ignored_at IS NULL
+WHERE id = +?6 AND (ignored_at IS NULL OR ignored_until IS NOT ?3
+                              OR ignored_until_count != ?4 OR ignored_until_spike != ?5)
 `
 
 type IgnoreErrorIssueParams struct {
-	At *time.Time
-	By string
-	ID int64
+	At         *time.Time
+	By         string
+	Until      *time.Time
+	UntilCount int64
+	UntilSpike bool
+	ID         int64
 }
 
 // Ignoring resolves the issue too, so every open list leaves it out.
+// Ignoring an ignored issue changes how long.
 func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssueParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, ignoreErrorIssue, arg.At, arg.By, arg.ID)
+	result, err := q.db.ExecContext(ctx, ignoreErrorIssue,
+		arg.At,
+		arg.By,
+		arg.Until,
+		arg.UntilCount,
+		arg.UntilSpike,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -615,7 +638,8 @@ func (q *Queries) ListOrgErrorCounts(ctx context.Context, arg ListOrgErrorCounts
 
 const listOrgErrorIssues = `-- name: ListOrgErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -637,27 +661,30 @@ type ListOrgErrorIssuesParams struct {
 }
 
 type ListOrgErrorIssuesRow struct {
-	ID            int64
-	Fingerprint   string
-	Source        string
-	Title         string
-	Culprit       string
-	Count         int64
-	FirstSeen     time.Time
-	LastSeen      time.Time
-	FirstRelease  int64
-	LastRelease   int64
-	ResolvedAt    *time.Time
-	ResolvedBy    string
-	RegressedAt   *time.Time
-	IgnoredAt     *time.Time
-	IgnoredBy     string
-	ProjectID     int64
-	EnvironmentID int64
-	ServiceID     int64
-	Project       string
-	Environment   string
-	Service       string
+	ID                int64
+	Fingerprint       string
+	Source            string
+	Title             string
+	Culprit           string
+	Count             int64
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	FirstRelease      int64
+	LastRelease       int64
+	ResolvedAt        *time.Time
+	ResolvedBy        string
+	RegressedAt       *time.Time
+	IgnoredAt         *time.Time
+	IgnoredBy         string
+	IgnoredUntil      *time.Time
+	IgnoredUntilCount int64
+	IgnoredUntilSpike bool
+	ProjectID         int64
+	EnvironmentID     int64
+	ServiceID         int64
+	Project           string
+	Environment       string
+	Service           string
 }
 
 // An org's issues in live services, last seen first, without samples.
@@ -693,6 +720,9 @@ func (q *Queries) ListOrgErrorIssues(ctx context.Context, arg ListOrgErrorIssues
 			&i.RegressedAt,
 			&i.IgnoredAt,
 			&i.IgnoredBy,
+			&i.IgnoredUntil,
+			&i.IgnoredUntilCount,
+			&i.IgnoredUntilSpike,
 			&i.ProjectID,
 			&i.EnvironmentID,
 			&i.ServiceID,
@@ -779,7 +809,8 @@ func (q *Queries) ListOrgReleasesLive(ctx context.Context, arg ListOrgReleasesLi
 
 const listProjectErrorIssues = `-- name: ListProjectErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -801,27 +832,30 @@ type ListProjectErrorIssuesParams struct {
 }
 
 type ListProjectErrorIssuesRow struct {
-	ID            int64
-	Fingerprint   string
-	Source        string
-	Title         string
-	Culprit       string
-	Count         int64
-	FirstSeen     time.Time
-	LastSeen      time.Time
-	FirstRelease  int64
-	LastRelease   int64
-	ResolvedAt    *time.Time
-	ResolvedBy    string
-	RegressedAt   *time.Time
-	IgnoredAt     *time.Time
-	IgnoredBy     string
-	ProjectID     int64
-	EnvironmentID int64
-	ServiceID     int64
-	Project       string
-	Environment   string
-	Service       string
+	ID                int64
+	Fingerprint       string
+	Source            string
+	Title             string
+	Culprit           string
+	Count             int64
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	FirstRelease      int64
+	LastRelease       int64
+	ResolvedAt        *time.Time
+	ResolvedBy        string
+	RegressedAt       *time.Time
+	IgnoredAt         *time.Time
+	IgnoredBy         string
+	IgnoredUntil      *time.Time
+	IgnoredUntilCount int64
+	IgnoredUntilSpike bool
+	ProjectID         int64
+	EnvironmentID     int64
+	ServiceID         int64
+	Project           string
+	Environment       string
+	Service           string
 }
 
 // ListOrgErrorIssues for one project.
@@ -855,6 +889,9 @@ func (q *Queries) ListProjectErrorIssues(ctx context.Context, arg ListProjectErr
 			&i.RegressedAt,
 			&i.IgnoredAt,
 			&i.IgnoredBy,
+			&i.IgnoredUntil,
+			&i.IgnoredUntilCount,
+			&i.IgnoredUntilSpike,
 			&i.ProjectID,
 			&i.EnvironmentID,
 			&i.ServiceID,
@@ -877,7 +914,8 @@ func (q *Queries) ListProjectErrorIssues(ctx context.Context, arg ListProjectErr
 
 const listServiceErrorIssues = `-- name: ListServiceErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -897,27 +935,30 @@ type ListServiceErrorIssuesParams struct {
 }
 
 type ListServiceErrorIssuesRow struct {
-	ID            int64
-	Fingerprint   string
-	Source        string
-	Title         string
-	Culprit       string
-	Count         int64
-	FirstSeen     time.Time
-	LastSeen      time.Time
-	FirstRelease  int64
-	LastRelease   int64
-	ResolvedAt    *time.Time
-	ResolvedBy    string
-	RegressedAt   *time.Time
-	IgnoredAt     *time.Time
-	IgnoredBy     string
-	ProjectID     int64
-	EnvironmentID int64
-	ServiceID     int64
-	Project       string
-	Environment   string
-	Service       string
+	ID                int64
+	Fingerprint       string
+	Source            string
+	Title             string
+	Culprit           string
+	Count             int64
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	FirstRelease      int64
+	LastRelease       int64
+	ResolvedAt        *time.Time
+	ResolvedBy        string
+	RegressedAt       *time.Time
+	IgnoredAt         *time.Time
+	IgnoredBy         string
+	IgnoredUntil      *time.Time
+	IgnoredUntilCount int64
+	IgnoredUntilSpike bool
+	ProjectID         int64
+	EnvironmentID     int64
+	ServiceID         int64
+	Project           string
+	Environment       string
+	Service           string
 }
 
 // ListOrgErrorIssues for one service.
@@ -946,6 +987,9 @@ func (q *Queries) ListServiceErrorIssues(ctx context.Context, arg ListServiceErr
 			&i.RegressedAt,
 			&i.IgnoredAt,
 			&i.IgnoredBy,
+			&i.IgnoredUntil,
+			&i.IgnoredUntilCount,
+			&i.IgnoredUntilSpike,
 			&i.ProjectID,
 			&i.EnvironmentID,
 			&i.ServiceID,
@@ -1022,17 +1066,36 @@ func (q *Queries) PruneErrorCounts(ctx context.Context, hour int64) (int64, erro
 }
 
 const pruneErrorIssues = `-- name: PruneErrorIssues :execrows
-DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND ignored_at IS NULL AND last_seen < +?
+DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +?1
+  AND (ignored_at IS NULL OR ignored_until < ?2)
 `
 
+type PruneErrorIssuesParams struct {
+	Cutoff time.Time
+	Now    *time.Time
+}
+
 // Resolved issues not seen since cutoff go, with their counts; ignored
-// ones stay, so the error stays ignored when it comes back.
-func (q *Queries) PruneErrorIssues(ctx context.Context, lastSeen time.Time) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneErrorIssues, lastSeen)
+// ones stay, so the error stays ignored when it comes back, unless they
+// were ignored until a time that passed.
+func (q *Queries) PruneErrorIssues(ctx context.Context, arg PruneErrorIssuesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneErrorIssues, arg.Cutoff, arg.Now)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const reopenErrorIssue = `-- name: ReopenErrorIssue :exec
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
+                        resolved_at = NULL, resolved_by = ''
+WHERE id = +?
+`
+
+// An ignored issue whose time, count or spike came: open again.
+func (q *Queries) ReopenErrorIssue(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, reopenErrorIssue, id)
+	return err
 }
 
 const resolveErrorIssue = `-- name: ResolveErrorIssue :execrows
@@ -1133,7 +1196,8 @@ func (q *Queries) SumErrorCounts(ctx context.Context, arg SumErrorCountsParams) 
 }
 
 const unignoreErrorIssue = `-- name: UnignoreErrorIssue :execrows
-UPDATE error_issues SET ignored_at = NULL, ignored_by = '' WHERE id = +? AND ignored_at IS NOT NULL
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0
+WHERE id = +? AND ignored_at IS NOT NULL
 `
 
 // It stays resolved: seen again, it regresses.

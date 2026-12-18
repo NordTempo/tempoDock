@@ -9513,6 +9513,20 @@
           "ignored_by": {
             "type": "string"
           },
+          "ignored_until": {
+            "description": "Ignored until then: after it, seen again, it comes back",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ignored_until_count": {
+            "description": "Ignored until its count reaches this",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ignored_until_spike": {
+            "description": "Ignored until it spikes: then it comes back with an alert",
+            "type": "boolean"
+          },
           "last_release": {
             "format": "int64",
             "type": "integer"
@@ -9630,6 +9644,20 @@
           },
           "ignored_by": {
             "type": "string"
+          },
+          "ignored_until": {
+            "description": "Ignored until then: after it, seen again, it comes back",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ignored_until_count": {
+            "description": "Ignored until its count reaches this",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ignored_until_spike": {
+            "description": "Ignored until it spikes: then it comes back with an alert",
+            "type": "boolean"
           },
           "last_release": {
             "format": "int64",
@@ -11723,6 +11751,28 @@
           "ticket",
           "expires_at"
         ],
+        "type": "object"
+      },
+      "IgnoreErrorRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "more": {
+            "description": "Ignore for this many more errors",
+            "format": "int64",
+            "maximum": 1000000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spike": {
+            "description": "Ignore until it spikes: an hour with 20 errors and 10 times its usual rate",
+            "type": "boolean"
+          },
+          "until": {
+            "description": "Ignore until this time; seen after it, the issue comes back",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "IgnoreVulnRequest": {
@@ -39256,7 +39306,7 @@
         ]
       },
       "post": {
-        "description": "Ignores an issue for good: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. Scope: deploy.",
+        "description": "Ignores an issue: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. With until, more or spike it is ignored until then: seen after the time or the count, it comes back and alerts; spiking, it comes back with a spike alert. Without, for good. Ignoring an ignored issue changes how long. Scope: deploy.",
         "operationId": "ignore-error",
         "parameters": [
           {
@@ -39279,6 +39329,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoreErrorRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

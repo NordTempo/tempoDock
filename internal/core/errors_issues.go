@@ -307,6 +307,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow, t time
 		FirstSeen: i.FirstSeen, LastSeen: i.LastSeen, FirstRelease: i.FirstRelease, LastRelease: i.LastRelease,
 		ResolvedAt: i.ResolvedAt, ResolvedBy: i.ResolvedBy, RegressedAt: i.RegressedAt,
 		IgnoredAt: i.IgnoredAt, IgnoredBy: i.IgnoredBy,
+		IgnoredUntil: i.IgnoredUntil, IgnoredUntilCount: i.IgnoredUntilCount, IgnoredUntilSpike: i.IgnoredUntilSpike,
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
@@ -351,18 +352,46 @@ func (c *Core) ResolveError(ctx context.Context, a Actor, id int64) (apitypes.Er
 	})
 }
 
-// IgnoreError ignores an issue for good (ignore true) or stops ignoring
-// it, with ResolveError's permission. An ignored issue is resolved, its
-// alerts too; seen again, it counts but stays ignored: it never
-// regresses or alerts. One no longer ignored stays resolved.
-func (c *Core) IgnoreError(ctx context.Context, a Actor, id int64, ignore bool) (apitypes.ErrorIssue, error) {
-	return c.changeError(ctx, a, id, "ignoring errors", func(i store.ErrorIssue, by string, t time.Time) (int64, string, error) {
-		if !ignore {
-			n, err := c.store.UnignoreErrorIssue(ctx, i.ID)
-			return n, "unignore", err
+// IgnoreError ignores an issue, with ResolveError's permission: until
+// req's time, for its count of more errors, until it spikes, or for good.
+// An ignored issue is resolved, its alerts too; seen again, it counts but
+// stays ignored. Seen after its time or count it comes back, regressed,
+// and alerts; spiking, it comes back with a spike alert. Ignoring an
+// ignored issue changes how long.
+func (c *Core) IgnoreError(ctx context.Context, a Actor, id int64, req apitypes.IgnoreErrorRequest) (apitypes.ErrorIssue, error) {
+	set := 0
+	for _, on := range []bool{req.Until != nil, req.More != 0, req.Spike} {
+		if on {
+			set++
 		}
-		n, err := c.store.IgnoreErrorIssue(ctx, store.IgnoreErrorIssueParams{At: &t, By: by, ID: i.ID})
+	}
+	switch {
+	case set > 1:
+		return apitypes.ErrorIssue{}, invalid("ignore until a time, for more errors or until it spikes: one of them")
+	case req.More < 0:
+		return apitypes.ErrorIssue{}, invalid("more errors must be at least 1")
+	case req.Until != nil && !req.Until.After(now()):
+		return apitypes.ErrorIssue{}, invalid("ignore until a time to come, not %s", req.Until.UTC().Format(time.RFC3339))
+	}
+	return c.changeError(ctx, a, id, "ignoring errors", func(i store.ErrorIssue, by string, t time.Time) (int64, string, error) {
+		p := store.IgnoreErrorIssueParams{At: &t, By: by, ID: i.ID, UntilSpike: req.Spike}
+		if req.Until != nil {
+			p.Until = new(req.Until.UTC())
+		}
+		if req.More > 0 {
+			p.UntilCount = i.Count + req.More
+		}
+		n, err := c.store.IgnoreErrorIssue(ctx, p)
 		return n, "ignore", err
+	})
+}
+
+// UnignoreError stops ignoring an issue, with ResolveError's permission.
+// It stays resolved: seen again, it regresses.
+func (c *Core) UnignoreError(ctx context.Context, a Actor, id int64) (apitypes.ErrorIssue, error) {
+	return c.changeError(ctx, a, id, "ignoring errors", func(i store.ErrorIssue, _ string, _ time.Time) (int64, string, error) {
+		n, err := c.store.UnignoreErrorIssue(ctx, i.ID)
+		return n, "unignore", err
 	})
 }
 
@@ -457,9 +486,15 @@ func errorSpike(trend []int64, week int64, firstSeen, t time.Time) *apitypes.Err
 	return &apitypes.ErrorSpike{Since: time.Unix(trendStart(t)+int64(i)*3600, 0).UTC(), Usual: usual}
 }
 
+// ignoreEnds says an ignored issue with count errors is no longer
+// ignored at t: its time passed or its count was reached.
+func ignoreEnds(until *time.Time, untilCount, count int64, t time.Time) bool {
+	return until != nil && !t.Before(*until) || untilCount > 0 && count >= untilCount
+}
+
 func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	switch {
-	case r.IgnoredAt != nil:
+	case r.IgnoredAt != nil && !ignoreEnds(r.IgnoredUntil, r.IgnoredUntilCount, r.Count, t):
 		return apitypes.ErrorIgnored
 	case r.ResolvedAt != nil:
 		return apitypes.ErrorResolved
@@ -473,7 +508,8 @@ func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 
 // issueState is a stored issue's state at t.
 func issueState(i store.ErrorIssue, t time.Time) apitypes.ErrorState {
-	return errorState(issueRow{FirstSeen: i.FirstSeen, ResolvedAt: i.ResolvedAt, RegressedAt: i.RegressedAt, IgnoredAt: i.IgnoredAt}, t)
+	return errorState(issueRow{FirstSeen: i.FirstSeen, ResolvedAt: i.ResolvedAt, RegressedAt: i.RegressedAt, IgnoredAt: i.IgnoredAt,
+		IgnoredUntil: i.IgnoredUntil, IgnoredUntilCount: i.IgnoredUntilCount, Count: i.Count}, t)
 }
 
 func stateRank(s apitypes.ErrorState) int {
@@ -491,7 +527,7 @@ func toErrorIssue(r issueRow, trend []int64, week int64, t time.Time) apitypes.E
 	if state == apitypes.ErrorOngoing {
 		spike = errorSpike(trend, week, r.FirstSeen, t)
 	}
-	return apitypes.ErrorIssue{
+	out := apitypes.ErrorIssue{
 		ID: r.ID, Fingerprint: r.Fingerprint, Source: apitypes.ErrorSource(r.Source), State: state,
 		Title: r.Title, Culprit: r.Culprit, Project: r.Project, Environment: r.Environment, Service: r.Service,
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
@@ -499,13 +535,17 @@ func toErrorIssue(r issueRow, trend []int64, week int64, t time.Time) apitypes.E
 		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy, RegressedAt: r.RegressedAt,
 		Spike: spike,
 	}
+	if state == apitypes.ErrorIgnored {
+		out.IgnoredUntil, out.IgnoredUntilCount, out.IgnoredUntilSpike = r.IgnoredUntil, r.IgnoredUntilCount, r.IgnoredUntilSpike
+	}
+	return out
 }
 
 func (c *Core) retainErrors(ctx context.Context, t time.Time) (resolved, pruned int64, err error) {
 	if resolved, err = c.store.AutoResolveErrorIssues(ctx, store.AutoResolveErrorIssuesParams{Now: new(t.UTC()), Cutoff: t.Add(-errorQuietFor).UTC()}); err != nil {
 		return 0, 0, err
 	}
-	if pruned, err = c.store.PruneErrorIssues(ctx, t.Add(-errorKeepFor).UTC()); err != nil {
+	if pruned, err = c.store.PruneErrorIssues(ctx, store.PruneErrorIssuesParams{Cutoff: t.Add(-errorKeepFor).UTC(), Now: new(t.UTC())}); err != nil {
 		return resolved, 0, err
 	}
 	_, err = c.store.PruneErrorCounts(ctx, t.Add(-errorQuietFor).Unix())
