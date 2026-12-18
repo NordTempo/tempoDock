@@ -3,13 +3,13 @@ package core
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/twofactor"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -32,9 +32,6 @@ const (
 	pendingTTL = 5 * time.Minute
 
 	maxFactorAttempts = 5
-
-	recoveryCodeCount = 10
-	recoveryCodeLen   = 16
 )
 
 const (
@@ -232,7 +229,7 @@ func (c *Core) checkFactor(ctx context.Context, purpose string, u store.User, se
 	if v.Passkey != nil {
 		return factorPasskey, c.checkPasskey(ctx, purpose, u, sessionID, v.Passkey)
 	}
-	if wait, locked := factorWait(u.FactorFailures, u.FactorFailedAt, now()); locked {
+	if wait, locked := twofactor.Wait(u.FactorFailures, u.FactorFailedAt, now()); locked {
 		return "", errf(apitypes.CodeForbidden, "two-factor sign-in is locked after %d wrong codes; an operator runs `dock admin reset-2fa %s` on the server, or resets your password", u.FactorFailures, u.Email)
 	} else if wait > 0 {
 		return "", errf(apitypes.CodeRateLimited, "too many wrong codes; wait %s and try again", wait.Round(time.Second))
@@ -254,23 +251,6 @@ func (c *Core) checkFactor(ctx context.Context, purpose string, u store.User, se
 		}
 	}
 	return kind, err
-}
-
-const (
-	factorBackoffAfter = 10
-	factorLockAt       = 100
-	maxFactorWait      = time.Hour
-)
-
-func factorWait(failures int64, last *time.Time, t time.Time) (time.Duration, bool) {
-	if failures >= factorLockAt {
-		return 0, true
-	}
-	if failures < factorBackoffAfter || last == nil {
-		return 0, false
-	}
-	d := min(time.Second<<min(failures-factorBackoffAfter, 12), maxFactorWait)
-	return max(0, last.Add(d).Sub(t)), false
 }
 
 func countTrue(bs ...bool) int {
@@ -296,7 +276,7 @@ func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 		if err != nil {
 			return fmt.Errorf("open authenticator key %d: %w", f.ID, err)
 		}
-		step, ok := matchTOTP(key, code, now())
+		step, ok := twofactor.Match(key, code, now())
 		if !ok {
 			break
 		}
@@ -313,7 +293,7 @@ func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 }
 
 func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) error {
-	n, err := c.store.UseRecoveryCode(ctx, store.UseRecoveryCodeParams{Now: new(now()), UserID: u.ID, Hash: hashSecret(normalizeRecoveryCode(code))})
+	n, err := c.store.UseRecoveryCode(ctx, store.UseRecoveryCodeParams{Now: new(now()), UserID: u.ID, Hash: hashSecret(twofactor.NormalizeRecoveryCode(code))})
 	if err != nil {
 		return err
 	}
@@ -324,29 +304,6 @@ func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) e
 	c.audit(ctx, userActor(u), "user.recovery_code_used", nil, nil, u.Email, fmt.Sprintf("signed in with a recovery code; %d left", left))
 	c.email.Notice(ctx, u, "A recovery code signed in to your Tempo Dock account", "")
 	return nil
-}
-
-const recoveryAlphabet = "abcdefghijkmnpqrstuvwxyz23456789"
-
-func newRecoveryCodes() (codes, hashes []string) {
-	for range recoveryCodeCount {
-		b := make([]byte, recoveryCodeLen)
-		_, _ = rand.Read(b)
-		var s strings.Builder
-		for i, x := range b {
-			if i > 0 && i%4 == 0 {
-				s.WriteByte('-')
-			}
-			s.WriteByte(recoveryAlphabet[x%32])
-		}
-		codes = append(codes, s.String())
-		hashes = append(hashes, hashSecret(normalizeRecoveryCode(s.String())))
-	}
-	return codes, hashes
-}
-
-func normalizeRecoveryCode(s string) string {
-	return strings.ToLower(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(s)))
 }
 
 func (a Actor) requireRecent(action string) error {
@@ -468,13 +425,13 @@ func (c *Core) StartTOTP(ctx context.Context, a Actor) (apitypes.TOTPSetup, erro
 			return apitypes.TOTPSetup{}, conflict("you have an authenticator app already; remove it first to set up another")
 		}
 	}
-	key := newTOTPKey()
+	key := twofactor.NewKey()
 	id, err := c.ceremonies.put(&ceremony{purpose: ceremonyTOTP, userID: u.ID, sessionID: a.SessionID, totpKey: key})
 	if err != nil {
 		return apitypes.TOTPSetup{}, err
 	}
 	issuer := cmp.Or(c.publicHost(), "Dock")
-	return apitypes.TOTPSetup{Ceremony: id, Secret: totpEncoding.EncodeToString(key), URI: totpURI(key, issuer, u.Email)}, nil
+	return apitypes.TOTPSetup{Ceremony: id, Secret: twofactor.Encoding.EncodeToString(key), URI: twofactor.URI(key, issuer, u.Email)}, nil
 }
 
 // AddTOTP confirms the authenticator app StartTOTP made a key for with a
@@ -488,7 +445,7 @@ func (c *Core) AddTOTP(ctx context.Context, a Actor, req apitypes.AddTOTPRequest
 	if err != nil {
 		return apitypes.FactorAdded{}, errf(apitypes.CodeExpired, "this setup expired; start again")
 	}
-	step, ok := matchTOTP(cer.totpKey, req.Code, now())
+	step, ok := twofactor.Match(cer.totpKey, req.Code, now())
 	if !ok {
 		if cer.attempts++; cer.attempts < maxFactorAttempts {
 			c.ceremonies.retry(req.Ceremony, cer)
@@ -557,8 +514,9 @@ func replaceRecoveryCodes(ctx context.Context, q *store.Queries, userID int64) (
 	if err := q.DeleteRecoveryCodes(ctx, userID); err != nil {
 		return nil, err
 	}
-	codes, hashes := newRecoveryCodes()
-	for _, h := range hashes {
+	codes := twofactor.RecoveryCodes()
+	for _, code := range codes {
+		h := hashSecret(twofactor.NormalizeRecoveryCode(code))
 		if err := q.CreateRecoveryCode(ctx, store.CreateRecoveryCodeParams{UserID: userID, Hash: h}); err != nil {
 			return nil, err
 		}

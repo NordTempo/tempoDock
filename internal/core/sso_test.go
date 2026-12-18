@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/oidctest"
 	"github.com/NordTempo/tempoDock/internal/core/sso"
+	"github.com/NordTempo/tempoDock/internal/core/twofactor"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -383,7 +384,7 @@ func TestSSOWithSecondFactor(t *testing.T) {
 	if err != nil || !res.Pending || res.Actor.UserID != 0 {
 		t.Fatalf("sso with an authenticator app: %+v, %v", res, err)
 	}
-	done, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: totpCode(key, totpStep(now()))}, testClient)
+	done, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: twofactor.Code(key, twofactor.Step(now()))}, testClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +509,7 @@ func TestSSOLogoutEndsTheProviderSession(t *testing.T) {
 	if err != nil || !res.Pending {
 		t.Fatalf("sso with an authenticator app: %+v, %v", res, err)
 	}
-	done, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: totpCode(key, totpStep(now()))}, testClient)
+	done, err := h.c.LoginSecondFactor(h.ctx, res.Secret, apitypes.Verification{Code: twofactor.Code(key, twofactor.Step(now()))}, testClient)
 	if err != nil {
 		t.Fatal(err)
 	}

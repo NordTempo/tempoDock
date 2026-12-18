@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/twofactor"
 )
 
 // devOrigin is a browser on localhost, which passkeys accept.
@@ -28,7 +29,7 @@ func TestPasskeySecondFactor(t *testing.T) {
 	h := newHarness(t)
 	auth := newAuthenticator(t, devOrigin, "localhost")
 	added := addPasskey(t, h, adaSession(t, h), auth)
-	if added.Factor.Kind != factorPasskey || len(added.RecoveryCodes) != recoveryCodeCount {
+	if added.Factor.Kind != factorPasskey || len(added.RecoveryCodes) != twofactor.RecoveryCodeCount {
 		t.Fatalf("added %+v", added)
 	}
 
