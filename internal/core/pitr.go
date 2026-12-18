@@ -623,8 +623,6 @@ func (c *Core) archiverLive(ctx context.Context, ss svcScope, enabled bool) (liv
 	return &walarchive.Status{}, &apitypes.PITRArchiver{Problem: err.Error()}
 }
 
-// pitrGeneration is one archive generation of a database with base
-// backups to restore from: one unbroken history (ADR 0093).
 func (c *Core) pitrRanges(ctx context.Context, ss svcScope, row store.Pitr, gens []pitr.Generation, live *walarchive.Status) []apitypes.PITRRange {
 	out := []apitypes.PITRRange{}
 	ended := map[string]time.Time{}

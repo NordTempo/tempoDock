@@ -194,7 +194,8 @@ func RunsPostgres(cmd string) bool { return strings.Contains(cmd, "docker-entryp
 // restore to a time archives into a fresh one.
 func NewGeneration() string { return "g" + strconv.FormatInt(time.Now().UnixMilli(), 10) }
 
-// Generation is a run of base backups that share one WAL generation.
+// Generation is one archive generation of a database with base backups
+// to restore from: one unbroken history (ADR 0093).
 type Generation struct {
 	Name        string
 	First, Last store.Backup
