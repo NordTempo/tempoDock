@@ -14,8 +14,9 @@ const RecoveryCodeCount = 10
 const recoveryCodeLen = 16
 
 // RecoveryCodes returns a new set of recovery codes, grouped by four
-// like abcd-efgh-ijkm-npqr; store them by NormalizeRecoveryCode's form.
-func RecoveryCodes() (codes []string) {
+// like abcd-efgh-ijkm-npqr; store a hash of NormalizeRecoveryCode(code).
+func RecoveryCodes() []string {
+	var codes []string
 	for range RecoveryCodeCount {
 		b := make([]byte, recoveryCodeLen)
 		_, _ = rand.Read(b)
