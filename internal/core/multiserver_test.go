@@ -392,9 +392,6 @@ func TestArchiveReleasesImages(t *testing.T) {
 		t.Fatalf("before the archive: digests %v, image IDs %v", digests, ids)
 	}
 
-	p.c.images.mu.Lock()
-	p.c.images.lastPrune = time.Time{} // the deploys' prune was just now
-	p.c.images.mu.Unlock()
 	if _, err := p.c.ArchiveService(p.ctx, testSystem, web); err != nil {
 		t.Fatal(err)
 	}
@@ -403,8 +400,8 @@ func TestArchiveReleasesImages(t *testing.T) {
 		t.Fatalf("after archiving web: digests %v (web %s, api %s), image IDs %v", digests, webRel.ImageDigest, apiRel.ImageDigest, ids)
 	}
 	waitOps(t, p.rt, "prune images keep="+apiRel.ImageID+" repos="+p.c.reg.Host()+"/dock/p unneeded="+webRel.ImageID)
-	// The archive prunes the registry, keeping only api's image. A deploy's
-	// own background prune can take the hourly slot first; then prune again
+	// The next prune keeps only api's image. The deploys' own background
+	// prune may still hold the registry; prune again until one runs
 	// (anything from now on keeps only api).
 	deadline := time.Now().Add(5 * time.Second)
 	for !slices.Contains(reg.Ops(), "prune keep="+apiRel.ImageDigest) {
@@ -412,12 +409,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 			t.Fatalf("registry ops: %v", reg.Ops())
 		}
 		time.Sleep(20 * time.Millisecond)
-		p.c.images.mu.Lock()
-		if !p.c.images.pruning {
-			p.c.images.lastPrune = time.Time{}
-		}
-		p.c.images.mu.Unlock()
-		p.c.maybePruneRegistry()
+		_, _ = p.c.PruneRegistry(p.ctx, testSystem)
 	}
 }
 
@@ -441,10 +433,11 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			p.c.images.mu.Lock()
-			pruning := p.c.images.pruning
-			p.c.images.mu.Unlock()
-			if !pruning {
+			info, err := p.c.GetRegistry(p.ctx, testSystem)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !info.Pruning {
 				return
 			}
 			if time.Now().After(deadline) {

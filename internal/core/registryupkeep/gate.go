@@ -1,11 +1,11 @@
-package core
+package registryupkeep
 
 import (
 	"context"
 	"sync"
 )
 
-// registryGate keeps work that stops or rewrites the platform registry (a
+// gate keeps work that stops or rewrites the platform registry (a
 // prune's garbage collection, a migration, a storage change) from running
 // next to builds and pulls that use it. Uses share it; a holder has it
 // alone, taken only when no use runs (tryHold), so a holder never waits.
@@ -15,7 +15,7 @@ import (
 // holder that can stop early (a prune) passes yield: the first use that
 // arrives calls it, so a build waits seconds for the registry to start
 // again, not for a garbage collection that can run an hour in a bucket.
-type registryGate struct {
+type gate struct {
 	mu   sync.Mutex
 	uses int
 	held bool
@@ -28,7 +28,7 @@ type registryGate struct {
 // use takes the gate for a build or pull until release is called, waiting
 // while a holder has it. Uses may nest (a build's pull): a holder takes
 // the gate only with no use running, so none comes between two.
-func (g *registryGate) use(ctx context.Context) (release func(), err error) {
+func (g *gate) use(ctx context.Context) (release func(), err error) {
 	for {
 		g.mu.Lock()
 		if !g.held {
@@ -55,7 +55,7 @@ func (g *registryGate) use(ctx context.Context) (release func(), err error) {
 }
 
 // busy reports whether a holder has the gate: a use would wait.
-func (g *registryGate) busy() bool {
+func (g *gate) busy() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.held
@@ -63,7 +63,7 @@ func (g *registryGate) busy() bool {
 
 // tryHold takes the gate alone if no use runs and nobody holds it. yield,
 // if not nil, is how a waiting use asks the holder to stop early.
-func (g *registryGate) tryHold(yield func()) bool {
+func (g *gate) tryHold(yield func()) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.held || g.uses > 0 {
@@ -74,7 +74,7 @@ func (g *registryGate) tryHold(yield func()) bool {
 }
 
 // release ends a hold and wakes the uses that wait.
-func (g *registryGate) release() {
+func (g *gate) release() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.held {

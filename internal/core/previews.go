@@ -839,7 +839,7 @@ func (c *Core) archivePreview(ctx context.Context, es envScope, pv store.Preview
 	notes, stopped := c.finishArchive(ctx, done)
 	notes = append(notes, c.removeNetworks(ctx, es.project, []store.Environment{es.env}, done, stopped)...)
 	c.removePreviewVolumes(es, done, vols, stopped)
-	c.maybePruneRegistry()
+	c.regUpkeep.MaybePrune()
 	msg := "archived; containers, network, volumes and addresses freed"
 	if len(notes) > 0 {
 		msg = archiveSummary("archived", notes)

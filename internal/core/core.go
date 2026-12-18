@@ -43,6 +43,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
@@ -184,7 +185,7 @@ type Core struct {
 	serversMu sync.Mutex
 	servers   map[int64]*serverState
 
-	images imageUpkeep
+	regUpkeep *registryupkeep.Service
 
 	domainKick chan struct{}
 
@@ -512,6 +513,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	c.regUpkeep = registryupkeep.New(registryupkeep.Deps{
+		Store: c.store, Log: c.log, Reg: c.reg, Host: upkeepHost{c}, Alerts: c.alerting,
+		Install: c.install, KeepReleases: c.keepReleases(), Ctx: c.ctx, Go: c.goCounted,
+	})
 	c.jobrun = jobrun.New(jobrun.Deps{
 		Store: c.store, Host: jobrunHost{c}, Install: c.install,
 		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,

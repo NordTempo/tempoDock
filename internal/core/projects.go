@@ -202,7 +202,7 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 	c.endOrphanedRequests(ctx)
 	notes, stopped := c.finishArchive(ctx, done)
 	notes = append(notes, c.removeNetworks(ctx, p, envs, done, stopped)...)
-	c.maybePruneRegistry()
+	c.regUpkeep.MaybePrune()
 	c.audit(ctx, a, "project.archive", &p, nil, p.Name, archiveSummary(fmt.Sprintf("archived project and its %d services; volumes kept", len(done)), notes))
 	out := toProject(p)
 	out.ArchiveNotes = notes

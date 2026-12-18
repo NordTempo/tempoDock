@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -534,7 +535,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 			return "", step(apitypes.CodeBuildFailed, "build took longer than %s and was stopped; raise [buildkit] timeout_minutes on the control plane if it needs longer", timeout)
 		}
 		if req.Push != nil {
-			if why := bucketTrouble(c.reg.Bucket()); why != "" {
+			if why := registryupkeep.BucketTrouble(c.reg.Bucket()); why != "" {
 				return "", step(apitypes.CodeBuildFailed, "build failed: %w (%s%s)", c.nodeErr(builder.ID, err), registryStorageSays, why)
 			}
 		}
@@ -661,7 +662,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 	}
 
 	c.removeOldImages(ctx, d.ss)
-	c.maybePruneRegistry()
+	c.regUpkeep.MaybePrune()
 	return nil
 }
 

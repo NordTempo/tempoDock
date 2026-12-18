@@ -320,7 +320,7 @@ func (c *Core) ArchiveService(ctx context.Context, a Actor, ref ServiceRef) (api
 	var notes []string
 	if len(done) > 0 {
 		notes, _ = c.finishArchive(ctx, done)
-		c.maybePruneRegistry()
+		c.regUpkeep.MaybePrune()
 		c.audit(ctx, a, "service.archive", &ss.project, &ss.env, ss.String(), archiveSummary("archived service; volumes kept", notes))
 	}
 	svc, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})

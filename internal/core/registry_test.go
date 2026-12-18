@@ -41,11 +41,9 @@ func TestBuildStopsTheRegistrysGarbageCollection(t *testing.T) {
 	}) || !slices.Contains(reg.Ops(), "gc stopped") {
 		t.Fatalf("events %+v, registry ops %v", full.Events, reg.Ops())
 	}
-	u := &p.c.images
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.lastErr != "" || !u.collect || !u.lastPrune.IsZero() {
-		t.Fatalf("after the stopped prune: err %q, collect %v, last %v", u.lastErr, u.collect, u.lastPrune)
+	info, err := p.c.GetRegistry(p.ctx, testSystem)
+	if err != nil || info.LastPruneError != "" || !info.CollectPending || info.LastPruneAt != nil {
+		t.Fatalf("after the stopped prune: %+v, %v", info, err)
 	}
 }
 
@@ -57,7 +55,7 @@ func TestDeployGivesUpOnABusyRegistry(t *testing.T) {
 	p.withRegistry(&fakeRegistry{})
 	p.buildsProduction("homelab")
 	web := p.createService("production", "web", apitypes.CreateServiceRequest{})
-	release, err := p.c.holdRegistry()
+	release, err := p.c.regUpkeep.Hold()
 	if err != nil {
 		t.Fatal(err)
 	}

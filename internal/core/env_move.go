@@ -875,7 +875,7 @@ func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release,
 		if !pullAllowed(ss, repo) {
 			return fmt.Errorf("image %s of %s belongs to another project", from, ss)
 		}
-		release, err := c.useRegistry(ctx)
+		release, err := c.regUpkeep.Use(ctx)
 		if err != nil {
 			return fmt.Errorf("pull %s on %s for %s: waiting for the registry: %w", from, srv.Name, ss.svc.Name, err)
 		}
