@@ -29,6 +29,7 @@ wasn't.
 |---|---|
 | It fails before the old container stopped | The turn-on is undone before the failed deploy leaves the old release running: the row is put back as it was stored before the turn-on (off, or none), the archiver is removed and the mark says off. Nothing ever archived, so nothing is lost. The audit log says point-in-time restore stays off and why |
 | It fails after the old container stopped | The turn-on stands: the failed deploy brings the old release back in a new container, built with the archive settings, so it archives. Its archive's first base backup is taken then |
+| While the environment moves | Turning on or off is refused before anything changes, as it is while a release deploys. A move starts the old release on the target with the settings the mark says, while the restart that turns it waits for the move: the old container would then archive, and undoing the turn would leave it archiving to nobody |
 | Unchanged | A restart that can't start changes nothing (2026-12-18-a-refused-pitr-turn-changes-nothing); a turn-off whose restart fails is settled as before (0093) |
 
 ## Consequences

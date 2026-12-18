@@ -150,6 +150,7 @@ func (c *Core) pitrOnFailed(ctx context.Context, ss svcScope, rel store.Release,
 	was.Enabled = false
 	err := c.undoTurn(ctx, ss, was, existed, true)
 	unlock()
+	c.alerting.Signal(ctx, alerts.Signal{Key: pitrAlertKey(ss), Resolve: true})
 	msg := fmt.Sprintf(
 		"point-in-time restore of %s stays off: release %d, the restart that turns it on, failed before %s stopped, so it never archived; turn it on again once what failed the release is fixed",
 		ss.svc.Name, rel.Number, ss.svc.Name)
@@ -277,7 +278,7 @@ func (c *Core) ensureArchiver(ctx context.Context, ss svcScope, row store.Pitr) 
 func (c *Core) keepArchiver(ctx context.Context, ss svcScope) (row store.Pitr, on bool, err error) {
 	defer c.pitr.HoldArchiver(ss.svc.ID)()
 	row, err = c.store.GetPITR(ctx, ss.svc.ID)
-	if err != nil || !row.Enabled {
+	if err != nil || !row.Enabled || !c.pitr.On(ss.svc.ID) {
 		return row, false, nil
 	}
 	return row, true, c.startArchiver(ctx, ss, row)
@@ -339,8 +340,9 @@ func (c *Core) removeArchiver(ctx context.Context, ss svcScope) {
 // archiver first and takes a base backup once the database runs. Off is
 // stored, and the archiver removed, once nothing archives any more
 // (pitrOffDone); a restart that fails with the old container still
-// running leaves it on (pitrRestartFailed). A turn whose restart can't
-// start (another deploy in flight) is refused and changes nothing. Off
+// running leaves it on (pitrRestartFailed); a turn-on's leaves it off
+// (pitrOnFailed). A turn whose restart can't start (another deploy in
+// flight, or the environment moving) is refused and changes nothing. Off
 // when it is off already restarts nothing, and changes nothing for a
 // database that never had it.
 func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPITRRequest) (apitypes.ServiceBackups, error) {
@@ -393,6 +395,11 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if turnOn || turnOff {
 		if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 			return apitypes.ServiceBackups{}, deployInProgress(ss, r)
+		} else if !store.IsNotFound(err) {
+			return apitypes.ServiceBackups{}, err
+		}
+		if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+			return apitypes.ServiceBackups{}, conflict("%s's environment is moving to another server; turn point-in-time restore on or off once the move finishes", ss)
 		} else if !store.IsNotFound(err) {
 			return apitypes.ServiceBackups{}, err
 		}

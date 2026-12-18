@@ -702,6 +702,33 @@ func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
 	}
 }
 
+// TestPITRTurnWhileTheEnvironmentMoves: turning point-in-time restore on
+// while the database's environment moves to another server is refused
+// before anything changes: the move starts the old release elsewhere
+// while the restart that turns it on waits.
+func TestPITRTurnWhileTheEnvironmentMoves(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateEnvironmentMove(h.ctx, store.CreateEnvironmentMoveParams{
+		EnvironmentID: ss.env.ID, FromServerID: ss.env.ServerID, ToServerID: ss.env.ServerID, CreatedBy: "test", StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("on while the environment moves: %v", err)
+	}
+	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	_, archiver := h.rt.Sidecars()[archiverName(ss)]
+	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
+		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
+	}
+}
+
 // baseWatch answers a database's base backup jobs like baseJobs, and,
 // once watching, notes its containers running without archiving while
 // one runs.
