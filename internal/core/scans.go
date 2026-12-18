@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -39,11 +40,11 @@ func (h scansHost) HoldRegistry(ctx context.Context, ref string) (release func()
 }
 
 func (h scansHost) VulnAlerts(ctx context.Context, scan store.ImageScan, rematched bool, fresh map[scans.FindingKey]bool, serviceID int64) {
-	check := vulnNewImage
+	check := vulns.NewImage
 	if rematched {
-		check = vulnRematched
+		check = vulns.Rematched
 	}
-	h.c.vulnAlerts(ctx, scan, check, fresh, serviceID)
+	h.c.vulns.Alert(ctx, scan, check, fresh, serviceID)
 }
 
 func (h scansHost) PublishScan(ctx context.Context, row store.ImageScan) { h.c.publishScan(ctx, row) }
@@ -72,7 +73,7 @@ func (c *Core) publishScan(ctx context.Context, row store.ImageScan) {
 		return
 	}
 	for _, u := range uses {
-		scan := toImageScan(row, c.imageName(u.ImageRef, apitypes.ImageUse{Project: u.Project, Service: u.Service, Release: u.Number}))
+		scan := vulns.ToImageScan(row, c.imageName(u.ImageRef, apitypes.ImageUse{Project: u.Project, Service: u.Service, Release: u.Number}))
 		c.bus.publish(busEvent{orgID: u.OrgID, projectID: u.ProjectID, envID: u.EnvironmentID, serviceID: u.ServiceID, ev: apitypes.Event{
 			Type: apitypes.EventScan, Time: now(), Project: u.Project, Environment: u.Environment, Service: u.Service, Scan: &scan,
 		}})
@@ -98,7 +99,7 @@ func (c *Core) publishScans(ctx context.Context, rows []store.ImageScan) {
 		if !ok {
 			continue
 		}
-		scan := toImageScan(row, c.imageName(u.ImageRef, apitypes.ImageUse{Project: u.Project, Service: u.Service, Release: u.Number}))
+		scan := vulns.ToImageScan(row, c.imageName(u.ImageRef, apitypes.ImageUse{Project: u.Project, Service: u.Service, Release: u.Number}))
 		c.bus.publish(busEvent{orgID: u.OrgID, projectID: u.ProjectID, envID: u.EnvironmentID, serviceID: u.ServiceID, ev: apitypes.Event{
 			Type: apitypes.EventScan, Time: now(), Project: u.Project, Environment: u.Environment, Service: u.Service, Scan: &scan,
 		}})

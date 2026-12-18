@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/sbom"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -79,7 +79,7 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 		item := apitypes.ImageListItem{Image: name, UsedBy: []apitypes.ImageUse{use}}
 		if r.ImageScanID != nil {
 			if s, ok := scans[*r.ImageScanID]; ok {
-				scan := toImageScan(s, name)
+				scan := vulns.ToImageScan(s, name)
 				if scan.State == apitypes.ScanQueued && scan.Error == "" {
 					scan.Error = waiting(s.Production != 0)
 				}
@@ -93,31 +93,31 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 		out.Images = append(out.Images, item)
 	}
 	slices.SortStableFunc(out.Images, func(x, y apitypes.ImageListItem) int {
-		return cmp.Or(-cmp.Compare(scanRank(x.Scan), scanRank(y.Scan)), cmp.Compare(x.Image, y.Image))
+		return cmp.Or(-cmp.Compare(vulns.ScanRank(x.Scan), vulns.ScanRank(y.Scan)), cmp.Compare(x.Image, y.Image))
 	})
 	return out, nil
 }
 
 func (c *Core) netOrgScans(ctx context.Context, org int64, scans map[int64]store.ImageScan, rows []store.ListOrgImagesRow) error {
-	ig, err := c.ignoresOf(ctx, org)
+	ig, err := c.vulns.Ignores(ctx, org)
 	if err != nil || len(ig) == 0 {
 		return err
 	}
-	uses := map[int64][]vulnUse{}
+	uses := map[int64][]vulns.Use{}
 	for _, r := range rows {
 		if r.ImageScanID != nil {
-			uses[*r.ImageScanID] = append(uses[*r.ImageScanID], vulnUse{r.ProjectID, r.ServiceID})
+			uses[*r.ImageScanID] = append(uses[*r.ImageScanID], vulns.Use{Project: r.ProjectID, Service: r.ServiceID})
 		}
 	}
-	items := make([]netScan, 0, len(scans))
+	items := make([]vulns.Net, 0, len(scans))
 	copies := make([]store.ImageScan, 0, len(scans))
 	for _, s := range scans {
 		copies = append(copies, s)
 	}
 	for i := range copies {
-		items = append(items, netScan{scan: &copies[i], uses: uses[copies[i].ID]})
+		items = append(items, vulns.Net{Scan: &copies[i], Uses: uses[copies[i].ID]})
 	}
-	if err := c.netScans(ctx, ig, items); err != nil {
+	if err := c.vulns.Net(ctx, ig, items); err != nil {
 		return err
 	}
 	for _, s := range copies {
@@ -130,33 +130,26 @@ func (c *Core) netServiceScans(ctx context.Context, p store.Project, scanOf map[
 	if len(scanOf) == 0 {
 		return nil
 	}
-	ig, err := c.ignoresOf(ctx, p.OrgID)
+	ig, err := c.vulns.Ignores(ctx, p.OrgID)
 	if err != nil || len(ig) == 0 {
 		return err
 	}
-	items := make([]netScan, 0, len(scanOf))
+	items := make([]vulns.Net, 0, len(scanOf))
 	copies := make([]store.ImageScan, 0, len(scanOf))
 	services := make([]int64, 0, len(scanOf))
 	for id, s := range scanOf {
 		copies, services = append(copies, s), append(services, id)
 	}
 	for i := range copies {
-		items = append(items, netScan{scan: &copies[i], uses: []vulnUse{{p.ID, services[i]}}})
+		items = append(items, vulns.Net{Scan: &copies[i], Uses: []vulns.Use{{Project: p.ID, Service: services[i]}}})
 	}
-	if err := c.netScans(ctx, ig, items); err != nil {
+	if err := c.vulns.Net(ctx, ig, items); err != nil {
 		return err
 	}
 	for i, id := range services {
 		scanOf[id] = copies[i]
 	}
 	return nil
-}
-
-func scanRank(s *apitypes.ImageScan) int64 {
-	if s == nil || s.State != apitypes.ScanScanned {
-		return -1
-	}
-	return int64(s.Critical)<<40 | int64(min(s.High, 1<<20-1))<<20 | int64(min(s.Medium+s.Low+s.Other, 1<<20-1))
 }
 
 func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string {
@@ -216,7 +209,7 @@ func (c *Core) GetImage(ctx context.Context, a Actor, scanID int64) (apitypes.Im
 	return c.imageDetail(ctx, a, scanID, "", nil)
 }
 
-func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name string, at []vulnUse) (apitypes.ImageDetail, error) {
+func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name string, at []vulns.Use) (apitypes.ImageDetail, error) {
 	rels, err := c.store.ListImageScanReleases(ctx, store.ListImageScanReleasesParams{ScanID: &scanID, OrgID: a.OrgID})
 	if err != nil {
 		return apitypes.ImageDetail{}, err
@@ -238,14 +231,14 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 		return apitypes.ImageDetail{}, err
 	}
 	out := apitypes.ImageDetail{UsedBy: make([]apitypes.ImageUse, 0, len(rels)), Findings: make([]apitypes.Finding, 0, len(findings)), Ignores: []apitypes.VulnIgnore{}}
-	var live, ran []vulnUse
+	var live, ran []vulns.Use
 	for _, r := range rels {
 		u := apitypes.ImageUse{Project: r.Project, Environment: r.Environment, Service: r.Service, Release: r.Number,
 			Production: r.EnvKind == string(apitypes.KindProduction), Live: r.Status == string(apitypes.ReleaseActive)}
 		u.AutoUpdate = u.Live && r.AutoUpdate != 0
 		u.Follows = c.followedTag(r.ImageRef)
 		out.UsedBy = append(out.UsedBy, u)
-		vu := vulnUse{r.ProjectID, r.ServiceID}
+		vu := vulns.Use{Project: r.ProjectID, Service: r.ServiceID}
 		if u.Live && !slices.Contains(live, vu) {
 			live = append(live, vu)
 		}
@@ -262,7 +255,7 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 	if name == "" {
 		name = c.imageName(rels[0].ImageRef, out.UsedBy[0])
 	}
-	var ig ignoreSet
+	var ig vulns.Ignores
 	for _, g := range ignores {
 		if g.ExpiresAt == nil || *g.ExpiresAt > now().Unix() {
 			ig = append(ig, store.VulnIgnore{ID: g.ID, ProjectID: g.ProjectID, ServiceID: g.ServiceID, VulnID: g.VulnID, Package: g.Package})
@@ -272,15 +265,15 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 	var counted []apitypes.Finding
 	var worst []node.Finding
 	for _, f := range findings {
-		fd := toFinding(f.Severity, f.VulnID, f.Package, f.Version, f.PkgType, f.FixedIn, f.Kev, f.Epss, f.FirstSeenAt)
+		fd := vulns.ToFinding(f.Severity, f.VulnID, f.Package, f.Version, f.PkgType, f.FixedIn, f.Kev, f.Epss, f.FirstSeenAt)
 		for _, g := range ig {
-			if !shows[g.ID] && slices.ContainsFunc(ran, func(u vulnUse) bool { return covers(g, f.VulnID, f.Package, u) }) {
+			if !shows[g.ID] && slices.ContainsFunc(ran, func(u vulns.Use) bool { return vulns.Covers(g, f.VulnID, f.Package, u) }) {
 				shows[g.ID] = true
 			}
 		}
-		if ig.hidden(f.VulnID, f.Package, at) {
+		if ig.Hidden(f.VulnID, f.Package, at) {
 			fd.Ignored = true
-			uncount(&row, f.Severity, f.FixedIn != "", f.Kev != 0)
+			vulns.Uncount(&row, f.Severity, f.FixedIn != "", f.Kev != 0)
 		} else {
 			counted = append(counted, fd)
 			if f.Severity >= int64(node.SeverityHigh) {
@@ -294,14 +287,14 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 	}
 	for _, g := range ignores {
 		if shows[g.ID] {
-			out.Ignores = append(out.Ignores, toVulnIgnoreRow(g))
+			out.Ignores = append(out.Ignores, vulns.RowToAPI(g))
 		}
 	}
-	out.Scan = toImageScan(row, name)
+	out.Scan = vulns.ToImageScan(row, name)
 	if out.Scan.State == apitypes.ScanQueued && out.Scan.Error == "" {
 		out.Scan.Error = c.scanWaitReason(ctx)(row.Production != 0)
 	}
-	out.Fixes = fixGroups(counted)
+	out.Fixes = vulns.FixGroups(counted)
 	return out, nil
 }
 
@@ -323,7 +316,7 @@ func (c *Core) ServiceVulnerabilities(ctx context.Context, a Actor, ref ServiceR
 		return apitypes.ImageDetail{}, notFound("release %d of %s has no scan; scan it with `dock scan %s -r %d`", r.Number, ss, ss.svc.Name, r.Number)
 	}
 	use := apitypes.ImageUse{Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, Release: r.Number}
-	return c.imageDetail(ctx, a, *r.ImageScanID, c.imageName(r.ImageRef, use), []vulnUse{{ss.project.ID, ss.svc.ID}})
+	return c.imageDetail(ctx, a, *r.ImageScanID, c.imageName(r.ImageRef, use), []vulns.Use{{Project: ss.project.ID, Service: ss.svc.ID}})
 }
 
 func (c *Core) scanRelease(ctx context.Context, ss svcScope, number int64) (store.Release, error) {
@@ -344,22 +337,22 @@ func (c *Core) OrgFindings(ctx context.Context, a Actor, production bool, minSev
 	if err := a.require(apitypes.ScopeRead, "reading vulnerabilities"); err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	rows, err := c.store.ListOrgFindings(ctx, store.ListOrgFindingsParams{OrgID: a.OrgID, MinSeverity: int64(severityLevel(minSeverity)), MaxRows: maxOrgFindings})
+	rows, err := c.store.ListOrgFindings(ctx, store.ListOrgFindingsParams{OrgID: a.OrgID, MinSeverity: int64(vulns.SeverityLevel(minSeverity)), MaxRows: maxOrgFindings})
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
-	ig, err := c.ignoresOf(ctx, a.OrgID)
+	ig, err := c.vulns.Ignores(ctx, a.OrgID)
 	if err != nil {
 		return apitypes.OrgFindings{}, err
 	}
 	out := apitypes.OrgFindings{Findings: []apitypes.OrgFinding{}}
 	for _, r := range rows {
 		prod := r.EnvKind == string(apitypes.KindProduction)
-		if !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) || production && !prod || ig.hides(r.VulnID, r.Package, vulnUse{r.ProjectID, r.ServiceID}) {
+		if !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) || production && !prod || ig.Hides(r.VulnID, r.Package, vulns.Use{Project: r.ProjectID, Service: r.ServiceID}) {
 			continue
 		}
 		out.Findings = append(out.Findings, apitypes.OrgFinding{
-			Finding: toFinding(r.Severity, r.VulnID, r.Package, r.Version, r.PkgType, r.FixedIn, r.Kev, r.Epss, 0),
+			Finding: vulns.ToFinding(r.Severity, r.VulnID, r.Package, r.Version, r.PkgType, r.FixedIn, r.Kev, r.Epss, 0),
 			Project: r.Project, Environment: r.Environment, Service: r.Service, Release: r.Number, Production: prod,
 		})
 	}
@@ -419,7 +412,7 @@ func (c *Core) ScanService(ctx context.Context, a Actor, ref ServiceRef, release
 		return apitypes.ImageScan{}, err
 	}
 	c.publishScan(ctx, row)
-	return toImageScan(row, c.imageName(r.ImageRef, use)), nil
+	return vulns.ToImageScan(row, c.imageName(r.ImageRef, use)), nil
 }
 
 func (c *Core) addReleaseScan(ctx context.Context, ss svcScope, r store.Release) error {
@@ -530,179 +523,6 @@ func (c *Core) SetScanning(ctx context.Context, a Actor, req apitypes.ScanningSe
 	return c.ScanningStatus(ctx, a)
 }
 
-func toImageScan(s store.ImageScan, name string) apitypes.ImageScan {
-	out := apitypes.ImageScan{
-		ID: s.ID, State: apitypes.ScanState(s.State), Image: name, Built: s.LocalRef != "", Digest: strings.TrimPrefix(s.ImageKey, "local:"),
-		Distro: s.Distro, Packages: int(s.Packages), Truncated: int(s.Truncated), WorstFix: apitypes.FixKind(s.WorstFix), Error: s.Error,
-		Critical: int(s.Critical), High: int(s.High), Medium: int(s.Medium), Low: int(s.Low), Other: int(s.Other), Fixable: int(s.Fixable), KEV: int(s.Kev),
-	}
-	if strings.HasPrefix(s.ImageKey, "release:") {
-		out.Digest = ""
-	}
-	if s.MatchedAt != nil {
-		out.ScannedAt = new(time.Unix(*s.MatchedAt, 0).UTC())
-	}
-	if s.DbBuiltAt != nil {
-		out.DatabaseBuilt = new(time.Unix(*s.DbBuiltAt, 0).UTC())
-	}
-	if s.BaseImage != "" {
-		out.Base = &apitypes.ImageBase{Image: s.BaseImage, Digest: s.BaseDigest, Moved: s.BaseMoved != 0, Latest: s.BaseLatest, Own: s.BaseDigest == s.ImageKey}
-		if s.BaseCheckedAt != nil {
-			out.Base.CheckedAt = new(time.Unix(*s.BaseCheckedAt, 0).UTC())
-		}
-	}
-	return out
-}
-
-func toFinding(sev int64, id, pkg, version, typ, fixed string, kev int64, epss float64, firstSeen int64) apitypes.Finding {
-	f := apitypes.Finding{
-		ID: id, Severity: severityName(node.Severity(sev)), Package: pkg, Version: version, Type: typ,
-		System: scans.SystemPackage(typ), FixedIn: fixed, KEV: kev != 0,
-	}
-	if epss >= 0 {
-		f.EPSS = &epss
-	}
-	if firstSeen > 0 {
-		f.FirstSeen = time.Unix(firstSeen, 0).UTC()
-	}
-	return f
-}
-
-func severityName(s node.Severity) apitypes.VulnSeverity {
-	switch s {
-	case node.SeverityCritical:
-		return apitypes.VulnCritical
-	case node.SeverityHigh:
-		return apitypes.VulnHigh
-	case node.SeverityMedium:
-		return apitypes.VulnMedium
-	case node.SeverityLow:
-		return apitypes.VulnLow
-	case node.SeverityNegligible:
-		return apitypes.VulnNegligible
-	default:
-		return apitypes.VulnUnknown
-	}
-}
-
-func severityLevel(s apitypes.VulnSeverity) node.Severity {
-	for l := node.SeverityCritical; l > node.SeverityUnknown; l-- {
-		if severityName(l) == s {
-			return l
-		}
-	}
-	return node.SeverityUnknown
-}
-
-func fixGroups(findings []apitypes.Finding) []apitypes.FixGroup {
-	groups := map[apitypes.FixKind]*apitypes.FixGroup{}
-	pkgs := map[apitypes.FixKind]map[[2]string]int{}
-	for _, f := range findings {
-		kind := apitypes.FixNone
-		switch {
-		case f.FixedIn == "":
-		case f.System:
-			kind = apitypes.FixRebuild
-		default:
-			kind = apitypes.FixUpgrade
-		}
-		g := groups[kind]
-		if g == nil {
-			g = &apitypes.FixGroup{Kind: kind, Packages: []apitypes.PackageFix{}}
-			groups[kind], pkgs[kind] = g, map[[2]string]int{}
-		}
-		addCount(&g.VulnCounts, f)
-		key := [2]string{f.Package, f.Version}
-		i, ok := pkgs[kind][key]
-		if !ok {
-			i = len(g.Packages)
-			pkgs[kind][key] = i
-			g.Packages = append(g.Packages, apitypes.PackageFix{Package: f.Package, Version: f.Version, Worst: f.Severity, Findings: []string{}})
-		}
-		p := &g.Packages[i]
-		p.Findings = append(p.Findings, f.ID)
-		p.KEV = p.KEV || f.KEV
-		if severityLevel(f.Severity) > severityLevel(p.Worst) {
-			p.Worst = f.Severity
-		}
-		if f.FixedIn != "" && (p.FixedIn == "" || versionLess(p.FixedIn, f.FixedIn)) {
-			p.FixedIn = f.FixedIn
-		}
-	}
-	out := make([]apitypes.FixGroup, 0, len(groups))
-	for _, g := range groups {
-		slices.SortStableFunc(g.Packages, func(x, y apitypes.PackageFix) int {
-			return cmp.Or(-cmp.Compare(severityLevel(x.Worst), severityLevel(y.Worst)), -cmp.Compare(len(x.Findings), len(y.Findings)), cmp.Compare(x.Package, y.Package))
-		})
-		out = append(out, *g)
-	}
-	slices.SortFunc(out, func(x, y apitypes.FixGroup) int {
-		if (x.Kind == apitypes.FixNone) != (y.Kind == apitypes.FixNone) {
-			return boolCmp(x.Kind == apitypes.FixNone)
-		}
-		return cmp.Or(-cmp.Compare(x.Critical, y.Critical), -cmp.Compare(x.High, y.High), -cmp.Compare(x.Medium, y.Medium), cmp.Compare(x.Kind, y.Kind))
-	})
-	return out
-}
-
-func boolCmp(b bool) int {
-	if b {
-		return 1
-	}
-	return -1
-}
-
-func addCount(n *apitypes.VulnCounts, f apitypes.Finding) {
-	switch f.Severity {
-	case apitypes.VulnCritical:
-		n.Critical++
-	case apitypes.VulnHigh:
-		n.High++
-	case apitypes.VulnMedium:
-		n.Medium++
-	case apitypes.VulnLow:
-		n.Low++
-	default:
-		n.Other++
-	}
-	if f.FixedIn != "" {
-		n.Fixable++
-	}
-	if f.KEV {
-		n.KEV++
-	}
-}
-
-func versionLess(a, b string) bool {
-	for a != "" && b != "" {
-		x, ra := versionPart(a)
-		y, rb := versionPart(b)
-		if x != y {
-			xd, yd := isDigits(x), isDigits(y)
-			if xd && yd {
-				x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
-				if len(x) != len(y) {
-					return len(x) < len(y)
-				}
-			}
-			return x < y
-		}
-		a, b = ra, rb
-	}
-	return len(a) < len(b)
-}
-
-func versionPart(s string) (string, string) {
-	digit := unicode.IsDigit(rune(s[0]))
-	i := 1
-	for i < len(s) && unicode.IsDigit(rune(s[i])) == digit {
-		i++
-	}
-	return s[:i], s[i:]
-}
-
-func isDigits(s string) bool { return s != "" && unicode.IsDigit(rune(s[0])) }
-
 // SBOMExport is a service's SBOM ready to send: its file name, and
 // Write, which streams it gzipped in the format asked for.
 type SBOMExport struct {
@@ -755,7 +575,7 @@ func (c *Core) ExportSBOM(ctx context.Context, a Actor, ref ServiceRef, release 
 	}
 	use := apitypes.ImageUse{Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, Release: r.Number}
 	img := sbom.Image{Name: c.imageName(r.ImageRef, use), Distro: scan.Distro, Tool: "dock " + version.Version, Created: now()}
-	if digest := toImageScan(scan, "").Digest; strings.HasPrefix(digest, "sha256:") {
+	if digest := vulns.ToImageScan(scan, "").Digest; strings.HasPrefix(digest, "sha256:") {
 		img.Digest = digest
 	}
 	return SBOMExport{Name: name, Write: func(w io.Writer) error {
@@ -767,4 +587,37 @@ func (c *Core) ExportSBOM(ctx context.Context, a Actor, ref ServiceRef, release 
 		zw := gzip.NewWriter(w)
 		return errors.Join(sbom.Convert(zw, io.LimitReader(zr, node.MaxSBOMBytes), format, img), zw.Close())
 	}}, nil
+}
+
+// VulnAlertSetting is the org's vulnerability alert setting, and whether
+// it has an alert channel to send alerts to. Scope: read.
+func (c *Core) VulnAlertSetting(ctx context.Context, a Actor) (apitypes.VulnAlertStatus, error) {
+	if err := a.require(apitypes.ScopeRead, "reading alert settings"); err != nil {
+		return apitypes.VulnAlertStatus{}, err
+	}
+	s, err := c.store.GetOrgVulnAlertStatus(ctx, a.OrgID)
+	return apitypes.VulnAlertStatus{
+		Alert:       apitypes.VulnAlerts(s.VulnAlerts),
+		HasChannels: s.HasChannels,
+	}, err
+}
+
+// SetVulnAlerts sets which new vulnerabilities in live images alert:
+// critical, high (and critical) or off. Open alerts follow at once.
+// Admins, like the channels.
+func (c *Core) SetVulnAlerts(ctx context.Context, a Actor, req apitypes.VulnAlertSettings) (apitypes.VulnAlertSettings, error) {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing alert settings"); err != nil {
+		return apitypes.VulnAlertSettings{}, err
+	}
+	switch req.Alert {
+	case apitypes.VulnAlertsCritical, apitypes.VulnAlertsHigh, apitypes.VulnAlertsOff:
+	default:
+		return apitypes.VulnAlertSettings{}, invalid("alert on critical, high or off, not %q", req.Alert)
+	}
+	if err := c.store.SetOrgVulnAlerts(ctx, store.SetOrgVulnAlertsParams{VulnAlerts: string(req.Alert), ID: a.OrgID}); err != nil {
+		return apitypes.VulnAlertSettings{}, err
+	}
+	c.audit(ctx, a, "alerts.vulns", nil, nil, "vulnerabilities", "vulnerability alerts: "+string(req.Alert))
+	c.vulns.Recheck(ctx, a.OrgID)
+	return req, nil
 }

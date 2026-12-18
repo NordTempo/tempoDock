@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/repoconfig"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -1239,8 +1240,8 @@ func (c *Core) GetRelease(ctx context.Context, a Actor, ref ServiceRef, number i
 	}
 	if r.ImageScanID != nil {
 		if scan, err := c.store.GetImageScan(ctx, *r.ImageScanID); err == nil {
-			scan = c.netScan1(ctx, ss.project.OrgID, scan, vulnUse{ss.project.ID, ss.svc.ID})
-			s := toImageScan(scan, r.ImageRef)
+			scan = c.vulns.NetOne(ctx, ss.project.OrgID, scan, vulns.Use{Project: ss.project.ID, Service: ss.svc.ID})
+			s := vulns.ToImageScan(scan, r.ImageRef)
 			out.Scan = &s
 		}
 	}

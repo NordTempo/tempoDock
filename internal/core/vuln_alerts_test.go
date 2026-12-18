@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -84,8 +86,7 @@ func TestRecheckVulnAlertsFixedQueries(t *testing.T) {
 			}
 			for _, u := range uses {
 				if u.ServiceID == h.serviceID(ref) {
-					h.c.raiseVulnAlert(h.ctx, vulnAlertKey+alertServiceKey(u.ServiceID, "", "", ""), scan.ID, u, found,
-						func(store.ListScanFindingsAtLeastRow) bool { return true })
+					h.c.alerting.Raise(h.ctx, vulns.Signal(scan.ID, u, found), time.Now())
 				}
 			}
 			if _, ok := h.vulnAlert(ref); !ok {
@@ -97,9 +98,9 @@ func TestRecheckVulnAlertsFixedQueries(t *testing.T) {
 		// which waitScan waited for) used the org's level; a recheck brings
 		// each alert to the state a recheck leaves, so the counted one reads
 		// its steady path.
-		h.c.recheckVulnAlerts(h.ctx, 1)
+		h.c.vulns.Recheck(h.ctx, 1)
 		before := db.n.Load()
-		h.c.recheckVulnAlerts(countCalls(h.ctx), 1)
+		h.c.vulns.Recheck(countCalls(h.ctx), 1)
 		return db.n.Load() - before
 	}
 	one, six := recheck(1), recheck(6)
