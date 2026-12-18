@@ -25,7 +25,8 @@ const day = 86_400_000;
  * with since=seen (the route loads it), then held to the time that
  * returned, so marking seen (once, on arrival with nothing picked)
  * doesn't empty the page while you read it. Earlier widens the window a
- * day at a time. Undefined until the list is in.
+ * day at a time. Undefined until the list is in; a list that fails
+ * throws to the route's error page.
  */
 export function useChanges(filter: ErrorFilter) {
   const markSeen = useMarkErrorsSeen();
@@ -35,10 +36,12 @@ export function useChanges(filter: ErrorFilter) {
     seenAt?: string;
     ids: Set<number>;
   }>();
-  const list = useQuery({
+  const query = useQuery({
     ...errorsQuery({ ...filter, since: held?.since ?? "seen" }),
     placeholderData: keepPreviousData,
-  }).data;
+    throwOnError: true,
+  });
+  const list = query.data;
   if (!held && list?.since) {
     const ids = (list.issues ?? []).filter((i) => i.changed).map((i) => i.id);
     setHeld({
@@ -57,13 +60,17 @@ export function useChanges(filter: ErrorFilter) {
   const seenAt = held?.seenAt ?? list.seen_at;
   return {
     list,
+    loading: query.isPlaceholderData,
     since:
       since !== (held?.first ?? since)
         ? `Since ${when(Date.parse(since))}`
         : seenAt
           ? `Since you looked ${ago(seenAt)}`
           : "In the last 24 hours",
-    changed: (i: ErrorIssue) => !!i.changed || !!held?.ids.has(i.id),
+    changed: (i: ErrorIssue) =>
+      i.state !== "resolved" &&
+      i.state !== "ignored" &&
+      (!!i.changed || !!held?.ids.has(i.id)),
     earlier: () =>
       held &&
       setHeld({
@@ -77,9 +84,17 @@ type Item =
   | { at: number; key: string; issue: ErrorIssue }
   | { at: number; key: string; releases: ErrorRelease[] };
 
-/** When an issue changed: its spike began, it came back, or it began. */
+const hour = 3_600_000;
+
+/**
+ * When an issue changed: it began, it came back, or its spike's first
+ * hour ended (or now, within that hour), so a spike sorts after a release
+ * in the same hour.
+ */
 const changedAt = (i: ErrorIssue) =>
-  Date.parse(i.spike?.since ?? i.regressed_at ?? i.first_seen);
+  i.spike
+    ? Math.min(Date.parse(i.spike.since) + hour, Date.now())
+    : Date.parse(i.regressed_at ?? i.first_seen);
 
 /**
  * What changed (ADR 2026-12-18-errors-page-shows-what-changed): new
@@ -96,14 +111,17 @@ export function ChangesView({
   filter: ErrorFilter;
   onFilter: (next: ErrorFilter) => void;
 }) {
-  const { list, since, changed, earlier } = changes;
+  const { list, loading, since, changed, earlier } = changes;
   const [open, setOpen] = useState(false);
   const issues = list.issues ?? [];
   const fresh = issues.filter(changed);
   const rest = issues.filter((i) => !changed(i));
   const items = feed(fresh, list.releases ?? []);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div
+      className={`flex min-w-0 flex-col gap-3 ${loading ? "opacity-60" : ""}`}
+      aria-busy={loading}
+    >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
         <span>{since}</span>
         <span className={fresh.length ? "text-fail" : "text-mut"}>
@@ -160,8 +178,9 @@ export function ChangesView({
 }
 
 /**
- * The changed issues and the releases, newest first; releases with no
- * change between them share a line, as a deploy of several services does.
+ * The changed issues and the releases, newest first; releases that went
+ * live within minutes of each other with no change between them share a
+ * line, as a deploy of several services does.
  */
 function feed(fresh: ErrorIssue[], releases: ErrorRelease[]): Item[] {
   const events = [
@@ -172,7 +191,7 @@ function feed(fresh: ErrorIssue[], releases: ErrorRelease[]): Item[] {
   for (const e of events) {
     const last = out.at(-1);
     if ("issue" in e) out.push({ ...e, key: `i${e.issue.id}` });
-    else if (last && "releases" in last) {
+    else if (last && "releases" in last && last.at - e.at <= together) {
       last.releases.push(e.release);
       last.at = e.at;
     } else
@@ -184,6 +203,8 @@ function feed(fresh: ErrorIssue[], releases: ErrorRelease[]): Item[] {
   }
   return out;
 }
+
+const together = 10 * 60_000;
 
 function foldText(rest: ErrorIssue[]) {
   const open = rest.filter(

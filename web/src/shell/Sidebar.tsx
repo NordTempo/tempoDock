@@ -575,6 +575,7 @@ function ErrorCount() {
   if (n === 0) return null;
   return (
     <span className="ml-1 text-2xs text-fail">
+      <span className="sr-only">, </span>
       {n}
       <span className="sr-only"> changed</span>
     </span>

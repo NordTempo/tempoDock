@@ -16,8 +16,10 @@ export const Route = createFileRoute("/_app/$org/errors")({
     all: s.all === true || s.all === "1" || undefined,
   }),
   loaderDeps: ({ search }) => search,
-  loader: ({ context: { queryClient }, deps }) =>
-    queryClient.fetchQuery(errorsQuery({ ...deps, since: "seen" })),
+  loader: ({ context: { queryClient }, deps, cause }) =>
+    cause === "stay"
+      ? undefined
+      : queryClient.fetchQuery(errorsQuery({ ...deps, since: "seen" })),
   component: Errors,
 });
 
