@@ -233,23 +233,20 @@ func TestErrorIgnore(t *testing.T) {
 	}
 }
 
-// An issue is new in the release it first appeared in, or for a day;
-// after both it is ongoing.
+// An issue is new for its first day, even in the release it started in;
+// after that it is ongoing.
 func TestErrorState(t *testing.T) {
 	at := time.Now()
 	for _, tc := range []struct {
-		first, active int64
-		age           time.Duration
-		want          apitypes.ErrorState
+		age  time.Duration
+		want apitypes.ErrorState
 	}{
-		{first: 3, active: 3, age: 48 * time.Hour, want: apitypes.ErrorNew},
-		{first: 3, active: 4, age: time.Hour, want: apitypes.ErrorNew},
-		{first: 3, active: 4, age: 25 * time.Hour, want: apitypes.ErrorOngoing},
-		{first: 0, active: 0, age: 25 * time.Hour, want: apitypes.ErrorOngoing},
+		{age: time.Hour, want: apitypes.ErrorNew},
+		{age: 25 * time.Hour, want: apitypes.ErrorOngoing},
 	} {
-		r := issueRow{FirstRelease: tc.first, ActiveRelease: tc.active, FirstSeen: at.Add(-tc.age)}
+		r := issueRow{FirstRelease: 3, LastRelease: 3, FirstSeen: at.Add(-tc.age)}
 		if got := errorState(r, at); got != tc.want {
-			t.Errorf("first %d, active %d, %s old: %s, want %s", tc.first, tc.active, tc.age, got, tc.want)
+			t.Errorf("%s old: %s, want %s", tc.age, got, tc.want)
 		}
 	}
 }

@@ -87,7 +87,7 @@ decided.
 | [0059](0059-analytics-area-and-slimmer-service-page.md) | An Analytics area, a slimmer service page, project settings and uptime checks that set themselves up | accepted; superseded in part by [0076](0076-service-page-in-nine-tabs.md) |
 | [0060](0060-invite-links-signed-out.md) | Invite links work signed out, with a sign-up step | accepted; amended by [0065](0065-sign-in-is-the-platforms.md), [0079](0079-dock-sends-its-own-email.md) |
 | [0061](0061-one-restore-model.md) | One restore model: restore points, a restored service, and switching to it | accepted; amended by [0093](0093-point-in-time-restore.md) |
-| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | accepted; superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md), [0115](0115-data-access-in-grants.md); amended by [0064](0064-changing-an-org-slug.md), [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
+| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | accepted; superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md), [0115](0115-data-access-in-grants.md), [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md); amended by [0064](0064-changing-an-org-slug.md), [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
 | [0063](0063-moves-without-downtime-and-server-drains.md) | Moves without downtime, and draining a server | accepted; amended by [0091](0091-switches-without-reloads.md) |
 | [0064](0064-changing-an-org-slug.md) | Changing an organization's slug | accepted |
 | [0065](0065-sign-in-is-the-platforms.md) | Sign-in is the platform's | accepted; amended by [0081](0081-named-identity-providers.md) |
@@ -181,6 +181,7 @@ decided.
 | [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
 | [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
+| [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
 
 ## Template

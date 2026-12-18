@@ -143,27 +143,23 @@ func (q *Queries) CreateErrorIssue(ctx context.Context, arg CreateErrorIssuePara
 
 const getErrorIssue = `-- name: GetErrorIssue :one
 SELECT error_issues.id, error_issues.org_id, error_issues.project_id, error_issues.environment_id, error_issues.service_id, error_issues.fingerprint, error_issues.source, error_issues.title, error_issues.culprit, error_issues.sample, error_issues.count, error_issues.first_seen, error_issues.last_seen, error_issues.first_release, error_issues.last_release, error_issues.resolved_at, error_issues.resolved_by, error_issues.regressed_at, error_issues.ignored_at, error_issues.ignored_by, p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release,
        CAST(s.archived_at IS NOT NULL OR e.archived_at IS NOT NULL OR p.archived_at IS NOT NULL AS INTEGER) AS archived
 FROM error_issues
 JOIN services s ON s.id = error_issues.service_id
 JOIN environments e ON e.id = error_issues.environment_id
 JOIN projects p ON p.id = error_issues.project_id
-LEFT JOIN releases r ON r.service_id = error_issues.service_id AND r.status = 'active'
 WHERE error_issues.id = +?
 `
 
 type GetErrorIssueRow struct {
-	ErrorIssue    ErrorIssue
-	Project       string
-	Environment   string
-	Service       string
-	ActiveRelease int64
-	Archived      int64
+	ErrorIssue  ErrorIssue
+	Project     string
+	Environment string
+	Service     string
+	Archived    int64
 }
 
-// One issue with its sample, where it is and its service's active
-// release number.
+// One issue with its sample and where it is.
 func (q *Queries) GetErrorIssue(ctx context.Context, id int64) (GetErrorIssueRow, error) {
 	row := q.db.QueryRowContext(ctx, getErrorIssue, id)
 	var i GetErrorIssueRow
@@ -191,7 +187,6 @@ func (q *Queries) GetErrorIssue(ctx context.Context, id int64) (GetErrorIssueRow
 		&i.Project,
 		&i.Environment,
 		&i.Service,
-		&i.ActiveRelease,
 		&i.Archived,
 	)
 	return i, err
@@ -310,15 +305,13 @@ func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssuePara
 const listErrorFacets = `-- name: ListErrorFacets :many
 SELECT i.service_id, i.project_id, i.environment_id, p.name AS project, e.name AS environment, s.name AS service,
        count(*) AS issues,
-       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen >= ?1
-                OR (i.first_release != 0 AND i.first_release = coalesce(r.number, 0))) AS INTEGER) AS new_issues,
+       CAST(sum(i.regressed_at IS NOT NULL OR i.first_seen > ?1) AS INTEGER) AS new_issues,
        CAST(sum((SELECT coalesce(sum(c.count), 0) FROM error_counts c
                  WHERE c.issue_id = i.id AND c.hour >= +?2)) AS INTEGER) AS events
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.org_id = +?3 AND i.resolved_at IS NULL
   AND (CAST(?4 AS TEXT) = '' OR e.name = CAST(?4 AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
@@ -345,9 +338,8 @@ type ListErrorFacetsRow struct {
 }
 
 // An org's open issues per live service: how many, how many are new or
-// regressed (first seen since new_since, or in the service's active
-// release), and their errors since since_hour. environment ” is every
-// environment.
+// regressed (first seen since new_since), and their errors since
+// since_hour. environment ” is every environment.
 func (q *Queries) ListErrorFacets(ctx context.Context, arg ListErrorFacetsParams) ([]ListErrorFacetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listErrorFacets,
 		arg.NewSince,
@@ -547,13 +539,11 @@ func (q *Queries) ListOrgErrorCounts(ctx context.Context, arg ListOrgErrorCounts
 const listOrgErrorIssues = `-- name: ListOrgErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.org_id = +?1
   AND (CAST(?2 AS TEXT) = '' OR e.name = CAST(?2 AS TEXT))
   AND (CAST(?3 AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(?3 AS INTEGER) = 1))
@@ -591,7 +581,6 @@ type ListOrgErrorIssuesRow struct {
 	Project       string
 	Environment   string
 	Service       string
-	ActiveRelease int64
 }
 
 // An org's issues in live services, last seen first, without samples.
@@ -633,7 +622,6 @@ func (q *Queries) ListOrgErrorIssues(ctx context.Context, arg ListOrgErrorIssues
 			&i.Project,
 			&i.Environment,
 			&i.Service,
-			&i.ActiveRelease,
 		); err != nil {
 			return nil, err
 		}
@@ -651,13 +639,11 @@ func (q *Queries) ListOrgErrorIssues(ctx context.Context, arg ListOrgErrorIssues
 const listProjectErrorIssues = `-- name: ListProjectErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.project_id = +?1
   AND (CAST(?2 AS TEXT) = '' OR e.name = CAST(?2 AS TEXT))
   AND (CAST(?3 AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(?3 AS INTEGER) = 1))
@@ -695,7 +681,6 @@ type ListProjectErrorIssuesRow struct {
 	Project       string
 	Environment   string
 	Service       string
-	ActiveRelease int64
 }
 
 // ListOrgErrorIssues for one project.
@@ -735,7 +720,6 @@ func (q *Queries) ListProjectErrorIssues(ctx context.Context, arg ListProjectErr
 			&i.Project,
 			&i.Environment,
 			&i.Service,
-			&i.ActiveRelease,
 		); err != nil {
 			return nil, err
 		}
@@ -753,13 +737,11 @@ func (q *Queries) ListProjectErrorIssues(ctx context.Context, arg ListProjectErr
 const listServiceErrorIssues = `-- name: ListServiceErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
-       p.name AS project, e.name AS environment, s.name AS service,
-       CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
+       p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
 JOIN environments e ON e.id = i.environment_id
 JOIN projects p ON p.id = i.project_id
-LEFT JOIN releases r ON r.service_id = i.service_id AND r.status = 'active'
 WHERE i.service_id = +?1
   AND (CAST(?2 AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(?2 AS INTEGER) = 1))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
@@ -795,7 +777,6 @@ type ListServiceErrorIssuesRow struct {
 	Project       string
 	Environment   string
 	Service       string
-	ActiveRelease int64
 }
 
 // ListOrgErrorIssues for one service.
@@ -830,7 +811,6 @@ func (q *Queries) ListServiceErrorIssues(ctx context.Context, arg ListServiceErr
 			&i.Project,
 			&i.Environment,
 			&i.Service,
-			&i.ActiveRelease,
 		); err != nil {
 			return nil, err
 		}

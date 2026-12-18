@@ -225,7 +225,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 		ResolvedAt: i.ResolvedAt, ResolvedBy: i.ResolvedBy, RegressedAt: i.RegressedAt,
 		IgnoredAt: i.IgnoredAt, IgnoredBy: i.IgnoredBy,
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
-		Project: r.Project, Environment: r.Environment, Service: r.Service, ActiveRelease: r.ActiveRelease,
+		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
 	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, t), Sample: i.Sample}, nil
 }
@@ -344,7 +344,7 @@ func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 		return apitypes.ErrorResolved
 	case r.RegressedAt != nil:
 		return apitypes.ErrorRegressed
-	case r.FirstRelease != 0 && r.FirstRelease == r.ActiveRelease, t.Sub(r.FirstSeen) < errorNewFor:
+	case t.Sub(r.FirstSeen) < errorNewFor:
 		return apitypes.ErrorNew
 	}
 	return apitypes.ErrorOngoing
