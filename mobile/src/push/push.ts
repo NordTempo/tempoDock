@@ -98,9 +98,15 @@ export function usePush(accounts: readonly Account[] | undefined) {
       accounts,
       response.actionIdentifier,
     );
-    if (typeof target === "object" && "web" in target)
-      void WebBrowser.openBrowserAsync(target.web);
-    else if (target) router.push(target);
+    if (!target) return;
+    void (async () => {
+      await Promise.resolve()
+        .then(() => WebBrowser.dismissBrowser())
+        .catch(() => undefined);
+      if (typeof target === "object" && "web" in target)
+        await WebBrowser.openBrowserAsync(target.web);
+      else router.push(target);
+    })();
   }, [response, accounts]);
 }
 
