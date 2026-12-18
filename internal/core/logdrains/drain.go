@@ -33,8 +33,13 @@ func (d *Drain) Config() Config { return d.cfg }
 func (d *Drain) Close() { d.cancel() }
 
 // Test sends r alone, once and without retries, and records how it went
-// in the drain's status like any delivery.
+// in the drain's status like any delivery. It ends with ctx or with the
+// drain.
 func (d *Drain) Test(ctx context.Context, r Record) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(d.ctx, func() { d.svc.d.Safely("ending a log drain's test", func() { cancel() }) })
+	defer stop()
 	if err := d.svc.deliver(ctx, d, []Record{r}, nil); err != nil {
 		d.failed(err)
 		return err
