@@ -1,5 +1,6 @@
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import type { Account } from "../api/accounts.ts";
@@ -60,7 +61,7 @@ async function pushToken(ask: boolean): Promise<string | undefined> {
  * Registers this phone for pushes with every signed-in account: all of
  * them at launch, and each one as it signs in. Permission is asked for
  * after a sign-in, never at launch. A tapped push opens the screen it is
- * about; Approve or Deny on one opens its alert to decide there, behind
+ * about, an error alert's issue page in the browser; Approve or Deny on one opens its alert to decide there, behind
  * Face ID. Call once, from the root layout, on a build that can push.
  */
 export function usePush(accounts: readonly Account[] | undefined) {
@@ -94,10 +95,18 @@ export function usePush(accounts: readonly Account[] | undefined) {
     Notifications.clearLastNotificationResponse();
     const target = pushTarget(
       response.notification.request.content.data,
-      accounts.map((a) => a.key),
+      accounts,
       response.actionIdentifier,
     );
-    if (target) router.push(target);
+    if (!target) return;
+    void (async () => {
+      await Promise.resolve()
+        .then(() => WebBrowser.dismissBrowser())
+        .catch(() => undefined);
+      if (typeof target === "object" && "web" in target)
+        await WebBrowser.openBrowserAsync(target.web);
+      else router.push(target);
+    })();
   }, [response, accounts]);
 }
 
