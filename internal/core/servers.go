@@ -15,6 +15,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/registry"
@@ -205,7 +206,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
 		if base != "" {
-			if base, err = normalizeHostname(base); err != nil {
+			if base, err = hostnames.Normalize(base); err != nil {
 				return apitypes.Server{}, err
 			}
 		}

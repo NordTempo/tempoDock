@@ -20,6 +20,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -319,7 +320,7 @@ func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (p
 			continue
 		}
 		n = strings.ToLower(n)
-		if _, err := normalizeHostname(strings.TrimPrefix(n, "*.")); err == nil && !slices.Contains(names, n) {
+		if _, err := hostnames.Normalize(strings.TrimPrefix(n, "*.")); err == nil && !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
@@ -450,7 +451,7 @@ func (c *Core) AddCertificate(ctx context.Context, a Actor, req apitypes.AddCert
 		return apitypes.Certificate{}, err
 	}
 	if req.Domain != "" {
-		host, err := normalizeHostname(req.Domain)
+		host, err := hostnames.Normalize(req.Domain)
 		if err != nil {
 			return apitypes.Certificate{}, err
 		}

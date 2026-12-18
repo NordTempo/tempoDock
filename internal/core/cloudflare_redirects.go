@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
+	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (c *Core) AddCloudflareRedirect(ctx context.Context, a Actor, platform bool
 	if err != nil {
 		return apitypes.CloudflareRedirect{}, err
 	}
-	host, err := normalizeHostname(req.Hostname)
+	host, err := hostnames.Normalize(req.Hostname)
 	if err != nil {
 		return apitypes.CloudflareRedirect{}, err
 	}
