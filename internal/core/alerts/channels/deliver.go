@@ -79,6 +79,9 @@ func (s *Service) Remind(ctx context.Context, now time.Time) {
 			continue
 		}
 		ch := d.AlertChannel
+		if alerts.AboutErrors(apitypes.AlertKind(a.Kind)) && !ch.Errors {
+			continue
+		}
 		if err := s.d.Store.AddAlertNotice(ctx, store.AddAlertNoticeParams{AlertID: a.ID, ChannelID: ch.ID, NotifiedAt: now.Unix()}); err != nil {
 			s.d.Log.Error("alerts: record notice", "err", err)
 			continue
