@@ -31,10 +31,29 @@ func registerErrors(s *Server, a huma.API) {
 		Service     string `query:"service" doc:"Only this service's issues; needs project and environment"`
 		State       string `query:"state" enum:"open,resolved,all" default:"open" doc:"open: not resolved; resolved includes ignored ones"`
 		Limit       int    `query:"limit" default:"200" minimum:"1" maximum:"500" doc:"How many issues at most"`
+		Since       string `query:"since" doc:"RFC 3339 time or a duration like 24h: adds the releases that went live since then"`
 	}) (*out[apitypes.ErrorList], error) {
+		since, err := parseSince(in.Since)
+		if err != nil {
+			return nil, err
+		}
 		return reply(s.core.ListErrors(ctx, actor, core.ErrorFilter{
-			Project: in.Project, Environment: in.Environment, Service: in.Service, State: in.State, Limit: in.Limit,
+			Project: in.Project, Environment: in.Environment, Service: in.Service, State: in.State, Limit: in.Limit, Since: since,
 		}))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-error-changes", Method: http.MethodGet, Path: Prefix + "/errors/changes",
+		Summary: "Count what changed in the errors", Tags: tags,
+		Description: "Your seen time on the Errors page, and how many open issues are new, came back or began to spike since then (since 24 hours ago if you never looked). Scope: read.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.ErrorChanges], error) {
+		return reply(s.core.ErrorChanges(ctx, actor))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "mark-errors-seen", Method: http.MethodPost, Path: Prefix + "/errors/seen",
+		Summary: "Mark the errors seen", Tags: tags,
+		Description: "Moves your seen time on the Errors page to now, so its changes count from here. For a person, or a token of one. Scope: read.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.ErrorChanges], error) {
+		return reply(s.core.MarkErrorsSeen(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-error", Method: http.MethodGet, Path: Prefix + "/errors/{id}",

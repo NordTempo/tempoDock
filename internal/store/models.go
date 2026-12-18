@@ -621,6 +621,12 @@ type ErrorIssue struct {
 	IgnoredBy     string
 }
 
+type ErrorSeen struct {
+	UserID int64
+	OrgID  int64
+	SeenAt time.Time
+}
+
 type GitConnection struct {
 	ID              int64
 	ServiceID       int64

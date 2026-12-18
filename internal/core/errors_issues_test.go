@@ -580,3 +580,51 @@ func TestFailedReleaseErrorsKeepTheRealOnes(t *testing.T) {
 		t.Fatalf("in the live release: %d alerts, issues %q; want 1 alert and 3 issues", len(events), titles())
 	}
 }
+
+// A person's changes count from their seen time, or the last day if they
+// never looked; marking seen clears them until an issue is new again.
+// Seen times are per person, and the list carries the releases that went
+// live since a time.
+func TestErrorChangesSinceSeen(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	rel := h.deploy(web, "app:1")
+	h.sinkError(web, "db down", time.Now())
+	h.errorsFor(ErrorFilter{}, 1)
+
+	ada := h.in(h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeRead}), "test")
+	bob := h.in(h.member("bob@x", map[string]apitypes.Scope{"test": apitypes.ScopeRead}), "test")
+	changes := func(a Actor, want int) apitypes.ErrorChanges {
+		t.Helper()
+		got, err := h.c.ErrorChanges(h.ctx, a)
+		if err != nil || got.Changes != want {
+			t.Fatalf("changes = %+v, %v; want %d", got, err, want)
+		}
+		return got
+	}
+	if got := changes(ada, 1); got.SeenAt != nil {
+		t.Fatalf("never looked, seen at %v", got.SeenAt)
+	}
+	seen, err := h.c.MarkErrorsSeen(h.ctx, ada)
+	if err != nil || seen.SeenAt == nil {
+		t.Fatalf("mark seen = %+v, %v", seen, err)
+	}
+	changes(ada, 0)
+	changes(bob, 1)
+
+	h.sinkError(web, "cart total is NaN", time.Now().Add(time.Second))
+	h.errorsFor(ErrorFilter{}, 2)
+	changes(ada, 1)
+
+	if _, err := h.c.MarkErrorsSeen(h.ctx, testSystem); CodeOf(err) != apitypes.CodeValidation {
+		t.Fatalf("the system marked errors seen: %v", err)
+	}
+
+	list, err := h.c.ListErrors(h.ctx, ada, ErrorFilter{Since: time.Now().Add(-time.Hour)})
+	if err != nil || len(list.Releases) != 1 || list.Releases[0].Number != rel.Number || list.Releases[0].Service != "web" {
+		t.Fatalf("releases since an hour ago = %+v, %v", list.Releases, err)
+	}
+	if list, _ := h.c.ListErrors(h.ctx, ada, ErrorFilter{}); list.Releases != nil {
+		t.Fatalf("releases without since = %+v", list.Releases)
+	}
+}

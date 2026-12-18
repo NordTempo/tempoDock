@@ -9325,6 +9325,30 @@
         ],
         "type": "object"
       },
+      "ErrorChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seen_at": {
+            "description": "When you last opened the Errors page with nothing picked; absent if never, and for a token of no one",
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "description": "What changes count from: seen_at, or 24 hours ago without one",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "changes"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -9488,6 +9512,10 @@
           "project": {
             "type": "string"
           },
+          "regressed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "resolved_at": {
             "format": "date-time",
             "type": "string"
@@ -9600,6 +9628,10 @@
           "project": {
             "type": "string"
           },
+          "regressed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "resolved_at": {
             "format": "date-time",
             "type": "string"
@@ -9686,6 +9718,15 @@
               "null"
             ]
           },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "truncated": {
             "type": "boolean"
           }
@@ -9735,6 +9776,40 @@
         "required": [
           "at",
           "path"
+        ],
+        "type": "object"
+      },
+      "ErrorRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "live_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "project": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "service",
+          "number",
+          "source",
+          "live_at"
         ],
         "type": "object"
       },
@@ -38397,6 +38472,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "RFC 3339 time or a duration like 24h: adds the releases that went live since then",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "RFC 3339 time or a duration like 24h: adds the releases that went live since then",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -38490,6 +38575,216 @@
           }
         ],
         "summary": "List error issues",
+        "tags": [
+          "errors"
+        ]
+      }
+    },
+    "/api/v1/errors/changes": {
+      "get": {
+        "description": "Your seen time on the Errors page, and how many open issues are new, came back or began to spike since then (since 24 hours ago if you never looked). Scope: read.",
+        "operationId": "get-error-changes",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorChanges"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Count what changed in the errors",
+        "tags": [
+          "errors"
+        ]
+      }
+    },
+    "/api/v1/errors/seen": {
+      "post": {
+        "description": "Moves your seen time on the Errors page to now, so its changes count from here. For a person, or a token of one. Scope: read.",
+        "operationId": "mark-errors-seen",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorChanges"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mark the errors seen",
         "tags": [
           "errors"
         ]

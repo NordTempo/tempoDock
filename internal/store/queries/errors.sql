@@ -183,3 +183,24 @@ JOIN services ON services.environment_id = environments.id
 JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
 JOIN projects ON projects.id = environments.project_id
 WHERE environments.server_id = +? AND releases.container_id != '';
+
+-- name: GetErrorSeen :one
+SELECT seen_at FROM error_seen WHERE user_id = +? AND org_id = +?;
+
+-- name: SetErrorSeen :exec
+INSERT INTO error_seen (user_id, org_id, seen_at) VALUES (?, ?, ?)
+ON CONFLICT (user_id, org_id) DO UPDATE SET seen_at = excluded.seen_at;
+
+-- name: ListOrgReleasesLive :many
+-- The releases of an org's live services that went live since a time,
+-- newest first: what the Errors page shows its changes next to.
+SELECT r.number, r.source, r.finished_at, e.project_id, s.environment_id,
+       p.name AS project, e.name AS environment, s.name AS service
+FROM releases r
+JOIN services s ON s.id = r.service_id
+JOIN environments e ON e.id = s.environment_id
+JOIN projects p ON p.id = e.project_id
+WHERE p.org_id = +sqlc.arg(org_id) AND r.finished_at >= sqlc.arg(since) AND r.status IN ('active', 'superseded')
+  AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+ORDER BY r.finished_at DESC
+LIMIT +sqlc.arg(max_rows);

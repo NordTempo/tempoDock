@@ -28,6 +28,8 @@ const (
 	errorSpikeMin   = 20
 	errorSpikeTimes = 10
 
+	maxErrorReleases = 100
+
 	errorQuietFor = 7 * 24 * time.Hour
 	errorKeepFor  = 30 * 24 * time.Hour
 )
@@ -42,6 +44,8 @@ type ErrorFilter struct {
 	// Limit is how many issues at most: defaultErrorList by default,
 	// maxErrorList at most.
 	Limit int
+	// Since, when set, adds the releases that went live since then.
+	Since time.Time
 }
 
 var errorStates = map[string]int64{"": 1, "open": 1, "resolved": 2, "all": 0}
@@ -133,6 +137,11 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 				Project: r.Project, Environment: r.Environment, Service: r.Service,
 				Issues: int(r.Issues), New: int(r.NewIssues), Events: r.Events,
 			})
+		}
+	}
+	if !f.Since.IsZero() {
+		if out.Releases, err = c.releasesLive(ctx, a, f.Since); err != nil {
+			return apitypes.ErrorList{}, err
 		}
 	}
 	slices.SortFunc(out.Facets, func(x, y apitypes.ErrorFacet) int {
@@ -444,7 +453,7 @@ func toErrorIssue(r issueRow, trend []int64, week int64, t time.Time) apitypes.E
 		Title: r.Title, Culprit: r.Culprit, Project: r.Project, Environment: r.Environment, Service: r.Service,
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		FirstRelease: r.FirstRelease, LastRelease: r.LastRelease, ResolvedAt: r.ResolvedAt, ResolvedBy: r.ResolvedBy,
-		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy,
+		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy, RegressedAt: r.RegressedAt,
 		Spike: spike,
 	}
 }
@@ -463,4 +472,87 @@ func (c *Core) retainErrors(ctx context.Context, t time.Time) (resolved, pruned 
 func (c *Core) releaseNewErrors(ctx context.Context, serviceID, number int64) (int, error) {
 	n, err := c.store.CountReleaseNewErrors(ctx, store.CountReleaseNewErrorsParams{ServiceID: serviceID, FirstRelease: number})
 	return int(n), err
+}
+
+// What changed since a person last looked at their org's errors (ADR
+// 2026-12-18-errors-page-shows-what-changed).
+
+// ErrorChanges returns the actor's seen time in its org and how many of
+// its open issues are new, came back or began to spike since then: since
+// 24 hours ago for a person who never looked and a token of no one.
+func (c *Core) ErrorChanges(ctx context.Context, a Actor) (apitypes.ErrorChanges, error) {
+	if err := a.require(apitypes.ScopeRead, "reading errors"); err != nil {
+		return apitypes.ErrorChanges{}, err
+	}
+	out := apitypes.ErrorChanges{Since: now().Add(-errorNewFor).UTC()}
+	if a.UserID != 0 && a.OrgID != 0 {
+		seen, err := c.store.GetErrorSeen(ctx, store.GetErrorSeenParams{UserID: a.UserID, OrgID: a.OrgID})
+		if err != nil && !store.IsNotFound(err) {
+			return out, err
+		}
+		if err == nil {
+			out.SeenAt, out.Since = &seen, seen
+		}
+	}
+	list, err := c.ListErrors(ctx, a, ErrorFilter{})
+	if err != nil {
+		return out, err
+	}
+	for _, i := range list.Issues {
+		if errorChanged(i, out.Since) {
+			out.Changes++
+		}
+	}
+	return out, nil
+}
+
+// MarkErrorsSeen moves the person's seen time in the actor's org to now
+// and returns it, with no changes left.
+func (c *Core) MarkErrorsSeen(ctx context.Context, a Actor) (apitypes.ErrorChanges, error) {
+	if err := a.require(apitypes.ScopeRead, "reading errors"); err != nil {
+		return apitypes.ErrorChanges{}, err
+	}
+	if a.UserID == 0 || a.OrgID == 0 {
+		return apitypes.ErrorChanges{}, invalid("only a person in an organization has a seen time for its errors")
+	}
+	t := now().UTC()
+	if err := c.store.SetErrorSeen(ctx, store.SetErrorSeenParams{UserID: a.UserID, OrgID: a.OrgID, SeenAt: t}); err != nil {
+		return apitypes.ErrorChanges{}, err
+	}
+	return apitypes.ErrorChanges{SeenAt: &t, Since: t}, nil
+}
+
+// errorChanged says an open issue is new, came back or began to spike
+// after t.
+func errorChanged(i apitypes.ErrorIssue, t time.Time) bool {
+	switch {
+	case i.State == apitypes.ErrorResolved || i.State == apitypes.ErrorIgnored:
+		return false
+	case i.FirstSeen.After(t):
+		return true
+	case i.RegressedAt != nil && i.RegressedAt.After(t):
+		return true
+	}
+	return i.Spike != nil && i.Spike.Since.After(t)
+}
+
+// releasesLive returns the releases of the org's services the actor sees
+// that went live since a time, newest first.
+func (c *Core) releasesLive(ctx context.Context, a Actor, since time.Time) ([]apitypes.ErrorRelease, error) {
+	since = since.UTC()
+	rows, err := c.store.ListOrgReleasesLive(ctx, store.ListOrgReleasesLiveParams{OrgID: a.OrgID, Since: &since, MaxRows: maxErrorReleases})
+	if err != nil {
+		return nil, err
+	}
+	out := []apitypes.ErrorRelease{}
+	for _, r := range rows {
+		if r.FinishedAt == nil || !a.canSee(a.OrgID, r.ProjectID, r.EnvironmentID) {
+			continue
+		}
+		out = append(out, apitypes.ErrorRelease{
+			Project: r.Project, Environment: r.Environment, Service: r.Service,
+			Number: r.Number, Source: r.Source, LiveAt: r.FinishedAt.UTC(),
+		})
+	}
+	return out, nil
 }
