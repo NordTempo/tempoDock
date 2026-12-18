@@ -32,7 +32,10 @@ type State struct {
 	on      map[int64]bool
 	first   map[int64]bool
 	leaving map[int64]bool
-	ended   map[int64]map[string]time.Time
+	// unrecorded: leaving, with nothing archiving any more, but the row
+	// couldn't be written off.
+	unrecorded map[int64]bool
+	ended      map[int64]map[string]time.Time
 
 	archivers map[int64]*sync.Mutex
 	turns     map[int64]*sync.Mutex
@@ -122,10 +125,12 @@ func (s *State) Leaving(serviceID int64) bool {
 }
 
 // SetLeaving marks whether a database's turn-off waits for its restart.
+// Either way it is no longer Unrecorded.
 func (s *State) SetLeaving(serviceID int64, leaving bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	setMark(&s.leaving, serviceID, leaving)
+	delete(s.unrecorded, serviceID)
 }
 
 // TakeLeaving clears the leaving mark and reports whether it was set.
@@ -134,7 +139,24 @@ func (s *State) TakeLeaving(serviceID int64) bool {
 	defer s.mu.Unlock()
 	leaving := s.leaving[serviceID]
 	delete(s.leaving, serviceID)
+	delete(s.unrecorded, serviceID)
 	return leaving
+}
+
+// SetUnrecorded marks a leaving database whose restart settled, so
+// nothing archives any more, but whose row couldn't be written off yet.
+func (s *State) SetUnrecorded(serviceID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	setMark(&s.unrecorded, serviceID, s.leaving[serviceID])
+}
+
+// Unrecorded reports whether SetUnrecorded marked a database: turning it
+// off again only has to write its row off.
+func (s *State) Unrecorded(serviceID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unrecorded[serviceID]
 }
 
 // Ended is what a database's finished WAL generations were last found
