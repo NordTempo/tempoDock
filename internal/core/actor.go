@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -380,7 +381,7 @@ func (a Actor) checkEnv(need apitypes.Scope, action string, p store.Project, e s
 
 func (a Actor) checkEnvAccess(need apitypes.Scope, action string, p store.Project, e store.Environment) error {
 	if p.OrgID == a.OrgID {
-		a.shadow(need, action, p.ID, e.ID, envKind(e), rank(a.Scope) >= rank(need) && (a.ProjectID == 0 || a.ProjectID == p.ID) &&
+		a.shadow(need, action, p.ID, e.ID, perms.EnvKind(e), rank(a.Scope) >= rank(need) && (a.ProjectID == 0 || a.ProjectID == p.ID) &&
 			(a.EnvironmentID == 0 || a.EnvironmentID == e.ID))
 	}
 	if err := a.requireScope(need, action); err != nil {
@@ -390,7 +391,7 @@ func (a Actor) checkEnvAccess(need apitypes.Scope, action string, p store.Projec
 		return err
 	}
 	if a.hasGrants {
-		if !a.grantAllows(need, action, p.ID, e.ID, envKind(e)) {
+		if !a.grantAllows(need, action, p.ID, e.ID, perms.EnvKind(e)) {
 			return a.refuseGrant(need, action, p.Name+"/"+e.Name)
 		}
 		return nil

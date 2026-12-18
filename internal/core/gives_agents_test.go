@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -181,9 +182,9 @@ func TestAskingFirstIsForEnvironmentChanges(t *testing.T) {
 			t.Errorf("asking first for %s: %v", area, err)
 		}
 		// Every area that asks holds a change checkEnv decides.
-		var changes Perms
+		var changes perms.Set
 		for _, r := range agentAreas() {
-			if r.key == area {
+			if r.Key == area {
 				changes = levelPerms(r, agentAll) & envPerms() &^ readPerms()
 			}
 		}
@@ -192,7 +193,7 @@ func TestAskingFirstIsForEnvironmentChanges(t *testing.T) {
 		}
 	}
 	// A setting from before the rule reads as not asking.
-	if err := h.store.AddAgentSetting(h.ctx, store.AddAgentSettingParams{UserID: ada.UserID, OrgID: 1, Area: "members", Kind: int64(kindProduction), Level: agentAll, Ask: true}); err != nil {
+	if err := h.store.AddAgentSetting(h.ctx, store.AddAgentSettingParams{UserID: ada.UserID, OrgID: 1, Area: "members", Kind: int64(perms.Production), Level: agentAll, Ask: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := h.c.AgentSettings(h.ctx, ada, 0)
@@ -208,7 +209,7 @@ func TestAskingFirstIsForEnvironmentChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bot.agent.ask[kindIndex(kindProduction)].has(PermMembersManage) {
+	if bot.agent.ask[kindIndex(perms.Production)].Has(perms.MembersManage) {
 		t.Fatal("an agent asks first for members.manage, which nothing asks for")
 	}
 }

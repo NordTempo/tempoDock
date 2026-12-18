@@ -42,6 +42,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
@@ -869,7 +870,7 @@ func (c *Core) audit(ctx context.Context, a Actor, action string, p *store.Proje
 	}
 	var kind uint8
 	if e != nil {
-		ae.Environment, kind = e.Name, envKind(*e)
+		ae.Environment, kind = e.Name, perms.EnvKind(*e)
 	}
 	c.bus.publish(busEvent{orgID: oid, projectID: pid, envID: eid, envKind: kind, ev: apitypes.Event{
 		Type: apitypes.EventAudit, Project: ae.Project, Environment: ae.Environment, Audit: &ae,

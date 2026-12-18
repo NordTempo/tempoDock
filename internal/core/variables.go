@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -139,7 +140,7 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 }
 
 func (a Actor) addsOrgRefs() bool {
-	return a.covers(permsOf(PermVariablesWrite), 0, 0, uint8(allKinds))
+	return a.covers(perms.Of(perms.VariablesWrite), 0, 0, uint8(perms.AllKinds))
 }
 
 func (c *Core) orgRefsAllowed(ctx context.Context, q *store.Queries, a Actor, envID int64, serviceID *int64, key, value string) error {

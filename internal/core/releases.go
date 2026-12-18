@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/repoconfig"
@@ -1353,5 +1354,5 @@ func (c *Core) publish(ss svcScope, ev apitypes.Event) {
 
 func (c *Core) publishTo(ss svcScope, ev apitypes.Event, view secretsView) {
 	ev.Project, ev.Environment, ev.Service = ss.project.Name, ss.env.Name, ss.svc.Name
-	c.bus.publish(busEvent{orgID: ss.project.OrgID, projectID: ss.project.ID, envID: ss.env.ID, envKind: envKind(ss.env), serviceID: ss.svc.ID, ev: ev, secrets: view})
+	c.bus.publish(busEvent{orgID: ss.project.OrgID, projectID: ss.project.ID, envID: ss.env.ID, envKind: perms.EnvKind(ss.env), serviceID: ss.svc.ID, ev: ev, secrets: view})
 }

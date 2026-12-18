@@ -17,7 +17,7 @@ import (
 
 // Shells in a service's running container (`dock exec`, ADR 0111). Unlike
 // a run (ADR 0048) it is the container that serves traffic, so it takes
-// admin on the environment (PermShell). A session is audited as
+// admin on the environment (perms.Shell). A session is audited as
 // service.exec when it opens, keeps nothing of what was typed or shown,
 // and ends with its caller's access.
 

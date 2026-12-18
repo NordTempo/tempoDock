@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -36,9 +37,9 @@ type EventFilter struct {
 	Project, Environment, Service string
 }
 
-var eventPerms = map[apitypes.EventType]Perm{
-	apitypes.EventBuildLog: PermLogsRead,
-	apitypes.EventAudit:    PermActivityRead,
+var eventPerms = map[apitypes.EventType]perms.Perm{
+	apitypes.EventBuildLog: perms.LogsRead,
+	apitypes.EventAudit:    perms.ActivityRead,
 }
 
 // Events streams live events the actor may see. When the client is too

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -16,33 +17,6 @@ import (
 // role. A role keeps the built-in roles it includes by name, so what they
 // hold in a later Dock reaches it.
 
-var permByName = func() map[string]Perm {
-	m := make(map[string]Perm, permCount)
-	for p := range permCount {
-		m[p.String()] = p
-	}
-	return m
-}()
-
-func partsPerms(parts string) Perms {
-	var s Perms
-	for part := range strings.FieldsSeq(parts) {
-		if p, ok := rolePerms(part); ok {
-			s |= p
-		} else if p, ok := permByName[part]; ok {
-			s |= 1 << p
-		}
-	}
-	return s
-}
-
-func grantPerms(role string, parts *string) (Perms, bool) {
-	if parts != nil {
-		return partsPerms(*parts), true
-	}
-	return rolePerms(role)
-}
-
 func roleParts(req apitypes.RoleRequest) (string, error) {
 	var parts []string
 	for _, r := range req.Includes {
@@ -50,7 +24,7 @@ func roleParts(req apitypes.RoleRequest) (string, error) {
 		if r == "full" {
 			return "", invalid("Full access is a role of its own: grant full instead of a role that includes it")
 		}
-		if _, ok := rolePerms(r); !ok {
+		if _, ok := perms.Role(r); !ok {
 			return "", invalid("%q isn't a built-in role; `dock role list` lists them, like deploy:edit", r)
 		}
 		if !slices.Contains(parts, r) {
@@ -59,7 +33,7 @@ func roleParts(req apitypes.RoleRequest) (string, error) {
 	}
 	for _, p := range req.Permissions {
 		p = strings.TrimSpace(p)
-		if _, ok := permByName[p]; !ok {
+		if _, ok := perms.ByName(p); !ok {
 			return "", invalid("%q isn't a permission; `dock role list` shows each built-in role's, like errors.manage", p)
 		}
 		if !slices.Contains(parts, p) {
@@ -82,7 +56,7 @@ func roleName(name string) (string, error) {
 	case strings.Contains(name, ":"):
 		return "", invalid("a role's name can't have a colon; those are the built-in roles' (deploy:edit)")
 	}
-	if _, ok := rolePerms(strings.ToLower(name)); ok {
+	if _, ok := perms.Role(strings.ToLower(name)); ok {
 		return "", invalid("%q is a built-in role's name; pick another", name)
 	}
 	return name, nil
@@ -91,15 +65,15 @@ func roleName(name string) (string, error) {
 func toRole(r store.Role, uses []store.RoleUsesRow) apitypes.Role {
 	out := apitypes.Role{ID: r.ID, Name: r.Name, Description: r.Description, Includes: []string{}, Permissions: []string{}, Holds: []string{}, Groups: []string{}, People: []string{}}
 	for part := range strings.FieldsSeq(r.Parts) {
-		if _, ok := rolePerms(part); ok {
+		if _, ok := perms.Role(part); ok {
 			out.Includes = append(out.Includes, part)
 		} else {
 			out.Permissions = append(out.Permissions, part)
 		}
 	}
-	held := partsPerms(r.Parts)
-	for p := range permCount {
-		if held.has(p) {
+	held := perms.Parts(r.Parts)
+	for p := range perms.Count {
+		if held.Has(p) {
 			out.Holds = append(out.Holds, p.String())
 		}
 	}
@@ -186,7 +160,7 @@ func (c *Core) CreateRole(ctx context.Context, a Actor, req apitypes.RoleRequest
 		return apitypes.Role{}, err
 	}
 
-	if err := a.mayGive(partsPerms(parts), 0, 0, uint8(allKinds), "role "+name, a.orgName()); err != nil {
+	if err := a.mayGive(perms.Parts(parts), 0, 0, uint8(perms.AllKinds), "role "+name, a.orgName()); err != nil {
 		return apitypes.Role{}, err
 	}
 	if _, err := c.store.GetRoleByName(ctx, store.GetRoleByNameParams{OrgID: a.OrgID, Name: name}); err == nil {
@@ -220,12 +194,12 @@ func (c *Core) UpdateRole(ctx context.Context, a Actor, name string, req apitype
 		return apitypes.Role{}, err
 	}
 
-	if err := a.mayGive(partsPerms(parts), 0, 0, uint8(allKinds), "role "+newName, a.orgName()); err != nil {
+	if err := a.mayGive(perms.Parts(parts), 0, 0, uint8(perms.AllKinds), "role "+newName, a.orgName()); err != nil {
 		return apitypes.Role{}, err
 	}
 
-	if gone := partsPerms(r.Parts) &^ partsPerms(parts); gone != 0 {
-		if err := a.mayGive(gone, 0, 0, uint8(allKinds), "role "+r.Name+" (taking parts out of it)", a.orgName()); err != nil {
+	if gone := perms.Parts(r.Parts) &^ perms.Parts(parts); gone != 0 {
+		if err := a.mayGive(gone, 0, 0, uint8(perms.AllKinds), "role "+r.Name+" (taking parts out of it)", a.orgName()); err != nil {
 			return apitypes.Role{}, err
 		}
 	}

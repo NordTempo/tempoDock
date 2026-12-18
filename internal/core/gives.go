@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -15,21 +16,21 @@ import (
 // every permission it gives, at least as widely as it reaches. So
 // managing members (members.manage) is not a way to Full access.
 
-func (a Actor) covers(perms Perms, project, env int64, kinds uint8) bool {
+func (a Actor) covers(ps perms.Set, project, env int64, kinds uint8) bool {
 	if !a.hasGrants {
-		return a.limitCovers(project, env) && (rank(a.Scope) >= rank(apitypes.ScopeAdmin) || perms&^seededPerms(a.Scope) == 0)
+		return a.limitCovers(project, env) && (rank(a.Scope) >= rank(apitypes.ScopeAdmin) || ps&^perms.OfScope(a.Scope) == 0)
 	}
-	return entriesCover(a.grants, perms, project, env, kinds)
+	return entriesCover(a.grants, ps, project, env, kinds)
 }
 
-func entriesCover(grants []grantEntry, perms Perms, project, env int64, kinds uint8) bool {
-	for p := range permCount {
-		if !perms.has(p) {
+func entriesCover(grants []grantEntry, ps perms.Set, project, env int64, kinds uint8) bool {
+	for p := range perms.Count {
+		if !ps.Has(p) {
 			continue
 		}
 		held := false
 		for _, g := range grants {
-			if g.perms.has(p) && (g.project == 0 || project != 0 && g.project == project) &&
+			if g.perms.Has(p) && (g.project == 0 || project != 0 && g.project == project) &&
 				(g.env == 0 || env != 0 && g.env == env) && g.kinds&kinds == kinds {
 				held = true
 				break
@@ -42,25 +43,25 @@ func entriesCover(grants []grantEntry, perms Perms, project, env int64, kinds ui
 	return true
 }
 
-func (a Actor) mustAsk(perms Perms, kinds uint8) Perms {
+func (a Actor) mustAsk(ps perms.Set, kinds uint8) perms.Set {
 	if a.agent == nil || !a.hasGrants {
 		return 0
 	}
-	var out Perms
+	var out perms.Set
 	for i, k := range agentKinds {
 		if kinds&k != 0 {
-			out |= perms & (a.agent.ask[i] | a.agent.ruleAsk[i])
+			out |= ps & (a.agent.ask[i] | a.agent.ruleAsk[i])
 		}
 	}
 	return out
 }
 
-func (a Actor) mayGive(perms Perms, project, env int64, kinds uint8, what, place string) error {
-	if asks := a.mustAsk(perms, kinds); asks != 0 {
+func (a Actor) mayGive(ps perms.Set, project, env int64, kinds uint8, what, place string) error {
+	if asks := a.mustAsk(ps, kinds); asks != 0 {
 
 		var names []string
-		for p := range permCount {
-			if asks.has(p) {
+		for p := range perms.Count {
+			if asks.Has(p) {
 				names = append(names, p.String())
 			}
 		}
@@ -70,12 +71,12 @@ func (a Actor) mayGive(perms Perms, project, env int64, kinds uint8, what, place
 			Fix:    "a person gives it from a signed-in session in the web UI",
 		})
 	}
-	if a.covers(perms, project, env, kinds) {
+	if a.covers(ps, project, env, kinds) {
 		return nil
 	}
 	var missing []string
-	for p := range permCount {
-		if perms.has(p) && !a.covers(1<<p, project, env, kinds) {
+	for p := range perms.Count {
+		if ps.Has(p) && !a.covers(1<<p, project, env, kinds) {
 			missing = append(missing, p.String())
 		}
 	}
@@ -119,11 +120,11 @@ func (c *Core) roleGive(ctx context.Context, a Actor, role apitypes.Scope, take 
 	if take {
 		what += " (taking it away)"
 	}
-	for _, sg := range seededGroups {
-		if sg.role != role {
+	for _, sg := range perms.SeededGroups {
+		if sg.Role != role {
 			continue
 		}
-		g, err := c.store.GetSeededGroup(ctx, store.GetSeededGroupParams{OrgID: a.OrgID, Seeded: &sg.key})
+		g, err := c.store.GetSeededGroup(ctx, store.GetSeededGroupParams{OrgID: a.OrgID, Seeded: &sg.Key})
 		if err == nil {
 			return c.mayGiveGrants(ctx, a, what, inGroup(g.ID))
 		}
@@ -131,7 +132,7 @@ func (c *Core) roleGive(ctx context.Context, a Actor, role apitypes.Scope, take 
 			return err
 		}
 	}
-	return a.scopeGive(role, 0, 0, uint8(allKinds), what)
+	return a.scopeGive(role, 0, 0, uint8(perms.AllKinds), what)
 }
 
 func (c *Core) mayGiveGrants(ctx context.Context, a Actor, what string, pick func(store.ListOrgGrantsRow) bool) error {
@@ -143,7 +144,7 @@ func (c *Core) mayGiveGrants(ctx context.Context, a Actor, what string, pick fun
 		if !pick(gr) {
 			continue
 		}
-		perms, ok := grantPerms(gr.Role, gr.CustomParts)
+		ps, ok := perms.OfGrant(gr.Role, gr.CustomParts)
 		if !ok {
 			continue
 		}
@@ -156,7 +157,7 @@ func (c *Core) mayGiveGrants(ctx context.Context, a Actor, what string, pick fun
 			kinds = kind
 		}
 		place := grantPlaceOf(toGrant(gr))
-		if err := a.mayGive(perms, deref(gr.ProjectID), deref(gr.EnvironmentID), kinds, what, place); err != nil {
+		if err := a.mayGive(ps, deref(gr.ProjectID), deref(gr.EnvironmentID), kinds, what, place); err != nil {
 			return err
 		}
 	}
@@ -164,12 +165,12 @@ func (c *Core) mayGiveGrants(ctx context.Context, a Actor, what string, pick fun
 }
 
 func (a Actor) scopeGive(s apitypes.Scope, project, env int64, kinds uint8, what string) error {
-	perms := scopePerms(s)
+	ps := scopePerms(s)
 	place := a.orgName()
 	if project != 0 {
 		place = "its project"
 	}
-	return a.mayGive(perms, project, env, kinds, what, place)
+	return a.mayGive(ps, project, env, kinds, what, place)
 }
 
 func grantPlaceOf(g apitypes.Grant) string {
@@ -183,19 +184,19 @@ func grantPlaceOf(g apitypes.Grant) string {
 }
 
 func scopeRoles(s apitypes.Scope) []string {
-	for _, g := range seededGroups {
-		if g.role == s {
-			return g.roles
+	for _, g := range perms.SeededGroups {
+		if g.Role == s {
+			return g.Roles
 		}
 	}
 	return nil
 }
 
-func scopePerms(s apitypes.Scope) Perms {
-	var perms Perms
+func scopePerms(s apitypes.Scope) perms.Set {
+	var ps perms.Set
 	for _, r := range scopeRoles(s) {
-		p, _ := rolePerms(r)
-		perms |= p
+		p, _ := perms.Role(r)
+		ps |= p
 	}
-	return perms
+	return ps
 }

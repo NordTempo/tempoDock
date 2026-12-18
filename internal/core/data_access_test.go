@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 )
 
 // fresh is the actor with its grants read again, as its next request
@@ -20,13 +21,13 @@ func (h *harness) fresh(a Actor) Actor {
 		if terr != nil {
 			h.t.Fatal(terr)
 		}
-		reach := uint8(allKinds)
+		reach := uint8(perms.AllKinds)
 		if t.EnvironmentID != nil {
 			e, eerr := h.c.store.GetEnvironment(h.ctx, *t.EnvironmentID)
 			if eerr != nil {
 				h.t.Fatal(eerr)
 			}
-			reach = envKind(e)
+			reach = perms.EnvKind(e)
 		}
 		a, err = h.c.loadTokenAccess(h.ctx, a, t, reach)
 	} else {

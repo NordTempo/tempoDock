@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -456,7 +457,7 @@ func (c *Core) loadRequest(ctx context.Context, a Actor, id int64) (store.Access
 	if err != nil {
 		return r, es, err
 	}
-	if !a.seesRequest(r, envKind(es.env)) && a.Kind != "system" {
+	if !a.seesRequest(r, perms.EnvKind(es.env)) && a.Kind != "system" {
 		return r, envScope{}, missing
 	}
 	return r, es, nil
@@ -476,7 +477,7 @@ func (c *Core) GetRequest(ctx context.Context, a Actor, id int64) (apitypes.Acce
 	if err != nil {
 		return apitypes.AccessRequest{}, err
 	}
-	admin := a.decides(r, envKind(es.env))
+	admin := a.decides(r, perms.EnvKind(es.env))
 	out := c.toRequest(r, es, admin)
 	out.Decide = admin && a.mayDecide(r) == nil
 	if admin {
@@ -516,7 +517,7 @@ func (c *Core) GiveRequestReason(ctx context.Context, a Actor, id int64, reason 
 		return err
 	}
 	r.Reason = reason
-	c.publishRequest(r, es.project.Name, es.env.Name, envKind(es.env))
+	c.publishRequest(r, es.project.Name, es.env.Name, perms.EnvKind(es.env))
 	return nil
 }
 
@@ -595,7 +596,7 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 		if err := a.checkEnvAccess(apitypes.ScopeAdmin, verb+" access requests", es.project, es.env); err != nil {
 			return apitypes.AccessRequest{}, err
 		}
-	} else if !a.decides(r, envKind(es.env)) {
+	} else if !a.decides(r, perms.EnvKind(es.env)) {
 
 		return apitypes.AccessRequest{}, errf(apitypes.CodeForbidden, "access request #%d waits for the person whose agent asked them first", id)
 	}
@@ -621,7 +622,7 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 	c.audit(ctx, a, "request."+map[bool]string{true: "approve", false: "reject"}[approve], &es.project, &es.env,
 		fmt.Sprintf("request #%d", r.ID), fmt.Sprintf("%s %s%s", what, requestSummary(r, es.project.Name, es.env.Name), commentSuffix(req.Comment)))
 	c.alerting.Signal(ctx, alerts.Signal{Key: requestAlertKey(r.ID), Resolve: true})
-	c.publishRequest(decided, es.project.Name, es.env.Name, envKind(es.env))
+	c.publishRequest(decided, es.project.Name, es.env.Name, perms.EnvKind(es.env))
 	if !approve {
 		c.dropUpload(decided.Upload)
 		c.endHeldPush(ctx, decided, "the request was rejected")
@@ -670,7 +671,7 @@ func (c *Core) runRequest(r store.AccessRequest, es envScope, by Actor) {
 		c.log.Error("finish access request", "request", r.ID, "err", ferr)
 		return
 	}
-	c.publishRequest(finished, es.project.Name, es.env.Name, envKind(es.env))
+	c.publishRequest(finished, es.project.Name, es.env.Name, perms.EnvKind(es.env))
 }
 
 var restartOps = map[string]bool{"api:restart": true, "mcp:redeploy": true}
@@ -701,7 +702,7 @@ func (c *Core) CheckRequest(ctx context.Context, a Actor, id int64) (apitypes.Ac
 		if err := a.checkEnvAccess(apitypes.ScopeAdmin, "checking access requests", es.project, es.env); err != nil {
 			return apitypes.AccessRequestCheck{}, err
 		}
-	} else if !a.decides(r, envKind(es.env)) {
+	} else if !a.decides(r, perms.EnvKind(es.env)) {
 		return apitypes.AccessRequestCheck{}, errf(apitypes.CodeForbidden, "access request #%d waits for the person whose agent asked them first", id)
 	}
 	if st := c.toRequest(r, es, false).Status; st != apitypes.RequestPending {
@@ -847,7 +848,7 @@ func (c *Core) endedRequests(ctx context.Context, rows []store.AccessRequest) {
 			c.endHeldPush(ctx, r, cmp.Or(r.Comment, "the request expired"))
 		}
 		es := scopes[r.EnvironmentID]
-		c.publishRequest(r, es.project.Name, es.env.Name, envKind(es.env))
+		c.publishRequest(r, es.project.Name, es.env.Name, perms.EnvKind(es.env))
 	}
 }
 

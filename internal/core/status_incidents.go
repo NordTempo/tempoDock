@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -133,7 +134,7 @@ func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, 
 func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPage, ims []status.Impact) error {
 	// A person whose grants post on less than the whole org is limited
 	// like a token (ADR 0080): to what they post for.
-	granted := a.hasGrants && !a.covers(1<<PermStatusPagesPost, 0, 0, uint8(allKinds))
+	granted := a.hasGrants && !a.covers(1<<perms.StatusPagesPost, 0, 0, uint8(perms.AllKinds))
 	if !a.limited() && !granted {
 		return nil
 	}
@@ -153,7 +154,7 @@ func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPa
 		v, seen := ok[s.ComponentID]
 
 		ok[s.ComponentID] = (v || !seen) && s.ProjectID != 0 && a.canSee(s.OrgID, s.ProjectID, s.EnvironmentID) &&
-			a.holdsAt(PermStatusPagesPost, s.ProjectID, s.EnvironmentID, kinds[s.EnvironmentID])
+			a.holdsAt(perms.StatusPagesPost, s.ProjectID, s.EnvironmentID, kinds[s.EnvironmentID])
 	}
 	for _, im := range ims {
 		if !ok[im.Component] {

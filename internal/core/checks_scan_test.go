@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 )
 
 // Every permission check in core names a permission (ADR 0080): the
@@ -384,7 +385,7 @@ func TestEnvPermsCheckedAtTheirPlace(t *testing.T) {
 		if !ok || c.base != "require" && c.base != "requireUnlimited" {
 			continue
 		}
-		if info := permTable[p]; info.level != PermEnv || info.read {
+		if p.Level() != perms.AtEnv || p.Read() {
 			continue
 		}
 		if _, ok := orgChecksOfEnvPerms[c.in]; ok {

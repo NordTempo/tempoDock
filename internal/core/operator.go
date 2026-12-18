@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -563,7 +564,7 @@ func (c *Core) JoinOrgAsOperator(ctx context.Context, a Actor, slug string, req 
 			return err
 		}
 		// Full access until then, theirs alone (ADR 0080).
-		_, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: o.ID, UserID: &a.UserID, Role: "full", Kinds: allKinds,
+		_, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: o.ID, UserID: &a.UserID, Role: "full", Kinds: perms.AllKinds,
 			ExpiresAt: new(until.Unix()), Via: new("operator"), GrantedBy: a.Name})
 		return err
 	})

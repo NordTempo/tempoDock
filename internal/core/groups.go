@@ -3,9 +3,9 @@ package core
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -14,65 +14,19 @@ import (
 // Every org starts with four groups; a person's role (`dock org member role`, an
 // invite's role) puts them in Admins, Developers or Viewers.
 
-type seededGroup struct {
-	key, name string
-
-	role  apitypes.Scope
-	roles []string
-	// data is the Data panel role it holds outside production (other
-	// environments and previews), "" for none (ADR 0115).
-	data string
-}
-
-const seedDataKinds = int64(kindOther | kindPreviews)
-
-var seededGroups = []seededGroup{
-	{"admins", "Admins", apitypes.ScopeAdmin, []string{"full"}, ""},
-	{"developers", "Developers", apitypes.ScopeDeploy, []string{
-		"deploy:edit", "variables:edit", "logs:edit", "domains:edit", "status_pages:post", "alerts:resolve", "analytics:edit", "activity:view",
-	}, "data:read"},
-	{"viewers", "Viewers", apitypes.ScopeRead, []string{
-		"deploy:view", "variables:view", "logs:view", "domains:view", "status_pages:view", "alerts:view", "analytics:view", "activity:view",
-	}, ""},
-	{"approvers", "Approvers", "", []string{"approver"}, ""},
-}
-
-func rolePerms(role string) (Perms, bool) {
-	key, level, _ := strings.Cut(role, ":")
-	return builtinRole(key, level)
-}
-
-func seedPerms(key string) Perms {
-	for _, g := range seededGroups {
-		if g.key != key {
-			continue
-		}
-		var s Perms
-		for _, r := range g.roles {
-			p, ok := rolePerms(r)
-			if !ok {
-				panic("seeded group " + key + ": no built-in role " + r)
-			}
-			s |= p
-		}
-		return s
-	}
-	panic("no seeded group " + key)
-}
-
 func seedGroups(ctx context.Context, q *store.Queries, orgID int64) error {
-	for _, sg := range seededGroups {
-		g, err := q.CreateGroup(ctx, store.CreateGroupParams{OrgID: orgID, Name: sg.name, Seeded: &sg.key})
+	for _, sg := range perms.SeededGroups {
+		g, err := q.CreateGroup(ctx, store.CreateGroupParams{OrgID: orgID, Name: sg.Name, Seeded: &sg.Key})
 		if err != nil {
-			return fmt.Errorf("seed group %s: %w", sg.name, err)
+			return fmt.Errorf("seed group %s: %w", sg.Name, err)
 		}
-		for _, r := range sg.roles {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: r, Kinds: allKinds, GrantedBy: "system"}); err != nil {
+		for _, r := range sg.Roles {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: r, Kinds: perms.AllKinds, GrantedBy: "system"}); err != nil {
 				return err
 			}
 		}
-		if sg.data != "" {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: sg.data, Kinds: seedDataKinds, GrantedBy: "system"}); err != nil {
+		if sg.Data != "" {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: sg.Data, Kinds: perms.SeedDataKinds, GrantedBy: "system"}); err != nil {
 				return err
 			}
 		}
@@ -101,7 +55,7 @@ func (c *Core) seedAccess(ctx context.Context) error {
 			for _, m := range members {
 				if m.ExpiresAt != nil {
 					// An operator who joined for a while (ADR 0062).
-					if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &m.UserID, Role: "full", Kinds: allKinds,
+					if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &m.UserID, Role: "full", Kinds: perms.AllKinds,
 						ExpiresAt: m.ExpiresAt, Via: new("operator"), GrantedBy: "system"}); err != nil {
 						return err
 					}
@@ -124,24 +78,24 @@ func placeInRoleGroup(ctx context.Context, q *store.Queries, orgID, userID int64
 	if err := q.RemoveFromRoleGroups(ctx, store.RemoveFromRoleGroupsParams{UserID: userID, OrgID: orgID}); err != nil {
 		return err
 	}
-	for _, sg := range seededGroups {
-		if sg.role != role {
+	for _, sg := range perms.SeededGroups {
+		if sg.Role != role {
 			continue
 		}
-		g, err := q.GetSeededGroup(ctx, store.GetSeededGroupParams{OrgID: orgID, Seeded: &sg.key})
+		g, err := q.GetSeededGroup(ctx, store.GetSeededGroupParams{OrgID: orgID, Seeded: &sg.Key})
 		if err == nil {
 			return q.AddGroupMember(ctx, store.AddGroupMemberParams{GroupID: g.ID, UserID: userID})
 		}
 		if !store.IsNotFound(err) {
 			return err
 		}
-		for _, r := range sg.roles {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: r, Kinds: allKinds, Via: new("role"), GrantedBy: by}); err != nil {
+		for _, r := range sg.Roles {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: r, Kinds: perms.AllKinds, Via: new("role"), GrantedBy: by}); err != nil {
 				return err
 			}
 		}
-		if sg.data != "" {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: sg.data, Kinds: seedDataKinds, Via: new("role"), GrantedBy: by}); err != nil {
+		if sg.Data != "" {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: sg.Data, Kinds: perms.SeedDataKinds, Via: new("role"), GrantedBy: by}); err != nil {
 				return err
 			}
 		}
@@ -192,23 +146,6 @@ func leaveOrgAccess(ctx context.Context, q *store.Queries, orgID, userID int64) 
 	return q.DeleteUserGrants(ctx, store.DeleteUserGrantsParams{UserID: &userID, OrgID: orgID})
 }
 
-const (
-	kindProduction uint8 = 1
-	kindOther      uint8 = 2
-	kindPreviews   uint8 = 4
-	allKinds             = int64(kindProduction | kindOther | kindPreviews)
-)
-
-func envKind(e store.Environment) uint8 {
-	switch {
-	case e.Preview:
-		return kindPreviews
-	case e.Kind == string(apitypes.KindProduction):
-		return kindProduction
-	}
-	return kindOther
-}
-
 func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
 	rows, err := c.store.ListUserGrants(ctx, store.ListUserGrantsParams{UserID: &a.UserID, OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
@@ -222,12 +159,12 @@ func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
 	}
 	entries := make([]grantEntry, 0, len(rows))
 	for _, r := range rows {
-		perms, ok := grantPerms(r.Role, r.Parts)
+		ps, ok := perms.OfGrant(r.Role, r.Parts)
 		if !ok {
 			c.log.Warn("a grant names no built-in role; it gives nothing", "role", r.Role, "org", a.OrgID)
 			continue
 		}
-		entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms})
+		entries = append(entries, grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: ps})
 	}
 	if a.isPersonalAgent() {
 
@@ -270,18 +207,18 @@ func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
 	return a, nil
 }
 
-func orgWide(entries []grantEntry) Perms {
-	var org Perms
+func orgWide(entries []grantEntry) perms.Set {
+	var org perms.Set
 	for _, g := range entries {
-		if g.project == 0 && g.env == 0 && g.kinds == uint8(allKinds) {
+		if g.project == 0 && g.env == 0 && g.kinds == uint8(perms.AllKinds) {
 			org |= g.perms
 		}
 	}
 	return org
 }
 
-func summaryOf(org Perms) apitypes.Scope {
-	switch admins, devs := seedPerms("admins")&^dataPerms, seedPerms("developers")&^dataPerms; {
+func summaryOf(org perms.Set) apitypes.Scope {
+	switch admins, devs := perms.SeedGroup("admins")&^perms.Data, perms.SeedGroup("developers")&^perms.Data; {
 	case org&admins == admins:
 		return apitypes.ScopeAdmin
 	case org&devs == devs:
@@ -309,14 +246,14 @@ func (a Actor) holdsAnywhere(need apitypes.Scope, action string) bool {
 		return false
 	}
 	for _, g := range a.grants {
-		if g.perms.has(perm) {
+		if g.perms.Has(perm) {
 			return true
 		}
 	}
 	return false
 }
 
-func (a Actor) holdsAt(p Perm, projectID, envID int64, kind uint8) bool {
+func (a Actor) holdsAt(p perms.Perm, projectID, envID int64, kind uint8) bool {
 	if !a.hasGrants {
 		return true
 	}
@@ -338,7 +275,7 @@ func (c *Core) envKinds(ctx context.Context, a Actor) (map[int64]uint8, error) {
 	}
 	out := make(map[int64]uint8, len(rows))
 	for _, e := range rows {
-		out[e.ID] = envKind(store.Environment{Kind: e.Kind, Preview: e.Preview})
+		out[e.ID] = perms.EnvKind(store.Environment{Kind: e.Kind, Preview: e.Preview})
 	}
 	return out, nil
 }
@@ -351,7 +288,7 @@ func (c *Core) envKindOf(ctx context.Context, a Actor, envID int64) (uint8, erro
 	if err != nil {
 		return 0, err
 	}
-	return envKind(e), nil
+	return perms.EnvKind(e), nil
 }
 
 func (a Actor) seesProject(projectID int64) bool {
@@ -359,7 +296,7 @@ func (a Actor) seesProject(projectID int64) bool {
 		return a.ProjectID == 0 || a.ProjectID == projectID
 	}
 	for _, g := range a.grants {
-		if g.perms.has(PermEnvView) && (g.project == 0 || g.project == projectID) {
+		if g.perms.Has(perms.EnvView) && (g.project == 0 || g.project == projectID) {
 			return true
 		}
 	}
@@ -371,7 +308,7 @@ func (a Actor) seesEnv(projectID, envID int64) bool {
 		return (a.ProjectID == 0 || a.ProjectID == projectID) && (a.EnvironmentID == 0 || a.EnvironmentID == envID)
 	}
 	for _, g := range a.grants {
-		if g.perms.has(PermEnvView) && (g.project == 0 || g.project == projectID) && (g.env == 0 || envID == 0 || g.env == envID) {
+		if g.perms.Has(perms.EnvView) && (g.project == 0 || g.project == projectID) && (g.env == 0 || envID == 0 || g.env == envID) {
 			return true
 		}
 	}
@@ -414,7 +351,7 @@ func (a Actor) approves(projectID, envID int64, kind uint8) bool {
 		return rank(a.Scope) >= rank(apitypes.ScopeAdmin)
 	}
 	for _, g := range a.grants {
-		if projectID == 0 && g.perms.has(PermApprove) || modelAllows(g, PermApprove, projectID, envID, kind) {
+		if projectID == 0 && g.perms.Has(perms.Approve) || modelAllows(g, perms.Approve, projectID, envID, kind) {
 			return true
 		}
 	}
@@ -427,23 +364,23 @@ func (a Actor) approves(projectID, envID int64, kind uint8) bool {
 // panel's permissions from their grants in either mode (dataHeld). For
 // listing what an actor could do (MCP's tools/list); each check still
 // decides at its place.
-func (a Actor) Holds(p Perm) bool {
-	if dataPerms.has(p) && !a.hasGrants {
+func (a Actor) Holds(p perms.Perm) bool {
+	if perms.Data.Has(p) && !a.hasGrants {
 		if !a.watchGrants {
 			return true
 		}
 		for _, g := range a.grants {
-			if g.perms.has(p) {
+			if g.perms.Has(p) {
 				return true
 			}
 		}
 		return false
 	}
 	if !a.hasGrants {
-		return seededPerms(a.Scope).has(p)
+		return perms.OfScope(a.Scope).Has(p)
 	}
 	for _, g := range a.grants {
-		if g.perms.has(p) {
+		if g.perms.Has(p) {
 			return true
 		}
 	}
@@ -459,15 +396,11 @@ func (a Actor) ChangesSomewhere() bool {
 		return rank(a.Scope) > rank(apitypes.ScopeRead)
 	}
 	for _, g := range a.grants {
-		for p := range permCount {
-			if g.perms.has(p) && !permTable[p].read {
+		for p := range perms.Count {
+			if g.perms.Has(p) && !p.Read() {
 				return true
 			}
 		}
 	}
 	return false
 }
-
-// ScopeHolds reports whether a scope's seeded group holds p: what a token
-// of that scope may do, for checks of what tools declare.
-func ScopeHolds(s apitypes.Scope, p Perm) bool { return seededPerms(s).has(p) }

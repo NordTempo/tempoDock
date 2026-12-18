@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/projectfile"
@@ -557,7 +558,7 @@ func addPlan(p *apitypes.ApplyPlan, ep envPlan) {
 func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, values map[varKey]string, pr pruning) (envPlan, error) {
 	ep := envPlan{settings: map[string]*apitypes.ServiceSettings{}, blind: !a.revealsAt(0, 0, 0)}
 	if le != nil {
-		ep.blind = !a.revealsAt(le.row.ProjectID, le.row.ID, envKind(le.row))
+		ep.blind = !a.revealsAt(le.row.ProjectID, le.row.ID, perms.EnvKind(le.row))
 	}
 	env := fe.Name
 	if err := validName("environment", env); err != nil {

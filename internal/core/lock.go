@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -38,7 +39,7 @@ func (a Actor) lockedOut(e store.Environment) bool {
 		return true
 	}
 
-	return e.LockPeople && a.Kind == "user" && !a.approves(e.ProjectID, e.ID, envKind(e))
+	return e.LockPeople && a.Kind == "user" && !a.approves(e.ProjectID, e.ID, perms.EnvKind(e))
 }
 
 func (a Actor) checkLock(es envScope, action string) error {
@@ -95,13 +96,13 @@ func (a Actor) ruleAskErr(p store.Project, e store.Environment, action string) *
 
 func (a Actor) askOwnerErr(p store.Project, e store.Environment, action string) *LockedError {
 	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action,
-		envKind: envKind(e), askOwner: &a.UserID, owner: a.Email}
+		envKind: perms.EnvKind(e), askOwner: &a.UserID, owner: a.Email}
 	le.err = &Error{Code: apitypes.CodeEnvironmentLocked, Msg: le.message()}
 	return le
 }
 
 func (a Actor) lockedErr(p store.Project, e store.Environment, action string) *LockedError {
-	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action, envKind: envKind(e),
+	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action, envKind: perms.EnvKind(e),
 		askedFirst: a.askFirst && (a.Kind != "token" || !lockHolds(e, now())), person: a.Kind == "user" && !a.askFirst && !a.checkOnly}
 	le.err = &Error{Code: apitypes.CodeEnvironmentLocked, Msg: le.message()}
 	return le
@@ -230,7 +231,7 @@ func (c *Core) loosens(a Actor, es envScope, action string) error {
 			return err
 		}
 	}
-	if !a.approves(es.project.ID, es.env.ID, envKind(es.env)) {
+	if !a.approves(es.project.ID, es.env.ID, perms.EnvKind(es.env)) {
 		return a.refuse(apitypes.Refusal{
 			DecidedBy: apitypes.RefusedGrants, Action: action, Need: "approve", Place: es.String(),
 			Reason: fmt.Sprintf("%s can't do %s: it loosens the lock, which takes someone who may approve in %s", a, action, es),
