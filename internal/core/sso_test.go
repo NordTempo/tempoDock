@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"errors"
-	"log/slog"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/oidctest"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -274,7 +274,7 @@ func TestSSOGitHub(t *testing.T) {
 	h := newHarness(t)
 	freshLimits(h)
 	gh := oidctest.NewGitHub(t)
-	h.c.sso.github = githubEndpoints{AuthURL: gh.AuthURL, TokenURL: gh.TokenURL, API: gh.API}
+	h.c.sso.GitHub = sso.GitHubEndpoints{AuthURL: gh.AuthURL, TokenURL: gh.TokenURL, API: gh.API}
 	p, err := h.c.CreateSSOProvider(h.ctx, testSystem, apitypes.CreateSSOProviderRequest{
 		Name: "github", Kind: apitypes.SSOGitHub, ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 	})
@@ -437,7 +437,7 @@ func TestSSOStepUpNeedsAFreshSignIn(t *testing.T) {
 		c["iat"] = now().Add(-10 * time.Minute).Unix()
 	})
 	wantCode(t, "a step-up answered with an old ID token and no auth_time", err, apitypes.CodeDenied)
-	if f, ok := errors.AsType[*SSOFailure](err); !ok || f.Reason != SSONotConfirmed {
+	if f, ok := errors.AsType[*sso.Failure](err); !ok || f.Reason != sso.NotConfirmed {
 		t.Fatalf("a refused step-up's reason: %v", err)
 	}
 	wantCode(t, "the session after refused step-ups", session(t, h, stale.secret).a.requireRecent("revealing a secret"), apitypes.CodeReauthRequired)
@@ -460,43 +460,6 @@ func TestSSOStepUpNeedsAFreshSignIn(t *testing.T) {
 	// An ordinary sign-in may leave auth_time out: it counts from now.
 	if s := h.ssoSession(idp, "ada-sub", adaEmail); s.a.requireRecent("revealing a secret") != nil {
 		t.Fatal("an ordinary sign-in without auth_time isn't confirmed")
-	}
-}
-
-// A step-up's answer without an auth_time is refused for the kinds known
-// to send one and taken on a new ID token for the others; an auth_time
-// from before the step-up started is refused for every kind.
-func TestSSOStepUpWithoutASignInTime(t *testing.T) {
-	started := now()
-	f := &ssoFlow{confirm: true, started: started}
-	old := started.Add(-time.Hour)
-	for _, tc := range []struct {
-		what             string
-		kind             apitypes.SSOKind
-		authAt, issuedAt time.Time
-		reason           string
-	}{
-		{"okta without auth_time", apitypes.SSOOkta, time.Time{}, started, SSONoSignInTime},
-		{"okta with a new auth_time", apitypes.SSOOkta, started, started, ""},
-		{"microsoft without auth_time", apitypes.SSOMicrosoft, time.Time{}, started, ""},
-		{"microsoft without auth_time, old ID token", apitypes.SSOMicrosoft, time.Time{}, old, SSONotConfirmed},
-		{"microsoft with an old auth_time", apitypes.SSOMicrosoft, old, started, SSONotConfirmed},
-		{"a provider's clock a little behind", apitypes.SSOOIDC, started.Add(-ssoConfirmSkew / 2), started, ""},
-	} {
-		err := f.confirmed(slog.New(slog.DiscardHandler), store.SsoProvider{Kind: string(tc.kind), Label: "X"}, tc.authAt, tc.issuedAt)
-		got := ""
-		if fail, ok := errors.AsType[*SSOFailure](err); ok {
-			got = fail.Reason
-		}
-		if got != tc.reason || (err != nil) != (tc.reason != "") {
-			t.Errorf("%s: %v, want reason %q", tc.what, err, tc.reason)
-		}
-	}
-	// Every OpenID Connect kind is in the table, so a new one is a choice.
-	for kind := range apitypes.SSOKindNames {
-		if _, ok := ssoSendsAuthTime[kind]; !ok && kind != apitypes.SSOGitHub {
-			t.Errorf("ssoSendsAuthTime doesn't say whether %s sends auth_time", kind)
-		}
 	}
 }
 

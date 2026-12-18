@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 )
 
 // Unauthenticated sign-ins are held per client (an IPv6 /48 counts as
@@ -57,7 +58,7 @@ func TestCeremoniesPerClient(t *testing.T) {
 // (here at their identity provider) keeps it.
 func TestCeremoniesFullStoreKeepsOthersSignIns(t *testing.T) {
 	cs := newCeremonies()
-	mine, err := cs.put(&ceremony{purpose: ceremonySSO, client: "198.51.100.7", sso: &ssoFlow{}})
+	mine, err := cs.put(&ceremony{purpose: ceremonySSO, client: "198.51.100.7", sso: &sso.Flow{}})
 	if err != nil {
 		t.Fatal(err)
 	}

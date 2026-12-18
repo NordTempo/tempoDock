@@ -1,4 +1,4 @@
-package core
+package sso
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 // Named identity providers (ADR 0081): OpenID Connect providers Dock knows
 // by kind, so an operator gives a tenant, a domain or a realm instead of
 // an issuer, and the button gets the kind's label and mark. The issuer is
-// built here and stored as any other; ssoWhere reads the fields back from
+// built here and stored as any other; Where reads the fields back from
 // it, so nothing but the issuer is kept.
 
 const microsoftDotCom = "https://login.microsoftonline.com"
@@ -23,7 +23,7 @@ const gitlabDotCom = "https://gitlab.com"
 
 const microsoftConsumers = "9188040d-6c67-4c5b-b112-36a304b66dad"
 
-var ssoSendsAuthTime = map[apitypes.SSOKind]bool{
+var sendsAuthTime = map[apitypes.SSOKind]bool{
 	apitypes.SSOOkta:      true,
 	apitypes.SSOAuth0:     true,
 	apitypes.SSOGitLab:    true,
@@ -34,12 +34,15 @@ var ssoSendsAuthTime = map[apitypes.SSOKind]bool{
 	apitypes.SSOOIDC:      false,
 }
 
-func namedKind(kind apitypes.SSOKind) bool {
+// NamedKind reports whether kind is a named provider: one given by a
+// tenant, domain or realm instead of an issuer.
+func NamedKind(kind apitypes.SSOKind) bool {
 	_, ok := apitypes.SSOKindNames[kind]
 	return ok && kind != apitypes.SSOGitHub && kind != apitypes.SSOOIDC && kind != apitypes.SSOGoogle
 }
 
-func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (string, error) {
+// PresetIssuer builds a named provider's issuer from where it is.
+func (c Client) PresetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (string, error) {
 	label := apitypes.SSOKindNames[kind]
 	takes := func(tenant, domain, realm bool) error {
 		if !tenant && w.Tenant != "" || !domain && w.Domain != "" || !realm && w.Realm != "" {
@@ -56,7 +59,7 @@ func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (stri
 		if err != nil {
 			return "", err
 		}
-		return s.microsoft + "/" + tenant + "/v2.0", nil
+		return c.Microsoft + "/" + tenant + "/v2.0", nil
 	case apitypes.SSOGitLab:
 		if err := takes(false, true, false); err != nil {
 			return "", err
@@ -95,7 +98,7 @@ func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (stri
 		}
 		return base + "/application/o/" + realm + "/", nil
 	default:
-		return "", fmt.Errorf("presetIssuer: %s is not a named kind", kind)
+		return "", fmt.Errorf("PresetIssuer: %s is not a named kind", kind)
 	}
 }
 
@@ -114,10 +117,12 @@ func whereWords(kind apitypes.SSOKind) string {
 	}
 }
 
-func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhere {
+// Where reads a named provider's tenant, domain or realm back from its
+// issuer.
+func (c Client) Where(kind apitypes.SSOKind, issuer string) apitypes.SSOWhere {
 	switch kind {
 	case apitypes.SSOMicrosoft:
-		t, _ := strings.CutPrefix(issuer, s.microsoft+"/")
+		t, _ := strings.CutPrefix(issuer, c.Microsoft+"/")
 		return apitypes.SSOWhere{Tenant: strings.TrimSuffix(t, "/v2.0")}
 	case apitypes.SSOGitLab, apitypes.SSOOkta, apitypes.SSOAuth0:
 		return apitypes.SSOWhere{Domain: strings.TrimSuffix(issuer, "/")}
@@ -132,17 +137,19 @@ func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhe
 	}
 }
 
-func (s ssoState) resolveIssuer(ctx context.Context, log *slog.Logger, kind apitypes.SSOKind, issuer string) (string, error) {
-	tenant := s.ssoWhere(kind, issuer).Tenant
+// ResolveIssuer turns a Microsoft tenant's domain into its ID, asking
+// Microsoft; other issuers come back as they are.
+func (c Client) ResolveIssuer(ctx context.Context, log *slog.Logger, kind apitypes.SSOKind, issuer string) (string, error) {
+	tenant := c.Where(kind, issuer).Tenant
 	if kind != apitypes.SSOMicrosoft || isUUID(tenant) {
 		return issuer, nil
 	}
 	var doc struct {
 		Issuer string `json:"issuer"`
 	}
-	err := s.getJSON(ctx, issuer+"/.well-known/openid-configuration", &doc)
-	id := s.ssoWhere(kind, doc.Issuer).Tenant
-	if err != nil || doc.Issuer != s.microsoft+"/"+id+"/v2.0" || !isUUID(id) {
+	err := c.getJSON(ctx, issuer+"/.well-known/openid-configuration", &doc)
+	id := c.Where(kind, doc.Issuer).Tenant
+	if err != nil || doc.Issuer != c.Microsoft+"/"+id+"/v2.0" || !isUUID(id) {
 		log.Warn("sso: microsoft tenant", "tenant", tenant, "issuer", doc.Issuer, "err", err)
 		return "", invalid("Microsoft doesn't know a tenant %s; give its tenant ID (Entra ID, Overview) or one of its verified domains", tenant)
 	}
@@ -152,12 +159,12 @@ func (s ssoState) resolveIssuer(ctx context.Context, log *slog.Logger, kind apit
 	return doc.Issuer, nil
 }
 
-func (s ssoState) getJSON(ctx context.Context, url string, v any) error {
+func (c Client) getJSON(ctx context.Context, url string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := s.client.Do(req)
+	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
 	}
@@ -218,7 +225,7 @@ func validBaseURL(label, s string) (string, error) {
 	if !strings.Contains(s, "://") {
 		s = "https://" + s
 	}
-	base, err := validIssuer(strings.TrimRight(s, "/"))
+	base, err := ValidIssuer(strings.TrimRight(s, "/"))
 	if err != nil {
 		return "", invalid("%s's domain %q is not a domain or a URL like https://id.example.com (http only on localhost)", label, s)
 	}

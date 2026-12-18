@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -154,7 +155,7 @@ func TestEveryPasswordHashTakesASlot(t *testing.T) {
 			return err
 		},
 		"a first single sign-on": func() error {
-			_, err := h.c.ssoNewUser(h.ctx, store.SsoProvider{}, ssoPerson{subject: "1", email: "cy@example.com"})
+			_, err := h.c.ssoNewUser(h.ctx, store.SsoProvider{}, sso.Person{Subject: "1", Email: "cy@example.com"})
 			return err
 		},
 		"a service's access password": func() error {

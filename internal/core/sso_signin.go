@@ -4,21 +4,15 @@ import (
 	"cmp"
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/sso"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -43,82 +37,7 @@ import (
 //     It counts as confirmed when the provider last had the person sign
 //     in (auth_time), so a step-up (SSOStartRequest.Confirm) asks the
 //     provider to sign them in again and, for OpenID Connect, takes only
-//     an answer from since the step-up started (ssoFlow.confirmed).
-
-const (
-	ssoTimeout = 10 * time.Second
-
-	ssoLogoutTimeout = 3 * time.Second
-
-	ssoMaxResponse = 1 << 20
-)
-
-type ssoState struct {
-	flows     *ceremonies
-	client    *http.Client
-	github    githubEndpoints
-	microsoft string
-}
-
-func newSSOState() ssoState {
-	return ssoState{
-		flows:     newCeremonies(),
-		client:    &http.Client{Timeout: ssoTimeout, Transport: limitedTransport{http.DefaultTransport}},
-		github:    githubDotCom,
-		microsoft: microsoftDotCom,
-	}
-}
-
-type limitedTransport struct{ next http.RoundTripper }
-
-// RoundTrip sends r and limits the response's body.
-func (t limitedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	resp, err := t.next.RoundTrip(r)
-	if err == nil {
-		resp.Body = limitedBody{io.LimitReader(resp.Body, ssoMaxResponse), resp.Body}
-	}
-	return resp, err
-}
-
-type limitedBody struct {
-	io.Reader
-	io.Closer
-}
-
-type ssoFlow struct {
-	providerID int64
-
-	kind   string
-	issuer string
-
-	provider *oidc.Provider
-	nonce    string
-	verifier string
-
-	binding string
-	to      string
-
-	confirm bool
-	started time.Time
-}
-
-func (s ssoState) discover(ctx context.Context, log *slog.Logger, issuer string) (*oidc.Provider, error) {
-	p, err := oidc.NewProvider(oidc.ClientContext(ctx, s.client), issuer)
-	if err != nil {
-		log.Warn("sso: discovery failed", "issuer", issuer, "err", err)
-		return nil, invalid("couldn't read the OpenID Connect discovery document of %s; check the issuer URL (Dock reads %s/.well-known/openid-configuration and its issuer must match exactly) and that Dock can reach it",
-			issuer, strings.TrimSuffix(issuer, "/"))
-	}
-	return p, nil
-}
-
-type githubEndpoints struct {
-	AuthURL, TokenURL, API string
-}
-
-var githubDotCom = githubEndpoints{
-	AuthURL: "https://github.com/login/oauth/authorize", TokenURL: "https://github.com/login/oauth/access_token", API: "https://api.github.com",
-}
+//     an answer from since the step-up started (sso.Flow.confirmed).
 
 // SSOStart is where StartSSO sends the browser, with Binding for the
 // browser's cookie.
@@ -133,7 +52,7 @@ func (c *Core) StartSSO(ctx context.Context, req apitypes.SSOStartRequest, clien
 	if !c.loginLimit.AllowIP(clientIP, now()) {
 		return SSOStart{}, errf(apitypes.CodeRateLimited, "too many sign-ins from %s; wait a minute and try again", clientIP)
 	}
-	to, err := landingPath(req.To)
+	to, err := sso.LandingPath(req.To)
 	if err != nil {
 		return SSOStart{}, err
 	}
@@ -146,16 +65,16 @@ func (c *Core) StartSSO(ctx context.Context, req apitypes.SSOStartRequest, clien
 	}
 	var prov *oidc.Provider
 	if p.Kind != string(apitypes.SSOGitHub) {
-		if prov, err = c.sso.discover(ctx, c.log, p.Issuer); err != nil {
+		if prov, err = c.sso.Discover(ctx, c.log, p.Issuer); err != nil {
 			return SSOStart{}, errf(apitypes.CodeServerOffline, "%s isn't answering; try again in a minute, or sign in another way", p.Label)
 		}
 	}
 	nonce, _ := newSecret("")
 	binding, bindingHash := newSecret("")
 	verifier := oauth2.GenerateVerifier()
-	state, err := c.sso.flows.put(&ceremony{purpose: ceremonySSO, client: clientIP, sso: &ssoFlow{
-		providerID: p.ID, kind: p.Kind, issuer: p.Issuer, provider: prov, nonce: nonce, verifier: verifier, binding: bindingHash, to: to,
-		confirm: req.Confirm, started: now(),
+	state, err := c.ssoFlows.put(&ceremony{purpose: ceremonySSO, client: clientIP, sso: &sso.Flow{
+		ProviderID: p.ID, Kind: p.Kind, Issuer: p.Issuer, Provider: prov, Nonce: nonce, Verifier: verifier, Binding: bindingHash, To: to,
+		Confirm: req.Confirm, Started: now(),
 	}})
 	if err != nil {
 		return SSOStart{}, err
@@ -164,44 +83,11 @@ func (c *Core) StartSSO(ctx context.Context, req apitypes.SSOStartRequest, clien
 	if prov != nil {
 		opts = append(opts, oidc.Nonce(nonce))
 		if req.Confirm {
-			opts = append(opts, ssoConfirmOptions(p.Kind)...)
+			opts = append(opts, sso.ConfirmOptions(p.Kind)...)
 		}
 	}
-	authURL := c.oauthConfig(p, prov, "").AuthCodeURL(state, opts...)
+	authURL := c.sso.OAuthConfig(p, prov, "", c.ssoRedirectURL()).AuthCodeURL(state, opts...)
 	return SSOStart{URL: authURL, Binding: binding}, nil
-}
-
-func ssoConfirmOptions(kind string) []oauth2.AuthCodeOption {
-	var opts []oauth2.AuthCodeOption
-	if kind != string(apitypes.SSOMicrosoft) {
-		opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"))
-	}
-	if kind != string(apitypes.SSOGoogle) {
-		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
-	}
-	return opts
-}
-
-const ssoConfirmSkew = time.Minute
-
-func (f *ssoFlow) confirmed(log *slog.Logger, p store.SsoProvider, authAt, issuedAt time.Time) error {
-	if !f.confirm {
-		return nil
-	}
-	since := f.started.Add(-ssoConfirmSkew)
-	stale := ssoFail(SSONotConfirmed, errf(apitypes.CodeDenied, "%s answered from the session you already had there instead of signing you in again, so this didn't confirm it's you; sign out at %s and try again, or ask an operator why it doesn't ask", p.Label, p.Label))
-	switch {
-	case !authAt.IsZero() && authAt.Before(since):
-		return stale
-	case !authAt.IsZero():
-		return nil
-	case ssoSendsAuthTime[apitypes.SSOKind(p.Kind)]:
-		return ssoFail(SSONoSignInTime, errf(apitypes.CodeForbidden, "%s didn't say when you signed in there (its answer has no auth_time), so this couldn't confirm it's you; ask an operator to have %s send the auth_time claim in Dock's ID tokens", p.Label, p.Label))
-	case issuedAt.Before(since):
-		return stale
-	}
-	log.Warn("sso: step-up answer has no auth_time; accepted on a new ID token for a request that asked for a new sign-in", "kind", p.Kind)
-	return nil
 }
 
 // SSOLogoutRedirectPath is where a provider sends the browser after
@@ -212,35 +98,10 @@ func (c *Core) ssoLogoutRedirectURL() string { return c.dockURL() + SSOLogoutRed
 
 func (c *Core) endSessionURL(ctx context.Context, providerID int64, idToken string) string {
 	p, err := c.store.GetSSOProvider(ctx, providerID)
-	if err != nil || p.Kind == string(apitypes.SSOGitHub) {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(ctx, ssoLogoutTimeout)
-	defer cancel()
-	prov, err := c.sso.discover(ctx, c.log, p.Issuer)
 	if err != nil {
 		return ""
 	}
-	var doc struct {
-		EndSession string `json:"end_session_endpoint"`
-	}
-	if err := prov.Claims(&doc); err != nil || doc.EndSession == "" {
-		return ""
-	}
-
-	u, err := url.Parse(doc.EndSession)
-	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !loopbackHost(u.Hostname())) {
-		c.log.Warn("sso: end_session_endpoint is not an https URL", "provider", p.Name, "endpoint", doc.EndSession)
-		return ""
-	}
-	q := u.Query()
-	if idToken != "" {
-		q.Set("id_token_hint", idToken)
-	}
-	q.Set("client_id", p.ClientID)
-	q.Set("post_logout_redirect_uri", c.ssoLogoutRedirectURL())
-	u.RawQuery = q.Encode()
-	return u.String()
+	return c.sso.EndSessionURL(ctx, c.log, p, idToken, c.ssoLogoutRedirectURL())
 }
 
 func (c *Core) openIDToken(s store.Session) string {
@@ -253,19 +114,6 @@ func (c *Core) openIDToken(s store.Session) string {
 		return ""
 	}
 	return string(b)
-}
-
-func (c *Core) oauthConfig(p store.SsoProvider, prov *oidc.Provider, secret string) *oauth2.Config {
-	cfg := &oauth2.Config{ClientID: p.ClientID, ClientSecret: secret, RedirectURL: c.ssoRedirectURL()}
-	if prov == nil {
-		gh := c.sso.github
-		cfg.Endpoint = oauth2.Endpoint{AuthURL: gh.AuthURL, TokenURL: gh.TokenURL, AuthStyle: oauth2.AuthStyleInParams}
-		cfg.Scopes = []string{"read:user", "user:email"}
-		return cfg
-	}
-	cfg.Endpoint = prov.Endpoint()
-	cfg.Scopes = []string{oidc.ScopeOpenID, "email", "profile"}
-	return cfg
 }
 
 // SSOCallback is what a provider sent the browser back with, and the
@@ -293,73 +141,21 @@ type SSOBlocked struct {
 	Provider, Email string
 }
 
-// SSOFailure is why a single sign-on ended without a session. The browser
-// is sent back to the sign-in page with Reason and the provider's name,
-// never with the sentence: the page has its own words for each reason, so
-// what it shows can't be written by whoever made the link. The error it
-// wraps keeps the sentence, for the audit log and the tests.
-type SSOFailure struct {
-	// Reason is one of the SSO* reasons below.
-	Reason string
-	// Provider is the provider's name, "" before the flow was found.
-	Provider string
-	err      error
-}
-
-func (f *SSOFailure) Error() string { return f.err.Error() }
-
-// Unwrap is the coded error with the sentence.
-func (f *SSOFailure) Unwrap() error { return f.err }
-
-// Why a single sign-on fails, as the sign-in page knows them
-// (web/src/features/sso/failures.ts has the words; keep the two in step).
-const (
-	SSOExpired             = "expired"
-	SSOProviderChanged     = "provider_changed"
-	SSOOtherBrowser        = "other_browser"
-	SSOCancelled           = "cancelled"
-	SSORefused             = "refused"
-	SSONoCode              = "no_code"
-	SSONotAccepted         = "not_accepted"
-	SSOBadAnswer           = "bad_answer"
-	SSONoEmail             = "no_email"
-	SSONoEmailGitHub       = "no_email_github"
-	SSOUnverified          = "unverified"
-	SSOUnverifiedGitHub    = "unverified_github"
-	SSOUnverifiedMicrosoft = "unverified_microsoft"
-	SSODisabled            = "disabled"
-	// SSONotConfirmed and SSONoSignInTime refuse a step-up (confirmed).
-	SSONotConfirmed = "not_confirmed"
-	SSONoSignInTime = "no_sign_in_time"
-	SSOStartAgain   = "start_again"
-	// SSOFailed is every other failure: the page says only that it failed.
-	SSOFailed = "failed"
-)
-
-// SSOReasons are the reasons above, for the test that the sign-in page
-// has words for each.
-var SSOReasons = []string{
-	SSOExpired, SSOProviderChanged, SSOOtherBrowser, SSOCancelled, SSORefused, SSONoCode, SSONotAccepted, SSOBadAnswer,
-	SSONoEmail, SSONoEmailGitHub, SSOUnverified, SSOUnverifiedGitHub, SSOUnverifiedMicrosoft, SSODisabled, SSONotConfirmed, SSONoSignInTime, SSOStartAgain, SSOFailed,
-}
-
-func ssoFail(reason string, err error) error { return &SSOFailure{Reason: reason, err: err} }
-
 var errInviteOnly = errf(apitypes.CodeForbidden, "this Dock is invite only, and you have no account and no open invite; ask an organization's admin for an invite")
 
 // FinishSSO finishes a single sign-on the provider sent the browser back
 // from. Every refusal after the flow is found is audited; error messages
 // are for the person and never carry what the provider answered.
 func (c *Core) FinishSSO(ctx context.Context, cb SSOCallback, clientIP string) (SSOResult, error) {
-	cer, err := c.sso.flows.take(cb.State, ceremonySSO, 0, 0)
+	cer, err := c.ssoFlows.take(cb.State, ceremonySSO, 0, 0)
 	if err != nil {
 		c.log.Warn("sso: unknown, used or expired state", "ip", clientIP)
-		return SSOResult{}, ssoFail(SSOExpired, errf(apitypes.CodeExpired, "this sign-in expired or was used already; start again"))
+		return SSOResult{}, sso.Fail(sso.Expired, errf(apitypes.CodeExpired, "this sign-in expired or was used already; start again"))
 	}
 	f := cer.sso
-	p, err := c.store.GetSSOProvider(ctx, f.providerID)
-	if store.IsNotFound(err) || err == nil && (p.Issuer != f.issuer || p.Kind != f.kind) {
-		return SSOResult{}, ssoFail(SSOProviderChanged, errf(apitypes.CodeExpired, "the identity provider changed during the sign-in; start again"))
+	p, err := c.store.GetSSOProvider(ctx, f.ProviderID)
+	if store.IsNotFound(err) || err == nil && (p.Issuer != f.Issuer || p.Kind != f.Kind) {
+		return SSOResult{}, sso.Fail(sso.ProviderChanged, errf(apitypes.CodeExpired, "the identity provider changed during the sign-in; start again"))
 	}
 	if err != nil {
 		return SSOResult{}, err
@@ -378,14 +174,14 @@ func (c *Core) FinishSSO(ctx context.Context, cb SSOCallback, clientIP string) (
 		}
 		c.audit(ctx, Actor{Kind: "user", Name: cmp.Or(email, "unknown")}, "user.sso_refused", nil, nil, "sso "+p.Name,
 			fmt.Sprintf("refused a sign-in through %s from %s: %s", p.Name, clientIP, reason))
-		f, ok := errors.AsType[*SSOFailure](err)
+		f, ok := errors.AsType[*sso.Failure](err)
 		if !ok {
-			f = &SSOFailure{Reason: SSOFailed, err: err}
+			f = sso.Fail(sso.Failed, err)
 		}
 		f.Provider = p.Name
 		return SSOResult{}, f
 	}
-	return SSOResult{LoginResult: res, To: c.ssoLanding(ctx, f.to)}, nil
+	return SSOResult{LoginResult: res, To: c.ssoLanding(ctx, f.To)}, nil
 }
 
 func (c *Core) ssoLanding(ctx context.Context, to string) string {
@@ -399,48 +195,37 @@ func (c *Core) ssoLanding(ctx context.Context, to string) string {
 	return to
 }
 
-func errSSOAnswer(label string) error {
-	return ssoFail(SSOBadAnswer, errf(apitypes.CodeUnauthorized, "%s's answer didn't check out; try again, or ask an operator to check the %s provider in the console", label, label))
-}
-
-type ssoPerson struct {
-	subject, email, name string
-	authAt               time.Time
-
-	idToken string
-}
-
-func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *ssoFlow, cb SSOCallback, clientIP string, email *string) (LoginResult, error) {
+func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *sso.Flow, cb SSOCallback, clientIP string, email *string) (LoginResult, error) {
 	log := c.log.With("provider", p.Name, "ip", clientIP)
-	if cb.Binding == "" || subtle.ConstantTimeCompare([]byte(hashSecret(cb.Binding)), []byte(f.binding)) != 1 {
-		return LoginResult{}, ssoFail(SSOOtherBrowser, errf(apitypes.CodeUnauthorized, "this sign-in was started in another browser, or its cookie was lost; start again here"))
+	if cb.Binding == "" || subtle.ConstantTimeCompare([]byte(hashSecret(cb.Binding)), []byte(f.Binding)) != 1 {
+		return LoginResult{}, sso.Fail(sso.OtherBrowser, errf(apitypes.CodeUnauthorized, "this sign-in was started in another browser, or its cookie was lost; start again here"))
 	}
 	switch {
 	case cb.Error == "access_denied":
-		return LoginResult{}, ssoFail(SSOCancelled, errf(apitypes.CodeDenied, "the sign-in was cancelled at %s", p.Label))
+		return LoginResult{}, sso.Fail(sso.Cancelled, errf(apitypes.CodeDenied, "the sign-in was cancelled at %s", p.Label))
 	case cb.Error != "":
 		log.Warn("sso: provider refused", "error", cb.Error)
-		return LoginResult{}, ssoFail(SSORefused, errf(apitypes.CodeDenied, "%s refused the sign-in; ask an operator to check the %s provider in the console", p.Label, p.Label))
+		return LoginResult{}, sso.Fail(sso.Refused, errf(apitypes.CodeDenied, "%s refused the sign-in; ask an operator to check the %s provider in the console", p.Label, p.Label))
 	case cb.Code == "":
-		return LoginResult{}, ssoFail(SSONoCode, invalid("%s sent no sign-in code; start again", p.Label))
+		return LoginResult{}, sso.Fail(sso.NoCode, invalid("%s sent no sign-in code; start again", p.Label))
 	}
 	secret, err := c.box.Open(p.ClientSecret, ssoSecretAAD(p.Name))
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("open client secret of %s: %w", p.Name, err)
 	}
-	hctx := oidc.ClientContext(ctx, c.sso.client)
-	tok, err := c.oauthConfig(p, f.provider, string(secret)).Exchange(hctx, cb.Code, oauth2.VerifierOption(f.verifier))
+	hctx := c.sso.Context(ctx)
+	tok, err := c.sso.OAuthConfig(p, f.Provider, string(secret), c.ssoRedirectURL()).Exchange(hctx, cb.Code, oauth2.VerifierOption(f.Verifier))
 	if err != nil {
 		log.Warn("sso: code exchange failed", "err", err)
-		return LoginResult{}, ssoFail(SSONotAccepted, errf(apitypes.CodeUnauthorized, "%s didn't accept the sign-in; start again, or ask an operator to check the %s provider's client ID and secret", p.Label, p.Label))
+		return LoginResult{}, sso.Fail(sso.NotAccepted, errf(apitypes.CodeUnauthorized, "%s didn't accept the sign-in; start again, or ask an operator to check the %s provider's client ID and secret", p.Label, p.Label))
 	}
-	var who ssoPerson
-	if f.provider == nil {
-		who, err = c.githubPerson(hctx, log, p, tok)
+	var who sso.Person
+	if f.Provider == nil {
+		who, err = c.sso.GitHubPerson(hctx, log, p, tok)
 	} else {
-		who, err = oidcPerson(hctx, log, p, f, tok)
+		who, err = sso.OIDCPerson(hctx, log, p, f, tok)
 	}
-	*email = who.email
+	*email = who.Email
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -448,7 +233,7 @@ func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *ssoFlow, c
 	if err != nil {
 		return LoginResult{}, err
 	}
-	via := signInVia{factor: factorSSO, ssoProviderID: p.ID, ssoProvider: p.Name, ssoLabel: p.Label, authAt: who.authAt, idToken: who.idToken}
+	via := signInVia{factor: factorSSO, ssoProviderID: p.ID, ssoProvider: p.Name, ssoLabel: p.Label, authAt: who.AuthAt, idToken: who.IDToken}
 	n, err := c.store.CountUserFactors(ctx, u.ID)
 	if err != nil {
 		return LoginResult{}, err
@@ -459,117 +244,15 @@ func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *ssoFlow, c
 	return c.signIn(ctx, u, via, clientIP)
 }
 
-func oidcPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, f *ssoFlow, tok *oauth2.Token) (ssoPerson, error) {
-	raw, _ := tok.Extra("id_token").(string)
-	if raw == "" {
-		log.Warn("sso: no id_token in the token response")
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	idt, err := f.provider.Verifier(&oidc.Config{ClientID: p.ClientID, Now: now}).Verify(ctx, raw)
-	if err != nil {
-		log.Warn("sso: ID token rejected", "err", err)
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	if subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(f.nonce)) != 1 {
-		log.Warn("sso: ID token nonce mismatch")
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified any    `json:"email_verified"`
-
-		EmailDomainVerified any    `json:"xms_edov"`
-		Name                string `json:"name"`
-		PreferredUsername   string `json:"preferred_username"`
-
-		AuthTime float64 `json:"auth_time"`
-	}
-	if err := idt.Claims(&claims); err != nil {
-		log.Warn("sso: ID token claims", "err", err)
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	who := ssoPerson{subject: idt.Subject, email: strings.TrimSpace(claims.Email), idToken: raw}
-	if claims.AuthTime > 0 {
-		who.authAt = time.Unix(int64(claims.AuthTime), 0)
-	}
-	if who.email == "" {
-		return who, ssoFail(SSONoEmail, errf(apitypes.CodeForbidden, "%s sent no email address; ask an operator to let Dock read it (the email scope)", p.Label))
-	}
-	switch {
-	case p.Kind == string(apitypes.SSOMicrosoft):
-		// Entra ID sends no email_verified, and a tenant's admins may set
-		// any address; only xms_edov vouches for it (ADR 0081).
-		if !emailVerified(claims.EmailDomainVerified) && !emailVerified(claims.EmailVerified) {
-			return who, ssoFail(SSOUnverifiedMicrosoft, errf(apitypes.CodeForbidden, "Microsoft didn't say %s is verified; ask an operator to add the optional claims email and xms_edov to the ID token of Dock's app registration (Token configuration)", who.email))
-		}
-	case !emailVerified(claims.EmailVerified):
-		return who, ssoFail(SSOUnverified, errf(apitypes.CodeForbidden, "%s hasn't verified %s; verify it there and try again", p.Label, who.email))
-	}
-	who.name = cmp.Or(strings.TrimSpace(claims.Name), strings.TrimSpace(claims.PreferredUsername))
-	return who, f.confirmed(log, p, who.authAt, idt.IssuedAt)
-}
-
-func (c *Core) githubPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, tok *oauth2.Token) (ssoPerson, error) {
-	var user struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
-		Name  string `json:"name"`
-	}
-	var emails []struct {
-		Email    string `json:"email"`
-		Primary  bool   `json:"primary"`
-		Verified bool   `json:"verified"`
-	}
-	if err := c.githubGet(ctx, tok, "/user", &user); err != nil || user.ID == 0 {
-		log.Warn("sso: github user", "err", err)
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	if err := c.githubGet(ctx, tok, "/user/emails", &emails); err != nil {
-		log.Warn("sso: github emails", "err", err)
-		return ssoPerson{}, errSSOAnswer(p.Label)
-	}
-	who := ssoPerson{subject: strconv.FormatInt(user.ID, 10), name: cmp.Or(strings.TrimSpace(user.Name), user.Login)}
-	for _, e := range emails {
-		if e.Primary {
-			who.email = strings.TrimSpace(e.Email)
-			if !e.Verified {
-				return who, ssoFail(SSOUnverifiedGitHub, errf(apitypes.CodeForbidden, "GitHub hasn't verified %s, your primary email; verify it at GitHub and try again", who.email))
-			}
-		}
-	}
-	if who.email == "" {
-		return who, ssoFail(SSONoEmailGitHub, errf(apitypes.CodeForbidden, "GitHub sent no primary email address; ask an operator to check the %s provider asks for the user:email scope", p.Label))
-	}
-	return who, nil
-}
-
-func (c *Core) githubGet(ctx context.Context, tok *oauth2.Token, path string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.sso.github.API+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
-	resp, err := c.sso.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", path, resp.Status)
-	}
-	return json.NewDecoder(resp.Body).Decode(v)
-}
-
-func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) (store.User, error) {
+func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who sso.Person) (store.User, error) {
 	var u store.User
-	id, err := c.store.GetSSOIdentity(ctx, store.GetSSOIdentityParams{ProviderID: p.ID, Subject: who.subject})
+	id, err := c.store.GetSSOIdentity(ctx, store.GetSSOIdentityParams{ProviderID: p.ID, Subject: who.Subject})
 	linked := err == nil
 	switch {
 	case linked:
 		u, err = c.store.GetUser(ctx, id.UserID)
 	case store.IsNotFound(err):
-		u, err = c.store.GetUserByEmail(ctx, who.email)
+		u, err = c.store.GetUserByEmail(ctx, who.Email)
 		if store.IsNotFound(err) {
 			return c.ssoNewUser(ctx, p, who)
 		}
@@ -578,7 +261,7 @@ func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) 
 		return store.User{}, err
 	}
 	if u.DisabledAt != nil {
-		return store.User{}, ssoFail(SSODisabled, errf(apitypes.CodeForbidden, "your Dock account is disabled; ask an operator"))
+		return store.User{}, sso.Fail(sso.Disabled, errf(apitypes.CodeForbidden, "your Dock account is disabled; ask an operator"))
 	}
 	if linked {
 		return u, nil
@@ -586,7 +269,7 @@ func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) 
 	if !u.EmailProven {
 		return c.takeOver(ctx, p, who, u)
 	}
-	err = c.store.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.subject, UserID: u.ID, Email: who.email, CreatedAt: now()})
+	err = c.store.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.Subject, UserID: u.ID, Email: who.Email, CreatedAt: now()})
 	if err != nil && !store.IsUnique(err) {
 		return store.User{}, err
 	}
@@ -594,7 +277,7 @@ func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) 
 	return u, nil
 }
 
-func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson, u store.User) (store.User, error) {
+func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who sso.Person, u store.User) (store.User, error) {
 	hash, err := c.hashPassword(ctx, generatePassword())
 	if err != nil {
 		return store.User{}, err
@@ -621,7 +304,7 @@ func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson,
 		if factors, tokens, err = dropSetUp(ctx, q, u.ID); err != nil {
 			return err
 		}
-		err = q.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.subject, UserID: u.ID, Email: who.email, CreatedAt: now()})
+		err = q.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.Subject, UserID: u.ID, Email: who.Email, CreatedAt: now()})
 		if store.IsUnique(err) {
 			return nil
 		}
@@ -663,8 +346,8 @@ func (c *Core) tokensEnded(ids []int64) {
 	}
 }
 
-func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerson) (store.User, error) {
-	invites, err := c.store.ListOpenInvitesByEmail(ctx, store.ListOpenInvitesByEmailParams{Email: who.email, Now: now()})
+func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who sso.Person) (store.User, error) {
+	invites, err := c.store.ListOpenInvitesByEmail(ctx, store.ListOpenInvitesByEmailParams{Email: who.Email, Now: now()})
 	if err != nil {
 		return store.User{}, err
 	}
@@ -681,15 +364,15 @@ func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerso
 	if err != nil {
 		return store.User{}, err
 	}
-	name := clean(who.name, maxDisplayName, strings.Split(who.email, "@")[0])
+	name := clean(who.Name, maxDisplayName, strings.Split(who.Email, "@")[0])
 	var u store.User
 	var joined []store.ListOpenInvitesByEmailRow
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
-		if u, err = q.CreateUser(ctx, store.CreateUserParams{Email: who.email, Name: name, PasswordHash: hash, EmailProven: true}); err != nil {
+		if u, err = q.CreateUser(ctx, store.CreateUserParams{Email: who.Email, Name: name, PasswordHash: hash, EmailProven: true}); err != nil {
 			return err
 		}
-		if err := q.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.subject, UserID: u.ID, Email: who.email, CreatedAt: now()}); err != nil {
+		if err := q.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.Subject, UserID: u.ID, Email: who.Email, CreatedAt: now()}); err != nil {
 			return err
 		}
 		seen := map[int64]bool{}
@@ -706,7 +389,7 @@ func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerso
 		return nil
 	})
 	if store.IsUnique(err) {
-		return store.User{}, ssoFail(SSOStartAgain, conflict("another sign-in created your account meanwhile; start again"))
+		return store.User{}, sso.Fail(sso.StartAgain, conflict("another sign-in created your account meanwhile; start again"))
 	}
 	if err != nil {
 		return store.User{}, err
@@ -717,25 +400,4 @@ func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerso
 		c.audit(ctx, in, "org.join", nil, nil, u.Email, fmt.Sprintf("%s joined as %s, accepting their invite on their first sign-in with %s", u.Email, r.OrgInvite.Role, p.Label))
 	}
 	return u, nil
-}
-
-func landingPath(to string) (string, error) {
-	if to == "" {
-		return "/", nil
-	}
-	u, err := url.Parse(to)
-	if err != nil || !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.ContainsAny(to, "\\\r\n\t") || u.Scheme != "" || u.Host != "" {
-		return "", invalid("to must be a path on Dock, like /acme/shop")
-	}
-	return to, nil
-}
-
-func emailVerified(v any) bool {
-	switch v := v.(type) {
-	case bool:
-		return v
-	case string:
-		return v == "true"
-	}
-	return false
 }
