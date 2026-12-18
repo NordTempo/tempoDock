@@ -378,6 +378,94 @@ func TestPITROffRestartFails(t *testing.T) {
 	}
 }
 
+// TestPITROnWhileTheOffRestartRuns: a turn-on refused because the restart
+// that turns point-in-time restore off still deploys changes nothing:
+// the turn-off finishes, and nothing says the database archives.
+func TestPITROnWhileTheOffRestartRuns(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	bases := h.baseJobs()
+	h.offBoxBackups()
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.until("the first base backup", func() bool {
+		row, err := h.c.store.ListPITRBases(h.ctx, ss.svc.ID)
+		return err == nil && len(row) == 1
+	})
+
+	release := h.rt.HoldHealthChecks()
+	defer release()
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(false, 7)); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(db, 3, apitypes.ReleaseHealthChecking)
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); CodeOf(err) != apitypes.CodeDeployInProgress {
+		t.Fatalf("on while the off restart deploys: %v", err)
+	}
+	page := func() bool {
+		t.Helper()
+		b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.PITR.Enabled
+	}
+	if page() || h.c.pitr.On(ss.svc.ID) || !h.c.pitr.Leaving(ss.svc.ID) {
+		t.Fatalf("after the refused turn-on: page on %v, containers archive %v, leaving %v; want still turning off",
+			page(), h.c.pitr.On(ss.svc.ID), h.c.pitr.Leaving(ss.svc.ID))
+	}
+
+	release()
+	if rel := h.wait(db, 3); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 3: %s (%s)", rel.Status, rel.Error)
+	}
+	h.until("the archiver is removed", func() bool {
+		_, ok := h.rt.Sidecars()[archiverName(ss)]
+		return !ok
+	})
+	row, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := h.rt.Spec(h.ctr(db, 3))
+	if row.Enabled || page() || h.c.pitr.On(ss.svc.ID) || strings.Contains(spec.Cmd, "archive_mode=on") || *bases != 1 {
+		t.Fatalf("after the turn-off: row on %v, page on %v, containers archive %v, release 3 archives %v, %d base backups; want all off and 1",
+			row.Enabled, page(), h.c.pitr.On(ss.svc.ID), strings.Contains(spec.Cmd, "archive_mode=on"), *bases)
+	}
+}
+
+// TestPITROnThatCantRestartChangesNothing: a turn-on whose restart is
+// refused (the org is suspended) leaves the database as it was: no row,
+// no archiver, and its containers start without archiving.
+func TestPITROnThatCantRestartChangesNothing(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SuspendOrg(h.ctx, h.operator("op@x"), "test", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err == nil || !strings.Contains(err.Error(), "suspended") {
+		t.Fatalf("on in a suspended org: %v", err)
+	}
+	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	_, archiver := h.rt.Sidecars()[archiverName(ss)]
+	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
+		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
+	}
+}
+
 // TestPITRWindowBeforeTheNewArchivesBase: after the archive started over
 // (off and on here), until the base backup that opens the new one
 // succeeded, the window is the old archive's range alone, whatever the

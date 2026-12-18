@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -276,8 +277,10 @@ func (c *Core) removeArchiver(ctx context.Context, ss svcScope) {
 // archiver first and takes a base backup once the database runs. Off is
 // stored, and the archiver removed, once nothing archives any more
 // (pitrOffDone); a restart that fails with the old container still
-// running leaves it on (pitrRestartFailed). Off when it is off already
-// restarts nothing, and changes nothing for a database that never had it.
+// running leaves it on (pitrRestartFailed). A turn whose restart can't
+// start (another deploy in flight) is refused and changes nothing. Off
+// when it is off already restarts nothing, and changes nothing for a
+// database that never had it.
 func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPITRRequest) (apitypes.ServiceBackups, error) {
 	if err := a.requirePlatform(BackupsManage, "changing point-in-time restore"); err != nil {
 		return apitypes.ServiceBackups{}, err
@@ -306,6 +309,7 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if !exists {
 		cur = store.Pitr{ServiceID: ss.svc.ID, Days: pitr.DefaultDays}
 	}
+	stored := cur
 
 	leaving := c.pitr.Leaving(ss.svc.ID)
 	cur.Enabled = cur.Enabled && !leaving
@@ -323,6 +327,13 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if !exists && !next.Enabled {
 
 		return c.serviceBackups(ctx, ss)
+	}
+	if turnOn || turnOff {
+		if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
+			return apitypes.ServiceBackups{}, deployInProgress(ss, r)
+		} else if !store.IsNotFound(err) {
+			return apitypes.ServiceBackups{}, err
+		}
 	}
 	if turnOn {
 		if why := pitrUnavailable(ss, set); why != "" {
@@ -360,19 +371,14 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		summary = "turned off point-in-time restore; its window ages out"
 	}
 	if turnOn || turnOff {
-
-		c.pitr.SetOn(ss.svc.ID, next.Enabled)
-		c.pitr.SetLeaving(ss.svc.ID, turnOff)
-		unlock()
-		restarting, err := c.restartForPITR(ctx, a, ss, turnOff)
+		restarting, err := c.restartForPITR(ctx, a, ss, turnOff, func() {
+			c.pitr.SetOn(ss.svc.ID, next.Enabled)
+			c.pitr.SetLeaving(ss.svc.ID, turnOff)
+		})
 		if err != nil {
-			release := c.pitr.HoldTurn(ss.svc.ID)
-			if turnOff && c.pitr.TakeLeaving(ss.svc.ID) {
-				c.pitr.SetOn(ss.svc.ID, true)
-			}
-			release()
-			return apitypes.ServiceBackups{}, err
+			return apitypes.ServiceBackups{}, errors.Join(err, c.undoTurn(ctx, ss, stored, exists, turnOn))
 		}
+		unlock()
 		if turnOff && !restarting {
 			c.pitrOffDone(ctx, ss)
 		}
@@ -381,18 +387,51 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	return c.serviceBackups(ctx, ss)
 }
 
-func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off bool) (restarting bool, err error) {
+// restartForPITR restarts a database for a turn on or off, calling turn
+// once nothing else can start its container first: when its restart
+// release exists, or at once when it isn't running. Nothing turns when it
+// fails.
+func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off bool, turn func()) (restarting bool, err error) {
 	active, err := c.restartable(ctx, ss)
 	if err != nil {
 		return false, err
 	}
 	if ss.svc.StoppedAt != nil || ss.env.AsleepAt != nil {
+		turn()
 		return false, nil
 	}
-	if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, pitrOff: off}); err != nil {
+	if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, pitrOff: off, queued: turn}); err != nil {
 		return false, fmt.Errorf("restart %s with the new archive settings: %w", ss.svc.Name, err)
 	}
 	return true, nil
+}
+
+// undoTurn puts back what a turn whose restart couldn't start changed:
+// the row as it was stored (none if there was none) and, turning on, the
+// archiver. It runs to the end even when ctx, the request's, ended.
+func (c *Core) undoTurn(ctx context.Context, ss svcScope, was store.Pitr, existed, turnOn bool) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	var archiver error
+	if turnOn && was.Enabled {
+		archiver = c.ensureArchiver(ctx, ss, was)
+	} else if turnOn {
+		c.removeArchiver(ctx, ss)
+	}
+	var row error
+	if existed {
+		row = c.store.UpsertPITR(ctx, store.UpsertPITRParams{
+			ServiceID: was.ServiceID, Enabled: was.Enabled, Days: was.Days, Generation: was.Generation, ServerID: was.ServerID,
+			UpdatedBy: was.UpdatedBy, UpdatedAt: was.UpdatedAt,
+		})
+	} else {
+		row = c.store.DeletePITR(ctx, ss.svc.ID)
+	}
+	if err := errors.Join(archiver, row); err != nil {
+		c.log.Error("put point-in-time restore back after a refused turn", "service", ss.String(), "err", err)
+		return fmt.Errorf("putting point-in-time restore back as it was failed too: %w", err)
+	}
+	return nil
 }
 
 func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {

@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+const deletePITR = `-- name: DeletePITR :exec
+DELETE FROM pitr WHERE service_id = +?
+`
+
+func (q *Queries) DeletePITR(ctx context.Context, serviceID int64) error {
+	_, err := q.db.ExecContext(ctx, deletePITR, serviceID)
+	return err
+}
+
 const getPITR = `-- name: GetPITR :one
 SELECT service_id, enabled, days, generation, server_id, wal_bytes, updated_by, updated_at FROM pitr WHERE service_id = +?
 `

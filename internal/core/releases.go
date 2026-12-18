@@ -525,6 +525,9 @@ type releaseSpec struct {
 	done func(ok bool)
 
 	pitrOff bool
+	// queued, when set, is called once the release exists, before it
+	// deploys.
+	queued func()
 
 	autoFrom string
 
@@ -579,6 +582,9 @@ func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec rele
 	}
 	if err != nil {
 		return rel, err
+	}
+	if spec.queued != nil {
+		spec.queued()
 	}
 	c.launch(ctx, a, ss, rel, spec)
 	if len(deps) > 0 {

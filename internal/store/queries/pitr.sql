@@ -8,6 +8,9 @@ ON CONFLICT (service_id) DO UPDATE SET
     enabled = excluded.enabled, days = excluded.days, generation = excluded.generation,
     updated_by = excluded.updated_by, updated_at = excluded.updated_at;
 
+-- name: DeletePITR :exec
+DELETE FROM pitr WHERE service_id = +?;
+
 -- name: SetPITRServer :exec
 -- Where the database's archiver runs now (NULL: nowhere).
 UPDATE pitr SET server_id = ? WHERE service_id = +?;
