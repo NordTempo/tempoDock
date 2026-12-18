@@ -360,9 +360,10 @@ func TestArchiveOnUnreachableServer(t *testing.T) {
 }
 
 // Archived services keep no release a rollback or restore could need, so
-// their images leave the registry's and the servers' keep sets, and the
-// archive starts a registry prune and a prune of the server's images
-// that names them: a test project can be removed for good.
+// their images leave the registry's and the servers' keep sets: the
+// archive starts a prune of the server's images that names them, and the
+// next registry prune keeps only the live services' images. A test
+// project can be removed for good.
 func TestArchiveReleasesImages(t *testing.T) {
 	p, _ := labPool(t)
 	reg := &fakeRegistry{}
@@ -549,11 +550,11 @@ func TestReconnectReconcilesServer(t *testing.T) {
 func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 	p, lab := labPool(t)
 	reg := &fakeRegistry{pruned: 1}
+	// A rollback window of one: the second deploy removes release 1's
+	// images, and the registry's prune keeps one release a service.
+	p.opts.Config.Defaults.KeepReleases = 1
 	p.withRegistry(reg)
 	p.buildsProduction("homelab")
-	// A rollback window of one: the second deploy removes release 1's
-	// images. Set before deploying, since deploys read it as they finish.
-	p.c.cfg.Defaults.KeepReleases = 1
 	web := ServiceRef{"shop", "production", "web"}
 	p.createService("production", "web", apitypes.CreateServiceRequest{})
 
