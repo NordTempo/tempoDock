@@ -192,9 +192,9 @@ func (s *Service) set(by map[int64][]cert) {
 	s.mu.Unlock()
 }
 
-// Changed reloads the certificates after something changed which domains
-// they serve (an upload, a removal, a domain or org change), sends the
-// servers their routes again and wakes the certificate worker.
+// Changed reloads the certificates after an upload, a removal or an
+// org's deletion, sends the servers their routes again and wakes the
+// certificate worker.
 func (s *Service) Changed(ctx context.Context) {
 	s.refresh(ctx)
 	s.d.Host.KickWildcards()
@@ -276,7 +276,7 @@ func (s *Service) Served(serverID, org int64, host string) (apitypes.DomainCerti
 
 // Add uploads a certificate for org's domains, by the user named by. It
 // serves the ones it covers at once (unless one that expires later covers
-// them too). domain, when set, is a hostname the certificate must cover.
+// them too). req.Domain, when set, is a hostname it must cover.
 func (s *Service) Add(ctx context.Context, org int64, by string, req apitypes.AddCertificateRequest) (apitypes.Certificate, error) {
 	p, err := parseUpload(req.Chain, req.Key, now(), nil)
 	if err != nil {
