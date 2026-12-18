@@ -289,7 +289,8 @@ func TestErrorSpike(t *testing.T) {
 
 // An issue's usual rate comes from the week before its last two hours,
 // over the hours since it was first seen; the list and the issue flag
-// the spike that follows it.
+// the spike in the hour running while the issue is open and not
+// regressed.
 func TestErrorUsualAndSpike(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -303,20 +304,24 @@ func TestErrorUsualAndSpike(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: before, Count: 412}); err != nil {
+	running := before + 3600
+	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: running, Count: 412}); err != nil {
 		t.Fatal(err)
+	}
+	spiking := func(s *apitypes.ErrorSpike) bool {
+		return s != nil && s.Usual >= 2.9 && s.Usual <= 3.1 && s.Since.Unix() == running
 	}
 	got, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := got.Issues[0].Spike
-	if s == nil || s.Usual < 2.9 || s.Usual > 3.1 || s.Since.Unix() != before {
-		t.Fatalf("spike %+v; want usual about 3 since %v", s, time.Unix(before, 0).UTC())
+	if err != nil || !spiking(got.Issues[0].Spike) {
+		t.Fatalf("spike %+v, %v; want usual about 3 since %v", got.Issues[0].Spike, err, time.Unix(running, 0).UTC())
 	}
 	d, err := h.c.GetError(h.ctx, testSystem, issue.ID)
-	if err != nil || !reflect.DeepEqual(d.Spike, s) {
+	if err != nil || !spiking(d.Spike) {
 		t.Fatalf("detail spike %+v, %v; want the list's", d.Spike, err)
+	}
+	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, true)
+	if err != nil || ignored.Spike != nil {
+		t.Fatalf("ignored spike %+v, %v; want none", ignored.Spike, err)
 	}
 }
 

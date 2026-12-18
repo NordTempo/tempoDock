@@ -69,9 +69,8 @@ type ErrorIssue struct {
 	ResolvedBy   string     `json:"resolved_by,omitempty"`
 	IgnoredAt    *time.Time `json:"ignored_at,omitempty"`
 	IgnoredBy    string     `json:"ignored_by,omitempty"`
-	// Spike is set while the issue spikes: it is a day old or more, and
-	// the last full hour or the one running has at least 20 errors and
-	// 10 times its usual rate.
+	// Spike is set while an ongoing issue spikes: the last full hour or
+	// the one running has at least 20 errors and 10 times its usual rate.
 	Spike *ErrorSpike `json:"spike,omitempty"`
 }
 

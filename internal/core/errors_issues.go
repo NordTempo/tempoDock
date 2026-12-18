@@ -178,7 +178,7 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 func (c *Core) errorWeeks(ctx context.Context, rows []issueRow, trends map[int64][]int64, t time.Time) (map[int64]int64, error) {
 	var ids []int64
 	for _, r := range rows {
-		if tr := trends[r.ID]; len(tr) > 0 && max(tr[len(tr)-1], tr[len(tr)-2]) >= errorSpikeMin && t.Sub(r.FirstSeen) >= errorNewFor {
+		if tr := trends[r.ID]; len(tr) > 0 && max(tr[len(tr)-1], tr[len(tr)-2]) >= errorSpikeMin && errorState(r, t) == apitypes.ErrorOngoing {
 			ids = append(ids, r.ID)
 		}
 	}
@@ -434,13 +434,18 @@ func toErrorIssue(r issueRow, trend []int64, week int64, t time.Time) apitypes.E
 	if trend == nil {
 		trend = make([]int64, errorTrendHours)
 	}
+	state := errorState(r, t)
+	var spike *apitypes.ErrorSpike
+	if state == apitypes.ErrorOngoing {
+		spike = errorSpike(trend, week, r.FirstSeen, t)
+	}
 	return apitypes.ErrorIssue{
-		ID: r.ID, Fingerprint: r.Fingerprint, Source: apitypes.ErrorSource(r.Source), State: errorState(r, t),
+		ID: r.ID, Fingerprint: r.Fingerprint, Source: apitypes.ErrorSource(r.Source), State: state,
 		Title: r.Title, Culprit: r.Culprit, Project: r.Project, Environment: r.Environment, Service: r.Service,
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		FirstRelease: r.FirstRelease, LastRelease: r.LastRelease, ResolvedAt: r.ResolvedAt, ResolvedBy: r.ResolvedBy,
 		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy,
-		Spike: errorSpike(trend, week, r.FirstSeen, t),
+		Spike: spike,
 	}
 }
 
