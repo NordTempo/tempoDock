@@ -135,7 +135,7 @@ func newErrorShowCmd(g *globals) *cobra.Command {
 						resolved = ago(*d.ResolvedAt) + ", by itself after 7 days without one"
 					}
 				}
-				if d.IgnoredAt != nil {
+				if d.State == apitypes.ErrorIgnored && d.IgnoredAt != nil {
 					resolved = "ignored " + ignoreSpan(d.ErrorIssue) + ", " + ago(*d.IgnoredAt) + " by " + dash(d.IgnoredBy)
 				}
 				err := g.io.Fields(

@@ -371,7 +371,8 @@ func TestIssueSpikeAlert(t *testing.T) {
 
 // An issue ignored for a while comes back when the time passes or its
 // count reaches the mark: seen then, it regresses and alerts. Ignored
-// until it spikes, it comes back with the spike alert.
+// until it spikes, it comes back with the spike alert of a spike that
+// began after it was ignored.
 func TestErrorIgnoreEnds(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -423,11 +424,53 @@ func TestErrorIgnoreEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: 40, first: time.Now(), last: time.Now(), release: 1})
-	h.c.errorsTick(h.ctx, time.Now())
-	h.openAlert("errors:"+svc+":spike:"+itoa(issue.ID), true)
+	spike := "errors:" + svc + ":spike:" + itoa(issue.ID)
+	burst := func(n int64) {
+		h.c.issues.add(h.serviceID(web), "fp-pool timeout", pendingError{source: apitypes.ErrorFromLogs, title: "pool timeout", count: n, first: time.Now(), last: time.Now(), release: 1})
+		h.c.errorsTick(h.ctx, time.Now())
+	}
+	burst(40)
+	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorIgnored {
+		t.Fatalf("a spike that began before the ignore ended it: %+v, %v", i.ErrorIssue, err)
+	}
+	h.openAlert(spike, false)
+
+	h.exec("UPDATE error_issues SET ignored_at = ? WHERE id = ?", time.Now().Add(-2*time.Hour).UTC(), issue.ID)
+	burst(1)
+	h.openAlert(spike, true)
 	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorOngoing || i.IgnoredAt != nil {
 		t.Fatalf("after the spike = %+v, %v", i.ErrorIssue, err)
+	}
+}
+
+// Retention keeps an issue ignored for good or until it spikes, and lets
+// one go whose time ignore has passed.
+func TestErrorIgnoreRetention(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	ignores := map[string]apitypes.IgnoreErrorRequest{
+		"for good":    {},
+		"until spike": {Spike: true},
+		"until time":  {Until: new(time.Now().Add(time.Hour))},
+	}
+	ids := map[string]int64{}
+	for title, req := range ignores {
+		h.sinkError(web, title, time.Now())
+		ids[title] = h.errorsFor(ErrorFilter{}, 1).Issues[0].ID
+		if _, err := h.c.IgnoreError(h.ctx, testSystem, ids[title], req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.exec("UPDATE error_issues SET ignored_until = ? WHERE id = ?", time.Now().Add(-time.Minute).UTC(), ids["until time"])
+	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for title, id := range ids {
+		_, err := h.c.GetError(h.ctx, testSystem, id)
+		if gone := CodeOf(err) == apitypes.CodeNotFound; gone != (title == "until time") {
+			t.Fatalf("%s: after retention %v", title, err)
+		}
 	}
 }
 

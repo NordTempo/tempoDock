@@ -476,7 +476,8 @@ func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
 // spikeAlert raises the spike alert of a busy issue that spikes, unless
 // it is open already or its service has as many error alerts open as it
 // may: endSpikeAlerts resolves it when the spike ends. An issue ignored
-// until it spikes comes back first.
+// until it spikes comes back first, if the spike began after it was
+// ignored.
 func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 	s := issueSignal(ev, "spike")
 	if _, open := c.alerting.Open(s.Key); open || c.serviceAlertsFull(ev.issue.ServiceID) {
@@ -490,6 +491,9 @@ func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 		return
 	}
 	if ev.issue.IgnoredAt != nil {
+		if !spike.Since.After(*ev.issue.IgnoredAt) {
+			return
+		}
 		if err := c.store.ReopenErrorIssue(ctx, ev.issue.ID); err != nil {
 			c.log.Warn("errors: reopen an issue ignored until it spiked", "issue", ev.issue.ID, "err", err)
 			return
