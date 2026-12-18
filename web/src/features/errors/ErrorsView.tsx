@@ -11,7 +11,7 @@ import {
   type ErrorList,
   useErrors,
 } from "./data";
-import { lastDay, spikeText, stateText } from "./parts";
+import { ignoreSpan, lastDay, spikeText, stateText } from "./parts";
 
 /**
  * A service's error issues as one list (its Errors tab): new and
@@ -371,6 +371,9 @@ function IssueRow({
           className={`text-xs ${i.spike ? "text-fail" : stateText[i.state]}`}
         >
           {i.spike ? "spiking" : i.state}
+          {i.state === "ignored" && (
+            <span className="block">{ignoreSpan(i).short}</span>
+          )}
         </span>
         <span className="min-w-0">
           <span
