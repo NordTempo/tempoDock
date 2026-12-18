@@ -310,7 +310,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow, t time
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
-	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, week, t), Sample: i.Sample, Week: hours, Releases: []apitypes.ErrorRelease{}}, nil
+	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, week, t), Sample: i.Sample, Week: hours, WeekFrom: time.Unix(from, 0).UTC(), Releases: []apitypes.ErrorRelease{}}, nil
 }
 
 func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErrorIssueRow, error) {

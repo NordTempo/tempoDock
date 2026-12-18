@@ -30,7 +30,7 @@ const sourceText: Record<ErrorIssueDetail["source"], string> = {
  */
 export function IssuePage({ id }: { id: number }) {
   const org = useOrg();
-  const { data: i, dataUpdatedAt } = useSuspenseQuery(errorIssueQuery(id));
+  const i = useSuspenseQuery(errorIssueQuery(id)).data;
   const svc = {
     org,
     project: i.project,
@@ -61,7 +61,7 @@ export function IssuePage({ id }: { id: number }) {
       <Page>
         <WeekChart
           week={week}
-          at={dataUpdatedAt}
+          start={Date.parse(i.week_from)}
           releases={i.releases ?? []}
           issue={i}
         />
@@ -207,19 +207,18 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
  */
 function WeekChart({
   week,
-  at,
+  start,
   releases,
   issue,
 }: {
   week: number[];
-  at: number;
+  start: number;
   releases: ErrorRelease[];
   issue: ErrorIssueDetail;
 }) {
   const h = 64;
   const n = week.length;
   if (n === 0) return null;
-  const start = (Math.floor(at / hour) - (n - 1)) * hour;
   const top = Math.max(1, ...week);
   const spikeFrom = issue.spike ? Date.parse(issue.spike.since) : Infinity;
   const pct = (ms: number) => ((ms - start) / (n * hour)) * 100;
