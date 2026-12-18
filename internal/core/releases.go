@@ -526,6 +526,10 @@ type releaseSpec struct {
 	done func(ok bool)
 
 	pitrOff bool
+	// pitrOnFailed, set on the restart that turns point-in-time restore
+	// on, settles that turn when the release fails, before the old
+	// release comes back.
+	pitrOnFailed func(ctx context.Context, rel store.Release, oldStopped bool)
 	// queued, when set, is called once the release exists, before it
 	// deploys.
 	queued func()

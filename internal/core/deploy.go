@@ -722,6 +722,9 @@ func (d *deployment) fail(ctx context.Context, err error) {
 		// container archives (ADR 0093).
 		c.pitrRestartFailed(ctx, d.ss, d.rel, d.oldStopped)
 	}
+	if d.spec.pitrOnFailed != nil {
+		d.spec.pitrOnFailed(ctx, d.rel, d.oldStopped)
+	}
 	// A stopped service's old release had no container to bring back: it
 	// stays stopped (ADR 0050).
 	if d.oldRemoved && d.old != nil && d.ss.svc.StoppedAt == nil {

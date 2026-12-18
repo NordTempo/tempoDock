@@ -656,11 +656,11 @@ func TestPITRMoveDuringAFailingTurnOn(t *testing.T) {
 	}
 }
 
-// TestPITRMoveAfterATurnOnThatFailedEarly: when the restart that turns
-// point-in-time restore on fails before the old container stopped, that
-// container keeps running without archiving, and a backups move takes no
-// base backup from it.
-func TestPITRMoveAfterATurnOnThatFailedEarly(t *testing.T) {
+// TestPITROnThatFailsBeforeTheStopStaysOff: a turn-on whose restart
+// fails before the old container stopped leaves point-in-time restore
+// off, as it was: that container never archived. After a daemon restart,
+// a backups move takes no base backup from it.
+func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -678,13 +678,54 @@ func TestPITRMoveAfterATurnOnThatFailedEarly(t *testing.T) {
 		t.Fatalf("release 2: %s (%s)", rel.Status, rel.Error)
 	}
 	h.rt.FailStop(nil)
+	h.until("the archiver is removed", func() bool {
+		_, ok := h.rt.Sidecars()[archiverName(ss)]
+		return !ok
+	})
+	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.IsNotFound(rowErr) || b.PITR.Enabled || h.c.pitr.On(ss.svc.ID) {
+		t.Fatalf("after the failed turn-on: row %v, page on %v, containers archive %v; want none", rowErr, b.PITR.Enabled, h.c.pitr.On(ss.svc.ID))
+	}
 	if !slices.Contains(h.rt.Running(), h.ctr(db, 1)) {
 		t.Fatal("release 1 stopped")
 	}
+
+	h.restart()
 	h.c.pitrAfterMove(h.ctx)
 	h.untilNoFirstBase(ss)
 	if n, seen := bases.taken(), bases.nonArchiving(); n > 0 || len(seen) > 0 {
 		t.Fatalf("%d base backups, while %v didn't archive; want none", n, seen)
+	}
+}
+
+// TestPITRTurnWhileTheEnvironmentMoves: turning point-in-time restore on
+// while the database's environment moves to another server is refused
+// before anything changes: the move starts the old release elsewhere
+// while the restart that turns it on waits.
+func TestPITRTurnWhileTheEnvironmentMoves(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.offBoxBackups()
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateEnvironmentMove(h.ctx, store.CreateEnvironmentMoveParams{
+		EnvironmentID: ss.env.ID, FromServerID: ss.env.ServerID, ToServerID: ss.env.ServerID, CreatedBy: "test", StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("on while the environment moves: %v", err)
+	}
+	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
+	_, archiver := h.rt.Sidecars()[archiverName(ss)]
+	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
+		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
 	}
 }
 
