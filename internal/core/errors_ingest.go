@@ -458,10 +458,11 @@ func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
 }
 
 // spikeAlert raises the spike alert of a busy issue that spikes, unless
-// it is open already: endSpikeAlerts resolves it when the spike ends.
+// it is open already or its service has as many error alerts open as it
+// may: endSpikeAlerts resolves it when the spike ends.
 func (c *Core) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 	s := issueSignal(ev, "spike")
-	if _, open := c.alerting.Open(s.Key); open {
+	if _, open := c.alerting.Open(s.Key); open || c.serviceAlertsFull(ev.issue.ServiceID) {
 		return
 	}
 	spike, err := c.issueSpike(ctx, ev.issue, now)
@@ -561,13 +562,18 @@ func issueSignal(ev issueEvent, what string) alerts.Signal {
 // raiseIssueAlert raises s unless its service has errorAlertsPerService
 // alerts about issues open already.
 func (c *Core) raiseIssueAlert(ctx context.Context, s alerts.Signal, i store.ErrorIssue, now time.Time) {
-	prefix := errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":"
-	open := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
-	if len(open) >= errorAlertsPerService {
+	if c.serviceAlertsFull(i.ServiceID) {
 		c.log.Info("errors: an issue without an alert; its service has enough open", "issue", i.ID, "service", i.ServiceID)
 		return
 	}
 	c.alerting.Raise(ctx, s, now)
+}
+
+// serviceAlertsFull says whether service has errorAlertsPerService error
+// alerts open, so no more are raised.
+func (c *Core) serviceAlertsFull(service int64) bool {
+	prefix := errorAlertKey + strconv.FormatInt(service, 10) + ":"
+	return len(c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })) >= errorAlertsPerService
 }
 
 func inRelease(n int64) string {
