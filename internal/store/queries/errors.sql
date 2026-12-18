@@ -132,7 +132,7 @@ WHERE error_issues.id = +?;
 -- detection compares an issue's last hours with.
 SELECT issue_id, CAST(sum(count) AS INTEGER) AS count
 FROM error_counts
-WHERE issue_id IN (sqlc.slice(ids)) AND hour >= +sqlc.arg(from_hour) AND hour < +sqlc.arg(before_hour)
+WHERE hour >= +sqlc.arg(from_hour) AND hour < +sqlc.arg(before_hour) AND issue_id IN (sqlc.slice(ids))
 GROUP BY issue_id;
 
 -- name: ListErrorIssueCounts :many

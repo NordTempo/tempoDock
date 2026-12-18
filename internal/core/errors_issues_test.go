@@ -296,30 +296,38 @@ func TestErrorUsualAndSpike(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
 	h.sinkError(web, "context deadline exceeded", time.Now())
-	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
-	h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), issue.ID)
+	h.sinkError(web, "connection reset by peer", time.Now())
+	issues := h.errorsFor(ErrorFilter{}, 2).Issues
 	_, before := usualWindow(time.Now())
-	for hr := before - 4*24*3600; hr < before; hr += 3600 {
-		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: hr, Count: 3}); err != nil {
+	running := before + 3600
+	for _, i := range issues {
+		h.exec("UPDATE error_issues SET first_seen = ? WHERE id = ?", time.Now().Add(-4*24*time.Hour).UTC(), i.ID)
+		for hr := before - 4*24*3600; hr < before; hr += 3600 {
+			if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: i.ID, Hour: hr, Count: 3}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: i.ID, Hour: running, Count: 412}); err != nil {
 			t.Fatal(err)
 		}
-	}
-	running := before + 3600
-	if err := h.c.store.AddErrorCount(h.ctx, store.AddErrorCountParams{IssueID: issue.ID, Hour: running, Count: 412}); err != nil {
-		t.Fatal(err)
 	}
 	spiking := func(s *apitypes.ErrorSpike) bool {
 		return s != nil && s.Usual >= 2.9 && s.Usual <= 3.1 && s.Since.Unix() == running
 	}
 	got, err := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{})
-	if err != nil || !spiking(got.Issues[0].Spike) {
-		t.Fatalf("spike %+v, %v; want usual about 3 since %v", got.Issues[0].Spike, err, time.Unix(running, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
 	}
-	d, err := h.c.GetError(h.ctx, testSystem, issue.ID)
+	for _, i := range got.Issues {
+		if !spiking(i.Spike) {
+			t.Fatalf("%s: spike %+v; want usual about 3 since %v", i.Title, i.Spike, time.Unix(running, 0).UTC())
+		}
+	}
+	d, err := h.c.GetError(h.ctx, testSystem, issues[0].ID)
 	if err != nil || !spiking(d.Spike) {
 		t.Fatalf("detail spike %+v, %v; want the list's", d.Spike, err)
 	}
-	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, true)
+	ignored, err := h.c.IgnoreError(h.ctx, testSystem, issues[0].ID, true)
 	if err != nil || ignored.Spike != nil {
 		t.Fatalf("ignored spike %+v, %v; want none", ignored.Spike, err)
 	}

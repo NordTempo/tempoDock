@@ -874,14 +874,14 @@ func (q *Queries) ResolveErrorIssue(ctx context.Context, arg ResolveErrorIssuePa
 const sumErrorCounts = `-- name: SumErrorCounts :many
 SELECT issue_id, CAST(sum(count) AS INTEGER) AS count
 FROM error_counts
-WHERE issue_id IN (/*SLICE:ids*/?) AND hour >= +?2 AND hour < +?3
+WHERE hour >= +?1 AND hour < +?2 AND issue_id IN (/*SLICE:ids*/?)
 GROUP BY issue_id
 `
 
 type SumErrorCountsParams struct {
-	Ids        []int64
 	FromHour   int64
 	BeforeHour int64
+	Ids        []int64
 }
 
 type SumErrorCountsRow struct {
@@ -894,6 +894,8 @@ type SumErrorCountsRow struct {
 func (q *Queries) SumErrorCounts(ctx context.Context, arg SumErrorCountsParams) ([]SumErrorCountsRow, error) {
 	query := sumErrorCounts
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.FromHour)
+	queryParams = append(queryParams, arg.BeforeHour)
 	if len(arg.Ids) > 0 {
 		for _, v := range arg.Ids {
 			queryParams = append(queryParams, v)
@@ -902,8 +904,6 @@ func (q *Queries) SumErrorCounts(ctx context.Context, arg SumErrorCountsParams) 
 	} else {
 		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.FromHour)
-	queryParams = append(queryParams, arg.BeforeHour)
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
