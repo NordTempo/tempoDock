@@ -4,39 +4,41 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/node"
-	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Backups on storage connections (ADR 0039). Backups go to a local
-// repository on each server, or to a folder in a storage connection's
-// bucket. Moving them copies every source repository into the bucket with
-// restic, checks the copy, points each backup at its copied snapshot (new
-// IDs; restic records the original), switches the setting and empties the
-// sources. No backup or restore starts while it runs.
-
 const defaultBackupPath = "dock-backups"
 
-type moveSource struct {
-	label    string
-	serverID int64
-	server   string
-	from     backup.Repo
+type backupMoveHost struct{ c *Core }
 
-	bucket *s3.Bucket
-	prefix string
+var _ backupmove.Host = backupMoveHost{}
+
+func (h backupMoveHost) Runtime(serverID int64) node.Runtime { return h.c.connected(serverID) }
+
+func (h backupMoveHost) Audit(ctx context.Context, action, summary string) {
+	h.c.audit(ctx, System, action, nil, nil, "backups", summary)
+}
+
+func (h backupMoveHost) Switch(ctx context.Context, q *store.Queries, connID int64, path string) error {
+	set, err := q.GetBackupSettings(ctx)
+	if store.IsNotFound(err) {
+		set = store.BackupSetting{ID: 1, KeepDaily: 7, KeepWeekly: 4, KeepMonthly: 6, Hour: 3}
+	} else if err != nil {
+		return err
+	}
+	set.StorageID, set.StoragePath, set.UpdatedAt = &connID, path, now()
+	_, err = q.UpsertBackupSettings(ctx, upsertParams(set))
+	return err
 }
 
 // MoveBackups moves the backups into a folder (req.Path, default
@@ -93,37 +95,24 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		return apitypes.BackupSettings{}, err
 	}
 
-	c.backups.mu.Lock()
-	if !c.claims.StartMove() {
-		moving := c.claims.Moving()
-		c.backups.mu.Unlock()
-		if moving {
-			return apitypes.BackupSettings{}, conflict("backups are moving already; wait for that to finish")
-		}
-		return apitypes.BackupSettings{}, conflict("backups or restores are running; move once they finish")
+	t := backupmove.Target{Repo: target, ConnID: conn.ID, Name: conn.Name, Path: path}
+	if err := c.backupMove.Start(t, sources); err != nil {
+		return apitypes.BackupSettings{}, err
 	}
-	move := &apitypes.BackupMove{To: conn.Name, Path: path, Running: true, StartedAt: now().UTC().Truncate(time.Second), Sources: []apitypes.BackupMoveSource{}}
-	for _, s := range sources {
-
-		server := s.server
-		if s.label != "" {
-			server = ""
-		}
-		move.Sources = append(move.Sources, apitypes.BackupMoveSource{Repository: backup.Label(s.label), Server: server, Status: "waiting"})
-	}
-	c.backups.move = move
-	c.backups.moveTo = conn.ID
-	c.backups.mu.Unlock()
 	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", backup.Label(set.Repository), targetURL))
 	c.wg.Add(1)
 	c.goCaught("moving the backups", func() {
 		defer c.wg.Done()
-		c.runMove(c.ctx, a, sources, target, conn.ID, path)
+		err := c.backupMove.Run(c.ctx)
+		c.backupSched.Kick()
+		if err == nil {
+			c.pitrAfterMove(c.ctx)
+		}
 	})
 	return c.GetBackupSettings(ctx, a, false)
 }
 
-func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to storageSpec, toPath string) ([]moveSource, error) {
+func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to storageSpec, toPath string) ([]backupmove.Source, error) {
 	if set.Repository != "" {
 		if set.StorageID == nil {
 			return nil, invalid("backups go to %s, set before storage connections; restart the daemon so it becomes one, then move", set.Repository)
@@ -144,12 +133,12 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 		if samePlace && nested(set.StoragePath, toPath) {
 			return nil, invalid("folder %q and %q in %s contain one another; pick a folder outside the current one", set.StoragePath, toPath, to.where())
 		}
-		src := moveSource{label: set.Repository, serverID: c.localID, server: c.localName(), from: cur, prefix: set.StoragePath}
+		src := backupmove.Source{Label: set.Repository, ServerID: c.localID, Server: c.localName(), From: cur, Prefix: set.StoragePath}
 		if from.Kind == apitypes.StorageS3 {
 			b := from.bucket()
-			src.bucket = &b
+			src.Bucket = &b
 		}
-		return []moveSource{src}, nil
+		return []backupmove.Source{src}, nil
 	}
 	ids, err := c.store.ListLocalBackupServers(ctx)
 	if err != nil {
@@ -162,7 +151,7 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	out := make([]moveSource, 0, len(ids))
+	out := make([]backupmove.Source, 0, len(ids))
 	for _, id := range ids {
 		srv, err := c.store.GetServer(ctx, id)
 		if err != nil {
@@ -171,7 +160,7 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 		if c.connected(id) == nil {
 			return nil, errf(apitypes.CodeServerOffline, "server %s holds backups and is offline; move once it is back", srv.Name)
 		}
-		out = append(out, moveSource{label: "", serverID: id, server: srv.Name, from: backup.Repo{Password: cur.Password}})
+		out = append(out, backupmove.Source{ServerID: id, Server: srv.Name, From: backup.Repo{Password: cur.Password}})
 	}
 	return out, nil
 }
@@ -182,233 +171,6 @@ func nested(a, b string) bool {
 		return true
 	}
 	return strings.HasPrefix(a+"/", b+"/") || strings.HasPrefix(b+"/", a+"/")
-}
-
-func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, target backup.Repo, connID int64, path string) {
-	moved, gone, cleanup, err := c.move(ctx, sources, target, connID, path)
-	c.backups.mu.Lock()
-	m := c.backups.move
-	m.Running, m.Moved, m.Gone = false, moved, gone
-	t := now().UTC().Truncate(time.Second)
-	m.FinishedAt = &t
-	if err != nil {
-		m.Error = err.Error()
-	}
-	c.claims.EndMove()
-	c.backups.mu.Unlock()
-	c.backupSched.Kick()
-	if err != nil {
-		c.log.Warn("backups: move failed", "to", target.URL, "err", err)
-		c.audit(ctx, System, "backup.move_failed", nil, nil, "backups", fmt.Sprintf("moving the backups to %s failed, they stay where they were: %v", target.URL, err))
-		return
-	}
-	summary := fmt.Sprintf("moved %d backups to %s", moved, target.URL)
-	if gone > 0 {
-		summary += fmt.Sprintf("; %d were gone from their repository already and are marked pruned", gone)
-	}
-	if cleanup != nil {
-		summary += fmt.Sprintf("; %v", cleanup)
-	}
-	c.log.Info("backups: moved", "to", target.URL, "backups", moved)
-	c.audit(ctx, System, "backup.moved", nil, nil, "backups", summary)
-	c.pitrAfterMove(ctx)
-}
-
-func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Repo, connID int64, path string) (moved, gone int, cleanup, err error) {
-
-	origins := map[string]map[string]string{}
-	for i, src := range sources {
-		c.setMoveStatus(i, "copying", "")
-		rt := c.connected(src.serverID)
-		if rt == nil {
-			err := fmt.Errorf("server %s went offline", src.server)
-			c.setMoveStatus(i, "failed", err.Error())
-			return 0, 0, nil, err
-		}
-		spec := node.JobSpec{
-			Name: fmt.Sprintf("dock_backup_move_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
-			Labels: node.Labels{ControlPlane: c.install}, Script: backup.CopyScript, Env: backup.CopyEnv(src.from, target),
-		}
-		out, err := c.jobrun.Restic(ctx, src.serverID, rt, src.from, spec)
-		var listed map[string]string
-		if err == nil {
-			listed, err = backup.ParseMoved(out)
-		}
-		if err != nil {
-			err = fmt.Errorf("copy from %s on %s: %w", backup.Label(src.label), src.server, err)
-			c.setMoveStatus(i, "failed", err.Error())
-			return 0, 0, nil, err
-		}
-		if origins[src.label] == nil {
-			origins[src.label] = map[string]string{}
-		}
-		maps.Copy(origins[src.label], listed)
-		c.setMoveStatus(i, "copied", "")
-
-		c.audit(ctx, System, "backup.move_copied", nil, nil, "backups", fmt.Sprintf("copied %s on %s to %s", backup.Label(src.label), src.server, target.URL))
-	}
-
-	copies := map[string]string{}
-	if len(sources) > 0 {
-		out, err := c.jobrun.Restic(ctx, c.localID, c.rt, target, node.JobSpec{
-			Name: fmt.Sprintf("dock_backup_move_check_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
-			Labels: node.Labels{ControlPlane: c.install}, Script: backup.CheckScript, Env: target.Env(),
-		})
-		var listed map[string]string
-		if err == nil {
-			listed, err = backup.ParseMoved(out)
-		}
-		if err != nil {
-			return 0, 0, nil, fmt.Errorf("check %s: %w", target.URL, err)
-		}
-		for id, orig := range listed {
-			copies[orig] = id
-		}
-	}
-
-	type repoint struct{ from, oldID, newID string }
-	var points, lost []repoint
-	var missing []string
-	find := func(label, id string) (newID string, held, ok bool) {
-		orig, held := origins[label][id]
-		if !held {
-			return "", false, false
-		}
-		newID, ok = copies[orig]
-		return newID, true, ok
-	}
-	for label := range origins {
-		ids, err := c.store.ListRepositorySnapshots(ctx, label)
-		if err != nil {
-			return 0, 0, nil, err
-		}
-		for _, id := range ids {
-			switch n, held, ok := find(label, id); {
-			case ok:
-				points = append(points, repoint{label, id, n})
-			case held:
-				missing = append(missing, id[:min(8, len(id))])
-			default:
-				lost = append(lost, repoint{from: label, oldID: id})
-			}
-		}
-	}
-	cp, err := c.store.GetControlPlaneBackup(ctx)
-	if err != nil && !store.IsNotFound(err) {
-		return 0, 0, nil, err
-	}
-	cpCopy, cpMoves := "", false
-	if err == nil && origins[cp.Repository] != nil && cp.SnapshotID != "" {
-		var held bool
-		cpCopy, held, cpMoves = find(cp.Repository, cp.SnapshotID)
-		if held && !cpMoves {
-			missing = append(missing, cp.SnapshotID[:min(8, len(cp.SnapshotID))]+" (control plane)")
-		}
-	}
-	if len(missing) > 0 {
-		slices.Sort(missing)
-		return 0, 0, nil, fmt.Errorf("%d backups have no copy in %s (%s); nothing was switched", len(missing), target.URL, strings.Join(missing[:min(5, len(missing))], ", "))
-	}
-
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		for _, p := range points {
-			if err := q.MoveBackupSnapshot(ctx, store.MoveBackupSnapshotParams{Repository: target.URL, SnapshotID: p.newID, Repository_2: p.from, SnapshotID_2: p.oldID}); err != nil {
-				return err
-			}
-		}
-		for _, p := range lost {
-			if err := q.PruneBackupSnapshot(ctx, store.PruneBackupSnapshotParams{Repository: p.from, SnapshotID: p.oldID}); err != nil {
-				return err
-			}
-		}
-		if cpMoves {
-			if err := q.MoveControlPlaneSnapshot(ctx, store.MoveControlPlaneSnapshotParams{Repository: target.URL, SnapshotID: cpCopy, Repository_2: cp.Repository, SnapshotID_2: cp.SnapshotID}); err != nil {
-				return err
-			}
-		}
-		set, err := q.GetBackupSettings(ctx)
-		if store.IsNotFound(err) {
-			set = store.BackupSetting{ID: 1, KeepDaily: 7, KeepWeekly: 4, KeepMonthly: 6, Hour: 3}
-		} else if err != nil {
-			return err
-		}
-
-		set.StorageID, set.StoragePath, set.UpdatedAt = &connID, path, now()
-		_, err = q.UpsertBackupSettings(ctx, upsertParams(set))
-		return err
-	})
-	if err != nil {
-		return 0, 0, nil, fmt.Errorf("point the backups at their copies: %w", err)
-	}
-	moved, gone = len(points), len(lost)
-	if cpMoves {
-		moved++
-	}
-
-	var failed []error
-	for i, src := range sources {
-		if err := c.emptySource(ctx, src); err != nil {
-			c.setMoveStatus(i, "copied", "not emptied: "+err.Error())
-			failed = append(failed, fmt.Errorf("%s on %s wasn't emptied (%w); delete it by hand", backup.Label(src.label), src.server, err))
-			continue
-		}
-		c.setMoveStatus(i, "emptied", "")
-	}
-	return moved, gone, errors.Join(failed...), nil
-}
-
-func (c *Core) emptySource(ctx context.Context, src moveSource) error {
-	if src.from.Remote != nil {
-		_, err := c.jobrun.Restic(ctx, c.localID, c.rt, src.from, node.JobSpec{
-			Name: fmt.Sprintf("dock_backup_move_empty_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
-			Labels: node.Labels{ControlPlane: c.install}, Script: backup.PurgeScript, Env: src.from.Env(),
-		})
-		return err
-	}
-	if src.bucket != nil {
-		if src.prefix == "" {
-			return errors.New("it is the bucket's root; Dock only deletes a folder")
-		}
-		cl := &s3.Client{Bucket: *src.bucket}
-		return cl.List(ctx, src.prefix+"/", func(page []s3.Object) error {
-			keys := make([]string, len(page))
-			for i, o := range page {
-				keys[i] = o.Key
-			}
-			return cl.Delete(ctx, keys)
-		})
-	}
-	rt := c.connected(src.serverID)
-	if rt == nil {
-		return fmt.Errorf("server %s went offline", src.server)
-	}
-	_, err := c.jobrun.Restic(ctx, src.serverID, rt, src.from, node.JobSpec{
-		Name: fmt.Sprintf("dock_backup_move_empty_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
-		Labels: node.Labels{ControlPlane: c.install}, Script: backup.ClearLocalScript,
-	})
-	return err
-}
-
-func (c *Core) setMoveStatus(i int, status, msg string) {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-	if m := c.backups.move; m != nil && i < len(m.Sources) {
-		m.Sources[i].Status, m.Sources[i].Error = status, msg
-	}
-}
-
-func (c *Core) backupsMovingTo(id int64) bool {
-	c.backups.mu.Lock()
-	moving, to := c.claims.Moving(), c.backups.moveTo
-	c.backups.mu.Unlock()
-	if !moving {
-		return false
-	}
-	if to == id {
-		return true
-	}
-	set, err := c.store.GetBackupSettings(c.ctx)
-	return err == nil && set.StorageID != nil && *set.StorageID == id
 }
 
 func (c *Core) backupRepositories(ctx context.Context, current string) ([]apitypes.BackupRepository, error) {

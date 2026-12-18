@@ -322,7 +322,7 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 	if err != nil {
 		return apitypes.Storage{}, err
 	}
-	if c.registryMigrating(row.ID) || c.backupsMovingTo(row.ID) {
+	if c.registryMigrating(row.ID) || c.backupMove.MovingTo(ctx, row.ID) {
 		return apitypes.Storage{}, conflict("data is moving to or from %s; change it once the move finishes", name)
 	}
 
@@ -448,7 +448,7 @@ func (c *Core) RemoveStorage(ctx context.Context, a Actor, name string) error {
 		return err
 	}
 
-	if c.registryMigrating(row.ID) || c.backupsMovingTo(row.ID) {
+	if c.registryMigrating(row.ID) || c.backupMove.MovingTo(ctx, row.ID) {
 		return conflict("data is moving to or from %s; wait for the move to finish", name)
 	}
 	uses, err := c.storageUses(ctx)

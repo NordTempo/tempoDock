@@ -38,9 +38,6 @@ type backupState struct {
 	started time.Time
 
 	cut []cutRestore
-
-	move   *apitypes.BackupMove
-	moveTo int64
 }
 
 func newBackupState() backupState {
@@ -158,7 +155,7 @@ func (c *Core) GetBackupSettings(ctx context.Context, a Actor, reveal bool) (api
 			return apitypes.BackupSettings{}, err
 		}
 	}
-	move := c.backupMove()
+	move := c.backupMove.Status()
 	s, err := c.backupSettings(ctx)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
@@ -205,18 +202,6 @@ func (c *Core) toBackupSettings(s store.BackupSetting) apitypes.BackupSettings {
 		out.UpdatedAt = &s.UpdatedAt
 	}
 	return out
-}
-
-func (c *Core) backupMove() *apitypes.BackupMove {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-	m := c.backups.move
-	if m == nil {
-		return nil
-	}
-	cp := *m
-	cp.Sources = slices.Clone(m.Sources)
-	return &cp
 }
 
 func (c *Core) withBackupStorage(ctx context.Context, a Actor, out *apitypes.BackupSettings, s store.BackupSetting, move *apitypes.BackupMove) error {
@@ -289,7 +274,7 @@ func (c *Core) ConfigureBackups(ctx context.Context, a Actor, req apitypes.Confi
 		return apitypes.BackupSettings{}, err
 	}
 
-	move := c.backupMove()
+	move := c.backupMove.Status()
 	if s, err = c.backupSettings(ctx); err != nil {
 		return apitypes.BackupSettings{}, err
 	}
