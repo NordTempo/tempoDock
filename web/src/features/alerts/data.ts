@@ -214,6 +214,17 @@ export const useRemoveAlertChannel = (scope: AlertScope) =>
     ),
   );
 
+/** Turns a channel's error alerts (new, back and spiking errors) on or off. */
+export const useSetAlertChannelErrors = (scope: AlertScope) =>
+  useAlertAction(({ channel, errors }: { channel: string; errors: boolean }) =>
+    body(
+      api.PATCH("/api/v1/alerts/channels/{channel}", {
+        params: { path: { channel }, query: scopeQuery(scope) },
+        body: { errors },
+      }),
+    ),
+  );
+
 export const useTestAlertChannel = (scope: AlertScope) =>
   useAlertAction((channel: string) =>
     body(

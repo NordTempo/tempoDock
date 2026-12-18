@@ -26,6 +26,7 @@ import {
   useAllAlerts,
   useOpenAlerts,
   useRemoveAlertChannel,
+  useSetAlertChannelErrors,
   useSetVulnAlerts,
   useTestAlertChannel,
   useVulnAlerts,
@@ -289,6 +290,7 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
   const scope = useContext(Scope);
   const test = useTestAlertChannel(scope);
   const remove = useRemoveAlertChannel(scope);
+  const setErrors = useSetAlertChannelErrors(scope);
   const [confirming, setConfirming] = useState(false);
   const result = test.data;
   return (
@@ -296,7 +298,26 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
       <td className="py-2 font-mono">{ch.name}</td>
       <td className="py-2">{ch.kind}</td>
       <td className="py-2 font-mono">{ch.target}</td>
-      <td className="py-2">{ch.min_severity} and up</td>
+      <td className="py-2">
+        {ch.min_severity} and up
+        {scope === "org" && (
+          <label
+            className="flex items-center gap-1.5 text-xs text-mut"
+            title={`dock alerts channel set ${ch.name} --errors${ch.errors ? "=false" : ""}`}
+          >
+            <input
+              type="checkbox"
+              checked={ch.errors}
+              disabled={setErrors.isPending}
+              onChange={(e) =>
+                setErrors.mutate({ channel: ch.name, errors: e.target.checked })
+              }
+            />
+            and errors
+          </label>
+        )}
+        <ErrorText error={setErrors.error} />
+      </td>
       <td className="py-2 text-mut">{renotifyText(ch.renotify_minutes)}</td>
       <td className="py-2 text-mut">
         {ch.last_sent_at ? `${since(ch.last_sent_at)} ago` : "never"}

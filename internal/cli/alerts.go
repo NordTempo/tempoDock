@@ -115,7 +115,7 @@ func newAlertChannelCmd(g *globals) *cobra.Command {
 		Use:   "channel",
 		Short: "Where alerts are sent: webhooks, Slack, Discord, Pushover, Telegram, ntfy, email (admin; --platform: operators)",
 	})
-	cmd.AddCommand(newAlertChannelListCmd(g), newAlertChannelAddCmd(g), newAlertChannelRemoveCmd(g), newAlertChannelTestCmd(g))
+	cmd.AddCommand(newAlertChannelListCmd(g), newAlertChannelAddCmd(g), newAlertChannelSetCmd(g), newAlertChannelRemoveCmd(g), newAlertChannelTestCmd(g))
 	return cmd
 }
 
@@ -135,9 +135,9 @@ func newAlertChannelListCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.io.Print(chs, func() error {
-				t := g.io.Table("name", "kind", "target", "severity", "remind", "last sent", "failing")
+				t := g.io.Table("name", "kind", "target", "severity", "errors", "remind", "last sent", "failing")
 				for _, ch := range chs {
-					t.Row(ch.Name, string(ch.Kind), ch.Target, string(ch.MinSeverity)+"+", remindEvery(ch.RenotifyMinutes),
+					t.Row(ch.Name, string(ch.Kind), ch.Target, string(ch.MinSeverity)+"+", onOff(ch.Errors), remindEvery(ch.RenotifyMinutes),
 						agoPtr(ch.LastSentAt), channelFailing(ch))
 				}
 				return t.Flush()
@@ -194,6 +194,9 @@ up with ` + "`dock email set`" + ` (ADR 0079).
 Dock's app: each alert's title and one line, to the people who see it.
 The organization's first phone adds a phones channel by itself.
 
+Error alerts (new, back and spiking errors) go only to channels added with
+--errors, or opted in later with ` + "`dock alerts channel set <name> --errors`" + `.
+
 URLs often hold tokens: pass - to read the URL from stdin instead of the
 command line. URLs, secrets and passwords are stored encrypted and never
 shown again.`,
@@ -204,7 +207,8 @@ shown again.`,
   dock alerts channel add ntfy --ntfy https://ntfy.sh/acme-dock-alerts
   dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical
   dock alerts channel add mail --email ops@example.com,oncall@example.com
-  dock alerts channel add oncall --phones --min-severity critical --renotify 0`,
+  dock alerts channel add oncall --phones --min-severity critical --renotify 0
+  dock alerts channel add dev --slack - --errors < slack-webhook-url`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Name = args[0]
@@ -285,7 +289,7 @@ shown again.`,
 			}
 			return g.io.Print(created, func() error {
 				ch := created.Channel
-				g.io.Successf("Added %s channel %s: %s alerts and up go to %s", ch.Kind, ch.Name, ch.MinSeverity, ch.Target)
+				g.io.Successf("Added %s channel %s: %s alerts and up go to %s%s", ch.Kind, ch.Name, ch.MinSeverity, ch.Target, withErrors(ch.Errors))
 				if created.Warning != "" {
 					g.io.Warnf("%s", created.Warning)
 				}
@@ -314,6 +318,7 @@ shown again.`,
 	f.StringVar(&req.Secret, "secret", "", "webhook signing secret (generated when not given)")
 	f.StringVar(&email, "email", "", "send email to these addresses, comma separated")
 	f.BoolVar(&phones, "phones", false, "push to the members' phones (Dock's app)")
+	f.BoolVar(&req.Errors, "errors", false, "send error alerts too: new, back and spiking errors")
 	// The SMTP flags from before ADR 0079, hidden, to say where they went.
 	for _, name := range []string{"smtp-host", "smtp-port", "smtp-user", "from"} {
 		f.StringVar(&oldSMTP, name, "", "gone: Dock's email server sends (dock email)")
@@ -323,6 +328,46 @@ shown again.`,
 	_ = f.MarkHidden("smtp-password-stdin")
 	f.StringVar(&minSeverity, "min-severity", "warning", "send only alerts this severe: warning or critical")
 	f.DurationVar(&renotify, "renotify", 4*time.Hour, "remind about alerts still open this often; 0 never")
+	return cmd
+}
+
+func withErrors(on bool) string {
+	if on {
+		return ", with error alerts"
+	}
+	return ", without error alerts"
+}
+
+func newAlertChannelSetCmd(g *globals) *cobra.Command {
+	var req apitypes.SetAlertChannelRequest
+	cmd := &cobra.Command{
+		Use:   "set <name> --errors[=false]",
+		Short: "Change an alert channel (admin): whether it sends error alerts",
+		Long: `Change whether a channel sends error alerts: new, back and spiking
+errors. Channels send them only once they opt in.`,
+		Example: `  dock alerts channel set team --errors
+  dock alerts channel set phones --errors=false`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("errors") {
+				return usageError("nothing to change", "Pass --errors to send error alerts, or --errors=false to stop.")
+			}
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			ch, err := send[apitypes.AlertChannel](cmd.Context(), s, http.MethodPatch, withPlatform(cmd, apiPrefix+"/alerts/channels/"+url.PathEscape(args[0])), req)
+			if err != nil {
+				return err
+			}
+			return g.io.Print(ch, func() error {
+				g.io.Successf("Channel %s: %s alerts and up go to %s%s", ch.Name, ch.MinSeverity, ch.Target, withErrors(ch.Errors))
+				return nil
+			})
+		},
+	}
+	req.Errors = new(false)
+	cmd.Flags().BoolVar(req.Errors, "errors", false, "send error alerts: new, back and spiking errors")
 	return cmd
 }
 

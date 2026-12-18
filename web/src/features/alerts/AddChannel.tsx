@@ -58,6 +58,7 @@ export function AddChannel({
   const [url, setUrl] = useState("");
   const [signing, setSigning] = useState("");
   const [severity, setSeverity] = useState<Severity>("warning");
+  const [errors, setErrors] = useState(false);
   const [hours, setHours] = useState("4");
   const [to, setTo] = useState("");
   const [user, setUser] = useState("");
@@ -120,6 +121,7 @@ export function AddChannel({
               : `--${kind} -`,
     kind === "webhook" && signing && "--secret …",
     severity === "critical" && "--min-severity critical",
+    errors && "--errors",
     hours !== "4" && `--renotify ${Number(hours) || 0}h`,
   ]
     .filter(Boolean)
@@ -138,6 +140,7 @@ export function AddChannel({
           kind,
           min_severity: severity,
           renotify_minutes: Math.round(Number(hours || 0) * 60),
+          errors,
         };
         if (kind === "email") {
           input.to = to
@@ -208,6 +211,17 @@ export function AddChannel({
           />
         </label>
       </div>
+      {scope === "org" && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={errors}
+            onChange={(e) => setErrors(e.target.checked)}
+          />
+          Error alerts too{" "}
+          <span className="text-mut">new, back and spiking errors</span>
+        </label>
+      )}
       <fieldset>
         <legend className="mb-1.5">Kind</legend>
         <div className="flex flex-col gap-1.5">

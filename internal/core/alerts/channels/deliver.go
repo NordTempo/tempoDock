@@ -40,7 +40,8 @@ func (s *Service) Notify(ctx context.Context, a store.Alert, event string, now t
 			return
 		}
 		for _, ch := range channels {
-			if alerts.SeverityRank(apitypes.AlertSeverity(a.Severity)) < alerts.SeverityRank(apitypes.AlertSeverity(ch.MinSeverity)) {
+			if alerts.SeverityRank(apitypes.AlertSeverity(a.Severity)) < alerts.SeverityRank(apitypes.AlertSeverity(ch.MinSeverity)) ||
+				alerts.AboutErrors(apitypes.AlertKind(a.Kind)) && !ch.Errors {
 				continue
 			}
 			if err := s.d.Store.AddAlertNotice(ctx, store.AddAlertNoticeParams{AlertID: a.ID, ChannelID: ch.ID, NotifiedAt: now.Unix()}); err != nil {

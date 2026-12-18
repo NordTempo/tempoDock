@@ -8,7 +8,11 @@ traffic, an access request. Most resolve themselves once the cause goes away. Th
 wait for an admin ([locked environments](locks.md)). Error alerts (a
 new, regressed or spiking error) show only on the
 [Errors](watching.md#errors) page, not in the Inbox, its count or on
-project pages; channels still send them.
+project pages. Channels don't send them unless a channel opts in: tick
+**and errors** on it under Settings › Alerts, or
+`dock alerts channel set <name> --errors`. Channels from before this
+setting start with it off too, so error alerts no longer notify until a
+channel opts in.
 
 Alert channels send them on: a webhook, Slack, Discord, Pushover,
 Telegram, ntfy or email, each with a minimum severity, when an alert opens, while it stays
@@ -46,6 +50,7 @@ dock alerts channel add chat --discord https://discord.com/api/webhooks/...
 dock alerts channel add phone --pushover <user key> --pushover-token -  # token on stdin
 dock alerts channel add tg --telegram -1001234567890 --telegram-token -  # bot token on stdin
 dock alerts channel add push --ntfy https://ntfy.sh/acme-dock-alerts   # --ntfy-token - for a protected topic
+dock alerts channel set team --errors                                   # send error alerts there too
 dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical
 dock alerts channel test team
 dock alerts resolve 31                                           # by hand

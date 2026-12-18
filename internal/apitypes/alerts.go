@@ -210,8 +210,11 @@ type AlertChannel struct {
 	MinSeverity AlertSeverity `json:"min_severity" enum:"warning,critical"`
 	// RenotifyMinutes: an alert still open this long after the channel was
 	// last told about it is sent again; 0 never.
-	RenotifyMinutes int       `json:"renotify_minutes"`
-	CreatedAt       time.Time `json:"created_at"`
+	RenotifyMinutes int `json:"renotify_minutes"`
+	// Errors: the channel sends error alerts (new_error, error_regressed,
+	// error_spike) too.
+	Errors    bool      `json:"errors" doc:"Sends error alerts too: new, back and spiking errors"`
+	CreatedAt time.Time `json:"created_at"`
 	// LastSentAt is the last delivery that worked; LastError and
 	// LastErrorAt the last that failed after its retries, and Failures
 	// how many failed since one worked.
@@ -242,6 +245,13 @@ type CreateAlertChannelRequest struct {
 	MinSeverity AlertSeverity `json:"min_severity,omitempty" enum:"warning,critical"`
 	// RenotifyMinutes defaults to 240; 0 sends each alert once.
 	RenotifyMinutes *int `json:"renotify_minutes,omitempty" minimum:"0" maximum:"10080" doc:"Default 240; 0 never reminds"`
+	// Errors opts the channel in to error alerts; off by default.
+	Errors bool `json:"errors,omitempty" doc:"Send error alerts too (new, back and spiking errors); off by default"`
+}
+
+// SetAlertChannelRequest changes a channel; a field left out stays.
+type SetAlertChannelRequest struct {
+	Errors *bool `json:"errors,omitempty" doc:"Send error alerts (new, back and spiking errors)"`
 }
 
 // CreatedAlertChannel is a new channel. Secret is the generated webhook

@@ -79,6 +79,9 @@ func TestPhonePush(t *testing.T) {
 	if err := h.c.RevokeOwnToken(h.ctx, bob); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.c.SetAlertChannel(h.ctx, testSystem, false, "phones", apitypes.SetAlertChannelRequest{Errors: new(true)}); err != nil {
+		t.Fatal(err)
+	}
 
 	h.c.alerting.Signal(h.ctx, alerts.Signal{
 		Key: "e", Kind: apitypes.AlertNewError, Severity: apitypes.SeverityCritical,

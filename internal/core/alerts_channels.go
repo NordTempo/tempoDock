@@ -59,7 +59,7 @@ func oneLine(s string) string { return strings.NewReplacer("\r", " ", "\n", " ")
 func toChannel(ch store.AlertChannel) apitypes.AlertChannel {
 	out := apitypes.AlertChannel{
 		Name: ch.Name, Kind: apitypes.AlertChannelKind(ch.Kind), Target: ch.Target,
-		MinSeverity: apitypes.AlertSeverity(ch.MinSeverity), RenotifyMinutes: int(ch.RenotifyMinutes),
+		MinSeverity: apitypes.AlertSeverity(ch.MinSeverity), RenotifyMinutes: int(ch.RenotifyMinutes), Errors: ch.Errors,
 		CreatedAt: ch.CreatedAt, LastSentAt: ch.LastSentAt, LastErrorAt: ch.LastErrorAt, Failures: int(ch.Failures),
 	}
 	if ch.LastErrorAt != nil {
@@ -136,7 +136,7 @@ func (c *Core) CreateAlertChannel(ctx context.Context, a Actor, platform bool, r
 	}
 	row, err := c.store.CreateAlertChannel(ctx, store.CreateAlertChannelParams{
 		OrgID: orgID, Name: req.Name, Kind: string(req.Kind), Target: target, Config: sealed, MinSeverity: string(sev),
-		RenotifyMinutes: int64(renotify), CreatedAt: now(),
+		RenotifyMinutes: int64(renotify), Errors: req.Errors, CreatedAt: now(),
 	})
 	if store.IsUnique(err) {
 		return apitypes.CreatedAlertChannel{}, conflict("alert channel %q exists; remove it first to change it", req.Name)
@@ -145,7 +145,7 @@ func (c *Core) CreateAlertChannel(ctx context.Context, a Actor, platform bool, r
 		return apitypes.CreatedAlertChannel{}, err
 	}
 	c.audit(ctx, channelAudit(a, org), "alert.channel_add", nil, nil, "alert channel "+req.Name,
-		fmt.Sprintf("added %s alert channel %s to %s (%s and up)", req.Kind, req.Name, target, sev))
+		fmt.Sprintf("added %s alert channel %s to %s (%s and up%s)", req.Kind, req.Name, target, sev, errorsText(req.Errors)))
 	out := apitypes.CreatedAlertChannel{Channel: toChannel(row), Secret: generated}
 	if req.Kind == apitypes.ChannelEmail {
 		if _, err := c.store.GetEmailSettings(ctx); store.IsNotFound(err) {
@@ -153,6 +153,35 @@ func (c *Core) CreateAlertChannel(ctx context.Context, a Actor, platform bool, r
 		}
 	}
 	return out, nil
+}
+
+func errorsText(on bool) string {
+	if on {
+		return ", and error alerts"
+	}
+	return ", no error alerts"
+}
+
+// SetAlertChannel changes one of the org's channels (with platform, the
+// platform's): whether it sends error alerts.
+func (c *Core) SetAlertChannel(ctx context.Context, a Actor, platform bool, name string, req apitypes.SetAlertChannelRequest) (apitypes.AlertChannel, error) {
+	org, err := channelsIn(a, platform, "changing alert channels")
+	if err != nil {
+		return apitypes.AlertChannel{}, err
+	}
+	ch, err := c.channel(ctx, org, name)
+	if err != nil || req.Errors == nil || *req.Errors == ch.Errors {
+		return toChannel(ch), err
+	}
+	if ch, err = c.store.SetAlertChannelErrors(ctx, store.SetAlertChannelErrorsParams{Errors: *req.Errors, ID: ch.ID}); err != nil {
+		return apitypes.AlertChannel{}, err
+	}
+	sends := " now sends error alerts"
+	if !ch.Errors {
+		sends = " no longer sends error alerts"
+	}
+	c.audit(ctx, channelAudit(a, org), "alert.channel_set", nil, nil, "alert channel "+name, "alert channel "+name+sends)
+	return toChannel(ch), nil
 }
 
 const emailNotSetUpWarning = "Email isn't set up on this Dock, so nothing reaches this channel yet. An operator sets it up with `dock email set` or the console's Email page; the channel then works as it is."
@@ -271,7 +300,7 @@ func (c *Core) copyPlatformChannels(ctx context.Context) error {
 		err = c.store.Tx(ctx, func(q *store.Queries) error {
 			_, err := q.CreateAlertChannel(ctx, store.CreateAlertChannelParams{
 				OrgID: &org, Name: ch.Name, Kind: ch.Kind, Target: ch.Target, Config: sealed, MinSeverity: ch.MinSeverity,
-				RenotifyMinutes: ch.RenotifyMinutes, CreatedAt: now(),
+				RenotifyMinutes: ch.RenotifyMinutes, Errors: ch.Errors, CreatedAt: now(),
 			})
 			if err != nil && !store.IsUnique(err) {
 				return err

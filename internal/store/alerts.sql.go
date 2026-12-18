@@ -69,9 +69,9 @@ func (q *Queries) ClearAlert(ctx context.Context, arg ClearAlertParams) error {
 }
 
 const createAlertChannel = `-- name: CreateAlertChannel :one
-INSERT INTO alert_channels (org_id, name, kind, target, config, min_severity, renotify_minutes, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures
+INSERT INTO alert_channels (org_id, name, kind, target, config, min_severity, renotify_minutes, errors, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors
 `
 
 type CreateAlertChannelParams struct {
@@ -82,6 +82,7 @@ type CreateAlertChannelParams struct {
 	Config          []byte
 	MinSeverity     string
 	RenotifyMinutes int64
+	Errors          bool
 	CreatedAt       time.Time
 }
 
@@ -94,6 +95,7 @@ func (q *Queries) CreateAlertChannel(ctx context.Context, arg CreateAlertChannel
 		arg.Config,
 		arg.MinSeverity,
 		arg.RenotifyMinutes,
+		arg.Errors,
 		arg.CreatedAt,
 	)
 	var i AlertChannel
@@ -111,6 +113,7 @@ func (q *Queries) CreateAlertChannel(ctx context.Context, arg CreateAlertChannel
 		&i.LastError,
 		&i.LastErrorAt,
 		&i.Failures,
+		&i.Errors,
 	)
 	return i, err
 }
@@ -190,7 +193,7 @@ func (q *Queries) GetAlert(ctx context.Context, id int64) (Alert, error) {
 }
 
 const getAlertChannel = `-- name: GetAlertChannel :one
-SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures FROM alert_channels WHERE coalesce(org_id, 0) = +CAST(?1 AS INTEGER) AND name = +?2
+SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors FROM alert_channels WHERE coalesce(org_id, 0) = +CAST(?1 AS INTEGER) AND name = +?2
 `
 
 type GetAlertChannelParams struct {
@@ -215,12 +218,13 @@ func (q *Queries) GetAlertChannel(ctx context.Context, arg GetAlertChannelParams
 		&i.LastError,
 		&i.LastErrorAt,
 		&i.Failures,
+		&i.Errors,
 	)
 	return i, err
 }
 
 const getAlertChannelByID = `-- name: GetAlertChannelByID :one
-SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures FROM alert_channels WHERE id = +?
+SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors FROM alert_channels WHERE id = +?
 `
 
 func (q *Queries) GetAlertChannelByID(ctx context.Context, id int64) (AlertChannel, error) {
@@ -240,6 +244,7 @@ func (q *Queries) GetAlertChannelByID(ctx context.Context, id int64) (AlertChann
 		&i.LastError,
 		&i.LastErrorAt,
 		&i.Failures,
+		&i.Errors,
 	)
 	return i, err
 }
@@ -265,7 +270,7 @@ func (q *Queries) GetHeartbeat(ctx context.Context) (Heartbeat, error) {
 }
 
 const listAlertChannelCopies = `-- name: ListAlertChannelCopies :many
-SELECT alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures, alert_channel_copies.org_id AS copy_org_id FROM alert_channel_copies
+SELECT alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures, alert_channels.errors, alert_channel_copies.org_id AS copy_org_id FROM alert_channel_copies
 JOIN alert_channels ON alert_channels.id = alert_channel_copies.channel_id
 `
 
@@ -298,6 +303,7 @@ func (q *Queries) ListAlertChannelCopies(ctx context.Context) ([]ListAlertChanne
 			&i.AlertChannel.LastError,
 			&i.AlertChannel.LastErrorAt,
 			&i.AlertChannel.Failures,
+			&i.AlertChannel.Errors,
 			&i.CopyOrgID,
 		); err != nil {
 			return nil, err
@@ -314,7 +320,7 @@ func (q *Queries) ListAlertChannelCopies(ctx context.Context) ([]ListAlertChanne
 }
 
 const listAlertChannels = `-- name: ListAlertChannels :many
-SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures FROM alert_channels WHERE coalesce(org_id, 0) = +CAST(?1 AS INTEGER) ORDER BY name
+SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors FROM alert_channels WHERE coalesce(org_id, 0) = +CAST(?1 AS INTEGER) ORDER BY name
 `
 
 // An org's channels (org 0: the platform's), by name.
@@ -341,6 +347,7 @@ func (q *Queries) ListAlertChannels(ctx context.Context, org int64) ([]AlertChan
 			&i.LastError,
 			&i.LastErrorAt,
 			&i.Failures,
+			&i.Errors,
 		); err != nil {
 			return nil, err
 		}
@@ -415,7 +422,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]Alert
 }
 
 const listDueReminders = `-- name: ListDueReminders :many
-SELECT alert_notices.alert_id, alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures FROM alert_notices
+SELECT alert_notices.alert_id, alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures, alert_channels.errors FROM alert_notices
 JOIN alert_channels ON alert_channels.id = alert_notices.channel_id
 WHERE alert_channels.renotify_minutes > 0
   AND alert_notices.notified_at + alert_channels.renotify_minutes * 60 <= CAST(?1 AS INTEGER)
@@ -452,6 +459,7 @@ func (q *Queries) ListDueReminders(ctx context.Context, now int64) ([]ListDueRem
 			&i.AlertChannel.LastError,
 			&i.AlertChannel.LastErrorAt,
 			&i.AlertChannel.Failures,
+			&i.AlertChannel.Errors,
 		); err != nil {
 			return nil, err
 		}
@@ -467,7 +475,7 @@ func (q *Queries) ListDueReminders(ctx context.Context, now int64) ([]ListDueRem
 }
 
 const listEmailChannels = `-- name: ListEmailChannels :many
-SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures FROM alert_channels WHERE kind = 'email' ORDER BY id
+SELECT id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors FROM alert_channels WHERE kind = 'email' ORDER BY id
 `
 
 // ListEmailChannels is every email channel, the platform's and every
@@ -495,6 +503,7 @@ func (q *Queries) ListEmailChannels(ctx context.Context) ([]AlertChannel, error)
 			&i.LastError,
 			&i.LastErrorAt,
 			&i.Failures,
+			&i.Errors,
 		); err != nil {
 			return nil, err
 		}
@@ -577,7 +586,7 @@ func (q *Queries) ListFailedLatestReleases(ctx context.Context) ([]ListFailedLat
 }
 
 const listNoticedChannels = `-- name: ListNoticedChannels :many
-SELECT alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures FROM alert_notices
+SELECT alert_channels.id, alert_channels.org_id, alert_channels.name, alert_channels.kind, alert_channels.target, alert_channels.config, alert_channels.min_severity, alert_channels.renotify_minutes, alert_channels.created_at, alert_channels.last_sent_at, alert_channels.last_error, alert_channels.last_error_at, alert_channels.failures, alert_channels.errors FROM alert_notices
 JOIN alert_channels ON alert_channels.id = alert_notices.channel_id
 WHERE alert_notices.alert_id = +?
 `
@@ -606,6 +615,7 @@ func (q *Queries) ListNoticedChannels(ctx context.Context, alertID int64) ([]Ale
 			&i.LastError,
 			&i.LastErrorAt,
 			&i.Failures,
+			&i.Errors,
 		); err != nil {
 			return nil, err
 		}
@@ -907,6 +917,38 @@ type SetAlertChannelConfigParams struct {
 func (q *Queries) SetAlertChannelConfig(ctx context.Context, arg SetAlertChannelConfigParams) error {
 	_, err := q.db.ExecContext(ctx, setAlertChannelConfig, arg.Config, arg.Target, arg.ID)
 	return err
+}
+
+const setAlertChannelErrors = `-- name: SetAlertChannelErrors :one
+UPDATE alert_channels SET errors = ? WHERE id = +?
+RETURNING id, org_id, name, kind, target, config, min_severity, renotify_minutes, created_at, last_sent_at, last_error, last_error_at, failures, errors
+`
+
+type SetAlertChannelErrorsParams struct {
+	Errors bool
+	ID     int64
+}
+
+func (q *Queries) SetAlertChannelErrors(ctx context.Context, arg SetAlertChannelErrorsParams) (AlertChannel, error) {
+	row := q.db.QueryRowContext(ctx, setAlertChannelErrors, arg.Errors, arg.ID)
+	var i AlertChannel
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.Kind,
+		&i.Target,
+		&i.Config,
+		&i.MinSeverity,
+		&i.RenotifyMinutes,
+		&i.CreatedAt,
+		&i.LastSentAt,
+		&i.LastError,
+		&i.LastErrorAt,
+		&i.Failures,
+		&i.Errors,
+	)
+	return i, err
 }
 
 const setAlertChannelFailed = `-- name: SetAlertChannelFailed :exec

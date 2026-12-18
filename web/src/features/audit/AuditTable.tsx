@@ -29,6 +29,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "alert.channel_add": ["add alert channel", "added"],
   "alert.channel_email": ["move email channel", "moved onto Dock's email:"],
   "alert.channel_remove": ["remove alert channel", "removed"],
+  "alert.channel_set": ["change alert channel", "changed"],
   "alert.channel_test": ["test alert channel", "sent a test alert to"],
   "alert.resolve": ["resolve alert", "resolved"],
   "alerts.vulns": [
