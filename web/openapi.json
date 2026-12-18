@@ -9608,6 +9608,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "group": {
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -9638,6 +9641,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "resolved_at": {
             "format": "date-time",
             "type": "string"
@@ -9649,6 +9661,9 @@
             "type": "string"
           },
           "service": {
+            "type": "string"
+          },
+          "site": {
             "type": "string"
           },
           "source": {
@@ -9684,10 +9699,22 @@
               "array",
               "null"
             ]
+          },
+          "week": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "sample",
+          "week",
+          "releases",
           "id",
           "fingerprint",
           "source",
@@ -38806,7 +38833,7 @@
     },
     "/api/v1/errors/{id}": {
       "get": {
-        "description": "One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked) and its trend over 24 hours. Scope: read.",
+        "description": "One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked), its hourly counts over 7 days, its service's releases that went live in them and, for a browser error, the site whose analytics say where it happened. Scope: read.",
         "operationId": "get-error",
         "parameters": [
           {

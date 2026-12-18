@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
@@ -236,10 +237,30 @@ func (c *Core) GetError(ctx context.Context, a Actor, id int64) (apitypes.ErrorI
 		return apitypes.ErrorIssueDetail{}, err
 	}
 	d, err := c.errorDetail(ctx, r)
-	if err == nil {
-		d.LatestTrace = c.errorTrace(ctx, r.ErrorIssue)
+	if err != nil {
+		return d, err
 	}
-	return d, err
+	d.LatestTrace = c.errorTrace(ctx, r.ErrorIssue)
+	i := r.ErrorIssue
+	from, _ := usualWindow(now())
+	since := time.Unix(from, 0).UTC()
+	rels, err := c.store.ListServiceReleasesLive(ctx, store.ListServiceReleasesLiveParams{ServiceID: i.ServiceID, Since: &since, MaxRows: maxErrorReleases})
+	if err != nil {
+		return d, err
+	}
+	d.Releases = make([]apitypes.ErrorRelease, 0, len(rels))
+	for _, rel := range rels {
+		if rel.FinishedAt != nil {
+			d.Releases = append(d.Releases, apitypes.ErrorRelease{Project: r.Project, Environment: r.Environment, Service: r.Service,
+				Number: rel.Number, Source: rel.Source, LiveAt: rel.FinishedAt.UTC()})
+		}
+	}
+	if group, ok := strings.CutPrefix(i.Fingerprint, frontendPrefix); ok {
+		if site, err := c.store.LiveSiteOfService(ctx, &i.ServiceID); err == nil {
+			d.Site, d.Group = site.Name, group
+		}
+	}
+	return d, nil
 }
 
 func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.TraceRef {
@@ -267,7 +288,9 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 	}
 	var trend []int64
 	var week int64
+	hours := make([]int64, (since-from)/3600+errorTrendHours)
 	for _, n := range counts {
+		addTrend(hours, from, n.Hour, n.Count)
 		if n.Hour < before {
 			week += n.Count
 		}
@@ -287,7 +310,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
-	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, week, t), Sample: i.Sample}, nil
+	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, week, t), Sample: i.Sample, Week: hours, Releases: []apitypes.ErrorRelease{}}, nil
 }
 
 func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErrorIssueRow, error) {

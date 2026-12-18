@@ -912,6 +912,49 @@ func (q *Queries) ListServiceErrorIssues(ctx context.Context, arg ListServiceErr
 	return items, nil
 }
 
+const listServiceReleasesLive = `-- name: ListServiceReleasesLive :many
+SELECT number, source, finished_at FROM releases
+WHERE service_id = +?1 AND finished_at >= ?2 AND status IN ('active', 'superseded')
+ORDER BY finished_at DESC
+LIMIT +?3
+`
+
+type ListServiceReleasesLiveParams struct {
+	ServiceID int64
+	Since     *time.Time
+	MaxRows   int64
+}
+
+type ListServiceReleasesLiveRow struct {
+	Number     int64
+	Source     string
+	FinishedAt *time.Time
+}
+
+// ListOrgReleasesLive for one service.
+func (q *Queries) ListServiceReleasesLive(ctx context.Context, arg ListServiceReleasesLiveParams) ([]ListServiceReleasesLiveRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServiceReleasesLive, arg.ServiceID, arg.Since, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServiceReleasesLiveRow
+	for rows.Next() {
+		var i ListServiceReleasesLiveRow
+		if err := rows.Scan(&i.Number, &i.Source, &i.FinishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneErrorCounts = `-- name: PruneErrorCounts :execrows
 DELETE FROM error_counts WHERE hour < +?
 `

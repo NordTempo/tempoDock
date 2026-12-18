@@ -1857,7 +1857,7 @@ export interface paths {
         };
         /**
          * Show an error issue
-         * @description One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked) and its trend over 24 hours. Scope: read.
+         * @description One error issue with its latest sample (a stack trace, a log excerpt or the 5xx counts, at most 8 KB, secret values masked), its hourly counts over 7 days, its service's releases that went live in them and, for a browser error, the site whose analytics say where it happened. Scope: read.
          */
         get: operations["get-error"];
         put?: never;
@@ -10901,6 +10901,7 @@ export interface components {
             first_release?: number;
             /** Format: date-time */
             first_seen: string;
+            group?: string;
             /** Format: int64 */
             id: number;
             /** Format: date-time */
@@ -10915,11 +10916,13 @@ export interface components {
             project: string;
             /** Format: date-time */
             regressed_at?: string;
+            releases: components["schemas"]["ErrorRelease"][] | null;
             /** Format: date-time */
             resolved_at?: string;
             resolved_by?: string;
             sample: string;
             service: string;
+            site?: string;
             /** @enum {string} */
             source: "frontend" | "logs" | "traffic";
             spike?: components["schemas"]["ErrorSpike"];
@@ -10927,6 +10930,7 @@ export interface components {
             state: "new" | "regressed" | "ongoing" | "resolved" | "ignored";
             title: string;
             trend: number[] | null;
+            week: number[] | null;
         };
         ErrorList: {
             facets: components["schemas"]["ErrorFacet"][] | null;
