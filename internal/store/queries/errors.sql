@@ -8,8 +8,8 @@ SELECT * FROM error_issues WHERE service_id = +? AND fingerprint = +?;
 
 -- name: CreateErrorIssue :one
 INSERT INTO error_issues (org_id, project_id, environment_id, service_id, fingerprint, source, title, culprit, sample,
-                          count, first_seen, last_seen, first_release, last_release, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          count, first_seen, last_seen, first_release, last_release)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateErrorIssueSeen :exec
@@ -47,7 +47,7 @@ WHERE services.id = +?;
 -- environment '' is every environment; state 0 every issue, 1 open ones,
 -- 2 resolved ones.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id, i.created_at,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -63,7 +63,7 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListProjectErrorIssues :many
 -- ListOrgErrorIssues for one project.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id, i.created_at,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -79,7 +79,7 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListServiceErrorIssues :many
 -- ListOrgErrorIssues for one service.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id, i.created_at,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM error_issues i
 JOIN services s ON s.id = i.service_id
@@ -185,11 +185,12 @@ JOIN projects ON projects.id = environments.project_id
 WHERE environments.server_id = +? AND releases.container_id != '';
 
 -- name: GetErrorSeen :one
-SELECT seen_at, spiking FROM error_seen WHERE user_id = +? AND org_id = +?;
+SELECT seen_at, spiking, last_issue FROM error_seen WHERE user_id = +? AND org_id = +?;
 
 -- name: SetErrorSeen :exec
-INSERT INTO error_seen (user_id, org_id, seen_at, spiking) VALUES (?, ?, ?, ?)
-ON CONFLICT (user_id, org_id) DO UPDATE SET seen_at = excluded.seen_at, spiking = excluded.spiking;
+INSERT INTO error_seen (user_id, org_id, seen_at, spiking, last_issue)
+VALUES (?, ?, ?, ?, (SELECT coalesce(max(id), 0) FROM error_issues))
+ON CONFLICT (user_id, org_id) DO UPDATE SET seen_at = excluded.seen_at, spiking = excluded.spiking, last_issue = excluded.last_issue;
 
 -- name: ListOrgReleasesLive :many
 -- The releases of an org's live services that went live since a time,

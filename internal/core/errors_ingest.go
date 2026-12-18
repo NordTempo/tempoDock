@@ -215,7 +215,6 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 					OrgID: t.OrgID, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID, ServiceID: k.service,
 					Fingerprint: k.fingerprint, Source: string(p.source), Title: p.title, Culprit: p.culprit, Sample: p.sample,
 					Count: p.count, FirstSeen: p.first.UTC(), LastSeen: p.last.UTC(), FirstRelease: release, LastRelease: release,
-					CreatedAt: new(time.Now().UTC()),
 				})
 				if err != nil {
 					return err

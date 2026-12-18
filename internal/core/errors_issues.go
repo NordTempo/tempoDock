@@ -283,7 +283,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 		ID: i.ID, Fingerprint: i.Fingerprint, Source: i.Source, Title: i.Title, Culprit: i.Culprit, Count: i.Count,
 		FirstSeen: i.FirstSeen, LastSeen: i.LastSeen, FirstRelease: i.FirstRelease, LastRelease: i.LastRelease,
 		ResolvedAt: i.ResolvedAt, ResolvedBy: i.ResolvedBy, RegressedAt: i.RegressedAt,
-		IgnoredAt: i.IgnoredAt, IgnoredBy: i.IgnoredBy, CreatedAt: i.CreatedAt,
+		IgnoredAt: i.IgnoredAt, IgnoredBy: i.IgnoredBy,
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
@@ -540,12 +540,14 @@ func (c *Core) MarkErrorsSeen(ctx context.Context, a Actor) (apitypes.ErrorChang
 	return apitypes.ErrorChanges{SeenAt: &t, Since: t}, nil
 }
 
-// errorSeen is when a person last looked at the errors and the issues
-// spiking then; since is what changes count from.
+// errorSeen is when a person last looked at the errors, the issues
+// spiking then and the newest issue Dock had written; since is what
+// changes count from.
 type errorSeen struct {
-	at      *time.Time
-	since   time.Time
-	spiking map[int64]bool
+	at        *time.Time
+	since     time.Time
+	spiking   map[int64]bool
+	lastIssue int64
 }
 
 func (c *Core) errorSeen(ctx context.Context, a Actor) (errorSeen, error) {
@@ -564,7 +566,7 @@ func (c *Core) errorSeen(ctx context.Context, a Actor) (errorSeen, error) {
 	if err := json.Unmarshal([]byte(row.Spiking), &ids); err != nil {
 		return out, err
 	}
-	out.at, out.since, out.spiking = new(row.SeenAt.UTC()), row.SeenAt.UTC(), make(map[int64]bool, len(ids))
+	out.at, out.since, out.spiking, out.lastIssue = new(row.SeenAt.UTC()), row.SeenAt.UTC(), make(map[int64]bool, len(ids)), row.LastIssue
 	for _, id := range ids {
 		out.spiking[id] = true
 	}
@@ -572,25 +574,23 @@ func (c *Core) errorSeen(ctx context.Context, a Actor) (errorSeen, error) {
 }
 
 // changed says an open issue is new, came back or began to spike since
-// t: Dock wrote it after t, it regressed after t, or it spikes and either
-// its spike's first hour began after t or, when t is the person's seen
+// t: its first error came after t (or, when t is the person's seen time,
+// Dock wrote it after then), it regressed after t, or it spikes and
+// either its spike's first hour began after t or, when t is the seen
 // time, it wasn't spiking then.
 func (s errorSeen) changed(r issueRow, i apitypes.ErrorIssue, t time.Time) bool {
-	created := r.FirstSeen
-	if r.CreatedAt != nil {
-		created = *r.CreatedAt
-	}
+	looked := s.at != nil && t.Equal(*s.at)
 	switch {
 	case i.State == apitypes.ErrorResolved || i.State == apitypes.ErrorIgnored:
 		return false
-	case created.After(t):
+	case r.FirstSeen.After(t) || looked && r.ID > s.lastIssue:
 		return true
 	case i.RegressedAt != nil && i.RegressedAt.After(t):
 		return true
 	case i.Spike == nil:
 		return false
 	}
-	return i.Spike.Since.After(t) || s.at != nil && t.Equal(*s.at) && !s.spiking[i.ID]
+	return i.Spike.Since.After(t) || looked && !s.spiking[i.ID]
 }
 
 // releasesLive returns the releases of the org's services the actor sees
