@@ -177,18 +177,18 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	}
 
 	serves := false
-	if c.anyOwnCerts() {
+	if c.certs.Any() {
 		srv, err := c.store.GetServer(ctx, serverID)
 		if err != nil {
 			return err
 		}
 		serves = c.servesUploads(srv)
 	}
-	own, sent := c.routeOwnCerts(rows, viaTunnel, serves)
+	own, sent := c.certs.Route(rows, viaTunnel, serves)
 	if err := c.runtime(serverID).ApplyRoutes(ctx, c.withControlRoutes(serverID, routes), append(own, wild...)); err != nil {
 		return err
 	}
-	c.setSent(serverID, sent)
+	c.certs.SetSent(serverID, sent)
 	return nil
 }
 

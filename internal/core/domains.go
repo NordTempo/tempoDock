@@ -512,7 +512,7 @@ func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, err
 	if ss.svc.ArchivedAt != nil || ss.env.ServerID != c.localID {
 		return false, nil
 	}
-	if _, own := c.sentCert(c.localID, ss.project.OrgID, host); own {
+	if _, own := c.certs.Served(c.localID, ss.project.OrgID, host); own {
 		return false, nil // Caddy serves the org's uploaded certificate (ADR 0112)
 	}
 	// Served to the Cloudflare tunnel only: Cloudflare's edge has its
@@ -547,8 +547,8 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 	c.checksMu.Unlock()
 
 	if out.Verified && ing.mode == apitypes.IngressDirect && !ing.plainHTTP && c.takesUploads(ss.env.ServerID) {
-		if o, ok := c.sentCert(ss.env.ServerID, ss.project.OrgID, d.Hostname); ok {
-			out.Certificate = &apitypes.DomainCertificate{ID: o.id, Issuer: o.issuer, Public: o.public, NotAfter: o.notAfter}
+		if dc, ok := c.certs.Served(ss.env.ServerID, ss.project.OrgID, d.Hostname); ok {
+			out.Certificate = &dc
 		}
 	}
 	if d.Generated && underBase(d.Hostname, ing.baseDomain) {
