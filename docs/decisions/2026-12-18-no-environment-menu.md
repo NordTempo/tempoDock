@@ -1,6 +1,6 @@
 # No environment menu
 
-Status: accepted (Saile's pick, mock A). Amends [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) (the environment's `···` goes too)
+Status: accepted (Saile's pick, mock A). Amends [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) (the environment's `···` goes too) and [0070](0070-sleeping-environments.md) (its sleep actions move to the environment's settings)
 
 ## Context
 

@@ -30,6 +30,12 @@ import { VariablesEditor } from "../features/variables/VariablesEditor";
 import { Act, Button, Page } from "../ui/kit";
 import { SettingRow, SettingsSection } from "../ui/sections";
 
+/** The sections only some environments' settings hold, by #hash. */
+const holds: Record<string, (e: Environment) => boolean> = {
+  sleep: (e) => e.kind === "non_production",
+  close: (e) => !!e.preview,
+};
+
 const MovePanel = lazy(() => import("../features/move/MovePanel"));
 const ApplyFile = lazy(() => import("../features/apply/ApplyFile"));
 const SaveTemplate = lazy(() => import("../features/templates/SaveTemplate"));
@@ -39,7 +45,7 @@ const SaveTemplate = lazy(() => import("../features/templates/SaveTemplate"));
 // deleting it or closing its preview); without, the project's own (name, where new
 // environments go, its config file, archiving it). A link to a section
 // on the wrong side (#archive with an environment, #log-drains without)
-// lands on the side that holds it.
+// lands on the side that holds it, and on an environment that holds it.
 export const Route = createFileRoute("/_app/$org/$project/settings/")({
   beforeLoad: async ({
     context: { queryClient },
@@ -60,7 +66,9 @@ export const Route = createFileRoute("/_app/$org/$project/settings/")({
       const overview = await queryClient.ensureQueryData(
         queries.overview(params.project),
       );
-      const env = defaultEnvironment(overview);
+      const env =
+        overview.environments.find((e) => holds[hash]?.(e.environment))
+          ?.environment.name ?? defaultEnvironment(overview);
       if (env) {
         throw redirect({
           to: "/$org/$project/settings",
