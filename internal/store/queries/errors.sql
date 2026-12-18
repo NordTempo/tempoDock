@@ -127,6 +127,14 @@ JOIN environments e ON e.id = error_issues.environment_id
 JOIN projects p ON p.id = error_issues.project_id
 WHERE error_issues.id = +?;
 
+-- name: SumErrorCounts :many
+-- Some issues' errors from from_hour up to before_hour: the week spike
+-- detection compares an issue's last hours with.
+SELECT issue_id, CAST(sum(count) AS INTEGER) AS count
+FROM error_counts
+WHERE issue_id IN (sqlc.slice(ids)) AND hour >= +sqlc.arg(from_hour) AND hour < +sqlc.arg(before_hour)
+GROUP BY issue_id;
+
 -- name: ListErrorIssueCounts :many
 -- One issue's hourly counts since an hour, oldest first.
 SELECT hour, count FROM error_counts WHERE issue_id = +? AND hour >= +? ORDER BY hour;

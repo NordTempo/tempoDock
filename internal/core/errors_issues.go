@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -23,6 +24,9 @@ const (
 	maxErrorList     = 500
 
 	errorTrendHours = 24
+
+	errorSpikeMin   = 20
+	errorSpikeTimes = 10
 
 	errorQuietFor = 7 * 24 * time.Hour
 	errorKeepFor  = 30 * 24 * time.Hour
@@ -102,8 +106,12 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 			addTrend(tr, since, n.Hour, n.Count)
 		}
 	}
+	week, err := c.errorWeeks(ctx, rows, trends, t)
+	if err != nil {
+		return apitypes.ErrorList{}, err
+	}
 	for _, r := range rows {
-		out.Issues = append(out.Issues, toErrorIssue(r, trends[r.ID], t))
+		out.Issues = append(out.Issues, toErrorIssue(r, trends[r.ID], week[r.ID], t))
 	}
 	slices.SortStableFunc(out.Issues, func(x, y apitypes.ErrorIssue) int {
 		return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), y.LastSeen.Compare(x.LastSeen))
@@ -165,6 +173,27 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 	return c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, MaxRows: maxRows})
 }
 
+// errorWeeks sums the errors in usualWindow of the issues whose last
+// hours could make a spike, the only ones whose usual rate matters.
+func (c *Core) errorWeeks(ctx context.Context, rows []issueRow, trends map[int64][]int64, t time.Time) (map[int64]int64, error) {
+	var ids []int64
+	for _, r := range rows {
+		if tr := trends[r.ID]; len(tr) > 0 && max(tr[len(tr)-1], tr[len(tr)-2]) >= errorSpikeMin && t.Sub(r.FirstSeen) >= errorNewFor {
+			ids = append(ids, r.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	from, before := usualWindow(t)
+	sums, err := c.store.SumErrorCounts(ctx, store.SumErrorCountsParams{Ids: ids, FromHour: from, BeforeHour: before})
+	week := make(map[int64]int64, len(sums))
+	for _, n := range sums {
+		week[n.IssueID] = n.Count
+	}
+	return week, err
+}
+
 func convertRows[T, U any](rows []T, conv func(T) U) []U {
 	out := make([]U, len(rows))
 	for i, r := range rows {
@@ -207,14 +236,21 @@ func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.Tra
 func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apitypes.ErrorIssueDetail, error) {
 	t := now()
 	since := trendStart(t)
-	counts, err := c.store.ListErrorIssueCounts(ctx, store.ListErrorIssueCountsParams{IssueID: r.ErrorIssue.ID, Hour: since})
+	from, before := usualWindow(t)
+	counts, err := c.store.ListErrorIssueCounts(ctx, store.ListErrorIssueCountsParams{IssueID: r.ErrorIssue.ID, Hour: from})
 	if err != nil {
 		return apitypes.ErrorIssueDetail{}, err
 	}
 	var trend []int64
-	if len(counts) > 0 {
-		trend = make([]int64, errorTrendHours)
-		for _, n := range counts {
+	var week int64
+	for _, n := range counts {
+		if n.Hour < before {
+			week += n.Count
+		}
+		if n.Hour >= since {
+			if trend == nil {
+				trend = make([]int64, errorTrendHours)
+			}
 			addTrend(trend, since, n.Hour, n.Count)
 		}
 	}
@@ -227,7 +263,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service,
 	}
-	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, t), Sample: i.Sample}, nil
+	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, week, t), Sample: i.Sample}, nil
 }
 
 func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErrorIssueRow, error) {
@@ -336,6 +372,44 @@ func addTrend(trend []int64, since, hour, n int64) {
 	}
 }
 
+// usualWindow is the hours an issue's usual rate counts, from up to
+// before: the week of kept counts before the last two hours.
+func usualWindow(t time.Time) (from, before int64) {
+	hour := t.Truncate(time.Hour).Unix()
+	return hour - (7*24-1)*3600, hour - 3600
+}
+
+// usualRate is an issue's errors per hour in usualWindow, counting only
+// the hours since it was first seen.
+func usualRate(week int64, firstSeen, t time.Time) float64 {
+	from, before := usualWindow(t)
+	hours := (before - max(from, firstSeen.Truncate(time.Hour).Unix())) / 3600
+	return math.Round(float64(week)/float64(max(1, hours))*100) / 100
+}
+
+// errorSpike is an issue's spike, or nil when it doesn't spike: it is a
+// day old or more, and the last full hour or the one running has at
+// least errorSpikeMin errors and errorSpikeTimes its usual rate. The
+// spike began at the first hour of that run.
+func errorSpike(trend []int64, week int64, firstSeen, t time.Time) *apitypes.ErrorSpike {
+	if t.Sub(firstSeen) < errorNewFor || len(trend) < 2 {
+		return nil
+	}
+	usual := usualRate(week, firstSeen, t)
+	hits := func(n int64) bool { return n >= errorSpikeMin && float64(n) >= errorSpikeTimes*usual }
+	i := len(trend) - 1
+	if !hits(trend[i]) {
+		i--
+	}
+	if i < 0 || !hits(trend[i]) {
+		return nil
+	}
+	for i > 0 && hits(trend[i-1]) {
+		i--
+	}
+	return &apitypes.ErrorSpike{Since: time.Unix(trendStart(t)+int64(i)*3600, 0).UTC(), Usual: usual}
+}
+
 func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	switch {
 	case r.IgnoredAt != nil:
@@ -354,7 +428,9 @@ func stateRank(s apitypes.ErrorState) int {
 	return slices.Index([]apitypes.ErrorState{apitypes.ErrorNew, apitypes.ErrorRegressed, apitypes.ErrorOngoing, apitypes.ErrorResolved, apitypes.ErrorIgnored}, s)
 }
 
-func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
+// toErrorIssue is an issue with its last 24 hours' trend and its
+// errors in usualWindow (week).
+func toErrorIssue(r issueRow, trend []int64, week int64, t time.Time) apitypes.ErrorIssue {
 	if trend == nil {
 		trend = make([]int64, errorTrendHours)
 	}
@@ -364,6 +440,7 @@ func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		FirstRelease: r.FirstRelease, LastRelease: r.LastRelease, ResolvedAt: r.ResolvedAt, ResolvedBy: r.ResolvedBy,
 		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy,
+		Spike: errorSpike(trend, week, r.FirstSeen, t),
 	}
 }
 

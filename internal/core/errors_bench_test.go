@@ -106,6 +106,40 @@ func BenchmarkListErrors(b *testing.B) {
 	ctx := context.Background()
 	sinkBench(c, ids, 4, time.Now())
 	c.errorsTick(ctx, time.Now())
+	benchListErrors(b, c)
+}
+
+// BenchmarkListErrorsSpiking is BenchmarkListErrors with a week of hourly
+// counts behind every issue and all 200 spiking: the most usual rates
+// the list sums.
+func BenchmarkListErrorsSpiking(b *testing.B) {
+	c, ids := errorBench(b)
+	ctx := context.Background()
+	sinkBench(c, ids, 4, time.Now())
+	c.errorsTick(ctx, time.Now())
+	from, before := usualWindow(time.Now())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO error_counts (issue_id, hour, count)
+		  WITH RECURSIVE hours(h) AS (SELECT ? UNION ALL SELECT h + 3600 FROM hours WHERE h + 3600 < ?)
+		  SELECT id, h, 3 FROM error_issues, hours WHERE true ON CONFLICT DO NOTHING`, []any{from, before}},
+		{`UPDATE error_issues SET first_seen = ?`, []any{time.Now().Add(-48 * time.Hour).UTC()}},
+		{`UPDATE error_counts SET count = 400 WHERE hour >= ?`, []any{before}},
+	} {
+		if _, err := c.store.DB.ExecContext(ctx, q.sql, q.args...); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if list, _ := c.ListErrors(ctx, testSystem, ErrorFilter{}); list.Issues[0].Spike == nil {
+		b.Fatal("the issues don't spike")
+	}
+	benchListErrors(b, c)
+}
+
+func benchListErrors(b *testing.B, c *Core) {
+	ctx := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
 		list, err := c.ListErrors(ctx, testSystem, ErrorFilter{})

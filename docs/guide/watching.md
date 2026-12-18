@@ -80,8 +80,9 @@ errors from three places into issues:
 
 Errors that differ only in numbers, IDs or line numbers are one issue,
 so an issue survives a deploy. An issue is **new** for its first day,
-**regressed** when it comes back after being resolved, and **resolved**
-by a person or by itself after 7 days without an error.
+**spiking** while its last hour has at least 20 errors and 10 times its
+usual rate, **regressed** when it comes back after being resolved, and
+**resolved** by a person or by itself after 7 days without an error.
 An error you never want to see again you **ignore**: it keeps counting,
 but it never shows among the open issues, regresses or alerts.
 A deploy that fails opens issues for the errors its app logged, like a
