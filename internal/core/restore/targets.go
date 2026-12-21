@@ -186,18 +186,17 @@ func alertKey(from scope.Service) string {
 
 func failedAlert(from scope.Service, r Into, was, kept, reason string) alerts.Signal {
 	p, e, s := from.Project.Name, from.Env.Name, from.Svc.Name
-	flags := "-p " + p + " -e " + e + " -s " + s
 	out := alerts.Signal{
 		Key: alertKey(from), ServiceID: from.Svc.ID, ProjectID: from.Project.ID,
 		Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title: "Restore of " + from.String() + " failed",
 		Message: fmt.Sprintf("%s into %s failed: %s. %s doesn't hold the data and is archived as %s; restore again.",
 			upperFirst(r.String()), was, strings.TrimRight(strings.TrimSpace(reason), ".:; "), was, kept),
-		Command: "dock volume snapshot list " + flags,
+		Command: "dock volume snapshot list " + from.Flags(),
 		Project: p, Environment: e, Service: s,
 	}
 	if !r.Snapshot {
-		out.Command = fmt.Sprintf("dock backup log %d %s", r.ID, flags)
+		out.Command = fmt.Sprintf("dock backup log %d %s", r.ID, from.Flags())
 		out.Target = &apitypes.AlertTarget{Backup: r.ID}
 	}
 	return out

@@ -12,7 +12,7 @@ import (
 )
 
 // Checked backups (ADR 0096): the weekly repository checks are in
-// internal/core/backupcheck, the restore drills in backups_drill.go.
+// internal/core/backupcheck, the restore drills in internal/core/drill.
 
 type backupCheckHost struct{ c *Core }
 
@@ -32,10 +32,6 @@ func (h backupCheckHost) Audit(ctx context.Context, action, summary string) {
 	h.c.audit(ctx, System, action, nil, nil, "backups", summary)
 }
 
-func (c *Core) verifyDue(last *store.BackupCheck, hour int) time.Time {
-	return backupcheck.Due(last, hour, c.backups.started, time.Local)
-}
-
 func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 	moving := c.claims.Moving()
 	c.backupChecks.RunQueued(ctx)
@@ -47,7 +43,7 @@ func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	drills, err := c.drillPass(ctx, set, false)
+	drills, err := c.drills.Pass(ctx, set, false)
 	return sooner(next, drills), err
 }
 
@@ -66,7 +62,7 @@ func (c *Core) withServiceChecks(ctx context.Context, ss svcScope, set store.Bac
 		return err
 	}
 	if out.Restorable {
-		if out.Drill, err = c.latestDrill(ctx, ss); err != nil {
+		if out.Drill, err = c.drills.Latest(ctx, ss.public()); err != nil {
 			return err
 		}
 	}
