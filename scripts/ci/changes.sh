@@ -4,8 +4,8 @@
 # affect. make check (scripts/check) reads go, web and site the same way.
 #
 #   go    Go code and everything else that builds, tests or ships Dock:
-#         lint, test, race, integration, analytics, perf-bench, and the
-#         full perf-artifacts.
+#         lint, test, race, integration, analytics, perf-bench, the web
+#         job (its pages run on the daemon) and the full perf-artifacts.
 #   web   the UI under web/: the web job, and perf-artifacts' binary and
 #         UI checks (the binary embeds the UI).
 #   site  the landing page under site/, and the guide its docs pages

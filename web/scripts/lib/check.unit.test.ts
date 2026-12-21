@@ -8,6 +8,7 @@ import {
   classify,
   consoleText,
   findings,
+  matching,
   outline,
 } from "./check.ts";
 
@@ -241,4 +242,40 @@ test("a listbox shows its options and the chosen one", () => {
     "  listbox: Templates",
     "    options: Postgres* | Redis",
   ]);
+});
+
+test("a target is the enabled control of that role and name, in what is named around it", () => {
+  const node = (
+    id: number,
+    role: string,
+    name: string,
+    parent?: number,
+    disabled = false,
+  ): AxNode => ({
+    nodeId: String(id),
+    backendDOMNodeId: id,
+    role: { value: role },
+    name: { value: name },
+    ...(parent && { parentId: String(parent) }),
+    ...(disabled && {
+      properties: [{ name: "disabled", value: { value: true } }],
+    }),
+  });
+  const nodes = [
+    node(1, "main", ""),
+    node(2, "button", "Create token N", 1),
+    node(3, "dialog", "Create token", 1),
+    node(4, "generic", "", 3),
+    node(5, "button", "Create token", 4),
+    node(6, "button", "Save", 1, true),
+    node(7, "heading", "Create token", 3),
+  ];
+  const role = "button";
+  assert.deepEqual(matching(nodes, { role, name: "Create token" }), [5]);
+  assert.deepEqual(matching(nodes, { role, name: /^Create token/ }), [2, 5]);
+  assert.deepEqual(
+    matching(nodes, { role, name: /^Create/, in: "Create token" }),
+    [5],
+  );
+  assert.deepEqual(matching(nodes, { role, name: "Save" }), []);
 });
