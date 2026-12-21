@@ -831,7 +831,7 @@ func (c *Core) movePrepare(ctx context.Context, es envScope, m store.Environment
 	if err != nil {
 		return err
 	}
-	network := networkName(es)
+	network := es.public().Network()
 	if err := dst.EnsureNetwork(ctx, network, node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(es.project.ID, 10), Environment: strconv.FormatInt(es.env.ID, 10)}); err != nil {
 		return fmt.Errorf("create network %s on %s: %w", network, to.Name, c.nodeErr(to.ID, err))
 	}
@@ -979,7 +979,7 @@ var syncReportLine = regexp.MustCompile(`dock-sync: entries=\d+ changed=(\d+) by
 func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentMove, src, dst node.Runtime, volume, root string, mode syncMode) (syncReport, error) {
 	manR, manW := io.Pipe()
 	opsR, opsW := io.Pipe()
-	name := fmt.Sprintf("dock_p%d_e%d_s%d_move%d_%d", ss.project.ID, ss.env.ID, ss.svc.ID, m.ID, time.Now().UnixNano())
+	name := ss.public().DockerName(fmt.Sprintf("move%d_%d", m.ID, time.Now().UnixNano()))
 	recvScript := "exec " + node.SyncPath + " recv " + root
 	if root != syncVolRoot {
 		recvScript = "mkdir -p " + root + " && " + recvScript
@@ -1411,8 +1411,8 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	if err := c.removeOn(ctx, from.ID, src, envLabels, keepData); err != nil {
 		notes = append(notes, fmt.Sprintf("some of the environment's old containers on %s couldn't be removed (%v); remove them by hand", from.Name, err))
 	}
-	if err := src.RemoveNetwork(ctx, networkName(es), envLabels); err != nil && !errors.Is(err, node.ErrNotFound) {
-		notes = append(notes, fmt.Sprintf("network %s on %s couldn't be removed: %v", networkName(es), from.Name, c.nodeErr(from.ID, err)))
+	if err := src.RemoveNetwork(ctx, es.public().Network(), envLabels); err != nil && !errors.Is(err, node.ErrNotFound) {
+		notes = append(notes, fmt.Sprintf("network %s on %s couldn't be removed: %v", es.public().Network(), from.Name, c.nodeErr(from.ID, err)))
 	}
 	more, err := c.moveDomains(ctx, es, from, to)
 	if err != nil {
@@ -1652,7 +1652,7 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	if err := c.removeOn(ctx, m.ToServerID, dst, envLabels, keepData); err != nil {
 		return fmt.Errorf("remove the move's containers on the target: %w", err)
 	}
-	if err := dst.RemoveNetwork(ctx, networkName(es), envLabels); err != nil && !errors.Is(err, node.ErrNotFound) {
+	if err := dst.RemoveNetwork(ctx, es.public().Network(), envLabels); err != nil && !errors.Is(err, node.ErrNotFound) {
 		c.log.Warn("remove a move's network on the target", "move", m.ID, "err", err)
 	}
 	msg := m.Error

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -15,7 +16,7 @@ import (
 // whether or not a builder's database is, and Check now asks at once.
 func TestTagCheck(t *testing.T) {
 	h := scanHarness(t)
-	tag := scans.ImageTag(templates[apitypes.TemplatePostgres].image)
+	tag := scans.ImageTag(dbtemplates.All[apitypes.TemplatePostgres].Image)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.waitStatus(db, 1, apitypes.ReleaseActive)
 	h.waitScan(db, apitypes.ScanScanned)
@@ -64,7 +65,7 @@ func TestTagCheckAcrossRestart(t *testing.T) {
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.waitStatus(db, 1, apitypes.ReleaseActive)
 	h.waitScan(db, apitypes.ScanScanned)
-	h.rt.SetRemoteDigest(scans.ImageTag(templates[apitypes.TemplatePostgres].image), "sha256:"+strings.Repeat("e", 64))
+	h.rt.SetRemoteDigest(scans.ImageTag(dbtemplates.All[apitypes.TemplatePostgres].Image), "sha256:"+strings.Repeat("e", 64))
 	h.dueTagCheck()
 	h.waitTagCheck()
 
@@ -87,7 +88,7 @@ func TestTagCheckAcrossRestart(t *testing.T) {
 // newer image, a snapshot first; a frozen environment waits.
 func TestAutoUpdate(t *testing.T) {
 	h := scanHarness(t)
-	tag := scans.ImageTag(templates[apitypes.TemplatePostgres].image)
+	tag := scans.ImageTag(dbtemplates.All[apitypes.TemplatePostgres].Image)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.waitStatus(db, 1, apitypes.ReleaseActive)
 	h.waitScan(db, apitypes.ScanScanned)

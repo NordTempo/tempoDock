@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -102,7 +103,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 	if err := notArchived(ss.project); err != nil {
 		return apitypes.BackupCheck{}, err
 	}
-	if _, ok := templateOf(ss.svc); !ok || ss.svc.ArchivedAt != nil {
+	if _, ok := dbtemplates.Of(ss.svc); !ok || ss.svc.ArchivedAt != nil {
 		return apitypes.BackupCheck{}, invalid("only live template databases have restore drills; the weekly repository check covers %s's volume backups (`dock backup check`)", ss)
 	}
 	snap, err := c.store.GetDrillSnapshot(ctx, ss.svc.ID)
@@ -268,7 +269,7 @@ func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error
 			return "", fmt.Errorf("the restore finished, but the restored copy couldn't be queried: %w", err)
 		}
 	}
-	if t, _ := templateOf(to.svc); t.backup == apitypes.BackupRedis {
+	if t, _ := dbtemplates.Of(to.svc); t.Backup == apitypes.BackupRedis {
 		var keys int64
 		for _, db := range s.Keyspace {
 			keys += db.Keys
@@ -276,7 +277,7 @@ func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error
 		return drillCount(keys, "key"), nil
 	}
 	word := "table"
-	if t, _ := templateOf(to.svc); t.database == apitypes.DatabaseMongoDB {
+	if t, _ := dbtemplates.Of(to.svc); t.Database == apitypes.DatabaseMongoDB {
 		word = "collection"
 	}
 	n := userTables(s)

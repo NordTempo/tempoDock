@@ -12,13 +12,12 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
-
-const defaultPostgresPort = 5432
 
 // engineConn is how core finds an engine's databases and their owner:
 // image repositories (ADR 0016 section 1), URL schemes, the default port,
@@ -42,7 +41,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 			"bitnami/postgresql": true, "supabase/postgres": true,
 		},
 		schemes: []string{"postgres", "postgresql"},
-		port:    defaultPostgresPort,
+		port:    dbtemplates.PostgresPort,
 		urlVars: []string{"DATABASE_URL"},
 
 		owner: func(env map[string]string) (data.Credentials, string) {
@@ -60,7 +59,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 		urlVars: []string{"DATABASE_URL", "MYSQL_URL"},
 
 		owner: func(env map[string]string) (data.Credentials, string) {
-			return data.Credentials{User: "root", Password: mysqlRootPassword(env)},
+			return data.Credentials{User: "root", Password: dbtemplates.MySQLRootPassword(env)},
 				cmp.Or(env["MYSQL_DATABASE"], env["MARIADB_DATABASE"])
 		},
 	},
@@ -83,11 +82,11 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 			"mongo": true, "bitnami/mongodb": true, "mongodb/mongodb-community-server": true,
 		},
 		schemes: []string{"mongodb"},
-		port:    mongoPort,
+		port:    dbtemplates.MongoPort,
 		urlVars: []string{"MONGODB_URI", "MONGO_URL"},
 
 		owner: func(env map[string]string) (data.Credentials, string) {
-			user, password := mongoRoot(env)
+			user, password := dbtemplates.MongoRoot(env)
 			return data.Credentials{User: user, Password: password}, env["MONGO_INITDB_DATABASE"]
 		},
 	},
@@ -96,7 +95,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 	apitypes.EngineLibSQL: {
 		images:  map[string]bool{"tursodatabase/libsql-server": true},
 		schemes: []string{"libsql"},
-		port:    libSQLPort,
+		port:    dbtemplates.LibSQLPort,
 
 		owner: func(env map[string]string) (data.Credentials, string) {
 			return data.Credentials{Password: env["LIBSQL_SIGNING_KEY"]}, "main"
@@ -107,11 +106,11 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 	apitypes.EngineClickHouse: {
 		images:      map[string]bool{"clickhouse/clickhouse-server": true, "clickhouse": true},
 		schemes:     []string{"http", "clickhouse"},
-		port:        clickHousePort,
+		port:        dbtemplates.ClickHousePort,
 		defaultUser: "default",
 
 		owner: func(env map[string]string) (data.Credentials, string) {
-			user, password := clickHouseUser(env)
+			user, password := dbtemplates.ClickHouseUser(env)
 			return data.Credentials{User: user, Password: password}, cmp.Or(env["CLICKHOUSE_DB"], "default")
 		},
 	},

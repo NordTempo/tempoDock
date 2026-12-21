@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -43,7 +44,7 @@ func TestExportProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pg := templates[apitypes.TemplatePostgres]
+	pg := dbtemplates.All[apitypes.TemplatePostgres]
 	want := apitypes.ProjectExport{Version: 1, Project: "shop", Environments: []apitypes.EnvironmentExport{
 		{Name: "dev", Kind: apitypes.KindNonProduction, Services: []apitypes.ServiceExport{
 			{Name: "alpha", Image: "alpha:1"},
@@ -51,10 +52,10 @@ func TestExportProject(t *testing.T) {
 		}},
 		{Name: "production", Kind: apitypes.KindProduction, SharedVariables: []string{"LOG_LEVEL"}, Services: []apitypes.ServiceExport{
 			{
-				Name: "postgres", Template: apitypes.TemplatePostgres, Image: pg.image, StartCommand: pg.cmd, MemoryMB: pg.memoryMB,
+				Name: "postgres", Template: apitypes.TemplatePostgres, Image: pg.Image, StartCommand: pg.Cmd, MemoryMB: pg.MemoryMB,
 				Database:  apitypes.DatabasePostgres,
 				Variables: []string{"DATABASE_URL", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"},
-				Volumes:   []apitypes.VolumeExport{{Name: "data", MountPath: pg.mountPath}},
+				Volumes:   []apitypes.VolumeExport{{Name: "data", MountPath: pg.MountPath}},
 			},
 			{
 				Name: "web", Port: 3000, HealthCheckPath: "/up", StartCommand: "node server.js", MemoryMB: 256, CPUs: 0.5,

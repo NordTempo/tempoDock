@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -140,7 +141,7 @@ func (c *Core) recoveryServices(ctx context.Context) ([]svcScope, error) {
 			continue
 		}
 		rank := 2
-		if _, ok := templateOf(ss.svc); ok {
+		if _, ok := dbtemplates.Of(ss.svc); ok {
 			rank = 0
 		} else if vols, err := c.appliedVolumes(ctx, ss); err != nil {
 			return nil, err
@@ -194,7 +195,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		}
 	}
 	restores := planned != nil && planned.State == apitypes.RecoveryRestore
-	t, isTemplate := templateOf(ss.svc)
+	t, isTemplate := dbtemplates.Of(ss.svc)
 
 	res.Outcome = apitypes.RecoveryStarted
 	if planned != nil {
@@ -220,7 +221,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		}
 		r = &restore{c: c, from: ss, to: ss, t: t, snapshot: planned.Snapshot, row: row}
 
-		if !isTemplate || t.backup == apitypes.BackupRedis {
+		if !isTemplate || t.Backup == apitypes.BackupRedis {
 			if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the recovery", watch: "`sudo dock admin recover --report`"}); err != nil {
 				c.finishRecoveryRestore(ctx, r, err)
 				return fail("%v", err)
@@ -275,7 +276,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		return res
 	}
 
-	if isTemplate && t.backup != apitypes.BackupRedis {
+	if isTemplate && t.Backup != apitypes.BackupRedis {
 		if err = r.load(ctx); err != nil {
 			c.finishRecoveryRestore(ctx, r, err)
 			return fail("it runs, but loading backup %s failed: %v. The load stopped there, so it may hold part of the backup; `dock backup restore` loads a backup into a new service", short(planned.Snapshot), err)

@@ -324,7 +324,7 @@ func TestArchiveOnUnreachableServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	webCtr := containerName(ss, 1)
+	webCtr := ss.public().Container(1)
 
 	p.setOffline("homelab", true)
 	svc, err := p.c.ArchiveService(p.ctx, testSystem, web)
@@ -349,7 +349,7 @@ func TestArchiveOnUnreachableServer(t *testing.T) {
 	if err != nil || proj.ArchivedAt == nil {
 		t.Fatalf("archive project: %+v, %v", proj, err)
 	}
-	stagingNet := networkName(ss.envScope)
+	stagingNet := ss.public().Network()
 	if len(proj.ArchiveNotes) != 2 || !strings.HasPrefix(proj.ArchiveNotes[0], "containers on a revoked server were left running (1)") ||
 		proj.ArchiveNotes[1] != "the server is revoked: its network "+stagingNet+" stayed; a platform operator can remove it on that machine with `docker network rm "+stagingNet+"`" {
 		t.Fatalf("notes = %q", proj.ArchiveNotes)
@@ -566,7 +566,7 @@ func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := buildTag(ss, 1)
+	tag := ss.public().BuildTag(1)
 	repo, _, _ := strings.Cut(tag, ":")
 	digest := digestOf(tag)
 	if !hasOp(lab.Ops(), "build "+tag) || !hasOp(lab.Ops(), "push 127.0.0.1:5000/"+tag+" token=push:"+repo) {

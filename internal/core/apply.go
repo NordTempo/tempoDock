@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
@@ -638,11 +639,11 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 	if name == sharedScope || name == orgScope {
 		return invalid("service name %q is reserved for variable references (${{%s.KEY}})", name, name)
 	}
-	var tmpl *dbTemplate
+	var tmpl *dbtemplates.Template
 	if fs.Template != apitypes.TemplateNone {
-		t, ok := templates[fs.Template]
+		t, ok := dbtemplates.All[fs.Template]
 		if !ok {
-			return invalid("service %s: unknown template %q; the templates are %s", name, fs.Template, templateNames())
+			return invalid("service %s: unknown template %q; the templates are %s", name, fs.Template, dbtemplates.Names())
 		}
 		tmpl = &t
 	}
@@ -660,7 +661,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 	}
 	implied := map[string]bool{}
 	if tmpl != nil {
-		for k := range tmpl.vars(name, "") {
+		for k := range tmpl.Vars(name, "") {
 			implied[k] = true
 		}
 	}
@@ -678,7 +679,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		ls = &liveSvc{vars: map[string]string{}, staged: map[string]string{}, vols: map[string]store.Volume{}, stagedDomains: map[string]store.ListEnvironmentStagedDomainsRow{}}
 		if tmpl != nil {
 
-			ls.vols[templateVolume] = store.Volume{Name: templateVolume, MountPath: tmpl.mountPath}
+			ls.vols[dbtemplates.Volume] = store.Volume{Name: dbtemplates.Volume, MountPath: tmpl.MountPath}
 		}
 	} else {
 		live := apitypes.Template(ls.row.Template)
@@ -695,7 +696,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		if fs.SecurityHeaders == nil {
 			want.SecurityHeaders = cur.SecurityHeaders
 		}
-		if tag := scans.ImageTag(cur.Image); tmpl != nil && fs.Image == "" && tag != "" && tag == scans.ImageTag(tmpl.image) {
+		if tag := scans.ImageTag(cur.Image); tmpl != nil && fs.Image == "" && tag != "" && tag == scans.ImageTag(tmpl.Image) {
 			// A template's image is its tag: a database updated to a newer
 			// image of it (ADR 0074) is where the file wants it.
 			want.Image = cur.Image
@@ -840,7 +841,7 @@ func (ep *envPlan) planVars(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 	return nil
 }
 
-func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, tmpl *dbTemplate) {
+func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, tmpl *dbtemplates.Template) {
 	inFile := map[string]bool{}
 	for _, v := range slices.SortedFunc(slices.Values(fs.Volumes), func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) }) {
 		inFile[v.Name] = true
@@ -873,7 +874,7 @@ func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(ls.vols)) {
-		if inFile[name] || (tmpl != nil && name == templateVolume) {
+		if inFile[name] || (tmpl != nil && name == dbtemplates.Volume) {
 			continue
 		}
 		line(&ep.kept, apitypes.PlanChange{Service: service, Kind: apitypes.PlanVolume, Action: apitypes.ChangeRemove, Name: name, Old: ls.vols[name].MountPath,
@@ -1032,7 +1033,7 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 	return nil
 }
 
-func desiredSettings(fs apitypes.ServiceExport, tmpl *dbTemplate) apitypes.ServiceSettings {
+func desiredSettings(fs apitypes.ServiceExport, tmpl *dbtemplates.Template) apitypes.ServiceSettings {
 	s := apitypes.ServiceSettings{
 		Image: fs.Image, Port: fs.Port, HealthCheckPath: fs.HealthCheckPath, HealthCheckTimeoutSeconds: fs.HealthCheckTimeoutSeconds,
 		StartCommand: fs.StartCommand, DockerfilePath: fs.DockerfilePath, BuildCommand: fs.BuildCommand,
@@ -1046,9 +1047,9 @@ func desiredSettings(fs apitypes.ServiceExport, tmpl *dbTemplate) apitypes.Servi
 		SecurityHeaders: fs.SecurityHeaders == nil || *fs.SecurityHeaders,
 	}
 	if tmpl != nil {
-		s.Image = cmp.Or(s.Image, tmpl.image)
-		s.StartCommand = cmp.Or(s.StartCommand, tmpl.cmd)
-		s.MemoryMB = cmp.Or(s.MemoryMB, tmpl.memoryMB)
+		s.Image = cmp.Or(s.Image, tmpl.Image)
+		s.StartCommand = cmp.Or(s.StartCommand, tmpl.Cmd)
+		s.MemoryMB = cmp.Or(s.MemoryMB, tmpl.MemoryMB)
 	}
 	return s
 }
@@ -1193,7 +1194,7 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 	for _, v := range ep.volumes {
 		s := byName[v.service]
 		if _, err := q.CreateVolume(ctx, store.CreateVolumeParams{
-			ServiceID: s.ID, Name: v.name, MountPath: v.mount, Pending: true, DockerName: volumeName(svcScope{es, s}, v.name),
+			ServiceID: s.ID, Name: v.name, MountPath: v.mount, Pending: true, DockerName: svcScope{es, s}.public().DockerName(v.name),
 		}); err != nil {
 			if store.IsUnique(err) {
 				return conflict("service %s already has a volume named %s or mounted at %s", v.service, v.name, v.mount)
@@ -1225,8 +1226,8 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 }
 
 func (c *Core) createStagedService(ctx context.Context, q *store.Queries, es envScope, fs apitypes.ServiceExport) (store.Service, error) {
-	var tmpl *dbTemplate
-	if t, ok := templates[fs.Template]; ok {
+	var tmpl *dbtemplates.Template
+	if t, ok := dbtemplates.All[fs.Template]; ok {
 		tmpl = &t
 	}
 	set := desiredSettings(fs, tmpl)
@@ -1255,17 +1256,17 @@ func (c *Core) createStagedService(ctx context.Context, q *store.Queries, es env
 	s.Staged = "create"
 	database, urlVar := fs.Database, fs.DatabaseURLVariable
 	if tmpl != nil {
-		if err := q.SetServiceTemplate(ctx, store.SetServiceTemplateParams{Template: string(tmpl.name), ID: s.ID}); err != nil {
+		if err := q.SetServiceTemplate(ctx, store.SetServiceTemplateParams{Template: string(tmpl.Name), ID: s.ID}); err != nil {
 			return s, err
 		}
-		s.Template = string(tmpl.name)
-		database, urlVar = tmpl.database, ""
+		s.Template = string(tmpl.Name)
+		database, urlVar = tmpl.Database, ""
 		if _, err := q.CreateVolume(ctx, store.CreateVolumeParams{
-			ServiceID: s.ID, Name: templateVolume, MountPath: tmpl.mountPath, Pending: true, DockerName: volumeName(svcScope{es, s}, templateVolume),
+			ServiceID: s.ID, Name: dbtemplates.Volume, MountPath: tmpl.MountPath, Pending: true, DockerName: svcScope{es, s}.public().DockerName(dbtemplates.Volume),
 		}); err != nil {
 			return s, err
 		}
-		vars := tmpl.vars(fs.Name, newPassword())
+		vars := tmpl.Vars(fs.Name, newPassword())
 		for _, k := range slices.Sorted(maps.Keys(vars)) {
 			if err := c.stageSet(ctx, q, es.env.ID, &s.ID, k, vars[k]); err != nil {
 				return s, err

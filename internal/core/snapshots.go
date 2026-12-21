@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -96,7 +97,7 @@ func (c *Core) ServiceSnapshots(ctx context.Context, a Actor, ref ServiceRef) (a
 		return apitypes.ServiceSnapshots{}, err
 	}
 	keep, days := c.snapshotKeep()
-	_, isTemplate := templateOf(ss.svc)
+	_, isTemplate := dbtemplates.Of(ss.svc)
 	out := apitypes.ServiceSnapshots{
 		Service: ss.svc.Name, IntoNew: isTemplate, Keep: keep, KeepDays: days,
 		Snapshots: []apitypes.Snapshot{}, Restores: []apitypes.SnapshotRestore{},
@@ -326,7 +327,7 @@ func (c *Core) snapshotJob(ctx context.Context, ss svcScope, row store.VolumeSna
 		return 0, 0, "", c.nodeErr(ss.env.ServerID, err)
 	}
 	spec := node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_snapshot%d", ss.project.ID, ss.env.ID, ss.svc.ID, row.ID),
+		Name:   ss.public().DockerName(fmt.Sprintf("snapshot%d", row.ID)),
 		Labels: c.labels(ss, 0), Script: snapshotScript, Pause: pause,
 		Env: map[string]string{"SNAPSHOT": strconv.FormatInt(row.ID, 10), "VOLUMES": row.Volumes},
 	}
@@ -475,7 +476,7 @@ func (c *Core) RestoreSnapshot(ctx context.Context, a Actor, ref ServiceRef, id 
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	t, isTemplate := templateOf(ss.svc)
+	t, isTemplate := dbtemplates.Of(ss.svc)
 	if req.InPlace {
 		if req.As != "" {
 			return apitypes.SnapshotRestoreResult{}, invalid("an in-place restore keeps the service; leave out the new service's name")
@@ -637,7 +638,7 @@ func (c *Core) copySnapshot(ctx context.Context, ss svcScope, snap store.VolumeS
 		return err
 	}
 	_, err = c.runSnapshotJob(ctx, ss.env.ServerID, rt, node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_restore_snapshot%d_%d", ss.project.ID, ss.env.ID, ss.svc.ID, snap.ID, now().UnixNano()),
+		Name:   ss.public().DockerName(fmt.Sprintf("restore_snapshot%d_%d", snap.ID, now().UnixNano())),
 		Labels: c.labels(ss, 0), Script: snapshotRestoreScript, Mounts: mounts,
 		Env: map[string]string{"SNAPSHOT": strconv.FormatInt(snap.ID, 10), "VOLUMES": strings.Join(mountNames(mounts), " ")},
 	})
@@ -652,13 +653,13 @@ func mountNames(mounts []node.Mount) []string {
 	return out
 }
 
-func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTemplate, snap store.VolumeSnapshot, as string) (apitypes.SnapshotRestoreResult, error) {
+func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, snap store.VolumeSnapshot, as string) (apitypes.SnapshotRestoreResult, error) {
 	name := cmp.Or(as, ss.svc.Name+"-restored")
 	if err := validName("service", name); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	if strings.Fields(snap.Volumes)[0] != templateVolume || len(strings.Fields(snap.Volumes)) != 1 {
-		return apitypes.SnapshotRestoreResult{}, invalid("snapshot %d holds volumes %s, not the template's %s alone; restore it in place", snap.ID, snap.Volumes, templateVolume)
+	if strings.Fields(snap.Volumes)[0] != dbtemplates.Volume || len(strings.Fields(snap.Volumes)) != 1 {
+		return apitypes.SnapshotRestoreResult{}, invalid("snapshot %d holds volumes %s, not the template's %s alone; restore it in place", snap.ID, snap.Volumes, dbtemplates.Volume)
 	}
 	keep, err := c.templateLiterals(ctx, ss, t)
 	if err != nil {
@@ -714,12 +715,12 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, names), Service: &svc}, err
 }
 
-func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbTemplate) (map[string]string, error) {
+func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbtemplates.Template) (map[string]string, error) {
 	vars, err := c.store.ListVariables(ctx, ss.env.ID)
 	if err != nil {
 		return nil, err
 	}
-	gen, renamed := t.vars(ss.svc.Name, ""), t.vars(ss.svc.Name+"-x", "")
+	gen, renamed := t.Vars(ss.svc.Name, ""), t.Vars(ss.svc.Name+"-x", "")
 	keep := map[string]string{}
 	for _, v := range vars {
 		g, ok := gen[v.Key]
@@ -740,11 +741,11 @@ func (c *Core) fillFromSnapshot(ctx context.Context, to svcScope, snap store.Vol
 	if err != nil {
 		return err
 	}
-	vol := volumeName(to, templateVolume)
+	vol := to.public().DockerName(dbtemplates.Volume)
 	if err := rt.EnsureVolume(ctx, vol, c.labels(to, 0)); err != nil {
 		return fmt.Errorf("create volume: %w", c.nodeErr(to.env.ServerID, err))
 	}
-	return c.copySnapshot(ctx, to, snap, []node.Mount{{Volume: vol, Path: snapshotVolumesPath + "/" + templateVolume}})
+	return c.copySnapshot(ctx, to, snap, []node.Mount{{Volume: vol, Path: snapshotVolumesPath + "/" + dbtemplates.Volume}})
 }
 
 func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store.VolumeSnapshotRestore, to string, err error) {
@@ -783,9 +784,9 @@ func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store
 		c.audit(ctx, System, "snapshot.restored", &ss.project, &ss.env, ss.String(),
 			fmt.Sprintf("restored snapshot %d in place; snapshot %d holds the data it replaced", snapID, deref(row.SafetyID)))
 	} else {
-		t, _ := templateOf(ss.svc)
+		t, _ := dbtemplates.Of(ss.svc)
 		c.audit(ctx, System, "snapshot.restored", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("restored snapshot %d into %s; point references at ${{%s.%s}} when it checks out", snapID, to, to, t.exports[0]))
+			fmt.Sprintf("restored snapshot %d into %s; point references at ${{%s.%s}} when it checks out", snapID, to, to, t.Exports[0]))
 	}
 }
 

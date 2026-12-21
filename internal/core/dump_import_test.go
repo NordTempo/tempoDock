@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 )
 
 // TestHeldDumpImport: a token's dump into a locked environment is checked
@@ -50,13 +51,13 @@ func TestRedisImportRefusesMovedData(t *testing.T) {
 	cache := h.service("cache", apitypes.CreateServiceRequest{Template: apitypes.TemplateRedis})
 	h.wait(cache, 1)
 	for i, flag := range []string{" --appenddirname elsewhere", " --appendfilename cache.aof", " --appendonly no"} {
-		moved := templates[apitypes.TemplateRedis].cmd + flag
+		moved := dbtemplates.All[apitypes.TemplateRedis].Cmd + flag
 		if _, err := h.c.UpdateService(h.ctx, testSystem, cache, apitypes.UpdateServiceRequest{StartCommand: &moved, Apply: true}); err != nil {
 			t.Fatal(err)
 		}
 		h.waitStatus(cache, int64(i+2), apitypes.ReleaseActive)
 		// Only the running release moves its data; the setting doesn't.
-		h.exec("UPDATE services SET start_command = ? WHERE name = 'cache'", templates[apitypes.TemplateRedis].cmd)
+		h.exec("UPDATE services SET start_command = ? WHERE name = 'cache'", dbtemplates.All[apitypes.TemplateRedis].Cmd)
 		_, err := h.c.ImportDump(h.ctx, testSystem, cache, "dump.rdb", strings.NewReader("REDIS0012\xfa"))
 		if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "changes where it keeps its data") {
 			t.Fatalf("import with%s: %v", flag, err)

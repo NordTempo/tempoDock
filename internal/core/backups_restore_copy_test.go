@@ -84,9 +84,9 @@ func TestRestoreCopyFillsANewServiceBeforeItStarts(t *testing.T) {
 	// The fill wrote the copy's own new volume, not the source's.
 	jobs := h.rt.Jobs()
 	fill := jobs[slices.IndexFunc(jobs, func(j node.JobSpec) bool { return j.Script == restic.VolumeRestoreScript })]
-	want := node.Mount{Volume: volumeName(to, "files"), Path: "/volumes/files"}
+	want := node.Mount{Volume: to.public().DockerName("files"), Path: "/volumes/files"}
 	if fill.Env["DOCK_SNAPSHOT"] != snap || !slices.Contains(fill.Mounts, want) ||
-		slices.ContainsFunc(fill.Mounts, func(m node.Mount) bool { return m.Volume == volumeName(src, "files") }) {
+		slices.ContainsFunc(fill.Mounts, func(m node.Mount) bool { return m.Volume == src.public().DockerName("files") }) {
 		t.Errorf("fill job = %+v, want mount %+v", fill, want)
 	}
 	// The copy runs the source's image with its settings and volume; the

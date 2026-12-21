@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -161,12 +162,12 @@ func (c *Core) pitrOnFailed(ctx context.Context, ss svcScope, rel store.Release,
 }
 
 func archiverName(ss svcScope) string {
-	return fmt.Sprintf("dock_p%d_e%d_s%d_wal", ss.project.ID, ss.env.ID, ss.svc.ID)
+	return ss.public().DockerName("wal")
 }
 
 func (c *Core) addArchiving(spec *node.ContainerSpec, ss svcScope) {
-	t, ok := templateOf(ss.svc)
-	if !ok || t.database != apitypes.DatabasePostgres || !c.pitr.On(ss.svc.ID) {
+	t, ok := dbtemplates.Of(ss.svc)
+	if !ok || t.Database != apitypes.DatabasePostgres || !c.pitr.On(ss.svc.ID) {
 		return
 	}
 	flags := pitr.ArchiveFlags(ss.svc.ID)
@@ -185,14 +186,14 @@ func (c *Core) addArchiving(spec *node.ContainerSpec, ss svcScope) {
 		return
 	}
 	if spec.Health == nil {
-		spec.Health = liveness(releaseConfig{HealthPort: t.port, HealthKind: t.health})
+		spec.Health = liveness(releaseConfig{HealthPort: t.Port, HealthKind: t.Health})
 	}
 }
 
 func pitrUnavailable(ss svcScope, set store.BackupSetting) string {
-	t, ok := templateOf(ss.svc)
+	t, ok := dbtemplates.Of(ss.svc)
 	switch {
-	case !ok || t.database != apitypes.DatabasePostgres:
+	case !ok || t.Database != apitypes.DatabasePostgres:
 		return "point-in-time restore is for Postgres template databases"
 	case set.StorageID == nil:
 		return "backups are kept on each server, not off-box; move them to a storage connection first (`dock backup move --storage NAME`)"
@@ -240,11 +241,11 @@ func (c *Core) dataVolume(ctx context.Context, ss svcScope) (store.Volume, error
 		return store.Volume{}, err
 	}
 	for _, v := range vols {
-		if v.Name == templateVolume {
+		if v.Name == dbtemplates.Volume {
 			return v, nil
 		}
 	}
-	return store.Volume{}, invalid("%s has no %s volume yet; deploy it first", ss, templateVolume)
+	return store.Volume{}, invalid("%s has no %s volume yet; deploy it first", ss, dbtemplates.Volume)
 }
 
 func (c *Core) archiverSpec(ctx context.Context, ss svcScope, row store.Pitr) (node.SidecarSpec, error) {
@@ -257,9 +258,9 @@ func (c *Core) archiverSpec(ctx context.Context, ss svcScope, row store.Pitr) (n
 		return node.SidecarSpec{}, err
 	}
 	return node.SidecarSpec{
-		Name: archiverName(ss), Image: jobImage(ss), Labels: c.labels(ss, 0), Env: cfg.Env(nil),
+		Name: archiverName(ss), Image: dbtemplates.JobImage(ss.svc), Labels: c.labels(ss, 0), Env: cfg.Env(nil),
 		Args:    []string{node.DockPath, walarchive.Command, "serve", "/pgdata"},
-		Network: networkName(ss.envScope), Aliases: []string{pitr.ArchiverHost(ss.svc.ID)},
+		Network: ss.public().Network(), Aliases: []string{pitr.ArchiverHost(ss.svc.ID)},
 
 		Mounts:    []node.Mount{{Volume: vol.DockerName, Path: "/pgdata", ReadOnly: true}},
 		Resources: node.Resources{MemoryBytes: archiverMemoryMB << 20, NanoCPUs: 5e8},
@@ -713,7 +714,7 @@ func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Stat
 }
 
 func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSetting) (*apitypes.PITR, error) {
-	if t, ok := templateOf(ss.svc); !ok || t.database != apitypes.DatabasePostgres {
+	if t, ok := dbtemplates.Of(ss.svc); !ok || t.Database != apitypes.DatabasePostgres {
 		return nil, nil
 	}
 	out := &apitypes.PITR{Days: pitr.DefaultDays}

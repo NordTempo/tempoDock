@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -108,17 +109,17 @@ func (c *Core) publishScans(ctx context.Context, rows []store.ImageScan) {
 
 const tagCheckFresh = 48 * time.Hour
 
-func (c *Core) templateImage(ctx context.Context, q *store.Queries, t dbTemplate) string {
-	tag := scans.ImageTag(t.image)
+func (c *Core) templateImage(ctx context.Context, q *store.Queries, t dbtemplates.Template) string {
+	tag := scans.ImageTag(t.Image)
 	if tag == "" {
-		return t.image
+		return t.Image
 	}
 	d, err := q.GetTagDigest(ctx, store.GetTagDigestParams{BaseImage: tag, CheckedAfter: new(now().Add(-tagCheckFresh).Unix())})
 	if err != nil {
 		if !store.IsNotFound(err) {
 			c.log.Warn("read a template tag's digest", "image", tag, "err", err)
 		}
-		return t.image
+		return t.Image
 	}
 	return tag + "@" + d
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -148,7 +149,7 @@ func (c *Core) RestoreLatest(ctx context.Context, a Actor, ref ServiceRef, req a
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	if t, ok := templateOf(ss.svc); !ok || t.database != apitypes.DatabasePostgres {
+	if t, ok := dbtemplates.Of(ss.svc); !ok || t.Database != apitypes.DatabasePostgres {
 		return apitypes.RestoreResult{}, invalid("only a Postgres database with point-in-time restore restores to its latest moment; restore one of %s's backups instead", ss)
 	}
 	at, err := c.latestRestorable(ctx, ss)
@@ -168,8 +169,8 @@ func (c *Core) archiveUnreadable(ss svcScope, err error) error {
 	return conflict("%s can't be restored to a time right now: its WAL archive on the backup storage can't be read (%s); check the storage (`dock backup status`) and try again", ss, why)
 }
 
-func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemplate, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
-	if t.database != apitypes.DatabasePostgres {
+func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
+	if t.Database != apitypes.DatabasePostgres {
 		return apitypes.RestoreResult{}, invalid("only Postgres databases restore to a time; restore one of %s's backups instead", ss)
 	}
 	if req.Snapshot != "" {
@@ -228,7 +229,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restoring %s as it was at %s into new service %s", ss.svc.Name, at, name))
 	c.goCounted("restoring to a time into a new service", func() {
 		ctx := c.ctx
-		vol := volumeName(to, templateVolume)
+		vol := to.public().DockerName(dbtemplates.Volume)
 		log := ""
 		err := caughtErr(c.log, "restoring to a time into a new service", func() error {
 			err := c.nodeErr(to.env.ServerID, c.runtime(to.env.ServerID).EnsureVolume(ctx, vol, c.labels(to, 0)))
@@ -260,7 +261,7 @@ func timeRestore(t time.Time) volumeRestore {
 	return volumeRestore{what: "the restore to " + t.UTC().Format(time.RFC3339), watch: "`dock backup list`"}
 }
 
-func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan pitrPlan, rowID int64, vol string, keep map[string]string) (string, error) {
+func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Template, plan pitrPlan, rowID int64, vol string, keep map[string]string) (string, error) {
 	rt, err := c.runtimeFor(to.env.ServerID)
 	if err != nil {
 		return "", err
@@ -277,16 +278,16 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan p
 	env := restic.PITRRestoreEnv(repo, plan.cfg.Env(nil), plan.base.SnapshotID, plan.base.WalStart, plan.base.WalSegmentBytes, plan.target, user)
 	env["PGPASSWORD"] = keep["POSTGRES_PASSWORD"]
 	spec := node.JobSpec{
-		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_pitr%d", to.project.ID, to.env.ID, to.svc.ID, rowID),
-		Image: t.image, Labels: c.labels(to, 0), Env: env, Script: restic.PITRRestoreScript,
-		Network: networkName(to.envScope), Dock: true,
-		Mounts: []node.Mount{{Volume: vol, Path: t.mountPath}},
+		Name:  to.public().DockerName(fmt.Sprintf("pitr%d", rowID)),
+		Image: t.Image, Labels: c.labels(to, 0), Env: env, Script: restic.PITRRestoreScript,
+		Network: to.public().Network(), Dock: true,
+		Mounts: []node.Mount{{Volume: vol, Path: t.MountPath}},
 	}
 	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
 	return jobLog(spec.Env, out), err
 }
 
-func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbTemplate, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
+func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
 	at := plan.target.UTC().Format(time.RFC3339)
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, timeSafetyNote(plan.target), 0)
 	if err != nil {

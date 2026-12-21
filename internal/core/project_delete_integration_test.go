@@ -48,7 +48,7 @@ func TestIntegrationDeleteProject(t *testing.T) {
 	if err != nil || len(vols) != 1 {
 		t.Fatalf("volumes = %+v, %v", vols, err)
 	}
-	network := networkName(ss.envScope)
+	network := ss.public().Network()
 
 	if _, err := c.ArchiveProject(ctx, testSystem, project); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestIntegrationDeleteEnvironment(t *testing.T) {
 	if err != nil || len(vols) != 1 {
 		t.Fatalf("volumes = %+v, %v", vols, err)
 	}
-	network := networkName(ss.envScope)
+	network := ss.public().Network()
 
 	got, err := c.DeleteEnvironment(ctx, testSystem, db.Env(), apitypes.DeleteEnvironmentRequest{Confirm: "staging"})
 	if err != nil {

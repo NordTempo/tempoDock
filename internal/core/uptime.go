@@ -15,17 +15,13 @@ import (
 
 const outsideTarget = "outside checks"
 
-func (ss svcScope) uptimeTarget() uptime.Target {
-	return uptime.Target{Project: ss.project, Env: ss.env, Svc: ss.svc}
-}
-
 // AddUptimeCheck adds an uptime check to a service. Project admins only.
 func (c *Core) AddUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, req apitypes.AddUptimeCheckRequest) (apitypes.UptimeCheck, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeAdmin, "adding an uptime check")
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	t := ss.uptimeTarget()
+	t := ss.public()
 	row, err := c.uptime.Add(ctx, t, a.Name, req)
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
@@ -48,7 +44,7 @@ func (c *Core) CheckDomains(ctx context.Context, a Actor, ref ServiceRef) ([]api
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.uptime.CheckDomains(ctx, ss.uptimeTarget(), a.Name)
+	rows, err := c.uptime.CheckDomains(ctx, ss.public(), a.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +53,7 @@ func (c *Core) CheckDomains(ctx context.Context, a Actor, ref ServiceRef) ([]api
 }
 
 func (c *Core) autoUptimeChecks(ctx context.Context, ss svcScope, host string) {
-	rows := c.uptime.AutoChecks(ctx, ss.uptimeTarget(), host, System.Name)
+	rows := c.uptime.AutoChecks(ctx, ss.public(), host, System.Name)
 	c.auditUptimeAdds(ctx, System.InOrg(ss.project.OrgID), ss, rows)
 }
 
@@ -69,7 +65,7 @@ func (c *Core) UpdateUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, i
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	t := ss.uptimeTarget()
+	t := ss.public()
 	ch, changed, err := c.uptime.Update(ctx, t, id, req)
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
@@ -87,7 +83,7 @@ func (c *Core) RemoveUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, i
 	if err != nil {
 		return err
 	}
-	url, err := c.uptime.Remove(ctx, ss.uptimeTarget(), id)
+	url, err := c.uptime.Remove(ctx, ss.public(), id)
 	if err != nil {
 		return err
 	}
@@ -103,7 +99,7 @@ func (c *Core) ListUptimeChecks(ctx context.Context, a Actor, ref ServiceRef) ([
 	if err != nil {
 		return nil, err
 	}
-	return c.uptime.Checks(ctx, ss.uptimeTarget(), a.Operator)
+	return c.uptime.Checks(ctx, ss.public(), a.Operator)
 }
 
 // AddOutsideUptimeCheck adds an outside check to the actor's org.

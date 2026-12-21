@@ -190,7 +190,7 @@ func (d *deployment) run(ctx context.Context) error {
 	// container next to the old one, or instead of it for stateful
 	// services.
 	d.setStatus(ctx, apitypes.ReleaseStarting)
-	network := networkName(d.ss.envScope)
+	network := d.ss.public().Network()
 	if err := d.rt.EnsureNetwork(ctx, network, c.labels(d.ss, 0)); err != nil {
 		return step(apitypes.CodeDeployFailed, "create network %s: %w", network, err)
 	}
@@ -271,7 +271,7 @@ func (d *deployment) startContainer(ctx context.Context) (node.Container, error)
 			return ctr, nil
 		case strings.Contains(err.Error(), "container name ") && strings.Contains(err.Error(), "already in use"):
 
-			name := containerName(d.ss, d.rel.Number)
+			name := d.ss.public().Container(d.rel.Number)
 			return ctr, step(apitypes.CodeDeployFailed, "start container: %w; no release owns that container, so Dock leaves it alone. A platform operator removes it on server %s with `docker rm -f %s`, then deploys again", err, where(), name)
 		case d.rel.HostPort == 0 || !portInUse(err):
 			return ctr, step(apitypes.CodeDeployFailed, "start container: %w", err)
@@ -859,16 +859,7 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 }
 
 func (c *Core) labels(ss svcScope, releaseID int64) node.Labels {
-	l := node.Labels{
-		ControlPlane: c.install,
-		Project:      strconv.FormatInt(ss.project.ID, 10),
-		Environment:  strconv.FormatInt(ss.env.ID, 10),
-		Service:      strconv.FormatInt(ss.svc.ID, 10),
-	}
-	if releaseID != 0 {
-		l.Release = strconv.FormatInt(releaseID, 10)
-	}
-	return l
+	return ss.public().Labels(c.install, releaseID)
 }
 
 func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) node.ContainerSpec {
@@ -878,11 +869,11 @@ func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) 
 		image = rel.ImageID
 	}
 	spec := node.ContainerSpec{
-		Name:    containerName(ss, rel.Number),
+		Name:    ss.public().Container(rel.Number),
 		Image:   image,
 		Labels:  c.labels(ss, rel.ID),
 		Env:     cfg.Env,
-		Network: networkName(ss.envScope),
+		Network: ss.public().Network(),
 		Aliases: cfg.Aliases,
 		Resources: node.Resources{
 			MemoryBytes: int64(cfg.MemoryMB) << 20,

@@ -241,7 +241,7 @@ func (h *harness) ctr(ref ServiceRef, number int64) string {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return containerName(ss, number)
+	return ss.public().Container(number)
 }
 
 func indexOf(ops []string, op string) int { return slices.Index(ops, op) }

@@ -156,7 +156,7 @@ func TestSnapshotPausesTheServiceForTheCopy(t *testing.T) {
 		t.Errorf("image = %q", spec.Image)
 	case spec.Env["SNAPSHOT"] != strconv.FormatInt(s.ID, 10) || spec.Env["VOLUMES"] != "data":
 		t.Errorf("env = %v", spec.Env)
-	case !slices.Contains(spec.Mounts, node.Mount{Volume: volumeName(ss, "data"), Path: "/volumes/data", ReadOnly: true}) ||
+	case !slices.Contains(spec.Mounts, node.Mount{Volume: ss.public().DockerName("data"), Path: "/volumes/data", ReadOnly: true}) ||
 		!slices.Contains(spec.Mounts, node.Mount{Volume: h.c.snapshotVolume(), Path: snapshotsPath}):
 		t.Errorf("mounts = %+v", spec.Mounts)
 	}

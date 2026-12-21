@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -45,7 +46,7 @@ func TestBaseImageHint(t *testing.T) {
 func TestTagUpdate(t *testing.T) {
 	h := scanHarness(t)
 	newer := "sha256:" + strings.Repeat("f", 64)
-	pinned := templates[apitypes.TemplatePostgres].image
+	pinned := dbtemplates.All[apitypes.TemplatePostgres].Image
 	tag := scans.ImageTag(pinned)
 	if tag != "postgres:17-alpine" {
 		t.Fatalf("tag of %s = %q", pinned, tag)

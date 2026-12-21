@@ -1,11 +1,11 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -35,7 +35,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	if err := notArchived(ss.project); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
-	t, ok := templateOf(ss.svc)
+	t, ok := dbtemplates.Of(ss.svc)
 	if !ok {
 		res, err = c.restoreVolumeBackup(ctx, a, ss, req)
 		return res, nil, err
@@ -78,7 +78,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 		return apitypes.RestoreResult{}, nil, err
 	}
 	r.row, err = c.store.CreateBackup(ctx, store.CreateBackupParams{
-		ServiceID: ss.svc.ID, Operation: "restore", Kind: string(t.backup), Trigger: "manual",
+		ServiceID: ss.svc.ID, Operation: "restore", Kind: string(t.Backup), Trigger: "manual",
 		Repository: from.Repository, SnapshotID: from.SnapshotID, RestoredTo: &r.to.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
@@ -87,7 +87,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring snapshot %s into new service %s", from.SnapshotID[:8], name))
-	if t.backup == apitypes.BackupRedis {
+	if t.Backup == apitypes.BackupRedis {
 
 		if err := c.lockForRestore(ctx, r.to, volumeRestore{what: "the restore of backup " + from.SnapshotID[:8], watch: "`dock backup list`"}); err != nil {
 			r.finish(c.ctx, err)
@@ -104,7 +104,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 type restore struct {
 	c        *Core
 	from, to svcScope
-	t        dbTemplate
+	t        dbtemplates.Template
 	snapshot string
 	row      store.Backup
 
@@ -115,7 +115,7 @@ type restore struct {
 
 func (r *restore) deployed(ok bool) {
 	ctx := r.c.ctx
-	if r.t.backup == apitypes.BackupRedis {
+	if r.t.Backup == apitypes.BackupRedis {
 
 		if !ok {
 			r.finish(ctx, fmt.Errorf("%s failed to start with the restored data; see its release", r.to.svc.Name))
@@ -132,7 +132,7 @@ func (r *restore) deployed(ok bool) {
 }
 
 func (r *restore) load(ctx context.Context) error {
-	switch r.t.backup {
+	switch r.t.Backup {
 	case apitypes.BackupMySQL:
 		return r.mysqlRestore(ctx)
 	case apitypes.BackupMongoDB:
@@ -155,7 +155,7 @@ func (r *restore) mysqlRestore(ctx context.Context) error {
 	if err != nil {
 		return notRunningErr(to, err)
 	}
-	target := restic.Source{Kind: apitypes.BackupMySQL, Host: to.svc.Name, Port: r.t.port, Password: mysqlRootPassword(env)}
+	target := restic.Source{Kind: apitypes.BackupMySQL, Host: to.svc.Name, Port: r.t.Port, Password: dbtemplates.MySQLRootPassword(env)}
 	return r.run(ctx, to, target, nil)
 }
 
@@ -168,8 +168,8 @@ func (r *restore) mongoRestore(ctx context.Context) error {
 	if err != nil {
 		return notRunningErr(to, err)
 	}
-	target := restic.Source{Kind: apitypes.BackupMongoDB, Host: to.svc.Name, Port: r.t.port}
-	target.User, target.Password = mongoRoot(env)
+	target := restic.Source{Kind: apitypes.BackupMongoDB, Host: to.svc.Name, Port: r.t.Port}
+	target.User, target.Password = dbtemplates.MongoRoot(env)
 	return r.run(ctx, to, target, nil)
 }
 
@@ -186,8 +186,8 @@ func (r *restore) clickHouseRestore(ctx context.Context) error {
 		return notRunningErr(to, err)
 	}
 	target := restic.Source{Kind: apitypes.BackupClickHouse, Host: to.svc.Name}
-	target.User, target.Password = clickHouseUser(env)
-	return r.run(ctx, to, target, []node.Mount{{Volume: volumeName(to, templateVolume), Path: r.t.mountPath}})
+	target.User, target.Password = dbtemplates.ClickHouseUser(env)
+	return r.run(ctx, to, target, []node.Mount{{Volume: to.public().DockerName(dbtemplates.Volume), Path: r.t.MountPath}})
 }
 
 // libSQLRestore loads the dump into the new, running libSQL server with
@@ -201,12 +201,8 @@ func (r *restore) libSQLRestore(ctx context.Context) error {
 	if err != nil {
 		return notRunningErr(to, err)
 	}
-	target := restic.Source{Kind: apitypes.BackupLibSQL, Host: to.svc.Name, Port: r.t.port, Password: env["LIBSQL_AUTH_TOKEN"]}
+	target := restic.Source{Kind: apitypes.BackupLibSQL, Host: to.svc.Name, Port: r.t.Port, Password: env["LIBSQL_AUTH_TOKEN"]}
 	return r.run(ctx, to, target, nil)
-}
-
-func mysqlRootPassword(env map[string]string) string {
-	return cmp.Or(env["MYSQL_ROOT_PASSWORD"], env["MARIADB_ROOT_PASSWORD"])
 }
 
 func (r *restore) pgRestore(ctx context.Context) error {
@@ -245,11 +241,11 @@ func (r *restore) fill(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	vol := volumeName(r.to, templateVolume)
+	vol := r.to.public().DockerName(dbtemplates.Volume)
 	if err := rt.EnsureVolume(ctx, vol, c.labels(r.to, 0)); err != nil {
 		return fmt.Errorf("create volume: %w", c.nodeErr(r.to.env.ServerID, err))
 	}
-	return r.run(ctx, r.to, restic.Source{}, []node.Mount{{Volume: vol, Path: r.t.mountPath}})
+	return r.run(ctx, r.to, restic.Source{}, []node.Mount{{Volume: vol, Path: r.t.MountPath}})
 }
 
 func (r *restore) run(ctx context.Context, to svcScope, target restic.Source, mounts []node.Mount) error {
@@ -266,14 +262,14 @@ func (r *restore) run(ctx context.Context, to svcScope, target restic.Source, mo
 	if err != nil {
 		return err
 	}
-	script, err := restic.RestoreScript(r.t.backup, r.t.mountPath)
+	script, err := restic.RestoreScript(r.t.Backup, r.t.MountPath)
 	if err != nil {
 		return err
 	}
 	spec := node.JobSpec{
-		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_restore%d", to.project.ID, to.env.ID, to.svc.ID, r.row.ID),
-		Image: jobImage(to), Labels: c.labels(to, 0), Env: restic.RestoreEnv(r.snapshot, target, repo), Script: script,
-		Network: networkName(to.envScope), Mounts: mounts,
+		Name:  to.public().DockerName(fmt.Sprintf("restore%d", r.row.ID)),
+		Image: dbtemplates.JobImage(to.svc), Labels: c.labels(to, 0), Env: restic.RestoreEnv(r.snapshot, target, repo), Script: script,
+		Network: to.public().Network(), Mounts: mounts,
 	}
 	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
 	r.log = jobLog(spec.Env, out)
@@ -302,7 +298,7 @@ func (r *restore) finish(ctx context.Context, err error) {
 	} else {
 		c.restoreSucceeded(ctx, r.from)
 		c.audit(ctx, System, "backup.restored", &r.from.project, &r.from.env, r.from.String(),
-			fmt.Sprintf("restored snapshot %s into %s; point references at ${{%s.%s}} when it checks out", r.snapshot[:8], r.to.svc.Name, r.to.svc.Name, r.t.exports[0]))
+			fmt.Sprintf("restored snapshot %s into %s; point references at ${{%s.%s}} when it checks out", r.snapshot[:8], r.to.svc.Name, r.to.svc.Name, r.t.Exports[0]))
 	}
 	if ferr := c.store.FinishBackup(ctx, fin); ferr != nil {
 		c.log.Error("record restore", "restore", r.row.ID, "err", ferr)

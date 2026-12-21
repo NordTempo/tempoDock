@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/dbcopy"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -106,7 +107,7 @@ func TestPreviewMaskedCopy(t *testing.T) {
 	dump, load := dumps[0], loads[0]
 	t.Run("dump", func(t *testing.T) {
 		staging, _ := h.c.envByID(h.ctx, h.envID("staging"))
-		if dump.Image != templates[apitypes.TemplatePostgres].image || dump.Network != networkName(staging) {
+		if dump.Image != dbtemplates.All[apitypes.TemplatePostgres].Image || dump.Network != staging.public().Network() {
 			t.Errorf("dump in %s on %s, want the template's image on staging's network", dump.Image, dump.Network)
 		}
 		if dump.Env["PGHOST"] != "db" || dump.Env["PGPASSWORD"] != h.revealed(base)["POSTGRES_PASSWORD"] {
@@ -118,7 +119,7 @@ func TestPreviewMaskedCopy(t *testing.T) {
 	})
 	t.Run("load", func(t *testing.T) {
 		pr7, _ := h.c.envByID(h.ctx, h.envID("pr-7"))
-		if load.Network != networkName(pr7) || load.Env["PGPASSWORD"] != h.revealed(db)["POSTGRES_PASSWORD"] {
+		if load.Network != pr7.public().Network() || load.Env["PGPASSWORD"] != h.revealed(db)["POSTGRES_PASSWORD"] {
 			t.Errorf("load on %s, want the preview's network as its db's owner", load.Network)
 		}
 		if h.revealed(db)["POSTGRES_PASSWORD"] == h.revealed(base)["POSTGRES_PASSWORD"] {
