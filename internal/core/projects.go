@@ -50,6 +50,11 @@ func (s svcScope) public() scope.Service {
 	return scope.Service{Project: s.project, Env: s.env, Svc: s.svc}
 }
 
+// privateScope is s as core works with it, the reverse of public.
+func privateScope(s scope.Service) svcScope {
+	return svcScope{envScope{s.Project, s.Env}, s.Svc}
+}
+
 var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
 func validName(kind, name string) error {

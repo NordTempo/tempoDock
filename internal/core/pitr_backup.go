@@ -3,11 +3,10 @@ package core
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
@@ -36,10 +35,7 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 	if c.claims.Moving() {
 		return store.Backup{}, conflict("the backups are moving to other storage; back up %s once the move finishes", ss)
 	}
-	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
-		return store.Backup{}, err
-	}
-	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "back it up"); err != nil {
+	if err := c.claimBackup(ctx, ss); err != nil {
 		return store.Backup{}, err
 	}
 	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
@@ -51,16 +47,6 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 		return store.Backup{}, err
 	}
 	return row, nil
-}
-
-func snapshotIDs(rows []store.Backup) []string {
-	out := make([]string, 0, len(rows))
-	for _, r := range rows {
-		if r.SnapshotID != "" {
-			out = append(out, r.SnapshotID)
-		}
-	}
-	return out
 }
 
 func (c *Core) baseForget(ctx context.Context, ss svcScope) ([]store.Backup, store.Pitr) {
@@ -84,23 +70,24 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
+	c.backupRun.KeepLog(ctx, ss.svc.ID, row.ID, log)
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.failed", &ss.project, &ss.env, ss.String(), fmt.Sprintf("base backup %d failed: %v", row.ID, err))
-		s := backupFailed(ss.project.Name, ss.env.Name, ss.svc.Name, row.ID, err.Error(), ss.svc.ID)
-		s.ProjectID = ss.project.ID
-		c.alerting.Signal(ctx, s)
+		c.backupAlert(ctx, ss, row.ID, err)
 	} else {
-		c.alerting.Signal(ctx, alerts.Signal{Key: "backup:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name), Resolve: true})
+		c.backupAlert(ctx, ss, row.ID, nil)
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		if err := c.store.SetBackupBase(ctx, store.SetBackupBaseParams{
 			WalGeneration: pr.Generation, WalStart: base.Start, WalSegmentBytes: base.SegmentBytes, ConsistentAt: &base.Consistent, ID: row.ID,
 		}); err != nil {
 			c.log.Error("record base backup", "backup", row.ID, "err", err)
 		}
-		c.afterForget(ctx, ss, row.Repository, log, forget, res.Kept)
+		c.backupRun.Forgotten(ctx, log, forget)
+		if res.Kept != nil {
+			c.backupRun.Pruned(ctx, ss.svc.ID, apitypes.BackupPITR, row.Repository, res.Kept)
+		}
 		c.audit(ctx, System, "backup.succeeded", &ss.project, &ss.env, ss.String(),
 			fmt.Sprintf("base backup %d: snapshot %s, %s, restorable from %s", row.ID, res.SnapshotID[:min(8, len(res.SnapshotID))], humanBytes(res.Bytes), base.Consistent.UTC().Format(time.RFC3339)))
 	}
@@ -109,19 +96,6 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	}
 	if err == nil {
 		c.pruneWAL(ctx, ss)
-	}
-}
-
-func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log string, forget []store.Backup, kept []string) {
-	if len(forget) > 0 && !strings.Contains(log, restic.ForgetFailed) {
-		for _, b := range forget {
-			if err := c.store.PruneBackup(ctx, b.ID); err != nil {
-				c.log.Warn("mark base backup pruned", "backup", b.ID, "err", err)
-			}
-		}
-	}
-	if kept != nil {
-		c.markPruned(ctx, ss.svc.ID, string(apitypes.BackupPITR), repository, kept)
 	}
 }
 
@@ -144,28 +118,24 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr st
 	if err != nil {
 		return walarchive.Base{}, restic.Result{}, "", err
 	}
-	conn, err := c.dbConnection(ctx, ss)
+	src, err := c.postgresSource(ctx, ss)
 	if err != nil {
-		return walarchive.Base{}, restic.Result{}, "", notRunningErr(ss, err)
+		return walarchive.Base{}, restic.Result{}, "", err
 	}
 	vol, err := c.dataVolume(ctx, ss)
 	if err != nil {
 		return walarchive.Base{}, restic.Result{}, "", err
 	}
-	src := restic.Source{
-		Kind: apitypes.BackupPostgres, ServiceID: ss.svc.ID, Host: ss.svc.Name, Port: conn.port,
-		User: conn.owner.User, Password: conn.owner.Password, Database: conn.database,
-	}
 	spec := node.JobSpec{
 		Name:   ss.public().DockerName(fmt.Sprintf("base%d", row.ID)),
 		Image:  dbtemplates.JobImage(ss.svc),
 		Labels: c.labels(ss, 0),
-		Env:    restic.BaseEnv(src, repo, snapshotIDs(forget)),
+		Env:    restic.BaseEnv(src, repo, backuprun.SnapshotIDs(forget)),
 		Script: restic.BaseScript(), Network: ss.public().Network(), Dock: true,
 		Mounts: []node.Mount{{Volume: vol.DockerName, Path: restic.BaseDir, ReadOnly: true}},
 	}
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
-	log := jobLog(spec.Env, out)
+	log := backuprun.JobLog(spec.Env, out)
 	if err != nil {
 		return walarchive.Base{}, restic.Result{}, log, err
 	}

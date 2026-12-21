@@ -34,7 +34,7 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 	if err := a.checkLock(ss.envScope, "changing a backup schedule"); err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
-	if _, _, err := c.backupKindOf(ctx, ss); err != nil {
+	if _, _, err := c.backupRun.Kind(ctx, ss.public()); err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
 	summary, err := c.backupSched.SetSchedule(ctx, ss.svc.ID, req)
@@ -111,11 +111,11 @@ func (c *Core) scheduledBackup(ctx context.Context, serviceID int64) {
 		c.log.Warn("scheduled backup", "service", serviceID, "err", err)
 		return
 	}
-	row, err := c.startBackup(ctx, System, ss, "schedule")
+	row, err := c.backupRun.Start(ctx, ss.public(), System.Name, "schedule")
 	if err != nil {
 		c.log.Warn("scheduled backup", "service", ss.String(), "err", err)
 		return
 	}
-	c.runBackup(ctx, ss, row)
+	c.backupRun.Run(ctx, ss.public(), row)
 	c.scheduledBase(ctx, ss)
 }

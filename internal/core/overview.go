@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -158,7 +159,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 				so.Scan = &scan
 			}
 			if b, ok := backups[s.ID]; ok {
-				run := toBackupRun(b, s.Name, nil)
+				run := backuprun.ToRun(b, s.Name, nil)
 				so.Backup = &run
 			}
 			for _, d := range domainsBySvc[s.ID] {

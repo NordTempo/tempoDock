@@ -34,6 +34,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
 	"github.com/NordTempo/tempoDock/internal/core/certificates"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
@@ -236,6 +237,7 @@ type Core struct {
 	jobrun       *jobrun.Runner
 	backupChecks *backupcheck.Service
 	backupSched  *backupsched.Service
+	backupRun    *backuprun.Service
 	backupMove   *backupmove.Service
 	retention    *retention
 
@@ -522,7 +524,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.jobrun = jobrun.New(jobrun.Deps{
 		Store: c.store, Host: jobrunHost{c}, Install: c.install,
 		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,
-		Mask: maskJob,
+	})
+	c.backupRun = backuprun.New(backuprun.Deps{
+		Store: c.store, Log: c.log, Host: backupRunHost{c}, Claims: c.claims, Jobs: c.jobrun,
+		Install: c.install, ResticImage: c.cfg.Backup.ResticImage, Kick: c.backupSched.Kick,
 	})
 	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{

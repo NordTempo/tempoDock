@@ -295,7 +295,7 @@ func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSna
 	fin := store.FinishSnapshotParams{Status: string(apitypes.SnapshotReady), SizeBytes: size, PausedMs: paused.Milliseconds(), FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 
-		fin.Status, fin.Error, fin.Log = string(apitypes.SnapshotFailed), err.Error(), runTail(out)
+		fin.Status, fin.Error, fin.Log = string(apitypes.SnapshotFailed), err.Error(), jobrun.Tail(out)
 	}
 
 	if ferr := c.store.FinishSnapshot(ctx, fin); ferr != nil {

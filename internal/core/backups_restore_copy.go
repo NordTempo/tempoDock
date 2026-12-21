@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -102,7 +103,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 			fmt.Sprintf("release %d from image %s, as release %d of %s runs", rel.Number, rel.ImageRef, step.from.Number, ss.svc.Name))
 	})
 	out, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
+	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
 func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*copyStep, error) {
@@ -196,7 +197,7 @@ func (c *Core) finishVolumeCopy(ctx context.Context, ss, to svcScope, row store.
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
+	c.backupRun.KeepLog(ctx, ss.svc.ID, row.ID, log)
 	short := row.SnapshotID[:min(8, len(row.SnapshotID))]
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
 	if err != nil {

@@ -851,7 +851,7 @@ func (h volumesHost) NotMoving(ctx context.Context, e scope.Env, what string) er
 }
 
 func (h volumesHost) DeployInProgress(s scope.Service, r store.Release) error {
-	return deployInProgress(svcScope{envScope{s.Project, s.Env}, s.Svc}, r)
+	return deployInProgress(privateScope(s), r)
 }
 
 // DeployImage deploys a prebuilt image (default: the service's image

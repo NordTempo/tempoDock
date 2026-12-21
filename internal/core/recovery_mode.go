@@ -129,7 +129,7 @@ func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (ma
 	}
 	newest, err := restic.ParseNewest(out)
 	if err != nil {
-		return nil, fmt.Errorf("read the backup repository %s: %w%s", restic.Label(set.Repository), err, jobrun.WithOutput(maskJob(spec.Env, out)))
+		return nil, fmt.Errorf("read the backup repository %s: %w%s", restic.Label(set.Repository), err, jobrun.WithOutput(jobrun.Mask(spec.Env, out)))
 	}
 	return newest, nil
 }
