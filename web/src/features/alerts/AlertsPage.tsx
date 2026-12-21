@@ -4,12 +4,14 @@ import { createContext, useContext, useState } from "react";
 import { useIsAdmin } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
-import { since } from "../../ui/format";
+import { ago, plural } from "../../ui/format";
 import {
   Act,
   Button,
   Confirm,
   ErrorText,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
@@ -229,13 +231,14 @@ function VulnerabilityAlerts({ admin }: { admin: boolean }) {
           <>
             <span>{vulnWords[alert]}</span>
             {admin && (
-              <Button small onClick={() => setEditing(alert)}>
+              <Act
+                small
+                cli="dock alerts vulns critical|high|off"
+                onClick={() => setEditing(alert)}
+              >
                 Edit
-              </Button>
+              </Act>
             )}
-            <span className="font-mono text-2xs text-faint">
-              dock alerts vulns critical|high|off
-            </span>
           </>
         )}
       </div>
@@ -269,16 +272,14 @@ function Channels() {
       {channels.length > 0 ? (
         <Panel>
           <table>
-            <thead>
+            <thead className="max-sm:hidden">
               <tr>
-                <th>Name</th>
-                <th>Kind</th>
-                <th>Target</th>
+                <th>Channel</th>
                 <th>Sends</th>
-                <th>Reminds</th>
                 <th>Last sent</th>
-                <th>Failing</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -302,7 +303,7 @@ function Channels() {
 }
 
 const renotifyText = (m: number) =>
-  m === 0 ? "never" : m % 60 === 0 ? `every ${m / 60} h` : `every ${m} min`;
+  m % 60 === 0 ? `every ${m / 60} h` : `every ${m} min`;
 
 function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
   const scope = useContext(Scope);
@@ -312,12 +313,20 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
   const [confirming, setConfirming] = useState(false);
   const result = test.data;
   return (
-    <tr>
-      <td className="py-2 font-mono">{ch.name}</td>
-      <td className="py-2">{ch.kind}</td>
-      <td className="py-2 font-mono">{ch.target}</td>
-      <td className="py-2">
+    <tr className="max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:border-b max-sm:border-line max-sm:py-2.5 max-sm:*:border-0 max-sm:*:p-0">
+      <td className="py-2 align-top whitespace-normal">
+        <div className="font-mono">{ch.name}</div>
+        <div className="text-xs break-all text-mut">
+          {ch.kind} · <span className="font-mono">{ch.target}</span>
+        </div>
+      </td>
+      <td className="py-2 align-top">
         {ch.min_severity} and up
+        <span className="text-mut">
+          {ch.renotify_minutes > 0
+            ? `, reminds ${renotifyText(ch.renotify_minutes)}`
+            : ", no reminders"}
+        </span>
         {scope === "org" && (
           <label
             className="flex items-center gap-1.5 text-xs text-mut"
@@ -331,28 +340,23 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
                 setErrors.mutate({ channel: ch.name, errors: e.target.checked })
               }
             />
-            and errors
+            and new, back and spiking errors
           </label>
         )}
         <ErrorText error={setErrors.error} />
       </td>
-      <td className="py-2 text-mut">{renotifyText(ch.renotify_minutes)}</td>
-      <td className="py-2 text-mut">
-        {ch.last_sent_at ? `${since(ch.last_sent_at)} ago` : "never"}
-      </td>
-      <td className="max-w-[420px] min-w-[160px] py-2 whitespace-normal">
-        {ch.failures ? (
-          <span className="text-fail">
-            {ch.failures} failed
-            {ch.last_error && (
-              <span className="block text-xs">{ch.last_error}</span>
-            )}
-          </span>
-        ) : (
-          <span className="text-mut">no</span>
+      <td className="py-2 align-top whitespace-normal">
+        <span className="text-mut">
+          {ch.last_sent_at ? ago(ch.last_sent_at) : "never"}
+        </span>
+        {!!ch.failures && (
+          <div className="max-w-[420px] text-xs break-words text-fail">
+            ✕ {plural(ch.failures, "try", "tries")} failed since
+            {ch.last_error && `: ${ch.last_error}`}
+          </div>
         )}
       </td>
-      <td className="w-full py-1.5 text-right">
+      <td className="py-1.5 text-right align-top">
         <span className="inline-flex items-center gap-3">
           {result && (
             <span
@@ -371,9 +375,18 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
           >
             Send test
           </Act>
-          <Button danger small onClick={() => setConfirming(true)}>
-            Remove
-          </Button>
+          <MoreMenu label={`${ch.name} actions`}>
+            {(close) => (
+              <MoreItem
+                close={close}
+                danger
+                cli={`dock alerts channel remove ${ch.name}${scopeFlag(scope)}`}
+                onClick={() => setConfirming(true)}
+              >
+                Remove {ch.name}
+              </MoreItem>
+            )}
+          </MoreMenu>
           {confirming && (
             <Confirm
               danger

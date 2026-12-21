@@ -23,6 +23,7 @@ import {
   PageBar,
   Panel,
 } from "../../ui/kit";
+import { TabStrip } from "../../ui/TabStrip";
 import {
   ConnectionCells,
   ConnectionRow,
@@ -276,35 +277,30 @@ function Tabs() {
   ];
   const active = { includeSearch: true, explicitUndefined: true };
   return (
-    <div className="border-b border-line">
-      <nav
-        aria-label="DNS"
-        className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
-      >
-        {tabs.map((t) =>
-          scope === "platform" ? (
-            <Link
-              key={t.label}
-              to="/console/dns"
-              search={t.search}
-              activeOptions={active}
-            >
-              {t.label}
-            </Link>
-          ) : (
-            <Link
-              key={t.label}
-              to="/$org/settings/dns"
-              params={{ org }}
-              search={t.search}
-              activeOptions={active}
-            >
-              {t.label}
-            </Link>
-          ),
-        )}
-      </nav>
-    </div>
+    <TabStrip label="DNS">
+      {tabs.map((t) =>
+        scope === "platform" ? (
+          <Link
+            key={t.label}
+            to="/console/dns"
+            search={t.search}
+            activeOptions={active}
+          >
+            {t.label}
+          </Link>
+        ) : (
+          <Link
+            key={t.label}
+            to="/$org/settings/dns"
+            params={{ org }}
+            search={t.search}
+            activeOptions={active}
+          >
+            {t.label}
+          </Link>
+        ),
+      )}
+    </TabStrip>
   );
 }
 

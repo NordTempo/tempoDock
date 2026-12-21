@@ -7,6 +7,7 @@ import { BuilderSettings } from "../features/builders/Settings";
 import { type QueueItem, queueQuery } from "../features/queue/data";
 import { since } from "../ui/format";
 import { Glyph, Page, PageBar, StateText } from "../ui/kit";
+import { TabStrip } from "../ui/TabStrip";
 
 // One builder (mock A3): its state and what builds and waits there, then
 // its settings. ?tab picks Builds or Settings.
@@ -47,23 +48,18 @@ function BuilderPage() {
           </Link>
         }
       />
-      <div className="border-b border-line">
-        <nav
-          aria-label="Builder"
-          className="tabs mx-auto flex w-full max-w-page gap-0.5 px-1 sm:px-4"
+      <TabStrip label="Builder">
+        <Link
+          to="."
+          search={{ tab: undefined }}
+          activeOptions={{ exact: true, includeSearch: true }}
         >
-          <Link
-            to="."
-            search={{ tab: undefined }}
-            activeOptions={{ exact: true, includeSearch: true }}
-          >
-            Builds
-          </Link>
-          <Link to="." search={{ tab: "settings" }}>
-            Settings
-          </Link>
-        </nav>
-      </div>
+          Builds
+        </Link>
+        <Link to="." search={{ tab: "settings" }}>
+          Settings
+        </Link>
+      </TabStrip>
       <Page>
         {tab === "settings" ? (
           <BuilderSettings builder={b} />
