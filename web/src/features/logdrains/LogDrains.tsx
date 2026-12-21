@@ -35,8 +35,8 @@ export function LogDrains({ env }: { env: EnvRef }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-mut">
           {drains.length === 0 && !adding
-            ? "none: output stays on the server"
-            : `every service's output in ${env.environment} goes to these too`}
+            ? "None: output stays on the server."
+            : `Every service's output in ${env.environment} goes to these too.`}
         </p>
         {isAdmin && !adding && (
           <Button small onClick={() => setAdding(true)}>
@@ -49,14 +49,13 @@ export function LogDrains({ env }: { env: EnvRef }) {
           <table className="w-full">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Kind</th>
-                <th>Target</th>
-                <th className="text-right">Sent</th>
-                <th className="text-right">Dropped</th>
-                <th>Last sent</th>
-                <th>Last error</th>
-                <th />
+                <th>Drain</th>
+                <th className="text-right max-sm:hidden">Sent</th>
+                <th className="text-right max-sm:hidden">Dropped</th>
+                <th className="max-sm:hidden">Last sent</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -88,28 +87,33 @@ function DrainRow({
   const flags = `-e ${env.environment}`;
   return (
     <tr>
-      <td className="py-2 font-mono">{d.name}</td>
-      <td className="py-2">{d.kind}</td>
-      <td className="py-2 font-mono">{d.target}</td>
-      <td className="py-2 text-right font-mono">{st.sent.toLocaleString()}</td>
+      <td className="w-full py-2 whitespace-normal">
+        <span className="font-mono">{d.name}</span>{" "}
+        <span className="text-mut">{d.kind}</span>
+        <span className="block font-mono text-xs break-all text-mut">
+          {d.target}
+        </span>
+        {st.last_error && (
+          <span className="block text-xs text-fail">{st.last_error}</span>
+        )}
+        <span className="block text-xs text-mut sm:hidden">
+          {st.sent.toLocaleString()} sent, {st.dropped.toLocaleString()} dropped
+        </span>
+      </td>
+      <td className="py-2 text-right tabular-nums max-sm:hidden">
+        {st.sent.toLocaleString()}
+      </td>
       <td
-        className={`py-2 text-right font-mono ${st.dropped ? "text-warn" : "text-mut"}`}
+        className={`py-2 text-right tabular-nums max-sm:hidden ${st.dropped ? "text-warn" : "text-mut"}`}
       >
         {st.dropped.toLocaleString()}
       </td>
-      <td className="py-2 text-mut">
+      <td className="py-2 text-mut max-sm:hidden">
         {st.last_sent_at ? `${since(st.last_sent_at)} ago` : "never"}
-      </td>
-      <td className="w-full py-2 whitespace-normal">
-        {st.last_error ? (
-          <span className="text-xs text-fail">{st.last_error}</span>
-        ) : (
-          <span className="text-mut">none</span>
-        )}
       </td>
       <td className="w-px py-1.5 text-right whitespace-nowrap">
         {admin && (
-          <span className="inline-flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 max-sm:flex-col max-sm:items-end">
             {test.data && (
               <span className={test.data.ok ? "text-ok" : "text-fail"}>
                 {test.data.ok
@@ -263,6 +267,7 @@ function AddDrain({ env, onClose }: { env: EnvRef; onClose: () => void }) {
           Add drain
         </Act>
         <Button onClick={onClose}>Cancel</Button>
+        <span className="text-xs text-mut">Sends at once.</span>
         <ErrorText error={add.error} />
       </div>
     </form>

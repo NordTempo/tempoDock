@@ -911,7 +911,7 @@ function DatabaseSettings({
   const urlVariable = service.database_url_variable;
   const cli = [
     `dock db settings --database ${service.database || "detect"}`,
-    urlVariable && `--url-variable ${urlVariable}`,
+    `--url-variable ${draft?.trim() || urlVariable || "''"}`,
     `-s ${ref.service} -e ${ref.environment}`,
   ]
     .filter(Boolean)
@@ -954,7 +954,7 @@ function DatabaseSettings({
                   ))}
                 </span>
                 <Button small onClick={() => setPickingEngine(false)}>
-                  Cancel <kbd>Esc</kbd>
+                  Cancel
                 </Button>
               </span>
             </form>
@@ -969,24 +969,46 @@ function DatabaseSettings({
         </Item>
         <Item label="URL variable">
           {draft !== null ? (
-            <input
-              // biome-ignore lint/a11y/noAutofocus: opened by clicking the value
-              autoFocus
-              value={draft}
-              aria-label="Database URL variable"
-              placeholder="DATABASE_URL or api.DATABASE_URL"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter")
-                  save.mutate(
-                    { database_url_variable: draft.trim() },
-                    { onSuccess: () => setDraft(null) },
-                  );
-                if (e.key === "Escape") setDraft(null);
+            <form
+              aria-label="Edit the database URL variable"
+              className="flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate(
+                  { database_url_variable: draft.trim() },
+                  { onSuccess: () => setDraft(null) },
+                );
               }}
-              onBlur={() => setDraft(null)}
-              className="field min-h-[24px] w-56 py-0.5 font-mono text-xs"
-            />
+              onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
+            >
+              <span className="text-xs text-mut">
+                The variable the Data tab reads its login from, as the active
+                release has it. Empty finds it.
+              </span>
+              <input
+                ref={autofocus}
+                value={draft}
+                aria-label="Database URL variable"
+                placeholder="DATABASE_URL or api.DATABASE_URL"
+                onChange={(e) => setDraft(e.target.value)}
+                className="field w-72 max-w-full font-mono text-xs"
+              />
+              <span className="flex flex-wrap items-center gap-2">
+                <Act
+                  small
+                  primary
+                  type="submit"
+                  cli={cli}
+                  disabled={save.isPending || draft.trim() === urlVariable}
+                >
+                  Save
+                </Act>
+                <Button small onClick={() => setDraft(null)}>
+                  Cancel
+                </Button>
+                <span className="text-xs text-mut">Applies at once.</span>
+              </span>
+            </form>
           ) : (
             <OpenValue
               label="Edit the database URL variable"
@@ -1003,14 +1025,7 @@ function DatabaseSettings({
           )}
         </Item>
       </dl>
-      <p className="flex flex-wrap gap-x-4 pt-2 text-xs text-mut">
-        <span>
-          Database settings apply at once, with no release. The Data tab reads
-          credentials from the active release's variables.
-        </span>
-        <span className="font-mono">{cli}</span>
-        <ErrorText error={save.error} />
-      </p>
+      <ErrorText error={save.error} />
     </div>
   );
 }
