@@ -51,9 +51,9 @@ type Node struct {
 	MinBackoff, MaxBackoff time.Duration
 	Logger                 *slog.Logger
 
-	alpn         string
-	protocol     int
-	registryWait time.Duration
+	alpn                        string
+	protocol                    int
+	registryWait, registryQueue time.Duration
 
 	mu   sync.Mutex
 	link Link

@@ -880,6 +880,8 @@ type harness struct {
 	hubLog  *syncBuffer
 	nodeLog *syncBuffer
 
+	registryAccepted atomic.Int32
+
 	mu          sync.Mutex
 	changes     []Status
 	connects    atomic.Int32

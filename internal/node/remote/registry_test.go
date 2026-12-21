@@ -161,7 +161,9 @@ func TestRegistryFullWaits(t *testing.T) {
 			return err
 		}
 		defer func() { _ = resp.Body.Close() }()
-		_, _ = io.Copy(io.Discard, resp.Body)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			return err
+		}
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("GET %s = %d", path, resp.StatusCode)
 		}
@@ -177,6 +179,7 @@ func TestRegistryFullWaits(t *testing.T) {
 
 	extra := make(chan error, 1)
 	go func() { extra <- get("/v2/shop/web/manifests/v1") }()
+	waitFor(t, "the extra connection accepted", func() bool { return h.registryAccepted.Load() == maxRegistryConns+1 })
 	select {
 	case err := <-extra:
 		t.Fatalf("served past maxRegistryConns: %v", err)
@@ -217,10 +220,11 @@ func slicesChunk(b []byte, n int) func(func([]byte) bool) {
 // serveRegistry runs the node's registry listener and returns its base URL
 // and a client like Docker's.
 func (h *harness) serveRegistry() (string, *http.Client) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	ln := countingListener{raw, &h.registryAccepted}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	n := h.node
@@ -228,6 +232,19 @@ func (h *harness) serveRegistry() (string, *http.Client) {
 	tr := &http.Transport{}
 	h.t.Cleanup(func() { tr.CloseIdleConnections(); cancel(); <-done })
 	return "http://" + ln.Addr().String(), &http.Client{Transport: tr}
+}
+
+type countingListener struct {
+	net.Listener
+	accepted *atomic.Int32
+}
+
+func (l countingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		l.accepted.Add(1)
+	}
+	return c, err
 }
 
 // fakeRegistry is enough of the registry API for the tunnel: manifests,
