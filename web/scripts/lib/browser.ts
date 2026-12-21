@@ -409,10 +409,13 @@ export class Page {
     }
   }
 
-  /** Connects to a started Chrome's page and sets it up. */
+  /**
+   * Connects to a started Chrome's page and sets it up. Chrome gets 90 s
+   * to open its port: on a cold CI runner it has taken over 30.
+   */
   static async #connect(chrome: ChildProcess, profile: string) {
     let port = "";
-    for (let i = 0; i < 300 && !port; i++) {
+    for (let i = 0; i < 900 && !port; i++) {
       await sleep(100);
       if (chrome.exitCode !== null || chrome.signalCode !== null) {
         throw new Error(
@@ -423,7 +426,7 @@ export class Page {
       if (existsSync(file))
         port = readFileSync(file, "utf8").split("\n")[0] ?? "";
     }
-    if (!port) throw new Error("Chrome didn't start");
+    if (!port) throw new Error("Chrome didn't start in 90s");
     const targets: { type: string; webSocketDebuggerUrl: string }[] = await (
       await fetch(`http://127.0.0.1:${port}/json/list`, {
         signal: AbortSignal.timeout(10_000),
