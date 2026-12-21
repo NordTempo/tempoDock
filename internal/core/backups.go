@@ -318,7 +318,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 	if out.Schedule, err = c.backupSched.Schedule(ctx, ss.svc, set); err != nil {
 		return out, err
 	}
-	if out.PITR, err = c.pitrInfo(ctx, ss, set); err != nil {
+	if out.PITR, err = c.pitr.Info(ctx, ss.public(), set); err != nil {
 		return out, err
 	}
 	if err := c.withServiceChecks(ctx, ss, set, &out); err != nil {
@@ -527,14 +527,11 @@ func (h backupRunHost) Postgres(ctx context.Context, svc scope.Service) (restic.
 }
 
 func (h backupRunHost) OldBases(ctx context.Context, svc scope.Service) []store.Backup {
-	if forget, pr := h.c.baseForget(ctx, privateScope(svc)); !pr.Enabled {
-		return forget
-	}
-	return nil
+	return h.c.pitr.OldBases(ctx, svc)
 }
 
 func (h backupRunHost) PruneWAL(ctx context.Context, svc scope.Service) {
-	h.c.pruneWAL(ctx, privateScope(svc))
+	h.c.pitr.PruneWAL(ctx, svc)
 }
 
 func (h backupRunHost) Audit(ctx context.Context, action string, svc scope.Service, summary string) {

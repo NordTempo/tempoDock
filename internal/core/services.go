@@ -398,7 +398,7 @@ func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes
 		c.analyticsSitesChanged(ctx)
 	}
 	for _, as := range done {
-		c.pitrArchived(ctx, as.svcScope)
+		c.pitr.Archived(ctx, as.public())
 		id := as.env.ServerID
 		if _, ok := links[id]; !ok {
 			links[id] = c.linkOf(ctx, System, id)

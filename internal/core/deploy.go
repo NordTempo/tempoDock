@@ -103,7 +103,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		if d.archives {
 			c.pitr.Arrived(d.ss.svc.ID)
 		}
-		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff, d.archives)
+		c.pitr.Active(ctx, d.ss.public(), d.spec.pitrOff, d.archives)
 		c.backupSched.Kick()
 	}
 	if c.ctx.Err() == nil {
@@ -722,7 +722,7 @@ func (d *deployment) fail(ctx context.Context, err error) {
 	if d.spec.pitrOff {
 		// Before the old release comes back: it decides whether that
 		// container archives (ADR 0093).
-		c.pitrRestartFailed(ctx, d.ss, d.rel, d.oldStopped)
+		c.pitr.OffFailed(ctx, d.ss.public(), d.rel, d.oldStopped)
 	}
 	if d.spec.pitrOnFailed != nil {
 		d.spec.pitrOnFailed(ctx, d.rel, d.oldStopped)
@@ -854,7 +854,7 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ctr)})
 	c.adoptHealth(ctx, ss, ctr.ID)
 	if pitr.Archives(spec, ss.svc.ID) && c.pitr.Arrived(ss.svc.ID) {
-		c.pitrAfterActive(ctx, ss, false, true)
+		c.pitr.Active(ctx, ss.public(), false, true)
 	}
 	return nil
 }

@@ -239,7 +239,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	}
 	if isTemplate {
 
-		c.pitrNewGeneration(ctx, ss)
+		c.pitr.Renew(ctx, ss.public())
 	}
 	done := make(chan bool, 1)
 	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, done: func(ok bool) { done <- ok }})

@@ -106,7 +106,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		err := c.backupMove.Run(c.ctx)
 		c.backupSched.Kick()
 		if err == nil {
-			c.pitrAfterMove(c.ctx)
+			c.pitr.Moved(c.ctx)
 		}
 	})
 	return c.GetBackupSettings(ctx, a, false)
