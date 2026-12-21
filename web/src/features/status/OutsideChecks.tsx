@@ -352,6 +352,9 @@ function AddOutside({
             ))}
           </select>
         </label>
+        <Button className={control} onClick={onCancel}>
+          Cancel
+        </Button>
         <Act
           primary
           type="submit"
@@ -361,13 +364,9 @@ function AddOutside({
             ...downFlags(down),
           ].join(" ")}
           disabled={!typed || add.isPending}
-          reason={typed ? undefined : "type a URL first"}
         >
           Check a URL
         </Act>
-        <Button className={control} onClick={onCancel}>
-          Cancel
-        </Button>
         <button
           type="button"
           className="lnk self-center"

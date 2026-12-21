@@ -420,7 +420,7 @@ function Components({
                         {c.description}
                       </span>
                     )}
-                    <span className="mt-0.5 block font-mono text-xs break-all text-sec sm:hidden">
+                    <span className="mt-0.5 block font-mono text-xs [overflow-wrap:anywhere] text-sec sm:hidden">
                       <Sources component={c} />
                     </span>
                     <span className="mt-1.5 flex items-center gap-2.5 sm:hidden">
@@ -860,9 +860,9 @@ function HookDialog({ slug, onClose }: { slug: string; onClose: () => void }) {
             onChange={(e) => setUrl(e.target.value)}
           />
         </label>
+        <ErrorText error={add.error} />
         <DialogFoot
           cli={`dock status-page hook add ${slug} ${name || "<name>"} --${kind} -`}
-          note={<ErrorText error={add.error} />}
         >
           <Button onClick={onClose}>Cancel</Button>
           <Button
@@ -1128,14 +1128,14 @@ function ComponentDialog({
             </label>
           </div>
           <Check
-            label="Status from the sources' uptime checks and health"
+            label="Status from its checks and health"
             checked={c.auto !== false}
             onChange={(on) => setC({ ...c, auto: on })}
           />
           <div className="flex flex-col gap-1">
             <span className="text-xs text-mut">
-              Shows (private): a service covers all its uptime checks and its
-              health; or pick single checks
+              Shows, private. A service stands for all its uptime checks and its
+              health; or pick single checks.
             </span>
             <div className="max-h-72 overflow-y-auto border-y border-line py-1.5">
               {candidates.isPending && (
@@ -1176,10 +1176,8 @@ function ComponentDialog({
               />
             </div>
           </div>
-          <DialogFoot
-            cli={cli}
-            note={<ErrorText error={addOutside.error ?? set.error} />}
-          >
+          <ErrorText error={addOutside.error ?? set.error} />
+          <DialogFoot cli={cli}>
             {index !== null && (
               <Button
                 danger

@@ -287,16 +287,11 @@ export function NewIncidentDialog({
             label="First update"
           />
         </div>
-        <DialogFoot
-          cli={cli}
-          note={
-            open.error ? (
-              <ErrorText error={open.error} />
-            ) : (
-              "Post makes it public at once; a draft stays in Dock."
-            )
-          }
-        >
+        <p className="text-xs text-mut">
+          Post makes it public at once; a draft stays in Dock.
+        </p>
+        <ErrorText error={open.error} />
+        <DialogFoot cli={cli}>
           <Button onClick={onClose}>Cancel</Button>
           <Button
             disabled={!title.trim() || open.isPending}
@@ -910,16 +905,13 @@ export function ScheduleMaintenanceDialog({
           <span className="text-xs text-mut">Message, public (optional)</span>
           <MessageBox value={message} onChange={setMessage} label="Message" />
         </div>
-        <DialogFoot
-          cli={cli}
-          note={
-            schedule.error ? (
-              <ErrorText error={schedule.error} />
-            ) : (
-              "Public at once. While it runs, these components read maintenance, their services' alerts wait for its end and their uptime isn't counted."
-            )
-          }
-        >
+        <p className="text-xs text-mut">
+          Public at once. While it runs, these components read maintenance,
+          their services' alerts wait for its end and their uptime isn't
+          counted.
+        </p>
+        <ErrorText error={schedule.error} />
+        <DialogFoot cli={cli}>
           <Button onClick={onClose}>Cancel</Button>
           <Button
             type="submit"

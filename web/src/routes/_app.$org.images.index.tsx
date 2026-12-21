@@ -22,7 +22,7 @@ import {
   updateTargets,
 } from "../features/images/UpdateMany";
 import { useOrg } from "../shell/location";
-import { ago, day, since } from "../ui/format";
+import { ago, day, plural, since } from "../ui/format";
 import { Icon } from "../ui/icons";
 import { Button, Page, PageBar, Panel } from "../ui/kit";
 
@@ -167,7 +167,11 @@ function Images() {
               ? search.everywhere
                 ? "No live releases yet."
                 : "No live releases in production yet."
-              : "None."}
+              : search.show === "vulnerable"
+                ? `No vulnerabilities found.${counts.unscanned > 0 ? ` ${plural(counts.unscanned, "image")} not scanned yet.` : ""}`
+                : search.show === "updates"
+                  ? "No image has a newer version."
+                  : "Every image is scanned."}
           </p>
         ) : (
           <Panel>

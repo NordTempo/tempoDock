@@ -343,6 +343,7 @@ function Editor({
         <span className="text-faint">Pages take * for any part.</span>
       </div>
       <div className="flex gap-2">
+        <Button onClick={() => onDone()}>Cancel</Button>
         <Act
           type="submit"
           primary
@@ -351,7 +352,6 @@ function Editor({
         >
           Save funnel
         </Act>
-        <Button onClick={() => onDone()}>Cancel</Button>
       </div>
       <ErrorText error={add.error ?? remove.error} />
     </form>
