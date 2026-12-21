@@ -8,7 +8,7 @@ the CLI and real traffic through the proxy.
 | `run.sh` | apps from source, Postgres, zero-downtime deploys, failures, scoped tokens, daemon crashes |
 | `features.sh` | pre-deploy, stop/start, `dock run`, locks, logs and drains, snapshots, moves, apply, health, nodes going down, backups, Slack alerts against a mock |
 | `release.sh` | the release walk: traces, status pages, vulnerability scans, MySQL/Redis data, diagnose, sleeping environments |
-| `templates.sh` | every app template deploys and serves |
+| `templates.sh` | every app template deploys and serves; its own images are removed after it, so the run fits on the disk |
 | `traces.sh`, `metrics.sh` | OTLP traces and metrics, on their own servers |
 | `analytics-*.sh` | Dock Analytics with a headless browser, on their own containers |
 | `drain.sh` | `dock server drain` of a node under load: Postgres, Redis, a volume and stateless apps move with no failed request and every acknowledged write kept |
