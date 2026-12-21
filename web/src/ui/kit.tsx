@@ -248,7 +248,7 @@ export function Check({
   const why = disabled ? reason : undefined;
   return (
     <label
-      className={`inline-flex flex-wrap items-center gap-x-1.5 ${disabled ? "text-faint" : "cursor-pointer"}`}
+      className={`inline-grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1.5 ${disabled ? "text-faint" : "cursor-pointer"}`}
       title={title}
     >
       <input
@@ -259,11 +259,11 @@ export function Check({
         aria-describedby={why ? id : undefined}
         onChange={(e) => onChange(e.target.checked)}
       />
-      {label}
+      <span className="self-center">{label}</span>
       {why && (
         <span
           id={id}
-          className="basis-full pl-6 text-xs whitespace-normal text-mut"
+          className="col-start-2 text-xs whitespace-normal text-mut"
         >
           {why}
         </span>
@@ -383,7 +383,10 @@ export function DialogFoot({
     >
       <div className="flex flex-wrap items-center gap-2">
         {lines.length > 0 && <CopyCommand text={lines.join("\n")} />}
-        <span className="min-w-0 flex-1 text-xs">{note}</span>
+        <span className="min-w-0 flex-1 text-xs max-sm:order-first max-sm:basis-full max-sm:empty:hidden">
+          {note}
+        </span>
+        <span aria-hidden className="flex-1 sm:hidden" />
         {children}
       </div>
     </div>
@@ -791,7 +794,7 @@ export function MoreItem({
       role="menuitem"
       disabled={disabled}
       title={cli}
-      className={`${menuItem} disabled:text-off ${danger ? "text-fail hover:text-fail" : ""}`}
+      className={`${menuItem} disabled:text-off ${danger ? "text-fail! hover:text-fail!" : ""}`}
       onClick={() => {
         close();
         onClick();
