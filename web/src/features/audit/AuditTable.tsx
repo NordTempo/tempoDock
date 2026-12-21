@@ -568,10 +568,13 @@ export function AuditTable({
         <thead>
           <tr>
             <th className="w-[104px]">Time</th>
-            <th>Actor</th>
-            <th>Action</th>
-            <th>Target</th>
-            <th>Detail</th>
+            <th>
+              <span className="max-sm:hidden">Actor</span>
+              <span className="sm:hidden">Event</span>
+            </th>
+            <th className="max-sm:hidden">Action</th>
+            <th className="max-sm:hidden">Target</th>
+            <th className="max-sm:hidden">Detail</th>
           </tr>
         </thead>
         <tbody>
@@ -608,14 +611,21 @@ export function AuditTable({
                       {clockSec(e.created_at)}
                     </button>
                   </td>
-                  <td>
+                  <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                     <Actor name={e.actor} kind={e.actor_kind} />
+                    <span className="block sm:hidden">
+                      <ActionText action={e.action} past />{" "}
+                      <span className="font-mono">{e.target}</span>
+                    </span>
+                    <span className="block text-xs text-mut sm:hidden">
+                      {shortDigests(e.summary)} <AuditLogLink event={e} />
+                    </span>
                   </td>
-                  <td>
+                  <td className="max-sm:hidden">
                     <ActionText action={e.action} />
                   </td>
-                  <td className="font-mono">{e.target}</td>
-                  <td className="whitespace-normal wrap-anywhere text-mut">
+                  <td className="font-mono max-sm:hidden">{e.target}</td>
+                  <td className="whitespace-normal wrap-anywhere text-mut max-sm:hidden">
                     <span title={e.summary}>{shortDigests(e.summary)}</span>{" "}
                     <AuditLogLink event={e} />
                   </td>

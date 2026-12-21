@@ -2,9 +2,11 @@ import { lazy, Suspense, useState } from "react";
 import { ago } from "../../ui/format";
 import {
   Act,
-  Button,
   Confirm,
   ErrorText,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
   Page,
   Panel,
   StateText,
@@ -70,7 +72,7 @@ export default function Redirects({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter hostnames or targets"
-            className="field w-[280px] max-w-full py-[5px]"
+            className="field w-[280px] max-w-full py-[5px] max-sm:w-full"
           />
           {zones.length > 1 && (
             <select
@@ -97,7 +99,7 @@ export default function Redirects({
               : "No redirects. Redirects use this organization's own zones; add a Cloudflare connection first. Zones the platform shares keep their redirects on the platform."
             : "No redirects. A redirect sends a hostname in your zones, like instagram." +
               zones[0] +
-              ", to any URL. Add one with Add redirect."}
+              ", to any URL."}
         </p>
       ) : (
         <Panel>
@@ -105,11 +107,11 @@ export default function Redirects({
             <thead>
               <tr>
                 <th>Hostname</th>
-                <th>Target</th>
-                <th>Zone</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Changed</th>
+                <th className="max-sm:hidden">Target</th>
+                <th className="max-sm:hidden">Zone</th>
+                <th className="max-sm:hidden">Type</th>
+                <th className="max-sm:hidden">Status</th>
+                <th className="max-sm:hidden">Changed</th>
                 <th />
               </tr>
             </thead>
@@ -165,10 +167,26 @@ function Row({
   const [confirming, setConfirming] = useState(false);
   const permanent = r.status_code === 301 || r.status_code === 308;
   const gone = r.status === "deleting";
+  const status = (
+    <>
+      <StateText state={states[r.status]} />
+      {r.reason && <span className="text-mut"> {r.reason}</span>}
+      {r.note && <div className="text-mut">{r.note}</div>}
+    </>
+  );
   return (
-    <tr>
-      <td className="py-2 font-mono">{r.hostname}</td>
-      <td className="max-w-[420px] truncate py-2 font-mono text-sec">
+    <tr className="*:align-middle hover:bg-hover">
+      <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        {r.hostname}
+        <span className="block text-2xs text-mut sm:hidden">
+          →&nbsp;{r.target} · {r.status_code}
+        </span>
+        <span className="block font-sans text-xs sm:hidden">{status}</span>
+      </td>
+      <td
+        title={r.target}
+        className="max-w-[300px] truncate py-2 font-mono text-sec max-sm:hidden"
+      >
         {r.target}
         {r.keep_path && (
           <span className="text-faint" title="Keeps the path and query">
@@ -176,9 +194,11 @@ function Row({
           </span>
         )}
       </td>
-      <td className="py-2 font-mono text-mut">{r.zone || r.connection}</td>
+      <td className="py-2 font-mono text-mut max-sm:hidden">
+        {r.zone || r.connection}
+      </td>
       <td
-        className="py-2 text-mut"
+        className="py-2 text-mut max-sm:hidden"
         title={
           permanent
             ? "Permanent: browsers keep it"
@@ -187,16 +207,17 @@ function Row({
       >
         {r.status_code}
       </td>
-      <td className="py-2 whitespace-normal">
-        <StateText state={states[r.status]} />
-        {r.reason && <span className="text-mut"> {r.reason}</span>}
-        {r.note && <div className="text-mut">{r.note}</div>}
+      <td
+        className={`py-2 whitespace-normal max-sm:hidden ${r.reason || r.note ? "min-w-52" : ""}`}
+      >
+        {status}
       </td>
-      <td className="py-2 text-mut">
-        {ago(r.updated_at)} · {r.updated_by}
+      <td className="py-2 text-mut max-sm:hidden">
+        {ago(r.updated_at)}
+        <div className="text-xs">{r.updated_by}</div>
       </td>
-      <td className="w-full py-1.5 text-right">
-        <span className="inline-flex items-center gap-3">
+      <td className="py-1.5 text-right sm:w-full">
+        <span className="inline-flex items-center gap-2">
           <ErrorText error={retry.error} />
           {r.status === "error" && (
             <Act
@@ -208,23 +229,25 @@ function Row({
               Retry
             </Act>
           )}
-          <Button
-            small
-            disabled={gone}
-            reason="it is being removed"
-            onClick={onEdit}
-          >
-            Edit
-          </Button>
-          <Button
-            danger
-            small
-            disabled={gone}
-            reason="it is being removed"
-            onClick={() => setConfirming(true)}
-          >
-            Remove
-          </Button>
+          {!gone && (
+            <MoreMenu label={`More for ${r.hostname}`}>
+              {(close) => (
+                <>
+                  <MoreItem close={close} onClick={onEdit}>
+                    Edit…
+                  </MoreItem>
+                  <MoreSeparator />
+                  <MoreItem
+                    close={close}
+                    danger
+                    onClick={() => setConfirming(true)}
+                  >
+                    Remove…
+                  </MoreItem>
+                </>
+              )}
+            </MoreMenu>
+          )}
           {confirming && (
             <Confirm
               danger

@@ -159,7 +159,8 @@ function ChannelMenu({
         <span
           className={`btn ${channel === "nightly" ? "border-fg text-fg" : ""}`}
         >
-          Channel: {current.label} <Icon name="chevronDown" size={12} />
+          <span className="max-sm:hidden">Channel:</span> {current.label}{" "}
+          <Icon name="chevronDown" size={12} />
         </span>
       }
     >
@@ -360,7 +361,7 @@ function Release({
       </summary>
       <div className="flex flex-col gap-2 pt-2 pl-4 text-xs">
         {sections.length > 0 ? (
-          <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+          <dl className="grid gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
             {sections.map((s, i) => (
               <div key={i} className="contents">
                 <dt className="text-mut">{s.title}</dt>
@@ -447,7 +448,7 @@ function Plan({ st }: { st: UpdateStatus }) {
             {cp && (
               <tr>
                 {selfUpdate && <td className="py-2 text-faint">{n++}</td>}
-                <td className="py-2 font-mono">
+                <td className="py-2 font-mono sm:whitespace-nowrap!">
                   {cp.name}{" "}
                   <span className="font-sans text-xs whitespace-nowrap text-mut">
                     control plane
@@ -526,7 +527,7 @@ function NodeRow({
       {step !== null && (
         <td className="py-2 text-faint">{offline || s.manual ? "·" : step}</td>
       )}
-      <td className="py-2 font-mono">{s.name}</td>
+      <td className="py-2 font-mono sm:whitespace-nowrap!">{s.name}</td>
       <td className="py-2 font-mono">{s.version || "·"}</td>
       <td className="py-2">{then}</td>
     </tr>

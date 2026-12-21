@@ -1,8 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type FormEvent, useContext, useState } from "react";
-import { ago } from "../../ui/format";
-import { Act, Button, Confirm, ErrorText, StateText } from "../../ui/kit";
-import { useValidation } from "../create/form";
+import {
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  useContext,
+  useState,
+} from "react";
+import { ago, plural } from "../../ui/format";
+import {
+  Act,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
+  StateText,
+} from "../../ui/kit";
+import {
+  Field,
+  Fields,
+  Footer,
+  input,
+  invalid,
+  useValidation,
+} from "../create/form";
 import { useRetryDNS } from "../dns/data";
 import {
   type Cloudflare,
@@ -78,6 +99,121 @@ export function RetryFailed() {
   );
 }
 
+/**
+ * A DNS connection's cells up to its actions, the same for every
+ * provider; on a phone all of it sits under the name.
+ */
+export function ConnectionCells({
+  name,
+  provider,
+  account,
+  zones,
+  change,
+  usedFor,
+  shared,
+  status,
+  reason,
+  updated,
+}: {
+  name: string;
+  provider: string;
+  account?: string;
+  zones: string[];
+  change?: Pick<Cloudflare, "zones_added" | "zones_dropped" | "domains_failed">;
+  usedFor?: string;
+  shared: boolean;
+  status: "ok" | "invalid";
+  reason?: string;
+  updated: { at: string; by: string };
+}) {
+  const scope = useContext(Scope);
+  const state =
+    status === "ok" ? (
+      <StateText state={{ tone: "ok", glyph: "●", label: "working" }} />
+    ) : (
+      <>
+        <StateText state={{ tone: "fail", glyph: "✕", label: "invalid" }} />{" "}
+        <span className="text-mut">{reason}</span>
+      </>
+    );
+  return (
+    <>
+      <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <span className="font-mono">{name}</span>
+        <span className="block text-2xs text-mut sm:hidden">
+          {provider}
+          {account && ` · ${account}`}
+          {scope === "platform" && shared && " · shared"}
+        </span>
+        <span className="block text-2xs text-mut sm:hidden">
+          {zones.length > 0 ? zones.join(", ") : "no zones"}
+        </span>
+        <span className="block text-2xs sm:hidden">
+          {state}
+          {change && <ZoneChange change={change} />}
+        </span>
+      </td>
+      <td className="py-2 max-sm:hidden">
+        {provider}
+        {account && <div className="text-xs text-mut">{account}</div>}
+      </td>
+      <td className="py-2 font-mono whitespace-normal max-sm:hidden">
+        {zones.length > 0 ? zones.join(", ") : faint}
+        {change && (
+          <div className="font-sans">
+            <ZoneChange change={change} />
+          </div>
+        )}
+      </td>
+      <td className="py-2 whitespace-normal max-sm:hidden">
+        {usedFor ?? faint}
+      </td>
+      {scope === "platform" && (
+        <td className="py-2 max-sm:hidden">
+          {shared ? "yes" : <span className="text-mut">no</span>}
+        </td>
+      )}
+      <td
+        className={`py-2 whitespace-normal max-sm:hidden ${reason ? "min-w-52" : ""}`}
+      >
+        {state}
+      </td>
+      <td className="py-2 text-mut max-sm:hidden">
+        {ago(updated.at)}
+        <div className="text-xs">{updated.by}</div>
+      </td>
+    </>
+  );
+}
+
+/** The menu's line that shares a platform connection's zones, or stops. */
+export function ShareItem({
+  close,
+  shared,
+  cli,
+  disabled,
+  onChange,
+}: {
+  close: () => void;
+  shared: boolean;
+  cli: string;
+  disabled: boolean;
+  onChange: (shared: boolean) => void;
+}) {
+  return (
+    <MoreItem
+      close={close}
+      cli={cli}
+      disabled={disabled}
+      onClick={() => onChange(!shared)}
+    >
+      {shared
+        ? "Stop sharing with organizations"
+        : "Let organizations use its zones"}
+    </MoreItem>
+  );
+}
+
 export function ConnectionRow({
   connection: c,
   saved,
@@ -95,7 +231,6 @@ export function ConnectionRow({
   const redirects = (useQuery(redirectsQuery(scope)).data ?? []).filter(
     (r) => r.connection === c.name,
   );
-  const zones = c.zones ?? [];
   const tunnels = c.used_by ?? [];
   const change =
     refresh.data &&
@@ -104,47 +239,25 @@ export function ConnectionRow({
       ? refresh.data
       : saved;
   return (
-    <tr>
-      <td className="py-2 font-mono">{c.name}</td>
-      <td className="py-2">Cloudflare</td>
-      <td className="py-2">{c.account_name || c.account_id}</td>
-      <td className="py-2 font-mono whitespace-normal">
-        {zones.length > 0 ? zones.join(", ") : faint}
-        {change && <ZoneChange change={change} />}
-      </td>
-      <td className="py-2">
-        {tunnels.length > 0 ? `tunnels: ${tunnels.join(", ")}` : faint}
-      </td>
-      {scope === "platform" && (
-        <td className="py-2">
-          <Act
-            small
-            cli={`dock cloudflare set ${c.name} --platform --shared=${!c.shared}`}
-            disabled={update.isPending}
-            title="Shared: organizations may add domains from its zones"
-            onClick={() =>
-              update.mutate({ name: c.name, change: { shared: !c.shared } })
-            }
-          >
-            {c.shared ? "Shared" : "Not shared"}
-          </Act>
-        </td>
-      )}
-      <td className="py-2 whitespace-normal">
-        {c.status === "ok" ? (
-          <StateText state={{ tone: "ok", glyph: "●", label: "working" }} />
-        ) : (
-          <>
-            <StateText state={{ tone: "fail", glyph: "✕", label: "invalid" }} />{" "}
-            <span className="text-mut">{c.status_reason}</span>
-          </>
-        )}
-      </td>
-      <td className="py-2 text-mut">
-        {ago(c.updated_at)} · {c.updated_by}
-      </td>
-      <td className="w-full py-1.5 text-right">
-        <span className="inline-flex items-center gap-3">
+    <tr className="*:align-middle hover:bg-hover">
+      <ConnectionCells
+        name={c.name}
+        provider="Cloudflare"
+        account={c.account_name || c.account_id}
+        zones={c.zones ?? []}
+        change={change}
+        usedFor={
+          tunnels.length > 0
+            ? `${tunnels.length === 1 ? "tunnel" : "tunnels"} of ${tunnels.join(", ")}`
+            : undefined
+        }
+        shared={c.shared}
+        status={c.status}
+        reason={c.status_reason}
+        updated={{ at: c.updated_at, by: c.updated_by }}
+      />
+      <td className="py-1.5 text-right sm:w-full">
+        <span className="inline-flex items-center gap-2">
           <ErrorText error={refresh.error ?? update.error} />
           <Act
             small
@@ -154,18 +267,37 @@ export function ConnectionRow({
           >
             {refresh.isPending ? "Refreshing…" : "Refresh zones"}
           </Act>
-          <Button small onClick={onEdit}>
-            Change token
-          </Button>
-          <Button
-            danger
-            small
-            disabled={tunnels.length > 0}
-            reason="a server's tunnel uses it; to take zones off it, give it a token that reaches fewer with Change token"
-            onClick={() => setConfirming("remove")}
-          >
-            Remove
-          </Button>
+          <MoreMenu label={`More for ${c.name}`}>
+            {(close) => (
+              <>
+                <MoreItem close={close} onClick={onEdit}>
+                  Change token…
+                </MoreItem>
+                {scope === "platform" && (
+                  <ShareItem
+                    close={close}
+                    shared={c.shared}
+                    cli={`dock cloudflare set ${c.name} --platform --shared=${!c.shared}`}
+                    disabled={update.isPending}
+                    onChange={(shared) =>
+                      update.mutate({ name: c.name, change: { shared } })
+                    }
+                  />
+                )}
+                <MoreSeparator />
+                <MoreItem
+                  close={close}
+                  danger
+                  disabled={tunnels.length > 0}
+                  onClick={() => setConfirming("remove")}
+                >
+                  {tunnels.length > 0
+                    ? `Remove (${tunnels[0]}'s tunnel uses it)`
+                    : "Remove…"}
+                </MoreItem>
+              </>
+            )}
+          </MoreMenu>
           {confirming === "remove" && redirects.length === 0 && (
             <Confirm
               danger
@@ -197,9 +329,8 @@ export function ConnectionRow({
               onConfirm={() => setConfirming("force")}
               onCancel={() => setConfirming(undefined)}
             >
-              It has {redirects.length}{" "}
-              {redirects.length === 1 ? "redirect" : "redirects"}. Remove them
-              first, or force remove to take them out of Cloudflare with it.
+              It has {plural(redirects.length, "redirect")}. Remove them first,
+              or force remove to take them out of Cloudflare with it.
               <ul className="mt-2 flex max-h-[240px] flex-col overflow-y-auto font-mono text-xs">
                 {redirects.map((r) => (
                   <li
@@ -233,9 +364,9 @@ export function ConnectionRow({
                 setConfirming(undefined);
               }}
             >
-              Dock deletes its {redirects.length}{" "}
-              {redirects.length === 1 ? "redirect" : "redirects"} in Cloudflare,
-              then forgets the token. The hostnames stop redirecting.
+              Dock deletes its {plural(redirects.length, "redirect")} in
+              Cloudflare, then forgets the token. The hostnames stop
+              redirecting.
             </Confirm>
           )}
         </span>
@@ -244,12 +375,16 @@ export function ConnectionRow({
   );
 }
 
+/** Adds a Cloudflare connection, or gives one a new token; goes in a Dialog. */
 export function TokenForm({
   connection,
+  provider,
   onSaved,
   onClose,
 }: {
   connection?: Cloudflare;
+  /** The provider choice of a new connection, its first field. */
+  provider?: ReactNode;
   onSaved?: (saved: Cloudflare) => void;
   onClose: () => void;
 }) {
@@ -305,83 +440,71 @@ export function TokenForm({
       aria-label={
         connection ? `New token for ${connection.name}` : "Add connection"
       }
-      className="flex max-w-[760px] flex-col gap-3.5"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      className="flex flex-col gap-4"
       onSubmit={submit}
     >
-      <div className="flex flex-wrap gap-3">
+      <Fields>
+        {provider}
         {!connection && (
-          <label className="flex flex-[1_1_160px] flex-col gap-1.5">
-            <span>Name</span>
+          <Field label="Name" error={nameError}>
             <input
-              // biome-ignore lint/a11y/noAutofocus: the form opens on request
-              autoFocus
+              data-autofocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="home"
+              spellCheck={false}
               aria-invalid={!!nameError}
-              className={`field font-mono ${nameError ? "border-fail" : ""}`}
+              className={`${input} ${invalid(nameError)}`}
             />
-            {nameError && (
-              <span role="alert" className="text-xs text-fail">
-                {nameError}
-              </span>
-            )}
-          </label>
+          </Field>
         )}
-        <label className="flex flex-[3_1_320px] flex-col gap-1.5">
-          <span>API token</span>
+        <Field
+          label="API token"
+          error={tokenError}
+          note="Needs Account › Cloudflare Tunnel › Edit, and Zone › DNS › Edit and Zone › Zone › Read on the zones domains may come from. Redirects also need Zone › Dynamic URL Redirects › Edit."
+        >
           <input
             type="password"
             value={token}
             onChange={(e) => setToken(e.target.value)}
             autoComplete="new-password"
             aria-invalid={!!tokenError}
-            className={`field font-mono ${tokenError ? "border-fail" : ""}`}
+            className={`${input} ${invalid(tokenError)}`}
           />
-          {tokenError && (
-            <span role="alert" className="text-xs text-fail">
-              {tokenError}
-            </span>
-          )}
-        </label>
-        <label className="flex flex-[1_1_200px] flex-col gap-1.5">
-          <span>
-            Account ID <span className="text-mut">optional</span>
-          </span>
+        </Field>
+        <Field
+          label="Account ID"
+          note="Only when the token reaches several accounts."
+        >
           <input
             value={account}
             onChange={(e) => setAccount(e.target.value)}
-            placeholder={
-              connection?.account_id ?? "if the token reaches several"
-            }
-            className="field font-mono"
+            placeholder={connection?.account_id ?? "optional"}
+            className={input}
           />
-        </label>
-      </div>
-      <p className="text-mut">
-        The token needs Account › Cloudflare Tunnel › Edit, and Zone › DNS ›
-        Edit and Zone › Zone › Read on the zones domains may come from; for
-        redirects, Zone › Dynamic URL Redirects › Edit too. Dock only edits
-        records and rules it made, and never points DNS at an IP.
+        </Field>
+      </Fields>
+      <p className="text-xs text-mut">
+        Dock only edits records and rules it made, and never points DNS at an
+        IP.
       </p>
-      <ErrorText error={add.error ?? update.error} />
-      <div className="flex items-center gap-2.5">
-        <Act primary type="submit" cli={cli} disabled={pending}>
-          {pending
+      <Footer
+        submit={
+          pending
             ? "Checking the token…"
             : connection
               ? "Save token"
-              : "Add connection"}
-        </Act>
-        <Button onClick={onClose}>Cancel</Button>
-        <span className="text-xs text-fail">
-          {v.problem([
-            !connection && !name.trim() && "a name",
-            !token.trim() && "a token",
-          ])}
-        </span>
-      </div>
+              : "Add connection"
+        }
+        pending={pending}
+        problem={v.problem([
+          !connection && !name.trim() && "a name",
+          !token.trim() && "a token",
+        ])}
+        error={add.error ?? update.error}
+        cli={[cli]}
+        onClose={onClose}
+      />
     </form>
   );
 }

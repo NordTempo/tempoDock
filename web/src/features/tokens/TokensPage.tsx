@@ -278,7 +278,6 @@ function CreateToken({
           <span className="text-xs text-faint">Name</span>
           <input
             id={nameId}
-            // biome-ignore lint/a11y/noAutofocus: opened by "Create token"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}

@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useShortcuts } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
 import { isoDay, plural } from "../../ui/format";
 import {
-  Act,
   Button,
   Confirm,
   ErrorText,
@@ -12,6 +12,14 @@ import {
   Page,
   Panel,
 } from "../../ui/kit";
+import {
+  Field,
+  Fields,
+  Footer,
+  input,
+  invalid,
+  useValidation,
+} from "../create/form";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import {
   type Certificate,
@@ -26,7 +34,7 @@ import {
  * certificates for names Let's Encrypt can't cover. One table of them
  * with their expiry and the domains each serves, a line over it while one
  * that serves domains is close to its end, and Upload in the bar, which
- * opens the form under the table. Keys are write-only. Managing them takes
+ * opens the form. Keys are write-only. Managing them takes
  * domains edit on the whole org; the API says so to anyone else.
  */
 export function CertificatesPage() {
@@ -45,7 +53,6 @@ export function CertificatesPage() {
     <>
       <OrgSettingsBar
         actions={
-          !adding &&
           !certs.error && (
             <Button primary onClick={() => setAdding(true)}>
               Upload certificate <kbd>N</kbd>
@@ -62,16 +69,15 @@ export function CertificatesPage() {
               <EndingLine key={c.id} cert={c} />
             ))}
             {list.length === 0
-              ? !adding &&
-                certs.isSuccess && (
+              ? certs.isSuccess && (
                   <p className="text-mut">
-                    No certificates. Domains get theirs from Let's Encrypt.
-                    Upload one for a Cloudflare origin, an internal CA or a CA
-                    you must use.
+                    No certificates of your own. Domains get theirs from Let's
+                    Encrypt; upload one for a Cloudflare origin or a CA of your
+                    own.
                   </p>
                 )
               : list.length > 0 && <CertificateTable certs={list} />}
-            {adding && <UploadForm onClose={() => setAdding(false)} />}
+            {adding && <UploadDialog onClose={() => setAdding(false)} />}
           </>
         )}
       </Page>
@@ -103,10 +109,10 @@ function CertificateTable({ certs }: { certs: Certificate[] }) {
         <thead>
           <tr>
             <th>Names</th>
-            <th>Issuer</th>
-            <th>Expires</th>
-            <th>Serves</th>
-            <th>Uploaded</th>
+            <th className="max-sm:hidden">Issuer</th>
+            <th className="max-sm:hidden">Expires</th>
+            <th className="max-sm:hidden">Serves</th>
+            <th className="max-sm:hidden">Uploaded</th>
             <th>
               <span className="sr-only">Actions</span>
             </th>
@@ -149,8 +155,8 @@ function CertificateRow({ cert: c }: { cert: Certificate }) {
   const cli = `dock certificate remove ${c.id}`;
   const unused = c.domains.length === 0;
   return (
-    <tr>
-      <td className="py-2 font-mono">
+    <tr className="hover:bg-hover">
+      <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
         {c.names.slice(0, shownDomains).map((n, i) => (
           <div key={n} className={i > 0 ? "text-mut" : ""}>
             {n}
@@ -161,15 +167,24 @@ function CertificateRow({ cert: c }: { cert: Certificate }) {
             and {c.names.length - shownDomains} more
           </div>
         )}
+        <div className="font-sans text-xs sm:hidden">
+          <Expiry cert={c} />
+          <div className="text-mut">
+            {c.issuer} ·{" "}
+            {unused
+              ? "serves nothing"
+              : `serves ${plural(c.domains.length, "domain")}`}
+          </div>
+        </div>
       </td>
-      <td className="py-2">
+      <td className="py-2 max-sm:hidden">
         {c.issuer}
         {!c.public && <span className="text-mut"> · not public</span>}
       </td>
-      <td className="py-2">
+      <td className="py-2 max-sm:hidden">
         <Expiry cert={c} />
       </td>
-      <td className="py-2 font-mono">
+      <td className="py-2 font-mono whitespace-normal max-sm:hidden">
         {unused ? (
           <span className="font-sans text-mut">
             {c.status === "expired"
@@ -195,10 +210,10 @@ function CertificateRow({ cert: c }: { cert: Certificate }) {
           </>
         )}
       </td>
-      <td className="py-2 text-mut">
+      <td className="py-2 text-mut max-sm:hidden">
         {c.created_by} · {isoDay(c.created_at)}
       </td>
-      <td className="w-full py-1.5 text-right">
+      <td className="py-1.5 text-right sm:w-full">
         <MoreMenu label={`More for certificate ${c.id}`}>
           {(close) => (
             <MoreItem
@@ -264,7 +279,7 @@ function readFile(
 const maxChain = 64 << 10;
 const maxKey = 16 << 10;
 
-function UploadForm({ onClose }: { onClose: () => void }) {
+function UploadDialog({ onClose }: { onClose: () => void }) {
   const add = useAddCertificate();
   const [chain, setChain] = useState("");
   const [key, setKey] = useState("");
@@ -272,96 +287,135 @@ function UploadForm({ onClose }: { onClose: () => void }) {
   const [fileError, setFileError] = useState("");
   const host = domain.trim();
   const cli = `dock certificate add --cert chain.pem --key key.pem${host ? ` --domain ${host}` : ""}`;
+  const v = useValidation();
+  const noChain = !chain.trim();
+  const noKey = !key.trim();
   return (
-    <form
-      aria-label="Upload a certificate"
-      className="flex flex-col gap-3 border-t border-line pt-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        add.mutate(
-          { chain, key, domain: host || undefined },
-          { onSuccess: onClose },
-        );
-      }}
-    >
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
-        <div className="flex flex-col gap-1.5">
-          <span className="flex items-baseline justify-between gap-2">
-            <label htmlFor="cert-chain">Certificate chain (PEM)</label>
-            <input
-              type="file"
-              accept=".pem,.crt,.cer,text/plain"
-              aria-label="Choose the chain file"
-              className="max-w-44 text-xs text-mut"
-              onChange={(e) =>
-                readFile(e.target.files?.[0], maxChain, setChain, setFileError)
-              }
-            />
-          </span>
-          <textarea
-            id="cert-chain"
-            rows={6}
-            value={chain}
-            onChange={(e) => setChain(e.target.value)}
-            placeholder="-----BEGIN CERTIFICATE-----"
-            spellCheck={false}
-            autoComplete="off"
-            className="field font-mono text-xs"
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="flex items-baseline justify-between gap-2">
-            <label htmlFor="cert-key">Private key (PEM)</label>
-            <input
-              type="file"
-              accept=".pem,.key,text/plain"
-              aria-label="Choose the key file"
-              className="max-w-44 text-xs text-mut"
-              onChange={(e) =>
-                readFile(e.target.files?.[0], maxKey, setKey, setFileError)
-              }
-            />
-          </span>
-          <textarea
-            id="cert-key"
-            rows={6}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="-----BEGIN PRIVATE KEY-----"
-            spellCheck={false}
-            autoComplete="off"
-            className="field font-mono text-xs"
-          />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <input
-          aria-label="Check it covers this domain (optional)"
-          placeholder="check it covers a domain (optional)"
-          value={domain}
-          onChange={(e) => setDomain(e.target.value)}
-          spellCheck={false}
-          className="field w-72 font-mono"
+    <Dialog title="Upload certificate" onClose={onClose} wide>
+      <form
+        ref={v.form}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!v.check(!noChain && !noKey)) return;
+          add.mutate(
+            { chain, key, domain: host || undefined },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        <PemField
+          label="Certificate chain (PEM)"
+          error={v.required(noChain, "Paste the chain or choose its file.")}
+          kind="CERTIFICATE"
+          accept=".pem,.crt,.cer,text/plain"
+          limit={maxChain}
+          value={chain}
+          onChange={setChain}
+          onRefuse={setFileError}
         />
-        <Act
-          type="submit"
-          primary
-          cli={cli}
-          disabled={add.isPending || !chain.trim() || !key.trim()}
-        >
-          Upload
-        </Act>
-        <Button onClick={onClose}>Cancel</Button>
-        <span className="text-mut">
-          The key is stored encrypted and never shown again.
+        <PemField
+          label="Private key (PEM)"
+          note="Stored encrypted and never shown again."
+          error={v.required(noKey, "Paste the key or choose its file.")}
+          kind="PRIVATE KEY"
+          accept=".pem,.key,text/plain"
+          limit={maxKey}
+          value={key}
+          onChange={setKey}
+          onRefuse={setFileError}
+        />
+        {fileError && (
+          <span role="alert" className="text-fail">
+            {fileError}
+          </span>
+        )}
+        <Fields>
+          <Field
+            label="Check a domain"
+            note="Refuses the certificate if it doesn't cover this name."
+          >
+            <input
+              placeholder="optional"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              spellCheck={false}
+              className={input}
+            />
+          </Field>
+        </Fields>
+        <Footer
+          submit={add.isPending ? "Uploading…" : "Upload certificate"}
+          pending={add.isPending}
+          problem={v.problem([noChain && "the chain", noKey && "its key"])}
+          error={add.error}
+          cli={[cli]}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
+  );
+}
+
+function PemField({
+  label,
+  note,
+  error,
+  kind,
+  accept,
+  limit,
+  value,
+  onChange,
+  onRefuse,
+}: {
+  label: string;
+  note?: string;
+  error?: string;
+  kind: "CERTIFICATE" | "PRIVATE KEY";
+  accept: string;
+  limit: number;
+  value: string;
+  onChange: (text: string) => void;
+  onRefuse: (why: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-xs text-faint">
+          {label}
+        </label>
+        <label className="btn sm cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-info">
+          <input
+            type="file"
+            accept={accept}
+            className="sr-only"
+            onChange={(e) =>
+              readFile(e.target.files?.[0], limit, onChange, onRefuse)
+            }
+          />
+          Choose file
+        </label>
+      </span>
+      <textarea
+        id={id}
+        rows={5}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={`-----BEGIN ${kind}-----`}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={!!error}
+        data-autofocus={kind === "CERTIFICATE" || undefined}
+        className={`field font-mono text-xs ${invalid(error)}`}
+      />
+      {error ? (
+        <span role="alert" className="-mt-0.5 text-xs text-fail">
+          {error}
         </span>
-      </div>
-      {fileError && (
-        <span role="alert" className="text-fail">
-          {fileError}
-        </span>
+      ) : (
+        note && <span className="-mt-0.5 text-xs text-mut">{note}</span>
       )}
-      <ErrorText error={add.error} />
-    </form>
+    </div>
   );
 }

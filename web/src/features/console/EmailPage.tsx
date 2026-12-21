@@ -5,13 +5,17 @@ import { useShortcuts } from "../../shell/keys";
 import { clock, day, plural } from "../../ui/format";
 import {
   Act,
+  Button,
   Confirm,
   ErrorText,
   Glyph,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
 } from "../../ui/kit";
+import { Choice } from "../create/form";
 import {
   type EmailDelivery,
   type EmailSettings,
@@ -30,6 +34,7 @@ export function EmailPage() {
   const st = useSuspenseQuery(emailQuery()).data;
   const test = useTestEmail();
   const [turningOff, setTurningOff] = useState(false);
+  const [resets, setResets] = useState(0);
   useShortcuts(
     st.configured
       ? [{ key: "t", label: "send a test email", run: () => test.mutate() }]
@@ -40,8 +45,8 @@ export function EmailPage() {
       <PageBar
         title="Email"
         actions={
-          <>
-            {st.configured && (
+          st.configured && (
+            <>
               <Act
                 cli="dock email test"
                 disabled={test.isPending}
@@ -49,11 +54,20 @@ export function EmailPage() {
               >
                 Send test <kbd>T</kbd>
               </Act>
-            )}
-            <button type="submit" form="email-settings" className="btn pri">
-              Save
-            </button>
-          </>
+              <MoreMenu label="More for email">
+                {(close) => (
+                  <MoreItem
+                    close={close}
+                    danger
+                    cli="dock email off"
+                    onClick={() => setTurningOff(true)}
+                  >
+                    Turn off email…
+                  </MoreItem>
+                )}
+              </MoreMenu>
+            </>
+          )
         }
       />
       <Page gap="gap-0">
@@ -64,20 +78,12 @@ export function EmailPage() {
           </p>
         )}
         <ErrorText error={test.error} />
-        <SettingsForm key={st.updated_at ?? "new"} settings={st} />
+        <SettingsForm
+          key={`${st.updated_at ?? "new"} ${resets}`}
+          settings={st}
+          onReset={() => setResets((n) => n + 1)}
+        />
         {st.configured && <RecentMail />}
-        {st.configured && (
-          <div className="flex items-center gap-2 pt-4">
-            <Act
-              small
-              danger
-              cli="dock email off"
-              onClick={() => setTurningOff(true)}
-            >
-              Turn off email
-            </Act>
-          </div>
-        )}
         {turningOff && (
           <TurnOff
             queued={st.status.queued}
@@ -101,7 +107,8 @@ function Strip({ settings: st }: { settings: EmailSettings }) {
         <span className="mr-1 text-mut">
           <Glyph char="○" />
         </span>{" "}
-        Not set up. Dock sends invites and other mail once a server is set here.
+        Not set up. Add a mail server and Dock sends invites, alerts and
+        password resets.
       </span>
     );
   } else if (failing && s.last_error_at) {
@@ -145,12 +152,18 @@ function Strip({ settings: st }: { settings: EmailSettings }) {
           <span className="text-mut">{s.failed_day} failed today</span>
         </>
       )}
-      <code className="ml-auto font-mono text-2xs text-faint">dock email</code>
     </div>
   );
 }
 
-function SettingsForm({ settings: st }: { settings: EmailSettings }) {
+function SettingsForm({
+  settings: st,
+  onReset,
+}: {
+  settings: EmailSettings;
+  /** Puts the saved values back. */
+  onReset: () => void;
+}) {
   const save = useSetEmail();
   const [host, setHost] = useState(st.host ?? "");
   const [port, setPort] = useState(st.port ? String(st.port) : "");
@@ -167,10 +180,18 @@ function SettingsForm({ settings: st }: { settings: EmailSettings }) {
     Number.isInteger(portNumber) &&
     portNumber >= 0 &&
     portNumber <= 65535;
+  const dirty =
+    host.trim() !== (st.host ?? "") ||
+    portNumber !== (st.port ?? 0) ||
+    security !== (st.security ?? "starttls") ||
+    username.trim() !== (st.username ?? "") ||
+    password !== "" ||
+    fromName.trim() !== (st.from_name ?? "") ||
+    from.trim() !== (st.from ?? "") ||
+    replyTo.trim() !== (st.reply_to ?? "");
   const defaultPort = security === "tls" ? "465" : "587";
   return (
     <form
-      id="email-settings"
       aria-label="Email settings"
       className="flex flex-col"
       onSubmit={(e) => {
@@ -218,34 +239,18 @@ function SettingsForm({ settings: st }: { settings: EmailSettings }) {
               />
             )}
           </Field>
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col items-start gap-1.5">
             <span className="text-xs text-mut">Security</span>
-            <div
-              role="radiogroup"
-              aria-label="Security"
-              className="inline-flex self-start overflow-hidden rounded-ctl border border-field"
-            >
-              {(
-                [
-                  ["starttls", "STARTTLS"],
-                  ["tls", "TLS"],
-                ] as const
-              ).map(([value, label]) => (
-                <label
-                  key={value}
-                  className={`cursor-pointer px-3 py-[7px] has-focus-visible:outline ${security === value ? "bg-sel text-fg" : "text-mut hover:text-fg"}`}
-                >
-                  <input
-                    type="radio"
-                    name="security"
-                    className="sr-only"
-                    checked={security === value}
-                    onChange={() => setSecurity(value)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
+            <Choice
+              label="Security"
+              name="security"
+              value={security}
+              options={[
+                ["starttls", "STARTTLS"],
+                ["tls", "TLS"],
+              ]}
+              onChange={setSecurity}
+            />
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -337,6 +342,19 @@ function SettingsForm({ settings: st }: { settings: EmailSettings }) {
           </p>
         )}
         <ErrorText error={save.error} />
+        {(dirty || !st.configured) && (
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="btn pri"
+              disabled={!ready || save.isPending}
+              title={ready ? undefined : "add a host and a from address"}
+            >
+              {save.isPending ? "Saving…" : "Save"}
+            </button>
+            {dirty && <Button onClick={onReset}>Cancel</Button>}
+          </div>
+        )}
       </section>
     </form>
   );
@@ -363,7 +381,7 @@ function Field({
 function RecentMail() {
   const deliveries = useSuspenseQuery(outboxQuery()).data.deliveries ?? [];
   return (
-    <section className="flex flex-col gap-3 py-4">
+    <section className="flex flex-col gap-3 border-t border-line py-4">
       <h2 className="font-semibold">Recent mail</h2>
       {deliveries.length === 0 ? (
         <p className="text-mut">No mail yet.</p>
@@ -372,26 +390,37 @@ function RecentMail() {
           <table>
             <thead>
               <tr>
-                <th>When</th>
-                <th>What</th>
-                <th>To</th>
-                <th>Org</th>
-                <th>Result</th>
+                <th>Mail</th>
+                <th className="max-sm:hidden">To</th>
+                <th className="max-sm:hidden">Organization</th>
+                <th className="max-sm:hidden sm:w-full">Result</th>
+                <th className="text-right">When</th>
               </tr>
             </thead>
             <tbody>
               {deliveries.map((d) => (
-                <tr key={d.id}>
-                  <td className="font-mono text-xs whitespace-nowrap text-mut">
-                    {when(d.created_at)}
+                <tr key={d.id} className="hover:bg-hover">
+                  <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+                    {kindName[d.kind]}
+                    <span className="block text-xs text-mut sm:hidden">
+                      {d.to}
+                      {d.org && ` · ${d.org}`}
+                    </span>
+                    <span className="block text-xs sm:hidden">
+                      <Result delivery={d} />
+                    </span>
                   </td>
-                  <td>{kindName[d.kind]}</td>
-                  <td className="font-mono text-xs">{d.to}</td>
-                  <td className={d.org ? "" : "text-faint"}>
+                  <td className="py-2 max-sm:hidden">{d.to}</td>
+                  <td
+                    className={`py-2 max-sm:hidden ${d.org ? "" : "text-faint"}`}
+                  >
                     {d.org || "platform"}
                   </td>
-                  <td>
+                  <td className="py-2 whitespace-normal max-sm:hidden">
                     <Result delivery={d} />
+                  </td>
+                  <td className="py-2 text-right text-xs whitespace-nowrap text-mut tabular-nums">
+                    {when(d.created_at)}
                   </td>
                 </tr>
               ))}

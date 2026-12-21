@@ -1,19 +1,29 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import type { components } from "../../api/schema";
 import { useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
 import { day } from "../../ui/format";
 import {
   Act,
-  Button,
   Confirm,
   CopyButton,
   ErrorText,
   Glyph,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
 } from "../../ui/kit";
+import {
+  Field,
+  Fields,
+  Footer,
+  input,
+  invalid,
+  useValidation,
+} from "../create/form";
 import { kindName, ProviderMark } from "../sso/ProviderMark";
 import {
   type Provider,
@@ -29,40 +39,23 @@ import {
 
 type Kind = Provider["kind"];
 
-type Pane =
-  | { mode: "view"; name: string }
-  | { mode: "edit"; name: string }
-  | { mode: "add" };
-
 export function SignInPage() {
   const data = useSuspenseQuery(ssoProvidersQuery()).data;
   const providers = data.providers ?? [];
   const redirect = data.redirect_url;
   const signOut = data.logout_redirect_url;
-  const [pane, setPane] = useState<Pane | undefined>();
+  const [picked, setPicked] = useState<string>();
+  const [form, setForm] = useState<"add" | "edit">();
   useShortcuts([
-    { key: "n", label: "add a provider", run: () => setPane({ mode: "add" }) },
+    { key: "n", label: "add a provider", run: () => setForm("add") },
   ]);
-  const shown: Pane =
-    pane ??
-    (providers[0]
-      ? { mode: "view", name: providers[0].name }
-      : { mode: "add" });
-  const open =
-    shown.mode === "add"
-      ? undefined
-      : providers.find((p) => p.name === shown.name);
-  const selected = shown.mode === "add" ? undefined : shown.name;
+  const open = providers.find((p) => p.name === picked) ?? providers[0];
   return (
     <>
       <PageBar
         title="Sign-in"
         actions={
-          <Act
-            primary
-            cli="dock sso add"
-            onClick={() => setPane({ mode: "add" })}
-          >
+          <Act primary cli="dock sso add" onClick={() => setForm("add")}>
             Add provider <kbd>N</kbd>
           </Act>
         }
@@ -83,8 +76,8 @@ export function SignInPage() {
                 <li key={p.name}>
                   <button
                     type="button"
-                    aria-current={p.name === selected || undefined}
-                    onClick={() => setPane({ mode: "view", name: p.name })}
+                    aria-current={p.name === open?.name || undefined}
+                    onClick={() => setPicked(p.name)}
                     className="flex w-full items-center gap-2.5 border-b border-soft px-3 py-2.5 text-left hover:bg-hover aria-[current]:bg-sel"
                   >
                     <ProviderMark kind={p.kind} />
@@ -100,35 +93,32 @@ export function SignInPage() {
               ))}
             </ul>
           )}
-          <section
-            className={`flex min-w-0 flex-1 flex-col gap-4 py-5 ${providers.length > 0 ? "lg:px-6" : ""}`}
-          >
-            {shown.mode === "add" || !open ? (
-              <ProviderForm
-                redirect={redirect}
-                onDone={(name) =>
-                  setPane(name ? { mode: "view", name } : undefined)
-                }
-                cancellable={providers.length > 0}
-              />
-            ) : shown.mode === "edit" ? (
-              <ProviderForm
+          <section className="flex min-w-0 flex-1 flex-col gap-4 py-5 lg:px-6">
+            {open ? (
+              <ProviderView
+                key={open.name}
                 provider={open}
-                redirect={redirect}
-                onDone={() => setPane({ mode: "view", name: open.name })}
-                cancellable
+                last={providers.length === 1}
+                onEdit={() => setForm("edit")}
               />
             ) : (
-              <ProviderView
-                provider={open}
-                redirect={redirect}
-                last={providers.length === 1}
-                onEdit={() => setPane({ mode: "edit", name: open.name })}
-                onRemoved={() => setPane(undefined)}
-              />
+              <p className="max-w-[70ch] text-mut lg:-mx-6">
+                No providers, so people sign in with a password or a passkey.
+                Add one to let them use Google, GitHub, Microsoft or your own
+                identity provider.
+              </p>
             )}
           </section>
         </div>
+        {form && (
+          <ProviderForm
+            provider={form === "edit" ? open : undefined}
+            redirect={redirect}
+            signOut={signOut}
+            onClose={() => setForm(undefined)}
+            onSaved={setPicked}
+          />
+        )}
       </Page>
     </>
   );
@@ -160,7 +150,7 @@ function Switches({
         : undefined;
   return (
     <div className="flex flex-col gap-2 border-b border-line pb-4">
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-1.5 [&>dt]:text-mut">
+      <dl className="props">
         <dt>Password sign-in</dt>
         <dd className="flex flex-wrap items-center gap-2">
           <OnOff on={set.password_sign_in} />
@@ -293,16 +283,12 @@ const setupHint: Record<Kind, string> = {
 
 function ProviderView({
   provider: p,
-  redirect,
   last,
   onEdit,
-  onRemoved,
 }: {
   provider: Provider;
-  redirect: string;
   last: boolean;
   onEdit: () => void;
-  onRemoved: () => void;
 }) {
   const remove = useDeleteSSOProvider();
   const passwordsOff = !useSuspenseQuery(signInSettingsQuery()).data
@@ -316,18 +302,21 @@ function ProviderView({
         <Act small cli={`dock sso set ${p.name}`} onClick={onEdit}>
           Edit
         </Act>
-        <Act
-          small
-          danger
-          cli={`dock sso remove ${p.name}`}
-          disabled={stays}
-          reason={
-            stays ? "the last provider while passwords are off" : undefined
-          }
-          onClick={() => setAsking(true)}
-        >
-          Remove
-        </Act>
+        <MoreMenu label={`More for ${p.label}`}>
+          {(close) => (
+            <MoreItem
+              close={close}
+              danger
+              cli={`dock sso remove ${p.name}`}
+              disabled={stays}
+              onClick={() => setAsking(true)}
+            >
+              {stays
+                ? "Remove (the last provider while passwords are off)"
+                : "Remove…"}
+            </MoreItem>
+          )}
+        </MoreMenu>
       </div>
       <dl className="props">
         <dt>Kind</dt>
@@ -358,10 +347,6 @@ function ProviderView({
           Continue with {p.label}
         </span>
       </div>
-      <p className="max-w-[760px] text-xs text-mut">
-        {setupHint[p.kind]} Redirect URL:{" "}
-        <code className="font-mono text-sec">{redirect}</code>
-      </p>
       {asking && (
         <Confirm
           danger
@@ -369,7 +354,7 @@ function ProviderView({
           cli={`dock sso remove ${p.name}`}
           pending={remove.isPending}
           error={remove.error}
-          onConfirm={() => remove.mutate(p.name, { onSuccess: onRemoved })}
+          onConfirm={() => remove.mutate(p.name)}
           onCancel={() => {
             remove.reset();
             setAsking(false);
@@ -457,6 +442,9 @@ const whereFields: Record<Kind, WhereField[]> = {
   ],
 };
 
+const inText = (f: WhereField) =>
+  f.key === "domain" ? f.label : f.label[0]?.toLowerCase() + f.label.slice(1);
+
 const whereFlag: Record<WhereKey, string> = {
   tenant: "--tenant",
   domain: "--domain",
@@ -467,13 +455,15 @@ const whereFlag: Record<WhereKey, string> = {
 function ProviderForm({
   provider,
   redirect,
-  onDone,
-  cancellable,
+  signOut,
+  onClose,
+  onSaved,
 }: {
   provider?: Provider;
   redirect: string;
-  onDone: (name?: string) => void;
-  cancellable: boolean;
+  signOut: string;
+  onClose: () => void;
+  onSaved: (name: string) => void;
 }) {
   const create = useCreateSSOProvider();
   const update = useUpdateSSOProvider();
@@ -543,175 +533,203 @@ function ProviderForm({
     ? `dock sso set ${provider.name} ${flags}`
     : `dock sso add ${finalName || "<name>"} ${flags}`;
 
+  const v = useValidation();
+  const idError = v.required(!clientID.trim(), "Paste the client ID.");
+  const secretError = v.required(
+    !provider && !secret,
+    "Paste the client secret.",
+  );
+  const labelError = v.required(
+    !label.trim() && (custom || !!provider),
+    "Enter what the button says.",
+  );
+  const nameError = v.required(!provider && !finalName, "Enter a name.");
+  const whereError = (f: WhereField) =>
+    v.required(!f.optional && !where[f.key].trim(), `Enter the ${inText(f)}.`);
+  const unchanged = !!provider && Object.keys(changed).length === 0;
+  const saved = (p: Provider) => {
+    onSaved(p.name);
+    onClose();
+  };
+  const urls = [
+    ["Redirect URL", redirect],
+    ...(setupHint[kind].includes("sign-out URL")
+      ? [["Sign-out URL", signOut] as const]
+      : []),
+  ] as const;
   return (
-    <form
-      aria-label={provider ? `Change ${provider.label}` : "Add a provider"}
-      className="flex max-w-[760px] flex-col gap-3.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!ready) return;
-        if (provider) {
-          update.mutate(
-            { name: provider.name, ...changed },
-            { onSuccess: () => onDone(provider.name) },
-          );
-          return;
-        }
-        create.mutate(
-          {
-            name: finalName,
-            kind,
-            ...(label.trim() && { label: label.trim() }),
-            ...Object.fromEntries(
-              whereSet.map((f) => [f.key, where[f.key].trim()]),
-            ),
-            client_id: clientID.trim(),
-            client_secret: secret,
-          },
-          { onSuccess: (p) => onDone(p.name) },
-        );
-      }}
+    <Dialog
+      title={provider ? `Change ${provider.label}` : "Add provider"}
+      onClose={onClose}
+      wide
     >
-      <h2 className="text-lg font-semibold">
-        {provider ? `Change ${provider.label}` : "Add a provider"}
-      </h2>
-      {!provider && (
-        <div
-          role="radiogroup"
-          aria-label="Kind"
-          className="flex flex-wrap gap-x-4 gap-y-2"
-        >
-          {kinds.map((k) => (
-            <label
-              key={k.kind}
-              className={`flex cursor-pointer items-center gap-2 border-b-2 pb-1.5 ${kind === k.kind ? "border-fg text-fg" : "border-transparent text-mut hover:text-fg"}`}
-            >
-              <input
-                type="radio"
-                name="kind"
-                className="sr-only"
-                checked={kind === k.kind}
-                onChange={() => {
-                  setKind(k.kind);
-                  setLabel("");
-                  setWhere(stored);
-                }}
-              />
-              <ProviderMark kind={k.kind} />
-              {k.label}
-            </label>
+      <form
+        ref={v.form}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!v.check(ready) || !ready) return;
+          if (provider) {
+            update.mutate(
+              { name: provider.name, ...changed },
+              { onSuccess: saved },
+            );
+            return;
+          }
+          create.mutate(
+            {
+              name: finalName,
+              kind,
+              ...(label.trim() && { label: label.trim() }),
+              ...Object.fromEntries(
+                whereSet.map((f) => [f.key, where[f.key].trim()]),
+              ),
+              client_id: clientID.trim(),
+              client_secret: secret,
+            },
+            { onSuccess: saved },
+          );
+        }}
+      >
+        {!provider && (
+          <div
+            role="radiogroup"
+            aria-label="Kind"
+            className="flex flex-wrap gap-x-4 gap-y-2"
+          >
+            {kinds.map((k) => (
+              <label
+                key={k.kind}
+                className={`flex cursor-pointer items-center gap-2 border-b-2 pb-1.5 ${kind === k.kind ? "border-fg text-fg" : "border-transparent text-mut hover:text-fg"}`}
+              >
+                <input
+                  type="radio"
+                  name="kind"
+                  className="sr-only"
+                  checked={kind === k.kind}
+                  onChange={() => {
+                    setKind(k.kind);
+                    setLabel("");
+                    setWhere(stored);
+                  }}
+                />
+                <ProviderMark kind={k.kind} />
+                {k.label}
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5 text-xs text-mut">
+          <p>{setupHint[kind]}</p>
+          {urls.map(([what, url]) => (
+            <span key={what} className="flex flex-wrap items-center gap-2">
+              {what}
+              <code className="min-w-0 font-mono text-sec wrap-anywhere">
+                {url}
+              </code>
+              <CopyButton text={url} />
+            </span>
           ))}
         </div>
-      )}
-      <p className="text-xs text-mut">
-        {setupHint[kind]} Redirect URL:{" "}
-        <code className="font-mono text-sec [overflow-wrap:anywhere]">
-          {redirect}
-        </code>
-      </p>
-      {!provider && (
-        <Field label="Name" note="for the CLI: lowercase, digits, dashes">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={custom ? "corp" : kind}
-            className="field font-mono"
-          />
-        </Field>
-      )}
-      {fields.map((f) => (
-        <Field
-          key={f.key}
-          label={f.label}
-          note={f.optional ? "blank for gitlab.com" : undefined}
-        >
-          <input
-            value={where[f.key]}
-            onChange={(e) => setWhere({ ...where, [f.key]: e.target.value })}
-            placeholder={f.placeholder}
-            className="field font-mono"
-          />
-        </Field>
-      ))}
-      <Field label="Button" note="Continue with ...">
-        <input
-          value={label}
-          maxLength={40}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder={defaultLabel[kind] || "Example ID"}
-          className="field"
-        />
-      </Field>
-      <Field label="Client ID">
-        <input
-          value={clientID}
-          onChange={(e) => setClientID(e.target.value)}
-          className="field font-mono"
-        />
-      </Field>
-      <Field
-        label="Client secret"
-        note={provider ? "blank keeps it" : "never shown again"}
-      >
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          placeholder={provider ? "unchanged" : undefined}
-          className="field font-mono"
-        />
-      </Field>
-      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        <span className="min-w-0 flex-1 text-xs">
-          {action.error ? (
-            <ErrorText error={action.error} />
-          ) : (
-            <code className="font-mono text-2xs text-mut [overflow-wrap:anywhere]">
-              {cli}
-            </code>
-          )}
-        </span>
-        {cancellable && (
-          <Button
-            onClick={() => {
-              action.reset();
-              onDone(provider?.name);
-            }}
+        <Fields>
+          {fields.map((f) => (
+            <Field
+              key={f.key}
+              label={f.label}
+              note={f.optional ? "Empty means gitlab.com." : undefined}
+              error={whereError(f)}
+            >
+              <input
+                aria-invalid={!!whereError(f)}
+                value={where[f.key]}
+                onChange={(e) =>
+                  setWhere({ ...where, [f.key]: e.target.value })
+                }
+                placeholder={f.placeholder}
+                spellCheck={false}
+                className={`${input} ${invalid(whereError(f))}`}
+              />
+            </Field>
+          ))}
+          <Field label="Client ID" error={idError}>
+            <input
+              data-autofocus
+              aria-invalid={!!idError}
+              value={clientID}
+              onChange={(e) => setClientID(e.target.value)}
+              spellCheck={false}
+              className={`${input} ${invalid(idError)}`}
+            />
+          </Field>
+          <Field label="Client secret" error={secretError}>
+            <input
+              type="password"
+              autoComplete="new-password"
+              aria-invalid={!!secretError}
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={provider ? "unchanged" : undefined}
+              className={`${input} ${invalid(secretError)}`}
+            />
+          </Field>
+          <Field
+            label="Shown as"
+            error={labelError}
+            note={`The button says Continue with ${label.trim() || defaultLabel[kind] || "…"}.`}
           >
-            Cancel
-          </Button>
-        )}
-        <button
-          type="submit"
-          className="btn pri"
-          disabled={!ready || action.isPending}
-        >
-          {provider
-            ? "Save"
-            : `Add ${label.trim() || defaultLabel[kind] || "provider"}`}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function Field({
-  label,
-  note,
-  children,
-}: {
-  label: string;
-  note?: string;
-  children: ReactNode;
-}) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control is a child
-    <label className="flex min-w-0 flex-col gap-1.5">
-      <span>
-        {label} {note && <span className="text-xs text-faint">{note}</span>}
-      </span>
-      {children}
-    </label>
+            <input
+              aria-invalid={!!labelError}
+              value={label}
+              maxLength={40}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={defaultLabel[kind] || "Example ID"}
+              className={`field py-[5px] ${invalid(labelError)}`}
+            />
+          </Field>
+          {!provider && (
+            <Field
+              label="Name"
+              error={nameError}
+              note="For the CLI: lowercase letters, digits and dashes."
+            >
+              <input
+                aria-invalid={!!nameError}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={custom ? "corp" : kind}
+                spellCheck={false}
+                className={`${input} ${invalid(nameError)}`}
+              />
+            </Field>
+          )}
+        </Fields>
+        <Footer
+          submit={
+            provider
+              ? "Save"
+              : `Add ${label.trim() || defaultLabel[kind] || "provider"}`
+          }
+          pending={action.isPending}
+          disabled={unchanged}
+          reason="Nothing changed yet."
+          problem={v.problem(
+            [
+              ...fields.map(
+                (f) =>
+                  !f.optional && !where[f.key].trim() && `the ${inText(f)}`,
+              ),
+              !!idError && "the client ID",
+              !!secretError && "the client secret",
+              !!labelError && "what the button says",
+              !!nameError && "a name",
+            ],
+            false,
+          )}
+          error={action.error}
+          cli={[cli]}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
   );
 }

@@ -1,14 +1,26 @@
 import { type FormEvent, useState } from "react";
+import { useShortcuts } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
 import { since } from "../../ui/format";
 import {
-  Act,
   Button,
+  Check,
   Confirm,
-  ErrorText,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
 } from "../../ui/kit";
+import {
+  Field,
+  Fields,
+  Footer,
+  Group,
+  input,
+  invalid,
+  useValidation,
+} from "../create/form";
 import { formatAddress, parseAddress, shortAddress } from "./address";
 import {
   type NewStorage,
@@ -31,70 +43,57 @@ export function StoragePage() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string>();
   const edited = storage.find((s) => s.name === editing);
+  useShortcuts([
+    { key: "n", label: "add storage", run: () => setAdding(true) },
+  ]);
   return (
     <>
       <PageBar
         title="Storage"
         actions={
-          !adding && (
-            <Button
-              primary
-              onClick={() => {
-                setEditing(undefined);
-                setAdding(true);
-              }}
-            >
-              Add storage
-            </Button>
-          )
+          <Button primary onClick={() => setAdding(true)}>
+            Add storage <kbd>N</kbd>
+          </Button>
         }
       />
       <Page>
-        <section aria-label="Storage" className="flex flex-col gap-2">
-          {storage.length > 0 ? (
-            <Panel>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Address</th>
-                    <th>Used by</th>
-                    <th>Changed</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {storage.map((s) => (
-                    <StorageRow
-                      key={s.name}
-                      storage={s}
-                      onEdit={() => {
-                        setAdding(false);
-                        setEditing(s.name);
-                      }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          ) : (
-            !adding && (
-              <p className="max-w-[70ch] text-mut">
-                No storage yet. An S3-compatible bucket can hold the registry's
-                images and the backups; an SFTP server or WebDAV folder can hold
-                the backups. Until then they stay on the servers' disks.
-              </p>
-            )
-          )}
-          {adding && <StorageForm onClose={() => setAdding(false)} />}
-          {edited && (
-            <StorageForm
-              key={edited.name}
-              storage={edited}
-              onClose={() => setEditing(undefined)}
-            />
-          )}
-        </section>
+        {storage.length > 0 ? (
+          <Panel>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="max-sm:hidden">Address</th>
+                  <th className="max-sm:hidden">Used by</th>
+                  <th className="max-sm:hidden">Changed</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {storage.map((s) => (
+                  <StorageRow
+                    key={s.name}
+                    storage={s}
+                    onEdit={() => setEditing(s.name)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        ) : (
+          <p className="max-w-[70ch] text-mut">
+            No storage. Backups and the registry's images stay on the servers'
+            disks until you add a bucket, an SFTP server or a WebDAV folder.
+          </p>
+        )}
+        {adding && <StorageDialog onClose={() => setAdding(false)} />}
+        {edited && (
+          <StorageDialog
+            key={edited.name}
+            storage={edited}
+            onClose={() => setEditing(undefined)}
+          />
+        )}
       </Page>
     </>
   );
@@ -112,44 +111,60 @@ function StorageRow({
   const used = (s.used_by ?? []).length > 0;
   const address = shortAddress(s);
   return (
-    <tr>
-      <td className="py-2 font-mono">{s.name}</td>
-      <td className="py-2 font-mono">
+    <tr className="*:align-middle hover:bg-hover">
+      <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <span className="font-mono">{s.name}</span>
+        <span className="block text-2xs text-mut sm:hidden">
+          <span className="font-mono">
+            {s.kind} {address}
+          </span>
+          <span className="block">
+            {used ? `used by ${(s.used_by ?? []).join(", ")}` : "not used"}
+          </span>
+        </span>
+      </td>
+      <td className="py-2 font-mono whitespace-normal wrap-anywhere max-sm:hidden">
         <span className="text-mut">{s.kind}</span> {address}
         {s.kind === "sftp" && (
           <span className="text-mut" title={`pinned host key ${s.host_key}`}>
             {" "}
-            · {s.auth} · {s.host_key?.replace(/(SHA256:.{10}).+/, "$1…")}
+            · {s.auth === "key" ? "private key" : "password"}
           </span>
         )}
         {s.kind === "s3" && s.region && (
           <span className="text-mut"> · {s.region}</span>
         )}
       </td>
-      <td className="py-2">
+      <td className="py-2 max-sm:hidden">
         {used ? (
           (s.used_by ?? []).join(", ")
         ) : (
           <span className="text-faint">·</span>
         )}
       </td>
-      <td className="py-2 text-mut">
-        {since(s.updated_at)} ago · {s.updated_by}
+      <td className="py-2 text-mut max-sm:hidden">
+        {since(s.updated_at)} ago
+        <div className="text-xs">{s.updated_by}</div>
       </td>
-      <td className="w-full py-1.5 text-right">
-        <span className="inline-flex items-center gap-3">
+      <td className="py-1.5 text-right">
+        <span className="inline-flex items-center gap-2">
           <Button small onClick={onEdit}>
             Change
           </Button>
-          <Button
-            danger
-            small
-            disabled={used}
-            reason="in use; move what it holds first"
-            onClick={() => setConfirming(true)}
-          >
-            Remove
-          </Button>
+          <MoreMenu label={`More for ${s.name}`}>
+            {(close) => (
+              <MoreItem
+                close={close}
+                danger
+                disabled={used}
+                onClick={() => setConfirming(true)}
+              >
+                {used
+                  ? `Remove (holds ${(s.used_by ?? []).join(", ")})`
+                  : "Remove…"}
+              </MoreItem>
+            )}
+          </MoreMenu>
           {confirming && (
             <Confirm
               danger
@@ -190,7 +205,7 @@ type Values = {
 
 type TextKey = Exclude<keyof Values, "pathStyle" | "trust">;
 
-function StorageForm({
+function StorageDialog({
   storage,
   onClose,
 }: {
@@ -218,6 +233,14 @@ function StorageForm({
     setV((s) => ({ ...s, [k]: e.target.value }));
   };
   const parsed = parseAddress(v.address);
+  const form = useValidation();
+  const nameError = form.required(!v.name.trim(), "Enter a name.");
+  const addressError =
+    parsed.error ??
+    form.required(
+      !parsed.kind,
+      "Enter where it is, starting with s3://, sftp:// or https://.",
+    );
   const kind = parsed.kind;
   const inUse = (storage?.used_by?.length ?? 0) > 0;
   const pending = add.isPending || update.isPending || check.isPending;
@@ -263,39 +286,39 @@ function StorageForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const input = fields();
-    if (!input || kindChanged) return;
+    const next = fields();
+    if (!form.check(!!v.name.trim() && !!next && !kindChanged) || !next) return;
     if (confirmKey) {
       check.mutate(
-        { ...input, ...(storage && { name: storage.name }) },
+        { ...next, ...(storage && { name: storage.name }) },
         { onSuccess: setChecked },
       );
       return;
     }
     if (!storage) {
       add.mutate(
-        { ...input, ...(checked?.host_key && { host_key: checked.host_key }) },
+        { ...next, ...(checked?.host_key && { host_key: checked.host_key }) },
         { onSuccess: onClose },
       );
       return;
     }
     const change: StorageChange = {
       ...(v.name.trim() !== storage.name && { name: v.name.trim() }),
-      ...(input.endpoint !== storage.endpoint && { endpoint: input.endpoint }),
+      ...(next.endpoint !== storage.endpoint && { endpoint: next.endpoint }),
     };
-    if (input.kind === "s3") {
+    if (next.kind === "s3") {
       Object.assign(change, {
-        ...(input.bucket !== storage.bucket && { bucket: input.bucket }),
-        ...(input.region !== storage.region && { region: input.region }),
+        ...(next.bucket !== storage.bucket && { bucket: next.bucket }),
+        ...(next.region !== storage.region && { region: next.region }),
         ...(v.pathStyle !== storage.path_style && { path_style: v.pathStyle }),
-        ...(input.access_key_id && { access_key_id: input.access_key_id }),
-        ...(input.secret_access_key && {
-          secret_access_key: input.secret_access_key,
+        ...(next.access_key_id && { access_key_id: next.access_key_id }),
+        ...(next.secret_access_key && {
+          secret_access_key: next.secret_access_key,
         }),
       });
     } else {
       Object.assign(change, {
-        ...(input.user && input.user !== storage.user && { user: input.user }),
+        ...(next.user && next.user !== storage.user && { user: next.user }),
         ...(v.privateKey.trim() && { private_key: v.privateKey }),
         ...(!v.privateKey.trim() && v.password && { password: v.password }),
         ...(v.trust &&
@@ -342,217 +365,194 @@ function StorageForm({
           : "Add storage";
 
   return (
-    <form
-      aria-label={storage ? `Change storage ${storage.name}` : "Add storage"}
-      className="flex max-w-[760px] flex-col gap-3.5 border-t border-line pt-3.5"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      onSubmit={submit}
+    <Dialog
+      title={storage ? `Change ${storage.name}` : "Add storage"}
+      onClose={onClose}
+      wide
     >
-      <div className="flex flex-wrap gap-3">
-        <label className="flex flex-[1_1_160px] flex-col gap-1.5">
-          <span>Name</span>
-          <input
-            // biome-ignore lint/a11y/noAutofocus: the form opens on request
-            autoFocus
-            value={v.name}
-            onChange={set("name")}
-            placeholder="storagebox"
-            className="field font-mono"
-          />
-        </label>
-        <label className="flex flex-[3_1_320px] flex-col gap-1.5">
-          <span>
-            Address{" "}
-            <span className="text-mut">
-              {parsed.error ?? "s3://, sftp:// or https:// for WebDAV"}
-            </span>
-          </span>
-          <input
-            value={v.address}
-            onChange={set("address")}
-            disabled={inUse}
-            placeholder="sftp://u41233@u41233.your-storagebox.de:23"
-            spellCheck={false}
-            className="field font-mono"
-          />
-        </label>
-      </div>
-      {kind === "s3" && (
-        <>
-          <div className="flex flex-wrap gap-3">
-            <label className="flex flex-[1_1_120px] flex-col gap-1.5">
-              <span>
-                Region <span className="text-mut">empty: us-east-1</span>
-              </span>
+      <form ref={form.form} className="flex flex-col gap-4" onSubmit={submit}>
+        <Fields>
+          <Field label="Name" error={nameError}>
+            <input
+              value={v.name}
+              onChange={set("name")}
+              placeholder="storagebox"
+              spellCheck={false}
+              aria-invalid={!!nameError}
+              className={`${input} ${invalid(nameError)}`}
+            />
+          </Field>
+          <Field
+            label="Address"
+            error={addressError}
+            note={
+              inUse
+                ? `${(storage?.used_by ?? []).join(" and ")} keep data here, so it stays at this address. Move the data on their own page first.`
+                : "s3:// for a bucket, sftp:// for a server, https:// for a WebDAV folder."
+            }
+          >
+            <input
+              value={v.address}
+              onChange={set("address")}
+              disabled={inUse}
+              placeholder="sftp://u41233@u41233.your-storagebox.de:23"
+              spellCheck={false}
+              aria-invalid={!!addressError}
+              className={`${input} ${invalid(addressError)}`}
+            />
+          </Field>
+          {kind === "s3" && (
+            <>
+              <Field label="Region" note="Empty means us-east-1.">
+                <input
+                  value={v.region}
+                  onChange={set("region")}
+                  placeholder="fsn1"
+                  spellCheck={false}
+                  className={input}
+                />
+              </Field>
+              <Field label="Access key ID">
+                <input
+                  value={v.keyId}
+                  onChange={set("keyId")}
+                  placeholder={unchanged}
+                  autoComplete="off"
+                  className={input}
+                />
+              </Field>
+              <Field label="Secret access key">
+                <input
+                  type="password"
+                  value={v.secret}
+                  onChange={set("secret")}
+                  placeholder={unchanged}
+                  autoComplete="new-password"
+                  className={input}
+                />
+              </Field>
+              <Group
+                label="Addressing"
+                note="https://endpoint/bucket. Off puts the bucket in the host name."
+              >
+                <Check
+                  label="Path-style"
+                  checked={v.pathStyle}
+                  onChange={(pathStyle) => setV((s) => ({ ...s, pathStyle }))}
+                />
+              </Group>
+            </>
+          )}
+          {kind === "webdav" && (
+            <Field label="User">
               <input
-                value={v.region}
-                onChange={set("region")}
-                placeholder="fsn1"
-                className="field font-mono"
-              />
-            </label>
-            <label className="flex flex-[1_1_180px] flex-col gap-1.5">
-              <span>Access key ID</span>
-              <input
-                value={v.keyId}
-                onChange={set("keyId")}
-                placeholder={unchanged}
+                value={v.user}
+                onChange={set("user")}
+                disabled={inUse}
                 autoComplete="off"
-                className="field font-mono"
+                className={input}
               />
-            </label>
-            <label className="flex flex-[1_1_180px] flex-col gap-1.5">
-              <span>Secret access key</span>
+            </Field>
+          )}
+          {(kind === "sftp" || kind === "webdav") && (
+            <Field
+              label="Password"
+              note={
+                kind === "sftp"
+                  ? "Or a private key below."
+                  : "An app password works."
+              }
+            >
               <input
                 type="password"
-                value={v.secret}
-                onChange={set("secret")}
+                value={v.password}
+                onChange={set("password")}
+                disabled={kind === "sftp" && v.privateKey.trim() !== ""}
                 placeholder={unchanged}
                 autoComplete="new-password"
-                className="field font-mono"
+                className={input}
               />
-            </label>
-          </div>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={v.pathStyle}
-              onChange={(e) =>
-                setV((s) => ({ ...s, pathStyle: e.target.checked }))
+            </Field>
+          )}
+          {kind === "sftp" && (
+            <Field label="Private key" note="OpenSSH or PEM, no passphrase.">
+              <textarea
+                rows={3}
+                value={v.privateKey}
+                onChange={set("privateKey")}
+                placeholder={
+                  storage ? unchanged : "-----BEGIN OPENSSH PRIVATE KEY-----"
+                }
+                spellCheck={false}
+                autoComplete="off"
+                className="field font-mono text-xs"
+              />
+            </Field>
+          )}
+          {storage?.kind === "sftp" && (
+            <Group
+              label="Host key"
+              note={
+                <>
+                  Only after the server's key was replaced. Pinned now:{" "}
+                  <span className="font-mono wrap-anywhere">
+                    {storage.host_key}
+                  </span>
+                </>
               }
-            />
+            >
+              <Check
+                label="Trust the key it shows now"
+                checked={v.trust}
+                onChange={(trust) => {
+                  setChecked(undefined);
+                  setV((s) => ({ ...s, trust }));
+                }}
+              />
+            </Group>
+          )}
+        </Fields>
+        {checked?.fingerprint && (
+          <p className="flex flex-col gap-1 border border-line px-2.5 py-2">
             <span>
-              Path-style addressing{" "}
-              <span className="text-mut">
-                https://endpoint/bucket; off puts the bucket in the host name
+              Host key{" "}
+              <span className="font-mono wrap-anywhere">
+                {checked.fingerprint}
               </span>
             </span>
-          </label>
-        </>
-      )}
-      {kind === "sftp" && (
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-[1_1_180px] flex-col gap-1.5">
-            <span>
-              Password <span className="text-mut">or a key</span>
-            </span>
-            <input
-              type="password"
-              value={v.password}
-              onChange={set("password")}
-              disabled={v.privateKey.trim() !== ""}
-              placeholder={unchanged}
-              autoComplete="new-password"
-              className="field font-mono"
-            />
-          </label>
-          <label className="flex flex-[2_1_300px] flex-col gap-1.5">
-            <span>
-              Private key{" "}
-              <span className="text-mut">OpenSSH or PEM, no passphrase</span>
-            </span>
-            <textarea
-              rows={3}
-              value={v.privateKey}
-              onChange={set("privateKey")}
-              placeholder={
-                storage ? unchanged : "-----BEGIN OPENSSH PRIVATE KEY-----"
-              }
-              spellCheck={false}
-              autoComplete="off"
-              className="field font-mono text-xs"
-            />
-          </label>
-        </div>
-      )}
-      {kind === "webdav" && (
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-[1_1_180px] flex-col gap-1.5">
-            <span>User</span>
-            <input
-              value={v.user}
-              onChange={set("user")}
-              disabled={inUse}
-              autoComplete="off"
-              className="field font-mono"
-            />
-          </label>
-          <label className="flex flex-[1_1_180px] flex-col gap-1.5">
-            <span>
-              Password <span className="text-mut">an app password works</span>
-            </span>
-            <input
-              type="password"
-              value={v.password}
-              onChange={set("password")}
-              placeholder={unchanged}
-              autoComplete="new-password"
-              className="field font-mono"
-            />
-          </label>
-        </div>
-      )}
-      {checked?.fingerprint && (
-        <p className="flex flex-wrap items-baseline gap-x-2.5 border border-line px-2.5 py-2">
-          <span>Host key</span>
-          <span className="font-mono">{checked.fingerprint}</span>
-          <span className="text-mut">
-            Compare it with your provider's. Dock signs in only after you trust
-            it; a changed key stops backups until you trust the new one.
-          </span>
-        </p>
-      )}
-      {storage?.kind === "sftp" && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={v.trust}
-            onChange={(e) => {
-              setChecked(undefined);
-              setV((s) => ({ ...s, trust: e.target.checked }));
-            }}
-          />
-          <span>
-            Trust the host key it shows now{" "}
             <span className="text-mut">
-              pinned {storage.host_key}; only after the server's key was
-              replaced
+              Compare it with your provider's. Dock signs in only after you
+              trust it, and a changed key stops backups until you trust the new
+              one.
             </span>
-          </span>
-        </label>
-      )}
-      {(kind === "sftp" || kind === "webdav") && (
-        <p className="text-mut">
-          Backups only. The registry and point-in-time restore need an S3
-          bucket.
-        </p>
-      )}
-      {kindChanged && (
-        <p className="text-warn-text">
-          A connection keeps its kind; add a new one for a{" "}
-          {kind === "webdav" ? "WebDAV folder" : kind} instead.
-        </p>
-      )}
-      {inUse && (
-        <p className="text-mut">
-          {(storage?.used_by ?? []).join(" and ")} keep data here, so the
-          address and user stay. Move it with{" "}
-          <span className="font-mono">dock registry migrate</span> or{" "}
-          <span className="font-mono">dock backup move</span> to change it.
-        </p>
-      )}
-      <ErrorText error={check.error ?? add.error ?? update.error} />
-      <div className="flex items-center gap-2.5">
-        <Act
-          primary
-          type="submit"
-          cli={cli}
-          disabled={pending || !kind || Boolean(kindChanged)}
-        >
-          {label}
-        </Act>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
-    </form>
+          </p>
+        )}
+        {(kind === "sftp" || kind === "webdav") && (
+          <p className="text-xs text-mut">
+            For backups only. The registry and point-in-time restore need an S3
+            bucket.
+          </p>
+        )}
+        {kindChanged && (
+          <p className="text-warn-text">
+            A connection keeps its kind. Add a new one for a{" "}
+            {kind === "webdav" ? "WebDAV folder" : kind} instead.
+          </p>
+        )}
+        <Footer
+          submit={label}
+          pending={pending}
+          disabled={Boolean(kindChanged)}
+          reason="Use an address of the same kind."
+          problem={form.problem(
+            [!v.name.trim() && "a name", !v.address.trim() && "an address"],
+            !!addressError,
+          )}
+          error={check.error ?? add.error ?? update.error}
+          cli={[cli]}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
   );
 }

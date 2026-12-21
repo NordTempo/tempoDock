@@ -36,11 +36,9 @@ function HostShellPage() {
   );
   const reason = !operator
     ? "Only operators open a root shell."
-    : !server.shell
-      ? `The shell is off for ${name}: turn it on in the server's Shell section.`
-      : server.status !== "online"
-        ? `${name} is ${server.status}.`
-        : null;
+    : server.status !== "online"
+      ? `${name} is ${server.status}.`
+      : null;
   return (
     <>
       <PageBar
@@ -64,30 +62,44 @@ function HostShellPage() {
         title="Shell"
         after={<StateText state={serverState(server.status)} />}
       />
-      <Page gap="gap-3">
-        <TerminalSession
-          key={name}
-          ticket={ticket}
-          socket={`/api/v1/servers/${encodeURIComponent(name)}/shell/ws`}
-          protocol="dock-shell"
-          cli={`dock server shell ${name}`}
-          reason={reason}
-          height="h-[calc(100vh-var(--shell-top)-190px)]"
-          facts={() => (
-            <>
-              <span>
-                root on <span className="font-mono text-sec">{name}</span>
-              </span>
-              {server.version && (
-                <span className="font-mono">dock {server.version}</span>
-              )}
-              <span>outside the dock service's sandbox</span>
-            </>
-          )}
-          idle="Everything you type runs as root on the host. Opening it is recorded in Activity."
-          ends="Ends when you leave this page, after 24 hours or when the shell is turned off."
-        />
-      </Page>
+      {server.shell ? (
+        <Page gap="gap-3">
+          <TerminalSession
+            key={name}
+            ticket={ticket}
+            socket={`/api/v1/servers/${encodeURIComponent(name)}/shell/ws`}
+            protocol="dock-shell"
+            cli={`dock server shell ${name}`}
+            reason={reason}
+            height="h-[calc(100vh-var(--shell-top)-190px)]"
+            facts={() => (
+              <>
+                <span>
+                  root on <span className="font-mono text-sec">{name}</span>
+                </span>
+                {server.version && (
+                  <span className="font-mono">dock {server.version}</span>
+                )}
+                <span>outside the dock service's sandbox</span>
+              </>
+            )}
+            idle="Everything you type runs as root on the host. Opening it is recorded in Activity."
+            ends="Ends when you leave this page, after 24 hours or when the shell is turned off."
+          />
+        </Page>
+      ) : (
+        <Page gap="gap-3">
+          <p>The shell is off for {name}.</p>
+          <Link
+            to="/console/servers/$server"
+            params={{ server: name }}
+            hash="shell"
+            className="btn self-start"
+          >
+            Shell settings
+          </Link>
+        </Page>
+      )}
     </>
   );
 }

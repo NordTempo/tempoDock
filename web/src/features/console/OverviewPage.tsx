@@ -59,9 +59,11 @@ export function ConsoleOverview() {
           </SectionHead>
           <ServerTable servers={servers} />
         </section>
-        <div className="grid gap-x-8 gap-y-7 *:min-w-0 lg:grid-cols-2">
-          <Connections alerts={alerts} />
-          <TopOrgs />
+        <div className="@container">
+          <div className="grid gap-x-8 gap-y-7 *:min-w-0 @min-[800px]:grid-cols-2">
+            <Connections alerts={alerts} />
+            <TopOrgs />
+          </div>
         </div>
       </Page>
     </>
@@ -340,13 +342,13 @@ function Connections({ alerts }: { alerts: Alert[] }) {
     to: <Link to="/console/backups">Backups</Link>,
   });
   return (
-    <section aria-labelledby="connections">
+    <section aria-labelledby="connections" className="@container">
       <SectionHead id="connections">Connections</SectionHead>
       <ul className="border-t border-line">
         {rows.map((r) => (
           <li
             key={r.key}
-            className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-soft py-2 sm:grid-cols-[14px_190px_minmax(0,1fr)_auto]"
+            className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-soft py-2 @min-[420px]:grid-cols-[14px_190px_minmax(0,1fr)_auto]"
           >
             <span className={toneText[r.tone]}>
               <Glyph
@@ -355,7 +357,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
             </span>
             <span className="font-semibold">{r.name}</span>
             <span
-              className={`min-w-0 break-words text-xs max-sm:order-1 max-sm:col-start-2 ${r.tone === "ok" ? "text-mut" : "text-sec"}`}
+              className={`min-w-0 break-words text-xs order-1 col-start-2 @min-[420px]:order-none @min-[420px]:col-auto ${r.tone === "ok" ? "text-mut" : "text-sec"}`}
             >
               {r.detail}
             </span>

@@ -42,7 +42,7 @@ export function BucketSection({ bucket: b }: { bucket: Bucket }) {
   return (
     <section aria-labelledby="bucket">
       <SectionHead id="bucket">Storage</SectionHead>
-      <dl className="props grid-cols-[140px_minmax(0,1fr)] [&>dd]:flex [&>dd]:flex-wrap [&>dd]:items-baseline [&>dd]:gap-x-2.5 [&>dd]:gap-y-1">
+      <dl className="props sm:grid-cols-[140px_minmax(0,1fr)] [&>dd]:flex [&>dd]:flex-wrap [&>dd]:items-baseline [&>dd]:gap-x-2.5 [&>dd]:gap-y-1">
         <Prop label="Bucket">
           <Tone
             state={{

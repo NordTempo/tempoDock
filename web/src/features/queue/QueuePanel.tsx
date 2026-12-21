@@ -245,19 +245,20 @@ function Row({
       <span className="pt-0.5">{mark}</span>
       <span className="min-w-0">
         {console ? (
-          <span className="block truncate">{name}</span>
+          <span className="block wrap-anywhere">{name}</span>
         ) : (
           <Link
             to="/$org/$project/$environment/$service/history/$number"
             params={{ org, ...ref, number: String(it.release) }}
             onClick={closeQueue}
-            className="block truncate hover:underline"
+            className="block wrap-anywhere hover:underline"
           >
             {name}
           </Link>
         )}
-        <span className="block truncate text-xs text-mut">
-          {what} · {by(it)}
+        <span className="block text-xs text-mut">{what}</span>
+        <span className="block truncate text-xs text-mut" title={by(it)}>
+          {by(it)}
         </span>
         {it.next && (
           <span className="block truncate text-xs text-mut">
