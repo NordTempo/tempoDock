@@ -1,10 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { queries, servicePath, useService } from "../data/queries";
+import { queries, servicePath, useReleases, useService } from "../data/queries";
 import type { Service, ServiceRef, StatsRange } from "../data/types";
 import { AppMetricsPanel } from "../features/appmetrics/AppMetricsPanel";
 import { appMetricsQuery } from "../features/appmetrics/data";
+import { releaseMarkers } from "../features/service/releaseMarkers";
 import { LineChart } from "../features/stats/LineChart";
 import { useLiveService } from "../features/stats/live";
 import { LiveNote, RangeSwitch, Stat } from "../features/stats/parts";
@@ -24,7 +25,7 @@ import { SectionHead } from "../ui/kit";
 const MiB = 1024 * 1024;
 
 // A service's Metrics tab (ADR 0076): CPU and memory, live while open,
-// and history across releases; its app metrics' pinned charts (ADR
+// and history with a line where each release went live; its app metrics' pinned charts (ADR
 // 0075); then, where it has a domain or checks, how its uptime checks do
 // (ADR 0055). The checks and the health check are set up in
 // Settings › Health and uptime, next to each other (ADR 0099).
@@ -45,6 +46,7 @@ export const Route = createFileRoute(
         queries.serviceStats(servicePath(params), deps.range),
       ),
       queryClient.ensureQueryData(uptimeChecks(servicePath(params))),
+      queryClient.ensureQueryData(queries.releases(servicePath(params))),
     ]);
   },
   component: MetricsTab,
@@ -185,6 +187,12 @@ function History({
   const { data: stats, dataUpdatedAt } = useSuspenseQuery(
     queries.serviceStats(ref, range),
   );
+  const releases = useReleases(ref);
+  const from = dataUpdatedAt - rangeMs[range];
+  const markers = useMemo(
+    () => releaseMarkers(releases, from),
+    [releases, from],
+  );
   const share = s.effective_cpus || 1;
   const series = useMemo(() => {
     const of = (pick: (p: (typeof stats.points)[number]) => number): Point[] =>
@@ -200,10 +208,10 @@ function History({
         No history yet: a point is recorded every minute while it runs.
       </p>
     );
-  const to = dataUpdatedAt;
   const common = {
-    from: to - rangeMs[range],
-    to,
+    from,
+    to: dataUpdatedAt,
+    markers,
     resolution: stats.resolution_seconds,
   };
   const memoryLimit = s.effective_memory_mb * MiB;

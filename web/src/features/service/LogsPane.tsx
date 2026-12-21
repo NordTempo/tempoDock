@@ -24,7 +24,7 @@ import {
   useResizeObserver,
 } from "../../ui/hooks";
 import { CopyButton } from "../../ui/kit";
-import { servingState } from "../../ui/status";
+import { releaseState, servingState } from "../../ui/status";
 import { LogChart } from "./LogChart";
 import { carryLevels, type LogLevel, logLevel, namedLevel } from "./logLevel";
 import { type ParsedLog, parseLog } from "./logParse";
@@ -409,7 +409,7 @@ export function LogsPane({
                 </option>
                 {earlier.map((r) => (
                   <option key={r.number} value={r.number}>
-                    r{r.number} {r.status}{" "}
+                    r{r.number} {releaseState(r.status).label}{" "}
                     {since(r.finished_at ?? r.created_at)}
                   </option>
                 ))}

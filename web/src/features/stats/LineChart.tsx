@@ -109,7 +109,6 @@ export const LineChart = memo(function LineChart({
   const rows = roomy ? steps(max) : [0, 0.5, 1];
   const dates = roomy ? [0, 0.25, 0.5, 0.75] : [0, 0.5];
   const labelled = useMemo(() => {
-    if (!roomy) return new Set<number>();
     const out = new Set<number>();
     let prev = -1;
     for (const [i, m] of (markers ?? []).entries()) {
@@ -120,7 +119,7 @@ export const LineChart = memo(function LineChart({
       }
     }
     return out;
-  }, [roomy, markers, xOf]);
+  }, [markers, xOf]);
 
   const onPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!shown.length) return;
@@ -141,7 +140,7 @@ export const LineChart = memo(function LineChart({
         )}
       </figcaption>
       <div
-        className={`grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 ${roomy && labelled.size ? "mt-3" : "mt-2"}`}
+        className={`grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 ${labelled.size ? "mt-3" : "mt-2"}`}
       >
         <div className="relative text-right text-2xs text-faint tabular-nums">
           {rows.map((f) => (
@@ -254,7 +253,7 @@ export const LineChart = memo(function LineChart({
             >
               {labelled.has(i) && (
                 <span
-                  className={`absolute -top-3.5 text-2xs text-faint whitespace-nowrap ${xOf(m.t) / W > 0.85 ? "right-1" : "left-1"}`}
+                  className={`absolute -top-3.5 text-2xs leading-3 text-faint whitespace-nowrap ${xOf(m.t) / W > 0.85 ? "right-1" : "left-1"}`}
                 >
                   {m.short}
                 </span>
