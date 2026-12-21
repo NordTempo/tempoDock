@@ -2,9 +2,20 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "../../api/schema";
 import { useIsAdmin, useRevealedQuery } from "../../data/queries";
-import { since } from "../../ui/format";
-import { Act, Button, Confirm, ErrorText, Page, Panel } from "../../ui/kit";
-import { useValidation } from "../create/form";
+import { useShortcuts } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
+import { ago, plural } from "../../ui/format";
+import {
+  Act,
+  Button,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+  Page,
+  Panel,
+} from "../../ui/kit";
+import { Field, Fields, Footer, useValidation } from "../create/form";
 import {
   orgQueries,
   useDeleteOrgVariable,
@@ -37,6 +48,11 @@ export function VariablesPage() {
   const [changed, setChanged] = useState<string>();
   const changedVar = vars.find((v) => v.key === changed);
   const [adding, setAdding] = useState(false);
+  useShortcuts(
+    admin
+      ? [{ key: "n", label: "add variable", run: () => setAdding(true) }]
+      : [],
+  );
   return (
     <>
       <OrgSettingsBar
@@ -49,11 +65,9 @@ export function VariablesPage() {
               >
                 {reveal ? "Hide values" : "Reveal values"}
               </Act>
-              {!adding && (
-                <Button primary onClick={() => setAdding(true)}>
-                  Add variable
-                </Button>
-              )}
+              <Button primary onClick={() => setAdding(true)}>
+                Add variable <kbd>N</kbd>
+              </Button>
             </>
           )
         }
@@ -67,12 +81,12 @@ export function VariablesPage() {
           />
         )}
         {admin && adding && (
-          <AddVariable
-            onAdded={(key) => {
+          <VariableDialog
+            onSaved={(key) => {
               setAdding(false);
               setChanged(key);
             }}
-            onCancel={() => setAdding(false)}
+            onClose={() => setAdding(false)}
           />
         )}
         {reveal && <ErrorText error={values.error} />}
@@ -80,7 +94,7 @@ export function VariablesPage() {
           <p className="text-mut">
             No organization variables yet. Every project can use them as{" "}
             <span className="font-mono text-fg">{orgRef}</span>
-            {admin ? ". Add one with Add variable." : "."}
+            {admin ? "." : "."}
           </p>
         ) : (
           <Panel>
@@ -88,9 +102,9 @@ export function VariablesPage() {
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Value</th>
-                  <th>Used by</th>
-                  <th>Updated</th>
+                  <th className="max-sm:hidden">Value</th>
+                  <th className="max-sm:hidden">Used by</th>
+                  <th className="max-sm:hidden">Updated</th>
                   <th />
                 </tr>
               </thead>
@@ -203,88 +217,74 @@ function VariableRow({
   admin: boolean;
   onChanged: () => void;
 }) {
-  const set = useSetOrgVariable();
   const remove = useDeleteOrgVariable();
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const use =
+    uses.length === 1 && uses[0]
+      ? useName(uses[0])
+      : plural(uses.length, "variable");
   return (
     <tr>
-      <td className="py-2 font-mono">{name}</td>
-      <td className="max-w-[260px] py-1.5">
-        {editing ? (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              set.mutate(
-                { key: name, value: draft },
-                {
-                  onSuccess: () => {
-                    setEditing(false);
-                    onChanged();
-                  },
-                },
-              );
-            }}
-          >
-            <input
-              aria-label={`New value of ${name}`}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="field min-w-0 flex-1 py-[3px] font-mono"
-            />
-            <Act small primary type="submit" cli={`dock org env set ${name}=…`}>
-              Save
-            </Act>
-            <Button small onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </form>
-        ) : (
-          <span className="block truncate font-mono text-faint">
-            {value ?? "••••••••"}
-          </span>
-        )}
-        <ErrorText error={set.error} />
+      <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        {name}
+        <span className="block font-sans text-2xs text-mut sm:hidden">
+          {uses.length === 0 ? "not used" : `used by ${use}`}
+          {value !== undefined && (
+            <span className="block font-mono">{value}</span>
+          )}
+        </span>
       </td>
-      <td className="py-2" title={uses.map(useName).join("\n")}>
+      <td className="max-w-[420px] py-2 max-sm:hidden">
+        <span
+          className="block truncate font-mono text-faint"
+          title={value || undefined}
+        >
+          {value ?? "••••••••"}
+        </span>
+      </td>
+      <td
+        className="py-2 max-sm:hidden"
+        title={uses.map(useName).join("\n") || undefined}
+      >
         {uses.length === 0 ? (
           <span className="text-faint">not used</span>
         ) : (
-          <span className="text-sec">
-            {uses.length === 1 && uses[0]
-              ? useName(uses[0])
-              : `${uses.length} variables`}
-          </span>
+          <span className="text-sec">{use}</span>
         )}
       </td>
-      <td className="py-2 text-faint">{since(updated)}</td>
-      <td className="w-full py-1.5 text-right whitespace-nowrap">
-        {admin && !editing && (
-          <span className="inline-flex gap-2">
-            <Button
-              small
-              onClick={() => {
-                setDraft(value ?? "");
-                setEditing(true);
-              }}
-            >
+      <td className="py-2 text-faint max-sm:hidden">{ago(updated)}</td>
+      <td className="py-1.5 text-right sm:w-full">
+        {admin && (
+          <span className="inline-flex items-center gap-2">
+            <Button small onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Act
-              danger
-              small
-              cli={`dock org env unset ${name}`}
-              disabled={uses.length > 0 || remove.isPending}
-              reason={
-                uses.length > 0 ? "Remove the references first" : undefined
-              }
-              onClick={() => setAsking(true)}
-            >
-              Remove
-            </Act>
+            <MoreMenu label={`More for ${name}`}>
+              {(close) => (
+                <MoreItem
+                  close={close}
+                  danger
+                  cli={`dock org env unset ${name}`}
+                  disabled={uses.length > 0}
+                  onClick={() => setAsking(true)}
+                >
+                  {uses.length > 0 ? "Remove (stop using it first)" : "Remove…"}
+                </MoreItem>
+              )}
+            </MoreMenu>
           </span>
+        )}
+        {editing && (
+          <VariableDialog
+            name={name}
+            value={value}
+            onSaved={() => {
+              setEditing(false);
+              onChanged();
+            }}
+            onClose={() => setEditing(false)}
+          />
         )}
         {asking && (
           <Confirm
@@ -301,75 +301,84 @@ function VariableRow({
             Its value is gone for good. Nothing uses it now.
           </Confirm>
         )}
-        <ErrorText error={remove.error} />
       </td>
     </tr>
   );
 }
 
-function AddVariable({
-  onAdded,
-  onCancel,
+function VariableDialog({
+  name: existing,
+  value: current,
+  onSaved,
+  onClose,
 }: {
-  onAdded: (name: string) => void;
-  onCancel: () => void;
+  /** The variable to change; without it, a new one. */
+  name?: string;
+  /** Its value, when revealed. */
+  value?: string;
+  onSaved: (name: string) => void;
+  onClose: () => void;
 }) {
   const set = useSetOrgVariable();
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+  const [name, setName] = useState(existing ?? "");
+  const [value, setValue] = useState(current ?? "");
   const v = useValidation();
   const nameError = v.required(!name, "Enter a name, like API_KEY.");
   return (
-    <form
-      ref={v.form}
-      aria-label="Add a variable"
-      className="flex flex-wrap items-center gap-2.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!v.check(!!name)) return;
-        set.mutate(
-          { key: name, value },
-          {
-            onSuccess: (v) => {
-              setName("");
-              setValue("");
-              onAdded(v.key);
-            },
-          },
-        );
-      }}
+    <Dialog
+      title={existing ? `Change ${existing}` : "Add variable"}
+      onClose={onClose}
     >
-      <input
-        aria-label="Name"
-        placeholder="NAME"
-        value={name}
-        onChange={(e) => setName(e.target.value.toUpperCase())}
-        spellCheck={false}
-        aria-invalid={!!nameError}
-        className={`field w-48 font-mono ${nameError ? "border-fail" : ""}`}
-      />
-      <input
-        aria-label="Value"
-        placeholder="value"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        spellCheck={false}
-        className="field min-w-0 flex-[1_1_220px] font-mono"
-      />
-      <Act
-        type="submit"
-        cli={`dock org env set ${name || "NAME"}=…`}
-        disabled={set.isPending}
+      <form
+        ref={v.form}
+        className="flex flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!v.check(!!name)) return;
+          set.mutate(
+            { key: name, value },
+            { onSuccess: (r) => onSaved(r.key) },
+          );
+        }}
       >
-        Add
-      </Act>
-      <Button onClick={onCancel}>Cancel</Button>
-      {nameError && (
-        <span role="alert" className="text-xs text-fail">
-          {nameError}
-        </span>
-      )}
-      <ErrorText error={set.error} />
-    </form>
+        <Fields>
+          {!existing && (
+            <Field label="Name" error={nameError}>
+              <input
+                placeholder="API_KEY"
+                value={name}
+                onChange={(e) => setName(e.target.value.toUpperCase())}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={!!nameError}
+                className={`field w-full font-mono ${nameError ? "border-fail" : ""}`}
+              />
+            </Field>
+          )}
+          <Field label={existing ? "New value" : "Value"}>
+            <textarea
+              rows={3}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.shiftKey) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+              spellCheck={false}
+              autoComplete="off"
+              className="field w-full font-mono"
+            />
+          </Field>
+        </Fields>
+        <Footer
+          submit={existing ? "Save" : "Add variable"}
+          pending={set.isPending}
+          error={set.error}
+          cli={[`dock org env set ${name || "NAME"}=…`]}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
   );
 }

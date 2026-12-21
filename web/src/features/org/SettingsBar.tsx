@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { queries, useIsAdmin } from "../../data/queries";
 import { useOrg } from "../../shell/location";
@@ -119,13 +119,16 @@ export function OrgSettingsBar({ actions }: { actions?: ReactNode }) {
 
 /**
  * The column of sections, grouped, with counts (members, tokens, archived
- * projects) and a mark on a connection that is failing. Admin-only
+ * projects) and a mark on a connection that is failing; on a phone, one
+ * select over the page. Admin-only
  * sections are hidden from everyone else, and their counts aren't loaded
  * for them.
  */
 export function OrgSettingsColumn() {
   const org = useOrg();
   const admin = useIsAdmin();
+  const current = useCurrentSection();
+  const navigate = useNavigate();
   const members = useQuery({ ...orgQueries.members(), enabled: admin }).data;
   const tokens = useQuery({ ...queries.tokens(), enabled: admin }).data;
   const alerts = useOrgOpenAlerts();
@@ -139,7 +142,7 @@ export function OrgSettingsColumn() {
     ...queries.archivedProjects(),
     enabled: admin,
   }).data;
-  const marks: Partial<Record<Section["to"], ReactNode>> = {
+  const marks: Partial<Record<Section["to"], string | number>> = {
     "/$org/settings/members": members?.length,
     "/$org/settings/archived": archived?.length || undefined,
     "/$org/settings/tokens": tokens?.filter((t) => !t.revoked_at).length,
@@ -152,20 +155,46 @@ export function OrgSettingsColumn() {
       ? "!"
       : undefined,
   };
+  const groups = settingsGroups
+    .map((g) => ({
+      label: g.label,
+      sections: g.sections.filter((s) => admin || !s.admin),
+    }))
+    .filter((g) => g.sections.length > 0);
   return (
     <nav
       aria-label="Organization settings"
-      className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 md:sticky md:top-(--shell-top) md:block md:max-h-[calc(100vh-var(--shell-top))] md:self-start md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-4"
+      className="border-b border-line px-4 py-2 md:sticky md:top-(--shell-top) md:max-h-[calc(100vh-var(--shell-top))] md:self-start md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-4"
     >
-      {settingsGroups.map((g) => {
-        const shown = g.sections.filter((s) => admin || !s.admin);
-        if (shown.length === 0) return null;
+      <select
+        aria-label="Settings section"
+        className="field w-full md:hidden"
+        value={current?.to}
+        onChange={(e) => {
+          const next = groups
+            .flatMap((g) => g.sections)
+            .find((s) => s.to === e.target.value);
+          if (next) void navigate({ to: next.to, params: { org } });
+        }}
+      >
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.sections.map((s) => (
+              <option key={s.to} value={s.to}>
+                {s.label}
+                {marks[s.to] ? ` (${marks[s.to]})` : ""}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {groups.map((g) => {
         return (
-          <div key={g.label} className="flex gap-1 md:mb-3 md:block">
-            <div className="hidden px-2 pb-1 text-xs font-semibold text-sec md:block">
+          <div key={g.label} className="mb-3 max-md:hidden">
+            <div className="px-2 pb-1 text-xs font-semibold text-sec">
               {g.label}
             </div>
-            {shown.map((s) => {
+            {g.sections.map((s) => {
               const mark = marks[s.to];
               return (
                 <Link

@@ -6,10 +6,20 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 import { useIsAdmin, useOrgs, useSession } from "../../data/queries";
 import { useOrg } from "../../shell/location";
-import { Act, ErrorText, Page, PageBar, SectionHead } from "../../ui/kit";
+import { Dialog } from "../../ui/Dialog";
+import {
+  Act,
+  Button,
+  Check,
+  ErrorText,
+  Page,
+  PageBar,
+  SectionHead,
+} from "../../ui/kit";
+import { notify } from "../../ui/notice";
 import { AccessView } from "../access/AccessView";
 import { ShadowNote } from "../access/ShadowNote";
-import { useValidation } from "../create/form";
+import { Footer, Saved, useValidation } from "../create/form";
 import { roleNote } from "../org/data";
 import { useOwnTokens } from "../tokens/data";
 import { TokenTable } from "../tokens/TokenTable";
@@ -47,6 +57,15 @@ export function AccountPage() {
             <>
               <dt>Email</dt>
               <dd>{me.email}</dd>
+            </>
+          )}
+          {me.kind === "user" && (
+            <>
+              <dt>Password</dt>
+              <dd>
+                <ChangePassword />
+              </dd>
+              <EmailRow />
             </>
           )}
           {me.org && (
@@ -97,11 +116,9 @@ export function AccountPage() {
         {me.kind === "user" ? (
           <>
             <TwoFactorSection />
-            <MyAccess />
-            <MyAgents />
             <OwnTokens />
-            <ChangePassword />
-            <EmailSection />
+            <MyAgents />
+            <MyAccess />
           </>
         ) : (
           <p className="text-mut">
@@ -141,27 +158,18 @@ function NameField({ name }: { name: string }) {
         autoComplete="name"
         className="field w-[260px] py-[5px]"
       />
-      <Act
-        small
-        primary
-        type="submit"
-        cli={`dock me name "${next || "<name>"}"`}
-        disabled={!changed || !next || update.isPending}
-        reason={
-          update.isPending || (update.isSuccess && !changed)
-            ? undefined
-            : !next
-              ? "type a name"
-              : "nothing changed yet"
-        }
-      >
-        Save
-      </Act>
-      {update.isSuccess && !changed && (
-        <span className="text-ok">
-          <span aria-hidden>✓</span> Saved
-        </span>
+      {changed && (
+        <Act
+          small
+          primary
+          type="submit"
+          cli={`dock me name "${next || "<name>"}"`}
+          disabled={!next || update.isPending}
+        >
+          Save
+        </Act>
       )}
+      <Saved ok={update.isSuccess && !changed} />
       <ErrorText error={update.error} />
     </form>
   );
@@ -221,36 +229,68 @@ function OwnTokens() {
   );
 }
 
-function EmailSection() {
+function EmailRow() {
   const mine = useQuery(myEmailQuery()).data;
   const set = useSetMyEmail();
   if (!mine) return null;
-  const on = mine.access_requests;
   return (
-    <section aria-labelledby="my-email" className="flex flex-col gap-3">
-      <SectionHead id="my-email">Email</SectionHead>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span>Access requests</span>
-        <span className={on ? "text-ok" : "text-mut"}>{on ? "on" : "off"}</span>
-        <Act
-          small
-          cli={`dock me email access-requests ${on ? "off" : "on"}`}
-          disabled={set.isPending}
-          onClick={() => set.mutate({ access_requests: !on })}
-        >
-          Turn {on ? "off" : "on"}
-        </Act>
-      </div>
-      <p className="text-mut">
-        As an admin, a mail when an access request waits for you. Security
-        notices about your sign-in always come.
-      </p>
-      <ErrorText error={set.error} />
-    </section>
+    <>
+      <dt>Emails</dt>
+      <dd>
+        <span className="flex flex-wrap items-center gap-2">
+          <Check
+            label="When an access request waits for me to decide"
+            title={`dock me email access-requests ${mine.access_requests ? "off" : "on"}`}
+            checked={mine.access_requests}
+            disabled={set.isPending}
+            onChange={(access_requests) => set.mutate({ access_requests })}
+          />
+          <Saved ok={set.isSuccess} />
+        </span>
+        <span className="block text-xs text-mut">
+          Security notices about your sign-in always come.
+        </span>
+        <ErrorText error={set.error} />
+      </dd>
+    </>
   );
 }
 
 function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [ended, setEnded] = useState(false);
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Button small onClick={() => setOpen(true)}>
+        Change password
+      </Button>
+      {ended && (
+        <span className="text-mut">
+          Your other sessions and <code>dock login</code> tokens ended; log in
+          to the CLI again.
+        </span>
+      )}
+      {open && (
+        <PasswordDialog
+          onDone={() => {
+            setOpen(false);
+            setEnded(true);
+            notify("Changed your password");
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </span>
+  );
+}
+
+function PasswordDialog({
+  onDone,
+  onClose,
+}: {
+  onDone: () => void;
+  onClose: () => void;
+}) {
   const change = useChangePassword();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -272,8 +312,7 @@ function ChangePassword() {
   };
 
   return (
-    <section aria-labelledby="password" className="flex flex-col gap-3">
-      <SectionHead id="password">Change password</SectionHead>
+    <Dialog title="Change password" onClose={onClose}>
       <form
         ref={v.form}
         className="flex flex-col gap-3"
@@ -282,13 +321,7 @@ function ChangePassword() {
           if (change.isPending || !v.check(ready)) return;
           change.mutate(
             { current_password: current, new_password: next },
-            {
-              onSuccess: () => {
-                setCurrent("");
-                setNext("");
-                setAgain("");
-              },
-            },
+            { onSuccess: onDone },
           );
         }}
       >
@@ -312,33 +345,23 @@ function ChangePassword() {
           error={againError}
           onChange={edit(setAgain)}
         />
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn pri" disabled={change.isPending}>
-            Change password
-          </button>
-          {!change.isSuccess && (
-            <span className="text-xs text-fail">
-              {v.problem(
-                [
-                  !current && "your current password",
-                  !next && "a new password",
-                ],
-                short || mismatch || (!!next && !again),
-              )}
-            </span>
+        <p className="text-xs text-mut">
+          Ends your other sessions and your <code>dock login</code> tokens.
+        </p>
+        <Footer
+          className="mt-1"
+          submit="Change password"
+          pending={change.isPending}
+          problem={v.problem(
+            [!current && "your current password", !next && "a new password"],
+            short || mismatch || (!!next && !again),
           )}
-          {change.isSuccess && (
-            <span>
-              <span className="text-ok">✓</span> Changed. Your other sessions
-              and <span className="font-mono">dock login</span> tokens ended;
-              log in to the CLI again with{" "}
-              <span className="font-mono">dock login</span>.
-            </span>
-          )}
-          <ErrorText error={change.error} />
-        </div>
+          error={change.error}
+          cli={["dock me password"]}
+          onClose={onClose}
+        />
       </form>
-    </section>
+    </Dialog>
   );
 }
 
@@ -358,7 +381,7 @@ function Password({
   autoComplete?: string;
 }) {
   return (
-    <label className="flex max-w-[360px] flex-col gap-1.5">
+    <label className="flex flex-col gap-1.5">
       <span>
         {label} {note && <span className="text-xs text-faint">{note}</span>}
       </span>

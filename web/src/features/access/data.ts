@@ -215,7 +215,7 @@ export const useRevokeGrant = () =>
     (id: number) =>
       done(api.DELETE("/api/v1/grants/{id}", { params: { path: { id } } })),
     touched,
-    () => "Ended the grant",
+    () => "Removed the role",
   );
 
 /** A grant's place in words: "the org", "shop", "shop/staging (other)". */

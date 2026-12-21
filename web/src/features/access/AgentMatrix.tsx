@@ -1,18 +1,27 @@
 import { useState } from "react";
 import type { components } from "../../api/schema";
-import { Act, ErrorText } from "../../ui/kit";
+import { plural } from "../../ui/format";
+import { Act, Button, ErrorText } from "../../ui/kit";
+import { Choice } from "../create/form";
 import { useRoles } from "./data";
 
 // What agents may use (ADR 0080, phase 6), as a matrix: a person's agent
 
 type Setting = components["schemas"]["AgentSetting"];
 const kinds = ["production", "other", "previews"] as const;
+type Kind = (typeof kinds)[number];
+const kindLabel: Record<Kind, string> = {
+  production: "Production",
+  other: "Other environments",
+  previews: "Previews",
+};
 
 /**
  * The editable matrix: an area role per row, an environment kind per
  * column, each a level (off, its own, all) and, for areas whose changes
- * can ask first (the role's asks), ask. Save sends the changed cells;
- * cli is each one's command.
+ * can ask first (the role's asks), ask. On a phone one kind shows at a
+ * time. Save, in a bar that stays in view while something changed, sends
+ * the changed cells; cli is each one's command.
  */
 export function AgentMatrix({
   saved,
@@ -29,6 +38,7 @@ export function AgentMatrix({
 }) {
   const roles = useRoles();
   const [cells, setCells] = useState<Setting[]>(saved);
+  const [kind, setKind] = useState<Kind>("production");
   const levelsOf = (area: string) => {
     const r = roles.find((x) => x.key === area);
     return (r?.levels ?? []).map((l) => l.name || "yes").filter(Boolean);
@@ -43,13 +53,24 @@ export function AgentMatrix({
   const areas = [...new Set(cells.map((c) => c.area))];
   const asks = (area: string) => !!roles.find((r) => r.key === area)?.asks;
   return (
-    <>
-      <table>
+    <div className="flex flex-col">
+      <div className="mb-2 sm:hidden">
+        <Choice
+          label="Environments"
+          name="agent-kind"
+          value={kind}
+          options={kinds.map((k) => [k, k] as const)}
+          onChange={setKind}
+        />
+      </div>
+      <table className="border-t border-line">
         <thead>
           <tr>
             <th>Area</th>
             {kinds.map((k) => (
-              <th key={k}>{k}</th>
+              <th key={k} className={k === kind ? "" : "max-sm:hidden"}>
+                {kindLabel[k]}
+              </th>
             ))}
           </tr>
         </thead>
@@ -64,9 +85,10 @@ export function AgentMatrix({
                   (c) => c.area === area && c.kind === k,
                 );
                 const c = cells[i];
-                if (!c) return <td key={k} />;
+                const hidden = k === kind ? "" : "max-sm:hidden";
+                if (!c) return <td key={k} className={hidden} />;
                 return (
-                  <td key={k} className="py-1.5">
+                  <td key={k} className={`py-1.5 ${hidden}`}>
                     <span className="flex items-center gap-2">
                       <select
                         className="field w-28"
@@ -103,17 +125,27 @@ export function AgentMatrix({
           ))}
         </tbody>
       </table>
-      <div>
-        <Act
-          primary
-          cli={cli || "dock agent set AREA=LEVEL --kinds KIND"}
-          disabled={changed.length === 0 || pending}
-          onClick={() => onSave(changed)}
-        >
-          Save
-        </Act>
-      </div>
-      {error && <ErrorText error={error} />}
-    </>
+      {(changed.length > 0 || error) && (
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-page py-3">
+          <span className="text-warn-text">
+            {plural(changed.length, "change")} not saved
+          </span>
+          <ErrorText error={error} />
+          <span className="ml-auto flex gap-2">
+            <Button disabled={pending} onClick={() => setCells(saved)}>
+              Discard
+            </Button>
+            <Act
+              primary
+              cli={cli}
+              disabled={pending || changed.length === 0}
+              onClick={() => onSave(changed)}
+            >
+              Save
+            </Act>
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

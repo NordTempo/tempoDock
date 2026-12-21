@@ -1,8 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTokens } from "../../data/queries";
+import { useShortcuts } from "../../shell/keys";
+import { useOrg } from "../../shell/location";
 import { until } from "../../ui/format";
-import { Act, Button, ErrorText, Page } from "../../ui/kit";
+import { Act, Button, ErrorText, Page, Panel } from "../../ui/kit";
+import { Field } from "../create/form";
 import { orgQueries } from "../org/data";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import {
@@ -16,7 +20,7 @@ import {
   useRevokeGrant,
   useRoleName,
 } from "./data";
-import { GrantForm } from "./GrantForm";
+import { GrantDialog } from "./GrantDialog";
 
 // Settings › Data access (ADR 0115): who can read or change the data in
 
@@ -40,81 +44,124 @@ export function DataAccessPage() {
   const roleName = useRoleName();
   const revoke = useRevokeGrant();
   const [all, setAll] = useState(false);
+  const [giving, setGiving] = useState(false);
+  const org = useOrg();
+  useShortcuts([
+    { key: "n", label: "give data access", run: () => setGiving(true) },
+  ]);
   const shown = all ? grants : grants.slice(0, shownRows);
   return (
     <>
-      <OrgSettingsBar />
+      <OrgSettingsBar
+        actions={
+          <Button primary onClick={() => setGiving(true)}>
+            Give access <kbd>N</kbd>
+          </Button>
+        }
+      />
       <Page>
-        <section aria-label="Who has data access" className="overflow-x-auto">
-          <table>
-            <thead>
-              <tr>
-                <th>Who</th>
-                <th>Level</th>
-                <th>Sensitive columns</th>
-                <th>Approves changes</th>
-                <th>On</th>
-                <th>From</th>
-                <th aria-label="End" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((g) => (
-                <tr key={g.grant.id}>
-                  <td className="py-2">
-                    {g.holder_kind === "token" ? `◇ ${g.holder}` : g.holder}
-                  </td>
-                  <td className="py-2">
-                    {g.level === "none" ? (
-                      <span className="text-faint">-</span>
-                    ) : g.level === "write" && g.sensitive ? (
-                      "full"
-                    ) : (
-                      g.level
-                    )}
-                  </td>
-                  <td className="py-2">
-                    {g.sensitive ? (
-                      "visible"
-                    ) : (
-                      <span className="text-faint">masked</span>
-                    )}
-                  </td>
-                  <td className="py-2">
-                    {g.approve ? "yes" : <span className="text-faint">no</span>}
-                  </td>
-                  <td className="py-2 text-sec">
-                    {grantPlace(g.grant)}
-                    {g.grant.expires_at && (
-                      <span
-                        className="text-mut"
-                        title={new Date(g.grant.expires_at).toLocaleString()}
-                      >
-                        {" "}
-                        for {until(g.grant.expires_at)}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 text-mut" title={g.grant.role}>
-                    {roleName(g.grant.role)}
-                    {g.grant.via === "data policy" && " (from the old policy)"}
-                  </td>
-                  <td className="py-2 text-right">
-                    {endsHere(g.grant) && (
-                      <Act
-                        small
-                        cli={`dock grant revoke ${g.grant.id}`}
-                        disabled={revoke.isPending}
-                        onClick={() => revoke.mutate(g.grant.id)}
-                      >
-                        End
-                      </Act>
-                    )}
-                  </td>
+        <section aria-label="Who has data access">
+          <Panel>
+            <table>
+              <thead>
+                <tr>
+                  <th>Who</th>
+                  <th>Level</th>
+                  <th className="max-sm:hidden">Sensitive columns</th>
+                  <th className="max-sm:hidden">Approves changes</th>
+                  <th className="max-sm:hidden">On</th>
+                  <th className="max-sm:hidden">From</th>
+                  <th aria-label="Remove" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {shown.map((g) => (
+                  <tr key={g.grant.id}>
+                    <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+                      {g.holder_kind === "group" ? (
+                        <Link
+                          to="/$org/settings/groups"
+                          params={{ org }}
+                          search={{ group: g.holder }}
+                          className="hover:underline"
+                        >
+                          {g.holder}
+                        </Link>
+                      ) : g.holder_kind === "token" ? (
+                        `◇ ${g.holder}`
+                      ) : (
+                        g.holder
+                      )}
+                      <span className="block text-2xs text-mut sm:hidden">
+                        {[
+                          grantPlace(g.grant),
+                          g.sensitive && "sensitive columns",
+                          g.approve && "approves changes",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </td>
+                    <td className="py-2">
+                      {g.level === "none" ? (
+                        <span className="text-faint">-</span>
+                      ) : g.level === "write" && g.sensitive ? (
+                        "full"
+                      ) : (
+                        g.level
+                      )}
+                    </td>
+                    <td className="py-2 max-sm:hidden">
+                      {g.sensitive ? (
+                        "visible"
+                      ) : (
+                        <span className="text-faint">masked</span>
+                      )}
+                    </td>
+                    <td className="py-2 max-sm:hidden">
+                      {g.approve ? (
+                        "yes"
+                      ) : (
+                        <span className="text-faint">no</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-sec max-sm:hidden">
+                      {grantPlace(g.grant)}
+                      {g.grant.expires_at && (
+                        <span
+                          className="text-mut"
+                          title={new Date(g.grant.expires_at).toLocaleString()}
+                        >
+                          {" "}
+                          for {until(g.grant.expires_at)}
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className="py-2 text-mut max-sm:hidden"
+                      title={g.grant.role}
+                    >
+                      {roleName(g.grant.role)}
+                      {g.grant.via === "data policy" &&
+                        " (from the old policy)"}
+                    </td>
+                    <td className="py-1.5 text-right sm:w-full">
+                      {endsHere(g.grant) && (
+                        <Act
+                          small
+                          cli={`dock grant revoke ${g.grant.id}`}
+                          disabled={revoke.isPending}
+                          onClick={() => revoke.mutate(g.grant.id)}
+                        >
+                          Remove
+                        </Act>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
           {shown.length < grants.length && (
             <Button small className="mt-2" onClick={() => setAll(true)}>
               Show all {grants.length}
@@ -128,7 +175,7 @@ export function DataAccessPage() {
           {revoke.error && <ErrorText error={revoke.error} />}
         </section>
 
-        <GiveDataAccess />
+        {giving && <GiveDataAccess onClose={() => setGiving(false)} />}
 
         <details className="max-w-[760px] text-sec">
           <summary className="w-fit cursor-pointer">
@@ -163,7 +210,7 @@ export function DataAccessPage() {
   );
 }
 
-function GiveDataAccess() {
+function GiveDataAccess({ onClose }: { onClose: () => void }) {
   const groups = useGroups();
   const members = useSuspenseQuery(orgQueries.members()).data;
   const tokens = useTokens().filter(
@@ -195,11 +242,26 @@ function GiveDataAccess() {
         ? `dock grant ${name}`
         : `dock token grant ${name}`;
   return (
-    <section aria-label="Give data access" className="flex flex-col gap-2.5">
-      <label className="flex w-fit flex-col gap-1.5">
-        <span className="text-xs text-faint">Give data access to</span>
+    <GrantDialog
+      title="Give data access"
+      cli={cli}
+      only={dataRoles}
+      pending={action.isPending}
+      error={action.error}
+      blocked={!picked}
+      onGrant={(grant) => {
+        const closing = { onSuccess: onClose };
+        if (kind === "group")
+          grantGroup.mutate({ group: name, grant }, closing);
+        else if (kind === "person")
+          grantMember.mutate({ member: name, grant }, closing);
+        else grantAgent.mutate({ token: name, grant }, closing);
+      }}
+      onClose={onClose}
+    >
+      <Field label="Who">
         <select
-          className="field"
+          className="field w-full"
           value={picked}
           onChange={(e) => setHolder(e.target.value as Holder)}
         >
@@ -228,23 +290,8 @@ function GiveDataAccess() {
             </optgroup>
           )}
         </select>
-      </label>
-      {picked && (
-        <GrantForm
-          key={picked}
-          cli={cli}
-          only={dataRoles}
-          pending={action.isPending}
-          error={action.error}
-          onGrant={(grant) => {
-            if (kind === "group") grantGroup.mutate({ group: name, grant });
-            else if (kind === "person")
-              grantMember.mutate({ member: name, grant });
-            else grantAgent.mutate({ token: name, grant });
-          }}
-        />
-      )}
-    </section>
+      </Field>
+    </GrantDialog>
   );
 }
 

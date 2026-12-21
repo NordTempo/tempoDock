@@ -37,14 +37,31 @@ export function ArchivedPage() {
         ) : (
           <Panel>
             <table>
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th className="max-sm:hidden">Archived</th>
+                  <th />
+                </tr>
+              </thead>
               <tbody>
                 {archived.data.map((p) => (
                   <tr key={p.id}>
-                    <td className="py-2.5 font-mono">{p.name}</td>
-                    <td className="py-2.5 text-mut" title={p.archived_at}>
-                      {p.archived_at && `archived ${ago(p.archived_at)}`}
+                    <td className="py-2.5 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+                      {p.name}
+                      {p.archived_at && (
+                        <span className="block font-sans text-2xs text-mut sm:hidden">
+                          archived {ago(p.archived_at)}
+                        </span>
+                      )}
                     </td>
-                    <td className="py-1.5">
+                    <td
+                      className="py-2.5 text-mut max-sm:hidden"
+                      title={p.archived_at}
+                    >
+                      {p.archived_at && ago(p.archived_at)}
+                    </td>
+                    <td className="py-1.5 sm:w-full">
                       <div className="flex justify-end">
                         <ArchivedActions project={p} />
                       </div>
