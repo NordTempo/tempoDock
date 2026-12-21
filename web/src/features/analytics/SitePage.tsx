@@ -1,5 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from "@tanstack/react-router";
 import { createContext, useContext, useState } from "react";
 import { canDeploy, useSession } from "../../data/queries";
 import { useOrg } from "../../shell/location";
@@ -40,6 +46,14 @@ const views = [
   ["Settings", "/$org/analytics/$project/$site/settings"],
 ] as const;
 
+/** Scrolls a strip of links sideways so the current one shows. */
+function showCurrent(strip: HTMLElement | null) {
+  const current = strip?.querySelector("[aria-current=page]");
+  if (!strip || !current) return;
+  const at = current.getBoundingClientRect();
+  strip.scrollLeft += at.left - (strip.clientWidth - at.width) / 2;
+}
+
 type SiteView = {
   project: string;
   site: Site;
@@ -78,6 +92,7 @@ export function SitePage({
   }).data;
   const [labels, setLabels] = useState<Record<string, string>>({});
   const checklist = useChecklist(project, name);
+  const path = useLocation({ select: (l) => l.pathname });
   const onSettings = !!useMatch({
     from: "/_app/$org/analytics/$project/$site/settings",
     shouldThrow: false,
@@ -186,8 +201,10 @@ export function SitePage({
         </nav>
         <Page>
           <nav
+            key={path}
+            ref={showCurrent}
             aria-label="Site"
-            className="-mx-4 flex gap-3 overflow-x-auto whitespace-nowrap px-4 text-sm sm:hidden"
+            className="-mx-4 -mt-3 flex gap-4 overflow-x-auto border-b border-line px-4 whitespace-nowrap sm:hidden"
           >
             {views.map(([label, to]) => (
               <Link
@@ -199,7 +216,7 @@ export function SitePage({
                   exact: to === views[0][1],
                   includeSearch: false,
                 }}
-                className="shrink-0 text-mut aria-[current=page]:text-fg"
+                className="flex min-h-10 shrink-0 items-center border-b-2 border-transparent text-mut aria-[current=page]:border-fg aria-[current=page]:text-fg"
               >
                 {label}
               </Link>

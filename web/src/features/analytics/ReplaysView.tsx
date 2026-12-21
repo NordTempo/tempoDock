@@ -92,9 +92,9 @@ export function ReplaysView({
         </p>
       )}
       {!data.recording && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-warn-text">
-          Session replay is off for this site. Field values are always masked
-          when it's on.
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sec">
+          Session replay is off for this site. It records what visitors do, with
+          field values always masked.
           <Link
             to="/$org/analytics/$project/$site/settings"
             params={{ org, project, site: site.name }}

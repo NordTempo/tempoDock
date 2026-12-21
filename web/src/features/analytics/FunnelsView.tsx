@@ -2,7 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
-import { Act, Button, Confirm, ErrorText } from "../../ui/kit";
+import {
+  Act,
+  Button,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+} from "../../ui/kit";
 import { shellQuote } from "../../ui/shellQuote";
 import {
   type Filter,
@@ -51,40 +58,46 @@ export function FunnelsView({
   const current = funnels.find((f) => f.name === selected) ?? funnels[0];
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        {funnels.map((f) => (
-          <button
-            key={f.name}
-            type="button"
-            aria-pressed={f === current}
-            className={`min-h-[24px] ${f === current ? "font-semibold text-fg" : "text-mut hover:text-fg"}`}
-            onClick={() => onSelect(f.name)}
-          >
-            {f.name}
-          </button>
-        ))}
-        {canEdit && !editing && current && (
-          <span className="flex gap-2">
-            <Button small onClick={() => setEditing(current)}>
-              Edit
-            </Button>
-            <Act
-              small
-              danger
-              cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
-              disabled={remove.isPending}
-              onClick={() => setAsking(true)}
-            >
-              Remove
-            </Act>
+      {!editing && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="seg">
+            {funnels.map((f) => (
+              <button
+                key={f.name}
+                type="button"
+                aria-pressed={f === current}
+                onClick={() => onSelect(f.name)}
+              >
+                {f.name}
+              </button>
+            ))}
           </span>
-        )}
-        {canEdit && !editing && (
-          <Button small onClick={() => setEditing("new")}>
-            New funnel
-          </Button>
-        )}
-      </div>
+          {canEdit && (
+            <span className="ml-auto flex items-center gap-2">
+              {current && (
+                <Button onClick={() => setEditing(current)}>Edit steps</Button>
+              )}
+              <Button primary={!current} onClick={() => setEditing("new")}>
+                New funnel
+              </Button>
+              {current && (
+                <MoreMenu>
+                  {(close) => (
+                    <MoreItem
+                      close={close}
+                      danger
+                      cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
+                      onClick={() => setAsking(true)}
+                    >
+                      Remove {current.name}
+                    </MoreItem>
+                  )}
+                </MoreMenu>
+              )}
+            </span>
+          )}
+        </div>
+      )}
       {editing ? (
         <Editor
           project={project}
@@ -177,14 +190,10 @@ function Chart({
       {!data.store_online && (
         <p className="text-warn-text">{data.store_error}</p>
       )}
-      <ol
-        className="grid gap-3"
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(steps.length, 1)}, minmax(0, 1fr))`,
-        }}
-      >
+      <ol className="grid gap-x-3 gap-y-5 sm:auto-cols-fr sm:grid-flow-col">
         {steps.map((s, i) => {
           const prev = i > 0 ? steps[i - 1]?.sessions : undefined;
+          const share = `${first ? (s.sessions / first) * 100 : 0}%`;
           return (
             <li
               key={`${s.kind}:${s.match}`}
@@ -194,20 +203,25 @@ function Chart({
                 {i + 1}. <span className="text-mut">{s.kind}</span>{" "}
                 <span className="font-mono">{s.match}</span>
               </span>
-              <div className="relative h-36 rounded-ctl bg-hover">
+              <div
+                className="relative rounded-ctl bg-hover max-sm:h-4 sm:h-36"
+                title={`${count(s.sessions)} visits`}
+              >
                 <div
-                  className="absolute inset-x-0 bottom-0 rounded-ctl bg-info/40"
-                  style={{
-                    height: `${first ? (s.sessions / first) * 100 : 0}%`,
-                    minHeight: s.sessions > 0 ? 8 : 0,
-                  }}
-                  title={`${count(s.sessions)} visits`}
+                  className="absolute bottom-0 left-0 rounded-ctl bg-info/40 max-sm:h-full sm:hidden"
+                  style={{ width: share, minWidth: s.sessions > 0 ? 8 : 0 }}
+                />
+                <div
+                  className="absolute inset-x-0 bottom-0 rounded-ctl bg-info/40 max-sm:hidden"
+                  style={{ height: share, minHeight: s.sessions > 0 ? 8 : 0 }}
                 />
               </div>
               <span className="text-sm font-semibold tabular-nums">
                 {count(s.sessions)}
               </span>
-              <span className="truncate text-xs text-mut tabular-nums">
+              <span
+                className={`truncate text-xs text-mut tabular-nums ${prev ? "" : "max-sm:hidden"}`}
+              >
                 {prev !== undefined && prev > 0 && first > 0
                   ? `${pct(s.sessions, prev)} of step ${i} · ${pct(s.sessions, first)} overall`
                   : "\u00a0"}
@@ -331,6 +345,7 @@ function Editor({
       <div className="flex gap-2">
         <Act
           type="submit"
+          primary
           cli={cli}
           disabled={!ready || add.isPending || remove.isPending}
         >
