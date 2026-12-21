@@ -2,11 +2,22 @@ import { useState } from "react";
 import { useAddServer } from "../../data/mutations";
 import { useServers } from "../../data/queries";
 import type { AddedServer, NewServer, ServerStatus } from "../../data/types";
-import { useKeydown } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
 import { until } from "../../ui/format";
-import { Button, Check, CopyButton, ErrorText, StateText } from "../../ui/kit";
+import { Button, Check, CopyButton, StateText } from "../../ui/kit";
 import { serverState } from "../../ui/status";
-import { useValidation } from "../create/form";
+import {
+  autofocus,
+  Field,
+  Fields,
+  Footer,
+  Group,
+  input,
+  invalid,
+  nameProblem,
+  toName,
+  useValidation,
+} from "../create/form";
 
 const blank: NewServer = {
   name: "",
@@ -27,92 +38,84 @@ const cliOf = (f: NewServer) =>
     .join(" ");
 
 /**
- * Admin form to add a server: name, the kinds it accepts and whether it
- * builds images. Once added it shows the install command and join token
- * (once), then follows the new server from joining to online.
+ * Add a server: a dialog for its name, the kinds it accepts and whether it
+ * builds images, then, on the page itself so a stray Escape can't lose
+ * them, the install command and join token (shown once), following the
+ * new server from joining to online.
  */
 export function AddServer({ onClose }: { onClose: () => void }) {
   const add = useAddServer();
+  const servers = useServers();
   const [form, setForm] = useState(blank);
   const set = (patch: Partial<NewServer>) =>
     setForm((f) => ({ ...f, ...patch }));
-  useKeydown((event) => {
-    if (event.key === "Escape" && !add.data) onClose();
-  });
-
   const v = useValidation();
-  const nameOk = /^[a-z0-9][a-z0-9-]*$/.test(form.name);
+  const problem = nameProblem(
+    "server",
+    form.name,
+    servers.map((s) => s.name),
+  );
   const nameError =
-    v.required(!form.name, "Name the server, like homelab.") ??
-    v.required(
-      !!form.name && !nameOk,
-      "Use lowercase letters, digits and dashes.",
-    );
+    problem ?? v.required(!form.name, "Name the server, like homelab.");
 
   if (add.data) return <Added added={add.data} onDone={onClose} />;
   return (
-    <form
-      ref={v.form}
-      noValidate
-      aria-label="Add a server"
-      className="flex flex-col gap-2 border-y border-line py-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (v.check(nameOk)) add.mutate(form);
-      }}
-    >
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <label className="flex items-center gap-2">
-          <span className="text-mut">Name</span>
-          <input
-            // biome-ignore lint/a11y/noAutofocus: the form opens to be typed into
-            autoFocus
-            required
-            pattern="[a-z0-9][a-z0-9\-]*"
-            title="Lower case letters, digits and dashes"
-            placeholder="homelab"
-            spellCheck={false}
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value.trim() })}
-            aria-invalid={!!nameError}
-            className={`field w-44 font-mono ${nameError ? "border-fail" : ""}`}
-          />
-        </label>
-        <span className="inline-flex flex-wrap items-center gap-x-3">
-          <span className="text-mut">Accepts</span>
-          <Check
-            label="production"
-            checked={form.accepts_production}
-            onChange={(on) => set({ accepts_production: on })}
-          />
-          <Check
-            label="non-production"
-            checked={form.accepts_non_production}
-            onChange={(on) => set({ accepts_non_production: on })}
-          />
-        </span>
-        <Check
-          label="builds images"
-          checked={form.builder}
-          onChange={(on) => set({ builder: on })}
+    <Dialog title="Add server" onClose={onClose}>
+      <form
+        ref={v.form}
+        noValidate
+        aria-label="Add server"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (v.check(!!form.name && !problem)) add.mutate(form);
+        }}
+      >
+        <Fields>
+          <Field label="Name" error={nameError}>
+            <input
+              ref={autofocus}
+              placeholder="homelab"
+              spellCheck={false}
+              autoComplete="off"
+              value={form.name}
+              onChange={(e) => set({ name: toName(e.target.value) })}
+              aria-invalid={!!nameError}
+              className={`${input} ${invalid(nameError)}`}
+            />
+          </Field>
+          <Group label="Accepts">
+            <Check
+              label="production"
+              checked={form.accepts_production}
+              onChange={(on) => set({ accepts_production: on })}
+            />
+            <Check
+              label="non-production"
+              checked={form.accepts_non_production}
+              onChange={(on) => set({ accepts_non_production: on })}
+            />
+          </Group>
+          <Group label="Builder">
+            <Check
+              label="builds images"
+              checked={form.builder}
+              onChange={(on) => set({ builder: on })}
+            />
+          </Group>
+        </Fields>
+        <p className="mt-3 text-xs text-mut">
+          Next you get a command to run on it. All of this can change later.
+        </p>
+        <Footer
+          submit="Add server"
+          pending={add.isPending}
+          problem={v.problem([!form.name && "a name"], !!problem)}
+          error={add.error}
+          cli={[cliOf(form)]}
+          onClose={onClose}
         />
-        <span className="flex gap-2">
-          <Button primary small type="submit" disabled={add.isPending}>
-            Add server
-          </Button>
-          <Button small onClick={onClose}>
-            Cancel
-          </Button>
-        </span>
-      </div>
-      {nameError && (
-        <span role="alert" className="text-xs text-fail">
-          {nameError}
-        </span>
-      )}
-      <code className="font-mono text-2xs text-mut">{cliOf(form)}</code>
-      <ErrorText error={add.error} />
-    </form>
+      </form>
+    </Dialog>
   );
 }
 

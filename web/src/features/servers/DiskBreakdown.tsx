@@ -133,7 +133,7 @@ export function DiskBreakdown({ server }: { server: string }) {
                   <th className="text-right">Disk</th>
                   <th className="text-right">Of used</th>
                   <th className="text-right">Reclaimable</th>
-                  <th className="w-full" />
+                  <th className="w-full max-sm:hidden" />
                 </tr>
               </thead>
               <tbody>
@@ -164,15 +164,20 @@ export function DiskBreakdown({ server }: { server: string }) {
                           {used ? pct((100 * g.bytes) / used) : ""}
                         </td>
                         <Reclaimable bytes={g.reclaimable} />
-                        <td className="text-mut">
+                        <td className="text-mut max-sm:hidden">
                           {plural(g.parts.length, "part")}
                         </td>
                       </tr>
                       {opened &&
                         g.parts.map((p) => (
                           <tr key={`${p.name}/${p.detail ?? ""}`}>
-                            <td className="pl-9 font-mono text-sec">
+                            <td className="pl-9 font-mono text-sec max-sm:pl-5 max-sm:wrap-anywhere max-sm:whitespace-normal">
                               {p.name}
+                              {p.detail && (
+                                <span className="block font-sans text-2xs text-mut sm:hidden">
+                                  {p.detail}
+                                </span>
+                              )}
                             </td>
                             <td className="text-right font-mono text-sec">
                               {size(p.bytes)}
@@ -181,7 +186,9 @@ export function DiskBreakdown({ server }: { server: string }) {
                               {used ? pct((100 * p.bytes) / used) : ""}
                             </td>
                             <Reclaimable bytes={p.reclaimable} />
-                            <td className="text-mut">{p.detail}</td>
+                            <td className="text-mut max-sm:hidden">
+                              {p.detail}
+                            </td>
                           </tr>
                         ))}
                     </Fragment>
@@ -282,13 +289,20 @@ function PruneList({ server, disk }: { server: string; disk: ServerDisk }) {
   };
   const row = (p: DiskPrune) => (
     <tr key={p.target}>
-      <td className="whitespace-nowrap">{pruneTargets[p.target].label}</td>
+      <td className="max-sm:w-full max-sm:whitespace-normal">
+        {pruneTargets[p.target].label}
+        <span className="block text-2xs text-mut sm:hidden">
+          {pruneTargets[p.target].detail}
+        </span>
+      </td>
       <td className="text-right font-mono">
         <span className={p.safe ? "text-warn-text" : undefined}>
           {size(p.bytes)}
         </span>
       </td>
-      <td className="w-full text-mut">{pruneTargets[p.target].detail}</td>
+      <td className="w-full text-mut max-sm:hidden">
+        {pruneTargets[p.target].detail}
+      </td>
       <td className="text-right">{action(p.target, [p.target], p.bytes)}</td>
     </tr>
   );

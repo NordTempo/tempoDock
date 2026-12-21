@@ -1,14 +1,8 @@
-import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import {
-  useRemoveServer,
-  useRevokeServer,
-  useRotateServerKey,
-  useUpdateServer,
-} from "../../data/mutations";
+import { useUpdateServer } from "../../data/mutations";
 import type { Server } from "../../data/types";
-import { ago, plural, until } from "../../ui/format";
-import { Act, Button, Confirm, ErrorText, StateText } from "../../ui/kit";
+import { ago, until } from "../../ui/format";
+import { Act, ErrorText, StateText } from "../../ui/kit";
 import { serverState } from "../../ui/status";
 import { Version } from "./parts";
 
@@ -25,14 +19,13 @@ const none = (text: string) => <span className="text-mut">{text}</span>;
 
 /**
  * How a server is connected to the control plane (status, versions,
- * ingress, key), its base domain, and the admin's revoke and remove: the
- * server page's Network row, opened.
+ * ingress, key) and its base domain: the server page's Network row, opened.
  */
 export function LinkSection({ server: s }: { server: Server }) {
   const ips = s.public_ips ?? [];
   return (
     <div className="flex flex-col gap-2">
-      <dl className="props max-w-[960px] grid-cols-[140px_minmax(0,1fr)]">
+      <dl className="props max-w-[960px] sm:grid-cols-[140px_minmax(0,1fr)]">
         <Fact label="Status">
           <StateText state={serverState(s.status)} />{" "}
           <span className="text-mut">{statusDetail(s)}</span>
@@ -96,7 +89,6 @@ export function LinkSection({ server: s }: { server: Server }) {
           <BaseDomain key={s.base_domain} server={s} />
         </Fact>
       </dl>
-      {!s.local && <Actions server={s} />}
     </div>
   );
 }
@@ -163,9 +155,15 @@ function BaseDomain({ server }: { server: Server }) {
         className="field w-56 py-[3px] font-mono"
       />
       {changed && (
-        <Button small primary type="submit" disabled={update.isPending}>
+        <Act
+          small
+          primary
+          type="submit"
+          cli={`dock server update ${server.name} --base-domain ${domain || '""'}`}
+          disabled={update.isPending}
+        >
           Save
-        </Button>
+        </Act>
       )}
       <span className="text-mut">
         {domain ? (
@@ -174,138 +172,10 @@ function BaseDomain({ server }: { server: Server }) {
             <span className="font-mono">web-shop-staging.{domain}</span>
           </>
         ) : (
-          "none, so services here get no generated hostnames"
+          "none: services here get no generated hostnames"
         )}
       </span>
-      <code className="font-mono text-2xs text-mut">
-        dock server update {server.name} --base-domain {domain || "<domain>"}
-      </code>
       <ErrorText error={update.error} />
     </form>
-  );
-}
-
-type Ask = "rotate" | "revoke" | "remove";
-
-function Actions({ server: s }: { server: Server }) {
-  const rotate = useRotateServerKey();
-  const revoke = useRevokeServer();
-  const remove = useRemoveServer();
-  const navigate = useNavigate();
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const envs = s.environments ? plural(s.environments, "environment") : "";
-  const placed = envs && `${envs} placed here`;
-  const joining = s.status === "joining";
-  const hasKey = s.status !== "revoked" && !joining;
-  const cancel = (reset: () => void) => () => {
-    reset();
-    setAsk(null);
-  };
-  const name = <b className="font-mono font-medium">{s.name}</b>;
-
-  switch (ask) {
-    case "rotate":
-      return (
-        <Confirm
-          action="Rotate key"
-          cli={`dock server rotate-key ${s.name}`}
-          pending={rotate.isPending}
-          error={rotate.error}
-          onConfirm={() =>
-            rotate.mutate(s.name, { onSuccess: () => setAsk(null) })
-          }
-          onCancel={cancel(rotate.reset)}
-        >
-          Give {name} a new link key?{" "}
-          <span className="text-mut">
-            It makes the key itself and reconnects with it within seconds; the
-            old key stops working. Apps keep running.
-          </span>
-        </Confirm>
-      );
-    case "revoke":
-      return (
-        <Confirm
-          danger
-          action={`Revoke ${s.name}`}
-          cli={`dock server revoke ${s.name}`}
-          pending={revoke.isPending}
-          error={revoke.error}
-          onConfirm={() =>
-            revoke.mutate(s.name, { onSuccess: () => setAsk(null) })
-          }
-          onCancel={cancel(revoke.reset)}
-        >
-          Revoke {name}'s key?{" "}
-          <span className="text-mut">
-            It disconnects now and can't connect again until it is added again
-            under this name.{" "}
-            {envs
-              ? `Apps in its ${envs} keep running there, but deploys, logs and domain changes stop.`
-              : "Nothing is placed here."}
-          </span>
-        </Confirm>
-      );
-    case "remove":
-      return (
-        <Confirm
-          danger
-          action={joining ? `Cancel ${s.name}` : `Remove ${s.name}`}
-          cli={`dock server remove ${s.name}`}
-          pending={remove.isPending}
-          error={remove.error}
-          onConfirm={() =>
-            remove.mutate(s.name, {
-              onSuccess: () => navigate({ to: "/console/servers" }),
-            })
-          }
-          onCancel={cancel(remove.reset)}
-        >
-          {joining ? (
-            <>
-              Cancel joining {name}?{" "}
-              <span className="text-mut">Its join token stops working.</span>
-            </>
-          ) : (
-            <>
-              Remove {name}?{" "}
-              <span className="text-mut">
-                Its key and statistics are deleted. To use the machine again,
-                add it as a new server.
-              </span>
-            </>
-          )}
-        </Confirm>
-      );
-  }
-  return (
-    <div className="flex flex-wrap items-start gap-2.5 pt-1">
-      {hasKey && (
-        <Act
-          cli={`dock server rotate-key ${s.name}`}
-          disabled={s.status !== "online"}
-          reason="The server must be online to make a new key"
-          onClick={() => setAsk("rotate")}
-        >
-          Rotate key
-        </Act>
-      )}
-      {hasKey && (
-        <Act
-          cli={`dock server revoke ${s.name}`}
-          onClick={() => setAsk("revoke")}
-        >
-          Revoke key
-        </Act>
-      )}
-      <Act
-        cli={`dock server remove ${s.name}`}
-        disabled={!!placed}
-        reason={placed ? `Remove needs an empty server: ${placed}.` : undefined}
-        onClick={() => setAsk("remove")}
-      >
-        {joining ? "Cancel join" : "Remove server"}
-      </Act>
-    </div>
   );
 }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useServers } from "../../data/queries";
 import { Dialog } from "../../ui/Dialog";
-import { Button, Check, ErrorText } from "../../ui/kit";
+import { Check } from "../../ui/kit";
+import { Footer } from "../create/form";
 import { useAddBuilder } from "./data";
 
 /**
@@ -114,23 +115,18 @@ export default function AddBuilder({ onClose }: { onClose: () => void }) {
           A quarter of its memory (2 to 8 GB), one build at a time; change them
           after. Production builds get production's secrets.
         </p>
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <span className="min-w-0 flex-1">
-            <ErrorText error={add.error} />
-            {none && <span className="text-mut">Pick at least one kind.</span>}
-          </span>
-          <Button type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            primary
-            type="submit"
-            disabled={!server || none || add.isPending}
-            title={`dock builder add ${server || "<server>"}${flags}`}
-          >
-            Add builder
-          </Button>
-        </div>
+        <Footer
+          className="mt-1"
+          submit="Add builder"
+          pending={add.isPending}
+          disabled={!server || none}
+          reason={
+            none ? "Pick at least one kind." : "Pick a server that is online."
+          }
+          error={add.error}
+          cli={[`dock builder add ${server || "<server>"}${flags}`]}
+          onClose={onClose}
+        />
       </form>
     </Dialog>
   );

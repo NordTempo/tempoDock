@@ -4,6 +4,7 @@ import {
   Link,
   Navigate,
   notFound,
+  useLocation,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { ApiError } from "../api/client";
@@ -27,6 +28,10 @@ import {
 } from "../features/servers/inventory";
 import { LinkSection } from "../features/servers/LinkSection";
 import { MemoryBreakdown } from "../features/servers/MemoryBreakdown";
+import {
+  ServerActions,
+  type ServerAsk,
+} from "../features/servers/ServerActions";
 import { useServerSwitches } from "../features/servers/switches";
 import { TunnelSection } from "../features/servers/TunnelSection";
 import { LineChart } from "../features/stats/LineChart";
@@ -48,6 +53,7 @@ import {
   Glyph,
   MoreItem,
   MoreMenu,
+  MoreSeparator,
   Page,
   PageBar,
   Panel,
@@ -113,10 +119,11 @@ function ServerNotFound() {
 /**
  * One server (ADR 0099): its state and what it runs in a sentence, live
  * usage with the range's lines, then one row per section that says its
- * state and opens in place. Drain is a button in the bar, since moving
- * everything off a server is the big thing done here; Rename is in "···".
- * Shell opens a root shell on its own page, for operators, once the
- * Shell section turned it on.
+ * state and opens in place (the address's #section opens one too). Drain
+ * is a button in the bar, since moving everything off a server is the big
+ * thing done here; Rename, the link key and Remove are in "···". Shell
+ * opens a root shell on its own page, for operators; while it is off it
+ * opens the Shell section, which turns it on.
  */
 function ServerPage() {
   const { server: name } = Route.useParams();
@@ -129,7 +136,14 @@ function ServerPage() {
   const { accepts, placement, confirm, error } = switches;
   const operator = useIsOperator();
   const [renaming, setRenaming] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [ask, setAsk] = useState<ServerAsk>();
+  const hash = useLocation({ select: (l) => l.hash });
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set([hash]));
+  const [seen, setSeen] = useState(hash);
+  if (hash !== seen) {
+    setSeen(hash);
+    setOpen((was) => new Set(was).add(hash));
+  }
   const toggle = (id: string) =>
     setOpen((was) => {
       const next = new Set(was);
@@ -146,10 +160,12 @@ function ServerPage() {
     .filter(Boolean)
     .join(" · ");
   const canDrain = server.status !== "joining";
-  const openDrain = () => {
-    setOpen((was) => new Set(was).add("drain"));
+  const joining = server.status === "joining";
+  const hasKey = !server.local && !joining && server.status !== "revoked";
+  const show = (id: string) => {
+    setOpen((was) => new Set(was).add(id));
     requestAnimationFrame(() =>
-      document.getElementById("drain")?.scrollIntoView({ block: "start" }),
+      document.getElementById(id)?.scrollIntoView({ block: "start" }),
     );
   };
 
@@ -173,12 +189,13 @@ function ServerPage() {
         after={<StateText state={serverState(server.status)} />}
         actions={
           <>
-            {operator && <ShellButton server={server} />}
+            {operator && !joining && (
+              <ShellButton server={server} onSetUp={() => show("shell")} />
+            )}
             {canDrain && (
               <Act
                 cli={`dock server drain ${name}`}
-                disabled={!!server.drain}
-                onClick={openDrain}
+                onClick={() => show("drain")}
               >
                 {server.drain ? "Draining" : "Drain"}
               </Act>
@@ -186,13 +203,45 @@ function ServerPage() {
             {server.id > 0 && (
               <MoreMenu>
                 {(close) => (
-                  <MoreItem
-                    close={close}
-                    cli={`dock server rename ${name} <name>`}
-                    onClick={() => setRenaming(true)}
-                  >
-                    Rename…
-                  </MoreItem>
+                  <>
+                    <MoreItem
+                      close={close}
+                      cli={`dock server rename ${name} <name>`}
+                      onClick={() => setRenaming(true)}
+                    >
+                      Rename…
+                    </MoreItem>
+                    {hasKey && server.status === "online" && (
+                      <MoreItem
+                        close={close}
+                        cli={`dock server rotate-key ${name}`}
+                        onClick={() => setAsk("rotate")}
+                      >
+                        New link key…
+                      </MoreItem>
+                    )}
+                    {!server.local && <MoreSeparator />}
+                    {hasKey && (
+                      <MoreItem
+                        close={close}
+                        danger
+                        cli={`dock server revoke ${name}`}
+                        onClick={() => setAsk("revoke")}
+                      >
+                        Revoke key…
+                      </MoreItem>
+                    )}
+                    {!server.local && (
+                      <MoreItem
+                        close={close}
+                        danger
+                        cli={`dock server remove ${name}`}
+                        onClick={() => setAsk("remove")}
+                      >
+                        {joining ? "Cancel join…" : "Remove server…"}
+                      </MoreItem>
+                    )}
+                  </>
                 )}
               </MoreMenu>
             )}
@@ -203,6 +252,14 @@ function ServerPage() {
         <Suspense fallback={null}>
           <RenameServer server={server} onClose={() => setRenaming(false)} />
         </Suspense>
+      )}
+      {ask && (
+        <ServerActions
+          server={server}
+          ask={ask}
+          onDrain={() => show("drain")}
+          onClose={() => setAsk(undefined)}
+        />
       )}
       <Page>
         <div className="flex flex-col gap-1">
@@ -227,13 +284,15 @@ function ServerPage() {
               />
             </span>
           </div>
-          <History
-            name={name}
-            range={range}
-            usage={server.usage}
-            server={server}
-          />
-          <LiveNote state={server.status === "online" ? live : "lost"} />
+          {!joining && (
+            <History
+              name={name}
+              range={range}
+              usage={server.usage}
+              server={server}
+            />
+          )}
+          {server.status === "online" && <LiveNote state={live} />}
         </section>
 
         <div>
@@ -311,12 +370,11 @@ function ServerPage() {
             onToggle={() => toggle("shell")}
           >
             {switches.shell}
-            <p className="text-mut">
-              {server.shell && `Off ends every open shell on ${name}. `}
-              <span className="font-mono">
-                dock server update {name} --{server.shell ? "no-" : ""}shell
-              </span>
-            </p>
+            {server.shell && (
+              <p className="text-mut">
+                Turning it off ends every open shell on {name}.
+              </p>
+            )}
             {switches.shellConfirm}
             <ErrorText error={switches.shellError} />
           </Fold>
@@ -343,13 +401,25 @@ function ServerPage() {
 
 /**
  * The bar's Shell: a link to the server's terminal page, so it opens in a
- * second tab too, or a disabled button saying why while it can't open.
+ * second tab too; a button to the section that turns it on while it is
+ * off; or disabled, saying why, while the server can't be reached.
  */
-function ShellButton({ server }: { server: Server }) {
+function ShellButton({
+  server,
+  onSetUp,
+}: {
+  server: Server;
+  onSetUp: () => void;
+}) {
   const cli = `dock server shell ${server.name}`;
-  const why = !server.shell
-    ? "Turn the shell on first."
-    : server.status !== "online"
+  if (!server.shell)
+    return (
+      <Act cli={cli} onClick={onSetUp}>
+        Shell
+      </Act>
+    );
+  const why =
+    server.status !== "online"
       ? `${server.name} is ${server.status}.`
       : undefined;
   if (why)
@@ -610,9 +680,9 @@ function Placements({ detail }: { detail: ServerDetail }) {
         <thead>
           <tr>
             <th>Project</th>
-            <th>Kind</th>
             <th>Environments</th>
-            <th>Placed</th>
+            <th className="max-sm:hidden">Kind</th>
+            <th className="max-sm:hidden">Placed</th>
           </tr>
         </thead>
         <tbody>
@@ -623,13 +693,13 @@ function Placements({ detail }: { detail: ServerDetail }) {
                   {p.project}
                 </Link>
               </td>
-              <td>{kindLabel[p.kind]}</td>
-              <td className="font-mono">
+              <td className="font-mono max-sm:w-full max-sm:whitespace-normal">
                 {(p.environments ?? []).join(", ") || (
                   <span className="font-sans text-mut">none yet</span>
                 )}
               </td>
-              <td className="w-full text-mut">
+              <td className="max-sm:hidden">{kindLabel[p.kind]}</td>
+              <td className="w-full text-mut max-sm:hidden">
                 {p.pinned ? "pinned by an operator" : "automatically"}
               </td>
             </tr>
@@ -686,7 +756,7 @@ function containersSummary(
   const counts = { services: 0, dock: 0, other: 0 };
   for (const c of list?.containers ?? []) counts[groupOf(c)]++;
   const parts = [servicesSummary(services)];
-  if (list)
-    parts.push(`${counts.dock} Dock's own`, `${counts.other} not Dock's`);
+  if (counts.dock) parts.push(`${counts.dock} of Dock's own`);
+  if (counts.other) parts.push(`${counts.other} not managed by Dock`);
   return parts.join(" · ");
 }

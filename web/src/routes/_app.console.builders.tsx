@@ -79,7 +79,6 @@ function Builders() {
           <Act
             primary
             cli="dock builder add <server>"
-            disabled={adding}
             onClick={() => setAdding(true)}
           >
             Add builder <kbd>N</kbd>
@@ -101,11 +100,11 @@ function Builders() {
               <tr>
                 <th>Builder</th>
                 <th>BuildKit</th>
-                <th>Builds</th>
-                <th>Parallel</th>
-                <th>Caps</th>
-                <th>Scans</th>
-                <th>Now</th>
+                <th className="max-sm:hidden">Builds</th>
+                <th className="max-md:hidden">Parallel</th>
+                <th className="max-lg:hidden">Caps</th>
+                <th className="max-lg:hidden">Scans</th>
+                <th className="max-sm:hidden">Now</th>
                 <th aria-hidden />
               </tr>
             </thead>
@@ -160,39 +159,40 @@ function Row({
   ].filter(Boolean);
   return (
     <Fragment>
-      <tr className="relative cursor-pointer hover:bg-hover">
-        <td className="py-2.5 font-mono font-medium">
+      <tr className="row-link">
+        <td className="py-2.5 max-sm:w-full max-sm:whitespace-normal">
           <Link
             to="/console/builders/$server"
             params={{ server: b.server }}
-            className="after:absolute after:inset-0 after:content-['']"
+            className="row-main font-mono font-medium"
           >
             {b.server}
           </Link>
           {b.local && (
-            <div className="font-sans text-xs font-normal text-mut">
-              control plane, builds last
-            </div>
+            <div className="text-xs text-mut">control plane, builds last</div>
           )}
+          <div className="text-xs text-mut sm:hidden">
+            {kindsOf(b)}, {running.length} of {b.parallel} building
+          </div>
         </td>
         <td className="py-2.5">
           <StateText state={buildkitState(b, running.length)} />
         </td>
-        <td className="py-2.5">
+        <td className="py-2.5 max-sm:hidden">
           {kindsOf(b)}
           {only && <span className="text-mut"> · {only}</span>}
         </td>
-        <td className="py-2.5">
+        <td className="py-2.5 max-md:hidden">
           {running.length} of {b.parallel}
         </td>
-        <td className="py-2.5 text-mut">
+        <td className="py-2.5 text-mut max-lg:hidden">
           {capsOf(b)}
           {b.pending && <div className="text-xs">newer caps when idle</div>}
         </td>
-        <td className="py-2.5">
+        <td className="py-2.5 max-lg:hidden">
           {scans.length === 2 ? "all" : scans.join("") || "none"}
         </td>
-        <td className="py-2.5">
+        <td className="py-2.5 max-sm:hidden">
           {running.length || waiting.length ? (
             <>
               {running.length > 0 && `${running.length} building`}
@@ -205,14 +205,13 @@ function Row({
             <span className="text-mut">{known ? "nothing" : "·"}</span>
           )}
         </td>
-        <td className="py-2.5 text-right text-faint" aria-hidden>
+        <td className="row-go" aria-hidden>
           ›
         </td>
       </tr>
       {(running.length > 0 || waiting.length > 0) && (
         <tr className="bg-panel">
-          <td />
-          <td colSpan={7} className="py-1.5 text-sm">
+          <td colSpan={8} className="py-1.5 text-sm whitespace-normal">
             <span className="flex flex-wrap gap-x-5 gap-y-1">
               {running.map((it) => (
                 <span key={`r-${it.id ?? it.since}`}>

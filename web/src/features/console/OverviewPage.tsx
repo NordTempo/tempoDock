@@ -28,10 +28,9 @@ import { githubQuery } from "../github/data";
 import { useConsoleOrgs } from "../orgs/data";
 import { useRegistry } from "../registry/data";
 import { useControlPlaneVersion, Version } from "../servers/parts";
+import { shortAddress } from "../storage/address";
 import { useStorage } from "../storage/data";
 import { useUpdateNote } from "../update/data";
-
-// (ADR 0025).
 
 const DISK_WARN = 85;
 
@@ -60,7 +59,7 @@ export function ConsoleOverview() {
           </SectionHead>
           <ServerTable servers={servers} />
         </section>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] gap-x-8 gap-y-7 *:min-w-0">
+        <div className="grid gap-x-8 gap-y-7 *:min-w-0 lg:grid-cols-2">
           <Connections alerts={alerts} />
           <TopOrgs />
         </div>
@@ -120,8 +119,8 @@ function Health({ alerts }: { alerts: Alert[] }) {
     items.push({
       key: "backup-local",
       tone: "warn",
-      text: "Backups stay on each server; nothing is off-box",
-      to: <Link to="/console/backups">Move them to a storage bucket</Link>,
+      text: "Backups are only on the servers they come from",
+      to: <Link to="/console/backups">Keep them in storage</Link>,
     });
   }
   items.sort((a, b) => Number(b.tone === "fail") - Number(a.tone === "fail"));
@@ -143,13 +142,13 @@ function Health({ alerts }: { alerts: Alert[] }) {
           {items.map((item) => (
             <li
               key={item.key}
-              className="flex items-baseline gap-3 border-b border-soft py-2 last:border-0"
+              className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-soft py-2 last:border-0"
             >
               <span className={toneText[item.tone]}>
                 <Glyph char={item.tone === "fail" ? "✕" : "▲"} />
               </span>
-              <span className="flex-1">{item.text}</span>
-              <span className="text-xs text-mut [&_a:hover]:text-fg [&_a:hover]:underline [&_a]:underline-offset-3">
+              <span>{item.text}</span>
+              <span className="text-xs text-mut max-sm:col-start-2 [&_a:hover]:text-fg [&_a:hover]:underline [&_a]:underline-offset-3">
                 {item.to} <span aria-hidden>→</span>
               </span>
             </li>
@@ -198,6 +197,7 @@ function Numbers({ servers }: { servers: Server[] }) {
     { cpus: 0, busy: 0, memUsed: 0, memTotal: 0, diskUsed: 0, diskTotal: 0 },
   );
   const services = orgs.reduce((n, o) => n + o.services, 0);
+  const none = <span className="font-normal text-faint">·</span>;
   return (
     <Facts>
       <Fact
@@ -210,14 +210,23 @@ function Numbers({ servers }: { servers: Server[] }) {
           / {servers.length} online
         </span>
       </Fact>
-      <Fact label="CPU" note={`of ${plural(t.cpus, "CPU")}`}>
-        {t.busy.toFixed(1)}
+      <Fact
+        label="CPU"
+        note={t.cpus ? `of ${plural(t.cpus, "CPU")}` : "no sample yet"}
+      >
+        {t.cpus ? t.busy.toFixed(1) : none}
       </Fact>
-      <Fact label="Memory" note={`of ${size(t.memTotal)}`}>
-        {size(t.memUsed)}
+      <Fact
+        label="Memory"
+        note={t.memTotal ? `of ${size(t.memTotal)}` : "no sample yet"}
+      >
+        {t.memTotal ? size(t.memUsed) : none}
       </Fact>
-      <Fact label="Disk" note={`of ${size(t.diskTotal)}`}>
-        {size(t.diskUsed)}
+      <Fact
+        label="Disk"
+        note={t.diskTotal ? `of ${size(t.diskTotal)}` : "no sample yet"}
+      >
+        {t.diskTotal ? size(t.diskUsed) : none}
       </Fact>
       <Fact label="Organizations" note={plural(services, "service")}>
         <Link to="/console/orgs" className="text-inherit">
@@ -277,7 +286,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
       detail:
         cf.status_reason ||
         alert?.message ||
-        `${plural(cf.zones?.length ?? 0, "zone")}, used by ${(cf.used_by ?? []).length || "nothing"}`,
+        `${plural(cf.zones?.length ?? 0, "zone")}, used by ${(cf.used_by ?? []).join(" and ") || "nothing"}`,
       to: <Link to="/console/dns">DNS</Link>,
     });
   }
@@ -303,7 +312,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
       name: `Storage ${s.name}`,
       detail:
         alert?.message ??
-        `${s.bucket}, used by ${(s.used_by ?? []).join(", ") || "nothing"}`,
+        `${shortAddress(s)}, used by ${(s.used_by ?? []).join(" and ") || "nothing"}`,
       to: <Link to="/console/storage">Storage</Link>,
     });
   }
@@ -337,7 +346,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
         {rows.map((r) => (
           <li
             key={r.key}
-            className="grid grid-cols-[14px_minmax(120px,max-content)_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-soft py-2"
+            className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-soft py-2 sm:grid-cols-[14px_190px_minmax(0,1fr)_auto]"
           >
             <span className={toneText[r.tone]}>
               <Glyph
@@ -346,7 +355,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
             </span>
             <span className="font-semibold">{r.name}</span>
             <span
-              className={`min-w-0 break-words text-xs ${r.tone === "ok" ? "text-mut" : "text-sec"}`}
+              className={`min-w-0 break-words text-xs max-sm:order-1 max-sm:col-start-2 ${r.tone === "ok" ? "text-mut" : "text-sec"}`}
             >
               {r.detail}
             </span>
@@ -374,22 +383,26 @@ function TopOrgs() {
       >
         Top organizations by use
       </SectionHead>
-      <div className="overflow-x-auto border-t border-line">
+      <Panel>
         <table>
           <thead>
             <tr>
-              <th>Organization</th>
+              <th className="w-full">Organization</th>
               <th className="text-right">CPU</th>
               <th className="text-right">Memory</th>
-              <th className="text-right">Volumes</th>
+              <th className="text-right max-sm:hidden">Volumes</th>
               <th className="text-right">Bandwidth 30d</th>
             </tr>
           </thead>
           <tbody>
             {orgs.map((o) => (
-              <tr key={o.slug}>
+              <tr key={o.slug} className="row-link">
                 <td className="py-2">
-                  <Link to="/console/orgs" search={{ org: o.slug }}>
+                  <Link
+                    to="/console/orgs"
+                    search={{ org: o.slug }}
+                    className="row-main"
+                  >
                     {o.slug}
                   </Link>{" "}
                   {o.status !== "active" && (
@@ -408,7 +421,7 @@ function TopOrgs() {
                 <td className="py-2 text-right tabular-nums">
                   {size(o.usage.memory_bytes)}
                 </td>
-                <td className="py-2 text-right tabular-nums">
+                <td className="py-2 text-right tabular-nums max-sm:hidden">
                   {o.usage.volume_read_at ? size(o.usage.volume_bytes) : "·"}
                 </td>
                 <td className="py-2 text-right tabular-nums">
@@ -418,7 +431,7 @@ function TopOrgs() {
             ))}
           </tbody>
         </table>
-      </div>
+      </Panel>
     </section>
   );
 }
@@ -450,11 +463,12 @@ function ServerTable({ servers }: { servers: Server[] }) {
           <tr>
             <th>Server</th>
             <th>Status</th>
-            <th>Runs</th>
-            <th>CPU</th>
-            <th>Memory</th>
-            <th>Disk</th>
-            <th>Version</th>
+            <th className="max-sm:hidden">Runs</th>
+            <th className="max-sm:hidden">CPU</th>
+            <th className="max-sm:hidden">Memory</th>
+            <th className="max-sm:hidden">Disk</th>
+            <th className="max-md:hidden">Version</th>
+            <th aria-hidden />
           </tr>
         </thead>
         <tbody>
@@ -463,28 +477,41 @@ function ServerTable({ servers }: { servers: Server[] }) {
             const runs = [
               s.local && "control plane",
               s.builder && "builds",
-              s.environments ? plural(s.environments, "env") : "nothing",
+              s.environments > 0 && plural(s.environments, "environment"),
             ]
               .filter(Boolean)
-              .join(" · ");
+              .join(", ");
+            const load = u && [
+              `CPU ${pct(u.cpu_percent)}`,
+              u.memory_total_bytes > 0 &&
+                `memory ${pct((100 * u.memory_used_bytes) / u.memory_total_bytes)}`,
+              u.disk_total_bytes > 0 &&
+                `disk ${pct((100 * u.disk_used_bytes) / u.disk_total_bytes)}`,
+            ];
             return (
-              <tr key={s.id}>
-                <td className="py-2 font-mono">
+              <tr key={s.id} className="row-link">
+                <td className="py-2 font-mono max-sm:w-full max-sm:whitespace-normal">
                   <Link
                     to="/console/servers/$server"
                     params={{ server: s.name }}
+                    className="row-main"
                   >
                     {s.name}
                   </Link>
+                  <span className="block font-sans text-2xs text-mut sm:hidden">
+                    {load ? load.filter(Boolean).join(" · ") : runs}
+                  </span>
                 </td>
                 <td className="py-2">
                   <StateText state={serverState(s.status)} />
                 </td>
-                <td className="py-2 text-mut">{runs}</td>
-                <td className="py-2">
+                <td className="w-full py-2 text-mut max-sm:hidden">
+                  {runs || dash}
+                </td>
+                <td className="py-2 max-sm:hidden">
                   {u ? <Meter percent={u.cpu_percent} /> : dash}
                 </td>
-                <td className="py-2">
+                <td className="py-2 max-sm:hidden">
                   {u?.memory_total_bytes ? (
                     <Meter
                       percent={
@@ -495,7 +522,7 @@ function ServerTable({ servers }: { servers: Server[] }) {
                     dash
                   )}
                 </td>
-                <td className="py-2">
+                <td className="py-2 max-sm:hidden">
                   {u?.disk_total_bytes ? (
                     <Meter
                       percent={(100 * u.disk_used_bytes) / u.disk_total_bytes}
@@ -505,8 +532,11 @@ function ServerTable({ servers }: { servers: Server[] }) {
                     dash
                   )}
                 </td>
-                <td className="w-full py-2">
+                <td className="py-2 max-md:hidden">
                   <Version server={s} />
+                </td>
+                <td className="row-go" aria-hidden>
+                  ›
                 </td>
               </tr>
             );

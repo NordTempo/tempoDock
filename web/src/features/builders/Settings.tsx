@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useKeydown } from "../../shell/keys";
-import { Button, Check, Confirm, ErrorText } from "../../ui/kit";
+import { Act, Button, Check, Confirm, ErrorText } from "../../ui/kit";
 import { SettingRow } from "../../ui/sections";
 import { OpenValue } from "../settings/OpenValue";
 import {
@@ -53,7 +53,7 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
             )}
           </>
         }
-        form={(save) => <MemoryForm builder={b} save={save} />}
+        form={(edit) => <MemoryForm builder={b} edit={edit} />}
       />
       <Edit
         id="cpus"
@@ -69,15 +69,16 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
             </>
           )
         }
-        form={(save) => (
+        form={(edit) => (
           <NumberForm
+            edit={edit}
             label="CPUs"
             initial={b.cpus}
             step={0.5}
             min={0}
             unit="CPUs, 0 for half its cores (at least two)"
             cli={(n) => `dock builder update ${b.server} --cpus ${n}`}
-            onSave={(n) => save({ cpus: n })}
+            onSave={(n) => edit.save({ cpus: n })}
           />
         )}
       />
@@ -93,15 +94,16 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
             )}
           </>
         }
-        form={(save) => (
+        form={(edit) => (
           <NumberForm
+            edit={edit}
             label="Build timeout"
             initial={b.timeout_minutes}
             step={1}
             min={1}
             unit="minutes a build may run"
             cli={(n) => `dock builder update ${b.server} --timeout ${n}`}
-            onSave={(n) => save({ timeout_minutes: n })}
+            onSave={(n) => edit.save({ timeout_minutes: n })}
           />
         )}
       />
@@ -115,7 +117,7 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
             {b.parallel === 1 && <span className="text-faint"> default</span>}
           </>
         }
-        form={(save) => <ParallelForm builder={b} save={save} />}
+        form={(edit) => <ParallelForm builder={b} edit={edit} />}
       />
       <h2 className="mt-6 mb-1 text-lg font-semibold">What it builds</h2>
       <Edit
@@ -123,21 +125,21 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
         label="Kinds"
         builder={b}
         value={kindsOf(b)}
-        form={(save) => <KindsForm builder={b} save={save} />}
+        form={(edit) => <KindsForm builder={b} edit={edit} />}
       />
       <Edit
         id="only"
         label="Limited to"
         builder={b}
         value={onlyOf(b) || <span className="text-faint">every org</span>}
-        form={(save) => <OnlyForm builder={b} save={save} />}
+        form={(edit) => <OnlyForm builder={b} edit={edit} />}
       />
       <Edit
         id="scans"
         label="Scans"
         builder={b}
         value={scans}
-        form={(save) => <ScansForm builder={b} initial={scans} save={save} />}
+        form={(edit) => <ScansForm builder={b} initial={scans} edit={edit} />}
       />
       <h2 className="mt-6 mb-1 text-lg font-semibold">Remove</h2>
       <Remove builder={b} />
@@ -145,7 +147,13 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
   );
 }
 
-type Save = (patch: BuilderPatch) => void;
+/** An open row's form: what saves it, what closes it and how it went. */
+type Editing = {
+  save: (patch: BuilderPatch) => void;
+  close: () => void;
+  pending: boolean;
+  error: Error | null;
+};
 
 function Edit({
   id,
@@ -158,15 +166,23 @@ function Edit({
   label: string;
   builder: Builder;
   value: ReactNode;
-  form: (save: Save) => ReactNode;
+  form: (edit: Editing) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const update = useUpdateBuilder();
-  const save: Save = (patch) =>
-    update.mutate(
-      { server: builder.server, patch },
-      { onSuccess: () => setOpen(false) },
-    );
+  const edit: Editing = {
+    save: (patch) =>
+      update.mutate(
+        { server: builder.server, patch },
+        { onSuccess: () => setOpen(false) },
+      ),
+    close: () => {
+      update.reset();
+      setOpen(false);
+    },
+    pending: update.isPending,
+    error: update.error,
+  };
   return (
     <SettingRow id={id} label={label}>
       <OpenValue
@@ -175,68 +191,65 @@ function Edit({
       >
         {value}
       </OpenValue>
-      {open && (
-        <EditForm close={() => setOpen(false)} error={update.error}>
-          {form(save)}
-        </EditForm>
-      )}
+      {open && form(edit)}
     </SettingRow>
   );
 }
 
+/**
+ * The frame of an open row's form: its controls, then Cancel and Save at
+ * the bottom right. Enter saves, Escape closes.
+ */
 function EditForm({
-  close,
-  error,
-  children,
-}: {
-  close: () => void;
-  error: Error | null;
-  children: ReactNode;
-}) {
-  useKeydown((e) => {
-    if (e.key === "Escape") close();
-  });
-  return (
-    <div className="mt-2 rounded-panel border border-line bg-panel p-3">
-      {children}
-      <div className="mt-2 flex items-center gap-2">
-        <span className="min-w-0 flex-1">
-          <ErrorText error={error} />
-        </span>
-        <Button type="button" small onClick={close}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SaveButton({
+  edit,
   cli,
   disabled,
   label = "Save",
-  onClick,
+  onSave,
+  children,
 }: {
+  edit: Editing;
   cli: string;
   disabled?: boolean;
   label?: string;
-  onClick: () => void;
+  onSave: () => void;
+  children: ReactNode;
 }) {
+  useKeydown((e) => {
+    if (e.key === "Escape") edit.close();
+  });
   return (
-    <Button
-      primary
-      small
-      type="button"
-      title={cli}
-      disabled={disabled}
-      onClick={onClick}
+    <form
+      className="mt-2 flex flex-col gap-2 rounded-panel border border-line bg-panel p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!disabled && !edit.pending) onSave();
+      }}
     >
-      {label}
-    </Button>
+      {children}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="min-w-0 flex-1">
+          <ErrorText error={edit.error} />
+        </span>
+        <Button small onClick={edit.close}>
+          Cancel
+        </Button>
+        <Act
+          primary
+          small
+          type="submit"
+          cli={cli}
+          disabled={disabled || edit.pending}
+        >
+          {label}
+        </Act>
+      </div>
+    </form>
   );
 }
 
 function NumberForm({
+  edit,
   initial,
   label,
   step,
@@ -245,6 +258,7 @@ function NumberForm({
   cli,
   onSave,
 }: {
+  edit: Editing;
   label: string;
   initial: number;
   step: number;
@@ -257,19 +271,20 @@ function NumberForm({
   const n = Number(text);
   const ok = text !== "" && Number.isFinite(n) && n >= min;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <input
-        aria-label={label}
-        className="field w-24"
-        type="number"
-        step={step}
-        min={min}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <span className="text-mut">{unit}</span>
-      <SaveButton cli={cli(n)} disabled={!ok} onClick={() => onSave(n)} />
-    </div>
+    <EditForm edit={edit} cli={cli(n)} disabled={!ok} onSave={() => onSave(n)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label={label}
+          className="field w-24"
+          type="number"
+          step={step}
+          min={min}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <span className="text-mut">{unit}</span>
+      </div>
+    </EditForm>
   );
 }
 
@@ -304,12 +319,17 @@ function PerBuild({
   );
 }
 
-function MemoryForm({ builder: b, save }: { builder: Builder; save: Save }) {
+function MemoryForm({ builder: b, edit }: { builder: Builder; edit: Editing }) {
   const [gb, setGb] = useState(String(b.memory_mb / 1024));
   const memoryMB = Math.round(Number(gb) * 1024);
   const ok = Number.isFinite(memoryMB) && memoryMB >= 512;
   return (
-    <div>
+    <EditForm
+      edit={edit}
+      cli={`dock builder update ${b.server} --memory ${memoryMB}`}
+      disabled={!ok}
+      onSave={() => edit.save({ memory_mb: memoryMB })}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <input
           aria-label="Memory"
@@ -326,24 +346,29 @@ function MemoryForm({ builder: b, save }: { builder: Builder; save: Save }) {
             ? "its one build"
             : `its ${b.parallel} builds at once`}
         </span>
-        <SaveButton
-          cli={`dock builder update ${b.server} --memory ${memoryMB}`}
-          disabled={!ok}
-          onClick={() => save({ memory_mb: memoryMB })}
-        />
       </div>
       {ok && <PerBuild memoryMB={memoryMB} parallel={b.parallel} />}
-      <p className="mt-1 text-mut">
+      <p className="text-mut">
         Applies when nothing builds: BuildKit restarts with the new caps.
       </p>
-    </div>
+    </EditForm>
   );
 }
 
-function ParallelForm({ builder: b, save }: { builder: Builder; save: Save }) {
+function ParallelForm({
+  builder: b,
+  edit,
+}: {
+  builder: Builder;
+  edit: Editing;
+}) {
   const [n, setN] = useState(b.parallel);
   return (
-    <div>
+    <EditForm
+      edit={edit}
+      cli={`dock builder update ${b.server} --parallel ${n}`}
+      onSave={() => edit.save({ parallel: n })}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label="Parallel builds"
@@ -361,22 +386,18 @@ function ParallelForm({ builder: b, save }: { builder: Builder; save: Save }) {
           builds at once, sharing {mb(b.memory_mb)} and{" "}
           {b.cpus || b.effective_cpus || "its"} CPUs
         </span>
-        <SaveButton
-          cli={`dock builder update ${b.server} --parallel ${n}`}
-          onClick={() => save({ parallel: n })}
-        />
       </div>
       <PerBuild memoryMB={b.memory_mb} parallel={n} />
       {n > 1 && (
-        <p className="mt-1 text-mut">
+        <p className="text-mut">
           Builds beside another push through Docker, a few seconds more each.
         </p>
       )}
-    </div>
+    </EditForm>
   );
 }
 
-function KindsForm({ builder: b, save }: { builder: Builder; save: Save }) {
+function KindsForm({ builder: b, edit }: { builder: Builder; edit: Editing }) {
   const [k, setK] = useState({
     builds_production: b.builds_production,
     builds_non_production: b.builds_non_production,
@@ -389,7 +410,12 @@ function KindsForm({ builder: b, save }: { builder: Builder; save: Save }) {
     k.builds_previews && "previews",
   ].filter(Boolean);
   return (
-    <div className="flex flex-col gap-2">
+    <EditForm
+      edit={edit}
+      cli={`dock builder update ${b.server} --builds ${list.length === 3 ? "all" : list.join(",")}`}
+      disabled={none}
+      onSave={() => edit.save(k)}
+    >
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Check
           label="Production"
@@ -406,22 +432,17 @@ function KindsForm({ builder: b, save }: { builder: Builder; save: Save }) {
           checked={k.builds_previews}
           onChange={(on) => setK({ ...k, builds_previews: on })}
         />
-        <SaveButton
-          cli={`dock builder update ${b.server} --builds ${list.length === 3 ? "all" : list.join(",")}`}
-          disabled={none}
-          onClick={() => save(k)}
-        />
       </div>
       <p className="text-mut">
         {none
           ? "Pick at least one; to build nothing, remove the builder."
           : "Production builds get production's variables and secrets. What it doesn't take goes to other builders, the control plane last."}
       </p>
-    </div>
+    </EditForm>
   );
 }
 
-function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
+function OnlyForm({ builder: b, edit }: { builder: Builder; edit: Editing }) {
   const [only, setOnly] = useState<BuilderScope[]>(b.only ?? []);
   const [text, setText] = useState("");
   const name = (o: BuilderScope) =>
@@ -434,7 +455,12 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
     setText("");
   };
   return (
-    <div className="flex flex-col gap-2">
+    <EditForm
+      edit={edit}
+      label={b.limited && only.length === 0 ? "Build for every org" : undefined}
+      cli={`dock builder update ${b.server} --only "${only.map(name).join(",")}"`}
+      onSave={() => edit.save({ only })}
+    >
       {only.length === 0 &&
         (b.limited ? (
           <p className="text-warn-text">
@@ -484,55 +510,51 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
         >
           Add
         </Button>
-        <SaveButton
-          label={
-            b.limited && only.length === 0 ? "Build for every org" : undefined
-          }
-          cli={`dock builder update ${b.server} --only "${only.map(name).join(",")}"`}
-          onClick={() => save({ only })}
-        />
       </div>
-    </div>
+    </EditForm>
   );
 }
 
 function ScansForm({
   builder: b,
   initial,
-  save,
+  edit,
 }: {
   builder: Builder;
   initial: string;
-  save: Save;
+  edit: Editing;
 }) {
   const [v, setV] = useState(initial);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select
-        aria-label="Scans"
-        className="field py-[3px]"
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-      >
-        {["all", "production", "non-production", "none"].map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-      <span className="text-mut">
-        images it scans; each scanner keeps a vulnerability database of a few GB
-      </span>
-      <SaveButton
-        cli={`dock builder update ${b.server} --scans ${v}`}
-        onClick={() =>
-          save({
-            scans_production: v === "all" || v === "production",
-            scans_non_production: v === "all" || v === "non-production",
-          })
-        }
-      />
-    </div>
+    <EditForm
+      edit={edit}
+      cli={`dock builder update ${b.server} --scans ${v}`}
+      onSave={() =>
+        edit.save({
+          scans_production: v === "all" || v === "production",
+          scans_non_production: v === "all" || v === "non-production",
+        })
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Scans"
+          className="field py-[3px]"
+          value={v}
+          onChange={(e) => setV(e.target.value)}
+        >
+          {["all", "production", "non-production", "none"].map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+        <span className="text-mut">
+          images it scans; each scanner keeps a vulnerability database of a few
+          GB
+        </span>
+      </div>
+    </EditForm>
   );
 }
 

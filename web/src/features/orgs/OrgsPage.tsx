@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { currentOrg, setOrg } from "../../api/client";
 import { useSession } from "../../data/queries";
+import { useShortcuts } from "../../shell/keys";
 import { Dialog } from "../../ui/Dialog";
 import { day, plural, size } from "../../ui/format";
 import {
@@ -10,6 +11,9 @@ import {
   Confirm,
   DialogFoot,
   ErrorText,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
   Page,
   PageBar,
   StateText,
@@ -73,6 +77,9 @@ export function OrgsPage({ selected }: { selected?: string }) {
   const orgs = useConsoleOrgs(true);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  useShortcuts([
+    { key: "n", label: "new organization", run: () => setCreating(true) },
+  ]);
   const [created, setCreated] = useState<string>();
   const current = orgs.find((o) => o.slug === selected) ?? orgs[0];
   const maxCPU = Math.max(1, ...orgs.map((o) => o.usage.cpu_percent));
@@ -85,21 +92,30 @@ export function OrgsPage({ selected }: { selected?: string }) {
     }),
     { services: 0, cpu: 0, memory: 0 },
   );
-  const pick = (slug: string) =>
-    navigate({ to: "/console/orgs", search: { org: slug }, replace: true });
+  const pick = async (slug: string) => {
+    await navigate({
+      to: "/console/orgs",
+      search: { org: slug },
+      replace: true,
+    });
+    // Below 1400px the details are under the table.
+    document
+      .getElementById("org-details")
+      ?.scrollIntoView({ block: "nearest" });
+  };
   return (
     <>
       <PageBar
         title="Organizations"
         after={
-          <span className="text-sm text-mut">
+          <span className="text-mut max-sm:hidden">
             {orgs.length} · {plural(totals.services, "service")} ·{" "}
             {cores(totals.cpu)} CPU · {size(totals.memory)}
           </span>
         }
         actions={
           <Button primary onClick={() => setCreating(true)}>
-            New organization
+            New organization <kbd>N</kbd>
           </Button>
         }
       />
@@ -120,12 +136,12 @@ export function OrgsPage({ selected }: { selected?: string }) {
             <table>
               <thead>
                 <tr>
-                  <th>Organization</th>
-                  <th className="text-right">Services</th>
+                  <th className="w-full">Organization</th>
+                  <th className="text-right max-sm:hidden">Services</th>
                   <th className="text-right">CPU</th>
                   <th className="text-right">Memory</th>
-                  <th className="text-right">Volumes</th>
-                  <th className="text-right">Bandwidth 30d</th>
+                  <th className="text-right max-sm:hidden">Volumes</th>
+                  <th className="text-right max-sm:hidden">Bandwidth 30d</th>
                   <th />
                 </tr>
               </thead>
@@ -139,7 +155,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
                       onClick={() => pick(o.slug)}
                       className="cursor-pointer hover:bg-hover data-[selected=true]:bg-sel"
                     >
-                      <td className="py-2">
+                      <td className="py-2 max-sm:wrap-anywhere max-sm:whitespace-normal">
                         <Link
                           to="/console/orgs"
                           search={{ org: o.slug }}
@@ -156,7 +172,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
                           {plural(o.members, "member")}
                         </span>
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 text-right tabular-nums max-sm:hidden">
                         {o.services}
                       </td>
                       <td className="py-2 text-right tabular-nums">
@@ -173,12 +189,12 @@ export function OrgsPage({ selected }: { selected?: string }) {
                         <Bar share={o.usage.memory_bytes / maxMem} />
                         {size(o.usage.memory_bytes)}
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 text-right tabular-nums max-sm:hidden">
                         {o.usage.volume_read_at
                           ? size(o.usage.volume_bytes)
                           : "·"}
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 text-right tabular-nums max-sm:hidden">
                         {size(o.usage.bandwidth_bytes)}
                       </td>
                       <td className="w-6 py-2 text-faint" aria-hidden>
@@ -205,7 +221,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
 
 function Bar({ share, hot }: { share: number; hot?: boolean }) {
   return (
-    <span className="mr-2 inline-block h-1 w-14 overflow-hidden rounded-full bg-chip align-middle">
+    <span className="mr-2 inline-block h-1 w-14 max-sm:hidden overflow-hidden rounded-full bg-chip align-middle">
       <span
         className={`block h-full rounded-full ${hot ? "bg-warn" : "bg-sec"}`}
         style={{ width: `${Math.max(2, Math.min(100, 100 * share))}%` }}
@@ -223,13 +239,45 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
   const u = o.usage;
   return (
     <aside
+      id="org-details"
       aria-label={`Organization ${o.slug}`}
-      className="flex flex-col gap-4 border-t border-line pt-2"
+      className="flex scroll-mb-4 flex-col gap-4 border-t border-line pt-2"
     >
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          {o.slug} <StateText state={statusState[o.status]} />
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">
+            {o.slug} <StateText state={statusState[o.status]} />
+          </h2>
+          <Button small onClick={() => setOpen("members")}>
+            People
+          </Button>
+          <Button small onClick={() => setOpen("join")}>
+            Join…
+          </Button>
+          <MoreMenu label={`More for ${o.slug}`}>
+            {(done) => (
+              <>
+                <MoreItem close={done} onClick={() => setOpen("rename")}>
+                  Rename…
+                </MoreItem>
+                <MoreItem
+                  close={done}
+                  disabled={o.services === 0}
+                  onClick={() => setOpen("stop")}
+                >
+                  Stop all services…
+                </MoreItem>
+                <MoreItem close={done} onClick={() => setOpen("suspend")}>
+                  {o.status === "suspended" ? "Unsuspend…" : "Suspend…"}
+                </MoreItem>
+                <MoreSeparator />
+                <MoreItem close={done} danger onClick={() => setOpen("delete")}>
+                  Delete organization…
+                </MoreItem>
+              </>
+            )}
+          </MoreMenu>
+        </div>
         <p className="text-xs text-mut">
           {o.name} · created {day(o.created_at)}
           {o.owner && <> by {o.owner}</>}
@@ -241,74 +289,45 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
           )}
         </p>
       </div>
-      <div className="grid items-start gap-x-10 gap-y-4 sm:max-[1400px]:grid-cols-[minmax(0,1fr)_320px]">
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs [&_dt]:text-mut">
-          <dt>Admins</dt>
-          <dd>
-            {(o.admins ?? []).join(", ") || (
-              <span className="text-warn">none</span>
-            )}
-          </dd>
-          <dt>Members</dt>
-          <dd>{o.members}</dd>
-          <dt>Size</dt>
-          <dd>
-            {plural(o.projects, "project")}, {plural(o.services, "service")}
-          </dd>
-          <dt>CPU</dt>
-          <dd>
-            {cores(u.cpu_percent)}
-            {up !== null && (
-              <span className={up >= FAST ? "text-warn" : "text-mut"}>
-                {" "}
-                {up >= 0 ? "+" : ""}
-                {up}% in 7 days
-              </span>
-            )}
-          </dd>
-          <dt>Memory</dt>
-          <dd>{size(u.memory_bytes)}</dd>
-          <dt>Volumes</dt>
-          <dd>{u.volume_read_at ? size(u.volume_bytes) : "not read yet"}</dd>
-          <dt>Backups</dt>
-          <dd>{size(u.backup_bytes)}</dd>
-          <dt>Images</dt>
-          <dd>{plural(u.images, "image")} in the registry</dd>
-          <dt>Bandwidth</dt>
-          <dd>{size(u.bandwidth_bytes)} in 30 days</dd>
-        </dl>
-        <div className="flex flex-col gap-1.5">
-          <h3 className="text-xs font-semibold">Operate</h3>
-          <div className="flex flex-wrap gap-1.5">
-            <Button small onClick={() => setOpen("rename")}>
-              Edit settings
-            </Button>
-            <Button small onClick={() => setOpen("members")}>
-              Members and invites
-            </Button>
-            <Button small onClick={() => setOpen("join")}>
-              Join as operator
-            </Button>
-            <Button
-              small
-              onClick={() => setOpen("stop")}
-              disabled={o.services === 0}
-            >
-              Stop all services
-            </Button>
-            <Button small onClick={() => setOpen("suspend")}>
-              {o.status === "suspended" ? "Unsuspend" : "Suspend"}
-            </Button>
-            <Button small danger onClick={() => setOpen("delete")}>
-              Delete organization
-            </Button>
-          </div>
-          <p className="text-xs text-faint">
-            Its variables, logs, data and code stay hidden. Joining makes you an
-            admin until it runs out and shows in its activity log.
-          </p>
-        </div>
-      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs [&_dt]:text-mut">
+        <dt>Admins</dt>
+        <dd>
+          {(o.admins ?? []).join(", ") || (
+            <span className="text-warn">none</span>
+          )}
+        </dd>
+        <dt>Members</dt>
+        <dd>{o.members}</dd>
+        <dt>Size</dt>
+        <dd>
+          {plural(o.projects, "project")}, {plural(o.services, "service")}
+        </dd>
+        <dt>CPU</dt>
+        <dd>
+          {cores(u.cpu_percent)}
+          {up !== null && (
+            <span className={up >= FAST ? "text-warn" : "text-mut"}>
+              {" "}
+              {up >= 0 ? "+" : ""}
+              {up}% in 7 days
+            </span>
+          )}
+        </dd>
+        <dt>Memory</dt>
+        <dd>{size(u.memory_bytes)}</dd>
+        <dt>Volumes</dt>
+        <dd>{u.volume_read_at ? size(u.volume_bytes) : "not read yet"}</dd>
+        <dt>Backups</dt>
+        <dd>{size(u.backup_bytes)}</dd>
+        <dt>Images</dt>
+        <dd>{plural(u.images, "image")} in the registry</dd>
+        <dt>Bandwidth</dt>
+        <dd>{size(u.bandwidth_bytes)} in 30 days</dd>
+      </dl>
+      <p className="text-xs text-mut">
+        You see how much it uses, not its variables, logs, data or code. Join it
+        to see those.
+      </p>
       {open === "rename" && <Rename org={o} onClose={close} />}
       {open === "members" && <Members org={o} onClose={close} />}
       {open === "join" && <Join org={o} onClose={close} />}
@@ -428,9 +447,9 @@ function Rename({ org, onClose }: DialogProps) {
       },
     );
   return (
-    <Dialog title={`Edit ${org.slug}`} onClose={onClose}>
+    <Dialog title={`Rename ${org.slug}`} onClose={onClose}>
       <form
-        className="flex flex-col gap-3"
+        aria-label={`Rename ${org.slug}`}
         onSubmit={(e) => {
           e.preventDefault();
           if (!changed || problem) return;
@@ -438,42 +457,43 @@ function Rename({ org, onClose }: DialogProps) {
           else save();
         }}
       >
-        <label className="flex flex-col gap-1.5 text-xs text-mut">
-          Name
-          <input
-            className="field"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-xs text-mut">
-          Slug
-          <input
-            className={`field font-mono ${problem ? "border-fail" : ""}`}
-            value={slug}
-            maxLength={32}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={!!problem}
-            onChange={(e) => setSlug(toName(e.target.value))}
-          />
-        </label>
-        <p className={`text-xs ${problem ? "text-fail" : "text-faint"}`}>
-          {problem ??
-            (moved
-              ? `Its addresses move to /${want.slug}/... Old links to /${org.slug}/ keep working.`
-              : "Its address. Old links keep working after a change.")}
-        </p>
-        <DialogFoot note={<ErrorText error={rename.error} />}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            type="submit"
-            primary
-            disabled={!changed || !!problem || rename.isPending}
+        <Fields>
+          <Field label="Name">
+            <input
+              className="field"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Slug"
+            error={problem}
+            note={
+              moved
+                ? `Its pages move to /${want.slug}/. Links to /${org.slug}/ keep working.`
+                : "Its address. Old links keep working after a change."
+            }
           >
-            Save
-          </Button>
-        </DialogFoot>
+            <input
+              className={`field font-mono ${invalid(problem)}`}
+              value={slug}
+              maxLength={32}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={!!problem}
+              onChange={(e) => setSlug(toName(e.target.value))}
+            />
+          </Field>
+        </Fields>
+        <Footer
+          submit="Save"
+          pending={rename.isPending}
+          disabled={!changed || !!problem}
+          reason=""
+          error={rename.error}
+          cli={[]}
+          onClose={onClose}
+        />
       </form>
       {asking && (
         <Confirm
@@ -511,6 +531,7 @@ function Members({ org, onClose }: DialogProps) {
     org.admins?.length ? "read" : "admin",
   );
   const [link, setLink] = useState<InviteLinkInfo>();
+  const [removing, setRemoving] = useState<{ id: number; email: string }>();
   const typed = email.trim();
   const valid = /^[^\s@]+@[^\s@]+$/.test(typed);
   const existing = accounts.data?.some(
@@ -574,9 +595,7 @@ function Members({ org, onClose }: DialogProps) {
                     <Button
                       small
                       disabled={remove.isPending}
-                      onClick={() =>
-                        remove.mutate({ org: org.slug, user: m.id })
-                      }
+                      onClick={() => setRemoving(m)}
                     >
                       Remove
                     </Button>
@@ -617,13 +636,30 @@ function Members({ org, onClose }: DialogProps) {
         )}
         <ErrorText
           error={
-            members.error ??
-            invites.error ??
-            setRole.error ??
-            remove.error ??
-            revoke.error
+            members.error ?? invites.error ?? setRole.error ?? revoke.error
           }
         />
+        {removing && (
+          <Confirm
+            danger
+            action="Remove"
+            title={`Remove ${removing.email} from ${org.slug}?`}
+            pending={remove.isPending}
+            error={remove.error}
+            onConfirm={() =>
+              remove.mutate(
+                { org: org.slug, user: removing.id },
+                { onSuccess: () => setRemoving(undefined) },
+              )
+            }
+            onCancel={() => {
+              remove.reset();
+              setRemoving(undefined);
+            }}
+          >
+            They lose access to {org.slug} now. Their account stays.
+          </Confirm>
+        )}
         {base.local && !link && <LocalLinkNote operator />}
         <form
           className="flex flex-wrap items-end gap-2 border-t border-line pt-3"

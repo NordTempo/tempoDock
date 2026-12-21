@@ -82,10 +82,10 @@ export function MemoryBreakdown({ usage }: { usage?: ServerUsage }) {
         <table>
           <thead>
             <tr>
-              <th>Part</th>
+              <th className="max-sm:w-full">Part</th>
               <th className="text-right">Memory</th>
               <th className="text-right">Of used</th>
-              <th className="w-full" />
+              <th className="w-full max-sm:hidden" />
             </tr>
           </thead>
           <tbody>
@@ -113,21 +113,30 @@ export function MemoryBreakdown({ usage }: { usage?: ServerUsage }) {
                     <td className="text-right font-mono text-mut">
                       {used ? pct((100 * g.bytes) / used) : ""}
                     </td>
-                    <td className="text-mut">
+                    <td className="text-mut max-sm:hidden">
                       {plural(g.parts.length, "part")}
                     </td>
                   </tr>
                   {opened &&
                     g.parts.map((p) => (
                       <tr key={`${p.name}/${p.environment ?? ""}`}>
-                        <td className="pl-9 font-mono text-sec">{p.name}</td>
+                        <td className="pl-9 font-mono text-sec max-sm:pl-5 max-sm:wrap-anywhere max-sm:whitespace-normal">
+                          {p.name}
+                          {p.environment && (
+                            <span className="block text-2xs text-mut sm:hidden">
+                              {p.environment}
+                            </span>
+                          )}
+                        </td>
                         <td className="text-right font-mono text-sec">
                           {size(p.bytes)}
                         </td>
                         <td className="text-right font-mono text-faint">
                           {used ? pct((100 * p.bytes) / used) : ""}
                         </td>
-                        <td className="font-mono text-mut">{p.environment}</td>
+                        <td className="font-mono text-mut max-sm:hidden">
+                          {p.environment}
+                        </td>
                       </tr>
                     ))}
                 </Fragment>
