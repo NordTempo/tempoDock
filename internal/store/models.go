@@ -833,6 +833,12 @@ type JoinToken struct {
 	CloudflareID         *int64
 }
 
+type LeftImage struct {
+	ServerID int64
+	ImageID  string
+	LeftAt   int64
+}
+
 type LogDrain struct {
 	ID            int64
 	EnvironmentID int64

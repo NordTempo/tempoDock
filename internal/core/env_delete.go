@@ -326,7 +326,7 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		if remainingEnvs(envs, pvs, es.env.ID) == 0 {
 			return onlyEnvironment(es)
 		}
-		return nil
+		return d.leaveImages(ctx, q)
 	})
 	if err != nil {
 		return err

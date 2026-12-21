@@ -555,8 +555,8 @@ type PruneImagesRequest struct {
 	// one was pulled from there by the platform.
 	Repos []string
 	// Unneeded are image IDs releases on this server used that no
-	// rollback needs any more: out of their service's rollback window, or
-	// of an archived service. Images from other registries are only
+	// rollback needs any more: out of the rollback window, archived,
+	// deleted or moved away. Images from other registries are only
 	// known this way.
 	Unneeded []string
 	// Protect are references ("alpine:latest") whose images are never

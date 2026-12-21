@@ -90,3 +90,21 @@ the prune freed 22 MB. What held the space, and why the prune missed it:
 Nodes older than protocol 34 ignore the new request fields and prune as
 before (dangling images only); freeing their scanner volume says to
 upgrade dock on them.
+
+## Amendment 3 (2026-12-21): images deleted and moved environments leave
+
+The prune learned which images from other registries are Dock's from the
+releases on a server. An archive's prune leaves an image pulled in the
+last hour, and deleting the project then dropped its releases, so nothing
+ever named that image again: on a test server `dock server prune` freed
+0 B of it even after a restart. Moving an environment did the same on the
+server it left. The nightly showed it (#682).
+
+| Topic | Decision |
+|---|---|
+| Noting them | The transaction that deletes an environment's rows, or switches it to another server, first writes its releases' image IDs to `left_images` for the server it was on |
+| Pruning them | They join the images releases on that server used: unneeded unless a live release there keeps them. The disk reading counts them as reclaimable |
+| Forgetting them | An images prune that succeeded forgets those left more than an hour (`node.ImagePruneGrace`) before it: it was free to remove them |
+
+Images left before this amendment stay unknown; `docker image prune -a`
+on the server removes them, with every other image no container uses.

@@ -46,3 +46,22 @@ FROM environments
 JOIN services ON services.environment_id = environments.id
 JOIN releases ON releases.service_id = services.id
 WHERE environments.server_id = +sqlc.arg(server_id) AND releases.image_id != '';
+
+-- name: LeaveEnvironmentImages :exec
+-- Notes the images of an environment's releases as left on its server,
+-- for prunes to remove: run before its rows go or it moves away.
+INSERT INTO left_images (server_id, image_id, left_at)
+SELECT DISTINCT environments.server_id, releases.image_id, unixepoch()
+FROM environments
+JOIN services ON services.environment_id = environments.id
+JOIN releases ON releases.service_id = services.id
+WHERE environments.id = +sqlc.arg(environment_id) AND releases.image_id != ''
+ON CONFLICT (server_id, image_id) DO UPDATE SET left_at = excluded.left_at;
+
+-- name: ListLeftImages :many
+SELECT image_id FROM left_images WHERE server_id = +?;
+
+-- name: ForgetLeftImages :exec
+-- Forgets the images left on a server before a time (unix seconds): a
+-- prune since then has removed them.
+DELETE FROM left_images WHERE server_id = +sqlc.arg(server_id) AND left_at < +sqlc.arg(before);

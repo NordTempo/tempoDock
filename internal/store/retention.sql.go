@@ -40,6 +40,39 @@ func (q *Queries) DeleteReleaseEvents(ctx context.Context, releaseID int64) erro
 	return err
 }
 
+const forgetLeftImages = `-- name: ForgetLeftImages :exec
+DELETE FROM left_images WHERE server_id = +?1 AND left_at < +?2
+`
+
+type ForgetLeftImagesParams struct {
+	ServerID int64
+	Before   int64
+}
+
+// Forgets the images left on a server before a time (unix seconds): a
+// prune since then has removed them.
+func (q *Queries) ForgetLeftImages(ctx context.Context, arg ForgetLeftImagesParams) error {
+	_, err := q.db.ExecContext(ctx, forgetLeftImages, arg.ServerID, arg.Before)
+	return err
+}
+
+const leaveEnvironmentImages = `-- name: LeaveEnvironmentImages :exec
+INSERT INTO left_images (server_id, image_id, left_at)
+SELECT DISTINCT environments.server_id, releases.image_id, unixepoch()
+FROM environments
+JOIN services ON services.environment_id = environments.id
+JOIN releases ON releases.service_id = services.id
+WHERE environments.id = +?1 AND releases.image_id != ''
+ON CONFLICT (server_id, image_id) DO UPDATE SET left_at = excluded.left_at
+`
+
+// Notes the images of an environment's releases as left on its server,
+// for prunes to remove: run before its rows go or it moves away.
+func (q *Queries) LeaveEnvironmentImages(ctx context.Context, environmentID int64) error {
+	_, err := q.db.ExecContext(ctx, leaveEnvironmentImages, environmentID)
+	return err
+}
+
 const listExpiredReleaseHistory = `-- name: ListExpiredReleaseHistory :many
 SELECT releases.id FROM releases
 WHERE releases.history_trimmed = 0
@@ -74,6 +107,33 @@ func (q *Queries) ListExpiredReleaseHistory(ctx context.Context, arg ListExpired
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLeftImages = `-- name: ListLeftImages :many
+SELECT image_id FROM left_images WHERE server_id = +?
+`
+
+func (q *Queries) ListLeftImages(ctx context.Context, serverID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listLeftImages, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var image_id string
+		if err := rows.Scan(&image_id); err != nil {
+			return nil, err
+		}
+		items = append(items, image_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
