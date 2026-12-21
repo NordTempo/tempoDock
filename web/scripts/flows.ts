@@ -104,7 +104,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.enter();
     await page.sees("FLOW");
     await page.click(button(/^\d+ to apply/));
-    await page.click(button(/^Apply: release /));
+    await page.click(button(/^Apply\b/, "Changes waiting to apply"));
     await until("a new release has the variable", async () => {
       const [now] = await releases(path);
       return (
@@ -181,7 +181,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.click(button(/^Invite people/));
     await page.fill(field("Email"), "flows@acme.example");
     await page.click({ role: "radio", name: /^read / });
-    await page.click(button("Create invite link"));
+    await page.click(button(/^Create invite link/));
     await until("the invite waits, to read", async () => {
       const { data } = await api.GET("/api/v1/org/invites");
       return data?.some(
