@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -125,7 +126,7 @@ func (h *harness) noDrillService(db ServiceRef) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if _, err := h.c.loadService(h.ctx, 1, ServiceRef{db.Project, db.Environment, db.Service + drillSuffix}); CodeOf(err) != apitypes.CodeNotFound {
+	if _, err := h.c.loadService(h.ctx, 1, ServiceRef{db.Project, db.Environment, db.Service + restore.DrillSuffix}); CodeOf(err) != apitypes.CodeNotFound {
 		h.t.Errorf("the drill's service is still there: %v", err)
 	}
 	ctrs, _ := h.rt.List(h.ctx)

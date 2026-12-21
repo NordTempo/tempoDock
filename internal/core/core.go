@@ -46,6 +46,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
@@ -238,6 +239,7 @@ type Core struct {
 	backupChecks *backupcheck.Service
 	backupSched  *backupsched.Service
 	backupRun    *backuprun.Service
+	restores     *restore.Service
 	backupMove   *backupmove.Service
 	retention    *retention
 
@@ -528,6 +530,11 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.backupRun = backuprun.New(backuprun.Deps{
 		Store: c.store, Log: c.log, Host: backupRunHost{c}, Claims: c.claims, Jobs: c.jobrun,
 		Install: c.install, ResticImage: c.cfg.Backup.ResticImage, Kick: c.backupSched.Kick,
+	})
+	c.restores = restore.New(restore.Deps{
+		Store: c.store, Log: c.log, Host: restoreHost{c}, Alerts: c.alerting, Claims: c.claims, Locks: c.volumes, Jobs: c.jobrun, Runs: c.backupRun,
+		Install: c.install, ResticImage: c.cfg.Backup.ResticImage, System: System.Name, Ctx: c.ctx, Go: c.goCounted,
+		Caught: func(what string, fn func() error) error { return caughtErr(c.log, what, fn) },
 	})
 	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{

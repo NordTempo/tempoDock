@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
@@ -32,11 +32,7 @@ const volumeBackupWarning = "File-level backup of a running service's volumes: f
 const serviceBackupRuns = 50
 
 type backupState struct {
-	mu sync.Mutex
-
 	started time.Time
-
-	cut []cutRestore
 }
 
 func newBackupState() backupState {
@@ -351,26 +347,11 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 		run := backuprun.ToRun(r, ss.svc.Name, names)
 		run.SafetySnapshot = safety[r.ID]
 		if r.Operation == "backup" && r.Status == string(apitypes.BackupSucceeded) && !r.Pruned && r.SnapshotID != "" {
-			run.NotRestorable = notRestorableHere(r.Repository, set.Repository)
+			run.NotRestorable = restore.Unreachable(r.Repository, set.Repository)
 		}
 		out.Runs = append(out.Runs, run)
 	}
 	return out, nil
-}
-
-func notRestorableHere(from, current string) string {
-	if restic.Label(from) == restic.Label(current) {
-		return ""
-	}
-	return fmt.Sprintf("its snapshot is in %s, but Dock restores only from where backups go now, %s; restore it by hand with restic and the repository password (docs/guide/restore.md#restore)",
-		repoWords(from), repoWords(current))
-}
-
-func repoWords(repository string) string {
-	if restic.Label(repository) == "local" {
-		return "the local repository on the service's server"
-	}
-	return repository
 }
 
 // BackupLog returns what a backup or restore run of a service printed
@@ -468,7 +449,7 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 		return err
 	}
 	for _, r := range into {
-		c.restoreCut(r.ServiceID, *r.RestoredTo, restoreInto{id: r.ID})
+		c.restores.Cut(r.ServiceID, *r.RestoredTo, restore.Into{ID: r.ID})
 	}
 
 	const inPlace = "the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore in place again, or restore the snapshot taken before it (`dock volume snapshot list`) to undo"

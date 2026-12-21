@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -291,7 +292,7 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Templa
 
 func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
 	at := plan.target.UTC().Format(time.RFC3339)
-	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, timeSafetyNote(plan.target), 0)
+	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, safetyNote(store.Backup{RestoreToTime: &plan.target}), 0)
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
@@ -385,14 +386,14 @@ func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row s
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		msg := fmt.Sprintf("restore to %s into %s failed: %v", at, to, err)
 		if row.RestoredTo != nil && *row.RestoredTo != from.svc.ID {
-			kept := c.restoreTargetFailed(ctx, from, *row.RestoredTo, restoreInto{id: row.ID}, err)
+			kept := c.restores.Failed(ctx, from.public(), *row.RestoredTo, restore.Into{ID: row.ID}, err)
 			msg += fmt.Sprintf("; it is archived as %s for a look, and its name is free to restore again", kept)
 		}
 		c.audit(ctx, System, "backup.restore_failed", &from.project, &from.env, from.String(), msg)
 	} else {
-		c.restoreSucceeded(ctx, from)
+		c.restores.Succeeded(ctx, from.public())
 		if row.RestoredTo != nil {
-			c.dataAccessAfterRestore(ctx, *row.RestoredTo)
+			restoreHost{c}.DataAccess(ctx, *row.RestoredTo)
 		}
 		c.audit(ctx, System, "backup.restored", &from.project, &from.env, from.String(), fmt.Sprintf("restored %s as it was at %s into %s", from.svc.Name, at, to))
 	}

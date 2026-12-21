@@ -52,12 +52,12 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 // are skipped; their server reconnecting kicks a pass that runs what is
 // overdue. The weekly repository checks and restore drills (ADR 0096)
 // ride on the same pass. As it starts it finishes the restores into a
-// new service that the last daemon left running (finishCutRestores).
+// new service that the last daemon left running (restore.Service.FinishCut).
 func (c *Core) scheduleBackups() {
 	defer c.wg.Done()
 
 	_, _ = caught(c.log, "archiving the targets of restores a restart cut short", func() (struct{}, error) {
-		c.finishCutRestores(c.ctx)
+		c.restores.FinishCut(c.ctx)
 		return struct{}{}, nil
 	})
 	c.backupSched.Run(c.ctx, func(ctx context.Context) (time.Time, error) {

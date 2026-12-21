@@ -6,6 +6,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -29,13 +30,12 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	if name == sharedScope || name == orgScope {
 		return apitypes.RestoreResult{}, invalid("%q is reserved for variable references (${{%s.KEY}}); pick another name for the copy", name, name)
 	}
-	from, err := c.backupToRestore(ctx, ss, req.Snapshot)
+	from, err := c.restores.Backup(ctx, ss.public(), req.Snapshot)
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	short := from.SnapshotID[:8]
 	if from.Kind != string(apitypes.BackupVolume) {
-		return apitypes.RestoreResult{}, invalid("snapshot %s is a %s backup, not one of %s's volumes", short, from.Kind, ss)
+		return apitypes.RestoreResult{}, invalid("snapshot %s is a %s backup, not one of %s's volumes", short(from.SnapshotID), from.Kind, ss)
 	}
 	if c.claims.Moving() {
 		return apitypes.RestoreResult{}, conflict("the backups are moving to other storage; restore once the move finishes")
@@ -56,54 +56,29 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 		return apitypes.RestoreResult{}, err
 	}
 	c.audit(ctx, a, "service.create", &ss.project, &ss.env, to.String(),
-		fmt.Sprintf("created service as a copy of %s, for the restore of backup %s", ss.svc.Name, short))
+		fmt.Sprintf("created service as a copy of %s, for the restore of backup %s", ss.svc.Name, short(from.SnapshotID)))
 
-	if err := c.volumes.LockForRestore(ctx, to.public(), backupRestore(from.SnapshotID)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, to.public(), restore.Lock(from)); err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
-		ServiceID: ss.svc.ID, Operation: "restore", Kind: string(apitypes.BackupVolume), Trigger: "manual",
-		Repository: from.Repository, SnapshotID: from.SnapshotID, RestoredTo: &to.svc.ID, CreatedBy: a.Name, StartedAt: now(),
-	})
+	run, err := c.restores.Start(ctx, ss.public(), to.public(), from, a.Name)
 	if err != nil {
-		c.volumes.Unlock(to.svc.ID)
-		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
-		fmt.Sprintf("restoring backup %s into new service %s; %s keeps running", short, name, ss.svc.Name))
-	c.goCounted("restoring a backup into a copy", func() {
-		ctx := c.ctx
-		var log string
-		err := caughtErr(c.log, "restoring a backup into a copy", func() (err error) {
-			log, err = c.fillFromBackup(ctx, to, from.SnapshotID, row.ID)
+		fmt.Sprintf("restoring backup %s into new service %s; %s keeps running", short(from.SnapshotID), name, ss.svc.Name))
+	run.IntoCopy(func(done func(ok bool)) error {
+		rel, err := c.startRelease(c.ctx, a, to, releaseSpec{source: apitypes.SourcePromote, copied: step, done: done})
+		if err != nil {
 			return err
-		})
-
-		c.volumes.Unlock(to.svc.ID)
-		if err != nil {
-			c.finishVolumeCopy(ctx, ss, to, row, log, fmt.Errorf("%w; %s was never started", err, name))
-			return
 		}
-		rel, err := c.startRelease(ctx, a, to, releaseSpec{source: apitypes.SourcePromote, copied: step, done: func(ok bool) {
-			var err error
-			if !ok {
-
-				err = fmt.Errorf("%s failed to start with the backup's data; see its release (`dock releases -s %s`)", name, failedTargetName(name, restoreInto{id: row.ID}))
-			}
-			c.finishVolumeCopy(c.ctx, ss, to, row, log, err)
-		}})
-		if err != nil {
-			c.finishVolumeCopy(ctx, ss, to, row, log,
-				fmt.Errorf("%s holds the backup's data, but couldn't be deployed: %w", name, err))
-			return
-		}
-		c.audit(ctx, a, "release.deploy", &to.project, &to.env, to.String(),
+		c.audit(c.ctx, a, "release.deploy", &to.project, &to.env, to.String(),
 			fmt.Sprintf("release %d from image %s, as release %d of %s runs", rel.Number, rel.ImageRef, step.from.Number, ss.svc.Name))
+		return nil
 	})
 	out, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
+	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
 func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*copyStep, error) {
@@ -190,27 +165,4 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 		return q.CopySensitiveKeys(ctx, store.CopySensitiveKeysParams(marks))
 	})
 	return to, err
-}
-
-func (c *Core) finishVolumeCopy(ctx context.Context, ss, to svcScope, row store.Backup, log string, err error) {
-	c.claims.Release(ss.svc.ID)
-	if ctx.Err() != nil {
-		return
-	}
-	c.backupRun.KeepLog(ctx, ss.svc.ID, row.ID, log)
-	short := row.SnapshotID[:min(8, len(row.SnapshotID))]
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
-	if err != nil {
-		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		kept := c.restoreTargetFailed(ctx, ss, to.svc.ID, restoreInto{id: row.ID}, err)
-		c.audit(ctx, System, "backup.restore_failed", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("restore of backup %s into %s failed: %v%s", short, to.svc.Name, err, keptText(to.svc.Name, kept)))
-	} else {
-		c.restoreSucceeded(ctx, ss)
-		c.audit(ctx, System, "backup.restored", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("restored backup %s into %s, a copy of %s without its domains; archive it when done", short, to.svc.Name, ss.svc.Name))
-	}
-	if ferr := c.store.FinishBackup(ctx, fin); ferr != nil {
-		c.log.Error("record restore", "restore", row.ID, "err", ferr)
-	}
 }

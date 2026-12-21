@@ -21,7 +21,7 @@ var errDryRun = errors.New("dry run")
 // so it refuses while the environment has other staged changes, which
 // would go live with it. to must be a live service of the environment
 // with every key referenced, and not one whose restore is still running
-// or failed (restoredTarget): that one doesn't hold the data. With DryRun nothing changes and Services
+// or failed (restore.Service.Holds): that one doesn't hold the data. With DryRun nothing changes and Services
 // says who would. Scope: deploy.
 func (c *Core) SwitchReferences(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SwitchReferencesRequest) (apitypes.SwitchReferencesResult, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "switching references")
@@ -43,7 +43,7 @@ func (c *Core) SwitchReferences(ctx context.Context, a Actor, ref ServiceRef, re
 		return apitypes.SwitchReferencesResult{}, err
 	}
 
-	if err := c.restoredTarget(ctx, to); err != nil {
+	if err := c.restores.Holds(ctx, to.public()); err != nil {
 		return apitypes.SwitchReferencesResult{}, err
 	}
 	if to.svc.ArchivedAt != nil || to.svc.Staged != "" {

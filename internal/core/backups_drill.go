@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/backupcheck"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -20,8 +21,6 @@ import (
 // restored into a throwaway service, queried, and removed.
 
 const drillMaxBytes = 2 << 30
-
-const drillSuffix = "-drill"
 
 func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force bool) (time.Time, error) {
 	if !set.Verify && !force {
@@ -130,7 +129,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 		return apitypes.BackupCheck{}, err
 	}
 	c.audit(ctx, a, "backup.drill_start", &ss.project, &ss.env, ss.String(),
-		fmt.Sprintf("started a restore drill of snapshot %s", shortSnapshot(snap.SnapshotID)))
+		fmt.Sprintf("started a restore drill of snapshot %s", short(snap.SnapshotID)))
 	c.wg.Add(1)
 	c.goCaught("running a restore drill", func() {
 		defer c.wg.Done()
@@ -151,8 +150,6 @@ func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCh
 	return new(backupcheck.ToAPI(r, "", ss.svc.Name)), nil
 }
 
-func shortSnapshot(id string) string { return id[:min(8, len(id))] }
-
 func drillKey(ss svcScope) string {
 	return "backup-drill:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name)
 }
@@ -163,7 +160,7 @@ func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck,
 		return apitypes.BackupRunning
 	}
 	fin := store.FinishBackupCheckParams{Status: string(status), Detail: detail, FinishedAt: new(now()), ID: row.ID}
-	short := shortSnapshot(row.SnapshotID)
+	short := short(row.SnapshotID)
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.drill_failed", &ss.project, &ss.env, ss.String(),
@@ -199,11 +196,11 @@ func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, si
 		return apitypes.BackupSkipped, fmt.Sprintf("the snapshot is over 2 GB (%s), more than a scheduled drill restores on a shared server; run it by hand: dock backup drill %s",
 			humanBytes(size), svcFlags(ss.project.Name, ss.env.Name, ss.svc.Name)), nil
 	}
-	if why := notRestorableHere(row.Repository, set.Repository); why != "" {
+	if why := restore.Unreachable(row.Repository, set.Repository); why != "" {
 		return apitypes.BackupSkipped, why, nil
 	}
 	sys := System.InOrg(ss.project.OrgID)
-	name := ss.svc.Name + drillSuffix
+	name := ss.svc.Name + restore.DrillSuffix
 	if err := c.removeLeftDrill(ctx, ss, name); err != nil {
 		return "", "", err
 	}
