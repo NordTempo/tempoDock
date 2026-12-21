@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -88,12 +89,12 @@ func (env *drainEnv) drained() bool { return len(*env.drains.Load()) > 0 }
 // release's redactor and its service, for errors.
 type logSource struct {
 	*logdrains.Source
-	red       *redactor
+	red       *redact.Redactor
 	serviceID int64
 }
 
 func drainLine(l node.LogLine, src *logSource) logdrains.Record {
-	text, _ := src.red.line(l.Text)
+	text, _ := src.red.Line(l.Text)
 	return logdrains.Record{Time: l.Time, Stream: l.Stream, Text: text, Src: src.Source}
 }
 

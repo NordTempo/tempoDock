@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -137,7 +138,7 @@ func (c *Core) BuildLog(ctx context.Context, a Actor, ref ServiceRef, number int
 	if err != nil {
 		return nil, err
 	}
-	return red.reader(f), nil
+	return red.Reader(f), nil
 }
 
 // FollowBuildLog streams a release's build log: what's written so far, then
@@ -183,7 +184,7 @@ func (c *Core) FollowBuildLog(ctx context.Context, a Actor, ref ServiceRef, numb
 				}
 				batch := make([]apitypes.BuildLogLine, len(lines))
 				for i, l := range lines {
-					l, _ = red.line(l)
+					l, _ = red.Line(l)
 					batch[i] = apitypes.BuildLogLine{ReleaseNumber: number, Seq: first + i, Text: l}
 				}
 				if err := send(batch...); err != nil {
@@ -466,10 +467,10 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 	return nil, notFound("the container of release %d of %s is gone and its logs weren't kept", rel.Number, ss)
 }
 
-func sendLogs(lines <-chan node.LogLine, red *redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
+func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
 	batch := make([]apitypes.LogLine, 0, logSendBatch)
 	add := func(l node.LogLine) {
-		text, _ := red.line(l.Text)
+		text, _ := red.Line(l.Text)
 		if ll := (apitypes.LogLine{Time: l.Time, Stream: l.Stream, Text: text}); q.match(ll) {
 			batch = append(batch, ll)
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -433,10 +434,7 @@ func maskJob(env map[string]string, out string) string {
 	for _, k := range jobSecrets {
 		secrets = append(secrets, env[k])
 	}
-	if r := maskValues(secrets); r != nil {
-		b, _ := r.appendMasked(nil, []byte(out), true)
-		out = string(b)
-	}
+	out, _ = redact.New(secrets).Line(out)
 	return out
 }
 

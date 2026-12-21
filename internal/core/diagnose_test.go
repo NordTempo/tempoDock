@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
@@ -179,7 +180,7 @@ func TestReleaseDiagnosis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(masked.ContainerTail[0].Text, "sentry-secret-key") || !strings.Contains(masked.ContainerTail[0].Text, secretMask) {
+	if strings.Contains(masked.ContainerTail[0].Text, "sentry-secret-key") || !strings.Contains(masked.ContainerTail[0].Text, redact.Mask) {
 		t.Errorf("a reader reads %q, want the value masked", masked.ContainerTail[0].Text)
 	}
 	// The failed deploy's alert says the cause and points at it.

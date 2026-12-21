@@ -87,9 +87,9 @@ func (c *Core) sinkLogError(src *logSource, ev errparse.Event, at time.Time) {
 	if src == nil || src.serviceID == 0 {
 		return
 	}
-	title, _ := src.red.line(ev.Title)
-	culprit, _ := src.red.line(ev.Culprit)
-	sample, _ := src.red.line(ev.Sample)
+	title, _ := src.red.Line(ev.Title)
+	culprit, _ := src.red.Line(ev.Culprit)
+	sample, _ := src.red.Line(ev.Sample)
 	if at.IsZero() {
 		at = now()
 	}

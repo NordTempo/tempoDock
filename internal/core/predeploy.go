@@ -71,7 +71,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 			if red, err := d.c.releaseRedactor(d.rel); err != nil {
 				d.c.log.Error("mask pre-deploy output", "release", d.rel.ID, "err", err)
 			} else {
-				tail, _ = red.line(tail)
+				tail, _ = red.Line(tail)
 				d.event(ctx, "Pre-deploy command output (last lines):\n"+tail)
 			}
 		}

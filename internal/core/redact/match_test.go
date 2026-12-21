@@ -1,4 +1,4 @@
-package core
+package redact
 
 import (
 	"fmt"
@@ -26,7 +26,7 @@ func maskPlainly(values []string, s string) string {
 			pos++
 			continue
 		}
-		out.WriteString(secretMask)
+		out.WriteString(Mask)
 		pos += longest
 	}
 	return out.String()
@@ -46,18 +46,18 @@ func prefixPlainly(values []string, s string) int {
 	return n
 }
 
-// redactAll masks s every way a redactor is used: as a line, through the
+// redactAll masks s every way a Redactor is used: as a line, through the
 // reader in reads of different sizes, and through the live writer.
-func redactAll(t *testing.T, red *redactor, s string) map[string]string {
+func redactAll(t *testing.T, red *Redactor, s string) map[string]string {
 	t.Helper()
 	got := map[string]string{}
-	got["line"], _ = red.line(s)
+	got["line"], _ = red.Line(s)
 	for name, src := range map[string]io.Reader{
 		"reader":             strings.NewReader(s),
 		"reader, one byte":   iotest.OneByteReader(strings.NewReader(s)),
 		"reader, half reads": iotest.HalfReader(strings.NewReader(s)),
 	} {
-		b, err := io.ReadAll(red.reader(io.NopCloser(src)))
+		b, err := io.ReadAll(red.Reader(io.NopCloser(src)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func redactAll(t *testing.T, red *redactor, s string) map[string]string {
 	}
 	for _, chunk := range []int{1, 3, len(s) + 1} {
 		var out strings.Builder
-		w, flush := red.writer(&out)
+		w, flush := red.Writer(&out)
 		for i := 0; i < len(s); i += chunk {
 			if _, err := w.Write([]byte(s[i:min(len(s), i+chunk)])); err != nil {
 				t.Fatal(err)
@@ -77,15 +77,6 @@ func redactAll(t *testing.T, red *redactor, s string) map[string]string {
 		got[fmt.Sprintf("writer, %d at a time", chunk)] = out.String()
 	}
 	return got
-}
-
-// envOf is an environment with values as its variables' values.
-func envOf(values []string) map[string]string {
-	env := map[string]string{}
-	for i, v := range values {
-		env[fmt.Sprintf("K%d", i)] = v
-	}
-	return env
 }
 
 // Values that overlap, start or end one another, or repeat inside
@@ -122,7 +113,7 @@ func TestRedactOverlappingValues(t *testing.T) {
 		if plain := maskPlainly(newRedactorValues(tc.values), tc.in); plain != tc.want {
 			t.Fatalf("%q in %q: the rule gives %q, the test wants %q", tc.values, tc.in, plain, tc.want)
 		}
-		for how, got := range redactAll(t, newRedactor(envOf(tc.values)), tc.in) {
+		for how, got := range redactAll(t, New(tc.values), tc.in) {
 			if got != tc.want {
 				t.Errorf("%q in %q, %s: %q, want %q", tc.values, tc.in, how, got, tc.want)
 			}
@@ -130,12 +121,12 @@ func TestRedactOverlappingValues(t *testing.T) {
 	}
 }
 
-// newRedactorValues are the lines of values a redactor masks.
+// newRedactorValues are the lines of values a Redactor masks.
 func newRedactorValues(values []string) []string {
 	var out []string
 	for _, v := range values {
 		for line := range strings.Lines(v) {
-			if line = strings.TrimRight(line, "\r\n"); len(line) >= minSecretLen {
+			if line = strings.TrimRight(line, "\r\n"); len(line) >= minLen {
 				out = append(out, line)
 			}
 		}
@@ -159,9 +150,9 @@ func TestRedactMatchesTheRule(t *testing.T) {
 	for range 300 {
 		values := make([]string, 1+rnd.IntN(6))
 		for i := range values {
-			values[i] = word(minSecretLen+rnd.IntN(5), "ab")
+			values[i] = word(minLen+rnd.IntN(5), "ab")
 		}
-		red := newRedactor(envOf(values))
+		red := New(values)
 		for range 4 {
 			text := word(rnd.IntN(60), "abbac")
 			want := maskPlainly(values, text)

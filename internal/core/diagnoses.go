@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -541,11 +542,11 @@ func (c *Core) failedTrace(ctx context.Context, ss svcScope, rel store.Release, 
 	return &apitypes.DiagnosisTrace{ID: t.Trace.String(), At: time.UnixMicro(t.Start).UTC(), Name: name, HTTPStatus: t.HTTPStatus, DurationMS: ms(t.Duration)}
 }
 
-func maskDiagnosis(b *apitypes.Diagnosis, red *redactor) {
+func maskDiagnosis(b *apitypes.Diagnosis, red *redact.Redactor) {
 	if red == nil {
 		return
 	}
-	mask := func(s *string) { *s, _ = red.line(*s) }
+	mask := func(s *string) { *s, _ = red.Line(*s) }
 	lines := func(ls []apitypes.DiagnosisLine) {
 		for i := range ls {
 			mask(&ls[i].Text)

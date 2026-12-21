@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -279,7 +280,7 @@ func (c *Core) releasesByID(ctx context.Context, ids []int64) (map[int64]store.R
 }
 
 type traceMask struct {
-	r *redactor
+	r *redact.Redactor
 
 	all bool
 }
@@ -320,9 +321,9 @@ func (c *Core) traceMasks(a Actor, ss svcScope, rels map[int64]store.Release, in
 
 func (m traceMask) mask(s string) string {
 	if m.all && s != "" {
-		return secretMask
+		return redact.Mask
 	}
-	out, _ := m.r.line(s)
+	out, _ := m.r.Line(s)
 	return out
 }
 

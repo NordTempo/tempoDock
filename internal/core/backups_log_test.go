@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/s3"
@@ -41,7 +42,7 @@ func TestMaskJobMasksEverySecret(t *testing.T) {
 			v := job.env[k]
 			if v == "" {
 				t.Errorf("the job was given no %s", k)
-			} else if got := maskJob(map[string]string{k: v}, "login "+v+" failed"); got != "login "+secretMask+" failed" {
+			} else if got := maskJob(map[string]string{k: v}, "login "+v+" failed"); got != "login "+redact.Mask+" failed" {
 				t.Errorf("%s isn't masked: %q", k, got)
 			}
 		}
@@ -84,11 +85,11 @@ func TestBackupLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	pw := h.revealed(db)["POSTGRES_PASSWORD"]
-	if !strings.Contains(log.Output, "Fatal: unable to open repository") || strings.Contains(log.Output, pw) || strings.Count(log.Output, secretMask) != 3 {
+	if !strings.Contains(log.Output, "Fatal: unable to open repository") || strings.Contains(log.Output, pw) || strings.Count(log.Output, redact.Mask) != 3 {
 		t.Fatalf("log = %q; want the output with both secrets masked", log.Output)
 	}
 	// Read access is enough to see the run's error.
-	if !strings.HasSuffix(failed.Error, "unable to open repository with "+secretMask) {
+	if !strings.HasSuffix(failed.Error, "unable to open repository with "+redact.Mask) {
 		t.Fatalf("error = %q; want its secret masked", failed.Error)
 	}
 	if _, err := h.c.BackupLog(h.ctx, h.user("viewer@x", apitypes.ScopeRead), db, failed.ID); CodeOf(err) != apitypes.CodeForbidden {

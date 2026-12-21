@@ -338,10 +338,10 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 
 		masked := *stream
 		var flushOut, flushErr func() error
-		masked.Stdout, flushOut = red.writer(stream.Stdout)
+		masked.Stdout, flushOut = red.Writer(stream.Stdout)
 		flushErr = func() error { return nil }
 		if stream.Stderr != nil {
-			masked.Stderr, flushErr = red.writer(stream.Stderr)
+			masked.Stderr, flushErr = red.Writer(stream.Stderr)
 		}
 		stream, flush = &masked, func() error { return errors.Join(flushOut(), flushErr()) }
 	}
@@ -413,7 +413,7 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 		// session keeps no output to judge.
 		// Everyone who reads the service sees it (ListRuns), so it is
 		// masked for all, like a log line.
-		cause, _ = newRedactor(r.cfg.Env).line(runCause(r.row.Command, r.cfg, *exit, output))
+		cause, _ = newRedactor(r.cfg.Env).Line(runCause(r.row.Command, r.cfg, *exit, output))
 	}
 	if err := c.store.FinishServiceRun(ctx, store.FinishServiceRunParams{
 		Status: string(status), ExitCode: code, Error: msg, Output: output, Cause: cause, FinishedAt: &at, ID: r.row.ID,
@@ -451,7 +451,7 @@ func (c *Core) maskRunOutput(a Actor, es envScope, rel store.Release, run *apity
 		run.Output = ""
 		return
 	}
-	run.Output, _ = red.line(run.Output)
+	run.Output, _ = red.Line(run.Output)
 }
 
 func runSummary(row store.ServiceRun, command string) string {
