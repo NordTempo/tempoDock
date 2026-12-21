@@ -119,8 +119,6 @@ export default function TimeRestoreDialog({
     <ErrorText error={restore.error} />
   ) : v.tried && (timeError || nameError) ? (
     <span className="text-fail">Fix the marked fields first.</span>
-  ) : inPlace && !confirmed ? (
-    <span className="text-faint">Type {db} to confirm.</span>
   ) : null;
 
   return (
@@ -318,7 +316,8 @@ export default function TimeRestoreDialog({
           </label>
         )}
 
-        <DialogFoot className="mt-1" cli={[cli]} note={note}>
+        {note && <p className="text-right text-xs">{note}</p>}
+        <DialogFoot className="sticky bottom-0 bg-panel" cli={[cli]}>
           <Button onClick={onClose}>Cancel</Button>
           {inPlace ? (
             <Button

@@ -282,7 +282,7 @@ export function axis(s: Span): AxisLabel[] {
   d.setHours(24, 0, 0, 0);
   for (let i = 0; d.getTime() < s.end; i++, d.setDate(d.getDate() + 1)) {
     const x = at(s, d.getTime());
-    if (i % every !== 0 || x < 0.1 || x > 0.94) continue;
+    if (i % every !== 0 || x < 0.15 || x > 0.94) continue;
     out.push({ x, text: day(iso(d.getTime())) });
   }
   out.push({ x: 1, text: "now" });
