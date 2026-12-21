@@ -15,6 +15,7 @@ import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { Act, PageBar } from "../../ui/kit";
+import { TabStrip } from "../../ui/TabStrip";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
@@ -148,9 +149,7 @@ export function ProjectHeader({
             )
           }
         />
-        <div className="border-b border-line">
-          <ProjectTabs project={project} environment={environment} tab={tab} />
-        </div>
+        <ProjectTabs project={project} environment={environment} tab={tab} />
       </div>
       {e && !projectWide && (
         <EnvironmentStrips env={env} open={open} onClose={() => setOpen(null)}>
@@ -271,10 +270,7 @@ function ProjectTabs({
   const here = { "aria-current": "page" as const };
   const exact = { exact: true, includeSearch: true };
   return (
-    <nav
-      aria-label="Project"
-      className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
-    >
+    <TabStrip label="Project">
       {environment ? (
         <>
           <Link
@@ -325,6 +321,6 @@ function ProjectTabs({
           </span>
         )}
       </Link>
-    </nav>
+    </TabStrip>
   );
 }

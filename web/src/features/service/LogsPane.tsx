@@ -24,8 +24,9 @@ import {
   useResizeObserver,
 } from "../../ui/hooks";
 import { CopyButton } from "../../ui/kit";
+import { servingState } from "../../ui/status";
 import { LogChart } from "./LogChart";
-import { type LogLevel, logLevel, namedLevel } from "./logLevel";
+import { carryLevels, type LogLevel, logLevel, namedLevel } from "./logLevel";
 import { type ParsedLog, parseLog } from "./logParse";
 
 export type LogFilter = {
@@ -86,6 +87,8 @@ const cols = (
 
 type Row = {
   line: LogLine;
+  text: string;
+  stream: string;
   level: LogLevel;
   log: ParsedLog;
   at: number | null;
@@ -99,6 +102,8 @@ function rowOf(line: LogLine): Row {
     const named = log.level === null ? undefined : namedLevel(log.level);
     row = {
       line,
+      text: line.text,
+      stream: line.stream,
       level: named === undefined ? logLevel(line.text) : named,
       log,
       at: line.time ? Date.parse(line.time) : null,
@@ -106,6 +111,17 @@ function rowOf(line: LogLine): Row {
     read.set(line, row);
   }
   return row;
+}
+
+const carried = new WeakMap<Row, Row>();
+function withLevel(row: Row, level: LogLevel): Row {
+  if (row.level === level) return row;
+  let next = carried.get(row);
+  if (next?.level !== level) {
+    next = { ...row, level };
+    carried.set(row, next);
+  }
+  return next;
 }
 
 function matcher(query: string): (text: string) => boolean {
@@ -197,9 +213,11 @@ export function LogsPane({
     const matches = filter.query ? matcher(filter.query) : null;
     const counts = { all: 0, warn: 0, error: 0 };
     const out: Row[] = [];
-    for (const line of stream.lines) {
-      if (matches && !matches(line.text)) continue;
-      const row = rowOf(line);
+    const read = stream.lines.map(rowOf);
+    const levels = carryLevels(read.toReversed());
+    for (const [i, plain] of read.entries()) {
+      if (matches && !matches(plain.text)) continue;
+      const row = withLevel(plain, levels[read.length - 1 - i] ?? null);
       if (range && (row.at === null || row.at < range[0] || row.at >= range[1]))
         continue;
       counts.all++;
@@ -308,7 +326,7 @@ export function LogsPane({
       ? [
           {
             n: active,
-            label: `r${active} ${service.stopped_at ? "stopped" : service.status.health === "starting" ? "starting" : "serving"}`,
+            label: `r${active} ${servingState(service).label.replace(/,.*/, "")}`,
           },
         ]
       : []),

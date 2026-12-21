@@ -14,6 +14,7 @@ import {
   useProjectTree,
   useSeesPlatform,
   useSession,
+  whyNot,
 } from "../data/queries";
 import type { Org, ServiceView } from "../data/types";
 import {
@@ -34,6 +35,8 @@ import { openCreate } from "../features/create/open";
 import { useErrorChanges } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
+import { sameTab, serviceTabs } from "../features/service/tabs";
+import { useServiceTab } from "../features/service/useServiceTab";
 import { useUpdateNote } from "../features/update/data";
 import { plural } from "../ui/format";
 import { Icon } from "../ui/icons";
@@ -88,7 +91,7 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
         className="nav-row lg:hidden"
       >
         <Icon name="list" className="text-mut" />
-        {open ? "Hide navigation" : "Navigation"}
+        {mode === "console" ? "Console pages" : "Projects and services"}
       </button>
       <div
         className={`${open ? "flex" : "hidden"} flex-1 flex-col gap-0.5 *:shrink-0 lg:flex`}
@@ -807,6 +810,9 @@ function ProjectNote({ services }: { services: ServiceView[] }) {
 
 function ServiceLink({ view }: { view: ServiceView }) {
   const org = useOrg();
+  const session = useSession();
+  const tab = useServiceTab();
+  const here = useCurrentContext();
   const state = serviceState(view);
   const { service } = view;
   const note =
@@ -817,10 +823,18 @@ function ServiceLink({ view }: { view: ServiceView }) {
         : view.deploying
           ? "deploying"
           : state.label;
+  const ref = serviceRef(service);
+  // Another service opens on the tab in view; the one in view, on its Overview.
+  const { to } =
+    here.project === ref.project &&
+    here.environment === ref.environment &&
+    here.service === ref.service
+      ? serviceTabs[0]
+      : sameTab(tab, view, whyNot(session, "admin", ref) === undefined);
   return (
     <Link
-      to="/$org/$project/$environment/$service"
-      params={{ org, ...serviceRef(service) }}
+      to={to}
+      params={{ org, ...ref }}
       activeProps={{ "aria-current": "page" }}
       className="nav-row py-[5px] pl-[30px]"
       title={state.label}

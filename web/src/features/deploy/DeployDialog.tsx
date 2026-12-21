@@ -6,7 +6,9 @@ import type { Sent } from "../../api/upload";
 import { useBuildLog } from "../../data/live";
 import { serviceWide, useAction } from "../../data/mutations";
 import {
+  envPath,
   servicePath,
+  useChanges,
   useDeployBlock,
   useReleases,
   useService,
@@ -27,6 +29,7 @@ import {
   useGitSource,
 } from "../git/api";
 import { errorSummary, imageSetting, shortImage } from "../service/releases";
+import { StagedLines, stagedLines } from "../variables/stagedLines";
 import { type PackStats, pack } from "./pack";
 import {
   archiveType,
@@ -323,6 +326,7 @@ function FolderDeploy({
       />
       <Progress phase={phase} />
       {!working && <Cutover serviceRef={ref} />}
+      {!working && <Carried serviceRef={ref} />}
       <div className="flex flex-wrap items-start gap-2">
         {working ? (
           <Button
@@ -508,6 +512,7 @@ function ImageDeploy({
           <Cutover serviceRef={ref} />
         </div>
       )}
+      <Carried serviceRef={ref} image />
       <DialogFoot
         className="mt-1"
         cli={`dock deploy --image ${wanted || "<image>"} -s ${ref.service} -e ${ref.environment}`}
@@ -554,6 +559,41 @@ function Cutover({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
+/**
+ * The service's own staged variables, settings and volumes, which any
+ * deploy takes live with it; `image` leaves out a staged image, which the
+ * window's own field replaces. Shared variables and domains wait for Apply.
+ */
+function Carried({
+  serviceRef: ref,
+  image,
+}: {
+  serviceRef: ServiceRef;
+  image?: boolean;
+}) {
+  const env = envPath(ref);
+  const changes = useChanges(env);
+  const lines = stagedLines(env, {
+    ...changes,
+    services: [],
+    domains: [],
+    settings: changes.settings.filter((c) => !image || c.field !== "image"),
+  }).filter((l) => l.owner === ref.service);
+  if (lines.length === 0) return null;
+  return (
+    <section
+      aria-label="Staged changes this deploy applies"
+      className="rounded-ctl border border-warn-edge bg-stage-bg px-3 py-2"
+    >
+      <p className="text-xs text-warn-text">
+        This deploy also applies {plural(lines.length, "staged change")} of{" "}
+        {ref.service}:
+      </p>
+      <StagedLines lines={lines} />
+    </section>
+  );
+}
+
 function GitDeploy({
   serviceRef: ref,
   conn,
@@ -592,6 +632,7 @@ function GitDeploy({
     >
       <p className="font-mono text-xs">{targetText(conn)}</p>
       <Cutover serviceRef={ref} />
+      <Carried serviceRef={ref} />
       <label className="flex flex-col gap-1">
         <span className="text-xs text-faint">Commit, branch or tag</span>
         <input

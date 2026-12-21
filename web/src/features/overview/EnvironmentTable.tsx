@@ -64,10 +64,10 @@ export function EnvironmentTable({ env }: { env: EnvironmentView }) {
         <Panel>
           <table className="table-fixed">
             <colgroup>
-              <col className="w-[26%]" />
-              <col className="w-[18%]" />
-              <col className="w-[14%]" />
-              <col />
+              <col className="w-[44%] sm:w-[26%]" />
+              <col className="sm:w-[18%]" />
+              <col className="w-[22%] sm:w-[14%]" />
+              <col className="max-sm:hidden" />
               <col className="w-8" />
             </colgroup>
             <thead>
@@ -75,7 +75,7 @@ export function EnvironmentTable({ env }: { env: EnvironmentView }) {
                 <th>Service</th>
                 <th>Status</th>
                 <th>Release</th>
-                <th>Reached at</th>
+                <th className="max-sm:hidden">Reached at</th>
                 <th>
                   <span className="sr-only">Open</span>
                 </th>
@@ -130,6 +130,11 @@ const ServiceRow = memo(function ServiceRow({
         >
           {service.name}
         </Link>
+        {primary && (
+          <div className="truncate font-mono text-2xs text-mut sm:hidden">
+            {primary.hostname}
+          </div>
+        )}
       </td>
       <td className="py-2.5">
         <StateText state={serviceState(view)} />
@@ -152,7 +157,7 @@ const ServiceRow = memo(function ServiceRow({
           </Link>
         )}
       </td>
-      <td className="truncate py-2.5 font-mono">
+      <td className="truncate py-2.5 font-mono max-sm:hidden">
         {primary ? (
           <>
             {primary.hostname}

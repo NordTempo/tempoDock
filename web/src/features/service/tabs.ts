@@ -113,3 +113,10 @@ export const tabsFor = (
         return true;
     }
   });
+
+/** `tab` where the service has it, else its Overview: for a link from one service to another. */
+export const sameTab = (
+  tab: ServiceTab,
+  view: Pick<ServiceView, "service" | "domains">,
+  canShell: boolean,
+): ServiceTab => (tabsFor(view, canShell).includes(tab) ? tab : serviceTabs[0]);

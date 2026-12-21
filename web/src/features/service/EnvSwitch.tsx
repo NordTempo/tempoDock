@@ -1,4 +1,4 @@
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useProjectOverview, useSession, whyNot } from "../../data/queries";
 import type { Environment, ServiceView } from "../../data/types";
 import { envSegment, envSwitchBox, ToneDot } from "../../shell/context";
@@ -6,7 +6,8 @@ import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { LockMark, Menu, menuItem } from "../../ui/kit";
 import { serviceState } from "../../ui/status";
-import { serviceTabs, tabsFor } from "./tabs";
+import { sameTab } from "./tabs";
+import { useServiceTab } from "./useServiceTab";
 
 /**
  * A service's environment switch: the project header's buttons, one for
@@ -48,13 +49,12 @@ export function EnvSwitch({
       <Link
         key={env.id}
         to={
-          tabsFor(
+          sameTab(
+            tab,
             view,
             whyNot(session, "admin", { project, environment: env.name }) ===
               undefined,
-          ).includes(tab)
-            ? tab.to
-            : serviceTabs[0].to
+          ).to
         }
         params={{ org, project, environment: env.name, service }}
         aria-current={here ? "page" : undefined}
@@ -109,14 +109,5 @@ export function EnvSwitch({
         </a>
       )}
     </>
-  );
-}
-
-function useServiceTab() {
-  const matchRoute = useMatchRoute();
-  return (
-    serviceTabs.find(
-      (t) => t.label !== "Overview" && matchRoute({ to: t.to, fuzzy: true }),
-    ) ?? serviceTabs[0]
   );
 }

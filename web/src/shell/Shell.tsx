@@ -107,7 +107,7 @@ export function ShellPending() {
           <div className={columnClass(wide)}>
             <span className="nav-row text-mut lg:hidden">
               <Icon name="list" />
-              Navigation
+              {inConsole ? "Console pages" : "Projects and services"}
             </span>
             <div className="hidden flex-col gap-0.5 lg:flex">
               {wide ? (

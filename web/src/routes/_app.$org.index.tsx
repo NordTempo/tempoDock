@@ -81,7 +81,7 @@ function Home() {
             {plural(projects.length, "project")} ·{" "}
             {need > 0 ? (
               <Link to="/$org/inbox" params={{ org }} className="text-warn">
-                {need} need you
+                {need} {need === 1 ? "needs" : "need"} you
               </Link>
             ) : (
               <span className="text-ok">nothing needs you</span>

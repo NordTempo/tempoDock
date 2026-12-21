@@ -15,7 +15,7 @@ import {
   Panel,
   StateText,
 } from "../../ui/kit";
-import { releaseState, releaseWhat } from "../../ui/status";
+import { releaseState, releaseWhat, servingState } from "../../ui/status";
 import { type GitSkip, gitDeployCli, shortSha, useGitDeploy } from "../git/api";
 import { dockBuilt } from "./builtImage";
 import {
@@ -57,8 +57,7 @@ export function ReleasesTable({
   const org = useOrg();
   // A stopped service's active release serves nothing (ADR 0050), and it
   const { service } = useService(ref);
-  const stopped = !!service.stopped_at;
-  const starting = service.status.health === "starting";
+  const live = servingState(service);
   const mayDeploy = useCanDeploy(ref);
   const [confirming, setConfirming] = useState<number | null>(null);
   const gitDeploy = useGitDeploy(ref);
@@ -78,22 +77,24 @@ export function ReleasesTable({
   return (
     <>
       <Panel>
-        <table className="min-w-[600px] table-fixed">
+        <table className="table-fixed">
           <colgroup>
-            <col className="w-[68px]" />
-            <col className="w-[100px]" />
+            <col className="w-[46px] sm:w-[68px]" />
+            <col className="w-[92px] sm:w-[104px]" />
             <col />
-            <col className="w-[150px]" />
-            <col className="w-[44px]" />
-            <col className="w-[124px]" />
+            <col className="w-[200px] max-sm:hidden" />
+            <col className="w-[48px] max-sm:hidden" />
+            <col className="w-[96px] sm:w-[124px]" />
           </colgroup>
           <thead>
             <tr>
-              <th>Release</th>
+              <th>
+                <span className="max-sm:sr-only">Release</span>
+              </th>
               <th>Status</th>
               <th>What</th>
-              <th>By</th>
-              <th>Age</th>
+              <th className="max-sm:hidden">By</th>
+              <th className="max-sm:hidden">Age</th>
               <th />
             </tr>
           </thead>
@@ -121,10 +122,13 @@ export function ReleasesTable({
                         {s.reason}
                       </div>
                     </td>
-                    <td className="truncate" title={s.commit.author}>
+                    <td
+                      className="truncate max-sm:hidden"
+                      title={s.commit.author}
+                    >
                       {s.commit.author}
                     </td>
-                    <td className="text-faint">{since(s.at)}</td>
+                    <td className="text-faint max-sm:hidden">{since(s.at)}</td>
                     <td className="py-[6px] text-right">
                       {mayDeploy && (
                         <Act
@@ -157,11 +161,7 @@ export function ReleasesTable({
                     <StateText
                       state={
                         r.status === "active"
-                          ? stopped
-                            ? { tone: "mut", glyph: "○", label: "stopped" }
-                            : starting
-                              ? { tone: "mut", glyph: "◐", label: "starting" }
-                              : { tone: "ok", glyph: "●", label: "serving" }
+                          ? { ...live, label: live.label.replace(/,.*/, "") }
                           : releaseState(r.status)
                       }
                     />
@@ -181,6 +181,9 @@ export function ReleasesTable({
                         </>
                       )}
                     </span>
+                    <span className="block truncate text-xs text-faint sm:hidden">
+                      {since(r.created_at)} · {r.created_by}
+                    </span>
                     {r.status === "failed" && r.error && !quiet && (
                       // (ADR 0071), else the error; the title has the error.
                       <div
@@ -193,10 +196,12 @@ export function ReleasesTable({
                       </div>
                     )}
                   </td>
-                  <td className="truncate" title={r.created_by}>
+                  <td className="truncate max-sm:hidden" title={r.created_by}>
                     <Actor name={r.created_by} kind={actorKind(r.created_by)} />
                   </td>
-                  <td className="text-faint">{since(r.created_at)}</td>
+                  <td className="text-faint max-sm:hidden">
+                    {since(r.created_at)}
+                  </td>
                   <td className="py-[6px] text-right">
                     {r.status === "failed" && (
                       <Link {...page(r)} className="btn sm">
