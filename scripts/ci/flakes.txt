@@ -7,5 +7,3 @@
 # Docker daemon, and one's archive prune removes an image another just
 # pulled.
 No such image
-# TestPITRWindowAcrossOffAndOn (internal/core/pitr_test.go).
-bucket listings for a window that was read before

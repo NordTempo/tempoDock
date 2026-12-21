@@ -2,7 +2,10 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +34,15 @@ func TestReleaseHistoryRetentionKeepsRollbackWindow(t *testing.T) {
 	}
 	byNumber := map[int64]store.Release{}
 	for _, r := range rels {
+		// A release reads as finished just before its last event is written.
+		last := fmt.Sprintf("Release %d failed", r.Number)
+		if r.Number <= 2 {
+			last = fmt.Sprintf("Release %d is live", r.Number)
+		}
+		h.until(last, func() bool {
+			events, err := h.store.ListReleaseEvents(h.ctx, r.ID)
+			return err == nil && slices.ContainsFunc(events, func(e store.ReleaseEvent) bool { return strings.HasPrefix(e.Message, last) })
+		})
 		byNumber[r.Number] = r
 		for _, p := range []string{h.c.buildLogPath(r.ID), h.c.containerLogPath(r.ID)} {
 			if err := os.WriteFile(p, []byte("output\n"), 0o600); err != nil {
