@@ -283,26 +283,29 @@ function ViewsMenu() {
   const org = useOrg();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const here =
-    [...orgViews]
-      .reverse()
-      .find(([to]) => path.startsWith(to.replace("$org", org)))?.[1] ?? "Views";
+  const inProjects = useProjectsColumn();
+  const view = path.split("/")[2];
+  const here = orgViews.find(([to]) =>
+    to === "/$org" ? inProjects || !view : view === to.split("/")[2],
+  )?.[1];
   return (
     <span className="md:hidden">
       <Menu
         label="Organization views"
         button={
           <span className="flex min-h-[28px] items-center gap-1.5 rounded-ctl px-2 text-fg">
-            {here} <Icon name="chevronDown" size={12} className="text-mut" />
+            {here ?? "Go to"}{" "}
+            <Icon name="chevronDown" size={12} className="text-mut" />
           </span>
         }
       >
         {(close) =>
-          orgViews.map(([to, label]) => (
+          [...orgViews, ["/$org/help", "Help"] as const].map(([to, label]) => (
             <button
               key={to}
               type="button"
               role="menuitem"
+              aria-current={label === here ? "page" : undefined}
               className={menuItem}
               onClick={() => {
                 close();
