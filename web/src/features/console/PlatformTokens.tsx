@@ -1,6 +1,6 @@
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, body, done, list } from "../../api/client";
+import { api, body, done } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 import { useIsOperator } from "../../data/queries";
@@ -26,25 +26,18 @@ import {
   invalid,
   useValidation,
 } from "../create/form";
+import { platformTokensKey, platformTokensQuery } from "./tokens";
 
 // The platform's tokens (ADR 0080): credentials that run the platform
 
 type Token = components["schemas"]["Token"];
 type Role = components["schemas"]["CreatePlatformTokenRequest"]["role"];
 
-const tokensKey = ["console", "tokens"] as const;
-
-export const platformTokensQuery = () =>
-  queryOptions({
-    queryKey: tokensKey,
-    queryFn: () => list(api.GET("/api/v1/console/tokens")),
-  });
-
 const useCreate = () =>
   useAction(
     (req: { name: string; role: Role; expires_in_days: number }) =>
       body(api.POST("/api/v1/console/tokens", { body: req })),
-    () => [tokensKey, ["audit"]],
+    () => [platformTokensKey, ["audit"]],
   );
 
 const useRevoke = () =>
@@ -55,7 +48,7 @@ const useRevoke = () =>
           params: { path: { id } },
         }),
       ),
-    () => [tokensKey, ["audit"]],
+    () => [platformTokensKey, ["audit"]],
     () => "Revoked",
   );
 
@@ -67,7 +60,7 @@ const useSplit = () =>
           params: { path: { id } },
         }),
       ),
-    () => [tokensKey, ["audit"]],
+    () => [platformTokensKey, ["audit"]],
   );
 
 function kind(t: Token) {

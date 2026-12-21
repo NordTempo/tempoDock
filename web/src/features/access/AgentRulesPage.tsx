@@ -5,6 +5,7 @@ import { queries } from "../../data/queries";
 import { ErrorText, Page, Panel, SectionHead } from "../../ui/kit";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import { AgentMatrix } from "./AgentMatrix";
+import { accessQueries } from "./data";
 import { ShadowNote } from "./ShadowNote";
 
 // Settings › Agent rules (ADR 0080, 6c): the most any of the
@@ -13,13 +14,8 @@ import { ShadowNote } from "./ShadowNote";
 // approver first. Trusted tokens (CI) can bypass them: a person sets
 // that here; no token exempts itself.
 
-export const agentRulesQuery = {
-  queryKey: ["access", "agent-rules"],
-  queryFn: () => body(api.GET("/api/v1/agent-rules")),
-};
-
 export function AgentRulesPage() {
-  const saved = useSuspenseQuery(agentRulesQuery).data;
+  const saved = useSuspenseQuery(accessQueries.agentRules()).data;
   const save = useAction(
     (settings: NonNullable<typeof saved.settings>) =>
       body(api.PUT("/api/v1/agent-rules", { body: { settings } })),
