@@ -11,9 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
-	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
-	"github.com/NordTempo/tempoDock/internal/node"
-	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -75,7 +73,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		return apitypes.RestoreResult{}, err
 	}
 	if req.InPlace {
-		return c.restoreToTimeInPlace(ctx, a, ss, t, plan, keep)
+		return c.restoreToTimeInPlace(ctx, a, ss, plan, keep)
 	}
 	name := cmp.Or(req.As, ss.svc.Name+"-restored")
 	if err := validName("service", name); err != nil {
@@ -90,82 +88,26 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	if err := c.volumes.LockForRestore(ctx, to.public(), timeRestore(plan.Target)); err != nil {
-		c.claims.Release(ss.svc.ID)
-		return apitypes.RestoreResult{}, err
-	}
-	row, err := c.store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
-		ServiceID: ss.svc.ID, Repository: plan.Base.Repository, SnapshotID: plan.Base.SnapshotID, RestoredTo: &to.svc.ID,
-		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.Base.WalGeneration, RestoreToTime: &plan.Target,
-	})
+	run, err := c.restores.StartToTime(ctx, ss.public(), to.public(), c.pointOf(plan, keep), a.Name)
 	if err != nil {
-		c.volumes.Unlock(to.svc.ID)
-		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	at := plan.Target.UTC().Format(time.RFC3339)
-	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restoring %s as it was at %s into new service %s", ss.svc.Name, at, name))
-	c.goCounted("restoring to a time into a new service", func() {
-		ctx := c.ctx
-		vol := to.public().DockerName(dbtemplates.Volume)
-		log := ""
-		err := caughtErr(c.log, "restoring to a time into a new service", func() error {
-			err := c.nodeErr(to.env.ServerID, c.runtime(to.env.ServerID).EnsureVolume(ctx, vol, c.labels(to, 0)))
-			if err == nil {
-				log, err = c.recoverJob(ctx, to, t, plan, row.ID, vol, keep)
-			}
-			return err
-		})
-		c.volumes.Unlock(to.svc.ID)
-		if err != nil {
-			c.finishToTime(ctx, ss, to.svc.Name, row, log, err)
-			return
-		}
-		if err := c.deployTemplate(ctx, a, to, func(ok bool) {
-			var err error
-			if !ok {
-				err = fmt.Errorf("%s failed to start with the restored data; see its release", name)
-			}
-			c.finishToTime(ctx, ss, name, row, log, err)
-		}); err != nil {
-			c.finishToTime(ctx, ss, name, row, log, err)
-		}
-	})
+	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
+		fmt.Sprintf("restoring %s as it was at %s into new service %s", ss.svc.Name, plan.Target.UTC().Format(time.RFC3339), name))
+	run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, done) })
 	svc, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
+	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
-func timeRestore(t time.Time) volumelocks.Restore {
-	return volumelocks.Restore{What: "the restore to " + t.UTC().Format(time.RFC3339), Watch: "`dock backup list`"}
+// pointOf is plan as a restore runs it. login are the variables of the
+// database restored, which holds its own user and password.
+func (c *Core) pointOf(plan pitr.Plan, login map[string]string) restore.Point {
+	return restore.Point{Base: plan.Base, At: plan.Target, Recover: func(ctx context.Context, to scope.Service, runID int64) (string, error) {
+		return c.pitr.Recover(ctx, to, plan, cmp.Or(login["POSTGRES_USER"], "postgres"), login["POSTGRES_PASSWORD"], runID)
+	}}
 }
 
-func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Template, plan pitr.Plan, rowID int64, vol string, keep map[string]string) (string, error) {
-	rt, err := c.runtimeFor(to.env.ServerID)
-	if err != nil {
-		return "", err
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return "", err
-	}
-	repo, err := c.repoOf(ctx, set)
-	if err != nil {
-		return "", err
-	}
-	user := cmp.Or(keep["POSTGRES_USER"], "postgres")
-	env := restic.PITRRestoreEnv(repo, plan.Archive.Env(nil), plan.Base.SnapshotID, plan.Base.WalStart, plan.Base.WalSegmentBytes, plan.Target, user)
-	env["PGPASSWORD"] = keep["POSTGRES_PASSWORD"]
-	spec := node.JobSpec{
-		Name:  to.public().DockerName(fmt.Sprintf("pitr%d", rowID)),
-		Image: t.Image, Labels: c.labels(to, 0), Env: env, Script: restic.PITRRestoreScript,
-		Network: to.public().Network(), Dock: true,
-		Mounts: []node.Mount{{Volume: vol, Path: t.MountPath}},
-	}
-	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
-	return backuprun.JobLog(spec.Env, out), err
-}
-
-func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitr.Plan, keep map[string]string) (apitypes.RestoreResult, error) {
+func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, plan pitr.Plan, keep map[string]string) (apitypes.RestoreResult, error) {
 	at := plan.Target.UTC().Format(time.RFC3339)
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, safetyNote(store.Backup{RestoreToTime: &plan.Target}), 0)
 	if err != nil {
@@ -180,11 +122,10 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	if err != nil {
 		return fail("nothing was restored", err)
 	}
-	vol, err := c.pitr.DataVolume(ctx, ss.public())
-	if err != nil {
+	if _, err := c.pitr.DataVolume(ctx, ss.public()); err != nil {
 		return fail("nothing was restored", err)
 	}
-	if err := c.volumes.LockForRestore(ctx, ss.public(), timeRestore(plan.Target)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, ss.public(), restore.Lock(store.Backup{RestoreToTime: &plan.Target})); err != nil {
 		return fail("something else writes the volumes, so nothing was restored", err)
 	}
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
@@ -193,72 +134,23 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		return fail("the service couldn't be read", err)
 	}
 	ss.svc = svc
-	row, err := c.store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
-		ServiceID: ss.svc.ID, Repository: plan.Base.Repository, SnapshotID: plan.Base.SnapshotID, RestoredTo: &ss.svc.ID,
-		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.Base.WalGeneration, RestoreToTime: &plan.Target,
-	})
+	run, err := c.restores.StartToTime(ctx, ss.public(), ss.public(), c.pointOf(plan, keep), a.Name)
 	if err != nil {
-		c.volumes.Unlock(ss.svc.ID)
-		return fail("nothing was restored", err)
+		c.failSafety(ctx, safety, "nothing was restored")
+		return apitypes.RestoreResult{}, err
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring %s in place to %s; it stops, and snapshot %d keeps the data it holds now", ss.svc.Name, at, safety.ID))
-	c.goCounted("restoring to a time in place", func() {
-		ctx := c.ctx
-		var log string
-		err := caughtErr(c.log, "restoring to a time in place", func() error {
-			return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "restore to "+at, func(ctx context.Context) error {
-				var err error
-				log, err = c.recoverJob(ctx, ss, t, plan, row.ID, vol.DockerName, keep)
-				return err
-			}, func(ctx context.Context) {
-				c.pitr.Renew(ctx, ss.public())
-			})
+	run.InPlace(safety.ID, func(ctx context.Context, fill func(context.Context) error) error {
+		defer func() {
+			if ctx.Err() == nil {
+				c.pruneSnapshots(ctx, ss, 0)
+			}
+		}()
+		return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "restore to "+at, fill, func(ctx context.Context) {
+			c.pitr.Renew(ctx, ss.public())
 		})
-		if ctx.Err() == nil {
-			c.pruneSnapshots(ctx, ss, 0)
-		}
-		c.volumes.Unlock(ss.svc.ID)
-		c.finishToTime(ctx, ss, ss.svc.Name, row, log, err)
-		if err == nil {
-			c.pitr.Active(ctx, ss.public(), false, true)
-		}
-	})
+	}, func(ctx context.Context) { c.pitr.Active(ctx, ss.public(), false, true) })
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
-}
-
-func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row store.Backup, log string, err error) {
-	c.claims.Release(from.svc.ID)
-	c.panel.Forget(from.svc.ID)
-	if row.RestoredTo != nil {
-		c.panel.Forget(*row.RestoredTo)
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	c.backupRun.KeepLog(ctx, from.svc.ID, row.ID, log)
-	at := "the time"
-	if row.RestoreToTime != nil {
-		at = row.RestoreToTime.UTC().Format(time.RFC3339)
-	}
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
-	if err != nil {
-		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		msg := fmt.Sprintf("restore to %s into %s failed: %v", at, to, err)
-		if row.RestoredTo != nil && *row.RestoredTo != from.svc.ID {
-			kept := c.restores.Failed(ctx, from.public(), *row.RestoredTo, restore.Into{ID: row.ID}, err)
-			msg += fmt.Sprintf("; it is archived as %s for a look, and its name is free to restore again", kept)
-		}
-		c.audit(ctx, System, "backup.restore_failed", &from.project, &from.env, from.String(), msg)
-	} else {
-		c.restores.Succeeded(ctx, from.public())
-		if row.RestoredTo != nil {
-			restoreHost{c}.DataAccess(ctx, *row.RestoredTo)
-		}
-		c.audit(ctx, System, "backup.restored", &from.project, &from.env, from.String(), fmt.Sprintf("restored %s as it was at %s into %s", from.svc.Name, at, to))
-	}
-	if ferr := c.store.FinishBackup(ctx, fin); ferr != nil {
-		c.log.Error("record restore", "restore", row.ID, "err", ferr)
-	}
+	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }

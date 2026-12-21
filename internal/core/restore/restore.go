@@ -1,6 +1,7 @@
 // Package restore restores a service's backups (ADR 0019, 0095): one run is
 // a job container that loads a database's dump, or fills volumes, from the
-// restic repository, and a row that records it. A backup goes into a new
+// restic repository, and a row that records it. A backup, or a database as
+// it was at a time (StartToTime), goes into a new
 // service (IntoNew, IntoCopy) or into the service itself (InPlace).
 //
 // Core authorizes, makes the service to restore into and starts it; a
@@ -147,48 +148,82 @@ type Run struct {
 
 	s        *Service
 	from, to scope.Service
+	// fill fills to's volumes; nil loads a dump into the running to.
+	fill func(ctx context.Context) (log string, err error)
 }
 
 // Start records the restore of backup, one of from's, into to (from itself
-// for one in place) as asked for by by. The caller claimed from, and for a
-// volume backup holds to's volumes (volumelocks): the run lets go of both,
-// and so does Start when it fails.
+// for one in place) as asked for by by. The caller claimed from, and for
+// InPlace and IntoCopy holds to's volumes (volumelocks, Lock): the run lets
+// go of both, and so does Start when it fails.
 func (s *Service) Start(ctx context.Context, from, to scope.Service, backup store.Backup, by string) (*Run, error) {
 	row, err := s.d.Store.CreateBackup(ctx, store.CreateBackupParams{
 		ServiceID: from.Svc.ID, Operation: "restore", Kind: backup.Kind, Trigger: "manual",
 		Repository: backup.Repository, SnapshotID: backup.SnapshotID, RestoredTo: &to.Svc.ID, CreatedBy: by, StartedAt: now(),
 	})
-	if err != nil {
-		if backup.Kind == string(apitypes.BackupVolume) {
-			s.d.Locks.Unlock(to.Svc.ID)
-		}
-		s.d.Claims.Release(from.Svc.ID)
-		return nil, err
+	r := &Run{Row: row, s: s, from: from, to: to}
+	if FillsVolumes(apitypes.BackupKind(backup.Kind)) {
+		r.fill = func(ctx context.Context) (string, error) { return s.Fill(ctx, to, row) }
 	}
-	return &Run{Row: row, s: s, from: from, to: to}, nil
+	return r.started(err)
 }
 
-// Lock is how a restore of backup names itself to what waits for the
-// volumes it writes.
-func Lock(backup store.Backup) volumelocks.Restore {
-	return volumelocks.Restore{What: "the restore of backup " + short(backup.SnapshotID), Watch: "`dock backup list`"}
+// Point is a moment a database is restored to: At, from base backup Base.
+// Recover fills to's data volume as it was then, as restore runID, and
+// returns the job's log.
+type Point struct {
+	Base    store.Backup
+	At      time.Time
+	Recover func(ctx context.Context, to scope.Service, runID int64) (log string, err error)
 }
 
-// IntoNew restores a template database's backup into its new, never
-// deployed service: deploy starts that and calls done once it runs or
-// failed. A dump loads into the running database; a Redis's volume is
-// filled before it starts. It answers with how the restore ends.
+// StartToTime is Start for restoring from as it was at p.
+func (s *Service) StartToTime(ctx context.Context, from, to scope.Service, p Point, by string) (*Run, error) {
+	row, err := s.d.Store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
+		ServiceID: from.Svc.ID, Repository: p.Base.Repository, SnapshotID: p.Base.SnapshotID, RestoredTo: &to.Svc.ID,
+		CreatedBy: by, StartedAt: now(), WalGeneration: p.Base.WalGeneration, RestoreToTime: &p.At,
+	})
+	r := &Run{Row: row, s: s, from: from, to: to}
+	r.fill = func(ctx context.Context) (string, error) { return p.Recover(ctx, to, row.ID) }
+	return r.started(err)
+}
+
+func (r *Run) started(err error) (*Run, error) {
+	if err == nil {
+		return r, nil
+	}
+	if r.fill != nil {
+		r.s.d.Locks.Unlock(r.to.Svc.ID)
+	}
+	r.s.d.Claims.Release(r.from.Svc.ID)
+	return nil, err
+}
+
+// Lock is how a restore of row, or to its time, names itself to what waits
+// for the volumes it writes.
+func Lock(row store.Backup) volumelocks.Restore {
+	what := "the restore of backup " + short(row.SnapshotID)
+	if row.RestoreToTime != nil {
+		what = "the restore to " + row.RestoreToTime.UTC().Format(time.RFC3339)
+	}
+	return volumelocks.Restore{What: what, Watch: "`dock backup list`"}
+}
+
+// IntoNew restores a template database into its new, never deployed
+// service: deploy starts that and calls done once it runs or failed. A dump
+// loads into the running database; anything else fills the volume before it
+// starts. It answers with how the restore ends.
 func (r *Run) IntoNew(deploy func(done func(ok bool)) error) <-chan error {
 	s, ctx, name := r.s, r.s.d.Ctx, r.to.Svc.Name
 	t, _ := dbtemplates.Of(r.from.Svc)
+	what := "restore into " + name
+	restored := fmt.Sprintf("restored snapshot %s into %s; point references at ${{%s.%s}} when it checks out", short(r.Row.SnapshotID), name, name, t.Exports[0])
+	if r.Row.RestoreToTime != nil {
+		what, restored = r.toTime()
+	}
 	log, ended := "", make(chan error, 1)
 	end := func(err error) {
-		s.d.Host.Forget(r.to.Svc.ID)
-		if err == nil && ctx.Err() == nil {
-			s.d.Host.DataAccess(ctx, r.to.Svc.ID)
-		}
-		r.finish(log, err, "restore into "+name,
-			fmt.Sprintf("restored snapshot %s into %s; point references at ${{%s.%s}} when it checks out", short(r.Row.SnapshotID), name, name, t.Exports[0]))
+		r.finish(log, err, what, restored)
 		select {
 		case ended <- err:
 		default:
@@ -205,7 +240,7 @@ func (r *Run) IntoNew(deploy func(done func(ok bool)) error) <-chan error {
 			end(err)
 		}
 	}
-	if !FillsVolumes(t.Backup) {
+	if r.fill == nil {
 		start(func() (err error) {
 			log, err = s.Load(ctx, r.to.Svc.ID, r.Row)
 			return err
@@ -216,12 +251,7 @@ func (r *Run) IntoNew(deploy func(done func(ok bool)) error) <-chan error {
 		end(err)
 		return ended
 	}
-	s.d.Go("restoring a backup into a new service", func() {
-		err := s.d.Caught("restoring a backup into a new service", func() (err error) {
-			log, err = s.Fill(ctx, r.to, r.Row)
-			return err
-		})
-		s.d.Locks.Unlock(r.to.Svc.ID)
+	r.filled(&log, func(err error) {
 		if err != nil {
 			end(err)
 			return
@@ -235,18 +265,12 @@ func (r *Run) IntoNew(deploy func(done func(ok bool)) error) <-chan error {
 // service: it fills the copy's volumes, then deploy starts it and calls
 // done once it runs or failed.
 func (r *Run) IntoCopy(deploy func(done func(ok bool)) error) {
-	s, ctx, name := r.s, r.s.d.Ctx, r.to.Svc.Name
-	s.d.Go("restoring a backup into a copy", func() {
-		log := ""
-		end := func(err error) {
-			r.finish(log, err, fmt.Sprintf("restore of backup %s into %s", short(r.Row.SnapshotID), name),
-				fmt.Sprintf("restored backup %s into %s, a copy of %s without its domains; archive it when done", short(r.Row.SnapshotID), name, r.from.Svc.Name))
-		}
-		err := s.d.Caught("restoring a backup into a copy", func() (err error) {
-			log, err = s.Fill(ctx, r.to, r.Row)
-			return err
-		})
-		s.d.Locks.Unlock(r.to.Svc.ID)
+	log, name, snap := "", r.to.Svc.Name, short(r.Row.SnapshotID)
+	end := func(err error) {
+		r.finish(log, err, fmt.Sprintf("restore of backup %s into %s", snap, name),
+			fmt.Sprintf("restored backup %s into %s, a copy of %s without its domains; archive it when done", snap, name, r.from.Svc.Name))
+	}
+	r.filled(&log, func(err error) {
 		if err != nil {
 			end(fmt.Errorf("%w; %s was never started", err, name))
 			return
@@ -265,23 +289,52 @@ func (r *Run) IntoCopy(deploy func(done func(ok bool)) error) {
 	})
 }
 
-// InPlace restores a volume backup into its own service. replace stops the
-// service, keeps its data in snapshot safetyID, calls fill and starts the
-// service again.
-func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) error) error) {
+// filled fills the new service's volumes in the background and lets go of them, then
+// calls then with how that went.
+func (r *Run) filled(log *string, then func(error)) {
+	s := r.s
+	s.d.Go("restoring a backup into a new service", func() {
+		err := s.d.Caught("restoring a backup into a new service", func() (err error) {
+			*log, err = r.fill(s.d.Ctx)
+			return err
+		})
+		s.d.Locks.Unlock(r.to.Svc.ID)
+		then(err)
+	})
+}
+
+// InPlace restores into the service itself. replace stops the service,
+// keeps its data in snapshot safetyID, calls fill and starts the service
+// again. live, unless nil, is called once that worked and the service is
+// free for its next backup.
+func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill func(context.Context) error) error, live func(ctx context.Context)) {
 	s, ctx, snap := r.s, r.s.d.Ctx, short(r.Row.SnapshotID)
+	what := fmt.Sprintf("restore of backup %s in place", snap)
+	restored := fmt.Sprintf("restored backup %s into %s's volumes; restore snapshot %d in place to undo", snap, r.to.Svc.Name, safetyID)
+	if r.Row.RestoreToTime != nil {
+		what, restored = r.toTime()
+	}
 	s.d.Go("restoring a backup in place", func() {
 		log := ""
 		err := s.d.Caught("restoring a backup in place", func() error {
 			return replace(ctx, func(ctx context.Context) (err error) {
-				log, err = s.Fill(ctx, r.to, r.Row)
+				log, err = r.fill(ctx)
 				return err
 			})
 		})
 		s.d.Locks.Unlock(r.to.Svc.ID)
-		r.finish(log, err, fmt.Sprintf("restore of backup %s in place", snap),
-			fmt.Sprintf("restored backup %s into %s's volumes; restore snapshot %d in place to undo", snap, r.to.Svc.Name, safetyID))
+		r.finish(log, err, what, restored)
+		if err == nil && live != nil {
+			live(ctx)
+		}
 	})
+}
+
+// toTime names a restore to a time, and says it worked.
+func (r *Run) toTime() (what, restored string) {
+	at := r.Row.RestoreToTime.UTC().Format(time.RFC3339)
+	return fmt.Sprintf("restore to %s into %s", at, r.to.Svc.Name),
+		fmt.Sprintf("restored %s as it was at %s into %s", r.from.Svc.Name, at, r.to.Svc.Name)
 }
 
 // finish records how the run ended: what names it, and restored says it
@@ -289,22 +342,26 @@ func (r *Run) InPlace(safetyID int64, replace func(ctx context.Context, fill fun
 func (r *Run) finish(log string, err error, what, restored string) {
 	s, ctx := r.s, r.s.d.Ctx
 	s.d.Claims.Release(r.from.Svc.ID)
+	_, isDatabase := dbtemplates.Of(r.to.Svc)
+	if isDatabase {
+		s.d.Host.Forget(r.to.Svc.ID)
+	}
 	if ctx.Err() != nil {
 		return
 	}
 	s.d.Runs.KeepLog(ctx, r.from.Svc.ID, r.Row.ID, log)
-	inPlace := r.to.Svc.ID == r.from.Svc.ID
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.Row.SnapshotID, FinishedAt: new(now()), ID: r.Row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		summary := fmt.Sprintf("%s failed: %v", what, err)
-		if !inPlace {
+		if r.to.Svc.ID != r.from.Svc.ID {
 			summary += keptText(r.to.Svc.Name, s.Failed(ctx, r.from, r.to.Svc.ID, Into{ID: r.Row.ID}, err))
 		}
 		s.d.Host.Audit(ctx, "backup.restore_failed", r.from, summary)
 	} else {
-		if !inPlace {
-			s.Succeeded(ctx, r.from)
+		s.Succeeded(ctx, r.from)
+		if isDatabase {
+			s.d.Host.DataAccess(ctx, r.to.Svc.ID)
 		}
 		s.d.Host.Audit(ctx, "backup.restored", r.from, restored)
 	}
