@@ -56,7 +56,11 @@ function Access() {
         <div className="flex flex-col gap-1">
           <span className="font-mono text-lg font-bold">dock</span>
           <h1 className="text-xl font-semibold break-all">
-            {host ? `Opening ${host}` : "Nothing to open"}
+            {!host
+              ? "Nothing to open"
+              : grant.isError
+                ? `Can't open ${host}`
+                : `Opening ${host}`}
           </h1>
           <span className="font-mono text-xs text-faint">
             {window.location.host}

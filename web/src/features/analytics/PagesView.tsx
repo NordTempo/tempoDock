@@ -41,7 +41,7 @@ export function PagesView({
               <th className="w-20 text-right">Visitors</th>
               <th className="w-20 text-right max-sm:hidden">Views</th>
               <th
-                className="w-24 text-right"
+                className="w-24 text-right max-sm:hidden"
                 title="Mean time to the next page in the session"
               >
                 Time on page
@@ -69,7 +69,10 @@ export function PagesView({
           <tbody>
             {pages.map((p) => (
               <tr key={p.path}>
-                <td className="max-w-0 truncate font-mono" title={p.path}>
+                <td
+                  className="max-w-0 truncate font-mono max-sm:break-all max-sm:whitespace-normal"
+                  title={p.path}
+                >
                   {p.path}
                 </td>
                 <td className="max-sm:hidden">
@@ -80,7 +83,7 @@ export function PagesView({
                 </td>
                 <td className="text-right">{count(p.visitors)}</td>
                 <td className="text-right max-sm:hidden">{count(p.views)}</td>
-                <td className="text-right">
+                <td className="text-right max-sm:hidden">
                   {p.views > p.exits ? duration(p.time_on_page_ms) : "-"}
                 </td>
                 <td className="text-right">{rate(p.bounces, p.entries)}</td>

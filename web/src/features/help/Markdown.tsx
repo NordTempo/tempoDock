@@ -83,7 +83,10 @@ function blocks(source: string, page: string): ReactNode[] {
               {rows.map((row, r) => (
                 <tr key={r}>
                   {row.map((c, j) => (
-                    <td key={j} className="text-sec">
+                    <td
+                      key={j}
+                      className="min-w-[110px] whitespace-normal text-sec"
+                    >
                       {inline(c)}
                     </td>
                   ))}

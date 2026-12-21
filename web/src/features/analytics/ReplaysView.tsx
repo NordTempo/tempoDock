@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { clock, day } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { Panel } from "../../ui/kit";
 import {
   type Filter,
@@ -171,14 +172,15 @@ export function ReplaysView({
               <thead>
                 <tr>
                   <th className="w-24">Started</th>
-                  <th className="w-56">Session</th>
-                  <th>Pages and visitor</th>
+                  <th className="sm:w-56">Session</th>
+                  <th className="max-sm:hidden">Pages and visitor</th>
+                  <th className="max-sm:hidden" />
                 </tr>
               </thead>
               <tbody>
                 {replays.map((r) => (
-                  <tr key={r.id}>
-                    <td className="text-xs">
+                  <tr key={r.id} className="row-link">
+                    <td className="text-xs max-sm:align-top">
                       <Link
                         to="/$org/analytics/$project/$site/replays/$replay"
                         params={{ org, project, site: site.name, replay: r.id }}
@@ -192,7 +194,7 @@ export function ReplaysView({
                             ),
                           }),
                         }}
-                        className="block"
+                        className="row-main block"
                       >
                         <span className="block text-fg">
                           {day(r.start)} {clock(r.start)}
@@ -205,31 +207,21 @@ export function ReplaysView({
                     <td>
                       <Shape replay={r} />
                       <Summary replay={r} />
+                      <span className="mt-1 block text-xs whitespace-normal sm:hidden">
+                        <Visit replay={r} />
+                      </span>
                     </td>
-                    <td className="max-w-0 text-xs">
-                      <span className="block truncate">
-                        {r.entry_path} <span className="text-faint">→</span>{" "}
-                        {r.exit_path}
-                      </span>
-                      <span className="block truncate text-mut">
-                        {[
-                          r.country && country(r.country),
-                          r.device &&
-                            r.device[0]?.toUpperCase() + r.device.slice(1),
-                          r.browser,
-                          r.os,
-                          `${count(r.events)} ${r.events === 1 ? "event" : "events"}`,
-                          r.release,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
+                    <td className="max-w-0 text-xs max-sm:hidden">
+                      <Visit replay={r} />
+                    </td>
+                    <td className="row-go max-sm:hidden" aria-hidden>
+                      <Icon name="chevronRight" size={14} />
                     </td>
                   </tr>
                 ))}
                 {replays.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="text-mut">
+                    <td colSpan={4} className="text-mut">
                       No replays in this range.
                     </td>
                   </tr>
@@ -240,6 +232,28 @@ export function ReplaysView({
         </>
       )}
     </div>
+  );
+}
+
+function Visit({ replay: r }: { replay: Replay }) {
+  return (
+    <>
+      <span className="block break-all sm:truncate">
+        {r.entry_path} <span className="text-faint">→</span> {r.exit_path}
+      </span>
+      <span className="block text-mut sm:truncate">
+        {[
+          r.country && country(r.country),
+          r.device && r.device[0]?.toUpperCase() + r.device.slice(1),
+          r.browser,
+          r.os,
+          `${count(r.events)} ${r.events === 1 ? "event" : "events"}`,
+          r.release,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { api, body, done } from "../api/client";
+import { ApiError, api, body, done } from "../api/client";
 import { useAction } from "../data/action";
 import { ErrorText } from "../ui/kit";
 
@@ -48,7 +48,11 @@ function ResetPassword() {
       <main className="flex w-full max-w-[420px] flex-col gap-[22px]">
         <div className="flex flex-col gap-1">
           <span className="font-mono text-lg font-bold">dock</span>
-          <h1 className="text-xl font-semibold">Set a new password</h1>
+          <h1 className="text-xl font-semibold">
+            {info.isError
+              ? "This reset link doesn't work"
+              : "Set a new password"}
+          </h1>
           <span className="font-mono text-xs text-mut">
             {window.location.host}
           </span>
@@ -65,10 +69,19 @@ function ResetPassword() {
           </div>
         ) : info.isError ? (
           <div className="flex flex-col gap-3.5">
-            <ErrorText error={info.error} />
-            <Link to="/login" className="text-info">
-              Back to sign in
-            </Link>
+            {info.error instanceof ApiError && info.error.status < 500 ? (
+              <p>
+                It was used, an hour passed, or a newer link replaced it. Ask
+                for a new one with "Forgot password?" on the sign-in page.
+              </p>
+            ) : (
+              <ErrorText error={info.error} />
+            )}
+            <div>
+              <Link to="/login" className="btn">
+                Back to sign in
+              </Link>
+            </div>
           </div>
         ) : !info.data ? (
           <p className="text-mut">Checking the link.</p>
