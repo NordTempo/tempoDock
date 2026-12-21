@@ -126,7 +126,7 @@ export function DocumentDrawer({
   return (
     <aside
       aria-label="Document"
-      className="g-aside w-[360px] shrink-0 basis-[360px]"
+      className="g-aside sm:w-[360px] shrink-0 basis-[360px]"
     >
       <div className="flex h-7 items-center justify-between text-xs text-(--g-mut)">
         <span>Document</span>

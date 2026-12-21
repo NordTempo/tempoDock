@@ -47,7 +47,7 @@ export function RowDrawer({
   return (
     <aside
       aria-label="Row details"
-      className="g-aside w-[300px] shrink-0 basis-[300px]"
+      className="g-aside sm:w-[300px] shrink-0 basis-[300px]"
     >
       <div className="flex h-7 items-center justify-between text-xs text-(--g-mut)">
         <span>Row details</span>

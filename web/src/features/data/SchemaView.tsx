@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useCli } from "./api";
 import { byteSize, rowCount, tableName, tableRows } from "./cells";
-import { Head, Scroll } from "./kit";
+import { CopyBtn, Head, Scroll } from "./kit";
 import { SensitiveSection, useSensitiveMarks } from "./SensitiveColumns";
 import type { DataTable } from "./types";
 
@@ -35,6 +35,7 @@ export function SchemaView({
   const marks = useSensitiveMarks(tables);
   const cli = useCli();
   const name = tableName(table);
+  const schemaCli = cli(`dock db schema ${name}`);
   const pk = table.primary_key ?? [];
   const fks = table.foreign_keys ?? [];
   const incoming = tables.flatMap((t) =>
@@ -50,11 +51,7 @@ export function SchemaView({
       <Head
         crumb={table.schema}
         title={table.name}
-        actions={
-          <span className="font-mono text-2xs text-(--g-mut)">
-            {cli(`dock db schema ${name}`)}
-          </span>
-        }
+        actions={schemaCli && <CopyBtn text={schemaCli} label="CLI" />}
       >
         <span className="text-xs text-(--g-mut)">
           {kindLabel[table.kind]} · {rowCount(tableRows(table))}

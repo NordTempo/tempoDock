@@ -55,7 +55,7 @@ function DataTab() {
         <DataPanel
           view={searchView(search)}
           onView={(next) => navigate({ search: viewSearch(next) })}
-          className="h-[calc(100vh-var(--shell-top)-var(--service-top)-100px)] min-h-[480px]"
+          className="h-[calc(100vh-var(--shell-top)-var(--service-top)-100px)] min-h-[480px] max-sm:h-[720px]"
           empty={
             template
               ? (engine) =>

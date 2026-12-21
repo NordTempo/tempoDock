@@ -357,7 +357,7 @@ export function TablesView({
           onCancel={() => setAddingRow(false)}
         />
       )}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 max-sm:flex-col">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative mt-3 min-h-[300px] flex-1 px-3">
             {rows.error ? (

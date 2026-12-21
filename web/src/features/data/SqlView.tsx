@@ -107,10 +107,10 @@ export default function SqlView({
   });
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 max-sm:flex-col">
       <nav
         aria-label="Saved queries"
-        className="flex w-[240px] shrink-0 flex-col gap-px overflow-y-auto border-r border-(--g-line) bg-(--g-side) p-2"
+        className="flex w-[240px] shrink-0 flex-col gap-px overflow-y-auto border-r border-(--g-line) bg-(--g-side) p-2 max-sm:max-h-40 max-sm:w-full max-sm:border-r-0 max-sm:border-b"
       >
         <div className="g-label flex items-center justify-between px-2.5 pt-1.5 pb-1">
           Saved queries

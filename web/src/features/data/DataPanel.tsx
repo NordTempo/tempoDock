@@ -203,8 +203,10 @@ export function DataPanel({
             </button>
           ))}
         </nav>
-        <span className="ml-auto text-xs text-(--g-mut)">
-          {engineLabel(info.data.engine, info.data.server_version)} ·{" "}
+        <span className="ml-auto text-xs text-(--g-mut) max-sm:ml-0">
+          <span className="max-sm:hidden">
+            {engineLabel(info.data.engine, info.data.server_version)} ·{" "}
+          </span>
           {writing && (
             <span className="text-(--g-warn)">
               Editing{production && ` ${confirmName}`} ·{" "}
@@ -219,9 +221,12 @@ export function DataPanel({
           {access.sensitive === "masked" &&
             `; sensitive ${info.data.engine === "redis" ? "keys" : "columns"} are masked`}{" "}
           <WhyLink info={info.data} />
-          {info.data.used_by?.length
-            ? ` · used by ${info.data.used_by.join(", ")}`
-            : ""}
+          {!!info.data.used_by?.length && (
+            <span className="max-sm:hidden">
+              {" "}
+              · used by {info.data.used_by.join(", ")}
+            </span>
+          )}
         </span>
       </div>
 
@@ -291,8 +296,20 @@ export function DataPanel({
           </Suspense>
         )
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <div className="flex w-[240px] shrink-0 flex-col border-r border-(--g-line) bg-(--g-side) p-2">
+        <div className="flex min-h-0 flex-1 max-sm:flex-col">
+          {tables.length > 0 && (
+            <select
+              aria-label={`Open a ${engine.nouns.table}`}
+              className="g-field mx-3 mt-3 h-8 sm:hidden"
+              value={selectedName}
+              onChange={(e) => openTable(e.target.value)}
+            >
+              {tables.map((t) => (
+                <option key={tableName(t)}>{tableName(t)}</option>
+              ))}
+            </select>
+          )}
+          <div className="flex w-[240px] shrink-0 flex-col border-r border-(--g-line) bg-(--g-side) p-2 max-sm:hidden">
             <TableList
               noun={engine.nouns.table}
               tables={tables}
