@@ -224,11 +224,14 @@ export function ApplyControl({
             <span className="text-warn">
               <span className="dot" />
             </span>
-            {elsewhere === 0
-              ? `${changes.count} to apply`
-              : ownCount === 0
-                ? `${elsewhere} to apply elsewhere in ${env.environment}`
-                : `${ownCount} to apply, ${elsewhere} elsewhere`}
+            {ownCount > 0 || elsewhere === 0
+              ? `${ownCount || changes.count} to apply`
+              : `${elsewhere} to apply elsewhere`}
+            {ownCount > 0 && elsewhere > 0 && (
+              <span className="-ml-1.5 max-sm:hidden">
+                , {elsewhere} elsewhere
+              </span>
+            )}
             {stopping.length > 0 && (
               <span className="text-warn max-sm:hidden" title={downtime}>
                 ▲ restarts{" "}
