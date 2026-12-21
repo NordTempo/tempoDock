@@ -34,11 +34,12 @@ inputs() {
 # the slot's servers. Its databases' images stay: other templates use them.
 remove_images() {
 	local images server
-	mapfile -t images < <(dk template show "$1" --json 2>/dev/null | jq -r '.services[] | select(.template == null) | .image // empty' | sort -u)
+	images=$(dk template show "$1" --json | jq -r '.services[] | select(.template == null) | .image // empty' | sort -u) || return 1
 	for server in ${E2E_SERVER_IPS:-}; do
+		# shellcheck disable=SC2086 # one argument per image
 		docker exec "${server%%=*}" bash -c 'for i; do
-			! docker image inspect "$i" >/dev/null 2>&1 || docker image rm "$i" >/dev/null || exit 1
-		done' _ "${images[@]}" || return 1
+			err=$(docker image rm "$i" 2>&1) || [[ $err == *"No such image"* ]] || { echo "$err" >&2; exit 1; }
+		done' _ $images || return 1
 	done
 }
 
