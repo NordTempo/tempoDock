@@ -33,14 +33,15 @@ func TestRecordedAt(t *testing.T) {
 	}
 	first := record(map[string]bench{"core.BenchmarkA/x": {NsOp: 6.696}, "core.BenchmarkB": {NsOp: 100}})
 	second := record(map[string]bench{"core.BenchmarkA/x": {NsOp: 6.696}, "core.BenchmarkB": {NsOp: 90}})
-	record(map[string]bench{"core/a.BenchmarkA/x": {NsOp: 6.696}, "core.BenchmarkB": {NsOp: 90, AllocsOp: 3}})
+	record(map[string]bench{"core/a.BenchmarkX/x": {NsOp: 6.696}, "core.BenchmarkB": {NsOp: 90, AllocsOp: 3}})
+	record(map[string]bench{"core/a.BenchmarkX/x": {NsOp: 6.696}, "core.BenchmarkB": {NsOp: 90}, "core.BenchmarkC": {NsOp: 90}})
 	for _, c := range []struct {
 		name string
 		ns   float64
 		rev  string
 		then string
 	}{
-		{"core/a.BenchmarkA/x", 6.696, first, "core.BenchmarkA/x"},
+		{"core/a.BenchmarkX/x", 6.696, first, "core.BenchmarkA/x"},
 		{"core.BenchmarkB", 90, second, "core.BenchmarkB"},
 	} {
 		rev, then, err := recordedAt("b.json", c.name, c.ns)

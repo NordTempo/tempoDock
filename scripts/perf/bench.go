@@ -393,42 +393,60 @@ func timesAtBase(o options, base baseline, names []string, dirs map[string]strin
 			continue
 		}
 		for _, r := range rows {
-			if rs := runs.byName[r.name]; len(rs) > 0 {
-				out[r.now] = timedAt{summarize(rs), short}
+			rs := runs.byName[r.name]
+			if len(rs) == 0 {
+				fmt.Fprintf(os.Stderr, "perf: %s not compared: %s has no %s\n", r.now, short, r.name)
+				continue
 			}
+			out[r.now] = timedAt{summarize(rs), short}
 		}
 	}
 	return out
 }
 
 // recordedAt is the commit that recorded ns as benchmark name's time in
-// the baseline at path, and the benchmark's name there. A commit that
-// only renames the row, or changes others, isn't it.
+// the baseline at path, and the benchmark's name there. A later commit that
+// renames the row, or changes others, isn't it.
 func recordedAt(path, name string, ns float64) (rev, then string, err error) {
-	text, err := json.Marshal(ns)
-	if err != nil {
-		return "", "", err
-	}
-	out, err := exec.Command("git", "log", "-1", "--format=%H", "-S", `"ns_op": `+string(text)+",", "--", path).Output()
+	out, err := exec.Command("git", "log", "--format=%H", "--", path).Output()
 	if err != nil {
 		return "", "", fmt.Errorf("git log %s: %w", path, err)
 	}
-	if rev = strings.TrimSpace(string(out)); rev == "" {
-		return "", "", fmt.Errorf("no commit records %s ns/op", text)
-	}
-	b, err := baselineAt(rev, path)
-	if err != nil {
-		return "", "", err
-	}
-	if b.Benchmarks[name].NsOp == ns {
-		return rev, name, nil
-	}
-	for old, r := range b.Benchmarks {
-		if r.NsOp == ns && topLevel(old) == topLevel(name) {
-			return rev, old, nil
+	then = name
+	for commit := range strings.FieldsSeq(string(out)) {
+		b, err := baselineAt(commit, path)
+		if err != nil {
+			return "", "", err
 		}
+		was, ok := rowNamed(b, then, ns)
+		if !ok {
+			break
+		}
+		rev, then = commit, was
 	}
-	return "", "", fmt.Errorf("%s has no such row", rev)
+	if rev == "" {
+		return "", "", fmt.Errorf("%s as committed doesn't have it at %v ns/op", path, ns)
+	}
+	return rev, then, nil
+}
+
+// rowNamed is the name b has benchmark name under, timed at ns: its own, or
+// if b lacks it, that of the only row with that time.
+func rowNamed(b baseline, name string, ns float64) (string, bool) {
+	if r, ok := b.Benchmarks[name]; ok {
+		return name, r.NsOp == ns
+	}
+	was := ""
+	for n, r := range b.Benchmarks {
+		if r.NsOp != ns {
+			continue
+		}
+		if was != "" {
+			return "", false
+		}
+		was = n
+	}
+	return was, was != ""
 }
 
 // moduleOf is the directory of the module package pkg (./a/b) is in,
