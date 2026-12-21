@@ -2,8 +2,10 @@
 # Deploys app templates (ADR 0082) on throwaway servers, one at a time, and
 # checks each one serves: its services' first releases go live and its
 # domain answers without a 5xx. Each template gets its own project,
-# deleted afterwards with its volumes. Run it for the templates a change
-# touched (a bump, a new template) before it merges:
+# deleted afterwards with its volumes and, on e2e/vm servers, the images
+# only it uses: all templates' images together would fill the disk. Run it
+# for the templates a change touched (a bump, a new template) before it
+# merges:
 #
 #   make web && make build && e2e/vm/up.sh 1 && source /tmp/e2e2/env
 #   e2e/templates.sh [template...]     # default: every template
@@ -26,6 +28,18 @@ inputs() {
 		elif .kind == "secret" then "--set=\(.key)=E2e-\(now | floor)-pw"
 		elif (.default // "") != "" then empty
 		else "--set=\(.key)=e2e" end'
+}
+
+# remove_images NAME removes the images of a template's own services from
+# the slot's servers. Its databases' images stay: other templates use them.
+remove_images() {
+	local images server
+	mapfile -t images < <(dk template show "$1" --json 2>/dev/null | jq -r '.services[] | select(.template == null) | .image // empty' | sort -u)
+	for server in ${E2E_SERVER_IPS:-}; do
+		docker exec "${server%%=*}" bash -c 'for i; do
+			! docker image inspect "$i" >/dev/null 2>&1 || docker image rm "$i" >/dev/null || exit 1
+		done' _ "${images[@]}" || return 1
+	done
 }
 
 errf=$(mktemp)
@@ -76,6 +90,7 @@ for name in "${names[@]}"; do
 	[[ ${E2E_KEEP:-} == 1 ]] && continue
 	dk project archive "$P" --yes >/dev/null 2>&1 || dk project archive "$P" >/dev/null 2>&1
 	dk project delete "$P" --confirm "$P" >/dev/null 2>&1 || fail "$name: deleting $P"
+	remove_images "$name" || fail "$name: removing its images"
 done
 
 if [[ ${FAILURES:-0} -gt 0 ]]; then
