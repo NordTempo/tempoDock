@@ -226,7 +226,10 @@ export function ApplyControl({
             </span>
             {ownCount > 0 || elsewhere === 0
               ? `${ownCount || changes.count} to apply`
-              : `${elsewhere} to apply elsewhere`}
+              : `${elsewhere} elsewhere`}
+            {ownCount === 0 && elsewhere > 0 && (
+              <span className="-ml-0.5 max-sm:hidden">to apply</span>
+            )}
             {ownCount > 0 && elsewhere > 0 && (
               <span className="-ml-1.5 max-sm:hidden">
                 , {elsewhere} elsewhere

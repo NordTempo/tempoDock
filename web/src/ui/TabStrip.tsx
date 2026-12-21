@@ -27,7 +27,7 @@ export function TabStrip({
       <nav
         ref={nav}
         aria-label={label}
-        className="tabs relative mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
+        className="tabs relative mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap max-sm:pr-9 sm:px-4"
       >
         {children}
       </nav>

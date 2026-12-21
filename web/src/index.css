@@ -368,7 +368,8 @@
 
   /* Touch screens have no keys to hint at. */
   @media (pointer: coarse) {
-    kbd {
+    kbd,
+    .act > .cli {
       display: none;
     }
   }
@@ -907,7 +908,6 @@
   /* A strip wider than a phone fades out where more tabs follow. */
   @media (max-width: 639px) {
     .tabs {
-      padding-right: 32px;
       scrollbar-width: none;
       mask-image: linear-gradient(
         to right,

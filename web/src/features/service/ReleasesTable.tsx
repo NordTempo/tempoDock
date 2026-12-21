@@ -175,7 +175,7 @@ export function ReleasesTable({
                       {!dockBuilt(image) && (
                         <>
                           {" "}
-                          <span className="font-mono text-xs whitespace-nowrap text-mut">
+                          <span className="font-mono text-xs whitespace-nowrap text-mut max-sm:block max-sm:truncate">
                             {shortImage(image)}
                           </span>
                         </>
