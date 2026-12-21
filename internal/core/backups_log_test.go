@@ -8,6 +8,16 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
+// Every secret a job is given is masked in its log, those in Dock's own
+// variables too: a deploy token reads the log, not the variables.
+func TestJobLogMasksEverySecret(t *testing.T) {
+	for _, k := range jobSecrets {
+		if got := jobLog(map[string]string{k: "hunter2hunter2"}, "login hunter2hunter2 failed"); got != "login "+secretMask+" failed" {
+			t.Errorf("%s: log = %q", k, got)
+		}
+	}
+}
+
 // A finished run keeps its job's output for View log, with the
 // repository's and database's secrets masked, for deploy access only and
 // for the service's newest runs.

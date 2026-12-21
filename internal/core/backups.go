@@ -417,17 +417,21 @@ func (c *Core) BackupLog(ctx context.Context, a Actor, ref ServiceRef, id int64)
 	return apitypes.BackupLog{ID: id, Output: out}, nil
 }
 
+// jobSecrets are the variables of a backup, restore or copy job whose
+// values jobLog masks, Dock's own (DOCK_*) too.
+var jobSecrets = slices.Concat([]string{
+	"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken,
+}, walarchive.Secrets, restic.RemoteSecrets)
+
 func jobLog(env map[string]string, out string) string {
 	if out == "" {
 		return ""
 	}
-	secrets := map[string]string{}
-	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken}, slices.Concat(walarchive.Secrets, restic.RemoteSecrets)...) {
-		if v := env[k]; v != "" {
-			secrets[k] = v
-		}
+	secrets := make([]string, 0, len(jobSecrets))
+	for _, k := range jobSecrets {
+		secrets = append(secrets, env[k])
 	}
-	if r := newRedactor(secrets); r != nil {
+	if r := maskValues(secrets); r != nil {
 		b, _ := r.appendMasked(nil, []byte(out), true)
 		out = string(b)
 	}
