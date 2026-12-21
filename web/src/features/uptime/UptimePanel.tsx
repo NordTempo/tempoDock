@@ -5,16 +5,14 @@ import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { ago, clock, isWildcard } from "../../ui/format";
+import { ago, clock, isWildcard, plural } from "../../ui/format";
 import { focusOnMount } from "../../ui/hooks";
 import {
   Act,
   Button,
   Confirm,
   ErrorText,
-  MoreItem,
-  MoreMenu,
-  Scroll,
+  Panel,
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
@@ -80,15 +78,17 @@ type CheckEdit = {
 };
 
 /**
- * The uptime checks, under the health check rows in Settings: Add check
- * opens the form in place; Check all domains adds one per verified
- * domain without a check.
+ * What Dock checks from outside, under the health check rows in Settings:
+ * a row per check that opens its form in place, Add check, and one button
+ * that checks every verified domain without one. How the checks do is on
+ * Metrics (UptimeResults).
  */
 export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
+  const org = useOrg();
   const { domains } = useService(ref);
   const checks = useSuspenseQuery(uptimeChecks(ref)).data;
   const [adding, setAdding] = useState(false);
-  const [added, setAdded] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const checked = new Set(checks.map((c) => new URL(c.url).hostname));
   const unchecked = domains.filter(
     (d) =>
@@ -98,12 +98,18 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       !checked.has(d.hostname),
   );
   return (
-    <div className="mt-5 flex flex-col gap-3">
+    <div className="mt-6 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h3 className="font-semibold">Uptime checks</h3>
-        <span className="text-mut">
-          Probes from outside; only confirmed downtime alerts and counts.
-        </span>
+        {checks.length > 0 && (
+          <Link
+            to="/$org/$project/$environment/$service/metrics"
+            params={{ org, ...ref }}
+            hash="uptime"
+          >
+            Results on Metrics
+          </Link>
+        )}
         {domains.length > 0 && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
             {unchecked.length > 0 && (
@@ -124,43 +130,33 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <option value="2xx" />
         <option value="3xx" />
       </datalist>
-      {domains.length === 0 && (
-        <p className="text-mut">
-          Uptime checks probe one of the service's domains. Add a domain first.
-        </p>
-      )}
       {adding && (
         <AddCheck
           serviceRef={ref}
           host={domains[0]?.hostname ?? ""}
           checks={checks}
-          onAdded={(id) => {
-            setAdded(id);
-            setAdding(false);
-          }}
+          onAdded={() => setAdding(false)}
           onCancel={() => setAdding(false)}
         />
       )}
-      {checks.length === 0 && domains.length > 0 && !adding && (
-        <p className="text-mut">None yet.</p>
+      {checks.length === 0 && !adding && (
+        <p className="text-mut">
+          {domains.length > 0
+            ? "No checks. A check opens a URL from another server and alerts when it stops answering."
+            : "A check opens one of the service's domains from another server and alerts when it stops answering. Add a domain first."}
+        </p>
       )}
       {checks.length > 0 && (
-        <Scroll>
-          <table className="w-full">
+        <Panel>
+          <table>
             <thead>
               <tr>
-                <th>State</th>
                 <th>URL</th>
-                <th>Every</th>
-                <th>Expects</th>
-                <th>Last 24 hours</th>
-                <th className="text-right">24h</th>
-                <th className="text-right">7d</th>
-                <th className="text-right">30d</th>
-                <th>Last probe</th>
-                <th>From</th>
+                <th className="max-sm:hidden">Checked</th>
+                <th className="max-sm:hidden">Up when it answers</th>
+                <th className="max-sm:hidden">Down after</th>
                 <th>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">Open</span>
                 </th>
               </tr>
             </thead>
@@ -170,62 +166,74 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
                   key={c.id}
                   serviceRef={ref}
                   check={c}
-                  fresh={c.id === added}
+                  open={open === c.id}
+                  onOpen={() => setOpen(open === c.id ? null : c.id)}
                 />
               ))}
             </tbody>
           </table>
-        </Scroll>
+        </Panel>
       )}
-      <CheckHistory checks={checks} />
     </div>
   );
 }
 
 /**
- * Uptime in one line, where it's watched (Metrics, the overview): up or
- * down, the last day's percentage and how many checks, with a link to
- * where they're set up (Settings › Health and uptime). Nothing when the
- * service has no checks and no domain to check.
+ * How the service's uptime checks do, for Metrics: a row per check with
+ * its last day in cells and its percentages, then the latest downtime.
  */
-export function UptimeSummary({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const org = useOrg();
-  const { domains } = useService(ref);
-  const checks = useSuspenseQuery(uptimeChecks(ref)).data;
-  if (checks.length === 0 && domains.length === 0) return null;
-  const down = checks.filter((c) => c.state === "down");
-  const known = checks.filter((c) => c.uptime_24h !== undefined);
-  const worst = known.length
-    ? Math.min(...known.map((c) => c.uptime_24h ?? 100))
-    : undefined;
+export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
   return (
-    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      {checks.length === 0 ? (
-        <span className="text-mut">No uptime checks.</span>
-      ) : (
-        <span>
-          {down.length > 0 ? (
-            <span className="text-fail">
-              {down.length === checks.length ? "down" : `${down.length} down`}
-            </span>
-          ) : checks.every((c) => c.state === "up") ? (
-            <span className="text-ok">up</span>
-          ) : (
-            <span className="text-mut">waiting for the first probe</span>
-          )}
-          {worst !== undefined && ` · ${percent(worst)} in 24h`}
-          {` · ${checks.length} ${checks.length === 1 ? "check" : "checks"}`}
-        </span>
-      )}
-      <Link
-        to="/$org/$project/$environment/$service/settings"
-        params={{ org, ...ref }}
-        hash="health"
-        className="lnk"
-      >
-        {checks.length === 0 ? "Add one" : "Set up in Settings"}
-      </Link>
-    </p>
+    <div className="flex flex-col gap-4">
+      <Panel>
+        <table className="tabular-nums">
+          <thead>
+            <tr>
+              <th>State</th>
+              <th className="w-full">URL</th>
+              <th>Last 24 hours</th>
+              <th className="text-right max-sm:hidden">24h</th>
+              <th className="text-right max-sm:hidden">7d</th>
+              <th className="text-right max-sm:hidden">30d</th>
+              <th className="max-lg:hidden">Last check</th>
+            </tr>
+          </thead>
+          <tbody>
+            {checks.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  <StateText state={checkState(c.state)} />
+                </td>
+                <td className="w-full max-w-0 min-w-[110px]" title={c.url}>
+                  <CheckUrl url={c.url} />
+                </td>
+                <td>
+                  <Strip series={c.series} />
+                  <span className="text-xs text-mut sm:hidden">
+                    {percent(c.uptime_24h)}
+                  </span>
+                </td>
+                <td className="text-right max-sm:hidden">
+                  {percent(c.uptime_24h)}
+                </td>
+                <td className="text-right max-sm:hidden">
+                  {percent(c.uptime_7d)}
+                </td>
+                <td className="text-right max-sm:hidden">
+                  {percent(c.uptime_30d)}
+                </td>
+                <td
+                  className={`max-lg:hidden ${c.last_probe && !c.last_probe.up ? "text-fail" : "text-mut"}`}
+                >
+                  <LastProbe check={c} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+      <CheckHistory checks={checks} limit={5} />
+    </div>
   );
 }
 
@@ -245,7 +253,7 @@ export function Strip({ series }: { series: UptimeCheck["series"] }) {
         return (
           <span
             key={b.at}
-            className={`inline-block h-3.5 w-[3px] ${color}`}
+            className={`inline-block h-3.5 w-[3px] max-sm:w-px ${color}`}
             title={`${clock(b.at)}: ${b.total ? `${b.up} of ${b.total} up` : "no probes"}`}
           />
         );
@@ -262,8 +270,8 @@ export function CheckUrl({ url }: { url: string }) {
   const u = new URL(url);
   const path = `${u.pathname}${u.search}`;
   return (
-    <span className="inline-flex max-w-[220px] min-w-0 font-mono">
-      <span className="min-w-0 truncate text-faint">
+    <span className="inline-flex max-w-full min-w-0 font-mono">
+      <span className="min-w-0 truncate text-mut">
         {u.protocol === "https:" ? u.host : u.origin}
       </span>
       <span className="shrink-0">{path}</span>
@@ -286,121 +294,83 @@ function sameUrl(a: string, b: string) {
 function CheckRow({
   serviceRef: ref,
   check: c,
-  fresh,
+  open,
+  onOpen,
 }: {
   serviceRef: ServiceRef;
   check: UptimeCheck;
-  fresh: boolean;
+  open: boolean;
+  onOpen: () => void;
 }) {
   const remove = useRemoveUptimeCheck(ref);
+  const update = useUpdateUptimeCheck(ref);
   const [confirming, setConfirming] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
-  const p = c.last_probe;
-  const useUpdate = () => useUpdateUptimeCheck(ref);
-  const update = useUpdate();
-  const targetFlags = `-s ${ref.service} -e ${ref.environment}`;
+  const flags = `-s ${ref.service} -e ${ref.environment}`;
+  const checked = `every ${every(c.interval_seconds)}`;
+  const down = plural(c.failures_before_down, "failure");
   return (
     <>
-      <tr className={fresh ? "[&>td]:bg-sel" : ""}>
-        <td>
-          <StateText state={checkState(c.state)} />
-        </td>
-        <td
-          className="whitespace-nowrap"
-          title={`${c.url}, expects ${c.expect_status}`}
-        >
-          <CheckUrl url={c.url} />
+      <tr
+        className={`cursor-pointer hover:bg-hover ${open ? "[&>td]:border-b-transparent" : ""}`}
+        onClick={onOpen}
+      >
+        <td className="w-full max-w-0" title={c.url}>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`Edit the check of ${c.url}`}
+            className="flex max-w-full cursor-pointer"
+            onClick={(e) => (e.stopPropagation(), onOpen())}
+          >
+            <CheckUrl url={c.url} />
+          </button>
           {c.auto && (
             <span
-              className="text-faint"
-              title="Added by Dock for a verified domain; goes with the domain"
+              className="block text-xs text-mut"
+              title="Goes with the domain"
             >
-              {" "}
-              auto
+              added by Dock for the domain
             </span>
           )}
+          <span className="block text-xs whitespace-normal text-mut sm:hidden">
+            {checked}, up when it answers {c.expect_status}, down after {down}
+          </span>
         </td>
-        <td className="whitespace-nowrap">
-          <IntervalEdit
-            check={c}
-            useUpdate={useUpdate}
-            targetFlags={targetFlags}
-          />
-        </td>
-        <td className="whitespace-nowrap">
-          <StatusEdit
-            check={c}
-            useUpdate={useUpdate}
-            targetFlags={targetFlags}
-          />
-        </td>
-        <td>
-          <Strip series={c.series} />
-        </td>
-        <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
-        <td className="text-right font-mono">{percent(c.uptime_7d)}</td>
-        <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
-        <td
-          className={`w-full min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
-        >
-          <LastProbe check={c} />
-        </td>
-        <td className="text-mut">{c.server}</td>
-        <td className="w-px py-1 text-right whitespace-nowrap">
-          <MoreMenu label={`Check of ${c.url}`}>
-            {(close) => (
-              <>
-                <MoreItem
-                  close={close}
-                  cli={`dock uptime update ${c.id} --failures <n> ${targetFlags}`}
-                  onClick={() => setAdvanced(true)}
-                >
-                  Advanced…
-                </MoreItem>
-                <MoreItem
-                  close={close}
-                  danger
-                  cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
-                  onClick={() => setConfirming(true)}
-                >
-                  Remove check…
-                </MoreItem>
-              </>
-            )}
-          </MoreMenu>
-          {confirming && (
-            <Confirm
-              danger
-              action="Remove check"
-              title={`Remove the check of ${c.url}?`}
-              cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
-              pending={remove.isPending}
-              error={remove.error}
-              onConfirm={() =>
-                remove.mutate(c.id, { onSuccess: () => setConfirming(false) })
-              }
-              onCancel={() => {
-                remove.reset();
-                setConfirming(false);
-              }}
-            >
-              Dock stops probing it, and its history goes with it.
-            </Confirm>
-          )}
+        <td className="max-sm:hidden">{checked}</td>
+        <td className="font-mono max-sm:hidden">{c.expect_status}</td>
+        <td className="max-sm:hidden">{down}</td>
+        <td aria-hidden className="w-px text-right text-faint">
+          {open ? "▾" : "›"}
         </td>
       </tr>
-      {advanced && (
+      {open && (
         <tr>
-          <td colSpan={11} className="whitespace-normal">
+          <td colSpan={5} className="whitespace-normal">
             <AdvancedEdit
               check={c}
+              intervals={intervals}
               update={update}
-              cli={`dock uptime update ${c.id} ${targetFlags}`}
-              onClose={() => {
-                update.reset();
-                setAdvanced(false);
-              }}
+              cli={`dock uptime update ${c.id} ${flags}`}
+              onClose={onOpen}
+              onRemove={() => setConfirming(true)}
             />
+            {confirming && (
+              <Confirm
+                danger
+                action="Remove check"
+                title={`Remove the check of ${c.url}?`}
+                cli={`dock uptime remove ${c.id} ${flags}`}
+                pending={remove.isPending}
+                error={remove.error}
+                onConfirm={() => remove.mutate(c.id)}
+                onCancel={() => {
+                  remove.reset();
+                  setConfirming(false);
+                }}
+              >
+                Dock stops checking it, and its history goes with it.
+              </Confirm>
+            )}
           </td>
         </tr>
       )}
@@ -547,19 +517,14 @@ function CheckDomains({
 }) {
   const check = useCheckDomains(ref);
   return (
-    <span className="flex items-center gap-2 text-xs">
-      <span className="text-faint">
-        {hosts.length === 1
-          ? `${hosts[0]} has no check`
-          : `${hosts.length} domains have no check`}
-      </span>
+    <span className="flex items-center gap-2">
       <Act
-        small
         cli={`dock uptime domains -s ${ref.service} -e ${ref.environment}`}
+        title={`Not checked: ${hosts.join(", ")}`}
         disabled={check.isPending}
         onClick={() => check.mutate()}
       >
-        Check all domains
+        Check {plural(hosts.length, "more domain")}
       </Act>
       <ErrorText error={check.error} />
     </span>
@@ -567,9 +532,9 @@ function CheckDomains({
 }
 
 /**
- * Dock's own health check of the container on its server: the view from
- * inside, next to the probes from outside. From the service's status, no
- * prober of its own.
+ * Dock's own health check of the container on its server, as one line:
+ * the view from inside, next to the checks from outside. From the
+ * service's status, no prober of its own.
  */
 export function HealthOnServer({
   serviceRef: ref,
@@ -578,54 +543,30 @@ export function HealthOnServer({
 }) {
   const { service } = useService(ref);
   const { status } = service;
-  const interval = service.health_check_interval_seconds;
-  const health = status.health;
+  if (service.health_check_interval_seconds === -1)
+    return <span className="text-mut">Not checked while it runs</span>;
+  const [word, tone] =
+    status.health === "healthy"
+      ? ["Healthy", "text-ok"]
+      : status.health === "unhealthy"
+        ? ["Unhealthy", "text-fail"]
+        : status.health === "starting"
+          ? ["Starting", "text-mut"]
+          : ["Not running", "text-mut"];
   return (
-    <section
-      aria-labelledby="uptime-inside"
-      className="mt-5 flex flex-col gap-1"
-    >
-      <h3 id="uptime-inside" className="font-semibold">
-        Health check on its server now
-      </h3>
-      {interval === -1 ? (
-        <p className="text-mut">
-          The ongoing health check is off; set an interval in Settings › Health
-          and uptime.
-        </p>
-      ) : (
-        <p className="flex flex-wrap gap-x-3">
-          <span
-            className={
-              health === "healthy"
-                ? "text-ok"
-                : health === "unhealthy"
-                  ? "text-fail"
-                  : "text-mut"
-            }
-          >
-            {health === "healthy"
-              ? "Healthy"
-              : health === "unhealthy"
-                ? "Unhealthy"
-                : health === "starting"
-                  ? "Starting"
-                  : "Not running"}
-          </span>
-          <span className="font-mono">
-            {service.health_check_path
-              ? `GET :${listenPort(service)}${service.health_check_path}`
-              : `TCP :${listenPort(service)}`}{" "}
-            every {interval || 30} s
-          </span>
-          <span className="text-mut">
-            {status.health_restarts
-              ? `restarted ${status.health_restarts} ${status.health_restarts === 1 ? "time" : "times"} for failing checks`
-              : "no restarts for failing checks"}
-          </span>
-        </p>
-      )}
-    </section>
+    <span className="flex flex-wrap gap-x-3">
+      <span className={tone}>{word}</span>
+      <span className="font-mono text-mut">
+        {service.health_check_path
+          ? `GET :${listenPort(service)}${service.health_check_path}`
+          : `TCP :${listenPort(service)}`}
+      </span>
+      <span className="text-mut">
+        {status.health_restarts
+          ? `restarted ${plural(status.health_restarts, "time")} for failing checks`
+          : "no restarts for failing checks"}
+      </span>
+    </span>
   );
 }
 

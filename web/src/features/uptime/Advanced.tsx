@@ -119,14 +119,17 @@ export function DownFields({
 }
 
 /**
- * A check's Advanced section, in place under its row: the fields, saved
- * together. Only what changed is sent.
+ * A check's form, in place under its row: when it counts as down, and with
+ * `intervals` also how often it runs and what counts as up, saved together
+ * and at once. Only what changed is sent. `onRemove` adds Remove check.
  */
 export function AdvancedEdit({
   check: c,
+  intervals,
   update,
   cli,
   onClose,
+  onRemove,
 }: {
   check: UptimeCheck;
   update: {
@@ -138,11 +141,23 @@ export function AdvancedEdit({
   /** `dock uptime update <id>` with the check's target flags. */
   cli: string;
   onClose: () => void;
+  onRemove?: () => void;
+  intervals?: readonly (readonly [seconds: number, label: string])[];
 }) {
+  const [every, setEvery] = useState(c.interval_seconds);
+  const [status, setStatus] = useState(c.expect_status);
   const [saved, setSaved] = useState(() => downOf(c));
   const [draft, setDraft] = useState(saved);
   const flags = downFlags(draft, saved);
   const patch: Patch = {};
+  if (every !== c.interval_seconds) {
+    patch.interval_seconds = every;
+    flags.unshift(`--interval ${every}s`);
+  }
+  if (status !== c.expect_status) {
+    patch.expect_status = status;
+    flags.unshift(`--status ${status}`);
+  }
   if (draft.timeout_seconds !== saved.timeout_seconds)
     patch.timeout_seconds = draft.timeout_seconds;
   if (draft.failures_before_down !== saved.failures_before_down)
@@ -155,7 +170,7 @@ export function AdvancedEdit({
   return (
     <form
       aria-label={`Advanced settings of ${c.url}`}
-      className="flex max-w-[760px] flex-col gap-2 py-1"
+      className="flex max-w-[760px] flex-col gap-3 py-1"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -166,6 +181,43 @@ export function AdvancedEdit({
           );
       }}
     >
+      {intervals && (
+        <span className="flex flex-wrap items-end gap-2.5">
+          <label className={label}>
+            <span className="text-xs text-sec">Every</span>
+            <select
+              value={every}
+              onChange={(e) => setEvery(Number(e.target.value))}
+              className={`field min-w-[96px] ${control}`}
+            >
+              {!intervals.some(([s]) => s === c.interval_seconds) && (
+                <option value={c.interval_seconds}>
+                  {c.interval_seconds}s
+                </option>
+              )}
+              {intervals.map(([s, name]) => (
+                <option key={s} value={s}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            <span className="text-xs text-sec">Up when it answers</span>
+            <input
+              value={status}
+              onChange={(e) => setStatus(e.target.value.trim())}
+              list="uptime-statuses"
+              className={`field w-[120px] font-mono ${control}`}
+            />
+          </label>
+        </span>
+      )}
+      <DownFields
+        value={draft}
+        onChange={setDraft}
+        confirm={{ from: c.confirm_from, unavailable: c.confirm_unavailable }}
+      />
       <span className="text-mut">
         Down after {c.failures_before_down} failed probes in a row,{" "}
         {c.retry_seconds} s apart
@@ -177,18 +229,13 @@ export function AdvancedEdit({
         . Fewer failures are a blip: in the history, never in uptime or on
         status pages.
       </span>
-      <DownFields
-        value={draft}
-        onChange={setDraft}
-        confirm={{ from: c.confirm_from, unavailable: c.confirm_unavailable }}
-      />
       <span className="flex flex-wrap items-center gap-2">
         <Act
           small
           primary
           type="submit"
           cli={`${cli} ${flags.join(" ") || "--failures <n>"}`}
-          disabled={!flags.length || update.isPending}
+          disabled={!flags.length || !status || update.isPending}
         >
           Save
         </Act>
@@ -196,7 +243,13 @@ export function AdvancedEdit({
           Close
         </Button>
         <Saved ok={update.isSuccess} />
+        <span className="text-xs text-mut">Applies at once.</span>
         <ErrorText error={update.error} />
+        {onRemove && (
+          <Button small danger className="ml-auto" onClick={onRemove}>
+            Remove check…
+          </Button>
+        )}
       </span>
     </form>
   );
@@ -262,15 +315,15 @@ export function CheckHistory({
   const many = new Set(checks.map((c) => c.url)).size > 1;
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="font-semibold">History</h3>
-      <ul className="flex flex-col gap-1">
+      <h3 className="font-semibold">Downtime and blips</h3>
+      <ul className="flex flex-col gap-1 tabular-nums">
         {rows.slice(0, limit).map((r) => (
           <li
             key={r.key}
-            className="flex flex-wrap gap-x-3 text-mut"
+            className="flex flex-wrap gap-x-3 text-mut sm:grid sm:grid-cols-[110px_130px_80px_minmax(0,1fr)]"
             title={r.detail}
           >
-            <span className="font-mono text-fg">
+            <span className="text-fg">
               {day(r.at)} {clock(r.at)}
             </span>
             <span
@@ -285,8 +338,10 @@ export function CheckHistory({
               {r.what}
             </span>
             <span>{r.span}</span>
-            {many && <span className="font-mono">{r.url}</span>}
-            <span className="min-w-0 flex-1 truncate">{r.detail}</span>
+            <span className="min-w-0 basis-full sm:truncate">
+              {many && <span className="font-mono">{r.url} </span>}
+              {r.detail}
+            </span>
           </li>
         ))}
       </ul>
