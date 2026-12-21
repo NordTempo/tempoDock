@@ -25,7 +25,7 @@ import {
   MoreItem,
   MoreMenu,
   MoreSeparator,
-  Scroll,
+  Panel,
   StateText,
 } from "../../ui/kit";
 import { SettingsSection } from "../../ui/sections";
@@ -70,22 +70,12 @@ type Open =
   | { what: "pitr"; mode: PitrMode }
   | { what: "import" };
 
-const backupKind: Record<ServiceBackups["kind"], string> = {
-  postgres: "dump",
-  mysql: "dump",
-  redis: "dump",
-  mongodb: "dump",
-  clickhouse: "dump",
-  libsql: "dump",
-  volume: "file backup",
-};
-
 /**
  * Settings' Backups section for a stateful service (ADR 0061, ADR 0099):
  * first how its backups stand (schedule and the last good one, where they
  * are kept with the way to fix "this server only", the weekly check that
- * they restore, point in time), then what a restore does, in one line,
- * and one list of restore points, newest first, with a kind column. One
+ * they restore, point in time), then one list of restore points, newest
+ * first. One
  * point is marked latest: the newest usable dump, else snapshot (never a
  * failed or empty one; two "latest" read as a choice). Restore shows on
  * every point that restores, Retry on the newest failed one; View log and
@@ -143,7 +133,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const lastGood = points.find(
     (p) => p.kind === "backup" && restorable(p) && !isEmpty(p),
   );
-  const lead = intoNew && !window ? latest : undefined;
   const places = new Set(points.map((p) => p.where).filter(Boolean));
   const showWhere = places.size > 1;
   const hash = useLocation({ select: (l) => l.hash });
@@ -182,7 +171,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             Snapshot the volume
           </Act>
           <Act
-            primary
             cli={`dock backup run ${flags}`}
             disabled={!!why || run.isPending}
             reason={why}
@@ -211,14 +199,17 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <dd>
             {backupWhat[backups.kind]}, <Where backups={backups} />
             {backups.warning && (
-              <span className="block text-warn">{backups.warning}</span>
+              <span className="block text-mut" title={backups.warning}>
+                A file being written during a backup can be copied half done.
+                For a database, use a database template.
+              </span>
             )}
           </dd>
           <dt>Snapshots</dt>
           <dd>
-            Copies of its volumes on this server; {ref.service} pauses while one
-            is taken. Keeps {plural(snaps.keep, "snapshot")} for{" "}
-            {plural(snaps.keep_days, "day")}.
+            The newest {snaps.keep} on this server, for{" "}
+            {plural(snaps.keep_days, "day")}. {ref.service} pauses while one is
+            taken.
           </dd>
           <CheckedLine serviceRef={ref} backups={backups} />
           {pitr && (
@@ -263,25 +254,16 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             onRestore={(at) => setOpen({ what: "time", at })}
           />
         )}
-        <h3 className="mt-3 flex flex-wrap items-baseline gap-x-3 font-semibold">
-          Restore points
-          <span className="font-normal text-mut">
-            {intoNew
-              ? `A restore goes into a new service beside ${ref.service}; ${ref.service} keeps running.`
-              : `A restore goes in place: ${ref.service} stops, a safety snapshot keeps what it holds now, then the copy goes in.`}
-          </span>
-        </h3>
-        <Scroll>
+        <h3 className="mt-3 font-semibold">Restore points</h3>
+        <Panel>
           <table>
             <thead>
               <tr>
-                <th>Taken</th>
-                <th>Kind</th>
                 <th>Restore point</th>
-                <th>Trigger</th>
-                <th className="text-right">Size</th>
-                {showWhere && <th>Where</th>}
-                <th className="w-full">Detail</th>
+                <th className="max-sm:hidden">Taken</th>
+                <th className="max-sm:hidden">By</th>
+                <th className="text-right max-sm:hidden">Size</th>
+                {showWhere && <th className="max-sm:hidden">Where</th>}
                 <th>
                   <span className="sr-only">Actions</span>
                 </th>
@@ -301,16 +283,8 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
                   key={p.key}
                   serviceRef={ref}
                   point={p}
-                  kind={
-                    isRestoreRun(p)
-                      ? "restore"
-                      : p.kind === "snapshot"
-                        ? "snapshot"
-                        : backupKind[backups.kind]
-                  }
                   showWhere={showWhere}
                   latest={p.key === latest}
-                  lead={p.key === lead}
                   restore={
                     restorable(p)
                       ? () => setOpen({ what: "restore", point: p })
@@ -357,7 +331,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               ))}
             </tbody>
           </table>
-        </Scroll>
+        </Panel>
       </div>
       <Suspense fallback={null}>
         {open?.what === "restore" && !inPlace(open.point) && (
@@ -577,15 +551,15 @@ const restoreDone: State = { tone: "ok", glyph: "●", label: "done" };
 
 const none = <span className="text-faint">-</span>;
 
-const columns = 8;
+const columns = 6;
+
+const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function PointRow({
   serviceRef: ref,
   point: p,
-  kind,
   showWhere,
   latest,
-  lead,
   restore,
   asking,
   onClose,
@@ -598,10 +572,8 @@ function PointRow({
 }: {
   serviceRef: ServiceRef;
   point: RestorePoint;
-  kind: string;
   showWhere: boolean;
   latest: boolean;
-  lead: boolean;
   restore?: () => void;
   asking: boolean;
   onClose: () => void;
@@ -618,7 +590,6 @@ function PointRow({
     <>
       <PointCells
         point={p}
-        kind={kind}
         showWhere={showWhere}
         good={good}
         restored={restored}
@@ -634,13 +605,7 @@ function PointRow({
                   Close
                 </Button>
               ) : (
-                <Button
-                  small
-                  primary={lead && !why}
-                  disabled={!!why}
-                  title={why}
-                  onClick={restore}
-                >
+                <Button small disabled={!!why} title={why} onClick={restore}>
                   Restore
                 </Button>
               )
@@ -699,7 +664,6 @@ function PointRow({
 
 function PointCells({
   point: p,
-  kind,
   showWhere,
   good,
   restored,
@@ -709,7 +673,6 @@ function PointCells({
   children,
 }: {
   point: RestorePoint;
-  kind: string;
   showWhere: boolean;
   good: boolean;
   restored: boolean;
@@ -718,6 +681,9 @@ function PointCells({
   undo?: number;
   children: ReactNode;
 }) {
+  const by = [p.trigger, p.by !== "system" && `by ${actorLabel(p.by)}`]
+    .filter(Boolean)
+    .join(" ");
   return (
     <tr
       id={
@@ -725,83 +691,73 @@ function PointCells({
       }
       className={`scroll-mt-24 ${good ? "" : "text-mut"} ${asking ? "bg-panel [&>td]:border-b-transparent" : ""}`}
     >
-      <td className="whitespace-nowrap" title={`${day(p.at)} ${clock(p.at)}`}>
-        {ago(p.at)}
-        {latest && <span className="text-ok"> latest</span>}
-      </td>
-      <td className="whitespace-nowrap">{kind}</td>
-      <td
-        className={
-          restored ? "min-w-[200px] whitespace-normal" : "whitespace-nowrap"
-        }
-      >
-        {(restored || !good) && (
-          <>
+      <td className="w-full whitespace-normal">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          {(restored || !good) && (
             <StateText
               state={restored && good ? restoreDone : pointStates[p.state]}
-            />{" "}
-          </>
-        )}
-        <span className={good ? "text-fg" : ""}>{pointName(p)}</span>
-      </td>
-      <td className="whitespace-nowrap text-mut">
-        <span
-          className={
-            good && p.kind === "backup" && p.trigger === "manual"
-              ? "text-info"
-              : ""
-          }
-        >
-          {[p.trigger, p.by !== "system" && `by ${actorLabel(p.by)}`]
-            .filter(Boolean)
-            .join(" ") || none}
-        </span>
-      </td>
-      <td className="text-right font-mono">
-        {isEmpty(p) ? (
-          <span className="font-sans text-warn" title="It holds no data">
-            empty
+            />
+          )}
+          <span className={good ? "text-fg" : ""}>
+            {capitalized(pointName(p))}
           </span>
-        ) : p.size > 0 ? (
-          size(p.size)
+          {latest && <span className="text-ok">latest</span>}
+          {isEmpty(p) && (
+            <span className="text-warn" title="It holds no data">
+              empty
+            </span>
+          )}
+        </span>
+        <span className="block text-xs text-mut sm:hidden">
+          {[ago(p.at), by, p.size > 0 && size(p.size)]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        {p.detail ? (
+          <span
+            className={`block text-xs ${p.state === "failed" ? "text-fail" : "text-mut"}`}
+          >
+            {p.detail}
+          </span>
         ) : (
-          none
+          undo && (
+            <span className="block text-xs text-mut">
+              replaced data kept in{" "}
+              <a
+                href={`#snapshot-${undo}`}
+                className="text-info underline underline-offset-2"
+                title="Restoring it undoes this restore"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document
+                    .getElementById(`snapshot-${undo}`)
+                    ?.scrollIntoView({ block: "center" });
+                }}
+              >
+                snapshot {undo}
+              </a>
+            </span>
+          )
         )}
+      </td>
+      <td
+        className="whitespace-nowrap max-sm:hidden"
+        title={`${day(p.at)} ${clock(p.at)}`}
+      >
+        {ago(p.at)}
+      </td>
+      <td className="whitespace-nowrap text-mut max-sm:hidden">{by || none}</td>
+      <td className="text-right whitespace-nowrap tabular-nums max-sm:hidden">
+        {p.size > 0 ? size(p.size) : none}
       </td>
       {showWhere && (
         <td
-          className="whitespace-nowrap"
+          className="whitespace-nowrap max-sm:hidden"
           title={p.server ? `Kept on server ${p.server}` : undefined}
         >
           {p.where || none}
         </td>
       )}
-      <td className="max-w-[420px] min-w-[180px] whitespace-normal">
-        {p.detail ? (
-          <span className={p.state === "failed" ? "text-fail" : ""}>
-            {p.detail}
-          </span>
-        ) : undo ? (
-          <span className="text-mut">
-            replaced data kept in{" "}
-            <a
-              href={`#snapshot-${undo}`}
-              className="text-info underline underline-offset-2"
-              title="Restoring it undoes this restore"
-              onClick={(e) => {
-                e.preventDefault();
-                document
-                  .getElementById(`snapshot-${undo}`)
-                  ?.scrollIntoView({ block: "center" });
-              }}
-            >
-              snapshot {undo}
-            </a>
-          </span>
-        ) : (
-          none
-        )}
-      </td>
       {children}
     </tr>
   );
