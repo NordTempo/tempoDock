@@ -267,33 +267,33 @@ function ServerPage() {
           {facts && <p className="text-mut">{facts}</p>}
         </div>
 
-        <section aria-label="Usage" className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-            <Now usage={server.usage} server={server} />
-            <span className="ml-auto">
-              <RangeSwitch
-                value={range}
-                options={ranges}
-                onChange={(r) => {
-                  serverRange.set(r);
-                  navigate({
-                    search: { range: r },
-                    replace: true,
-                  });
-                }}
-              />
-            </span>
-          </div>
-          {!joining && (
+        {!joining && (
+          <section aria-label="Usage" className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+              <Now usage={server.usage} server={server} />
+              <span className="ml-auto">
+                <RangeSwitch
+                  value={range}
+                  options={ranges}
+                  onChange={(r) => {
+                    serverRange.set(r);
+                    navigate({
+                      search: { range: r },
+                      replace: true,
+                    });
+                  }}
+                />
+              </span>
+            </div>
             <History
               name={name}
               range={range}
               usage={server.usage}
               server={server}
             />
-          )}
-          {server.status === "online" && <LiveNote state={live} />}
-        </section>
+            {server.status === "online" && <LiveNote state={live} />}
+          </section>
+        )}
 
         <div>
           <Fold
@@ -575,7 +575,11 @@ function StatusSentence({ detail }: { detail: ServerDetail }) {
 function Now({ usage, server }: { usage?: ServerUsage; server: Server }) {
   if (!usage) {
     return (
-      <p className="text-mut">No sample yet. One is taken every minute.</p>
+      <p className="text-mut">
+        {server.status === "online"
+          ? "No sample yet. One is taken every minute."
+          : `No sample while it is ${server.status}.`}
+      </p>
     );
   }
   const dataDir = usage.disks?.[1];

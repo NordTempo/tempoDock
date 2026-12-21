@@ -561,7 +561,7 @@ function Members({ org, onClose }: DialogProps) {
             <tbody>
               {members.data?.map((m) => (
                 <tr key={m.id}>
-                  <td className="py-1.5">
+                  <td className="w-full py-1.5 wrap-anywhere whitespace-normal">
                     {m.name || m.email}
                     <span className="block text-xs text-mut">
                       {m.email}
@@ -604,7 +604,7 @@ function Members({ org, onClose }: DialogProps) {
               ))}
               {invites.data?.map((i) => (
                 <tr key={`invite-${i.id}`}>
-                  <td className="py-1.5 text-mut">
+                  <td className="py-1.5 wrap-anywhere whitespace-normal text-mut">
                     {i.email}
                     <span className="block text-xs">
                       {i.expired ? (
