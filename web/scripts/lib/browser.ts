@@ -17,7 +17,14 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { consoleText, type PageEvent } from "./check.ts";
+import {
+  type AxNode,
+  consoleText,
+  describe,
+  matching,
+  type PageEvent,
+  type Target,
+} from "./check.ts";
 
 const executable = (path: string) => {
   try {
@@ -229,6 +236,8 @@ function kill(chrome: ChildProcess) {
 }
 
 type Req = { method: string; url: string; loader: string; at: number };
+
+type Found = { objectId: string };
 
 export class Page {
   cdp: Cdp;
@@ -589,6 +598,126 @@ export class Page {
       }
       await sleep(50);
     }
+  }
+
+  /**
+   * The one enabled control t names, once the page has it. Throws after
+   * 10 s, saying whether none or several matched.
+   */
+  async #find(t: Target): Promise<Found> {
+    let why = "";
+    for (const until = Date.now() + 10_000; Date.now() < until; ) {
+      const { nodes } = await this.cdp.send<{ nodes: AxNode[] }>(
+        "Accessibility.getFullAXTree",
+      );
+      const found = matching(nodes, t);
+      const [one] = found;
+      if (one && found.length === 1) {
+        const { object } = await this.cdp.send<{
+          object: { objectId: string };
+        }>("DOM.resolveNode", { backendNodeId: one });
+        return object;
+      }
+      why = found.length ? `${found.length} of them` : "none enabled";
+      await sleep(100);
+    }
+    throw new Error(`${describe(t)}: ${why} after 10s`);
+  }
+
+  /** Runs fn, a function's source with the control as `this`, on what t names. */
+  async #on<T>(node: Found, fn: string, ...args: unknown[]): Promise<T> {
+    const r = await this.cdp.send<{
+      result: { value: T };
+      exceptionDetails?: { text: string };
+    }>("Runtime.callFunctionOn", {
+      objectId: node.objectId,
+      functionDeclaration: fn,
+      arguments: args.map((value) => ({ value })),
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  /**
+   * Clicks what t names with the mouse, where a person would: a control
+   * that is covered, moving or off the page for 10 s fails.
+   */
+  async click(t: Target) {
+    for (const until = Date.now() + 10_000; ; await sleep(100)) {
+      const at = await this.#on<{ x: number; y: number } | null>(
+        await this.#find(t),
+        `async function () {
+          this.scrollIntoView({ block: "center", behavior: "instant" });
+          const box = () => this.getBoundingClientRect();
+          const was = box();
+          await new Promise((r) => setTimeout(r, 50));
+          const b = box();
+          if (!b.width || b.x !== was.x || b.y !== was.y) return null;
+          const x = b.x + b.width / 2, y = b.y + b.height / 2;
+          const top = document.elementFromPoint(x, y);
+          const hit = top && (this.contains(top) || top.closest("label")?.control === this);
+          return hit ? { x, y } : null;
+        }`,
+      ).catch(() => null);
+      if (at) {
+        const mouse = (type: string) =>
+          this.cdp.send("Input.dispatchMouseEvent", {
+            type,
+            ...at,
+            button: type === "mouseMoved" ? "none" : "left",
+            clickCount: type === "mouseMoved" ? 0 : 1,
+          });
+        await mouse("mouseMoved");
+        await mouse("mousePressed");
+        await mouse("mouseReleased");
+        return;
+      }
+      if (Date.now() > until) {
+        throw new Error(`${describe(t)}: covered or moving for 10s`);
+      }
+    }
+  }
+
+  /** Replaces the text of the field t names by typing. */
+  async fill(t: Target, text: string) {
+    await this.click(t);
+    await this.#on(await this.#find(t), "function () { this.select?.(); }");
+    await this.cdp.send("Input.insertText", { text });
+  }
+
+  /** Presses Enter in whatever has the focus. */
+  async enter() {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await this.cdp.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      text: "\r",
+      ...key,
+    });
+    await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  }
+
+  /**
+   * Waits up to 10 s for no request to be in flight, and none for 500 ms:
+   * what the last action led to has then reported to `events`.
+   */
+  async settled() {
+    await this.#settle(Date.now() + 10_000, true);
+  }
+
+  /** Waits up to 15 s for the page to show text, or 10 s for a control. */
+  async sees(what: string | Target) {
+    if (typeof what !== "string") {
+      await this.#find(what);
+      return;
+    }
+    const shown = `document.body.innerText.includes(${JSON.stringify(what)})`;
+    for (const until = Date.now() + 15_000; Date.now() < until; ) {
+      if (await evaluate<boolean>(this.cdp, shown).catch(() => false)) return;
+      await sleep(100);
+    }
+    throw new Error(`the page never showed "${what}"`);
   }
 
   /** Signs in through the UI's own origin (base), as the seed's user. */

@@ -1,0 +1,319 @@
+/**
+ * What people do in Dock's UI, done in a real Chrome with the mouse and
+ * keyboard on a throwaway seeded Dock (lib/daemon.ts, fake runtime), and
+ * checked in the API afterwards: a click that does nothing, or the wrong
+ * thing, fails. shots.ts --check only looks at pages.
+ *
+ *   node web/scripts/flows.ts              # every flow
+ *   node web/scripts/flows.ts rollback     # the ones named
+ *   node web/scripts/flows.ts --ui built   # the UI in web/dist (CI)
+ *
+ * One ok or FAIL line per flow; exit 1 on any FAIL. A failed flow leaves
+ * a screenshot in .data/flows and prints the page as shots.ts --check
+ * does.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import createClient from "openapi-fetch";
+import type { paths } from "../src/api/schema.d.ts";
+import { closeBrowsers, Page } from "./lib/browser.ts";
+import { type AxNode, findings, outline, type Target } from "./lib/check.ts";
+import { boot, killOwned, repo, seedOrg, tempRoot } from "./lib/daemon.ts";
+
+const button = (name: string | RegExp, within?: string): Target => ({
+  role: "button",
+  name,
+  in: within,
+});
+const field = (name: string | RegExp, within?: string): Target => ({
+  role: "textbox",
+  name,
+  in: within,
+});
+const menuitem = (name: string | RegExp): Target => ({
+  role: "menuitem",
+  name,
+});
+
+const shop = { project: "shop", environment: "production" };
+
+/**
+ * The flows, by name. Each keeps to a service or list of its own, so any
+ * of them runs alone or in any order. Add one for a new thing people do:
+ * act through page, wait for the API to say it happened, and for the
+ * page to say so in words it shows only then.
+ */
+const flows: Record<string, (page: Page) => Promise<void>> = {
+  async "create-project"(page) {
+    await open(page, "/acme");
+    await page.click(button("New project"));
+    await page.fill(field("Name"), "flows");
+    await page.enter();
+    await page.sees("No services in production yet.");
+    await until("the project exists", async () => {
+      const { data } = await api.GET("/api/v1/projects");
+      return data?.some((p) => p.name === "flows");
+    });
+  },
+
+  async deploy(page) {
+    const path = {
+      project: "docs",
+      environment: "production",
+      service: "web",
+    };
+    await open(page, "/acme/docs/production/web");
+    await page.click(button("Deploy it"));
+    await page.fill(field("Image"), "nginx:1.28");
+    await page.click(button("Deploy image"));
+    await page.sees("running");
+    await until("nginx:1.28 is live", async () => {
+      const release = (await releases(path))[0];
+      return release?.image_ref === "nginx:1.28" && release.status === "active";
+    });
+  },
+
+  async rollback(page) {
+    const path = { ...shop, service: "api" };
+    const [live, before] = await releases(path);
+    if (!live || !before) throw new Error("the seed has no earlier release");
+    await open(page, "/acme/shop/production/api");
+    await page.click(button("More actions"));
+    await page.click(
+      menuitem(new RegExp(`^Roll back to r${before.number}\\b`)),
+    );
+    await page.click(button(`Roll back to r${before.number}`));
+    await until(`${before.image_ref} is live again`, async () => {
+      const [now] = await releases(path);
+      return (
+        now?.number === live.number + 1 &&
+        now.status === "active" &&
+        now.image_ref === before.image_ref
+      );
+    });
+    await page.sees(`r${live.number + 1} is serving`);
+  },
+
+  async variables(page) {
+    const path = { ...shop, service: "worker" };
+    const [live] = await releases(path);
+    await open(page, "/acme/shop/production/worker/variables");
+    await page.fill(field("New variable, NAME=value"), "FLOW=on");
+    await page.enter();
+    await page.sees("FLOW");
+    await page.click(button(/^\d+ to apply/));
+    await page.click(button(/^Apply: release /));
+    await until("a new release has the variable", async () => {
+      const [now] = await releases(path);
+      return (
+        now?.number !== live?.number &&
+        now?.status === "active" &&
+        now.config?.variable_keys?.includes("FLOW")
+      );
+    });
+    await page.sees("Applied.");
+  },
+
+  async domain(page) {
+    await open(page, "/acme/shop/staging/web/settings");
+    await page.click(button(/^Add domain/));
+    await page.fill(field("Hostname"), "flows.example.com");
+    await page.click(button(/^Add flows.example.com/));
+    await until("the domain is the service's", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/services/{service}/domains",
+        {
+          params: {
+            path: { project: "shop", environment: "staging", service: "web" },
+          },
+        },
+      );
+      return data?.some((d) => d.hostname === "flows.example.com");
+    });
+    await page.sees({ role: "link", name: /^flows.example.com/ });
+  },
+
+  async "stop-start"(page) {
+    const path = { ...shop, service: "cache" };
+    const stopped = async () => !!(await service(path)).stopped_at;
+    await open(page, "/acme/shop/production/cache");
+    await page.click(button("More actions"));
+    await page.click(menuitem("Stop"));
+    await page.click(button("Stop cache"));
+    await until("cache is stopped", stopped);
+    await page.click(button(/^Start/));
+    await until("cache runs again", async () => !(await stopped()));
+    await page.sees("running");
+  },
+
+  async "run-command"(page) {
+    await open(page, "/acme/shop/production/db/jobs");
+    await page.fill(field("Command"), "echo flows");
+    await page.click(button("Run"));
+    await until("the command ran", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/services/{service}/runs",
+        { params: { path: { ...shop, service: "db" } } },
+      );
+      return data?.some(
+        (r) => r.command === "echo flows" && r.status === "succeeded",
+      );
+    });
+    await page.sees("echo flows");
+  },
+
+  async token(page) {
+    await open(page, "/acme/settings/tokens");
+    await page.click(button(/^Create token/));
+    await page.fill(field("Name"), "flows");
+    await page.click(button("Create token", "Create token"));
+    await until("the token exists, for deploys", async () => {
+      const { data } = await api.GET("/api/v1/tokens");
+      return data?.some((t) => t.name === "flows" && t.scope === "deploy");
+    });
+    await page.sees("Created flows");
+  },
+
+  async invite(page) {
+    await open(page, "/acme/settings/members");
+    await page.click(button(/^Invite people/));
+    await page.fill(field("Email"), "flows@acme.example");
+    await page.click({ role: "radio", name: /^read / });
+    await page.click(button("Create invite link"));
+    await until("the invite waits, to read", async () => {
+      const { data } = await api.GET("/api/v1/org/invites");
+      return data?.some(
+        (i) => i.email === "flows@acme.example" && i.role === "read",
+      );
+    });
+    await page.sees("Invite for flows@acme.example");
+  },
+
+  async approve(page) {
+    const requests = async () => (await api.GET("/api/v1/requests")).data ?? [];
+    const pending = (await requests()).find((r) => r.status === "pending");
+    if (!pending) throw new Error("the seed has no pending request");
+    await open(page, "/acme/inbox");
+    await page.click(button(/^Approve and run/));
+    await page.click(button("Approve and run"));
+    await until("the request ran", async () => {
+      const now = (await requests()).find((r) => r.id === pending.id);
+      return now?.status === "done";
+    });
+    await page.sees("Nothing waits for you.");
+  },
+};
+
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { ui: { type: "string", default: "dev" } },
+});
+const chosen = positionals.length > 0 ? positionals : Object.keys(flows);
+const unknown = chosen.filter((name) => !flows[name]);
+if (unknown.length > 0 || !["dev", "built"].includes(flags.ui)) {
+  console.error(
+    `flows: usage: flows.ts [--ui dev|built] [flow ...]; flows: ${Object.keys(flows).join(" ")}`,
+  );
+  process.exit(2);
+}
+
+const dir = mkdtempSync(join(tempRoot(), "dock-flows-"));
+process.on("exit", () => {
+  closeBrowsers();
+  killOwned();
+  rmSync(dir, { recursive: true, force: true });
+});
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => process.exit(130));
+}
+
+const dock = await boot({
+  dir,
+  persistent: false,
+  seed: true,
+  vite: flags.ui === "dev",
+  log: (s) => console.log(`flows: ${s}`),
+});
+const base = dock.ui ?? dock.api;
+const api = createClient<paths>({
+  baseUrl: dock.api,
+  headers: { Authorization: `Bearer ${dock.token}`, "Dock-Org": seedOrg },
+});
+
+type ServicePath = { project: string; environment: string; service: string };
+
+/** A service's releases, newest first. */
+async function releases(path: ServicePath) {
+  const { data } = await api.GET(
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/releases",
+    { params: { path } },
+  );
+  return (data ?? []).toSorted((a, b) => b.number - a.number);
+}
+
+async function service(path: ServicePath) {
+  const { data } = await api.GET(
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}",
+    { params: { path } },
+  );
+  if (!data) throw new Error(`no service ${path.service}`);
+  return data;
+}
+
+function open(page: Page, route: string) {
+  return page.open(base + route, 0);
+}
+
+/** Waits up to 15 s for ok to hold in the API. */
+async function until(what: string, ok: () => Promise<boolean | undefined>) {
+  for (const end = Date.now() + 15_000; Date.now() < end; ) {
+    if (await ok()) return;
+    await sleep(100);
+  }
+  throw new Error(`not so after 15s: ${what}`);
+}
+
+const page = await Page.launch();
+await page.size({ width: 1440, height: 900, scale: 1, mobile: false });
+await page.signIn(base, dock.email, dock.password);
+
+const shots = join(repo, ".data/flows");
+rmSync(shots, { recursive: true, force: true });
+let failed = 0;
+for (const name of chosen) {
+  const started = Date.now();
+  const problems: string[] = [];
+  try {
+    await flows[name]?.(page);
+    await page.settled();
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message : String(e));
+  }
+  for (const f of findings(page.events, new URL(base).origin)) {
+    if (f.level === "error") problems.push(f.text);
+  }
+  if (problems.length === 0) {
+    console.log(`ok: ${name} (${Date.now() - started}ms)`);
+    continue;
+  }
+  failed++;
+  const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
+    "Accessibility.getFullAXTree",
+  );
+  const { data } = await page.cdp.send<{ data: string }>(
+    "Page.captureScreenshot",
+    { format: "png" },
+  );
+  mkdirSync(shots, { recursive: true });
+  const shot = join(shots, `${name}.png`);
+  writeFileSync(shot, Buffer.from(data, "base64"));
+  console.log(outline(nodes).join("\n"));
+  for (const p of problems) console.log(`FAIL: ${name}: ${p}`);
+  console.log(`flows: ${shot}`);
+}
+if (failed) console.log(`FAIL: ${failed} of ${chosen.length} flow(s)`);
+process.exitCode = failed ? 1 : 0;
+page.close();
+killOwned();

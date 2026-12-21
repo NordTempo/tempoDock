@@ -173,7 +173,40 @@ export type AxNode = {
   value?: { value?: unknown };
   properties?: { name: string; value: { value?: unknown } }[];
   childIds?: string[];
+  parentId?: string;
+  backendDOMNodeId?: number;
 };
+
+/**
+ * A control as a person finds it: its role, its accessible name (a string
+ * is the whole name) and, when a page has several, the name of a region,
+ * dialog or row around it.
+ */
+export type Target = { role: string; name: string | RegExp; in?: string };
+
+/** t in an error's words. */
+export const describe = (t: Target) =>
+  `${t.role} ${t.name instanceof RegExp ? t.name : JSON.stringify(t.name)}${t.in ? ` in "${t.in}"` : ""}`;
+
+/** The DOM nodes (backendDOMNodeId) of the enabled controls t names. */
+export function matching(nodes: AxNode[], t: Target): number[] {
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const label = (n: AxNode) => str(n.name?.value).replace(/\s+/g, " ").trim();
+  const inside = (n: AxNode): boolean => {
+    const parent = n.parentId ? byId.get(n.parentId) : undefined;
+    return !!parent && (label(parent) === t.in || inside(parent));
+  };
+  return nodes.flatMap((n) => {
+    const name = label(n);
+    const fits =
+      !n.ignored &&
+      n.role?.value === t.role &&
+      (t.name instanceof RegExp ? t.name.test(name) : t.name === name) &&
+      !n.properties?.some((p) => p.name === "disabled" && p.value.value) &&
+      (!t.in || inside(n));
+    return fits ? (n.backendDOMNodeId ?? []) : [];
+  });
+}
 
 type Item = {
   depth: number;

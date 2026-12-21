@@ -19,6 +19,11 @@ your edits show without a build.
 
 - `--check` to verify a change; screenshots (the `ui-shots` skill) when
   layout or looks matter, and for the PR.
+- `node web/scripts/flows.ts [flow ...]` does what people do (deploy,
+  roll back, apply variables, approve a request) with a real mouse and
+  keyboard, and checks the API afterwards; CI's web job runs them all.
+  Changed a button, form or dialog on such a path? Run it. A new thing
+  people do gets a flow there.
 - `scripts/dev/devd up` prints `DOCK_URL`, `DOCK_TOKEN` and the `dock` to
   drive the same Dock from the CLI; `scripts/dev/devd down` when done.
   Don't start daemons, tokens or browsers by hand.

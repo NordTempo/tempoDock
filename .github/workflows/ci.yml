@@ -377,9 +377,10 @@ jobs:
       - run: pnpm check
       - run: pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/mobile-web"
 
+  # Go changes too: the pages and flows below run against the daemon.
   web:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.go == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     defaults:
       run:
@@ -420,6 +421,16 @@ jobs:
       # The UI pnpm build just made, embedded in the dock it checks: Vite
       # transforming every page cold takes longer than a page may.
       - run: node scripts/shots.ts --check --all --ui built
+      # What people do on those pages, clicked and typed in the same Chrome
+      # and checked in the API, on a throwaway Dock of its own.
+      - run: node scripts/flows.ts --ui built
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-flows
+          path: .data/flows
+          include-hidden-files: true
+          if-no-files-found: ignore
       # The Dock it checked stays up for reuse (devd); a job leaves none.
       - if: always()
         run: scripts/dev/devd down
