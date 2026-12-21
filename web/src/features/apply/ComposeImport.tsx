@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
-import { Act, Button, ErrorText } from "../../ui/kit";
+import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 import {
   ComposeInputs,
   ConversionNotes,
@@ -12,12 +12,12 @@ import {
   withEnvFile,
 } from "./ComposeParts";
 import { useImportCompose } from "./data";
-import { Plan } from "./PlanView";
+import { intoView, Plan } from "./PlanView";
 
 /**
  * New project from a Docker Compose file (`dock import compose`, ADR
  * 0047), inside New project's form under its name. Preview converts and
- * plans; Create creates the project, stages the file with the secrets'
+ * plans, and then turns into Create, which creates the project, stages the file with the secrets'
  * values and applies it, then opens the project. Loaded when picked.
  */
 export default function ComposeImport({
@@ -73,39 +73,6 @@ export default function ComposeImport({
         envFiles={envFiles}
         onEnvFiles={setEnvFiles}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <Act
-          cli={cli}
-          disabled={!ready || !compose.trim() || busy}
-          onClick={() => preview.mutate(request(envFiles))}
-        >
-          Preview
-        </Act>
-        <Act
-          primary
-          cli={`${cli} --apply`}
-          disabled={!ready || !shown || busy || create.isSuccess}
-          onClick={() =>
-            create.mutate(
-              { ...request(envFiles), apply: true },
-              {
-                onSuccess: (r) => {
-                  const anyFailed = (r.result?.applied ?? []).some(
-                    (a) => (a.failed ?? []).length > 0,
-                  );
-                  if (!anyFailed) void openProject();
-                },
-              },
-            )
-          }
-        >
-          Create project
-        </Act>
-        <Button onClick={onClose}>
-          {create.isSuccess ? "Close" : "Cancel"}
-        </Button>
-        <ErrorText error={preview.error ?? create.error} />
-      </div>
       {failed.length > 0 && (
         <Section title="Created, but some changes stay staged">
           {failed.map((f) => (
@@ -119,7 +86,10 @@ export default function ComposeImport({
         </Section>
       )}
       {shown && (
-        <div className="flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t border-line pt-3">
+        <div
+          ref={intoView}
+          className="flex flex-col gap-3 border-t border-line pt-3"
+        >
           <ConversionNotes
             shown={shown}
             project={project}
@@ -150,6 +120,47 @@ export default function ComposeImport({
           </details>
         </div>
       )}
+      <ErrorText error={preview.error ?? create.error} />
+      <DialogFoot
+        className="sticky bottom-0 bg-panel"
+        cli={shown ? `${cli} --apply` : cli}
+      >
+        <Button onClick={onClose}>
+          {create.isSuccess ? "Close" : "Cancel"}
+        </Button>
+        {shown ? (
+          <Button
+            primary
+            disabled={!ready || busy || create.isSuccess}
+            onClick={() =>
+              create.mutate(
+                { ...request(envFiles), apply: true },
+                {
+                  onSuccess: (r) => {
+                    const anyFailed = (r.result?.applied ?? []).some(
+                      (a) => (a.failed ?? []).length > 0,
+                    );
+                    if (!anyFailed) void openProject();
+                  },
+                },
+              )
+            }
+          >
+            Create project
+          </Button>
+        ) : (
+          <Button
+            primary
+            disabled={!ready || !compose.trim() || busy}
+            title={
+              ready ? undefined : "Give the project a name it can have first"
+            }
+            onClick={() => preview.mutate(request(envFiles))}
+          >
+            Preview
+          </Button>
+        )}
+      </DialogFoot>
     </div>
   );
 }

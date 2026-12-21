@@ -293,7 +293,7 @@ export function FromTemplate({
       <div
         className={`grid min-h-[420px] grid-cols-1 border-t border-line sm:grid-cols-[280px_minmax(0,1fr)] ${all.length > 0 ? "" : "mt-3"}`}
       >
-        <div className="flex max-h-[460px] flex-col border-line py-2.5 sm:border-r sm:pr-2.5">
+        <div className="flex max-h-[290px] flex-col sm:max-h-[460px] border-line py-2.5 sm:border-r sm:pr-2.5">
           <input
             ref={initial ? undefined : autofocus}
             value={search}
@@ -348,7 +348,7 @@ export function FromTemplate({
             })}
             {catalog.data && shown.length === 0 && (
               <p className="px-2.5 py-2 text-xs text-mut">
-                No template matches. Compose files import from New project.
+                No template matches. New project can start from a Compose file.
               </p>
             )}
           </div>

@@ -14,7 +14,7 @@ export function Plan({ plan, staged }: { plan: ApplyPlan; staged: boolean }) {
   const manual = planRows(plan.manual ?? [], "manual");
   if (staged && manual.length === 0) return null;
   return (
-    <div className="flex max-h-[45vh] flex-col gap-2.5 overflow-y-auto border-t border-line pt-3">
+    <div className="flex flex-col gap-2.5 border-t border-line pt-3">
       {!staged &&
         (changes.length === 0 ? (
           <p className="text-mut">
@@ -31,6 +31,10 @@ export function Plan({ plan, staged }: { plan: ApplyPlan; staged: boolean }) {
     </div>
   );
 }
+
+/** Scrolls a preview to the top of its dialog when it appears. */
+export const intoView = (el: HTMLElement | null) =>
+  el?.scrollIntoView({ block: "start" });
 
 const maxRows = 200;
 

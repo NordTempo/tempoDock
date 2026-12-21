@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { EnvRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import { Act, Button, Check, ErrorText } from "../../ui/kit";
+import { Button, Check, DialogFoot, ErrorText } from "../../ui/kit";
 import { Section, Warn } from "../apply/ComposeParts";
 import { composeRows } from "../apply/composePlan";
 import { Rows } from "../apply/PlanView";
@@ -96,9 +96,9 @@ export default function FollowCompose({
         <Check
           label={
             <>
-              stage archives for services the file drops{" "}
+              Archive services the file drops{" "}
               <span className="text-mut">
-                (admins only; applying them still needs an admin)
+                (staged, and only an admin can apply it)
               </span>
             </>
           }
@@ -107,33 +107,21 @@ export default function FollowCompose({
           disabled={!!done}
         />
         <Check
-          label="apply a sync by itself when it removes nothing, nothing else is staged here, and no secret needs a value"
+          label={
+            <>
+              Apply syncs by themselves{" "}
+              <span className="text-mut">
+                (unless one removes something, needs a secret's value, or other
+                changes are waiting)
+              </span>
+            </>
+          }
           checked={autoApply}
           onChange={setAutoApply}
           disabled={!!done}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Act
-            primary
-            cli={cli}
-            disabled={!repo.trim() || follow.isPending || !!done}
-            onClick={() =>
-              follow.mutate({
-                repo: repo.trim(),
-                branch: branch.trim() || undefined,
-                path: path.trim() || undefined,
-                prune,
-                auto_apply: autoApply,
-              })
-            }
-          >
-            {source ? "Save and sync" : "Follow and sync"}
-          </Act>
-          <Button onClick={onClose}>{done ? "Done" : "Cancel"}</Button>
-          <ErrorText error={follow.error} />
-        </div>
         {done && (
-          <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto border-t border-line pt-3">
+          <div className="flex flex-col gap-3 border-t border-line pt-3">
             <SyncOutcome env={env} source={done.source} onReview={onClose} />
             {(done.warnings ?? []).length > 0 && (
               <Section title="Not mapped exactly">
@@ -160,6 +148,27 @@ export default function FollowCompose({
             {manual.length > 0 && <Rows title="Needs you" rows={manual} />}
           </div>
         )}
+        <ErrorText error={follow.error} />
+        <DialogFoot className="sticky bottom-0 bg-panel" cli={cli}>
+          <Button onClick={onClose}>{done ? "Done" : "Cancel"}</Button>
+          {!done && (
+            <Button
+              primary
+              disabled={!repo.trim() || follow.isPending}
+              onClick={() =>
+                follow.mutate({
+                  repo: repo.trim(),
+                  branch: branch.trim() || undefined,
+                  path: path.trim() || undefined,
+                  prune,
+                  auto_apply: autoApply,
+                })
+              }
+            >
+              {source ? "Save and sync" : "Follow and sync"}
+            </Button>
+          )}
+        </DialogFoot>
       </div>
     </Dialog>
   );

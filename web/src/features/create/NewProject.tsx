@@ -23,8 +23,8 @@ const ComposeImport = lazy(() => import("../apply/ComposeImport"));
 
 const starts = [
   ["empty", "Empty"],
-  ["template", "From template"],
-  ["compose", "From Compose"],
+  ["template", "Template"],
+  ["compose", "Compose file"],
 ] as const;
 
 /**

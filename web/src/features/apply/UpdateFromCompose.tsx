@@ -5,7 +5,7 @@ import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import { Act, Button, Check, ErrorText } from "../../ui/kit";
+import { Button, Check, DialogFoot, ErrorText } from "../../ui/kit";
 import {
   ComposeInputs,
   ConversionNotes,
@@ -16,7 +16,7 @@ import {
 } from "./ComposeParts";
 import { composeRows, plannedServices } from "./composePlan";
 import { useImportCompose } from "./data";
-import { Rows } from "./PlanView";
+import { intoView, Rows } from "./PlanView";
 
 /**
  * Update from Compose: `dock import compose -e ENV --stage` on an
@@ -96,7 +96,7 @@ export default function UpdateFromCompose({
         <Check
           label={
             <>
-              archive services the file leaves out{" "}
+              Archive services the file leaves out{" "}
               <span className="text-mut">
                 (volumes and backups kept; needs an admin)
               </span>
@@ -106,33 +106,6 @@ export default function UpdateFromCompose({
           onChange={setPrune}
           disabled={!!staged}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Act
-            cli={cli}
-            disabled={!compose.trim() || busy || !!staged}
-            onClick={() => preview.mutate(request(envFiles))}
-          >
-            Preview
-          </Act>
-          <Act
-            primary
-            cli={`${cli} --stage`}
-            disabled={!shown || busy || !!staged || changes.length === 0}
-            onClick={() =>
-              stage.mutate({
-                ...request(envFiles),
-                apply: true,
-                stage_only: true,
-              })
-            }
-          >
-            {shown && changes.length > 0
-              ? `Stage ${plural(changes.length, "change")}`
-              : "Stage"}
-          </Act>
-          <Button onClick={onClose}>{staged ? "Done" : "Cancel"}</Button>
-          <ErrorText error={preview.error ?? stage.error} />
-        </div>
         {staged &&
           (staged.staged ?? []).map((p) => (
             <p key={p.environment} className="flex flex-wrap gap-x-3 text-xs">
@@ -163,7 +136,10 @@ export default function UpdateFromCompose({
             </p>
           ))}
         {shown && plan && (
-          <div className="flex max-h-[55vh] flex-col gap-3 overflow-y-auto border-t border-line pt-3">
+          <div
+            ref={intoView}
+            className="flex flex-col gap-3 border-t border-line pt-3"
+          >
             {!staged && (
               <ConversionNotes
                 shown={shown}
@@ -204,6 +180,46 @@ export default function UpdateFromCompose({
             )}
           </div>
         )}
+        <ErrorText error={preview.error ?? stage.error} />
+        <DialogFoot
+          className="sticky bottom-0 bg-panel"
+          cli={shown ? `${cli} --stage` : cli}
+          note={
+            shown &&
+            !staged && (
+              <span className="text-mut">
+                Staged changes go live when you apply them.
+              </span>
+            )
+          }
+        >
+          <Button onClick={onClose}>{staged ? "Done" : "Cancel"}</Button>
+          {shown || staged ? (
+            !staged && (
+              <Button
+                primary
+                disabled={busy || changes.length === 0}
+                onClick={() =>
+                  stage.mutate({
+                    ...request(envFiles),
+                    apply: true,
+                    stage_only: true,
+                  })
+                }
+              >
+                Stage {plural(changes.length, "change")}
+              </Button>
+            )
+          ) : (
+            <Button
+              primary
+              disabled={!compose.trim() || busy}
+              onClick={() => preview.mutate(request(envFiles))}
+            >
+              Preview
+            </Button>
+          )}
+        </DialogFoot>
       </div>
     </Dialog>
   );

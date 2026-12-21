@@ -70,7 +70,7 @@ export function autofocus(el: HTMLElement | null) {
 /** The fields of a dialog: labels on the left, controls on the right. */
 export function Fields({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
+    <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 sm:grid-cols-[100px_minmax(0,1fr)]">
       {children}
     </div>
   );
@@ -243,8 +243,8 @@ export const input = "field py-[5px] font-mono";
 
 /**
  * The form dialogs' footer: the kit's DialogFoot with the CLI commands
- * that do the same, the error or why it can't submit yet on the left, and
- * Cancel and the named submit button on the right.
+ * that do the same on the left and Cancel and the named submit button on
+ * the right; the error or why it can't submit yet has the line above.
  */
 export function Footer({
   submit,
@@ -255,7 +255,7 @@ export function Footer({
   error,
   cli,
   alt,
-  className,
+  className = "mt-4",
   onClose,
 }: {
   submit: string;
@@ -277,24 +277,26 @@ export function Footer({
   onClose: () => void;
 }) {
   return (
-    <DialogFoot
-      cli={cli}
-      className={className}
-      note={
-        error ? (
-          <ErrorText error={error} />
-        ) : problem ? (
-          <span className="text-fail">{problem}</span>
-        ) : (
-          disabled && !pending && <span className="text-faint">{reason}</span>
-        )
-      }
-    >
-      <Button onClick={onClose}>Cancel</Button>
-      {alt}
-      <button type="submit" className="btn pri" disabled={pending || disabled}>
-        {submit} <kbd>↵</kbd>
-      </button>
-    </DialogFoot>
+    <>
+      {error || problem ? (
+        <p className="mt-3 text-right text-xs text-fail">
+          {error ? <ErrorText error={error} /> : problem}
+        </p>
+      ) : (
+        disabled &&
+        !pending && <p className="mt-3 text-right text-xs text-mut">{reason}</p>
+      )}
+      <DialogFoot cli={cli} className={`sticky bottom-0 bg-panel ${className}`}>
+        <Button onClick={onClose}>Cancel</Button>
+        {alt}
+        <button
+          type="submit"
+          className="btn pri"
+          disabled={pending || disabled}
+        >
+          {submit} <kbd>↵</kbd>
+        </button>
+      </DialogFoot>
+    </>
   );
 }

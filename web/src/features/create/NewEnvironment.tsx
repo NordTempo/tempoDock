@@ -152,7 +152,7 @@ export function NewEnvironment({
             options={kinds}
             onChange={setKind}
           />
-          <span className="text-xs text-mut">never changes</span>
+          <span className="text-xs text-mut">can't change later</span>
         </Group>
         {placement.servers.length > 0 && (
           <Group label="Server">
@@ -182,7 +182,7 @@ export function NewEnvironment({
               value={start}
               options={[
                 ["empty", "Empty"],
-                ["clone", "Clone of"],
+                ["clone", "A copy of"],
               ]}
               onChange={setStart}
             />
@@ -205,13 +205,13 @@ export function NewEnvironment({
         {cloning && (
           <Group label="">
             <Check
-              label="deploy the same images"
+              label="Deploy the same images now"
               checked={deploy}
               onChange={setDeploy}
             />
             {isAdmin && cross && (
               <Check
-                label={`copy values from ${kindLabel[source.kind]}`}
+                label={`Copy values from ${kindLabel[source.kind]}`}
                 title="Literal values, such as secrets and external database URLs, stay behind when a clone changes kind unless this is ticked"
                 checked={copyValues}
                 onChange={setCopyValues}
