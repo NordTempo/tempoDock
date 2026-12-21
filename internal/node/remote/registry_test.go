@@ -141,6 +141,62 @@ func TestRegistry(t *testing.T) {
 	})
 }
 
+// Connections beyond maxRegistryConns wait for a tunnel to free up,
+// however long the open ones take, and are not closed as if the control
+// plane were offline.
+func TestRegistryFullWaits(t *testing.T) {
+	reg := newFakeRegistry(t)
+	h := newHarness(t, func(o *HubOptions) { o.Registry = reg.addr })
+	h.stopNode()
+	h.startNode(func(n *Node) { n.registryWait = 100 * time.Millisecond })
+	waitFor(t, "node to reconnect", func() bool { return h.client.Online() })
+	base, client := h.serveRegistry()
+
+	get := func(path string) error {
+		req, _ := http.NewRequest(http.MethodGet, base+path, nil)
+		req.Header.Set("Authorization", "Bearer pull-token")
+		req.Close = true
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("GET %s = %d", path, resp.StatusCode)
+		}
+		return nil
+	}
+	releaseAll := sync.OnceFunc(func() { close(reg.release) })
+	t.Cleanup(releaseAll)
+	held := make(chan error, maxRegistryConns)
+	for range maxRegistryConns {
+		go func() { held <- get("/v2/shop/web/blobs/held") }()
+	}
+	waitFor(t, "every tunnel in use", func() bool { return reg.held.Load() == maxRegistryConns })
+
+	extra := make(chan error, 1)
+	go func() { extra <- get("/v2/shop/web/manifests/v1") }()
+	select {
+	case err := <-extra:
+		t.Fatalf("served past maxRegistryConns: %v", err)
+	case <-time.After(5 * 100 * time.Millisecond):
+	}
+	reg.release <- struct{}{}
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-extra; err != nil {
+		t.Fatalf("the connection that waited for a tunnel: %v", err)
+	}
+	releaseAll()
+	for range maxRegistryConns - 1 {
+		if err := <-held; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
@@ -183,6 +239,8 @@ type fakeRegistry struct {
 	blobSum         string
 	open            atomic.Int32
 	endlessCanceled chan struct{}
+	held            atomic.Int32
+	release         chan struct{}
 
 	mu      sync.Mutex
 	uploads map[string]*bytes.Buffer
@@ -192,7 +250,7 @@ func newFakeRegistry(t testing.TB) *fakeRegistry {
 	r := &fakeRegistry{
 		manifest: `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`,
 		blob:     make([]byte, 64<<20), uploads: map[string]*bytes.Buffer{},
-		endlessCanceled: make(chan struct{}, 1),
+		endlessCanceled: make(chan struct{}, 1), release: make(chan struct{}),
 	}
 	_, _ = rand.Read(r.blob)
 	sum := sha256.Sum256(r.blob)
@@ -228,6 +286,9 @@ func (r *fakeRegistry) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	case p == "/v2/shop/web/blobs/big":
 		_, _ = w.Write(r.blob)
+	case p == "/v2/shop/web/blobs/held":
+		r.held.Add(1)
+		<-r.release
 	case p == "/v2/shop/web/blobs/endless":
 		chunk := make([]byte, 64<<10)
 		for {

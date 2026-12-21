@@ -39,10 +39,13 @@ const (
 	// (Caddy: up to 32 per port, for two minutes), so visitors' traffic
 	// doesn't compete with the data panel's dials for maxDials, nor the
 	// other way round. One costs each end about 100 KB while open (two
-	// copy buffers and the HTTP/2 stream). With maxDials and
-	// maxRegistryConns it leaves 74 of the link's 250 streams to every
-	// other call.
+	// copy buffers and the HTTP/2 stream).
 	maxForwards = 96
+
+	// linkStreams is how many streams the node lets the link open at
+	// once: maxDials, maxForwards and maxRegistryConns, and 74 for every
+	// other call.
+	linkStreams = maxDials + maxForwards + maxRegistryConns + 74
 
 	dialTimeout = 10 * time.Second
 
