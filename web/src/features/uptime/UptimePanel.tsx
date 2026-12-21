@@ -240,7 +240,11 @@ export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
 /** The last day in 48 half-hour cells: green, red, amber when mixed. */
 export function Strip({ series }: { series: UptimeCheck["series"] }) {
   return (
-    <span className="flex gap-px" role="img" aria-label="Last 24 hours">
+    <span
+      className="flex gap-px max-sm:gap-0"
+      role="img"
+      aria-label="Last 24 hours"
+    >
       {series.map((b) => {
         const color =
           b.total === 0
@@ -253,7 +257,7 @@ export function Strip({ series }: { series: UptimeCheck["series"] }) {
         return (
           <span
             key={b.at}
-            className={`inline-block h-3.5 w-[3px] max-sm:w-px ${color}`}
+            className={`inline-block h-3.5 w-[3px] max-sm:w-[2px] ${color}`}
             title={`${clock(b.at)}: ${b.total ? `${b.up} of ${b.total} up` : "no probes"}`}
           />
         );

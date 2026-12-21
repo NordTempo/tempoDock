@@ -8,6 +8,7 @@ import {
   rowKey,
   tableName,
 } from "./cells";
+import { Kbd } from "./kit";
 import type { DataFilter, DataResultColumn, DataRow, DataTable } from "./types";
 
 /**
@@ -57,7 +58,7 @@ export function RowDrawer({
           className="g-btn ghost sm"
           onClick={onClose}
         >
-          <span className="g-kbd">Esc</span>
+          Close <Kbd>Esc</Kbd>
         </button>
       </div>
       <h2

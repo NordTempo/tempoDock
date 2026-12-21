@@ -171,7 +171,7 @@ function TraceRow({
         onClick={onOpen}
       >
         <td className="text-mut max-sm:hidden">{clockSec(t.start)}</td>
-        <td className="w-full max-w-0 min-w-[130px] truncate font-mono max-sm:break-all max-sm:whitespace-normal">
+        <td className="w-full max-w-0 min-w-[130px] truncate font-mono max-sm:break-words max-sm:whitespace-normal">
           <button
             type="button"
             aria-expanded={open}
@@ -190,7 +190,7 @@ function TraceRow({
         </td>
         <td className="whitespace-nowrap">
           <span
-            className={`mr-2 inline-block h-1.5 rounded-xs align-middle ${t.error ? "bg-fail" : "bg-info/55"}`}
+            className={`mr-2 inline-block h-1.5 rounded-xs align-middle max-sm:hidden ${t.error ? "bg-fail" : "bg-info/55"}`}
             style={{
               width: `${Math.max(2, (t.duration_ms / longest) * 80)}px`,
             }}

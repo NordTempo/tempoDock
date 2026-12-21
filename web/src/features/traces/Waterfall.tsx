@@ -93,11 +93,15 @@ export function Waterfall({
   const shown = limit ? rows.slice(0, limit) : rows;
   return (
     <div className="panel text-xs">
-      <div className="grid grid-cols-[minmax(200px,38%)_1fr_72px] items-center gap-3 border-b border-line px-3 py-1.5 text-xs text-faint">
+      <div className="grid grid-cols-[minmax(0,55%)_1fr_56px] sm:grid-cols-[minmax(200px,38%)_1fr_72px] items-center gap-3 border-b border-line px-3 py-1.5 text-xs text-mut">
         <span>Span</span>
         <span className="relative h-3.5 tabular-nums">
           {[0, 0.25, 0.5, 0.75].map((f) => (
-            <span key={f} className="absolute" style={{ left: `${f * 100}%` }}>
+            <span
+              key={f}
+              className={`absolute ${f ? "max-sm:hidden" : ""}`}
+              style={{ left: `${f * 100}%` }}
+            >
               {f === 0 ? "0" : ms(total * f)}
             </span>
           ))}
@@ -121,7 +125,7 @@ export function Waterfall({
                 aria-expanded={details ? on : undefined}
                 aria-pressed={details ? undefined : on}
                 onClick={() => onSelect(on ? undefined : s.span)}
-                className={`grid w-full grid-cols-[minmax(200px,38%)_1fr_72px] items-center gap-3 border-b border-soft px-3 py-1 text-left hover:bg-hover ${on ? "bg-sel" : ""}`}
+                className={`grid w-full grid-cols-[minmax(0,55%)_1fr_56px] sm:grid-cols-[minmax(200px,38%)_1fr_72px] items-center gap-3 border-b border-soft px-3 py-1 text-left hover:bg-hover ${on ? "bg-sel" : ""}`}
               >
                 <span
                   className="flex min-w-0 items-baseline gap-1.5"
