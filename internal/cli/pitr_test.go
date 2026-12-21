@@ -26,6 +26,9 @@ func TestPITRCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := []string{"-p", "shop", "-e", "production", "-s", "db"}
+	if code, _, stderr := exec(t, append([]string{"release", "wait", "1"}, at...)...); code != 0 {
+		t.Fatalf("the database's first release: exit %d %q", code, stderr)
+	}
 	for _, c := range []struct {
 		args []string
 		says string

@@ -276,7 +276,9 @@ scenario_daemon() {
 
 	log "SIGKILL during health check"
 	hammer_start "http://$h/"
-	n=$(api PATCH "$(svc_path $p $s)" '{"health_check_path":"/nope","apply":true}' | jq -r '.applied.releases[0].number')
+	# As above: refused until the project's server is linked again.
+	n=; for _ in $(seq 1 30); do n=$(api PATCH "$(svc_path $p $s)" '{"health_check_path":"/nope","apply":true}' | jq -er '.applied.releases[0].number') && break; sleep 1; done
+	[[ -n $n && $n != null ]] || { fail "the settings change to kill was never applied"; hammer_stop "serving"; return; }
 	for _ in $(seq 1 600); do [[ $(release $p $s "$n" | jq -r .status) == health_checking ]] && break; sleep 0.2; done
 	daemon_ssh 'sudo systemctl kill -s KILL dock'; sleep 3; wait_api
 	expect_release $p $s "$n" failed
