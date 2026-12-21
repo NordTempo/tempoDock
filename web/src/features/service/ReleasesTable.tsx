@@ -80,7 +80,7 @@ export function ReleasesTable({
         <table className="table-fixed">
           <colgroup>
             <col className="w-[46px] sm:w-[68px]" />
-            <col className="w-[92px] sm:w-[104px]" />
+            <col className="w-[92px] sm:w-[116px]" />
             <col />
             <col className="w-[200px] max-sm:hidden" />
             <col className="w-[48px] max-sm:hidden" />

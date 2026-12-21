@@ -47,7 +47,7 @@ export function ReleaseHistory({
             <Link
               to="/$org/$project/$environment/$service/history"
               params={{ org, ...ref }}
-              className="inline-flex min-h-[24px] items-center hover:text-fg"
+              className="inline-flex min-h-[24px] items-center gap-1.5 hover:text-fg"
             >
               History <kbd>G H</kbd>
             </Link>

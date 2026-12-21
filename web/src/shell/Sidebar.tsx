@@ -796,7 +796,16 @@ function ProjectNote({ services }: { services: ServiceView[] }) {
     return <span className="text-2xs text-warn">deploying</span>;
   }
   if (failed.length > 0) {
-    return <span className="text-2xs text-fail">{failed.length} failed</span>;
+    return (
+      <span
+        className="text-2xs text-fail"
+        title={failed
+          .map((s) => `${s.service.name}: ${serviceState(s).label}`)
+          .join("\n")}
+      >
+        {failed.length} failed
+      </span>
+    );
   }
   const count = new Set(services.map((s) => s.service.name)).size;
   const words = plural(count, "service");
