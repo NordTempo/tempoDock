@@ -43,8 +43,8 @@ export function ErrorsView({
 }
 
 /**
- * Error issues as a table: new and regressed first, then the busiest of
- * the last 24 hours. Issues with nothing in 24 hours that need nothing
+ * Error issues as a table: spiking, new and regressed first, then the
+ * busiest of the last 24 hours. Issues with nothing in 24 hours that need nothing
  * from you fold away at the bottom. withService adds a Service column.
  */
 export function IssueTable({
@@ -63,14 +63,14 @@ export function IssueTable({
     <div>
       <div
         aria-hidden
-        className={`grid ${cols} gap-x-3 border-b border-line pb-1.5 text-xs text-faint`}
+        className={`grid ${cols} gap-x-3 border-b border-line pb-1.5 text-xs text-faint max-sm:hidden`}
       >
         <span>State</span>
         <span>Error</span>
-        {withService && <span className="hidden sm:block">Service</span>}
+        {withService && <span>Service</span>}
         <span className="text-right">24 h</span>
-        <span className="hidden sm:block" />
-        <span className="hidden text-right sm:block">Last seen</span>
+        <span />
+        <span className="text-right">Last seen</span>
       </div>
       <ul>
         {live.map((i) => (
@@ -137,9 +137,9 @@ export function ListFoot({
 }
 
 const colsWithService =
-  "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_minmax(0,180px)_64px_72px_72px]";
+  "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[84px_minmax(0,1fr)_minmax(0,180px)_64px_72px_72px]";
 const colsOneService =
-  "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_64px_72px_72px]";
+  "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[84px_minmax(0,1fr)_64px_72px_72px]";
 
 /** Ongoing or resolved, and nothing in the last 24 hours; or ignored. */
 const isQuiet = (i: ErrorIssue) =>
@@ -153,9 +153,9 @@ function foldLabel(quiet: ErrorIssue[]): string {
     : `${quiet.length} quiet ${issues}, nothing in 24 hours`;
 }
 
-/** New and regressed first, then the most in 24 hours, then the latest. */
+/** Spiking, new and regressed first, then the busiest, then the latest. */
 const byAttention = (a: ErrorIssue, b: ErrorIssue) =>
-  stateOrder[a.state] - stateOrder[b.state] ||
+  (a.spike ? -1 : stateOrder[a.state]) - (b.spike ? -1 : stateOrder[b.state]) ||
   lastDay(b) - lastDay(a) ||
   Date.parse(b.last_seen) - Date.parse(a.last_seen);
 
@@ -194,6 +194,7 @@ export function ErrorsPicker({
     .filter((f) => f.project === filter.project)
     .sort((a, b) => b.new - a.new || b.issues - a.issues);
   const withEnv = envs.length > 1 && !filter.environment;
+  if (facets.length === 0) return null;
   return (
     <span className="flex flex-wrap items-center gap-1 text-xs">
       <Segment
@@ -355,6 +356,8 @@ function IssueRow({
   const org = useOrg();
   const day = lastDay(i);
   const where = `${i.project}/${i.service}`;
+  const state = i.spike ? "spiking" : i.state;
+  const tone = i.spike ? "text-fail" : stateText[i.state];
   const note = spikeText(i) ?? releaseNote(i);
   const sub = [
     i.culprit && { key: "culprit", text: i.culprit, mono: "font-mono" },
@@ -367,31 +370,30 @@ function IssueRow({
         params={{ org, id: String(i.id) }}
         className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left text-fg no-underline hover:bg-hover`}
       >
-        <span
-          className={`text-xs ${i.spike ? "text-fail" : stateText[i.state]}`}
-        >
-          {i.spike ? "spiking" : i.state}
+        <span className={`text-xs max-sm:hidden ${tone}`}>
+          {state}
           {i.state === "ignored" && (
             <span className="block">{ignoreSpan(i).short}</span>
           )}
         </span>
         <span className="min-w-0">
+          <span className="flex gap-2 text-xs sm:hidden">
+            <span className={`shrink-0 ${tone}`}>
+              {state}
+              {i.state === "ignored" && ` ${ignoreSpan(i).short}`}
+            </span>
+            {withService && (
+              <span className="truncate font-mono text-sec">{where}</span>
+            )}
+          </span>
           <span
-            className={`block truncate ${day ? "" : "text-sec"}`}
+            className={`line-clamp-2 [overflow-wrap:anywhere] sm:line-clamp-1 ${day ? "" : "text-sec"}`}
             title={i.title}
           >
             {i.title}
           </span>
-          {(withService || sub.length > 0) && (
-            <span
-              className={`truncate text-xs text-faint ${sub.length ? "block" : "block sm:hidden"}`}
-            >
-              {withService && (
-                <span className="font-mono sm:hidden">
-                  {where}
-                  {sub.length > 0 && " · "}
-                </span>
-              )}
+          {sub.length > 0 && (
+            <span className="block truncate text-xs text-faint">
               {sub.map((p, x) => (
                 <span key={p.key} className={p.mono}>
                   {x > 0 && " · "}
@@ -415,10 +417,10 @@ function IssueRow({
           className={`text-right font-mono text-xs tabular-nums ${day ? "" : "text-faint"}`}
           title={`${day} in the last 24 hours, ${i.count} in all`}
         >
-          {day}
+          {day.toLocaleString("en-US")}
         </span>
         <span className="hidden self-center sm:block">
-          <Spark trend={i.trend ?? []} state={i.state} />
+          <Spark trend={i.trend ?? []} state={i.spike ? "new" : i.state} />
         </span>
         <span
           className={`hidden text-right text-xs sm:block ${day ? "" : "text-faint"}`}

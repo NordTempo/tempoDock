@@ -2,7 +2,15 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import { ago, clock, day, plural } from "../../ui/format";
-import { Button, ErrorText, Page, PageBar, Prop } from "../../ui/kit";
+import {
+  Button,
+  CopyButton,
+  ErrorText,
+  Page,
+  PageBar,
+  Prop,
+  SectionHead,
+} from "../../ui/kit";
 import {
   type AnalyticsRow,
   type ErrorIssueDetail,
@@ -66,7 +74,7 @@ export function IssuePage({ id }: { id: number }) {
           releases={i.releases ?? []}
           issue={i}
         />
-        <dl className="props grid-cols-[88px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)]">
+        <dl className="props sm:grid-cols-[120px_minmax(0,1fr)]">
           <Prop label="State">
             <span className={spike ? "text-fail" : stateText[i.state]}>
               {spike ? "spiking" : i.state}
@@ -107,7 +115,17 @@ export function IssuePage({ id }: { id: number }) {
           </Prop>
           <Prop label="Last seen">
             <span title={i.last_seen}>{ago(i.last_seen)}</span>
-            {i.last_release ? ` in release ${i.last_release}` : ""}
+            {i.last_release ? (
+              <>
+                {" in "}
+                <Link
+                  to="/$org/$project/$environment/$service/history/$number"
+                  params={{ ...svc, number: String(i.last_release) }}
+                >
+                  release {i.last_release}
+                </Link>
+              </>
+            ) : null}
           </Prop>
           <Prop label="Events">
             {lastDay(i).toLocaleString("en-US")} in 24 hours ·{" "}
@@ -132,9 +150,14 @@ export function IssuePage({ id }: { id: number }) {
           )}
         </dl>
         {i.sample && (
-          <pre className="max-h-[420px] overflow-auto rounded-panel border border-line bg-side px-3 py-2 font-mono text-xs whitespace-pre-wrap text-sec">
-            {i.sample}
-          </pre>
+          <section>
+            <SectionHead right={<CopyButton text={i.sample} />}>
+              Latest sample
+            </SectionHead>
+            <pre className="max-h-[420px] overflow-auto rounded-panel border border-line bg-side px-3 py-2 font-mono text-xs whitespace-pre-wrap text-sec">
+              {i.sample}
+            </pre>
+          </section>
         )}
         <p className="text-xs text-faint">
           fingerprint <span className="font-mono">{i.fingerprint}</span>
@@ -174,23 +197,12 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
           environment: i.environment,
           service: i.service,
         }}
-        className="btn sm"
+        className="btn"
       >
         Logs
       </Link>
-      {i.state !== "resolved" && i.state !== "ignored" && (
-        <Button
-          small
-          disabled={resolve.isPending}
-          title="Mark it fixed; it comes back as regressed if it happens again"
-          onClick={() => resolve.mutate(i.id)}
-        >
-          Resolve
-        </Button>
-      )}
       {i.state === "ignored" ? (
         <Button
-          small
           disabled={unignore.isPending}
           title="Seen again, it regresses and alerts"
           onClick={() => unignore.mutate(i.id)}
@@ -199,6 +211,16 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
         </Button>
       ) : (
         <IgnoreMenu issue={i} />
+      )}
+      {i.state !== "resolved" && i.state !== "ignored" && (
+        <Button
+          primary
+          disabled={resolve.isPending}
+          title="Mark it fixed; it comes back as regressed if it happens again"
+          onClick={() => resolve.mutate(i.id)}
+        >
+          Resolve
+        </Button>
       )}
     </>
   );
@@ -242,6 +264,9 @@ function WeekChart({
   return (
     <figure className="flex flex-col gap-1">
       <div className="relative h-4 text-2xs text-mut">
+        {marks.every(({ ms }) => pct(ms) > 25) && (
+          <span>busiest hour {top.toLocaleString("en-US")}</span>
+        )}
         {labels.map(({ r, ms }) => (
           <span
             key={r.number}
