@@ -469,8 +469,16 @@ export class Page {
     kill(this.#chrome);
   }
 
-  /** Sizes the page to a viewport. */
-  size(v: { width: number; height: number; scale: number; mobile: boolean }) {
+  /** Sizes the page to a viewport; a mobile one has a touch screen, no mouse. */
+  async size(v: {
+    width: number;
+    height: number;
+    scale: number;
+    mobile: boolean;
+  }) {
+    await this.cdp.send("Emulation.setTouchEmulationEnabled", {
+      enabled: v.mobile,
+    });
     return this.cdp.send("Emulation.setDeviceMetricsOverride", {
       width: v.width,
       height: v.height,

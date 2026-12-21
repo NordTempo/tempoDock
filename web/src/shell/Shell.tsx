@@ -59,7 +59,7 @@ function OrgShell() {
         <NotLive />
       </div>
       {mode === "console" && <DrainStrip />}
-      <div className="flex min-h-screen flex-col lg:flex-row">
+      <div className="flex min-h-[calc(100vh-var(--shell-top))] flex-col lg:flex-row">
         {(mode === "console" || projects) && <Sidebar mode={mode} />}
         <main id="main" className="flex min-w-0 flex-1 flex-col">
           <TwoFactorNotice />
@@ -102,7 +102,7 @@ export function ShellPending() {
       <div className="sticky top-0 z-30">
         {!inConsole && <TopBarFrame path={path} />}
       </div>
-      <div className="flex min-h-screen flex-col lg:flex-row">
+      <div className="flex min-h-[calc(100vh-var(--shell-top))] flex-col lg:flex-row">
         {(inConsole || projects) && (
           <div className={columnClass(wide)}>
             <span className="nav-row text-mut lg:hidden">

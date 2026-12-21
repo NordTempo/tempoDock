@@ -18,7 +18,7 @@ export function ConsoleTabs({ children }: { children: ReactNode }) {
         <div className="border-b border-line">
           <nav
             aria-label={entry.label}
-            className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap sm:px-7"
+            className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
           >
             {entry.pages.map((p) => (
               <Link

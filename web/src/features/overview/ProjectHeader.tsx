@@ -117,16 +117,9 @@ export function ProjectHeader({
               canNew={canNewEnv}
             />
           }
-        />
-        <div className="border-b border-line">
-          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-7">
-            <ProjectTabs
-              project={project}
-              environment={environment}
-              tab={tab}
-            />
-            {!projectWide && (
-              <div className="ml-auto flex flex-wrap items-center gap-2">
+          actions={
+            !projectWide && (
+              <>
                 {e &&
                   (e.lock ? (
                     <LockPill key={e.id} envRef={ref} lock={e.lock} />
@@ -151,9 +144,12 @@ export function ProjectHeader({
                     New service <kbd>N</kbd>
                   </Act>
                 )}
-              </div>
-            )}
-          </div>
+              </>
+            )
+          }
+        />
+        <div className="border-b border-line">
+          <ProjectTabs project={project} environment={environment} tab={tab} />
         </div>
       </div>
       {e && !projectWide && (
@@ -277,7 +273,7 @@ function ProjectTabs({
   return (
     <nav
       aria-label="Project"
-      className="tabs flex gap-0.5 overflow-x-auto py-[5px] whitespace-nowrap"
+      className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
     >
       {environment ? (
         <>

@@ -366,6 +366,13 @@
     padding: 0 4px;
   }
 
+  /* Touch screens have no keys to hint at. */
+  @media (pointer: coarse) {
+    kbd {
+      display: none;
+    }
+  }
+
   /* Dense data tables: quiet heads, hairline rows, a hint of hover. */
   table {
     border-collapse: collapse;
@@ -741,7 +748,7 @@
    */
   .state {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 4px;
     padding: 0 8px;
     border-radius: 9999px;
@@ -749,6 +756,10 @@
     font-weight: 500;
     line-height: 20px;
     white-space: nowrap;
+  }
+
+  .state > :is(.dot, .ring, .pi) {
+    align-self: center;
   }
 
   .state[data-tone="ok"] {
@@ -869,8 +880,8 @@
      instead of squeezing labels into each other. */
   .tabs > a {
     flex: none;
-    padding: 5px 10px;
-    border-radius: var(--radius-ctl);
+    margin-block: 0;
+    padding: 8px 10px;
     color: var(--color-mut);
     text-decoration: none;
   }
@@ -891,6 +902,19 @@
      outside the tab. */
   .tabs > a:focus-visible {
     outline-offset: -2px;
+  }
+
+  /* A strip wider than a phone fades out where more tabs follow. */
+  @media (max-width: 639px) {
+    .tabs {
+      padding-right: 32px;
+      scrollbar-width: none;
+      mask-image: linear-gradient(
+        to right,
+        #000 calc(100% - 32px),
+        transparent
+      );
+    }
   }
 
   /* Side navigation rows (sidebar, settings, variables scopes). */

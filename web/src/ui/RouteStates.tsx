@@ -191,7 +191,7 @@ export function PagePending() {
           <div className="border-b border-line">
             <nav
               aria-label="Service"
-              className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
+              className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-1 whitespace-nowrap sm:px-4"
             >
               {pendingTabs.map((t, i) => (
                 <Fragment key={t.label}>

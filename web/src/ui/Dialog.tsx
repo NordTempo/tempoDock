@@ -9,6 +9,16 @@ const showModal = (d: HTMLDialogElement | null) => {
   )?.focus();
 };
 
+/** What a dialog's close button shows: the Esc key, or Close on a touch screen. */
+export function CloseHint() {
+  return (
+    <>
+      <kbd>esc</kbd>
+      <span className="hidden text-xs pointer-coarse:inline">Close</span>
+    </>
+  );
+}
+
 /**
  * A modal window on the native <dialog>: focus trap, Esc to close and the
  * top layer come from the browser; the element marked autofocus, else
@@ -57,7 +67,7 @@ export function Dialog({
               className="grid min-h-[24px] min-w-[32px] place-items-center rounded-ctl text-faint hover:text-fg"
               onClick={onClose}
             >
-              <kbd>esc</kbd>
+              <CloseHint />
             </button>
           </div>
           <div className="px-5 py-4">{children}</div>
