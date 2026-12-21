@@ -6,10 +6,8 @@ import { useAction } from "../../data/mutations";
 import { keys, useOrgAdmin } from "../../data/queries";
 import type { Project } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { Act, Confirm } from "../../ui/kit";
+import { Confirm, MoreItem, MoreMenu, MoreSeparator } from "../../ui/kit";
 import { notify } from "../../ui/notice";
-
-// Rename and Delete permanently for an archived project (ADR 0078), on
 
 const RenameProject = lazy(() => import("./RenameProject"));
 
@@ -26,8 +24,9 @@ const useDeleteProject = (project: Project) =>
   );
 
 /**
- * Rename and Delete permanently, as small buttons. onDeleted runs once it
- * is gone (leaving its page), then its cached pages are dropped.
+ * An archived project's `···` menu: Rename and Delete permanently (ADR
+ * 0078). onDeleted runs once it is gone (leaving its page), then its
+ * cached pages are dropped.
  */
 export function ArchivedActions({
   project,
@@ -44,17 +43,29 @@ export function ArchivedActions({
   if (!allowed) return null;
   const cli = `dock project delete ${project.name} --confirm ${project.name}`;
   return (
-    <span className="flex flex-wrap items-center gap-2">
-      <Act
-        small
-        cli={`dock project rename ${project.name} <name>`}
-        onClick={() => setRenaming(true)}
-      >
-        Rename
-      </Act>
-      <Act small danger cli={cli} onClick={() => setDeleting(true)}>
-        Delete permanently
-      </Act>
+    <span className="inline-flex">
+      <MoreMenu label={`Actions for ${project.name}`}>
+        {(close) => (
+          <>
+            <MoreItem
+              close={close}
+              cli={`dock project rename ${project.name} <name>`}
+              onClick={() => setRenaming(true)}
+            >
+              Rename
+            </MoreItem>
+            <MoreSeparator />
+            <MoreItem
+              close={close}
+              danger
+              cli={cli}
+              onClick={() => setDeleting(true)}
+            >
+              Delete permanently
+            </MoreItem>
+          </>
+        )}
+      </MoreMenu>
       {renaming && (
         <Suspense fallback={null}>
           <RenameProject project={project} onClose={() => setRenaming(false)} />

@@ -284,9 +284,11 @@ function ViewsMenu() {
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const inProjects = useProjectsColumn();
-  const view = path.split("/")[2];
+  const [, root, view] = path.split("/");
   const here = orgViews.find(([to]) =>
-    to === "/$org" ? inProjects || !view : view === to.split("/")[2],
+    to === "/$org"
+      ? inProjects || (root === org && !view)
+      : view === to.split("/")[2],
   )?.[1];
   return (
     <span className="md:hidden">

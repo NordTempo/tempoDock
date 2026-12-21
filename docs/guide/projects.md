@@ -34,8 +34,8 @@ the audit log) says what was left:
 ## Deleting an archived project
 
 An archived project keeps its volumes, history and name until it is
-deleted. On its page, or in Settings › Archived projects, choose
-**Delete permanently** and type its name, or run:
+deleted. On its page, or in Settings › Archived projects, open `···`,
+choose **Delete permanently** and type its name, or run:
 
 ```sh
 dock project delete shop --confirm shop
