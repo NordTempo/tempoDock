@@ -481,6 +481,7 @@ function MemberRow({
               no two-factor
             </span>
           )}
+          <ErrorText error={membership.error} />
         </span>
       </td>
       {!enforce && (

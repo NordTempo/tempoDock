@@ -170,10 +170,19 @@ function CertificateRow({ cert: c }: { cert: Certificate }) {
         <div className="font-sans text-xs sm:hidden">
           <Expiry cert={c} />
           <div className="text-mut">
-            {c.issuer} ·{" "}
+            {c.issuer}
+            {!c.public && " · not public"} · {c.created_by}{" "}
+            {isoDay(c.created_at)}
+          </div>
+          <div className="text-mut">
             {unused
               ? "serves nothing"
-              : `serves ${plural(c.domains.length, "domain")}`}
+              : `serves ${c.domains
+                  .slice(0, shownDomains)
+                  .map((d) => d.hostname)
+                  .join(
+                    ", ",
+                  )}${c.domains.length > shownDomains ? ` and ${c.domains.length - shownDomains} more` : ""}`}
           </div>
         </div>
       </td>

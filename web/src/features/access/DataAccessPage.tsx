@@ -94,7 +94,8 @@ export function DataAccessPage() {
                       )}
                       <span className="block text-2xs text-mut sm:hidden">
                         {[
-                          grantPlace(g.grant),
+                          `${grantPlace(g.grant)}${g.grant.expires_at ? ` for ${until(g.grant.expires_at)}` : ""}`,
+                          roleName(g.grant.role),
                           g.sensitive && "sensitive columns",
                           g.approve && "approves changes",
                         ]

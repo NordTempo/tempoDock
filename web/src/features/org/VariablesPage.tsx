@@ -229,7 +229,8 @@ function VariableRow({
       <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
         {name}
         <span className="block font-sans text-2xs text-mut sm:hidden">
-          {uses.length === 0 ? "not used" : `used by ${use}`}
+          {uses.length === 0 ? "not used" : `used by ${use}`} · updated{" "}
+          {ago(updated)}
           {value !== undefined && (
             <span className="block font-mono">{value}</span>
           )}

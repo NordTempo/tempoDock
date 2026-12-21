@@ -43,6 +43,7 @@ export function AgentRulesPage() {
             `dock agent rule ${c.area}=${c.level} --kinds ${c.kind}${c.ask ? " --ask" : " --no-ask"}`
           }
           onSave={(changed) => save.mutate(changed)}
+          onDiscard={save.reset}
         />
         <Bypass />
       </Page>

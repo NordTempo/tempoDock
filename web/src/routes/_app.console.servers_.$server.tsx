@@ -200,17 +200,19 @@ function ServerPage() {
                 {server.drain ? "Draining" : "Drain"}
               </Act>
             )}
-            {server.id > 0 && (
+            {(server.id > 0 || joining) && (
               <MoreMenu>
                 {(close) => (
                   <>
-                    <MoreItem
-                      close={close}
-                      cli={`dock server rename ${name} <name>`}
-                      onClick={() => setRenaming(true)}
-                    >
-                      Rename…
-                    </MoreItem>
+                    {server.id > 0 && (
+                      <MoreItem
+                        close={close}
+                        cli={`dock server rename ${name} <name>`}
+                        onClick={() => setRenaming(true)}
+                      >
+                        Rename…
+                      </MoreItem>
+                    )}
                     {hasKey && server.status === "online" && (
                       <MoreItem
                         close={close}
@@ -220,7 +222,7 @@ function ServerPage() {
                         New link key…
                       </MoreItem>
                     )}
-                    {!server.local && <MoreSeparator />}
+                    {!server.local && server.id > 0 && <MoreSeparator />}
                     {hasKey && (
                       <MoreItem
                         close={close}
@@ -235,7 +237,12 @@ function ServerPage() {
                       <MoreItem
                         close={close}
                         danger
-                        cli={`dock server remove ${name}`}
+                        disabled={joining && server.environments > 0}
+                        cli={
+                          joining && server.environments > 0
+                            ? `${plural(server.environments, "environment")} still belong here: drain it once it's online`
+                            : `dock server remove ${name}`
+                        }
                         onClick={() => setAsk("remove")}
                       >
                         {joining ? "Cancel join…" : "Remove server…"}

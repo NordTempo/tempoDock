@@ -1,12 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  lazy,
-  type ReactNode,
-  Suspense,
-  useContext,
-  useState,
-} from "react";
+import { type FormEvent, lazy, Suspense, useContext, useState } from "react";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
@@ -194,18 +187,17 @@ export function DnsPage({
               title="Add DNS connection"
               onClose={() => setAdding(undefined)}
             >
+              <div className="mb-2.5">
+                <Fields>
+                  <ProviderField value={adding} onChange={setAdding} />
+                </Fields>
+              </div>
               {adding === "cloudflare" ? (
-                <TokenForm
-                  provider={
-                    <ProviderField value={adding} onChange={setAdding} />
-                  }
-                  onClose={() => setAdding(undefined)}
-                />
+                <TokenForm onClose={() => setAdding(undefined)} />
               ) : (
                 <CredentialsForm
                   key={adding}
                   provider={adding}
-                  choice={<ProviderField value={adding} onChange={setAdding} />}
                   onClose={() => setAdding(undefined)}
                 />
               )}
@@ -401,12 +393,9 @@ const endpoints = ["ovh-eu", "ovh-ca", "ovh-us"] as const;
 function CredentialsForm({
   provider,
   connection,
-  choice,
   onClose,
 }: {
   provider: DNSProvider;
-  /** The provider choice of a new connection, its first field. */
-  choice?: ReactNode;
   connection?: DNSConnection;
   onClose: () => void;
 }) {
@@ -465,7 +454,6 @@ function CredentialsForm({
       onSubmit={submit}
     >
       <Fields>
-        {choice}
         {!connection && (
           <Field label="Name" error={nameError}>
             <input

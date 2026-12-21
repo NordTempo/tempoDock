@@ -21,7 +21,8 @@ const kindLabel: Record<Kind, string> = {
  * column, each a level (off, its own, all) and, for areas whose changes
  * can ask first (the role's asks), ask. On a phone one kind shows at a
  * time. Save, in a bar that stays in view while something changed, sends
- * the changed cells; cli is each one's command.
+ * the changed cells; cli is each one's command. onDiscard clears a failed
+ * save's error.
  */
 export function AgentMatrix({
   saved,
@@ -29,12 +30,14 @@ export function AgentMatrix({
   error,
   cli: cliOf,
   onSave,
+  onDiscard,
 }: {
   saved: Setting[];
   pending: boolean;
   error: Error | null;
   cli: (c: Setting) => string;
   onSave: (changed: Setting[]) => void;
+  onDiscard: () => void;
 }) {
   const roles = useRoles();
   const [cells, setCells] = useState<Setting[]>(saved);
@@ -132,7 +135,13 @@ export function AgentMatrix({
           </span>
           <ErrorText error={error} />
           <span className="ml-auto flex gap-2">
-            <Button disabled={pending} onClick={() => setCells(saved)}>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                setCells(saved);
+                onDiscard();
+              }}
+            >
               Discard
             </Button>
             <Act

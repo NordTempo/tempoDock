@@ -157,12 +157,10 @@ export function DomainsPanel({
             </table>
           </Panel>
         )}
-        {domains.length > 0 && (
-          <dl className="props">
-            <AccessRow serviceRef={ref} />
-            {headers}
-          </dl>
-        )}
+        <dl className="props">
+          <AccessRow serviceRef={ref} />
+          {headers}
+        </dl>
       </div>
     </SettingsSection>
   );

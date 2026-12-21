@@ -107,7 +107,12 @@ function CredentialRow({
   const [asking, setAsking] = useState(false);
   return (
     <tr>
-      <td className="py-2 font-mono">{host}</td>
+      <td className="py-2 font-mono">
+        {host}
+        <span className="block font-sans text-2xs text-mut sm:hidden">
+          updated {ago(updated)}
+        </span>
+      </td>
       <td className="py-2 font-mono">{username}</td>
       <td className="py-2 text-faint max-sm:hidden" title={by}>
         {ago(updated)}

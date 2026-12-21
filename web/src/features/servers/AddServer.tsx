@@ -53,7 +53,9 @@ export function AddServer({ onClose }: { onClose: () => void }) {
   const problem = nameProblem(
     "server",
     form.name,
-    servers.map((s) => s.name),
+    servers
+      .filter((s) => s.status !== "revoked" && s.status !== "joining")
+      .map((s) => s.name),
   );
   const nameError =
     problem ?? v.required(!form.name, "Name the server, like homelab.");

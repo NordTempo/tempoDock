@@ -47,8 +47,9 @@ export function Dialog({
     <dialog
       ref={showModal}
       aria-label={title}
-      onClose={onClose}
+      onClose={(e) => e.target === e.currentTarget && onClose()}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

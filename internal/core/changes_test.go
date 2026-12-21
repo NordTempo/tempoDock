@@ -440,6 +440,33 @@ func TestChangesNameRedeploys(t *testing.T) {
 	if err != nil || !slices.Equal(p.Affected, []string{"api", "web"}) || !slices.Equal(p.Redeploys, []string{"web"}) {
 		t.Fatalf("affected %v, redeploys %v, %v", p.Affected, p.Redeploys, err)
 	}
+	first, err := h.c.ApplyChanges(h.ctx, testSystem, web.Env())
+	if err != nil || len(first.Releases) != 1 {
+		t.Fatalf("applied %+v, %v", first.Releases, err)
+	}
+	h.wait(web, first.Releases[0].Number)
+
+	build, memory := "make", 256
+	for _, tc := range []struct {
+		name string
+		req  apitypes.UpdateServiceRequest
+		want []string
+	}{
+		{"only the next build changes", apitypes.UpdateServiceRequest{BuildCommand: &build}, []string{}},
+		{"memory changes too", apitypes.UpdateServiceRequest{MemoryMB: &memory}, []string{"web"}},
+	} {
+		if _, err := h.c.UpdateService(h.ctx, testSystem, web, tc.req); err != nil {
+			t.Fatal(err)
+		}
+		p, err := h.c.GetChanges(h.ctx, testSystem, web.Env(), false)
+		if err != nil || !slices.Equal(p.Redeploys, tc.want) {
+			t.Errorf("%s: redeploys %v, want %v, %v", tc.name, p.Redeploys, tc.want, err)
+		}
+	}
+	applied, err := h.c.ApplyChanges(h.ctx, testSystem, web.Env())
+	if err != nil || len(applied.Releases) != 1 {
+		t.Errorf("applied %+v, %v; want the one release named", applied.Releases, err)
+	}
 }
 
 // Unsetting a variable that isn't there says so instead of staging

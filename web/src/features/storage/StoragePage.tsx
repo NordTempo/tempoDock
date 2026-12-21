@@ -110,6 +110,14 @@ function StorageRow({
   const [confirming, setConfirming] = useState(false);
   const used = (s.used_by ?? []).length > 0;
   const address = shortAddress(s);
+  const detail =
+    s.kind === "sftp"
+      ? s.auth === "key"
+        ? "private key"
+        : "password"
+      : s.kind === "s3"
+        ? s.region
+        : undefined;
   return (
     <tr className="*:align-middle hover:bg-hover">
       <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
@@ -118,21 +126,23 @@ function StorageRow({
           <span className="font-mono">
             {s.kind} {address}
           </span>
+          {detail && ` · ${detail}`}
           <span className="block">
-            {used ? `used by ${(s.used_by ?? []).join(", ")}` : "not used"}
+            {used ? `used by ${(s.used_by ?? []).join(", ")}` : "not used"} ·
+            changed {since(s.updated_at)} ago by {s.updated_by}
           </span>
         </span>
       </td>
       <td className="py-2 font-mono whitespace-normal wrap-anywhere max-sm:hidden">
         <span className="text-mut">{s.kind}</span> {address}
-        {s.kind === "sftp" && (
-          <span className="text-mut" title={`pinned host key ${s.host_key}`}>
+        {detail && (
+          <span
+            className="text-mut"
+            title={s.host_key && `pinned host key ${s.host_key}`}
+          >
             {" "}
-            · {s.auth === "key" ? "private key" : "password"}
+            · {detail}
           </span>
-        )}
-        {s.kind === "s3" && s.region && (
-          <span className="text-mut"> · {s.region}</span>
         )}
       </td>
       <td className="py-2 max-sm:hidden">

@@ -80,6 +80,7 @@ function Matrix({ agent }: { agent: number }) {
         `dock agent set ${c.area}=${c.level} --kinds ${c.kind}${c.ask ? " --ask" : " --no-ask"}${agent ? ` --agent ${agent}` : ""}`
       }
       onSave={(changed) => save.mutate(changed)}
+      onDiscard={save.reset}
     />
   );
 }

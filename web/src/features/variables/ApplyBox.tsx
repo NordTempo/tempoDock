@@ -26,7 +26,7 @@ import { failurePhrase, stepPhrase } from "../../ui/status";
 import { openHelp } from "../help/open";
 import { DeployBlocked } from "../servers/parts";
 import { imageLabel, shortImage } from "../service/releases";
-import { affectedServices, nextRelease } from "./apply";
+import { nextRelease, releasedServices, stopsFirst } from "./apply";
 import { type StagedLine, StagedLines, stagedLines } from "./stagedLines";
 
 function useStaged({
@@ -49,9 +49,9 @@ function useStaged({
   const apply = useApplyChanges();
   const discard = useDiscardChanges();
   const busy = apply.isPending || discard.isPending;
-  const affected = affectedServices(changes, services);
-  const releases = affected.map(nextRelease);
-  const keptImages = affected.flatMap((s) => {
+  const released = releasedServices(changes, services);
+  const releases = released.map(nextRelease);
+  const keptImages = released.flatMap((s) => {
     const serving = s.active_release && imageLabel(s.active_release);
     const setting = s.service.image.replace(/^docker\.io\/(library\/)?/, "");
     const staged = changes.settings.some(
@@ -63,11 +63,12 @@ function useStaged({
         ]
       : [];
   });
-  const stopping = affected.filter(
-    (s) =>
-      s.service.stateful && s.service.active_release && !s.service.stopped_at,
-  );
-  const names = stopping.map((s) => s.service.name);
+  const names = released
+    .filter((s) => stopsFirst(changes, s))
+    .map((s) => s.service.name);
+  const archived = changes.services
+    .filter((c) => c.action === "remove")
+    .map((c) => c.service);
   const downtime =
     names.length > 0
       ? `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "is" : "are each"} down for a few seconds while the running release stops and the new one starts: only one copy can use a volume at a time.`
@@ -115,6 +116,11 @@ function useStaged({
     keptImages,
     downtime,
     stopping: names,
+    archived,
+    reachesFurther:
+      released.some((s) => s.service.name !== service) ||
+      names.length > 0 ||
+      archived.length > 0,
     applyBlocked,
     own,
     ownCount,
@@ -162,8 +168,8 @@ export function ApplyBox(props: Parameters<typeof useStaged>[0]) {
  * which opens the review drawer (A), and Apply (⌘↵), the view's primary.
  * It sits in the header's action row, so nothing below it moves. Apply
  * takes the whole environment's changes: where that reaches beyond this
- * service, or stops one for a few seconds, it opens the review first,
- * which says so; Apply there runs it.
+ * service, stops one for a few seconds or archives one, it opens the
+ * review first, which says so; Apply there runs it.
  */
 export function ApplyControl({
   env,
@@ -180,13 +186,14 @@ export function ApplyControl({
     apply,
     downtime,
     stopping,
+    reachesFurther,
     applyLabel,
     ownCount,
     elsewhere,
   } = staged;
   const [open, setOpen] = useState(false);
   const run = () => {
-    if ((downtime || elsewhere > 0) && !open) return setOpen(true);
+    if ((reachesFurther || elsewhere > 0) && !open) return setOpen(true);
     apply.mutate(env, {
       onSuccess: (r) =>
         notify(
@@ -300,6 +307,7 @@ function StagedReview({
     releases,
     keptImages,
     downtime,
+    archived,
     applyBlocked,
     own,
     ownCount,
@@ -451,7 +459,7 @@ function StagedReview({
                 , health checked as usual.
               </>
             ) : (
-              "Applying needs no release: nothing running is redeployed."
+              "Applying needs no release: nothing is redeployed."
             )}{" "}
             <button
               type="button"
@@ -462,6 +470,14 @@ function StagedReview({
             </button>
           </p>
           {downtime && <p className="text-warn-text">▲ {downtime}</p>}
+          {archived.length > 0 && (
+            <p className="text-warn-text">
+              ▲ {new Intl.ListFormat("en").format(archived)}{" "}
+              {archived.length === 1
+                ? "is archived: it stops and its domains go down. Its volumes and history stay."
+                : "are archived: they stop and their domains go down. Their volumes and history stay."}
+            </p>
+          )}
           {keptImages.map((text) => (
             <p key={text}>{text}</p>
           ))}

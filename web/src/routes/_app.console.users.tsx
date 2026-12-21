@@ -353,13 +353,21 @@ const UserRow = memo(function UserRow({
         <PersonCell name={u.name} email={u.email} you={you} />
         <span className="mt-0.5 block pl-[30px] text-xs text-mut sm:hidden">
           {[
-            disabled && "disabled",
+            disabled && `disabled ${u.disabled_at ? day(u.disabled_at) : ""}`,
             role && `platform ${role}`,
-            ...(u.orgs ?? []).map((o) => `${o.org} ${o.role}`),
+            ...(u.orgs ?? []).map(
+              (o) =>
+                `${o.org} ${o.role}${o.expires_at ? ", joined as operator" : ""}`,
+            ),
           ]
             .filter(Boolean)
             .join(" · ") || "in no organization"}
         </span>
+        {!u.two_factor && (
+          <span className="block pl-[30px] text-xs text-mut md:hidden">
+            no two-factor
+          </span>
+        )}
       </td>
       <td className="py-2.5 whitespace-normal max-sm:hidden">
         {role && (

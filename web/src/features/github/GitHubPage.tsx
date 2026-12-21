@@ -41,7 +41,14 @@ export function GitHubPage() {
   const apps = all.slice(0, shownApps);
   const [creating, setCreating] = useState(false);
   const add = () => setCreating(true);
-  useShortcuts([{ key: "n", label: "create platform App", run: add }]);
+  useShortcuts([
+    {
+      key: "n",
+      label: "create platform App",
+      disabled: !!gh.hooks_hint,
+      run: add,
+    },
+  ]);
   return (
     <>
       <PageBar
@@ -176,6 +183,12 @@ function AppSection({
           ) : (
             <span className="text-warn">no public address</span>
           )}
+        </Prop>
+        <Prop label="Permissions">
+          <span className="text-mut">
+            contents and metadata read, statuses and pull requests write, push
+            events
+          </span>
         </Prop>
         {!app.org && (
           <Prop label="Installs">

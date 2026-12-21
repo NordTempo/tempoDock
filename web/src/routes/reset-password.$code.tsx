@@ -34,6 +34,7 @@ function ResetPassword() {
       ),
     () => [],
   );
+  const dead = info.error instanceof ApiError && info.error.status === 404;
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [tried, setTried] = useState(false);
@@ -49,9 +50,11 @@ function ResetPassword() {
         <div className="flex flex-col gap-1">
           <span className="font-mono text-lg font-bold">dock</span>
           <h1 className="text-xl font-semibold">
-            {info.isError
+            {dead
               ? "This reset link doesn't work"
-              : "Set a new password"}
+              : info.isError
+                ? "Couldn't check this link"
+                : "Set a new password"}
           </h1>
           <span className="font-mono text-xs text-mut">
             {window.location.host}
@@ -69,7 +72,7 @@ function ResetPassword() {
           </div>
         ) : info.isError ? (
           <div className="flex flex-col gap-3.5">
-            {info.error instanceof ApiError && info.error.status < 500 ? (
+            {dead ? (
               <p>
                 It was used, an hour passed, or a newer link replaced it. Ask
                 for a new one with "Forgot password?" on the sign-in page.

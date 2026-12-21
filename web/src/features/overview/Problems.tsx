@@ -20,7 +20,7 @@ import {
 } from "../../ui/status";
 import { AlertLink, alertLabel, alertText } from "../alerts/source";
 import { errorSummary } from "../service/releases";
-import { affectedServices, nextRelease } from "../variables/apply";
+import { nextRelease, releasedServices } from "../variables/apply";
 import { hiddenFailures } from "./failed";
 
 const actionClass = "btn sm no-underline";
@@ -435,7 +435,7 @@ function StagedRow({
   const org = useOrg();
   const ref = { project, environment: env.environment.name };
   const changes = useChanges(ref);
-  const releases = affectedServices(changes, env.services).map(nextRelease);
+  const releases = releasedServices(changes, env.services).map(nextRelease);
   return (
     <Row
       tone="warn"
@@ -466,7 +466,7 @@ function StagedRow({
           .
         </>
       ) : (
-        "Nothing running is redeployed."
+        "Nothing is redeployed."
       )}
       {changes.last_failure && (
         <span className="text-fail">

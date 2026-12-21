@@ -34,6 +34,7 @@ import {
 export function AddressPage() {
   const { data: address, refetch, isFetching } = useAddress();
   const [removing, setRemoving] = useState(false);
+  const [removed, setRemoved] = useState(0);
   return (
     <>
       <PageBar
@@ -58,7 +59,7 @@ export function AddressPage() {
       <Page>
         <dl className="props">
           <Prop label="Public address">
-            <HostnameForm key={address.hostname} address={address} />
+            <HostnameForm key={removed} address={address} />
           </Prop>
           {address.hostname && address.status && (
             <Prop label="Status">
@@ -118,7 +119,11 @@ export function AddressPage() {
         )}
       </Page>
       {removing && (
-        <RemoveAddress address={address} onClose={() => setRemoving(false)} />
+        <RemoveAddress
+          address={address}
+          onRemoved={() => setRemoved(removed + 1)}
+          onClose={() => setRemoving(false)}
+        />
       )}
     </>
   );
@@ -126,9 +131,11 @@ export function AddressPage() {
 
 function RemoveAddress({
   address,
+  onRemoved,
   onClose,
 }: {
   address: Address;
+  onRemoved: () => void;
   onClose: () => void;
 }) {
   const remove = useRemoveAddress();
@@ -139,7 +146,14 @@ function RemoveAddress({
       cli="dock address remove"
       pending={remove.isPending}
       error={remove.error}
-      onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
+      onConfirm={() =>
+        remove.mutate(undefined, {
+          onSuccess: () => {
+            onRemoved();
+            onClose();
+          },
+        })
+      }
       onCancel={onClose}
     >
       Dock stops answering at <b>{address.hostname}</b>. Invite links and GitHub

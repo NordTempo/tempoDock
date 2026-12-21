@@ -447,6 +447,10 @@ function Items({ drain }: { drain: ServerDrain }) {
                   <span className="block text-2xs text-mut sm:hidden">
                     to {it.to}
                     {step && <> · {step}</>}
+                    {copied > 0 && ` · ${size(copied)} copied`}
+                    {it.move &&
+                      heldFor(it.move) &&
+                      ` · held ${heldFor(it.move)}`}
                   </span>
                 </td>
                 <td className="font-mono max-sm:hidden">{it.to}</td>
@@ -516,6 +520,9 @@ function Forwards({ drain }: { drain: ServerDrain }) {
               <tr key={f.port}>
                 <td className="font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                   {f.project}/{f.environment}/{f.service}
+                  <span className="block text-2xs text-mut sm:hidden">
+                    port {f.port} · since {ago(f.since)}
+                  </span>
                 </td>
                 <td className="font-mono">{f.now_on}</td>
                 <td className="font-mono text-mut max-sm:hidden">{f.port}</td>

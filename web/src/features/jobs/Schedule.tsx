@@ -97,13 +97,14 @@ export function ScheduleFields({
   readOnly?: boolean;
 }) {
   const tz = timezone.trim() || "UTC";
+  const preset = presets.some(([cron]) => cron === schedule);
   return (
     <span className="flex flex-wrap items-center gap-2.5">
       {!readOnly && (
         <select
           aria-label="Common schedules"
           className="field"
-          value={presets.some(([cron]) => cron === schedule) ? schedule : ""}
+          value={preset ? schedule : ""}
           onChange={(e) => e.target.value && onSchedule(e.target.value)}
         >
           <option value="">custom</option>
@@ -149,7 +150,9 @@ export function ScheduleFields({
           <span className="text-fail">{preview.error}</span>
         ) : (
           <>
-            {preview.words && readOnly && <span>{preview.words}</span>}
+            {preview.words && (readOnly || !preset) && (
+              <span>{preview.words}</span>
+            )}
             <span className="text-mut tabular-nums">
               next {preview.times.map((t) => zoned(t, tz, true)).join(" · ")}{" "}
               {tz}

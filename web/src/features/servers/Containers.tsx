@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LOG_CAP, useLineStream } from "../../data/live";
 import type { Server, ServerService } from "../../data/types";
@@ -187,6 +187,7 @@ export default function Containers({
                       ? `sidecar of ${c.service ?? "a service"}`
                       : c.role}{" "}
                     <span className="font-mono text-mut">{c.name}</span>
+                    <UnderName container={c} usage={usageWords(c)} />
                   </td>
                   <ContainerCells container={c} />
                   <td className="sm:w-full" />
@@ -211,6 +212,7 @@ export default function Containers({
                           another Dock install's
                         </span>
                       )}
+                      <UnderName container={c} usage={usageWords(c)} />
                     </td>
                     <ContainerCells container={c} />
                     <td className="text-right sm:w-full">
@@ -382,14 +384,38 @@ function GroupHead({
 }
 
 /** An image as created: a name, or an image ID cut to 12 hex digits. */
+const imageWords = (image: string | undefined) =>
+  image?.startsWith("sha256:") ? image.slice(0, 19) : image;
+
+const usageWords = ({ usage: u }: ServerContainer) =>
+  u && `${pct(u.cpu_percent)} CPU · ${size(u.memory_bytes)}`;
+
+/** What the columns a narrow screen hides say, under the container's name. */
+function UnderName({
+  container: c,
+  usage,
+}: {
+  container: ServerContainer | undefined;
+  usage: ReactNode;
+}) {
+  return (
+    <span className="block text-2xs text-mut lg:hidden">
+      {c?.image && (
+        <span className="block font-mono md:hidden">{imageWords(c.image)}</span>
+      )}
+      {usage && <span className="block sm:hidden">{usage}</span>}
+      {c && ports(c) && <span className="block font-mono">{ports(c)}</span>}
+    </span>
+  );
+}
+
 function ImageCell({ image }: { image: string | undefined }) {
-  const shown = image?.startsWith("sha256:") ? image.slice(0, 19) : image;
   return (
     <td
       className="max-w-56 truncate font-mono text-mut max-md:hidden"
       title={image}
     >
-      {shown}
+      {imageWords(image)}
     </td>
   );
 }
@@ -441,6 +467,14 @@ function ServiceRow({
         <span className="font-mono text-mut max-sm:block max-sm:text-2xs">
           {s.project}/{s.environment}
         </span>
+        <UnderName
+          container={c}
+          usage={
+            <>
+              <CpuUsage service={s} /> · <MemoryUsage service={s} />
+            </>
+          }
+        />
       </td>
       <ImageCell image={c?.image} />
       <td>

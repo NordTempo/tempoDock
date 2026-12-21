@@ -121,6 +121,12 @@ function TokenRow({
               ? ` · ${expires}`
               : token.expires_at && ` · ends ${expires}`}
           </span>
+          {!mine && (
+            <span className="block text-2xs text-mut md:hidden">
+              by {token.created_by}
+              {token.origin === "cli_login" && " via dock login"}
+            </span>
+          )}
         </td>
         <td className="py-2">
           {token.scope}

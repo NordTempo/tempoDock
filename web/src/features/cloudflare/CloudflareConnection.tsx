@@ -1,11 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  createContext,
-  type FormEvent,
-  type ReactNode,
-  useContext,
-  useState,
-} from "react";
+import { createContext, type FormEvent, useContext, useState } from "react";
 import { ago, plural } from "../../ui/format";
 import {
   Act,
@@ -378,13 +372,10 @@ export function ConnectionRow({
 /** Adds a Cloudflare connection, or gives one a new token; goes in a Dialog. */
 export function TokenForm({
   connection,
-  provider,
   onSaved,
   onClose,
 }: {
   connection?: Cloudflare;
-  /** The provider choice of a new connection, its first field. */
-  provider?: ReactNode;
   onSaved?: (saved: Cloudflare) => void;
   onClose: () => void;
 }) {
@@ -444,7 +435,6 @@ export function TokenForm({
       onSubmit={submit}
     >
       <Fields>
-        {provider}
         {!connection && (
           <Field label="Name" error={nameError}>
             <input

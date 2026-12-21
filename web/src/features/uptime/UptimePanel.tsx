@@ -142,8 +142,8 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       {checks.length === 0 && !adding && (
         <p className="text-mut">
           {domains.length > 0
-            ? "No checks. A check opens a URL from another server and alerts when it stops answering."
-            : "A check opens one of the service's domains from another server and alerts when it stops answering. Add a domain first."}
+            ? "No checks. A check opens a URL the way a visitor does and alerts when it stops answering."
+            : "A check opens one of the service's domains the way a visitor does and alerts when it stops answering. Add a domain first."}
         </p>
       )}
       {checks.length > 0 && (
@@ -206,6 +206,11 @@ export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
                 </td>
                 <td className="w-full max-w-0 min-w-[110px]" title={c.url}>
                   <CheckUrl url={c.url} />
+                  <span
+                    className={`block text-xs whitespace-normal lg:hidden ${probeTone(c)}`}
+                  >
+                    <LastProbe check={c} />
+                  </span>
                 </td>
                 <td>
                   <Strip series={c.series} />
@@ -223,7 +228,8 @@ export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
                   {percent(c.uptime_30d)}
                 </td>
                 <td
-                  className={`max-lg:hidden ${c.last_probe && !c.last_probe.up ? "text-fail" : "text-mut"}`}
+                  className={`max-lg:hidden ${probeTone(c)}`}
+                  title={c.server && `checked from ${c.server}`}
                 >
                   <LastProbe check={c} />
                 </td>
@@ -236,6 +242,9 @@ export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
     </div>
   );
 }
+
+const probeTone = (c: UptimeCheck) =>
+  c.last_probe && !c.last_probe.up ? "text-fail" : "text-mut";
 
 /** The last day in 48 half-hour cells: green, red, amber when mixed. */
 export function Strip({ series }: { series: UptimeCheck["series"] }) {
@@ -309,14 +318,18 @@ function CheckRow({
   const remove = useRemoveUptimeCheck(ref);
   const update = useUpdateUptimeCheck(ref);
   const [confirming, setConfirming] = useState(false);
+  const toggle = () => {
+    update.reset();
+    onOpen();
+  };
   const flags = `-s ${ref.service} -e ${ref.environment}`;
-  const checked = `every ${every(c.interval_seconds)}`;
+  const checked = `every ${every(c.interval_seconds)}${c.server ? ` from ${c.server}` : ""}`;
   const down = plural(c.failures_before_down, "failure");
   return (
     <>
       <tr
         className={`cursor-pointer hover:bg-hover ${open ? "[&>td]:border-b-transparent" : ""}`}
-        onClick={onOpen}
+        onClick={toggle}
       >
         <td className="w-full max-w-0" title={c.url}>
           <button
@@ -324,7 +337,10 @@ function CheckRow({
             aria-expanded={open}
             aria-label={`Edit the check of ${c.url}`}
             className="flex max-w-full cursor-pointer"
-            onClick={(e) => (e.stopPropagation(), onOpen())}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle();
+            }}
           >
             <CheckUrl url={c.url} />
           </button>
@@ -355,7 +371,7 @@ function CheckRow({
               intervals={intervals}
               update={update}
               cli={`dock uptime update ${c.id} ${flags}`}
-              onClose={onOpen}
+              onClose={toggle}
               onRemove={() => setConfirming(true)}
             />
             {confirming && (

@@ -208,6 +208,9 @@ function GroupEditor({
   const roleName = useRoleName();
   const [open, setOpen] = useState<"rename" | "delete" | "grant">();
   const [adding, setAdding] = useState("");
+  const people = (group.members ?? []).length;
+  const tokens = (group.agents ?? []).length;
+  const holders = people + tokens;
   const others = members.filter(
     (m) => !(group.members ?? []).some((g) => g.user_id === m.id),
   );
@@ -249,7 +252,12 @@ function GroupEditor({
             if (name === group.name) return setOpen(undefined);
             rename.mutate(
               { group: group.name, name },
-              { onSuccess: (g) => onRenamed(g.name) },
+              {
+                onSuccess: (g) => {
+                  setOpen(undefined);
+                  onRenamed(g.name);
+                },
+              },
             );
           }}
           onClose={() => {
@@ -271,9 +279,16 @@ function GroupEditor({
           }
           onCancel={() => setOpen(undefined)}
         >
-          {(group.members ?? []).length === 0
+          {holders === 0
             ? "Nobody is in it."
-            : `${plural((group.members ?? []).length, "person loses", "people lose")} what it gives them right away.`}
+            : `${[
+                people > 0 && plural(people, "person", "people"),
+                tokens > 0 && plural(tokens, "token"),
+              ]
+                .filter(Boolean)
+                .join(
+                  " and ",
+                )} ${holders === 1 ? "loses" : "lose"} what it gives them right away.`}
         </Confirm>
       )}
 
