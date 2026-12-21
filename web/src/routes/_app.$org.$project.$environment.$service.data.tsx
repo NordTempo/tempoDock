@@ -19,7 +19,7 @@ const ImportDialog = lazy(() => import("../features/backups/ImportDialog"));
 // and the panel are one lazy chunk; CodeMirror is another, loaded by the
 // SQL tab. Everything the panel shows is in the URL:
 // /shop/staging/postgres/data?table=public.orders&order=-total&filter=[...]
-// A line above the panel shows `dock connect` for the service; an empty
+// Under the panel, how to reach it with `dock connect`; an empty
 // template database takes a dropped dump, except ClickHouse, which loads
 // backups, not dumps.
 
@@ -51,12 +51,11 @@ function DataTab() {
   const template = !!useService(ref).service.template;
   return (
     <div className="dock-g flex flex-col gap-3">
-      <ConnectHint serviceRef={ref} />
       <DataSourceContext value={source}>
         <DataPanel
           view={searchView(search)}
           onView={(next) => navigate({ search: viewSearch(next) })}
-          className="h-[calc(100vh-276px)] min-h-[480px]"
+          className="h-[calc(100vh-var(--shell-top)-var(--service-top)-100px)] min-h-[480px]"
           empty={
             template
               ? (engine) =>
@@ -71,6 +70,17 @@ function DataTab() {
           }
         />
       </DataSourceContext>
+      <details className="group">
+        <summary className="btn sm w-fit cursor-pointer list-none">
+          Connect from your machine
+          <span aria-hidden className="text-faint group-open:rotate-90">
+            ›
+          </span>
+        </summary>
+        <div className="pt-3">
+          <ConnectHint serviceRef={ref} />
+        </div>
+      </details>
       {dropped && (
         <Suspense fallback={null}>
           <ImportDialog

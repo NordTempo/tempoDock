@@ -54,23 +54,25 @@ function ConnectLines({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           ? `redis-cli -h 127.0.0.1 -p ${d.port} --user ${d.user ?? "default"} --askpass`
           : undefined;
   const row = (label: string, line: string) => (
-    <div className="flex items-center gap-3">
-      <span className="w-16 flex-none text-faint">{label}</span>
-      <code className="min-w-0 truncate font-mono" title={line}>
+    <div className="flex items-start gap-3">
+      <span className="w-16 flex-none text-mut max-sm:hidden">{label}</span>
+      <code className="min-w-0 font-mono break-words" title={line}>
         {line}
       </code>
-      <CopyButton text={line} />
+      <span className="flex-none">
+        <CopyButton text={line} />
+      </span>
     </div>
   );
   return (
     <div className="flex flex-col gap-1.5 text-xs">
       {row("Connect", cli)}
       {psql && row("Then", psql)}
-      <span className="pl-[76px]">
+      <span className="sm:pl-[76px]">
         {info.data ? (
           <span className="text-mut">
-            <span className="text-ok">✓</span> You may run it: it opens
-            localhost:{info.data.port} on your machine, reaching the service.{" "}
+            While it runs, localhost:{info.data.port} on your machine is the
+            service.{" "}
             <button
               type="button"
               className="underline underline-offset-3"

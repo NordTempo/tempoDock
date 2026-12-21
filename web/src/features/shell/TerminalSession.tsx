@@ -44,7 +44,7 @@ export function TerminalSession<T extends { ticket: string }>({
   reason?: string | null;
   /** The line above the terminal, given the last ticket. */
   facts: (ticket: T | null) => ReactNode;
-  /** The line below it before connecting. */
+  /** Said with Connect, in the empty terminal. */
   idle: ReactNode;
   /** When an open session ends, said below it while connected. */
   ends: string;
@@ -173,9 +173,21 @@ export function TerminalSession<T extends { ticket: string }>({
   };
 
   const open = session.at === "open" || session.at === "connecting";
+  const connectButton = (
+    <Act
+      primary
+      id={connectId}
+      cli={cli}
+      disabled={!!reason || !ready}
+      reason={reason ?? undefined}
+      onClick={connect}
+    >
+      {session.at === "ended" ? "Reconnect" : "Connect"}
+    </Act>
+  );
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-mut">
+      <div className="flex min-h-[30px] flex-wrap items-center gap-x-4 gap-y-2 text-mut">
         {facts(ticket)}
         <span className="flex-1" />
         {open ? (
@@ -191,24 +203,23 @@ export function TerminalSession<T extends { ticket: string }>({
             Disconnect
           </Button>
         ) : (
-          <Act
-            primary
-            id={connectId}
-            cli={cli}
-            disabled={!!reason || !ready}
-            reason={reason ?? undefined}
-            onClick={connect}
-          >
-            {session.at === "ended" ? "Reconnect" : "Connect"}
-          </Act>
+          session.at === "ended" && connectButton
         )}
       </div>
-      <div
-        ref={box}
-        className={`${height} min-h-[320px] overflow-hidden rounded-lg border border-line bg-page p-2`}
-      />
+      <div className="relative">
+        <div
+          ref={box}
+          className={`${height} min-h-[320px] overflow-hidden rounded-lg border border-line bg-page p-2`}
+        />
+        {session.at === "idle" && (
+          <div className="absolute inset-px flex flex-col items-center justify-center gap-3 rounded-lg bg-page p-5 text-center">
+            <p className="max-w-[52ch]">{idle}</p>
+            {connectButton}
+          </div>
+        )}
+      </div>
       <div className="flex flex-wrap gap-x-4 text-mut">
-        <SessionLine session={session} idle={idle} ends={ends} />
+        <SessionLine session={session} ends={ends} />
         <ErrorText error={getTicket.error} />
         {loadFailed && (
           <span role="alert" className="text-fail">
@@ -223,24 +234,16 @@ export function TerminalSession<T extends { ticket: string }>({
   );
 }
 
-function SessionLine({
-  session,
-  idle,
-  ends,
-}: {
-  session: Session;
-  idle: ReactNode;
-  ends: string;
-}) {
+function SessionLine({ session, ends }: { session: Session; ends: string }) {
   switch (session.at) {
     case "idle":
-      return <span>{idle}</span>;
+      return null;
     case "connecting":
       return <span>Connecting</span>;
     case "open":
       return (
         <span>
-          Connected at {clock(session.since)}, as you, audited. {ends}
+          Connected at {clock(session.since)}. {ends}
         </span>
       );
     case "ended": {
