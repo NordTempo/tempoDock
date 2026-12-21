@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { queries, servicePath, useService } from "../data/queries";
 import type { ServiceRef, ServiceTraffic } from "../data/types";
@@ -54,15 +54,15 @@ function TrafficTab() {
   if (!hosts.length && !traffic.totals.requests) {
     return (
       <p className="text-mut">
-        No domain yet. Requests are counted for a service's domains; add one on{" "}
+        Requests are counted on a service's domains, and it has none yet.{" "}
         <Link
           to="/$org/$project/$environment/$service/settings"
           params={{ org, ...ref }}
           hash="domains"
+          className="btn sm ml-1"
         >
-          Domains
+          Add a domain
         </Link>
-        .
       </p>
     );
   }
@@ -81,19 +81,26 @@ function TrafficTab() {
           }}
         />
       </RequestsTools>
-      <section
-        aria-label={trafficRangeLabel[range]}
-        className="flex flex-col gap-5"
-      >
-        <Totals traffic={traffic} />
-        <Chart traffic={traffic} to={dataUpdatedAt} />
-      </section>
-      <section aria-labelledby="endpoints">
-        <SectionHead id="endpoints">
-          Top {traffic.paths.length || 20} endpoints
-        </SectionHead>
-        <Endpoints traffic={traffic} serviceRef={ref} />
-      </section>
+      {traffic.totals.requests === 0 ? (
+        <p className="text-mut">
+          No requests in the {trafficRangeLabel[range].toLowerCase()}. New ones
+          show within a minute.
+        </p>
+      ) : (
+        <section
+          aria-label={trafficRangeLabel[range]}
+          className="flex flex-col gap-5"
+        >
+          <Totals traffic={traffic} />
+          <Chart traffic={traffic} to={dataUpdatedAt} />
+        </section>
+      )}
+      {traffic.paths.length > 0 && (
+        <section aria-labelledby="endpoints">
+          <SectionHead id="endpoints">Most requested</SectionHead>
+          <Endpoints traffic={traffic} serviceRef={ref} />
+        </section>
+      )}
     </>
   );
 }
@@ -147,8 +154,8 @@ function Chart({ traffic, to }: { traffic: ServiceTraffic; to: number }) {
 
 /**
  * The most requested endpoints: their share, 5xx count and p95 (from
- * Caddy's access log; 0 is unknown, rows before the timings were kept),
- * and the way to their traces (ADR 0075).
+ * Caddy's access log; 0 is unknown, rows before the timings were kept).
+ * A row opens the endpoint's traces (ADR 0075).
  */
 function Endpoints({
   traffic,
@@ -158,73 +165,88 @@ function Endpoints({
   serviceRef: ServiceRef;
 }) {
   const org = useOrg();
+  const navigate = useNavigate();
   const { paths, totals } = traffic;
-  if (!paths.length) {
-    return <p className="text-mut">No requests in this range.</p>;
-  }
   const most = paths[0]?.requests || 1;
   const share = (n: number) =>
     n * 100 < totals.requests
       ? "<1%"
       : `${Math.round((n * 100) / Math.max(1, totals.requests))}%`;
+  const to = "/$org/$project/$environment/$service/requests/traces";
   return (
     <Panel>
       <table className="tabular-nums">
         <thead>
           <tr>
-            <th>Method</th>
+            <th className="max-sm:hidden">Method</th>
             <th>Path</th>
             <th className="text-right">Requests</th>
-            <th className="text-right">Share</th>
+            <th className="text-right max-sm:hidden">Share</th>
+            <th className="max-lg:hidden" />
             <th className="text-right">5xx</th>
             <th className="text-right">p95</th>
-            <th className="w-1/5" />
             <th>
               <span className="sr-only">Traces</span>
             </th>
           </tr>
         </thead>
         <tbody>
-          {paths.map((p) => (
-            <tr key={`${p.method} ${p.path}`}>
-              <td className="font-mono text-mut">{p.method}</td>
-              <td className="max-w-md truncate font-mono" title={p.path}>
-                {p.path}
-              </td>
-              <td className="text-right">{count(p.requests)}</td>
-              <td className="text-right text-mut">{share(p.requests)}</td>
-              <td
-                className={`text-right font-mono ${p.errors ? "text-fail" : "text-faint"}`}
+          {paths.map((p) => {
+            const link = {
+              to,
+              params: { org, ...ref },
+              search: { route: p.path },
+            } as const;
+            return (
+              <tr
+                key={`${p.method} ${p.path}`}
+                className="cursor-pointer hover:bg-hover"
+                onClick={() => navigate(link)}
               >
-                {count(p.errors)}
-              </td>
-              <td className="text-right font-mono">
-                {p.p95_ms ? (
-                  `${Math.round(p.p95_ms)} ms`
-                ) : (
-                  <span className="text-faint" title="Not measured yet">
-                    ·
+                <td className="font-mono text-mut max-sm:hidden">{p.method}</td>
+                <td className="w-full max-w-0 min-w-[120px] truncate font-mono max-sm:break-all max-sm:whitespace-normal">
+                  <span className="block text-xs text-mut sm:hidden">
+                    {p.method}
                   </span>
-                )}
-              </td>
-              <td className="align-middle">
-                <div
-                  className="h-1.5 rounded-xs bg-info/55"
-                  style={{ width: `${(p.requests / most) * 100}%` }}
-                />
-              </td>
-              <td className="text-right">
-                <Link
-                  to="/$org/$project/$environment/$service/requests/traces"
-                  params={{ org, ...ref }}
-                  search={{ route: p.path }}
-                  className="btn sm"
+                  <Link
+                    {...link}
+                    title={`Traces of ${p.path}`}
+                    className="no-underline"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {p.path}
+                  </Link>
+                </td>
+                <td className="text-right">{count(p.requests)}</td>
+                <td className="text-right text-mut max-sm:hidden">
+                  {share(p.requests)}
+                </td>
+                <td className="w-[164px] min-w-[164px] align-middle max-lg:hidden">
+                  <div
+                    className="h-1.5 rounded-xs bg-info/55"
+                    style={{ width: `${(p.requests / most) * 140}px` }}
+                  />
+                </td>
+                <td
+                  className={`text-right ${p.errors ? "text-fail" : "text-faint"}`}
                 >
-                  Traces
-                </Link>
-              </td>
-            </tr>
-          ))}
+                  {count(p.errors)}
+                </td>
+                <td className="text-right">
+                  {p.p95_ms ? (
+                    `${Math.round(p.p95_ms)} ms`
+                  ) : (
+                    <span className="text-faint" title="Not measured yet">
+                      ·
+                    </span>
+                  )}
+                </td>
+                <td aria-hidden className="w-px text-right text-faint">
+                  ›
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </Panel>
