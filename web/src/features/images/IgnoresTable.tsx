@@ -25,7 +25,7 @@ export function IgnoresTable({
       <ErrorText error={remove.error} />
       <Panel>
         <table>
-          <thead>
+          <thead className="max-sm:hidden">
             <tr>
               <th>Vulnerability</th>
               <th>Package</th>
@@ -41,10 +41,21 @@ export function IgnoresTable({
           <tbody>
             {ignores.map((ig) => (
               <tr key={ig.id} className={ig.expired ? "text-faint" : ""}>
-                <td className="font-mono">
+                <td className="font-mono max-sm:whitespace-normal">
                   <VulnId id={ig.vulnerability} />
+                  <span className="flex flex-col font-sans text-xs text-mut sm:hidden">
+                    <span>
+                      {ig.package ? `in ${ig.package}` : "in any package"} ·{" "}
+                      {where(ig)}
+                    </span>
+                    <span className="text-sec">{ig.reason}</span>
+                    <span>
+                      {ig.expires && !ig.expired && "until "}
+                      {until(ig)} · {ig.by}
+                    </span>
+                  </span>
                 </td>
-                <td className="font-mono">
+                <td className="font-mono max-sm:hidden">
                   {ig.package ? (
                     <>
                       {ig.package}
@@ -59,12 +70,16 @@ export function IgnoresTable({
                     <span className="font-sans text-mut">any</span>
                   )}
                 </td>
-                <td>{where(ig)}</td>
-                <td className="w-full min-w-[220px] whitespace-normal">
+                <td className="max-sm:hidden">{where(ig)}</td>
+                <td className="w-full min-w-[220px] whitespace-normal max-sm:hidden">
                   {ig.reason}
                 </td>
-                <td className="whitespace-nowrap text-mut">{until(ig)}</td>
-                <td className="whitespace-nowrap text-mut">{ig.by}</td>
+                <td className="whitespace-nowrap text-mut max-sm:hidden">
+                  {until(ig)}
+                </td>
+                <td className="whitespace-nowrap text-mut max-sm:hidden">
+                  {ig.by}
+                </td>
                 <td className="py-1.5 text-right">
                   {mayIgnore(session, ig) && (
                     <Act

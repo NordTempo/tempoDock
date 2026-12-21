@@ -87,9 +87,9 @@ export function SessionsView({
       {!data && <p className="text-mut">Loading…</p>}
       {data && (
         <div className="border-t border-line text-sm">
-          <div className="grid h-8 grid-cols-[44px_minmax(0,1fr)_minmax(0,1.3fr)_28px_60px] items-center gap-2 px-1.5 text-xs text-mut sm:gap-2.5 sm:grid-cols-[52px_minmax(110px,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px_64px_96px]">
-            <span>Started</span>
-            <span>Where</span>
+          <div className="grid h-8 grid-cols-[minmax(0,1fr)_44px_60px] items-center gap-2 text-xs text-mut sm:gap-2.5 sm:px-1.5 sm:grid-cols-[96px_minmax(110px,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px_64px_96px]">
+            <span className="max-sm:hidden">Started</span>
+            <span className="max-sm:hidden">Where</span>
             <span>Entry → exit</span>
             <span className="hidden sm:block">Source · browser</span>
             <span className="text-right">Pages</span>
@@ -196,21 +196,33 @@ function Row({
   site: string;
 }) {
   const where = x.city || (x.country ? country(x.country) : "");
+  const time = clock(iso(x.start));
+  const started = days ? `${day(iso(x.start))} ${time}` : time;
+  const tags = (
+    <>
+      {x.goal && <Tag className="border-ok-edge text-ok">goal</Tag>}
+      {(x.slowest_byte_ms ?? 0) >= slowByte && (
+        <Tag className="border-warn-edge text-warn">slow</Tag>
+      )}
+      {x.errors > 0 && <Tag className="border-fail-edge text-fail">error</Tag>}
+      {x.replay && <Tag className="border-info-bg text-info">▶</Tag>}
+    </>
+  );
   return (
     <li className="border-b border-soft">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid h-10 w-full grid-cols-[44px_minmax(0,1fr)_minmax(0,1.3fr)_28px_60px] items-center gap-2 px-1.5 text-left hover:bg-hover sm:gap-2.5 aria-expanded:bg-sel sm:grid-cols-[52px_minmax(110px,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px_64px_96px]"
+        className="grid min-h-10 w-full grid-cols-[minmax(0,1fr)_44px_60px] items-center gap-2 py-1.5 text-left hover:bg-hover aria-expanded:bg-sel sm:gap-2.5 sm:px-1.5 sm:grid-cols-[96px_minmax(110px,0.8fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px_64px_96px]"
       >
-        <span
-          className="text-mut tabular-nums"
-          title={`${day(iso(x.start))} ${clock(iso(x.start))}`}
-        >
-          {days ? day(iso(x.start)) : clock(iso(x.start))}
+        <span className="whitespace-nowrap text-mut tabular-nums max-sm:hidden">
+          {started}
         </span>
-        <span className="truncate" title={x.country && country(x.country)}>
+        <span
+          className="truncate max-sm:hidden"
+          title={x.country && country(x.country)}
+        >
           {where || <span className="text-mut">Unknown</span>}
         </span>
         <span className="truncate font-mono text-xs">
@@ -221,6 +233,14 @@ function Row({
               <span className="text-mut">→</span> {x.exit}
             </>
           )}
+          <span className="mt-0.5 flex gap-1.5 font-sans text-mut sm:hidden">
+            <span className="truncate">
+              {[started, where, x.referrer || x.channel || "Direct"]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            {tags}
+          </span>
         </span>
         <span className="hidden truncate text-mut sm:block">
           {[x.referrer || x.channel || "Direct", x.browser]
@@ -231,16 +251,7 @@ function Row({
         <span className="text-right tabular-nums">
           {elapsed(x.end - x.start)}
         </span>
-        <span className="hidden justify-end gap-1 sm:flex">
-          {x.goal && <Tag className="border-ok-edge text-ok">goal</Tag>}
-          {(x.slowest_byte_ms ?? 0) >= slowByte && (
-            <Tag className="border-warn-edge text-warn">slow</Tag>
-          )}
-          {x.errors > 0 && (
-            <Tag className="border-fail-edge text-fail">error</Tag>
-          )}
-          {x.replay && <Tag className="border-info-bg text-info">▶</Tag>}
-        </span>
+        <span className="hidden justify-end gap-1 sm:flex">{tags}</span>
       </button>
       {open && <Detail session={x} project={project} site={site} />}
     </li>

@@ -5,8 +5,15 @@ import { useIsAdmin, useIsOperator } from "../../data/queries";
 import type { Token } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago } from "../../ui/format";
-import { Icon } from "../../ui/icons";
-import { Actor, actorKind, Confirm, Menu, menuItem, Panel } from "../../ui/kit";
+import {
+  Actor,
+  actorKind,
+  Confirm,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
+  Panel,
+} from "../../ui/kit";
 import { AgentAccess } from "../access/AgentAccess";
 
 /**
@@ -21,39 +28,37 @@ export function TokenTable({
   tokens: Token[];
   mine?: boolean;
 }) {
+  if (tokens.length === 0) return <p className="text-mut">No tokens yet.</p>;
   return (
-    <>
-      <Panel>
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Scope</th>
-              <th>Limited to</th>
-              {!mine && <th>Created by</th>}
-              <th>Last used</th>
-              <th>Expires</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {tokens.map((token) => (
-              <TokenRow
-                key={token.id}
-                token={token}
-                mine={mine}
-                made={
-                  tokens.filter(
-                    (t) => t.created_by === token.name && !t.revoked_at,
-                  ).length
-                }
-              />
-            ))}
-          </tbody>
-        </table>
-      </Panel>
-      {tokens.length === 0 && <p className="py-2 text-mut">No tokens yet.</p>}
-    </>
+    <Panel>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Scope</th>
+            <th className="max-sm:hidden">Limited to</th>
+            {!mine && <th className="max-md:hidden">Created by</th>}
+            <th className="max-sm:hidden">Last used</th>
+            <th className="max-sm:hidden">Expires</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {tokens.map((token) => (
+            <TokenRow
+              key={token.id}
+              token={token}
+              mine={mine}
+              made={
+                tokens.filter(
+                  (t) => t.created_by === token.name && !t.revoked_at,
+                ).length
+              }
+            />
+          ))}
+        </tbody>
+      </table>
+    </Panel>
   );
 }
 
@@ -82,10 +87,22 @@ function TokenRow({
   const expired =
     !!token.expires_at && Date.parse(token.expires_at) < Date.now();
   const dead = !!token.revoked_at || expired;
+  const limit =
+    token.project &&
+    `${token.project}${token.environment ? `/${token.environment}` : ""}`;
+  const used = token.last_used_at ? ago(token.last_used_at) : "never";
+  const expires = token.revoked_at
+    ? "revoked"
+    : !token.expires_at
+      ? "never"
+      : expired
+        ? "expired"
+        : longDay(token.expires_at);
+  const manage = admin && !dead && token.origin === "manual";
   return (
     <>
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
-        <td className="py-2">
+        <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
           <Link
             to={operator ? "/console/audit" : "/$org/settings/activity"}
             params={{ org }}
@@ -97,6 +114,18 @@ function TokenRow({
           </Link>
           {mine && token.origin === "cli_login" && (
             <span className="text-mut"> via dock login</span>
+          )}
+          <span className="block text-2xs text-mut sm:hidden">
+            {limit ?? "all projects"} · used {used}
+            {token.revoked_at || expired
+              ? ` · ${expires}`
+              : token.expires_at && ` · ends ${expires}`}
+          </span>
+          {!mine && (
+            <span className="block text-2xs text-mut md:hidden">
+              by {token.created_by}
+              {token.origin === "cli_login" && " via dock login"}
+            </span>
           )}
         </td>
         <td className="py-2">
@@ -118,80 +147,57 @@ function TokenRow({
             </span>
           )}
         </td>
-        <td className="py-2 font-mono">
-          {token.project ? (
-            `${token.project}${token.environment ? `/${token.environment}` : ""}`
-          ) : (
-            <span className="text-mut">all projects</span>
-          )}
+        <td className="py-2 font-mono max-sm:hidden">
+          {limit ?? <span className="font-sans text-mut">all projects</span>}
         </td>
         {!mine && (
-          <td className="py-2">
+          <td className="py-2 max-md:hidden">
             <Actor name={token.created_by} kind={actorKind(token.created_by)} />
             {token.origin === "cli_login" && (
               <span className="text-mut"> via dock login</span>
             )}
           </td>
         )}
-        <td className={`py-2 ${token.last_used_at ? "" : "text-mut"}`}>
-          {token.last_used_at ? ago(token.last_used_at) : "never"}
+        <td
+          className={`py-2 max-sm:hidden ${token.last_used_at ? "" : "text-mut"}`}
+        >
+          {used}
         </td>
-        <td className="py-2">
-          {token.revoked_at ? (
-            "revoked"
-          ) : !token.expires_at ? (
-            <span className="text-mut">never</span>
-          ) : expired ? (
-            "expired"
-          ) : (
-            longDay(token.expires_at)
-          )}
+        <td
+          className={`py-2 max-sm:hidden ${token.expires_at || token.revoked_at ? "" : "text-mut"}`}
+        >
+          {expires}
         </td>
-        <td className="w-full py-1.5 text-right">
-          {((admin && !dead) || !token.revoked_at) && (
-            <Menu
-              label={`${token.name}: actions`}
-              right
-              className="inline-flex"
-              button={
-                <span className="btn sm">
-                  Actions <Icon name="chevronDown" size={11} />
-                </span>
-              }
-            >
+        <td className="py-1.5 text-right sm:w-full">
+          {(manage || !token.revoked_at) && (
+            <MoreMenu label={`More for ${token.name}`}>
               {(close) => (
                 <>
-                  {admin && !dead && token.origin === "manual" && (
-                    <button
-                      type="button"
-                      className={menuItem}
-                      role="menuitem"
-                      title={`dock token access ${token.name}`}
-                      onClick={() => {
-                        close();
-                        setAccess(!access);
-                      }}
-                    >
-                      Grants and groups
-                    </button>
+                  {manage && (
+                    <>
+                      <MoreItem
+                        close={close}
+                        cli={`dock token access ${token.name}`}
+                        onClick={() => setAccess(!access)}
+                      >
+                        {access ? "Hide roles and groups" : "Roles and groups"}
+                      </MoreItem>
+                      <MoreSeparator />
+                    </>
                   )}
                   {!token.revoked_at && (
-                    <button
-                      type="button"
-                      className={`${menuItem} text-fail hover:text-fail`}
-                      role="menuitem"
-                      title={`dock token revoke ${token.id}`}
-                      onClick={() => {
-                        close();
-                        setConfirming(true);
-                      }}
+                    <MoreItem
+                      close={close}
+                      danger
+                      cli={`dock token revoke ${token.id}`}
+                      onClick={() => setConfirming(true)}
                     >
-                      Revoke
-                    </button>
+                      Revoke…
+                    </MoreItem>
                   )}
                 </>
               )}
-            </Menu>
+            </MoreMenu>
           )}
           <div className="contents text-left whitespace-normal">
             {confirming && (

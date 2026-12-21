@@ -42,7 +42,7 @@ budgeted() {
 	fi
 }
 
-budgeted "lint suppressions" 44 \
+budgeted "lint suppressions" 36 \
 	'//[[:space:]]*nolint|#nosec|//lint:ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|eslint-disable' \
 	"Fix the code instead; if a suppression really is the right call, raise its budget in scripts/ci/suppressions.sh and say why in the PR."
 

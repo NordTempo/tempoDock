@@ -321,6 +321,7 @@ export function useCommands({
           group: "Go to",
           label: `${service} ${where}`,
           strong: service,
+          keywords: svc.domains.map((d) => d.hostname).join(" "),
           note,
           cli: `dock status${flags}`,
           weight,

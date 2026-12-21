@@ -1,7 +1,20 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIsAdmin } from "../../data/queries";
-import { Act, Button, Confirm, ErrorText, Page, Panel } from "../../ui/kit";
+import { useShortcuts } from "../../shell/keys";
+import { Dialog } from "../../ui/Dialog";
+import { plural } from "../../ui/format";
+import {
+  Act,
+  Button,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+  Page,
+  Panel,
+} from "../../ui/kit";
+import { Field, Fields, Footer, input } from "../create/form";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import {
   type GitHubAppStatus,
@@ -26,41 +39,38 @@ export function OrgGitHubPage() {
   const admin = useIsAdmin();
   const [creating, setCreating] = useState(false);
   const apps = data.apps ?? [];
+  const add = () => setCreating(true);
+  useShortcuts(
+    admin ? [{ key: "n", label: "create GitHub App", run: add }] : [],
+  );
   return (
     <>
       <OrgSettingsBar
         actions={
           admin && (
-            <Button
-              primary
-              disabled={creating}
-              onClick={() => setCreating(true)}
-            >
-              Create App
+            <Button primary onClick={add}>
+              Create App <kbd>N</kbd>
             </Button>
           )
         }
       />
       <Page>
-        {creating && <CreateForm onCancel={() => setCreating(false)} />}
+        {creating && <CreateDialog onClose={() => setCreating(false)} />}
         {apps.length === 0 ? (
-          !creating && (
-            <p className="text-mut">
-              No GitHub App yet. Create the organization's own, or ask a
-              platform operator for one. Until then services connect
-              repositories with a token.
-            </p>
-          )
+          <p className="max-w-[70ch] text-mut">
+            No GitHub App, so services connect their repositories with a token.
+            Create one of your own, or ask a platform operator for a shared one.
+          </p>
         ) : (
-          <div className="overflow-x-auto border-t border-line">
+          <Panel>
             <table>
               <thead>
                 <tr>
-                  <th>App / account</th>
-                  <th>Owner</th>
-                  <th>Repositories</th>
-                  <th>Used by</th>
-                  <th>State</th>
+                  <th>App and accounts</th>
+                  <th className="max-sm:hidden">Owner</th>
+                  <th className="max-sm:hidden">Repositories</th>
+                  <th className="max-sm:hidden">Used by</th>
+                  <th className="max-sm:hidden">State</th>
                   <th />
                 </tr>
               </thead>
@@ -70,7 +80,7 @@ export function OrgGitHubPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </Panel>
         )}
       </Page>
     </>
@@ -86,7 +96,7 @@ function AppRows({ app: a, admin }: { app: GitHubAppStatus; admin: boolean }) {
   return (
     <>
       <tr>
-        <td className="pt-3.5 pb-1.5 font-semibold">
+        <td className="pt-3.5 pb-1.5 font-semibold max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
           <a
             href={a.app.url}
             target="_blank"
@@ -99,13 +109,13 @@ function AppRows({ app: a, admin }: { app: GitHubAppStatus; admin: boolean }) {
             {own ? "this organization" : "platform"}
           </span>
         </td>
-        <td className="pt-3.5 pb-1.5 text-mut">{a.app.owner}</td>
-        <td />
-        <td />
-        <td />
-        <td className="w-full pt-3 pb-1 text-right whitespace-nowrap">
+        <td className="pt-3.5 pb-1.5 text-mut max-sm:hidden">{a.app.owner}</td>
+        <td className="max-sm:hidden" />
+        <td className="max-sm:hidden" />
+        <td className="max-sm:hidden" />
+        <td className="pt-3 pb-1 text-right whitespace-nowrap sm:w-full">
           {admin && (
-            <span className="inline-flex flex-wrap justify-end gap-1.5">
+            <span className="inline-flex items-center gap-2">
               <Act
                 small
                 cli={`dock github install --app ${a.app.slug}`}
@@ -115,9 +125,18 @@ function AppRows({ app: a, admin }: { app: GitHubAppStatus; admin: boolean }) {
                 Install
               </Act>
               {own && (
-                <Button small onClick={() => setAsking(true)}>
-                  Remove
-                </Button>
+                <MoreMenu label={`More for ${a.app.slug}`}>
+                  {(close) => (
+                    <MoreItem
+                      close={close}
+                      danger
+                      cli={`dock github app remove ${a.app.slug}`}
+                      onClick={() => setAsking(true)}
+                    >
+                      Remove App…
+                    </MoreItem>
+                  )}
+                </MoreMenu>
               )}
             </span>
           )}
@@ -183,38 +202,51 @@ function InstallationRow({
 }) {
   const unassign = useAssign();
   const [asking, setAsking] = useState(false);
+  const state = !i.org ? (
+    <span className="text-mut">not counted: not on {owner}</span>
+  ) : i.missing ? (
+    <span className="text-fail">removed on GitHub</span>
+  ) : i.suspended ? (
+    <span className="text-warn">suspended on GitHub</span>
+  ) : (
+    <span className="text-ok">installed</span>
+  );
   return (
-    <tr>
-      <td className="py-2 pl-5 font-mono">
-        {i.url ? (
-          <a href={i.url} target="_blank" rel="noreferrer">
-            {i.account}
-          </a>
-        ) : (
-          i.account
-        )}
+    <tr className="*:align-middle hover:bg-hover">
+      <td className="py-2 pl-5 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <span className="font-mono">
+          {i.url ? (
+            <a href={i.url} target="_blank" rel="noreferrer">
+              {i.account}
+            </a>
+          ) : (
+            i.account
+          )}
+        </span>
+        <span className="block text-2xs text-mut sm:hidden">
+          {state}
+          {i.repositories && ` · ${i.repositories} repositories`} ·{" "}
+          {plural(i.connections, "service")}
+        </span>
       </td>
-      <td />
-      <td className="py-2 text-mut">{i.repositories ?? "·"}</td>
-      <td className="py-2">
-        {i.connections} {i.connections === 1 ? "service" : "services"}
-      </td>
-      <td className="py-2">
-        {!i.org ? (
-          <span className="text-mut">not counted: not on {owner}</span>
-        ) : i.missing ? (
-          <span className="text-fail">removed on GitHub</span>
-        ) : i.suspended ? (
-          <span className="text-warn">suspended on GitHub</span>
-        ) : (
-          <span className="text-ok">installed</span>
-        )}
-      </td>
-      <td className="w-full py-1.5 text-right">
+      <td className="max-sm:hidden" />
+      <td className="py-2 text-mut max-sm:hidden">{i.repositories ?? "·"}</td>
+      <td className="py-2 max-sm:hidden">{plural(i.connections, "service")}</td>
+      <td className="py-2 max-sm:hidden">{state}</td>
+      <td className="py-1.5 text-right sm:w-full">
         {admin && i.org && (
-          <Button small onClick={() => setAsking(true)}>
-            Remove
-          </Button>
+          <MoreMenu label={`More for ${i.account}`}>
+            {(close) => (
+              <MoreItem
+                close={close}
+                danger
+                cli={`dock github unassign ${i.id}`}
+                onClick={() => setAsking(true)}
+              >
+                Remove…
+              </MoreItem>
+            )}
+          </MoreMenu>
         )}
         {asking && (
           <Confirm
@@ -242,49 +274,45 @@ function InstallationRow({
   );
 }
 
-function CreateForm({ onCancel }: { onCancel: () => void }) {
+function CreateDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateApp(false);
   const [owner, setOwner] = useState("");
   const flag = owner.trim() ? ` --owner ${owner.trim()}` : "";
   return (
-    <Panel>
+    <Dialog title="Create GitHub App" onClose={onClose}>
       <form
-        aria-label="Create the organization's GitHub App"
-        className="flex flex-col gap-2 py-2.5"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate({ owner: owner.trim() || undefined });
         }}
       >
-        <span className="flex flex-wrap items-center gap-2">
-          <input
-            aria-label="GitHub organization"
-            placeholder="GitHub organization (default: your account)"
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            spellCheck={false}
-            className="field min-w-0 flex-[1_1_240px] py-[5px] font-mono"
-          />
-          <Act
-            small
-            primary
-            type="submit"
-            cli={`dock github app create${flag}`}
-            disabled={create.isPending}
+        <Fields>
+          <Field
+            label="Owner"
+            note="The GitHub organization that owns it. Empty means your account."
           >
-            Create on GitHub
-          </Act>
-          <Button small onClick={onCancel}>
-            Cancel
-          </Button>
-        </span>
-        <ErrorText error={create.error} />
-        <span className="text-mut">
-          A private App of this organization's: only that GitHub account can
-          install it, and its installations there are this organization's.
-          GitHub asks you to confirm its name, then sends you back here.
-        </span>
+            <input
+              placeholder="your account"
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              spellCheck={false}
+              className={input}
+            />
+          </Field>
+        </Fields>
+        <p className="text-mut">
+          The App is private: only that account can install it. GitHub asks you
+          to confirm its name, then sends you back here.
+        </p>
+        <Footer
+          submit="Continue on GitHub"
+          pending={create.isPending}
+          error={create.error}
+          cli={[`dock github app create${flag}`]}
+          onClose={onClose}
+        />
       </form>
-    </Panel>
+    </Dialog>
   );
 }

@@ -16,7 +16,7 @@ import { Button, ErrorText } from "../../ui/kit";
 import { targetText, useGitHubRepos } from "../git/api";
 import { WebhookSteps } from "../git/WebhookSteps";
 import { FromTemplate } from "../templates/FromTemplate";
-import { FromGitHub } from "./FromGitHub";
+import { FromGitHub, suggestName } from "./FromGitHub";
 import {
   autofocus,
   Choice,
@@ -162,21 +162,29 @@ function ServiceForm({
   const [dir, setDir] = useState("");
   const [token, setToken] = useState("");
   const [adv, setAdv] = useState(noAdvanced);
+  const [switched, setSwitched] = useState(false);
+  const pickSource = (next: ServiceSource) => {
+    setSwitched(true);
+    setSource(next);
+    create.reset();
+  };
   const [done, setDone] = useState<Done | null>(null);
 
   const built = source === "source" || source === "github";
-  const name = typed ?? "";
+  const taken = services.map((s) => s.service.name);
+  const from =
+    source === "image"
+      ? image.trim().split("/").at(-1)?.split(/[:@]/)[0]
+      : source === "github" && repo.trim();
+  const name = typed ?? (from ? suggestName(from, dir.trim(), taken) : "");
 
   const portN = whole(port, 65535);
   const timeout = whole(adv.healthTimeout);
   const memory = whole(adv.memory);
   const cpus = adv.cpus === "" ? 0 : Number(adv.cpus);
   const nameError =
-    nameProblem(
-      "service",
-      name,
-      services.map((s) => s.service.name),
-    ) ?? v.required(!name, "Enter a name, like web.");
+    nameProblem("service", name, taken) ??
+    v.required(!name, "Enter a name, like web.");
   const imageError = v.required(
     source === "image" && !image.trim(),
     "Enter the image to run, with its tag.",
@@ -204,11 +212,7 @@ function ServiceForm({
   ].filter((m) => typeof m === "string");
   const blocked =
     missing.length > 0 ||
-    !!nameProblem(
-      "service",
-      name,
-      services.map((s) => s.service.name),
-    ) ||
+    !!nameProblem("service", name, taken) ||
     !!portError ||
     !!problem;
   const marked = [nameError, imageError, repoError, portError].filter(
@@ -241,7 +245,7 @@ function ServiceForm({
           name="source"
           value={source}
           options={sources}
-          onChange={setSource}
+          onChange={pickSource}
         />
       </Group>
     </Fields>
@@ -250,7 +254,7 @@ function ServiceForm({
     return (
       <FromTemplate
         env={env}
-        taken={services.map((s) => s.service.name)}
+        taken={taken}
         head={head}
         initial={template}
         onClose={onClose}
@@ -264,7 +268,7 @@ function ServiceForm({
       <FromGitHub
         env={env}
         repos={appRepos}
-        taken={services.map((s) => s.service.name)}
+        taken={taken}
         onClose={onClose}
         head={head}
       />
@@ -351,28 +355,13 @@ function ServiceForm({
     >
       <Fields>
         {pickEnvironment}
-        <Field label="Name" error={nameError}>
-          <input
-            ref={autofocus}
-            value={name}
-            onChange={(e) => setTyped(toName(e.target.value))}
-            placeholder="web"
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={!!nameError}
-            className={`${input} ${invalid(nameError)}`}
-          />
-        </Field>
         <Group label="Source">
           <Choice
             label="Source"
             name="source"
             value={source}
             options={sources}
-            onChange={(next) => {
-              setSource(next);
-              create.reset();
-            }}
+            onChange={pickSource}
           />
         </Group>
 
@@ -386,18 +375,18 @@ function ServiceForm({
               value={image}
               onChange={setImage}
               placeholder="ghcr.io/acme/api:1.4"
+              focused={!switched}
               error={imageError}
             />
           </Field>
         )}
         {source === "source" && (
           <span className="col-start-2 text-xs text-mut">
-            Built on deploy, with its Dockerfile or detected by Railpack. Deploy
-            a directory with{" "}
+            Creates the service empty. Then send it a folder, built with its
+            Dockerfile or detected by Railpack:{" "}
             <code className="font-mono text-sec">
               dock deploy -s {name || "<name>"} {where}
             </code>
-            .
           </span>
         )}
         {source === "github" && repos.isPending && (
@@ -458,10 +447,22 @@ function ServiceForm({
             </Field>
           </>
         )}
+        <Field label="Name" error={nameError}>
+          <input
+            ref={source === "source" && !switched ? autofocus : undefined}
+            value={name}
+            onChange={(e) => setTyped(toName(e.target.value))}
+            placeholder="web"
+            spellCheck={false}
+            autoComplete="off"
+            aria-invalid={!!nameError}
+            className={`${input} ${invalid(nameError)}`}
+          />
+        </Field>
         {
           <Field
             label="Port"
-            note="Optional: the port the app listens on, 8080 if empty."
+            note="The one the app listens on; 8080 if empty."
             error={portError}
           >
             <Text
@@ -525,7 +526,7 @@ function ServiceForm({
                     width="w-24"
                     label="Health check timeout in seconds"
                   />
-                  <span className="text-xs text-mut">seconds</span>
+                  <span className="text-xs text-mut">seconds to answer</span>
                 </span>
               </Field>
               <Field label="Limits">
@@ -535,7 +536,7 @@ function ServiceForm({
                     onChange={set("cpus")}
                     placeholder="no limit"
                     inputMode="decimal"
-                    width="w-24"
+                    width="w-28"
                     label="CPUs"
                   />
                   <span className="text-xs text-mut">CPUs</span>
@@ -595,6 +596,7 @@ function Text({
   width = "w-full",
   label,
   error,
+  focused,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -603,9 +605,12 @@ function Text({
   width?: string;
   label?: string;
   error?: string;
+  /** Has the focus when the dialog opens. */
+  focused?: boolean;
 }) {
   return (
     <input
+      ref={focused ? autofocus : undefined}
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}

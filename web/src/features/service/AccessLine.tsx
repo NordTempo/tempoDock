@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ServiceRef } from "../../data/types";
-import { Act, Button, ErrorText, Panel } from "../../ui/kit";
+import { Act, Button, ErrorText } from "../../ui/kit";
+import { OpenValue } from "../settings/OpenValue";
 import {
   type Access,
   type AccessMode,
@@ -18,46 +19,54 @@ const modes: { mode: AccessMode; label: string }[] = [
 ];
 
 /**
- * Who can open the service's domains (ADR 0030): one line of state, and
- * Change opens the editor in its place.
+ * Who can open the service's domains (ADR 0030), as a settings row (a
+ * <dt> and <dd>) whose value opens its form. Changes apply at once.
  */
-export function AccessLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
+export function AccessRow({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const access = useAccess(ref);
   const [editing, setEditing] = useState(false);
-  if (!access.data) return <ErrorText error={access.error} />;
-  if (editing) {
-    return (
-      <AccessEditor
-        serviceRef={ref}
-        current={access.data}
-        onDone={() => setEditing(false)}
-      />
-    );
-  }
   return (
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-      <span className="text-mut">Who can open these domains:</span>
-      <span className="font-medium">{accessText(access.data)}</span>
-      <span className="text-faint">{note(access.data.mode, ref)}</span>
-      <Button small className="ml-auto" onClick={() => setEditing(true)}>
-        Change
-      </Button>
-    </div>
+    <>
+      <dt>
+        <span className="block text-sec">Who can open them</span>
+      </dt>
+      <dd>
+        {!access.data ? (
+          <ErrorText error={access.error} />
+        ) : editing ? (
+          <AccessEditor
+            serviceRef={ref}
+            current={access.data}
+            onDone={() => setEditing(false)}
+          />
+        ) : (
+          <OpenValue
+            label="Edit who can open them"
+            onOpen={() => setEditing(true)}
+          >
+            {accessText(access.data)}
+            {access.data.mode !== "public" && (
+              <span className="block text-mut">
+                {note(access.data.mode, ref)}
+              </span>
+            )}
+          </OpenValue>
+        )}
+      </dd>
+    </>
   );
 }
 
 function note(mode: AccessMode, ref: ServiceRef) {
   switch (mode) {
     case "password":
-      return "visitors type the username and password; scripts can too";
+      return "Visitors type the username and password; scripts can too.";
     case "login":
-      return `members who can read ${ref.environment} sign in to Dock; the app gets their email in X-Dock-User`;
+      return `Members who can read ${ref.environment} sign in to Dock; the app gets their email in X-Dock-User.`;
     default:
-      return "no sign-in, on every domain below";
+      return "No sign-in, on every domain.";
   }
 }
-
-const sentence = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 
 function AccessEditor({
   serviceRef: ref,
@@ -77,75 +86,80 @@ function AccessEditor({
     mode === "password"
       ? { mode, username: username.trim(), ...(password && { password }) }
       : { mode };
+  const changed =
+    mode !== current.mode ||
+    (mode === "password" &&
+      (password !== "" || req.username !== current.username));
   const ready =
     mode !== "password" ||
     (req.username !== "" && (keeps || password.length >= 12));
   return (
-    <Panel className="flex flex-col gap-3 px-4 py-3.5">
-      <form
-        aria-label="Who can open the service's domains"
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          set.mutate(req, { onSuccess: onDone });
-        }}
-      >
-        <div className="flex flex-wrap gap-x-[18px] gap-y-1.5">
-          {modes.map((m) => (
-            <label key={m.mode} className="flex items-center gap-1.5">
-              <input
-                type="radio"
-                name="access"
-                checked={mode === m.mode}
-                onChange={() => setMode(m.mode)}
-              />
-              {m.label}
-            </label>
-          ))}
-        </div>
-        {mode !== "public" && (
-          <p className="text-mut">{sentence(note(mode, ref))}</p>
+    <form
+      aria-label="Who can open the service's domains"
+      className="flex flex-col gap-3"
+      onKeyDown={(e) => e.key === "Escape" && onDone()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        set.mutate(req, { onSuccess: onDone });
+      }}
+    >
+      <div className="flex flex-wrap gap-x-[18px] gap-y-1.5">
+        {modes.map((m) => (
+          <label key={m.mode} className="flex items-center gap-1.5">
+            <input
+              type="radio"
+              name="access"
+              checked={mode === m.mode}
+              onChange={() => setMode(m.mode)}
+            />
+            {m.label}
+          </label>
+        ))}
+      </div>
+      <p className="text-mut">{note(mode, ref)}</p>
+      <div className="flex flex-wrap items-center gap-2.5">
+        {mode === "password" && (
+          <>
+            <input
+              aria-label="Username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="username"
+              maxLength={64}
+              autoComplete="off"
+              className="field w-[150px] font-mono"
+            />
+            <input
+              aria-label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                current.mode === "password"
+                  ? "empty keeps the current one"
+                  : "password, 12+ characters"
+              }
+              maxLength={72}
+              autoComplete="new-password"
+              className="field w-[220px]"
+            />
+          </>
         )}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {mode === "password" && (
-            <>
-              <input
-                aria-label="Username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="username"
-                maxLength={64}
-                autoComplete="off"
-                className="field w-[150px] font-mono"
-              />
-              <input
-                aria-label="Password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={
-                  current.mode === "password"
-                    ? "empty keeps the current one"
-                    : "password, 12+ characters"
-                }
-                maxLength={72}
-                autoComplete="new-password"
-                className="field w-[220px]"
-              />
-            </>
-          )}
-          <Act
-            primary
-            type="submit"
-            cli={accessCli(ref, req)}
-            disabled={!ready || set.isPending}
-          >
-            {mode === "public" ? "Open to anyone" : "Protect"}
-          </Act>
-          <Button onClick={onDone}>Cancel</Button>
-          <ErrorText error={set.error} />
-        </div>
-      </form>
-    </Panel>
+        <Act
+          small
+          primary
+          type="submit"
+          cli={accessCli(ref, req)}
+          disabled={!ready || !changed || set.isPending}
+        >
+          {mode === "public" ? "Open to anyone" : "Protect"}
+        </Act>
+        <Button small onClick={onDone}>
+          Cancel
+        </Button>
+        <span className="text-xs text-mut">Applies at once.</span>
+        <ErrorText error={set.error} />
+      </div>
+    </form>
   );
 }

@@ -221,7 +221,7 @@ export default function KeysView({
           onDone={() => setPatterns(false)}
         />
       )}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 max-sm:flex-col">
         {!(full && selected) && (
           <div className="flex min-w-0 flex-1 flex-col">
             <Scroll>
@@ -421,7 +421,7 @@ function KeyPane({
   return (
     <aside
       aria-label="Key"
-      className={`g-aside ${full ? "min-w-0 flex-1 border-l-0" : "w-[360px] shrink-0"}`}
+      className={`g-aside ${full ? "min-w-0 flex-1 border-l-0" : "shrink-0 sm:w-[360px]"}`}
     >
       <div className="flex items-center gap-2">
         <span className="min-w-0 truncate font-mono font-semibold">

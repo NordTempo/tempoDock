@@ -14,6 +14,7 @@ import {
   rescan,
   total,
   UsedBy,
+  WorstCounts,
 } from "../features/images/parts";
 import {
   shortImage,
@@ -21,7 +22,7 @@ import {
   updateTargets,
 } from "../features/images/UpdateMany";
 import { useOrg } from "../shell/location";
-import { ago, day, since } from "../ui/format";
+import { ago, day, plural, since } from "../ui/format";
 import { Icon } from "../ui/icons";
 import { Button, Page, PageBar, Panel } from "../ui/kit";
 
@@ -88,7 +89,11 @@ function Images() {
             {updates.length > 0 && (
               <UpdateMany
                 targets={updates}
-                label={`Update all ${updates.length}`}
+                label={
+                  updates[1]
+                    ? `Update all ${updates.length}`
+                    : `Update ${updates[0]?.ref.service}`
+                }
               />
             )}
             <Link
@@ -97,7 +102,7 @@ function Images() {
               className="btn no-underline"
               title="dock vulns ignores"
             >
-              Ignores
+              Ignored
             </Link>
           </>
         }
@@ -120,7 +125,10 @@ function Images() {
               Everywhere
             </button>
           </span>
-          <span aria-hidden className="h-[18px] w-px flex-none bg-edge" />
+          <span
+            aria-hidden
+            className="h-[18px] w-px flex-none bg-edge max-sm:hidden"
+          />
           <span className="seg">
             <button
               type="button"
@@ -134,7 +142,7 @@ function Images() {
               aria-pressed={search.show === "vulnerable"}
               onClick={() => set({ show: "vulnerable" })}
             >
-              With vulnerabilities {counts.vulnerable}
+              Vulnerable {counts.vulnerable}
             </button>
             <button
               type="button"
@@ -159,12 +167,16 @@ function Images() {
               ? search.everywhere
                 ? "No live releases yet."
                 : "No live releases in production yet."
-              : "None."}
+              : search.show === "vulnerable"
+                ? `No vulnerabilities found.${counts.unscanned > 0 ? ` ${plural(counts.unscanned, "image")} not scanned yet.` : ""}`
+                : search.show === "updates"
+                  ? "No image has a newer version."
+                  : "Every image is scanned."}
           </p>
         ) : (
           <Panel>
             <table className="tabular-nums">
-              <thead>
+              <thead className="max-sm:hidden">
                 <tr>
                   <th>Image</th>
                   <th>Used by</th>
@@ -219,9 +231,15 @@ function Count({
   kev?: boolean;
 }) {
   return (
-    <td className={`text-right font-mono ${n === 0 ? "text-faint" : tone}`}>
+    <td
+      className={`text-right font-mono max-sm:hidden ${n === 0 ? "text-faint" : tone}`}
+    >
+      {kev && (
+        <span className="mr-1.5">
+          <Kev />
+        </span>
+      )}
       {n}
-      {kev && <Kev />}
     </td>
   );
 }
@@ -236,9 +254,13 @@ function Row({ item }: { item: ImageListItem }) {
       {digest && <span className="text-mut">@{digest.slice(0, 7)}</span>}
     </span>
   );
+  const why =
+    scan?.state === "failed" || scan?.state === "unsupported"
+      ? `not scanned: ${notScanned(scan)}`
+      : notScanned(scan);
   return (
     <tr className={scan ? "row-link" : ""}>
-      <td className="max-w-[360px] whitespace-normal">
+      <td className="whitespace-normal sm:max-w-[360px]">
         {scan ? (
           <Link
             to="/$org/images/$id"
@@ -250,11 +272,29 @@ function Row({ item }: { item: ImageListItem }) {
         ) : (
           name
         )}
+        <span className="mt-0.5 flex flex-col gap-0.5 text-xs text-mut sm:hidden">
+          <span>
+            <UsedBy uses={item.used_by ?? []} />
+          </span>
+          {hasFindings(scan) ? (
+            <>
+              <span>
+                <WorstCounts counts={scan} />
+                {below(scan) > 0 && ` ${below(scan)} medium or low`}
+                {total(scan) === 0 && "No vulnerabilities"}
+                {scan.kev > 0 && <Kev />}
+              </span>
+              {scan.base?.moved && <UpdateCell item={item} />}
+            </>
+          ) : (
+            why
+          )}
+        </span>
       </td>
-      <td>
+      <td className="max-sm:hidden">
         <UsedBy uses={item.used_by ?? []} />
       </td>
-      <td className="font-mono text-sec">
+      <td className="font-mono text-sec max-sm:hidden">
         {scan?.distro || <span className="text-faint">·</span>}
       </td>
       {hasFindings(scan) ? (
@@ -262,10 +302,10 @@ function Row({ item }: { item: ImageListItem }) {
           <Count n={scan.critical} tone="text-fail" kev={scan.kev > 0} />
           <Count n={scan.high} tone="text-warn" />
           <Count n={below(scan)} />
-          <td>
+          <td className="max-sm:hidden">
             <UpdateCell item={item} />
           </td>
-          <td className="text-mut" title={scan.scanned_at}>
+          <td className="text-mut max-sm:hidden" title={scan.scanned_at}>
             {since(scan.scanned_at)}
             {rescan(scan) && (
               <span className="text-faint"> · {rescan(scan)}</span>
@@ -273,10 +313,8 @@ function Row({ item }: { item: ImageListItem }) {
           </td>
         </>
       ) : (
-        <td colSpan={5} className="text-faint">
-          {scan?.state === "failed" || scan?.state === "unsupported"
-            ? `not scanned: ${notScanned(scan)}`
-            : notScanned(scan)}
+        <td colSpan={5} className="text-faint max-sm:hidden">
+          {why}
         </td>
       )}
       <td className="row-go" aria-hidden>

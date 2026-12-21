@@ -1,11 +1,19 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
 import { LOG_CAP, useLineStream } from "../../data/live";
 import type { Server, ServerService } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { clockSec, pct, size } from "../../ui/format";
-import { Act, Confirm, ErrorText, Panel, StateText } from "../../ui/kit";
+import {
+  Act,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+  Panel,
+  StateText,
+} from "../../ui/kit";
 import { containerState, type State } from "../../ui/status";
 import { CpuUsage, MemoryUsage } from "../service/Usage";
 import { LiveNote } from "../stats/parts";
@@ -57,8 +65,8 @@ const ports = (c: ServerContainer) =>
  * containers): its services (from the server's own list, so a stopped
  * one shows too, with the image and ports of its running container),
  * Dock's own, and the rest. Containers Dock doesn't manage get Logs,
- * Start or Stop, Restart and Remove when `list.actions`; otherwise the
- * buttons are off and say why. Mounted while its fold is open, it keeps
+ * Start and a `···` when `list.actions`; otherwise the buttons are off
+ * and the group says why. Mounted while its fold is open, it keeps
  * the list live over one stream.
  */
 export default function Containers({
@@ -133,9 +141,6 @@ export default function Containers({
           ))}
         </fieldset>
         {online && <LiveNote state={live} />}
-        <span className="ml-auto font-mono text-xs text-mut">
-          dock server containers {server.name}
-        </span>
       </div>
       <ErrorText error={error} />
       <ErrorText error={act.error} />
@@ -144,11 +149,11 @@ export default function Containers({
           <thead>
             <tr>
               <th>Name</th>
-              <th>Image</th>
+              <th className="max-md:hidden">Image</th>
               <th>State</th>
-              <th>CPU</th>
-              <th>Memory</th>
-              <th>Ports</th>
+              <th className="text-right max-sm:hidden">CPU</th>
+              <th className="text-right max-sm:hidden">Memory</th>
+              <th className="max-lg:hidden">Ports</th>
               <th>
                 <span className="sr-only">Actions</span>
               </th>
@@ -177,14 +182,15 @@ export default function Containers({
             {shown("dock") &&
               groups.dock.map((c) => (
                 <tr key={c.id}>
-                  <td>
+                  <td className={nameCell}>
                     {c.role === "sidecar"
                       ? `sidecar of ${c.service ?? "a service"}`
                       : c.role}{" "}
                     <span className="font-mono text-mut">{c.name}</span>
+                    <UnderName container={c} usage={usageWords(c)} />
                   </td>
                   <ContainerCells container={c} />
-                  <td className="w-full" />
+                  <td className="sm:w-full" />
                 </tr>
               ))}
             {shown("other") && (
@@ -198,7 +204,7 @@ export default function Containers({
               groups.other.map((c) => (
                 <Fragment key={c.id}>
                   <tr>
-                    <td className="font-mono">
+                    <td className={`font-mono ${nameCell}`}>
                       {c.name}
                       {c.owner === "another_install" && (
                         <span className="font-sans text-mut">
@@ -206,70 +212,24 @@ export default function Containers({
                           another Dock install's
                         </span>
                       )}
+                      <UnderName container={c} usage={usageWords(c)} />
                     </td>
                     <ContainerCells container={c} />
-                    <td className="w-full">
+                    <td className="text-right sm:w-full">
                       {c.owner === "none" && (
-                        <span className="flex gap-1.5">
-                          <Act
-                            small
-                            aria-expanded={logs === c.id}
-                            aria-label={`Logs of ${c.name}`}
-                            disabled={!!blocked}
-                            cli={`dock server container logs ${server.name} ${c.name}`}
-                            onClick={() => setLogs(logs === c.id ? null : c.id)}
-                          >
-                            Logs
-                          </Act>
-                          {stoppable.includes(c.state) && (
-                            <>
-                              <Act
-                                small
-                                aria-label={`Restart ${c.name}`}
-                                disabled={!!blocked || act.isPending}
-                                cli={`dock server container restart ${server.name} ${c.name}`}
-                                onClick={() => run(c, "restart")}
-                              >
-                                Restart
-                              </Act>
-                              <Act
-                                small
-                                aria-label={`Stop ${c.name}`}
-                                disabled={!!blocked || act.isPending}
-                                cli={`dock server container stop ${server.name} ${c.name}`}
-                                onClick={() => run(c, "stop")}
-                              >
-                                Stop
-                              </Act>
-                            </>
-                          )}
-                          {startable.includes(c.state) && (
-                            <Act
-                              small
-                              aria-label={`Start ${c.name}`}
-                              disabled={!!blocked || act.isPending}
-                              cli={`dock server container start ${server.name} ${c.name}`}
-                              onClick={() => run(c, "start")}
-                            >
-                              Start
-                            </Act>
-                          )}
-                          {removable.includes(c.state) && (
-                            <Act
-                              small
-                              danger
-                              aria-label={`Remove ${c.name}`}
-                              disabled={!!blocked || act.isPending}
-                              cli={`dock server container rm ${server.name} ${c.name}`}
-                              onClick={() => {
-                                act.reset();
-                                setRemoving(c);
-                              }}
-                            >
-                              Remove
-                            </Act>
-                          )}
-                        </span>
+                        <ForeignActions
+                          server={server.name}
+                          container={c}
+                          blocked={!!blocked}
+                          pending={act.isPending}
+                          logsOpen={logs === c.id}
+                          onLogs={() => setLogs(logs === c.id ? null : c.id)}
+                          onRun={(action) => run(c, action)}
+                          onRemove={() => {
+                            act.reset();
+                            setRemoving(c);
+                          }}
+                        />
                       )}
                     </td>
                   </tr>
@@ -303,6 +263,104 @@ export default function Containers({
   );
 }
 
+/** The name's cell: on a phone it takes the width the hidden columns leave. */
+const nameCell =
+  "max-sm:w-full max-sm:min-w-40 max-sm:wrap-anywhere max-sm:whitespace-normal";
+
+/**
+ * What can be done to a container Dock doesn't manage: Logs, and Start for
+ * a stopped one; Restart, Stop and Remove in its `···`.
+ */
+function ForeignActions({
+  server,
+  container: c,
+  blocked,
+  pending,
+  logsOpen,
+  onLogs,
+  onRun,
+  onRemove,
+}: {
+  server: string;
+  container: ServerContainer;
+  blocked: boolean;
+  pending: boolean;
+  logsOpen: boolean;
+  onLogs: () => void;
+  onRun: (action: ContainerAction) => void;
+  onRemove: () => void;
+}) {
+  const cli = (verb: string) =>
+    `dock server container ${verb} ${server} ${c.name}`;
+  const off = blocked || pending;
+  const runs = stoppable.includes(c.state);
+  const removes = removable.includes(c.state);
+  return (
+    <span className="inline-flex gap-1.5">
+      {startable.includes(c.state) && (
+        <Act
+          small
+          aria-label={`Start ${c.name}`}
+          disabled={off}
+          cli={cli("start")}
+          onClick={() => onRun("start")}
+        >
+          Start
+        </Act>
+      )}
+      <Act
+        small
+        aria-expanded={logsOpen}
+        aria-label={`Logs of ${c.name}`}
+        disabled={blocked}
+        cli={cli("logs")}
+        onClick={onLogs}
+      >
+        Logs
+      </Act>
+      {(runs || removes) && (
+        <MoreMenu label={`More for ${c.name}`}>
+          {(close) => (
+            <>
+              {runs && (
+                <>
+                  <MoreItem
+                    close={close}
+                    disabled={off}
+                    cli={cli("restart")}
+                    onClick={() => onRun("restart")}
+                  >
+                    Restart
+                  </MoreItem>
+                  <MoreItem
+                    close={close}
+                    disabled={off}
+                    cli={cli("stop")}
+                    onClick={() => onRun("stop")}
+                  >
+                    Stop
+                  </MoreItem>
+                </>
+              )}
+              {removes && (
+                <MoreItem
+                  close={close}
+                  danger
+                  disabled={off}
+                  cli={cli("rm")}
+                  onClick={onRemove}
+                >
+                  Remove…
+                </MoreItem>
+              )}
+            </>
+          )}
+        </MoreMenu>
+      )}
+    </span>
+  );
+}
+
 function GroupHead({
   name,
   empty,
@@ -326,11 +384,38 @@ function GroupHead({
 }
 
 /** An image as created: a name, or an image ID cut to 12 hex digits. */
-function ImageCell({ image }: { image: string | undefined }) {
-  const shown = image?.startsWith("sha256:") ? image.slice(0, 19) : image;
+const imageWords = (image: string | undefined) =>
+  image?.startsWith("sha256:") ? image.slice(0, 19) : image;
+
+const usageWords = ({ usage: u }: ServerContainer) =>
+  u && `${pct(u.cpu_percent)} CPU · ${size(u.memory_bytes)}`;
+
+/** What the columns a narrow screen hides say, under the container's name. */
+function UnderName({
+  container: c,
+  usage,
+}: {
+  container: ServerContainer | undefined;
+  usage: ReactNode;
+}) {
   return (
-    <td className="max-w-56 truncate font-mono text-mut" title={image}>
-      {shown}
+    <span className="block text-2xs text-mut lg:hidden">
+      {c?.image && (
+        <span className="block font-mono md:hidden">{imageWords(c.image)}</span>
+      )}
+      {usage && <span className="block sm:hidden">{usage}</span>}
+      {c && ports(c) && <span className="block font-mono">{ports(c)}</span>}
+    </span>
+  );
+}
+
+function ImageCell({ image }: { image: string | undefined }) {
+  return (
+    <td
+      className="max-w-56 truncate font-mono text-mut max-md:hidden"
+      title={image}
+    >
+      {imageWords(image)}
     </td>
   );
 }
@@ -343,14 +428,16 @@ function ContainerCells({ container: c }: { container: ServerContainer }) {
       <td>
         <StateText state={stateOf(c)} />
       </td>
-      <td className="font-mono">{u ? pct(u.cpu_percent) : ""}</td>
-      <td className="font-mono">
+      <td className="text-right font-mono max-sm:hidden">
+        {u ? pct(u.cpu_percent) : ""}
+      </td>
+      <td className="text-right font-mono max-sm:hidden">
         {u && size(u.memory_bytes)}
         {u?.memory_limit_bytes ? (
           <span className="text-mut"> / {size(u.memory_limit_bytes)}</span>
         ) : null}
       </td>
-      <td className="font-mono">{ports(c)}</td>
+      <td className="font-mono max-lg:hidden">{ports(c)}</td>
     </>
   );
 }
@@ -365,7 +452,7 @@ function ServiceRow({
   const org = useOrg();
   return (
     <tr>
-      <td>
+      <td className={nameCell}>
         <Link
           to="/$org/$project/$environment/$service/metrics"
           params={{
@@ -377,22 +464,30 @@ function ServiceRow({
         >
           {s.name}
         </Link>{" "}
-        <span className="font-mono text-mut">
+        <span className="font-mono text-mut max-sm:block max-sm:text-2xs">
           {s.project}/{s.environment}
         </span>
+        <UnderName
+          container={c}
+          usage={
+            <>
+              <CpuUsage service={s} /> · <MemoryUsage service={s} />
+            </>
+          }
+        />
       </td>
       <ImageCell image={c?.image} />
       <td>
         <StateText state={containerState(s)} />
       </td>
-      <td className="font-mono">
+      <td className="text-right font-mono max-sm:hidden">
         <CpuUsage service={s} />
       </td>
-      <td className="font-mono">
+      <td className="text-right font-mono max-sm:hidden">
         <MemoryUsage service={s} />
       </td>
-      <td className="font-mono">{c && ports(c)}</td>
-      <td className="w-full" />
+      <td className="font-mono max-lg:hidden">{c && ports(c)}</td>
+      <td className="sm:w-full" />
     </tr>
   );
 }

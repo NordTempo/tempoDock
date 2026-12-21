@@ -15,6 +15,7 @@ import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { Act, PageBar } from "../../ui/kit";
+import { TabStrip } from "../../ui/TabStrip";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
@@ -30,7 +31,12 @@ const MovePanel = lazy(() => import("../move/MovePanel"));
  * environment's settings, "project" on the project's own, which no
  * environment scopes.
  */
-export type ProjectTab = "services" | "activity" | "settings" | "project";
+export type ProjectTab =
+  | "services"
+  | "activity"
+  | "compare"
+  | "settings"
+  | "project";
 
 /**
  * The header every project page shares (Services, Activity, Settings),
@@ -102,11 +108,11 @@ export function ProjectHeader({
 
   const e = env?.environment;
   const envCli = (args: string) => `dock environment ${args} -p ${project}`;
-  const projectWide = tab === "project";
+  const projectWide = tab === "project" || tab === "compare";
 
   return (
     <>
-      <div className="sticky top-(--shell-top) z-10 bg-page">
+      <div className="z-10 bg-page md:sticky md:top-(--shell-top)">
         <PageBar
           title={project}
           after={
@@ -117,16 +123,9 @@ export function ProjectHeader({
               canNew={canNewEnv}
             />
           }
-        />
-        <div className="border-b border-line">
-          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:px-7">
-            <ProjectTabs
-              project={project}
-              environment={environment}
-              tab={tab}
-            />
-            {!projectWide && (
-              <div className="ml-auto flex flex-wrap items-center gap-2">
+          actions={
+            !projectWide && (
+              <>
                 {e &&
                   (e.lock ? (
                     <LockPill key={e.id} envRef={ref} lock={e.lock} />
@@ -151,10 +150,11 @@ export function ProjectHeader({
                     New service <kbd>N</kbd>
                   </Act>
                 )}
-              </div>
-            )}
-          </div>
-        </div>
+              </>
+            )
+          }
+        />
+        <ProjectTabs project={project} environment={environment} tab={tab} />
       </div>
       {e && !projectWide && (
         <EnvironmentStrips env={env} open={open} onClose={() => setOpen(null)}>
@@ -224,7 +224,7 @@ function EnvironmentSwitch({
   const navigate = useNavigate();
   const { environments } = useSuspenseQuery(queries.overview(project)).data;
   const tones = useProblemTones(project);
-  const off = tab === "project";
+  const off = tab === "project" || tab === "compare";
   const go = (name: string) =>
     tab === "settings" || tab === "project"
       ? navigate({
@@ -275,10 +275,7 @@ function ProjectTabs({
   const here = { "aria-current": "page" as const };
   const exact = { exact: true, includeSearch: true };
   return (
-    <nav
-      aria-label="Project"
-      className="tabs flex gap-0.5 overflow-x-auto py-[5px] whitespace-nowrap"
-    >
+    <TabStrip label="Project">
       {environment ? (
         <>
           <Link
@@ -309,6 +306,16 @@ function ProjectTabs({
           Services
         </Link>
       )}
+      {overview.environments.length > 1 && (
+        <Link
+          to="/$org/$project/compare"
+          params={{ org, project }}
+          title="Compare environments (C)"
+          activeOptions={{ includeSearch: false }}
+        >
+          Compare
+        </Link>
+      )}
       <Link
         to="/$org/$project/settings"
         params={{ org, project }}
@@ -329,6 +336,6 @@ function ProjectTabs({
           </span>
         )}
       </Link>
-    </nav>
+    </TabStrip>
   );
 }

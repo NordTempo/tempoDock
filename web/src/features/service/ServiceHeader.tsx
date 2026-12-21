@@ -46,6 +46,7 @@ import {
   serviceState,
   stepPhrase,
 } from "../../ui/status";
+import { TabStrip } from "../../ui/TabStrip";
 import { ConnectHint } from "../connect/ConnectHint";
 import { openDeploy } from "../deploy/start";
 import { treeURL, useGitSource } from "../git/api";
@@ -202,54 +203,46 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     }),
   };
   return (
-    <div className="border-b border-line">
-      <nav
-        aria-label="Service"
-        className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
-      >
-        {shown.map((tab, i) => (
-          <Fragment key={tab.to}>
-            {i > 0 && shown[i - 1]?.group !== tab.group && (
+    <TabStrip label="Service">
+      {shown.map((tab, i) => (
+        <Fragment key={tab.to}>
+          {i > 0 && shown[i - 1]?.group !== tab.group && (
+            <span aria-hidden className="mx-1.5 my-1 w-px flex-none bg-edge" />
+          )}
+          <Link
+            to={tab.to}
+            params={{ org, ...ref }}
+            activeOptions={{
+              exact: tab.label === "Overview",
+              includeSearch: false,
+            }}
+            title={`${tab.label} (${tab.key.toUpperCase()})`}
+          >
+            {tab.label}
+            {staged[tab.label] && (
               <span
-                aria-hidden
-                className="mx-1.5 my-1 w-px flex-none bg-edge"
-              />
+                className="ml-1.5 text-warn"
+                role="img"
+                aria-label=", changes waiting to apply"
+                title="Changes waiting to apply"
+              >
+                <span className="dot" />
+              </span>
             )}
-            <Link
-              to={tab.to}
-              params={{ org, ...ref }}
-              activeOptions={{
-                exact: tab.label === "Overview",
-                includeSearch: false,
-              }}
-              title={`${tab.label} (${tab.key.toUpperCase()})`}
-            >
-              {tab.label}
-              {staged[tab.label] && (
-                <span
-                  className="ml-1.5 text-warn"
-                  role="img"
-                  aria-label=", changes waiting to apply"
-                  title="Changes waiting to apply"
-                >
-                  <span className="dot" />
-                </span>
-              )}
-              {warnings[tab.label] && (
-                <span
-                  className="ml-1.5 text-xs text-warn"
-                  role="img"
-                  aria-label={`, ${warnings[tab.label]?.says}`}
-                  title={warnings[tab.label]?.says}
-                >
-                  ▲ {warnings[tab.label]?.word}
-                </span>
-              )}
-            </Link>
-          </Fragment>
-        ))}
-      </nav>
-    </div>
+            {warnings[tab.label] && (
+              <span
+                className="ml-1.5 text-xs text-warn"
+                role="img"
+                aria-label={`, ${warnings[tab.label]?.says}`}
+                title={warnings[tab.label]?.says}
+              >
+                ▲ {warnings[tab.label]?.word}
+              </span>
+            )}
+          </Link>
+        </Fragment>
+      ))}
+    </TabStrip>
   );
 }
 
@@ -354,7 +347,7 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         </span>
         <Chevron />
       </Link>
-      {service.start_command && (
+      {service.start_command && !service.template && (
         <Link to={settings} params={params} hash="running" className={factRow}>
           <FactLabel>Start command</FactLabel>
           <code className="truncate font-mono" title={service.start_command}>
@@ -776,6 +769,7 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   }
 
   const close = () => setConfirming(null);
+  const problem = confirming ? null : (restart.error ?? start.error);
   const asking =
     confirming === "restart" ? (
       <Confirm
@@ -945,18 +939,20 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           </>
         )}
       </MoreMenu>
-      <span className="self-center text-xs">
-        {blocked ? (
-          <DeployBlocked env={ref} reason={blocked} />
-        ) : (
-          deploying && (
-            <span className="text-faint">
-              Waiting for r{deploying.number} to finish
-            </span>
-          )
-        )}{" "}
-        <ErrorText error={confirming ? null : (restart.error ?? start.error)} />
-      </span>
+      {(blocked || deploying || problem) && (
+        <span className="self-center text-xs">
+          {blocked ? (
+            <DeployBlocked env={ref} reason={blocked} />
+          ) : (
+            deploying && (
+              <span className="text-faint">
+                Waiting for r{deploying.number} to finish
+              </span>
+            )
+          )}{" "}
+          <ErrorText error={problem} />
+        </span>
+      )}
     </div>
   );
 }

@@ -21,6 +21,7 @@ export function isTyping(event: KeyboardEvent) {
 export function isModEnter(event: KeyboardEvent) {
   return (
     !event.defaultPrevented &&
+    !event.repeat &&
     (event.metaKey || event.ctrlKey) &&
     event.key === "Enter"
   );

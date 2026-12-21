@@ -83,7 +83,12 @@ function RepoStep({
 
 type Pick = { dir: string; name: string };
 
-function suggestName(repo: string, dir: string, taken: readonly string[]) {
+/** A free service name for a repository or image, or one of its directories. */
+export function suggestName(
+  repo: string,
+  dir: string,
+  taken: readonly string[],
+) {
   const base =
     toName(dir.split("/").at(-1) || repo.split("/").at(-1) || "web")
       .replace(/[^a-z0-9-]/g, "-")

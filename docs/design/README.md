@@ -142,18 +142,25 @@ it on its own, from when it also shipped as a standalone server.
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
-  one order: operate, run, connect, then archive or delete in red. On a
-  project page that menu is the picked environment's; the project row
-  has none. Then tabs, with Settings always last.
+  one order: operate, run, connect, then archive or delete in red. A
+  project page has no menu: Lock and New service sit in its header, the
+  rest in Settings. Then tabs (`ui/TabStrip.tsx`) on their own line,
+  with Settings always last. Going from one service to another in the
+  sidebar or the environment switch keeps the tab.
+- **Phones.** The header and tabs scroll away with the page. A table keeps
+  the columns that tell its rows apart and moves the rest under them;
+  nothing you need sits off the right edge. Key hints are hidden and a
+  window's close button says Close.
 - **Pages.** An organization's home is Projects: what needs you (the
   first five alerts with their buttons, the rest a count into the
   Inbox), then each project with something going on as a pipeline, its
   services by environment with what lies between two (same image,
   settings that differ, an image that failed there), the quiet
   ones a row each, then recent deploys; a project page
-  shows one environment at a time (the switch beside its name) in three
-  tabs: Services (its problems, then its services and where each is
-  reached), Activity and Settings; an environment's address
+  shows one environment at a time (the switch beside its name) in tabs:
+  Services (its problems, then its services and where each is reached),
+  Activity, Compare (two environments side by side, once there are two)
+  and Settings; an environment's address
   (`/org/project/env`) is that page with the environment picked. A
   service's tabs come in three groups with a line between them: watching
   it (Overview, Logs, Requests, Errors, Metrics), operating it (Jobs,
@@ -164,8 +171,8 @@ it on its own, from when it also shipped as a standalone server.
   (Traffic, Visitors, Traces) are underlined links under it, each with
   its own URL. The list is `web/src/features/service/tabs.ts`.
 - **Settings**. A service's Settings is one page, its sections listed
-  on the left (sticky, the one in view marked, a count of what each sets
-  away from defaults) and one column of rows (860px at most, so a value
+  on the left (sticky, the one in view marked, a dot where changes wait
+  for Apply) and one column of rows (860px at most, so a value
   and its chevron stay close), one setting per row, in sections named
   after the job: Source, Running, Deploys, Health and
   uptime, Domains, Backups, Archive (`SettingsSection` in
@@ -212,8 +219,11 @@ it on its own, from when it also shipped as a standalone server.
   service's header holds the count and Apply (Ctrl Enter) in its action
   row; the count (A) opens a review drawer from the right with the list,
   the downtime warning and Discard. Nothing pushes the page.
-  Where applying stops a service for a moment, Apply opens the review
-  first. Shared variables, with no service header, keep the review as a
+  Apply takes every change in the environment, so where that reaches
+  beyond the service in view, or stops one for a moment, it opens the
+  review first, which lists this service's changes and then the others'.
+  The Deploy window lists the service's own changes, which a deploy
+  takes live too. Shared variables, with no service header, keep the review as a
   panel on the page.
 - **Settings rows.** One shape for every row: a label and the value as
   text, a value left on its default dimmed; the whole value opens a small form (with the explanation in it); Save,

@@ -413,18 +413,11 @@ func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int6
 			res.count += len(settingChanges(s.Name, live, *next))
 			res.ownOf(s.ID).Settings = &carriedSettings{Old: live, New: *next}
 
-			buildOnly := live
-			buildOnly.DockerfilePath, buildOnly.BuildCommand = next.DockerfilePath, next.BuildCommand
-
-			imageOnly := live
-			imageOnly.Image = next.Image
-			serving := false
-			if imageOnly == *next && next.Image != live.Image && next.Image != "" {
-				if serving, err = servesImage(ctx, q, s.ID, next.Image); err != nil {
-					return res, err
-				}
+			release, err := settingsRelease(ctx, q, s.ID, live, *next)
+			if err != nil {
+				return res, err
 			}
-			if buildOnly != *next && !serving {
+			if release {
 				res.services[s.ID] = res.services[s.ID] || (next.Image != live.Image && next.Image != "")
 			}
 		}
@@ -448,6 +441,24 @@ func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int6
 		err = q.ClearEnvironmentPendingSettings(ctx, envID)
 	}
 	return res, err
+}
+
+// settingsRelease reports whether applying settings next over live needs a
+// release of the service: not when only what the next build uses changes,
+// nor when the only change is to the image it serves already.
+func settingsRelease(ctx context.Context, q *store.Queries, serviceID int64, live, next apitypes.ServiceSettings) (bool, error) {
+	buildOnly := live
+	buildOnly.DockerfilePath, buildOnly.BuildCommand = next.DockerfilePath, next.BuildCommand
+	if buildOnly == next {
+		return false, nil
+	}
+	imageOnly := live
+	imageOnly.Image = next.Image
+	if imageOnly != next || next.Image == "" {
+		return true, nil
+	}
+	serving, err := servesImage(ctx, q, serviceID, next.Image)
+	return !serving, err
 }
 
 func servesImage(ctx context.Context, q *store.Queries, serviceID int64, image string) (bool, error) {
@@ -766,6 +777,13 @@ func (c *Core) pendingChanges(ctx context.Context, q *store.Queries, es envScope
 	for _, sv := range out.Services {
 		staged[sv.Service] = sv.Action
 	}
+	carries := map[string]bool{}
+	for _, v := range out.Variables {
+		carries[v.Service] = true
+	}
+	for _, v := range out.Volumes {
+		carries[v.Service] = true
+	}
 	for _, s := range svcs {
 		if s.ArchivedAt != nil || !own[s.Name] && broken[s.ID] == nil && maps.Equal(live[s.ID], next[s.ID]) {
 			continue
@@ -778,7 +796,22 @@ func (c *Core) pendingChanges(ctx context.Context, q *store.Queries, es envScope
 				out.Redeploys = append(out.Redeploys, s.Name)
 			}
 		default:
-			if running[s.ID] {
+			if !running[s.ID] {
+				continue
+			}
+			release := carries[s.Name] || broken[s.ID] != nil || !maps.Equal(live[s.ID], next[s.ID])
+			if !release {
+				settings, err := pendingSettings(s)
+				if err != nil {
+					return out, err
+				}
+				if settings != nil {
+					if release, err = settingsRelease(ctx, q, s.ID, settingsOf(s), *settings); err != nil {
+						return out, err
+					}
+				}
+			}
+			if release {
 				out.Redeploys = append(out.Redeploys, s.Name)
 			}
 		}

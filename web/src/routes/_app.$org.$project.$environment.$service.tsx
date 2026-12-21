@@ -60,7 +60,7 @@ function ServiceLayout() {
   );
   return (
     <>
-      <div ref={header} className="sticky top-(--shell-top) z-10 bg-page">
+      <div ref={header} className="z-10 bg-page md:sticky md:top-(--shell-top)">
         <ServiceBar serviceRef={ref} />
         <ServiceTabs serviceRef={ref} />
       </div>

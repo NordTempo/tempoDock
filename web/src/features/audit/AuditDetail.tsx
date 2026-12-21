@@ -41,7 +41,7 @@ export function AuditDetail({ event: e }: { event: AuditEvent }) {
   });
   const where = [e.project, e.environment].filter(Boolean).join("/");
   return (
-    <dl className="props my-1 grid-cols-[120px_minmax(0,1fr)] bg-page">
+    <dl className="props my-1 sm:grid-cols-[120px_minmax(0,1fr)] bg-page">
       <Item label="When">
         <span className="font-mono">
           {new Date(e.created_at).toLocaleString("sv")}

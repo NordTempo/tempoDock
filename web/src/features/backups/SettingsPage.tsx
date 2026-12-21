@@ -164,36 +164,44 @@ function ControlPlane({ settings }: { settings: BackupSettings }) {
             <thead>
               <tr>
                 <th>Latest</th>
-                <th>Started</th>
-                <th>Trigger</th>
-                <th>Size</th>
-                <th>Snapshot</th>
-                <th>Repository</th>
+                <th className="max-sm:hidden">Started</th>
+                <th className="max-sm:hidden">Trigger</th>
+                <th className="text-right">Size</th>
+                <th className="max-sm:hidden">Snapshot</th>
+                <th className="max-sm:hidden">Repository</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td className="py-2">
+                <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                   <StateText state={runState[latest.status]} />
+                  <span className="block text-2xs text-mut sm:hidden">
+                    {since(latest.started_at)} ago · {latest.trigger} ·{" "}
+                    {latest.repository || "local"}
+                    {!latest.off_box && ", not off-box"}
+                  </span>
                   {latest.error && (
                     <span className="block text-xs text-fail">
                       {latest.error}
                     </span>
                   )}
                 </td>
-                <td className="py-2" title={day(latest.started_at)}>
+                <td
+                  className="py-2 max-sm:hidden"
+                  title={day(latest.started_at)}
+                >
                   {since(latest.started_at)} ago
                 </td>
-                <td className="py-2 text-mut">
+                <td className="py-2 text-mut max-sm:hidden">
                   {latest.trigger} · {latest.created_by}
                 </td>
-                <td className="py-2 font-mono">
+                <td className="py-2 text-right font-mono tabular-nums">
                   {latest.size_bytes ? size(latest.size_bytes) : "·"}
                 </td>
-                <td className="py-2 font-mono">
+                <td className="py-2 font-mono max-sm:hidden">
                   {latest.snapshot?.slice(0, 8) || "·"}
                 </td>
-                <td className="w-full py-2 font-mono">
+                <td className="w-full py-2 font-mono max-sm:hidden">
                   {latest.repository || "local"}
                   {!latest.off_box && (
                     <span className="font-sans text-warn"> not off-box</span>
@@ -262,7 +270,7 @@ function Settings({ settings }: { settings: BackupSettings }) {
   };
 
   const count = (label: string, k: keyof typeof keep, max: number) => (
-    <label className="flex flex-[1_1_120px] flex-col gap-1.5">
+    <label className="flex min-w-0 flex-[1_1_90px] flex-col gap-1.5">
       <span>{label}</span>
       <input
         type="number"
@@ -329,24 +337,28 @@ function Settings({ settings }: { settings: BackupSettings }) {
             {count("Keep weekly", "weekly", 520)}
             {count("Keep monthly", "monthly", 240)}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Act
-              primary={dirty}
-              type="submit"
-              cli={cli}
-              disabled={!dirty || configure.isPending}
-              reason={configure.isPending ? undefined : "nothing changed yet"}
-            >
-              Save
-            </Act>
-            {dirty && (
-              <Button onClick={discard}>
-                Cancel <kbd>Esc</kbd>
-              </Button>
-            )}
-            {!dirty && <Saved ok={configure.isSuccess} />}
-            <ErrorText error={configure.error} />
-          </div>
+          {(dirty || configure.isSuccess || configure.error) && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {dirty ? (
+                <>
+                  <Act
+                    primary
+                    type="submit"
+                    cli={cli}
+                    disabled={configure.isPending}
+                  >
+                    Save
+                  </Act>
+                  <Button onClick={discard}>
+                    Cancel <kbd>Esc</kbd>
+                  </Button>
+                </>
+              ) : (
+                <Saved ok={configure.isSuccess} />
+              )}
+              <ErrorText error={configure.error} />
+            </div>
+          )}
           {lowered.length > 0 && (
             <p className="text-xs text-warn-text">
               ▲ Lower retention: older backups beyond the newest{" "}

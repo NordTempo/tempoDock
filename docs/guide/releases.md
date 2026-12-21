@@ -132,7 +132,7 @@ it runs, ignore it from the image's page, or with `dock vulns ignore
 CVE-2026-22451 --package sharp --reason "..."`: for the service, `--in
 project` or `--in org` (admins), for 90 days (`--days`), or `--always`
 (admins). It stops counting and alerting there and stays listed as
-ignored; `dock vulns ignores` and Images, Ignores list every one.
+ignored; `dock vulns ignores` and Images, Ignored list every one.
 
 The same happens when a live release crash loops, or stays unhealthy
 after Dock restarted it: the alert waits a few seconds for the diagnosis

@@ -2,13 +2,13 @@ import { useRef, useState } from "react";
 import { useEventListener, useMountEffect } from "../../ui/hooks";
 
 /**
- * A section the rail lists: its anchor id, its name, and how many
- * settings it sets away from their defaults.
+ * A section the rail lists: its anchor id, its name, and
+ * whether changes in it wait for Apply.
  */
 export type RailSection = {
   id: string;
   label: string;
-  set: number;
+  waiting: boolean;
   danger?: boolean;
 };
 
@@ -31,12 +31,10 @@ export function SettingsRail({ sections }: { sections: RailSection[] }) {
             className={`flex min-h-[28px] items-center justify-between gap-2 rounded-ctl py-1 hover:text-fg aria-[current]:text-fg md:px-2 md:aria-[current]:bg-sel ${s.danger ? "text-fail md:mt-3" : "text-mut"}`}
           >
             {s.label}
-            {s.set > 0 && (
-              <span
-                className="text-xs text-mut"
-                title={`${s.set} set here, the rest on defaults`}
-              >
-                {s.set}
+            {s.waiting && (
+              <span className="text-warn" title="Changes here wait for Apply">
+                <span aria-hidden className="dot" />
+                <span className="sr-only">, waits for Apply</span>
               </span>
             )}
           </a>

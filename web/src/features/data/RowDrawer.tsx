@@ -8,6 +8,7 @@ import {
   rowKey,
   tableName,
 } from "./cells";
+import { Kbd } from "./kit";
 import type { DataFilter, DataResultColumn, DataRow, DataTable } from "./types";
 
 /**
@@ -47,7 +48,7 @@ export function RowDrawer({
   return (
     <aside
       aria-label="Row details"
-      className="g-aside w-[300px] shrink-0 basis-[300px]"
+      className="g-aside sm:w-[300px] shrink-0 basis-[300px]"
     >
       <div className="flex h-7 items-center justify-between text-xs text-(--g-mut)">
         <span>Row details</span>
@@ -57,7 +58,7 @@ export function RowDrawer({
           className="g-btn ghost sm"
           onClick={onClose}
         >
-          <span className="g-kbd">Esc</span>
+          Close <Kbd>Esc</Kbd>
         </button>
       </div>
       <h2

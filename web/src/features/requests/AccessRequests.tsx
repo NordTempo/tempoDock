@@ -112,7 +112,11 @@ function RequestLine({
 }) {
   const org = useOrg();
   const status = statusOf(r);
-  const service = argService(r.args);
+  const detail = useQuery({
+    ...requestQueries.one(r.id),
+    enabled: status === "pending",
+  }).data;
+  const service = argService(detail?.args ?? r.args);
   return (
     <li className={`border-b border-soft ${open ? "bg-panel" : ""}`}>
       <div
@@ -124,7 +128,7 @@ function RequestLine({
           search={open ? {} : { request: r.id }}
           replace
           aria-expanded={open}
-          className="-my-[2px] min-h-[24px] min-w-0 flex-1 text-fg no-underline hover:underline"
+          className="-my-[2px] min-h-[24px] min-w-0 flex-1 text-fg no-underline hover:underline max-sm:basis-full"
         >
           <Actor name={r.requested_by} kind={actorKind(r.requested_by)} /> asks
           to {lowerFirst(r.title)} in{" "}
@@ -134,18 +138,22 @@ function RequestLine({
           </span>
         </Link>
         {status === "pending" ? (
-          <span
-            className="text-xs text-mut"
-            title={`expires ${new Date(r.expires_at).toLocaleString()}`}
-          >
-            asked {ago(r.created_at)} · expires in {until(r.expires_at)}
-          </span>
+          !open && (
+            <span
+              className="text-xs text-mut max-sm:flex-1"
+              title={`expires ${new Date(r.expires_at).toLocaleString()}`}
+            >
+              asked {ago(r.created_at)} · expires in {until(r.expires_at)}
+            </span>
+          )
         ) : (
           <StateText
             state={{ tone: statusTone[status], label: statusWord[status] }}
           />
         )}
-        {status === "pending" && !open && <Decide request={r} compact />}
+        {status === "pending" && !open && (
+          <Decide request={r} service={service} compact />
+        )}
       </div>
       {open && <Detail id={r.id} item={r} />}
     </li>
@@ -156,10 +164,12 @@ function argRows(args: unknown): [string, string][] | null {
   if (typeof args !== "object" || args === null || Array.isArray(args)) {
     return null;
   }
-  return Object.entries(args).map(([k, v]) => [
-    k.charAt(0).toUpperCase() + k.slice(1).replaceAll("_", " ").toLowerCase(),
-    typeof v === "string" ? v : JSON.stringify(v),
-  ]);
+  return Object.entries(args)
+    .filter(([k]) => !["project", "environment"].includes(k.toLowerCase()))
+    .map(([k, v]) => [
+      k.charAt(0).toUpperCase() + k.slice(1).replaceAll("_", " ").toLowerCase(),
+      typeof v === "string" ? v : JSON.stringify(v),
+    ]);
 }
 
 function argService(args: unknown): string | undefined {
@@ -281,7 +291,7 @@ function Detail({ id, item }: { id: number; item?: AccessRequest }) {
         </details>
       )}
       {status === "pending" ? (
-        <Decide request={r} />
+        <Decide request={r} service={service} />
       ) : (
         <p className="flex flex-wrap gap-4">
           {service ? (
@@ -352,9 +362,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function Decide({
   request: r,
+  service,
   compact,
 }: {
   request: AccessRequest;
+  service?: string;
   compact?: boolean;
 }) {
   const id = r.id;
@@ -375,7 +387,7 @@ function Decide({
     decide.mutate({ id, approve, comment: comment.trim() });
   const confirm = asking && (
     <Confirm
-      title={`Run "${r.title}" in ${r.project}/${r.environment}?`}
+      title={`${r.title} in ${r.project}/${r.environment}${service ? `/${service}` : ""}?`}
       action="Approve and run"
       pending={decide.isPending}
       error={decide.error}

@@ -1,5 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { TabStrip } from "../../ui/TabStrip";
 import { consoleEntryOf } from "./nav";
 
 /**
@@ -15,22 +16,17 @@ export function ConsoleTabs({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col [&>header]:-order-1">
       {entry && entry.pages.length > 1 && (
-        <div className="border-b border-line">
-          <nav
-            aria-label={entry.label}
-            className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap sm:px-7"
-          >
-            {entry.pages.map((p) => (
-              <Link
-                key={p.to}
-                to={p.to}
-                activeOptions={{ exact: true, includeSearch: false }}
-              >
-                {p.label}
-              </Link>
-            ))}
-          </nav>
-        </div>
+        <TabStrip label={entry.label}>
+          {entry.pages.map((p) => (
+            <Link
+              key={p.to}
+              to={p.to}
+              activeOptions={{ exact: true, includeSearch: false }}
+            >
+              {p.label}
+            </Link>
+          ))}
+        </TabStrip>
       )}
       {children}
     </div>

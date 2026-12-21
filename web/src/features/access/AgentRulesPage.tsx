@@ -2,9 +2,10 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { queries } from "../../data/queries";
-import { ErrorText, Page } from "../../ui/kit";
+import { ErrorText, Page, Panel, SectionHead } from "../../ui/kit";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import { AgentMatrix } from "./AgentMatrix";
+import { accessQueries } from "./data";
 import { ShadowNote } from "./ShadowNote";
 
 // Settings › Agent rules (ADR 0080, 6c): the most any of the
@@ -13,13 +14,8 @@ import { ShadowNote } from "./ShadowNote";
 // approver first. Trusted tokens (CI) can bypass them: a person sets
 // that here; no token exempts itself.
 
-export const agentRulesQuery = {
-  queryKey: ["access", "agent-rules"],
-  queryFn: () => body(api.GET("/api/v1/agent-rules")),
-};
-
 export function AgentRulesPage() {
-  const saved = useSuspenseQuery(agentRulesQuery).data;
+  const saved = useSuspenseQuery(accessQueries.agentRules()).data;
   const save = useAction(
     (settings: NonNullable<typeof saved.settings>) =>
       body(api.PUT("/api/v1/agent-rules", { body: { settings } })),
@@ -31,6 +27,10 @@ export function AgentRulesPage() {
       <OrgSettingsBar />
       <Page>
         <ShadowNote />
+        <p className="max-w-[760px] text-sec">
+          The most any agent or token may do here, whatever its owner may. With
+          ask on, an approver decides each change first.
+        </p>
         <AgentMatrix
           saved={saved.settings ?? []}
           pending={save.isPending}
@@ -39,6 +39,7 @@ export function AgentRulesPage() {
             `dock agent rule ${c.area}=${c.level} --kinds ${c.kind}${c.ask ? " --ask" : " --no-ask"}`
           }
           onSave={(changed) => save.mutate(changed)}
+          onDiscard={save.reset}
         />
         <Bypass />
       </Page>
@@ -66,51 +67,53 @@ function Bypass() {
   );
   if (tokens.length === 0) return null;
   return (
-    <>
-      <h2 className="font-semibold">Bypass rules</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Token</th>
-            <th>Scope</th>
-            <th>Bypass rules</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tokens.map((t) => (
-            <tr key={t.id}>
-              <td className="py-1.5">{t.name}</td>
-              <td className="py-1.5 text-mut">
-                {t.scope}
-                {t.project &&
-                  ` on ${t.project}${t.environment ? `/${t.environment}` : ""}`}
-              </td>
-              <td className="py-0">
-                <label
-                  className="inline-flex min-h-[24px] min-w-[24px] cursor-pointer items-center justify-center"
-                  title={
-                    t.rules_bypass
-                      ? `dock token bypass ${t.name} off`
-                      : "Exempting a token is done here, signed in: the CLI acts with a token, which the rules cap"
-                  }
-                >
-                  <input
-                    type="checkbox"
-                    className="accent-fg"
-                    aria-label={`${t.name} bypasses the agent rules`}
-                    checked={!!t.rules_bypass}
-                    disabled={set.isPending}
-                    onChange={(e) =>
-                      set.mutate({ name: t.name, bypass: e.target.checked })
-                    }
-                  />
-                </label>
-              </td>
+    <section aria-labelledby="bypass">
+      <SectionHead id="bypass">Tokens these rules skip</SectionHead>
+      <Panel>
+        <table>
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Scope</th>
+              <th className="text-right">Skip the rules</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {set.error && <ErrorText error={set.error} />}
-    </>
+          </thead>
+          <tbody>
+            {tokens.map((t) => (
+              <tr key={t.id}>
+                <td className="py-1.5">{t.name}</td>
+                <td className="py-1.5 text-mut">
+                  {t.scope}
+                  {t.project &&
+                    ` on ${t.project}${t.environment ? `/${t.environment}` : ""}`}
+                </td>
+                <td className="py-0 text-right">
+                  <label
+                    className="inline-flex min-h-[24px] min-w-[24px] cursor-pointer items-center justify-center"
+                    title={
+                      t.rules_bypass
+                        ? `dock token bypass ${t.name} off`
+                        : "Exempting a token is done here, signed in: the CLI acts with a token, which the rules cap"
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      className="accent-fg"
+                      aria-label={`${t.name} bypasses the agent rules`}
+                      checked={!!t.rules_bypass}
+                      disabled={set.isPending}
+                      onChange={(e) =>
+                        set.mutate({ name: t.name, bypass: e.target.checked })
+                      }
+                    />
+                  </label>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+      <ErrorText error={set.error} />
+    </section>
   );
 }

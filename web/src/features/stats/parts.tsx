@@ -12,7 +12,7 @@ export function RangeSwitch<R extends string>({
   onChange: (range: R) => void;
 }) {
   return (
-    <fieldset className="seg" aria-label="Time range">
+    <fieldset className="seg -mr-[9px]" aria-label="Time range">
       {options.map((r) => (
         <button
           key={r}

@@ -1,19 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useIsAdmin } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
-import { since } from "../../ui/format";
-import {
-  Act,
-  Button,
-  Confirm,
-  ErrorText,
-  MoreItem,
-  MoreMenu,
-  Page,
-  Panel,
-} from "../../ui/kit";
-import { useValidation } from "../create/form";
+import { Dialog } from "../../ui/Dialog";
+import { ago } from "../../ui/format";
+import { Button, Confirm, MoreItem, MoreMenu, Page, Panel } from "../../ui/kit";
+import { Field, Fields, Footer, invalid, useValidation } from "../create/form";
 import {
   orgQueries,
   useDeleteRegistryCredential,
@@ -45,32 +37,23 @@ export function RegistriesPage() {
 
 function Registries() {
   const creds = useSuspenseQuery(orgQueries.registryCredentials()).data;
-  const [host, setHost] = useState("");
-  const [username, setUsername] = useState("");
-  const password = useRef<HTMLInputElement>(null);
-  const [adding, setAdding] = useState(false);
-  useShortcuts([
-    { key: "n", label: "add registry login", run: () => setAdding(true) },
-  ]);
+  const [form, setForm] = useState<{ host: string; username: string }>();
+  const add = () => setForm({ host: "", username: "" });
+  useShortcuts([{ key: "n", label: "add registry login", run: add }]);
   return (
     <>
       <OrgSettingsBar
         actions={
-          !adding && (
-            <Button primary onClick={() => setAdding(true)}>
-              Add registry login <kbd>N</kbd>
-            </Button>
-          )
+          <Button primary onClick={add}>
+            Add registry login <kbd>N</kbd>
+          </Button>
         }
       />
       <Page>
         {creds.length === 0 ? (
-          !adding && (
-            <p className="text-mut">
-              No registry logins. Deploys pull every image anonymously. Add one
-              with Add registry login.
-            </p>
-          )
+          <p className="text-mut">
+            No registry logins. Deploys pull every image anonymously.
+          </p>
         ) : (
           <Panel>
             <table>
@@ -78,7 +61,7 @@ function Registries() {
                 <tr>
                   <th>Host</th>
                   <th>Username</th>
-                  <th>Updated</th>
+                  <th className="max-sm:hidden">Updated</th>
                   <th />
                 </tr>
               </thead>
@@ -90,31 +73,17 @@ function Registries() {
                     username={c.username}
                     updated={c.updated_at}
                     by={c.updated_by}
-                    onReplace={() => {
-                      setAdding(true);
-                      setHost(c.host);
-                      setUsername(c.username);
-                      password.current?.focus();
-                    }}
+                    onReplace={() =>
+                      setForm({ host: c.host, username: c.username })
+                    }
                   />
                 ))}
               </tbody>
             </table>
           </Panel>
         )}
-        {adding && (
-          <CredentialForm
-            host={host}
-            username={username}
-            password={password}
-            onHost={setHost}
-            onUsername={setUsername}
-            onClose={() => {
-              setAdding(false);
-              setHost("");
-              setUsername("");
-            }}
-          />
+        {form && (
+          <CredentialDialog {...form} onClose={() => setForm(undefined)} />
         )}
       </Page>
     </>
@@ -138,10 +107,15 @@ function CredentialRow({
   const [asking, setAsking] = useState(false);
   return (
     <tr>
-      <td className="py-2 font-mono">{host}</td>
+      <td className="py-2 font-mono">
+        {host}
+        <span className="block font-sans text-2xs text-mut sm:hidden">
+          updated {ago(updated)}
+        </span>
+      </td>
       <td className="py-2 font-mono">{username}</td>
-      <td className="py-2 text-faint" title={by}>
-        {since(updated)}
+      <td className="py-2 text-faint max-sm:hidden" title={by}>
+        {ago(updated)}
       </td>
       <td className="w-full py-1.5 text-right whitespace-nowrap">
         <span className="inline-flex gap-2">
@@ -183,91 +157,93 @@ function CredentialRow({
   );
 }
 
-function CredentialForm({
-  host,
-  username,
-  password,
-  onHost,
-  onUsername,
+function CredentialDialog({
+  host: replacing,
+  username: current,
   onClose,
 }: {
+  /** The login to replace; "" for a new one. */
   host: string;
   username: string;
-  password: React.RefObject<HTMLInputElement | null>;
-  onHost: (v: string) => void;
-  onUsername: (v: string) => void;
   onClose: () => void;
 }) {
   const set = useSetRegistryCredential();
+  const [typed, setHost] = useState(replacing);
+  const [username, setUsername] = useState(current);
   const [secret, setSecret] = useState("");
+  const host = typed.trim();
   const v = useValidation();
-  const mark = (empty: boolean) =>
-    v.required(empty, "missing") ? "border-fail" : "";
+  const hostError = v.required(!host, "Enter the registry's host.");
+  const userError = v.required(!username, "Enter a username.");
+  const secretError = v.required(!secret, "Enter a password or token.");
   return (
-    <form
-      ref={v.form}
-      aria-label="Add registry credentials"
-      className="flex flex-wrap items-center gap-2.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!v.check(!!host.trim() && !!username && !!secret)) return;
-        set.mutate(
-          { host: host.trim(), username, password: secret },
-          {
-            onSuccess: () => {
-              setSecret("");
-              onClose();
-            },
-          },
-        );
-      }}
+    <Dialog
+      title={
+        replacing ? `Replace the login for ${replacing}` : "Add registry login"
+      }
+      onClose={onClose}
     >
-      <input
-        aria-label="Host"
-        placeholder="ghcr.io"
-        value={host}
-        onChange={(e) => onHost(e.target.value)}
-        spellCheck={false}
-        aria-invalid={!!mark(!host.trim())}
-        className={`field w-48 font-mono ${mark(!host.trim())}`}
-      />
-      <input
-        aria-label="Username"
-        placeholder="username"
-        value={username}
-        onChange={(e) => onUsername(e.target.value)}
-        spellCheck={false}
-        autoComplete="off"
-        aria-invalid={!!mark(!username)}
-        className={`field w-40 font-mono ${mark(!username)}`}
-      />
-      <input
-        ref={password}
-        aria-label="Password or token"
-        placeholder="password or token"
-        type="password"
-        value={secret}
-        onChange={(e) => setSecret(e.target.value)}
-        autoComplete="new-password"
-        aria-invalid={!!mark(!secret)}
-        className={`field min-w-0 flex-[1_1_180px] font-mono ${mark(!secret)}`}
-      />
-      <Act
-        type="submit"
-        cli={`dock registry login ${host.trim() || "HOST"} -u ${username || "NAME"} --password-stdin`}
-        disabled={set.isPending}
+      <form
+        ref={v.form}
+        className="flex flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!v.check(!!host && !!username && !!secret)) return;
+          set.mutate(
+            { host, username, password: secret },
+            { onSuccess: onClose },
+          );
+        }}
       >
-        Save
-      </Act>
-      <Button onClick={onClose}>Cancel</Button>
-      <span role="alert" className="text-xs text-fail">
-        {v.problem([
-          !host.trim() && "a host",
-          !username && "a username",
-          !secret && "a password or token",
-        ])}
-      </span>
-      <ErrorText error={set.error} />
-    </form>
+        <Fields>
+          {!replacing && (
+            <Field label="Host" error={hostError}>
+              <input
+                placeholder="ghcr.io"
+                value={typed}
+                onChange={(e) => setHost(e.target.value)}
+                spellCheck={false}
+                aria-invalid={!!hostError}
+                className={`field w-full font-mono ${invalid(hostError)}`}
+              />
+            </Field>
+          )}
+          <Field label="Username" error={userError}>
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={!!userError}
+              className={`field w-full font-mono ${invalid(userError)}`}
+            />
+          </Field>
+          <Field
+            label="Password"
+            note="Or an access token. Never shown again."
+            error={secretError}
+          >
+            <input
+              data-autofocus={replacing ? true : undefined}
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              autoComplete="new-password"
+              aria-invalid={!!secretError}
+              className={`field w-full font-mono ${invalid(secretError)}`}
+            />
+          </Field>
+        </Fields>
+        <Footer
+          submit={replacing ? "Replace login" : "Add login"}
+          pending={set.isPending}
+          error={set.error}
+          cli={[
+            `dock registry login ${host || "HOST"} -u ${username || "NAME"} --password-stdin`,
+          ]}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
   );
 }

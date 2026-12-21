@@ -146,7 +146,9 @@ export function SourceSection({
             canEdit={canEdit}
             value={
               <span className="text-mut">
-                none, it deploys what Deploy sends
+                {imageSet
+                  ? "none, it deploys the image above"
+                  : "none, it builds what dock deploy sends"}
               </span>
             }
             edit={(close) => (
@@ -509,17 +511,16 @@ function EditFoot({
 }) {
   return (
     <span className="mt-2 flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 text-xs">
-        <ErrorText error={error} />
-      </span>
-      <Button small onClick={onCancel}>
-        Cancel <kbd>Esc</kbd>
-      </Button>
       {submit && (
         <Act small primary type="submit" disabled={pending} cli={cli}>
-          {submit} <kbd>↵</kbd>
+          {submit}
         </Act>
       )}
+      <Button small onClick={onCancel}>
+        Cancel
+      </Button>
+      <span className="text-xs text-mut">Applies at once.</span>
+      <ErrorText error={error} />
     </span>
   );
 }

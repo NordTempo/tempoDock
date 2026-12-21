@@ -15,11 +15,12 @@ import type {
   Variable,
   Volume,
 } from "../data/types";
+import { ProjectHeader } from "../features/overview/ProjectHeader";
 import { EnvServer } from "../features/servers/parts";
 import { imageLabel, shortImage } from "../features/service/releases";
 import { useOrg } from "../shell/location";
 import { limits } from "../ui/format";
-import { Glyph, Page, PageBar, Panel } from "../ui/kit";
+import { Glyph, Page, Panel } from "../ui/kit";
 import { serviceState, toneText } from "../ui/status";
 
 type CompareSearch = {
@@ -67,7 +68,6 @@ function defaultPair(envs: EnvironmentView[]) {
 }
 
 function Compare() {
-  const org = useOrg();
   const { project } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -101,26 +101,15 @@ function Compare() {
 
   return (
     <>
-      <PageBar
-        parent={
-          <Link
-            to="/$org/$project"
-            params={{ org, project }}
-            className="hover:text-fg"
-          >
-            {project}
-          </Link>
-        }
-        title="Compare"
-        after={
-          <span className="flex items-center gap-1.5 text-xs text-mut">
+      <ProjectHeader project={project} environment={toName} tab="compare" />
+      <Page gap="gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="flex items-center gap-1.5">
             {pick("From environment", fromName, "from")}
             <span className="text-faint">→</span>
             {pick("To environment", toName, "to")}
           </span>
-        }
-        actions={
-          <span className="flex flex-wrap items-center gap-4 text-xs">
+          <span className="ml-auto flex flex-wrap items-center gap-4 text-xs">
             {isAdmin && (
               <label className="flex items-center gap-1.5">
                 <input
@@ -155,9 +144,7 @@ function Compare() {
               Only differences
             </label>
           </span>
-        }
-      />
-      <Page>
+        </div>
         {pair ? (
           <CompareTable
             project={project}
@@ -226,7 +213,7 @@ function CompareTable({
     <>
       <Panel>
         <table className="table-fixed">
-          <thead>
+          <thead className="max-sm:hidden">
             <tr>
               <th className="w-[120px]">Service</th>
               <th className="w-[24%] pl-4">
@@ -241,8 +228,11 @@ function CompareTable({
           </thead>
           <tbody>
             {shown.map(({ name, a, b, diffs }) => (
-              <tr key={name}>
-                <td className="py-2.5 font-medium">{name}</td>
+              <tr
+                key={name}
+                className="max-sm:grid max-sm:grid-cols-2 max-sm:border-b max-sm:border-line max-sm:py-2 max-sm:*:border-0 max-sm:*:px-0 max-sm:*:py-1"
+              >
+                <td className="py-2.5 font-medium max-sm:col-span-2">{name}</td>
                 <td className="py-2.5 pl-4">
                   <Side
                     view={a}
@@ -253,7 +243,7 @@ function CompareTable({
                 <td className="py-2.5 pl-4">
                   <Side view={b} project={project} diff={false} />
                 </td>
-                <td className="py-2.5 pl-4 whitespace-normal">
+                <td className="py-2.5 pl-4 whitespace-normal max-sm:col-span-2">
                   {diffs.length === 0 ? (
                     <span className="text-mut">same</span>
                   ) : (

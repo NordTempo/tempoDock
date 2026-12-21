@@ -131,7 +131,7 @@ export function BotsView({
           <Fact label="Share of requests">
             {totals.requests > 0
               ? `${Math.round((totals.bots / totals.requests) * 100)}%`
-              : "—"}
+              : "-"}
           </Fact>
           <Fact label="From AI companies">{count(totals.ai)}</Fact>
           <Fact label="Left out of visits">{count(totals.left)}</Fact>
@@ -146,15 +146,6 @@ export function BotsView({
           never run the script included. None of them reach the site's visits.
         </p>
       </div>
-
-      <CrawlerRules
-        project={project}
-        site={site}
-        rules={rules}
-        requests={requests}
-        companies={data.companies ?? []}
-        canEdit={canEdit}
-      />
 
       <RequestDays days={days} />
 
@@ -217,6 +208,15 @@ export function BotsView({
         </div>
       </section>
 
+      <CrawlerRules
+        project={project}
+        site={site}
+        rules={rules}
+        requests={requests}
+        companies={data.companies ?? []}
+        canEdit={canEdit}
+      />
+
       <section aria-labelledby="left-out" className="flex flex-col gap-1.5">
         <h3 id="left-out" className="text-sm font-semibold">
           Left out of visits
@@ -250,10 +250,10 @@ function Readers({ rows }: { rows: BotRequests[] }) {
         <thead>
           <tr>
             <th>Bot</th>
-            <th>Does</th>
+            <th className="max-sm:hidden">Does</th>
             <th className="w-24 text-right">Requests</th>
-            <th className="w-20 text-right">Sent</th>
-            <th className="w-32 text-right">At the proxy</th>
+            <th className="w-20 text-right max-sm:hidden">Sent</th>
+            <th className="w-32 text-right max-sm:hidden">At the proxy</th>
           </tr>
         </thead>
         <tbody>
@@ -269,14 +269,19 @@ function Readers({ rows }: { rows: BotRequests[] }) {
                   {r.bot.operator && (
                     <span className="text-mut"> · {r.bot.operator}</span>
                   )}
+                  <span className="block truncate text-xs text-mut sm:hidden">
+                    {kindWords[r.bot.kind]} <ProxyCell row={r} />
+                  </span>
                 </span>
               </td>
-              <td className="whitespace-nowrap text-mut">
+              <td className="whitespace-nowrap text-mut max-sm:hidden">
                 {kindWords[r.bot.kind]}
               </td>
               <td className="text-right">{count(r.requests)}</td>
-              <td className="text-right text-mut">{size(r.bytes)}</td>
-              <td className="whitespace-nowrap text-right">
+              <td className="text-right text-mut max-sm:hidden">
+                {size(r.bytes)}
+              </td>
+              <td className="whitespace-nowrap text-right max-sm:hidden">
                 <ProxyCell row={r} />
               </td>
             </tr>
@@ -379,13 +384,15 @@ function CrawlerRules({
     const s = summary(match);
     return (
       <tr key={key}>
-        <td className="max-w-0 truncate">
+        <td className="whitespace-normal sm:max-w-0 sm:truncate">
           {label}
           {s.names && (
             <span className="hidden text-mut sm:inline"> · {s.names}</span>
           )}
         </td>
-        <td className="whitespace-nowrap text-right text-mut">{s.done}</td>
+        <td className="whitespace-nowrap text-right text-mut max-sm:hidden">
+          {s.done}
+        </td>
         <td className="w-48 whitespace-nowrap text-right">
           {canEdit ? (
             <span className="seg">
@@ -425,7 +432,7 @@ function CrawlerRules({
     <section aria-labelledby="rules" className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 id="rules" className="text-sm font-semibold">
-          At the proxy
+          What bots may do
         </h3>
         <span className="text-xs text-mut">
           Slow: 60 requests a minute per server, then 429. Block: 403,
@@ -489,7 +496,7 @@ function LeftOutTable({ rows }: { rows: LeftOut[] }) {
         <thead>
           <tr>
             <th>From</th>
-            <th>Why</th>
+            <th className="max-sm:hidden">Why</th>
             <th className="w-24 text-right">Page loads</th>
           </tr>
         </thead>
@@ -506,9 +513,12 @@ function LeftOutTable({ rows }: { rows: LeftOut[] }) {
                   {r.bot?.operator && (
                     <span className="text-mut"> · {r.bot.operator}</span>
                   )}
+                  <span className="block truncate text-xs text-mut sm:hidden">
+                    {reasonWords[r.reason]}
+                  </span>
                 </span>
               </td>
-              <td className="whitespace-nowrap text-mut">
+              <td className="whitespace-nowrap text-mut max-sm:hidden">
                 {reasonWords[r.reason]}
               </td>
               <td className="text-right">{count(r.hits)}</td>

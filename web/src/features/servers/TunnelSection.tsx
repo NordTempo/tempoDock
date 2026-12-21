@@ -51,7 +51,7 @@ function Managed({ server: s, tunnel: t }: { server: Server; tunnel: Tunnel }) {
   const oldOne = t.adopted && connectors.length > 1;
   return (
     <>
-      <dl className="props max-w-[960px] grid-cols-[140px_minmax(0,1fr)]">
+      <dl className="props max-w-[960px] sm:grid-cols-[140px_minmax(0,1fr)]">
         <Fact label="Tunnel">
           {t.hostname ? (
             <span className="font-mono">{t.hostname}</span>

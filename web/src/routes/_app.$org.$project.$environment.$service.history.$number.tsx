@@ -16,7 +16,7 @@ import {
   useReleases,
   useService,
 } from "../data/queries";
-import type { LogLine, Release } from "../data/types";
+import type { LogLine, Release, ServiceView } from "../data/types";
 import { openDeploy } from "../features/deploy/start";
 import { shortSha, useGitDeploy } from "../features/git/api";
 import { hasFindings, notScanned, summary } from "../features/images/parts";
@@ -52,7 +52,13 @@ import {
   Prop,
   SectionHead,
 } from "../ui/kit";
-import { failurePhrase, inFlight, releaseWhat } from "../ui/status";
+import {
+  failurePhrase,
+  inFlight,
+  releaseWhat,
+  servingState,
+  toneText,
+} from "../ui/status";
 
 // One release: why it failed (or how far it got) and its steps first,
 // then the fix that fits with its buttons (the rest in "···"), then who
@@ -185,7 +191,7 @@ function ReleasePage() {
       </nav>
       <section aria-labelledby="release" className="flex flex-col gap-3.5">
         <h2 id="release" className="text-xl leading-tight font-semibold">
-          <Title release={release} />
+          <Title release={release} service={service} />
         </h2>
         {failed && (
           <p className="text-md leading-normal">
@@ -473,7 +479,13 @@ function DeployAgain({
   );
 }
 
-function Title({ release }: { release: Release }) {
+function Title({
+  release,
+  service,
+}: {
+  release: Release;
+  service: ServiceView["service"];
+}) {
   const r = <span className="font-mono font-medium">r{release.number}</span>;
   switch (release.status) {
     case "failed":
@@ -482,12 +494,25 @@ function Title({ release }: { release: Release }) {
           <span className="text-fail">✕</span> {r} {failurePhrase(release)}
         </>
       );
-    case "active":
+    case "active": {
+      const state = servingState(service);
       return (
         <>
-          <span className="text-ok">●</span> {r} is serving
+          <span className={toneText[state.tone]}>
+            <Glyph char={state.glyph ?? "●"} />
+          </span>{" "}
+          {r}{" "}
+          {state.tone === "ok" ? (
+            "is serving"
+          ) : (
+            <>
+              went live, now{" "}
+              <span className={toneText[state.tone]}>{state.label}</span>
+            </>
+          )}
         </>
       );
+    }
     case "superseded":
       return <>{r} was replaced</>;
     case "canceled":

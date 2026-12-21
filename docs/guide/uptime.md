@@ -22,7 +22,7 @@ probe could reach it. Removing the domain removes its check; you can
 remove an auto check like any other (Dock doesn't add it again) or replace
 it with your own. Uptime checks aren't part of `dock.toml`, so `dock apply`
 and `dock project export` leave them alone. For domains verified before
-this, **Check all domains** in its Settings › Health and uptime (or
+this, **Check N more domains** in its Settings › Health and uptime (or
 `dock uptime domains`) adds the missing checks.
 
 - A probe is one `GET`, redirects not followed. Up means the expected

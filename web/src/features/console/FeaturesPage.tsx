@@ -25,7 +25,8 @@ const about: Record<
 > = {
   scanning: {
     label: "Vulnerability scanning",
-    detail: "jobs only while nothing deploys; the database updates daily",
+    detail:
+      "Known vulnerabilities in every image, scanned while nothing deploys",
     data: "the vulnerability database",
     cli: (on, remove) =>
       on
@@ -34,7 +35,7 @@ const about: Record<
   },
   analytics: {
     label: "Analytics",
-    detail: "the store for sites' page views, events, errors and replays",
+    detail: "Page views, events, errors and replays from your sites",
     data: "every site's events, replays and errors",
     cli: (on, remove) =>
       on
@@ -43,7 +44,7 @@ const about: Record<
   },
   tracing: {
     label: "Tracing",
-    detail: "spans and app metrics from services that send them",
+    detail: "Traces and app metrics from services that send them",
     data: null,
     gone: "its spans go with the trace store",
     cli: (on) => (on ? "dock tracing on" : "dock tracing off"),
@@ -75,12 +76,11 @@ export function FeaturesPage() {
           <table>
             <thead>
               <tr>
-                <th>Feature</th>
-                <th>Runs on</th>
-                <th className="text-right">Memory</th>
-                <th className="text-right">Disk</th>
-                <th />
-                <th className="w-full" />
+                <th className="w-full">Feature</th>
+                <th className="max-sm:hidden">Runs on</th>
+                <th className="text-right max-sm:hidden">Memory</th>
+                <th className="text-right max-sm:hidden">Disk</th>
+                <th className="text-right">On</th>
               </tr>
             </thead>
             <tbody>
@@ -142,21 +142,31 @@ function FeatureRows({
 }) {
   const a = about[f.key];
   const disk = f.disk_bytes ?? null;
+  const memory =
+    f.enabled && f.memory_bytes != null
+      ? size(f.memory_bytes)
+      : `up to ${size(f.memory_limit_bytes)}`;
   return (
     <tr>
-      <td className="whitespace-nowrap">{a.label}</td>
-      <td className="font-mono whitespace-nowrap text-sec">
+      <td className="py-2.5 whitespace-normal">
+        {a.label}
+        <span className="block text-xs text-mut">{a.detail}</span>
+        <span className="block text-xs text-mut sm:hidden">
+          {memory} memory
+          {disk != null && `, ${size(disk)} disk`}
+        </span>
+        {!asking && <ErrorText error={error} />}
+      </td>
+      <td className="font-mono whitespace-nowrap text-sec max-sm:hidden">
         {f.servers?.join(", ") || "·"}
       </td>
-      <td className="text-right font-mono whitespace-nowrap">
-        {f.enabled && f.memory_bytes != null
-          ? size(f.memory_bytes)
-          : `up to ${size(f.memory_limit_bytes)}`}
+      <td className="text-right whitespace-nowrap tabular-nums max-sm:hidden">
+        {memory}
       </td>
-      <td className="text-right font-mono whitespace-nowrap">
+      <td className="text-right whitespace-nowrap tabular-nums max-sm:hidden">
         {disk == null ? <span className="text-faint">·</span> : size(disk)}
       </td>
-      <td>
+      <td className="text-right">
         <CliHint cli={a.cli(!f.enabled, false)} className="act">
           <Switch
             label={a.label}
@@ -165,15 +175,6 @@ function FeatureRows({
             onClick={onSwitch}
           />
         </CliHint>
-      </td>
-      <td className="text-mut">
-        {f.enabled ? a.detail : "off"}
-        {!asking && error && (
-          <>
-            {" "}
-            <ErrorText error={error} />
-          </>
-        )}
         {asking && (
           <Confirm
             title={`Turn ${a.label.toLowerCase()} off?`}

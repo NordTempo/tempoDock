@@ -20,12 +20,15 @@ export function StatusView({ info }: { info: DataInfo }) {
   switch (info.status) {
     case "setup_needed":
       return (
-        <State glyph="○" tone="text-(--g-dim)" title="Data access is off">
+        <State
+          glyph="○"
+          tone="text-(--g-dim)"
+          title="Browse and query this database here"
+        >
           <p className="max-w-[640px] text-(--g-dim)">
-            {words.product} reads this database through its own {login.kind},{" "}
-            {login.names}. Setup creates them with {words.owner}; their{" "}
-            {login.secret} stay in {words.product} and never reach the app or
-            the browser.
+            Setup adds {words.product}'s own {login.kind}, {login.names}, with{" "}
+            {words.owner}. Nothing restarts, and their {login.secret} never
+            leave {words.product}.
           </p>
           {access.manage ? (
             <div className="flex items-start gap-3">
@@ -119,7 +122,7 @@ function State({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 p-5">
+    <section className="flex flex-col gap-3 py-1">
       <h2 className="text-[14px] font-semibold">
         <span className={tone} aria-hidden>
           {glyph}

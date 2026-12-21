@@ -187,10 +187,10 @@ function Planner({ detail }: { detail: ServerDetail }) {
               <thead>
                 <tr>
                   <th>Environment</th>
-                  <th>Kind</th>
+                  <th className="max-sm:hidden">Kind</th>
                   <th>To</th>
-                  <th className="text-right">Data</th>
-                  <th>Check</th>
+                  <th className="text-right max-sm:hidden">Data</th>
+                  <th className="max-sm:hidden">Check</th>
                 </tr>
               </thead>
               <tbody>
@@ -282,16 +282,28 @@ function PlanRow({
   disabled: boolean;
   onTarget: (to: string) => void;
 }) {
+  const check = it.problem ? (
+    <span className="text-fail">{it.problem}</span>
+  ) : (
+    <span className="text-ok">ready</span>
+  );
   return (
     <tr>
-      <td className="font-mono">
-        {it.org}/{it.project}/{it.environment}
+      <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <span className="font-mono">
+          {it.org}/{it.project}/{it.environment}
+        </span>
+        <span className="block text-2xs text-mut sm:hidden">
+          {kindLabel[it.kind]}
+          {it.stateful && it.data_bytes ? `, ${size(it.data_bytes)}` : ""} ·{" "}
+          {check}
+        </span>
       </td>
-      <td>{kindLabel[it.kind]}</td>
+      <td className="max-sm:hidden">{kindLabel[it.kind]}</td>
       <td>
         <select
           aria-label={`Server for ${it.project}/${it.environment}`}
-          className="field py-[2px]"
+          className="field py-[2px] max-sm:w-32"
           value={it.to}
           disabled={disabled}
           onChange={(e) => onTarget(e.target.value)}
@@ -308,16 +320,10 @@ function PlanRow({
           })}
         </select>
       </td>
-      <td className="text-right font-mono text-mut">
+      <td className="text-right font-mono text-mut max-sm:hidden">
         {it.stateful && it.data_bytes ? size(it.data_bytes) : "·"}
       </td>
-      <td className="w-full whitespace-normal">
-        {it.problem ? (
-          <span className="text-fail">{it.problem}</span>
-        ) : (
-          <span className="text-ok">ready</span>
-        )}
-      </td>
+      <td className="w-full whitespace-normal max-sm:hidden">{check}</td>
     </tr>
   );
 }
@@ -412,11 +418,11 @@ function Items({ drain }: { drain: ServerDrain }) {
         <thead>
           <tr>
             <th>Environment</th>
-            <th>To</th>
+            <th className="max-sm:hidden">To</th>
             <th>Status</th>
-            <th>Step</th>
-            <th className="text-right">Copied</th>
-            <th className="text-right">Held</th>
+            <th className="max-sm:hidden">Step</th>
+            <th className="text-right max-sm:hidden">Copied</th>
+            <th className="text-right max-sm:hidden">Held</th>
           </tr>
         </thead>
         <tbody>
@@ -426,24 +432,36 @@ function Items({ drain }: { drain: ServerDrain }) {
                 (n, s) => n + s.copied_bytes,
                 0,
               ) ?? 0;
+            const step =
+              it.status === "failed" || it.status === "skipped" ? (
+                <span className="text-fail">{it.error}</span>
+              ) : (
+                stepWords(it)
+              );
             return (
               <tr key={`${it.org}/${it.project}/${it.environment}`}>
-                <td className="font-mono">
-                  {it.org}/{it.project}/{it.environment}
+                <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+                  <span className="font-mono">
+                    {it.org}/{it.project}/{it.environment}
+                  </span>
+                  <span className="block text-2xs text-mut sm:hidden">
+                    to {it.to}
+                    {step && <> · {step}</>}
+                    {copied > 0 && ` · ${size(copied)} copied`}
+                    {it.move &&
+                      heldFor(it.move) &&
+                      ` · held ${heldFor(it.move)}`}
+                  </span>
                 </td>
-                <td className="font-mono">{it.to}</td>
+                <td className="font-mono max-sm:hidden">{it.to}</td>
                 <td className={itemTone[it.status]}>{it.status}</td>
-                <td className="w-full whitespace-normal text-mut">
-                  {it.status === "failed" || it.status === "skipped" ? (
-                    <span className="text-fail">{it.error}</span>
-                  ) : (
-                    stepWords(it)
-                  )}
+                <td className="w-full whitespace-normal text-mut max-sm:hidden">
+                  {step}
                 </td>
-                <td className="text-right font-mono text-mut">
+                <td className="text-right font-mono text-mut max-sm:hidden">
                   {copied ? size(copied) : "·"}
                 </td>
-                <td className="text-right font-mono text-mut">
+                <td className="text-right font-mono text-mut max-sm:hidden">
                   {(it.move && heldFor(it.move)) || "·"}
                 </td>
               </tr>
@@ -493,19 +511,24 @@ function Forwards({ drain }: { drain: ServerDrain }) {
             <tr>
               <th>Service</th>
               <th>Now on</th>
-              <th>Port</th>
-              <th>Since</th>
+              <th className="max-sm:hidden">Port</th>
+              <th className="max-sm:hidden">Since</th>
             </tr>
           </thead>
           <tbody>
             {(drain.forwards ?? []).map((f) => (
               <tr key={f.port}>
-                <td className="font-mono">
+                <td className="font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                   {f.project}/{f.environment}/{f.service}
+                  <span className="block text-2xs text-mut sm:hidden">
+                    port {f.port} · since {ago(f.since)}
+                  </span>
                 </td>
                 <td className="font-mono">{f.now_on}</td>
-                <td className="font-mono text-mut">{f.port}</td>
-                <td className="w-full text-mut">{ago(f.since)}</td>
+                <td className="font-mono text-mut max-sm:hidden">{f.port}</td>
+                <td className="w-full text-mut max-sm:hidden">
+                  {ago(f.since)}
+                </td>
               </tr>
             ))}
           </tbody>

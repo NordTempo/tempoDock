@@ -57,10 +57,12 @@ export function UpdateMany({
   targets: all,
   label,
   small,
+  primary,
 }: {
   targets: readonly UpdateTarget[];
   label: string;
   small?: boolean;
+  primary?: boolean;
 }) {
   const session = useSession();
   const deploy = useDeployImage();
@@ -101,6 +103,7 @@ export function UpdateMany({
     <>
       <Act
         small={small}
+        primary={primary}
         cli={cli}
         onClick={() => {
           setStarted(new Set());
@@ -124,9 +127,11 @@ export function UpdateMany({
           onConfirm={run}
           onCancel={() => setAsking(false)}
         >
-          Deploys each the newest image of the tag it follows. Same tag, so data
-          stays as it is; a service with a volume restarts, so its connections
-          drop for a moment.
+          {one
+            ? "Deploys the newest image of the tag it follows."
+            : "Deploys each the newest image of the tag it follows."}{" "}
+          Same tag, so data stays as it is; a service with a volume restarts, so
+          its connections drop for a moment.
           <ul className="mt-2 flex flex-col font-mono">
             {targets.slice(0, LIST_CAP).map((t) => (
               <li key={keyOf(t)}>

@@ -36,11 +36,9 @@ export function TokensPage() {
     <>
       <OrgSettingsBar
         actions={
-          !creating && (
-            <Button primary onClick={() => setCreating(true)}>
-              Create token <kbd>N</kbd>
-            </Button>
-          )
+          <Button primary onClick={() => setCreating(true)}>
+            Create token <kbd>N</kbd>
+          </Button>
         }
       />
       <Page>
@@ -280,7 +278,6 @@ function CreateToken({
           <span className="text-xs text-faint">Name</span>
           <input
             id={nameId}
-            // biome-ignore lint/a11y/noAutofocus: opened by "Create token"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -389,8 +386,8 @@ function CreateToken({
         </div>
         <p className="text-xs text-mut">
           A read or deploy token gets no database access until it is given a
-          Data panel role: Grants and groups in its row, or Settings › Data
-          access.
+          Data panel role: Roles and groups in its row's menu, or Settings ›
+          Data access.
         </p>
         <DialogFoot
           className="mt-0"

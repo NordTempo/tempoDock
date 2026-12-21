@@ -1,14 +1,14 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Suspense, useState } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { useIsAdmin, useSession } from "../../data/queries";
 import type { Scope, User } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { Dialog } from "../../ui/Dialog";
 import { ago, day, plural } from "../../ui/format";
 import {
-  Act,
   Button,
   Confirm,
   ErrorText,
@@ -25,7 +25,7 @@ import { notify } from "../../ui/notice";
 import { useGroupMember, useGroups } from "../access/data";
 import { PersonAccess } from "../access/PersonAccess";
 import { ShadowNote } from "../access/ShadowNote";
-import { Saved, useValidation } from "../create/form";
+import { Footer, Saved, useValidation } from "../create/form";
 import {
   orgQueries,
   roleNote,
@@ -98,11 +98,9 @@ function Members() {
       <OrgSettingsBar
         actions={
           <>
-            {!inviting && (
-              <Button primary onClick={() => setInviting(true)}>
-                Invite people <kbd>N</kbd>
-              </Button>
-            )}
+            <Button primary onClick={() => setInviting(true)}>
+              Invite people <kbd>N</kbd>
+            </Button>
             <MoreMenu>
               {(close) => (
                 <MoreItem
@@ -123,7 +121,9 @@ function Members() {
       />
       <Page>
         <div className="@container">
-          <div className="grid items-start gap-8 @min-[1240px]:grid-cols-[minmax(0,1fr)_320px]">
+          <div
+            className={`grid items-start gap-8 ${enforce ? "" : "@min-[1240px]:grid-cols-[minmax(0,1fr)_320px]"}`}
+          >
             <div className="flex min-w-0 flex-col gap-5">
               <ShadowNote />
               {without > 0 && (
@@ -141,11 +141,11 @@ function Members() {
                   </Link>
                 </p>
               )}
-              {inviting && invite.local && (
-                <LocalLinkNote operator={invite.operator} />
-              )}
               {inviting && (
-                <InviteForm
+                <InviteDialog
+                  note={
+                    invite.local && <LocalLinkNote operator={invite.operator} />
+                  }
                   onCreated={(created) => {
                     setInviting(false);
                     setLink(created);
@@ -170,11 +170,14 @@ function Members() {
                     <tr>
                       <th>Person</th>
                       {!enforce && <th>Role</th>}
-                      <th>Groups</th>
-                      <th title="Whether they sign in with a second factor">
+                      <th className="max-sm:hidden">Groups</th>
+                      <th
+                        className="max-sm:hidden"
+                        title="Whether they sign in with a second factor"
+                      >
                         Two-factor
                       </th>
-                      <th className="@max-[900px]:hidden">Access</th>
+                      <th className="@max-[900px]:hidden">Signed in with</th>
                       <th className="@max-[900px]:hidden">Added</th>
                       <th />
                     </tr>
@@ -189,10 +192,7 @@ function Members() {
                         groups={groupsOf(u.id)}
                         allGroups={groups.map((g) => g.name)}
                         enforce={enforce}
-                        selected={person === u.email}
-                        onSelect={() =>
-                          setPerson(person === u.email ? undefined : u.email)
-                        }
+                        onOpen={() => setPerson(u.email)}
                       />
                     ))}
                     {invites.map((i) => (
@@ -207,18 +207,17 @@ function Members() {
                 </table>
               </Panel>
             </div>
-            {person ? (
-              <Suspense fallback={<p className="text-faint">Loading.</p>}>
-                <PersonAccess
-                  email={person}
-                  onClose={() => setPerson(undefined)}
-                />
-              </Suspense>
-            ) : (
-              // Roles only decide until the model enforces (ADR 0080).
-              !enforce && <Roles />
-            )}
+            {/* Roles only decide until the model enforces (ADR 0080). */}
+            {!enforce && <Roles />}
           </div>
+          {person && (
+            <Suspense fallback={null}>
+              <PersonAccess
+                email={person}
+                onClose={() => setPerson(undefined)}
+              />
+            </Suspense>
+          )}
         </div>
       </Page>
     </>
@@ -268,10 +267,13 @@ function Roles() {
   );
 }
 
-function InviteForm({
+function InviteDialog({
+  note,
   onCreated,
   onCancel,
 }: {
+  /** Why the link may not open for them, when it may not. */
+  note: ReactNode;
   onCreated: (link: InviteLinkInfo) => void;
   onCancel: () => void;
 }) {
@@ -292,95 +294,96 @@ function InviteForm({
     "Pick a role: it decides what they can do here.",
   );
   return (
-    <form
-      ref={v.form}
-      noValidate
-      aria-label="Invite someone"
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!v.check(validEmail && !!role) || !role) return;
-        create.mutate(
-          { email: typed, role },
-          {
-            onSuccess: (c) => onCreated(linkInfo(c)),
-          },
-        );
-      }}
-    >
-      <label className="flex max-w-[420px] flex-col gap-1">
-        <span className="text-xs text-sec">Email</span>
-        <input
-          type="email"
-          placeholder="name@company.com"
-          // biome-ignore lint/a11y/noAutofocus: opened by "Invite people"
-          autoFocus
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          aria-invalid={!!emailError}
-          aria-describedby={emailError ? "invite-email-error" : undefined}
-          className={`field ${emailError ? "border-fail" : ""}`}
-        />
-        {emailError && (
-          <span
-            id="invite-email-error"
-            role="alert"
-            className="text-xs text-fail"
-          >
-            {emailError}
-          </span>
-        )}
-      </label>
-      <fieldset
-        className="flex flex-col"
-        aria-describedby={roleError ? "invite-role-error" : undefined}
+    <Dialog title="Invite someone" wide onClose={onCancel}>
+      <form
+        ref={v.form}
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!v.check(validEmail && !!role) || !role) return;
+          create.mutate(
+            { email: typed, role },
+            {
+              onSuccess: (c) => onCreated(linkInfo(c)),
+            },
+          );
+        }}
       >
-        <legend className="mb-1 text-xs text-sec">Role</legend>
-        {roles.map((r) => (
-          <label key={r} className="flex min-h-[24px] items-center gap-2">
-            <input
-              type="radio"
-              name="invite-role"
-              className="accent-fg"
-              value={r}
-              checked={role === r}
-              onChange={() => setRole(r)}
-              aria-invalid={!!roleError}
-            />
-            <span className="w-16 font-medium">{r}</span>{" "}
-            <span className="text-xs text-mut">{roleNote[r]}</span>
-          </label>
-        ))}
-        {roleError && (
-          <span
-            id="invite-role-error"
-            role="alert"
-            className="text-xs text-fail"
-          >
-            {roleError}
-          </span>
-        )}
-      </fieldset>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Act
-          primary
-          type="submit"
-          cli={`dock org invite ${typed || "<email>"} --role ${role ?? "<role>"}`}
-          disabled={create.isPending || !role}
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-sec">Email</span>
+          <input
+            type="email"
+            placeholder="name@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? "invite-email-error" : undefined}
+            className={`field ${emailError ? "border-fail" : ""}`}
+          />
+          {emailError && (
+            <span
+              id="invite-email-error"
+              role="alert"
+              className="text-xs text-fail"
+            >
+              {emailError}
+            </span>
+          )}
+        </label>
+        <fieldset
+          className="flex flex-col"
+          aria-describedby={roleError ? "invite-role-error" : undefined}
         >
-          Create invite link
-        </Act>
-        <Button onClick={onCancel}>Cancel</Button>
-        {!role && <span className="text-xs text-mut">Pick a role first</span>}
-      </div>
-      <ErrorText error={create.error} />
-      {/* Before they press it, not after: whether a mail goes out depends
+          <legend className="mb-1 text-xs text-sec">Role</legend>
+          {roles.map((r) => (
+            <label key={r} className="flex min-h-[24px] items-baseline gap-2">
+              <input
+                type="radio"
+                name="invite-role"
+                className="translate-y-[3px] accent-fg"
+                value={r}
+                checked={role === r}
+                onChange={() => setRole(r)}
+                aria-invalid={!!roleError}
+              />
+              <span className="w-14 flex-none font-medium">{r}</span>
+              <span className="text-xs text-mut">{roleNote[r]}</span>
+            </label>
+          ))}
+          {roleError && (
+            <span
+              id="invite-role-error"
+              role="alert"
+              className="text-xs text-fail"
+            >
+              {roleError}
+            </span>
+          )}
+        </fieldset>
+        {/* Before they press it, not after: whether a mail goes out depends
           on the platform's email (ADR 0079), which members can't see. */}
-      <p className="text-xs text-mut">
-        You get a link to copy, also emailed to them when this Dock sends email.
-        It works once, for this address.
-      </p>
-    </form>
+        <p className="text-xs text-mut">
+          You get a link to copy, also emailed to them when this Dock sends
+          email. It works once, for this address.
+        </p>
+        {note}
+        <Footer
+          className="mt-0"
+          submit="Create invite link"
+          pending={create.isPending}
+          problem={v.problem(
+            [!typed && "an email", !role && "a role"],
+            !validEmail,
+          )}
+          error={create.error}
+          cli={[
+            `dock org invite ${typed || "<email>"} --role ${role ?? "<role>"}`,
+          ]}
+          onClose={onCancel}
+        />
+      </form>
+    </Dialog>
   );
 }
 
@@ -429,8 +432,7 @@ function MemberRow({
   groups,
   allGroups,
   enforce,
-  selected,
-  onSelect,
+  onOpen,
 }: {
   member: User;
   /** The org requires a second factor (ADR 0057): those without can't act here. */
@@ -441,8 +443,8 @@ function MemberRow({
   allGroups: string[];
   /** Groups decide: no role to set, only groups (ADR 0080). */
   enforce: boolean;
-  selected: boolean;
-  onSelect: () => void;
+  /** Shows what they can do, and the roles given to them alone. */
+  onOpen: () => void;
 }) {
   const { id, email, name, role } = member;
   const setRole = useSetMemberRole();
@@ -450,18 +452,37 @@ function MemberRow({
   const remove = useRemoveMember();
   const [asking, setAsking] = useState(false);
   const access = signedIn(member);
+  const groupsField = (
+    <GroupsField
+      email={email}
+      groups={groups}
+      allGroups={allGroups}
+      pending={membership.isPending}
+      onToggle={(group, add) =>
+        membership.mutate({ group, member: email, add })
+      }
+    />
+  );
   return (
     <tr className="*:align-middle">
-      <td className="py-2">
+      <td className="py-2 max-sm:w-full">
         <button
           type="button"
-          className={`text-left ${selected ? "underline" : ""}`}
-          aria-expanded={selected}
-          title="Grants and what they can do"
-          onClick={onSelect}
+          className="text-left hover:underline"
+          title="What they can do"
+          onClick={onOpen}
         >
           <PersonCell name={name} email={email} you={you} />
         </button>
+        <span className="mt-1 flex flex-wrap items-center gap-2 pl-[31px] text-xs sm:hidden">
+          {groupsField}
+          {!member.two_factor && (
+            <span className={required ? "text-warn" : "text-mut"}>
+              no two-factor
+            </span>
+          )}
+          <ErrorText error={membership.error} />
+        </span>
       </td>
       {!enforce && (
         <td className="py-1.5">
@@ -485,19 +506,11 @@ function MemberRow({
           )}
         </td>
       )}
-      <td className="min-w-[150px] py-1.5 @min-[1000px]:min-w-[240px]">
-        <GroupsField
-          email={email}
-          groups={groups}
-          allGroups={allGroups}
-          pending={membership.isPending}
-          onToggle={(group, add) =>
-            membership.mutate({ group, member: email, add })
-          }
-        />
+      <td className="min-w-[150px] py-1.5 max-sm:hidden @min-[1000px]:min-w-[240px]">
+        {groupsField}
         <ErrorText error={membership.error} />
       </td>
-      <td className="py-2">
+      <td className="py-2 max-sm:hidden">
         <TwoFactorState
           on={member.two_factor}
           required={required}
@@ -512,21 +525,33 @@ function MemberRow({
       <td className="py-2 text-faint @max-[900px]:hidden">
         {day(member.created_at)}
       </td>
-      <td className="w-full py-1.5 text-right">
-        {!you && (
-          <MoreMenu label={`More for ${email}`}>
-            {(close) => (
+      <td className="py-1.5 text-right sm:w-full">
+        <MoreMenu label={`More for ${email}`}>
+          {(close) => (
+            <>
               <MoreItem
                 close={close}
-                danger
-                cli={`dock org member remove ${email}`}
-                onClick={() => setAsking(true)}
+                cli={`dock can ${email}`}
+                onClick={onOpen}
               >
-                Remove from the organization…
+                What they can do
               </MoreItem>
-            )}
-          </MoreMenu>
-        )}
+              {!you && (
+                <>
+                  <MoreSeparator />
+                  <MoreItem
+                    close={close}
+                    danger
+                    cli={`dock org member remove ${email}`}
+                    onClick={() => setAsking(true)}
+                  >
+                    Remove from the organization…
+                  </MoreItem>
+                </>
+              )}
+            </>
+          )}
+        </MoreMenu>
         <div className="contents text-left whitespace-normal">
           {asking && (
             <Confirm
@@ -641,7 +666,7 @@ function InviteRow({
   const [renewing, setRenewing] = useState(false);
   return (
     <tr className="*:align-middle">
-      <td className="py-2">
+      <td className="py-2 max-sm:w-full">
         <span className="flex items-center gap-2.5">
           <Avatar />
           <span className="text-mut">
@@ -655,24 +680,25 @@ function InviteRow({
                 }
               />
               <MailNote mail={invite.mail} />
+              <span className="text-xs sm:hidden"> as {role}</span>
             </span>
           </span>
         </span>
       </td>
       {enforce ? (
-        <td className="py-2 text-mut">invited as {role}</td>
+        <td className="py-2 text-mut max-sm:hidden">invited as {role}</td>
       ) : (
         <>
           <td className="py-2 text-mut">{role}</td>
-          <td />
+          <td className="max-sm:hidden" />
         </>
       )}
-      <td />
+      <td className="max-sm:hidden" />
       <td className="py-2 whitespace-nowrap text-faint @max-[900px]:hidden">
         {invite.expired ? "expired" : `until ${day(expires_at)}`}
       </td>
       <td className="@max-[900px]:hidden" />
-      <td className="w-full py-1.5 text-right">
+      <td className="py-1.5 text-right sm:w-full">
         <MoreMenu label={`More for the invite to ${email}`}>
           {(close) => (
             <>

@@ -12,8 +12,10 @@ import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { clockSec } from "../../ui/format";
 import { ErrorText } from "../../ui/kit";
+import { RequestsTools } from "../service/RequestsTools";
 import { RangeSwitch } from "../stats/parts";
 import { ms } from "./format";
+import { TracingOff } from "./TracingOff";
 import { INLINE_SPANS, SpanDetails, Waterfall } from "./Waterfall";
 
 // Requests' Traces view (ADR 0075, mock B): the service's traces, each
@@ -37,22 +39,17 @@ export function TracesView({
   const { data: list } = useSuspenseQuery(tracesQuery(serviceRef, filter));
   const [open, setOpen] = useState<string>();
   const longest = Math.max(1, ...list.traces.map((t) => t.duration_ms));
-  if (list.tracing_off)
-    return (
-      <p className="text-mut">
-        Tracing is off. An operator turns it on with{" "}
-        <code>dock tracing on</code>. Apps with an OpenTelemetry SDK then send
-        their traces with their next deploy.
-      </p>
-    );
+  if (list.tracing_off) return <TracingOff what="Traces" />;
   return (
     <section aria-label="Traces" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+      <RequestsTools>
         <RangeSwitch
           value={filter.range ?? "24h"}
           options={traceRanges}
           onChange={(range) => onFilter({ ...filter, range })}
         />
+      </RequestsTools>
+      <div className="-ml-[9px] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <fieldset className="seg" aria-label="Order">
           <button
             type="button"
@@ -108,13 +105,18 @@ export function TracesView({
           <table className="tabular-nums">
             <thead>
               <tr>
-                <th>At</th>
-                <th>Trace</th>
+                <th className="max-sm:hidden">At</th>
                 <th>Request</th>
                 <th>Duration</th>
                 <th className="text-right">Status</th>
-                <th>Release</th>
-                <th>Kept</th>
+                <th className="max-md:hidden">Release</th>
+                <th className="max-md:hidden" title="Why this trace was kept">
+                  Kept
+                </th>
+                <th className="max-md:hidden">Trace</th>
+                <th>
+                  <span className="sr-only">Open</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -168,34 +170,27 @@ function TraceRow({
         className={`cursor-pointer hover:bg-hover ${open ? "bg-sel" : ""}`}
         onClick={onOpen}
       >
-        <td className="text-mut">{clockSec(t.start)}</td>
-        <td>
+        <td className="text-mut max-sm:hidden">{clockSec(t.start)}</td>
+        <td className="w-full max-w-0 min-w-[130px] truncate font-mono max-sm:break-words max-sm:whitespace-normal">
           <button
             type="button"
             aria-expanded={open}
-            className="font-mono text-mut"
-            onClick={(e) => (e.stopPropagation(), onOpen())}
+            title={t.name}
+            className="max-w-full truncate text-left max-sm:whitespace-normal"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
           >
-            {t.trace.slice(0, 8)}
+            {t.route ? `${t.method ?? ""} ${t.route}`.trim() : t.name}
           </button>
-        </td>
-        <td className="max-w-sm truncate font-mono">
-          {t.route ? (
-            <button
-              type="button"
-              title={`Only ${t.route}`}
-              className="hover:underline"
-              onClick={(e) => (e.stopPropagation(), onRoute(t.route ?? ""))}
-            >
-              {`${t.method ?? ""} ${t.route}`.trim()}
-            </button>
-          ) : (
-            t.name
-          )}
+          <span className="block font-sans text-xs text-mut sm:hidden">
+            {clockSec(t.start)}
+          </span>
         </td>
         <td className="whitespace-nowrap">
           <span
-            className={`mr-2 inline-block h-1.5 rounded-xs align-middle ${t.error ? "bg-fail" : "bg-info/55"}`}
+            className={`mr-2 inline-block h-1.5 rounded-xs align-middle max-sm:hidden ${t.error ? "bg-fail" : "bg-info/55"}`}
             style={{
               width: `${Math.max(2, (t.duration_ms / longest) * 80)}px`,
             }}
@@ -205,13 +200,21 @@ function TraceRow({
         <td className={`text-right ${t.error ? "text-fail" : "text-sec"}`}>
           {status}
         </td>
-        <td className="text-mut">{t.release ? `r${t.release}` : ""}</td>
-        <td className={kept[t.kept]}>{t.kept}</td>
+        <td className="text-mut max-md:hidden">
+          {t.release ? `r${t.release}` : ""}
+        </td>
+        <td className={`max-md:hidden ${kept[t.kept]}`}>{t.kept}</td>
+        <td className="font-mono text-mut max-md:hidden">
+          {t.trace.slice(0, 8)}
+        </td>
+        <td aria-hidden className="w-px text-right text-faint">
+          {open ? "▾" : "›"}
+        </td>
       </tr>
       {open && (
         <tr>
-          <td colSpan={7} className="p-0">
-            <OpenTrace serviceRef={serviceRef} summary={t} />
+          <td colSpan={8} className="p-0">
+            <OpenTrace serviceRef={serviceRef} summary={t} onRoute={onRoute} />
           </td>
         </tr>
       )}
@@ -222,10 +225,13 @@ function TraceRow({
 function OpenTrace({
   serviceRef,
   summary,
+  onRoute,
 }: {
   serviceRef: ServiceRef;
   summary: TraceSummary;
+  onRoute: (route: string) => void;
 }) {
+  const { route } = summary;
   const org = useOrg();
   const { data, error, isPending } = useQuery(
     traceQuery(serviceRef, summary.trace, summary.start),
@@ -258,7 +264,18 @@ function OpenTrace({
         onSelect={setSpan}
         details={(s) => <SpanDetails span={s} trace={summary.trace} />}
       />
-      <div className="flex gap-2">{full}</div>
+      <div className="flex flex-wrap gap-2">
+        {full}
+        {route && (
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => onRoute(route)}
+          >
+            Only {route}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

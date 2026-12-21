@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { ago } from "../../ui/format";
@@ -66,30 +66,48 @@ export function UsersView({
             </thead>
             <tbody>
               {users.map((u) => (
-                <tr
-                  key={u.id}
-                  aria-selected={u.id === picked?.id}
-                  className={
-                    u.id === picked?.id ? "bg-info/8" : "hover:bg-hover"
-                  }
-                >
-                  <td className="max-w-0 truncate font-mono">
-                    <button
-                      type="button"
-                      onClick={() => onUser(u.id)}
-                      className="w-full truncate text-left"
-                      title={u.id}
-                    >
-                      {nameOf(u.id)}
-                    </button>
-                  </td>
-                  <td className="max-w-0 truncate max-sm:hidden">{where(u)}</td>
-                  <td className="text-right">{count(u.sessions)}</td>
-                  <td className="text-right max-sm:hidden">
-                    {count(u.pageviews)}
-                  </td>
-                  <td className="text-right text-mut">{agoMs(u.last_seen)}</td>
-                </tr>
+                <Fragment key={u.id}>
+                  <tr
+                    aria-selected={u.id === picked?.id}
+                    className={
+                      u.id === picked?.id ? "bg-info/8" : "hover:bg-hover"
+                    }
+                  >
+                    <td className="max-w-0 truncate font-mono">
+                      <button
+                        type="button"
+                        onClick={() => onUser(u.id)}
+                        className="w-full truncate text-left"
+                        title={u.id}
+                      >
+                        {nameOf(u.id)}
+                      </button>
+                    </td>
+                    <td className="max-w-0 truncate max-sm:hidden">
+                      {where(u)}
+                    </td>
+                    <td className="text-right">{count(u.sessions)}</td>
+                    <td className="text-right max-sm:hidden">
+                      {count(u.pageviews)}
+                    </td>
+                    <td className="text-right text-mut">
+                      {agoMs(u.last_seen)}
+                    </td>
+                  </tr>
+                  {u.id === user && (
+                    <tr className="lg:hidden">
+                      <td colSpan={5} className="whitespace-normal">
+                        <Profile
+                          project={project}
+                          site={site}
+                          u={u}
+                          to={data.to}
+                          daily={data.daily}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
               {users.length === 0 && (
                 <tr>
@@ -102,13 +120,15 @@ export function UsersView({
           </table>
         </Panel>
         {picked && (
-          <Profile
-            project={project}
-            site={site}
-            u={picked}
-            to={data.to}
-            daily={data.daily}
-          />
+          <div className="max-lg:hidden">
+            <Profile
+              project={project}
+              site={site}
+              u={picked}
+              to={data.to}
+              daily={data.daily}
+            />
+          </div>
         )}
       </div>
     </div>

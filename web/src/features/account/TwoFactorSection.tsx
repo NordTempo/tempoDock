@@ -74,7 +74,6 @@ export function TwoFactorSection() {
             <span className="flex flex-wrap items-center gap-3">
               <Button
                 small
-                primary
                 disabled={start.isPending}
                 onClick={() => start.mutate(undefined, { onSuccess: setSetup })}
               >
@@ -178,7 +177,7 @@ function AddPasskey({
         disabled={add.isPending}
         className="field w-[200px] py-[5px]"
       />
-      <Button small primary type="submit" disabled={add.isPending}>
+      <Button small type="submit" disabled={add.isPending}>
         Add a passkey
       </Button>
       <ErrorText error={add.error} />

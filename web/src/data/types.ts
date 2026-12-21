@@ -130,7 +130,7 @@ export type ServiceTraffic = Omit<
 
 export type PendingChanges = Omit<
   Schemas["PendingChanges"],
-  "variables" | "settings" | "volumes" | "services" | "domains" | "affected"
+  "variables" | "settings" | "volumes" | "services" | "domains" | "redeploys"
 > & {
   variables: VariableChange[];
   settings: SettingChange[];
@@ -139,7 +139,7 @@ export type PendingChanges = Omit<
   services: ServiceStaging[];
   domains: DomainStaging[];
   /** Services that get a release on apply, including dependents. */
-  affected: string[];
+  redeploys: string[];
 };
 
 export type AuditFilter = {

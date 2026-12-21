@@ -10,7 +10,7 @@ import {
   useRevokeGrant,
   useRoleName,
 } from "./data";
-import { GrantForm } from "./GrantForm";
+import { GrantDialog } from "./GrantDialog";
 
 // An org agent's access (ADR 0080, phase 6b): one of the organization's
 
@@ -54,9 +54,19 @@ export function AgentAccess({ id, name }: { id: number; name: string }) {
       v.add ? `Put ${name} in ${v.group}` : `Took ${name} out of ${v.group}`,
   );
   const [adding, setAdding] = useState("");
+  const [giving, setGiving] = useState(false);
   const others = groups.filter((g) => !(acc.groups ?? []).includes(g.name));
   return (
     <div className="flex flex-col gap-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Roles given to {name}</h3>
+        <Button small onClick={() => setGiving(true)}>
+          Give a role
+        </Button>
+      </div>
+      {(acc.grants ?? []).length === 0 && (
+        <p className="text-mut">None: its scope and groups decide.</p>
+      )}
       <ul className="flex flex-col">
         {(acc.grants ?? []).map((g) => (
           <li
@@ -73,18 +83,27 @@ export function AgentAccess({ id, name }: { id: number; name: string }) {
               disabled={revoke.isPending}
               onClick={() => revoke.mutate(g.id)}
             >
-              End
+              Remove
             </Act>
           </li>
         ))}
       </ul>
       {revoke.error && <ErrorText error={revoke.error} />}
-      <GrantForm
-        cli={`dock token grant ${name}`}
-        pending={grant.isPending}
-        error={grant.error}
-        onGrant={(g) => grant.mutate(g)}
-      />
+      {giving && (
+        <GrantDialog
+          title={`Give ${name} a role`}
+          cli={`dock token grant ${name}`}
+          pending={grant.isPending}
+          error={grant.error}
+          onGrant={(g) =>
+            grant.mutate(g, { onSuccess: () => setGiving(false) })
+          }
+          onClose={() => {
+            grant.reset();
+            setGiving(false);
+          }}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-mut">Groups</span>
         {(acc.groups ?? []).map((g) => (

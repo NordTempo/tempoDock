@@ -8,11 +8,17 @@ import {
   useKeydown,
   useLegend,
 } from "../../shell/keys";
-import { useCurrentContext, useOrg } from "../../shell/location";
+import { useOrg } from "../../shell/location";
 import { useMountEffect, useRestoreFocus } from "../../ui/hooks";
 import { closeHelp, type HelpState, openHelp } from "./open";
 import { matchTopics } from "./search";
-import { fillCli, helpLink, TopicBody, TopicList, topicItem } from "./Topic";
+import {
+  HelpResults,
+  helpLink,
+  TopicBody,
+  TopicList,
+  topicItem,
+} from "./Topic";
 import { type TopicId, topics } from "./topics";
 import { topicAt } from "./where";
 
@@ -89,7 +95,7 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
         {query ? (
-          <Results query={query} matches={matches} onPick={show} />
+          <HelpResults query={query} matches={matches} onPick={show} />
         ) : browsing ? (
           <TopicList
             operator={operator}
@@ -140,62 +146,6 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
         <OpenAsPage topic={shown} />
       </div>
     </aside>
-  );
-}
-
-function Results({
-  query,
-  matches,
-  onPick,
-}: {
-  query: string;
-  matches: ReturnType<typeof matchTopics>;
-  onPick: (id: TopicId) => void;
-}) {
-  const here = useCurrentContext();
-  if (matches.length === 0)
-    return <p className="text-mut">No topic mentions “{query}”.</p>;
-  return (
-    <ul className="flex flex-col gap-3" aria-label="Results">
-      {matches.map((m) => (
-        <li key={m.id}>
-          <button
-            type="button"
-            data-result
-            className="flex w-full flex-col rounded-ctl px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover"
-            onClick={() => onPick(m.id)}
-            onKeyDown={(event) => {
-              const li = event.currentTarget.closest("li");
-              const to =
-                event.key === "ArrowDown"
-                  ? li?.nextElementSibling
-                  : event.key === "ArrowUp"
-                    ? li?.previousElementSibling
-                    : null;
-              if (!to) return;
-              event.preventDefault();
-              to.querySelector<HTMLElement>("[data-result]")?.focus();
-            }}
-          >
-            <span className="font-medium text-fg">{topics[m.id].title}</span>
-            {m.rows.length === 0 ? (
-              <span className="text-xs text-mut">{topics[m.id].what}</span>
-            ) : (
-              m.rows.slice(0, 3).map((row) => (
-                <span key={row.what} className="text-xs text-sec">
-                  {row.what}
-                  {row.cli && (
-                    <span className="ml-2 font-mono text-mut">
-                      {fillCli(row.cli, here)}
-                    </span>
-                  )}
-                </span>
-              ))
-            )}
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 

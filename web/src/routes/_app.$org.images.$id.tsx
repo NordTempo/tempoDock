@@ -29,7 +29,11 @@ import {
   VulnId,
   WorstCounts,
 } from "../features/images/parts";
-import { UpdateMany, updateTargets } from "../features/images/UpdateMany";
+import {
+  shortImage,
+  UpdateMany,
+  updateTargets,
+} from "../features/images/UpdateMany";
 import { useOrg } from "../shell/location";
 import { ago, day, plural, since } from "../ui/format";
 import { Icon } from "../ui/icons";
@@ -89,11 +93,15 @@ function ImagePage() {
             Images
           </Link>
         }
-        title={<span className="font-mono break-all">{scan.image}</span>}
+        title={
+          <span className="font-mono break-all" title={scan.image}>
+            {shortImage(scan.image)}
+          </span>
+        }
         actions={use && <Actions detail={detail} use={use} />}
       />
       <Page>
-        <dl className="props grid-cols-[140px_minmax(0,1fr)]">
+        <dl className="props sm:grid-cols-[140px_minmax(0,1fr)]">
           {scan.digest && (
             <Prop label="Digest">
               <span className="font-mono break-all">{scan.digest}</span>
@@ -209,14 +217,6 @@ function BaseLine({
             Check now
           </Act>
         )}
-        <UpdateMany
-          small
-          targets={updateTargets({
-            scan: detail.scan,
-            used_by: detail.used_by,
-          })}
-          label="Update"
-        />
         <ErrorText error={check.error} />
       </span>
     </>
@@ -301,6 +301,7 @@ function Actions({ detail, use }: { detail: ImageDetail; use: ImageUse }) {
           Scan again
         </Act>
       )}
+      <UpdateMany primary targets={updateTargets(detail)} label="Update" />
     </>
   );
 }
@@ -496,11 +497,11 @@ function FindingsTable({
             <tr>
               <th>Severity</th>
               <th>Vulnerability</th>
-              <th>Package</th>
-              <th>Installed</th>
-              <th>Fixed in</th>
-              <th>From</th>
-              <th>Since</th>
+              <th className="max-sm:hidden">Package</th>
+              <th className="max-sm:hidden">Installed</th>
+              <th className="max-sm:hidden">Fixed in</th>
+              <th className="max-sm:hidden">From</th>
+              <th className="max-sm:hidden">Since</th>
               {canIgnore && (
                 <th>
                   <span className="sr-only">Ignore</span>
@@ -512,21 +513,29 @@ function FindingsTable({
             {findings.slice(0, shown).map((f) => (
               <tr key={`${f.id}:${f.package}:${f.version}`}>
                 <td className={severityTone(f.severity)}>{f.severity}</td>
-                <td className="font-mono">
+                <td className="font-mono max-sm:whitespace-normal">
                   <VulnId id={f.id} />
                   {f.kev && <Kev />}
+                  <span className="block text-xs [overflow-wrap:anywhere] text-mut sm:hidden">
+                    {f.package} {f.version}
+                    {f.fixed_in ? ` → ${f.fixed_in}` : " · no fix yet"}
+                  </span>
                 </td>
-                <td className="font-mono break-all">{f.package}</td>
-                <td className="font-mono text-sec">{f.version}</td>
-                <td className="font-mono">
+                <td className="font-mono break-all max-sm:hidden">
+                  {f.package}
+                </td>
+                <td className="font-mono text-sec max-sm:hidden">
+                  {f.version}
+                </td>
+                <td className="font-mono max-sm:hidden">
                   {f.fixed_in || (
                     <span className="font-sans text-faint">none yet</span>
                   )}
                 </td>
-                <td className="text-mut" title={f.type}>
+                <td className="text-mut max-sm:hidden" title={f.type}>
                   {f.system ? "system" : "app"}
                 </td>
-                <td className="text-mut" title={f.first_seen}>
+                <td className="text-mut max-sm:hidden" title={f.first_seen}>
                   {since(f.first_seen)}
                 </td>
                 {canIgnore && (

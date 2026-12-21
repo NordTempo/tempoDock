@@ -24,6 +24,7 @@ const keys = {
   roles: ["access", "roles"] as const,
   customRoles: ["access", "custom-roles"] as const,
   access: (who: string) => ["access", "effective", who] as const,
+  agentRules: ["access", "agent-rules"] as const,
 };
 const touched = () => [["access"], ["org", "members"], ["session"], ["audit"]];
 
@@ -32,6 +33,11 @@ export const accessQueries = {
     queryOptions({
       queryKey: keys.groups,
       queryFn: () => list(api.GET("/api/v1/groups")),
+    }),
+  agentRules: () =>
+    queryOptions({
+      queryKey: keys.agentRules,
+      queryFn: () => body(api.GET("/api/v1/agent-rules")),
     }),
   grants: () =>
     queryOptions({
@@ -215,7 +221,7 @@ export const useRevokeGrant = () =>
     (id: number) =>
       done(api.DELETE("/api/v1/grants/{id}", { params: { path: { id } } })),
     touched,
-    () => "Ended the grant",
+    () => "Removed the role",
   );
 
 /** A grant's place in words: "the org", "shop", "shop/staging (other)". */

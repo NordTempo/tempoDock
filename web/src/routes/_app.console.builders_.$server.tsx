@@ -7,6 +7,7 @@ import { BuilderSettings } from "../features/builders/Settings";
 import { type QueueItem, queueQuery } from "../features/queue/data";
 import { since } from "../ui/format";
 import { Glyph, Page, PageBar, StateText } from "../ui/kit";
+import { TabStrip } from "../ui/TabStrip";
 
 // One builder (mock A3): its state and what builds and waits there, then
 // its settings. ?tab picks Builds or Settings.
@@ -31,22 +32,12 @@ function BuilderPage() {
   if (!b) throw notFound();
   const running = queue?.running ?? [];
   const waiting = queue?.waiting ?? [];
-  const tabClass = (on: boolean) =>
-    `-mb-px border-b-2 py-1.5 ${on ? "border-fg text-fg" : "border-transparent text-mut hover:text-fg"}`;
   return (
     <>
       <PageBar
         parent={<Link to="/console/builders">Builders</Link>}
         title={<span className="font-mono">{b.server}</span>}
-        after={
-          <>
-            <StateText state={buildkitState(b, running.length)} />
-            <span className="text-mut">
-              {running.length} of {b.parallel} building · {kindsOf(b)} ·{" "}
-              {capsOf(b)}
-            </span>
-          </>
-        }
+        after={<StateText state={buildkitState(b, running.length)} />}
         actions={
           <Link
             className="btn"
@@ -57,31 +48,30 @@ function BuilderPage() {
           </Link>
         }
       />
+      <TabStrip label="Builder">
+        <Link
+          to="."
+          search={{ tab: undefined }}
+          activeOptions={{ exact: true, includeSearch: true }}
+        >
+          Builds
+        </Link>
+        <Link to="." search={{ tab: "settings" }}>
+          Settings
+        </Link>
+      </TabStrip>
       <Page>
-        <nav aria-label="Builder" className="flex gap-5 border-b border-line">
-          <Link
-            to="."
-            search={{ tab: undefined }}
-            className={tabClass(tab !== "settings")}
-          >
-            Builds
-          </Link>
-          <Link
-            to="."
-            search={{ tab: "settings" }}
-            className={tabClass(tab === "settings")}
-          >
-            Settings
-          </Link>
-        </nav>
         {tab === "settings" ? (
           <BuilderSettings builder={b} />
         ) : (
           <section aria-label="Builds" className="flex max-w-[860px] flex-col">
+            <p className="pb-3 text-mut">
+              Builds {kindsOf(b)} · {b.parallel} at once · {capsOf(b)}
+            </p>
             {running.length === 0 && waiting.length === 0 && (
-              <p className="text-mut">
+              <p>
                 {queueRead.data
-                  ? "Nothing builds or waits here now."
+                  ? "Nothing is building or waiting."
                   : queueRead.isError
                     ? "The queue couldn't be read; open the page again."
                     : "Reading the queue."}

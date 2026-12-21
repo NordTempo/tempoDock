@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { remembered } from "../../data/remembered";
 import { useOrg } from "../../shell/location";
 import { ago, clock, plural } from "../../ui/format";
 import { useMountEffect } from "../../ui/hooks";
@@ -63,10 +64,10 @@ export function useChanges(filter: ErrorFilter) {
     loading: query.isPlaceholderData,
     since:
       since !== (held?.first ?? since)
-        ? `Since ${when(Date.parse(since))}`
+        ? `since ${when(Date.parse(since))}`
         : seenAt
-          ? `Since you looked ${ago(seenAt)}`
-          : "In the last 24 hours",
+          ? `since you looked ${ago(seenAt)}`
+          : "in the last 24 hours",
     changed: (i: ErrorIssue) =>
       i.state !== "resolved" &&
       i.state !== "ignored" &&
@@ -86,6 +87,8 @@ type Item =
 
 const hour = 3_600_000;
 
+const fold = remembered("errors.fold", ["closed", "open"], "closed");
+
 /**
  * When an issue changed: it began, it came back, or its spike's first
  * hour ended (or now, within that hour), so a spike sorts after a release
@@ -100,7 +103,8 @@ const changedAt = (i: ErrorIssue) =>
  * What changed (ADR 2026-12-18-errors-page-shows-what-changed): new
  * issues, ones that came back and ones that began to spike, newest first,
  * between the releases that went live in that time. Every other issue
- * folds into one line that opens the full table.
+ * folds into one line that opens the full table; the browser remembers
+ * whether it is open.
  */
 export function ChangesView({
   changes,
@@ -112,7 +116,11 @@ export function ChangesView({
   onFilter: (next: ErrorFilter) => void;
 }) {
   const { list, loading, since, changed, earlier } = changes;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => fold.get() === "open" || !!filter.all);
+  const show = (next: boolean) => {
+    setOpen(next);
+    fold.set(next ? "open" : "closed");
+  };
   const issues = list.issues ?? [];
   const fresh = issues.filter(changed);
   const rest = issues.filter((i) => !changed(i));
@@ -123,11 +131,15 @@ export function ChangesView({
       aria-busy={loading}
     >
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-        <span>{since}</span>
-        <span className={fresh.length ? "text-fail" : "text-mut"}>
-          {plural(fresh.length, "change")}
+        <span>
+          {fresh.length ? (
+            <span className="text-fail">{plural(fresh.length, "change")}</span>
+          ) : (
+            "No changes"
+          )}{" "}
+          {since}
         </span>
-        <Button small onClick={earlier}>
+        <Button small title="Look a day further back" onClick={earlier}>
           Earlier
         </Button>
       </div>
@@ -159,20 +171,37 @@ export function ChangesView({
         </ul>
       )}
       {rest.length > 0 && (
-        <div>
+        <div className="mt-3">
           <button
             type="button"
             aria-expanded={open}
-            onClick={() => setOpen(!open)}
-            className="flex w-full items-center gap-1.5 border-b border-soft py-2.5 text-left text-xs text-mut hover:text-fg"
+            onClick={() => show(!open)}
+            className={`flex w-full items-center gap-2 border-t border-line py-3 text-left hover:bg-hover ${open ? "" : "border-b"}`}
           >
-            <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-            {foldText(rest)}
+            <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
+            <Fold rest={rest} more={fresh.length > 0} />
+            <span aria-hidden className="btn sm ml-auto">
+              {open ? "Hide" : "Show"}
+            </span>
           </button>
           {open && <IssueTable issues={rest} withService={!filter.service} />}
         </div>
       )}
-      <ListFoot list={list} filter={filter} onFilter={onFilter} />
+      {issues.length === 0 && (
+        <p className="text-mut">
+          {filter.all
+            ? "No errors seen."
+            : "No open errors. New ones show here as they happen."}
+        </p>
+      )}
+      <ListFoot
+        list={list}
+        filter={filter}
+        onFilter={(next) => {
+          if (next.all) show(true);
+          onFilter(next);
+        }}
+      />
     </div>
   );
 }
@@ -206,18 +235,52 @@ function feed(fresh: ErrorIssue[], releases: ErrorRelease[]): Item[] {
 
 const together = 10 * 60_000;
 
-function foldText(rest: ErrorIssue[]) {
+/** The fold's line: how many open issues, of which kinds, and their day. */
+function Fold({ rest, more }: { rest: ErrorIssue[]; more: boolean }) {
   const open = rest.filter(
     (i) => i.state !== "resolved" && i.state !== "ignored",
   );
+  const count = (pick: (i: ErrorIssue) => boolean) => open.filter(pick).length;
+  const kinds = [
+    { n: count((i) => !!i.spike), word: "spiking", tone: "text-fail" },
+    {
+      n: count((i) => !i.spike && i.state === "new"),
+      word: "new",
+      tone: "text-fail",
+    },
+    {
+      n: count((i) => !i.spike && i.state === "regressed"),
+      word: "back",
+      tone: "text-warn-text",
+    },
+    {
+      n: count((i) => !i.spike && i.state === "ongoing"),
+      word: "ongoing",
+      tone: "",
+    },
+    { n: rest.length - open.length, word: "resolved or ignored", tone: "" },
+  ].filter((k) => k.n > 0);
   const total = open.reduce((n, i) => n + lastDay(i), 0);
-  const parts = [
-    `${plural(open.length, "more open issue", "more open issues")}`,
-    `${total.toLocaleString("en-US")} in 24 h, each at its usual rate`,
-  ];
-  const done = rest.length - open.length;
-  if (done) parts.push(`${done} resolved or ignored`);
-  return parts.join(" · ");
+  return (
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <span className="font-semibold">
+        {more
+          ? plural(open.length, "more open issue", "more open issues")
+          : plural(open.length, "open issue")}
+      </span>
+      <span className="text-xs text-mut">
+        {kinds.map((k, x) => (
+          <span key={k.word}>
+            {x > 0 && " · "}
+            <span className={k.tone}>
+              {k.n} {k.word}
+            </span>
+          </span>
+        ))}
+        {total > 0 && ` · ${total.toLocaleString("en-US")} errors in 24 h`}
+      </span>
+    </span>
+  );
 }
 
 /** "14:02" today, "Wed 14:02" before. */
@@ -286,7 +349,7 @@ function IssueEvent({ at, issue: i }: { at: number; issue: ErrorIssue }) {
         >
           Resolve
         </Button>
-        <IgnoreMenu issue={i} />
+        <IgnoreMenu issue={i} small />
       </span>
     </li>
   );

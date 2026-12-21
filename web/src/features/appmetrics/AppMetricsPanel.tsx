@@ -4,6 +4,7 @@ import { useCanDeploy } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { plural } from "../../ui/format";
 import { Act, Button, ErrorText, SectionHead } from "../../ui/kit";
+import { TracingOff } from "../traces/TracingOff";
 import {
   type AppMetrics,
   type AppMetricsRange,
@@ -162,13 +163,7 @@ export function AppMetricsPanel({
 }
 
 function Why({ metrics: m }: { metrics: AppMetrics }) {
-  if (m.tracing_off)
-    return (
-      <p className="text-mut">
-        Off: they come with tracing, which an operator turns on with{" "}
-        <code>dock tracing on</code>.
-      </p>
-    );
+  if (m.tracing_off) return <TracingOff what="App metrics" />;
   const cut = m.metrics.filter((x) => (x.cut ?? 0) > 0);
   return (
     <>

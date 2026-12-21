@@ -331,13 +331,13 @@ function Breakdown({
               >
                 3 in 4
               </th>
-              <th className="w-28">Split</th>
+              <th>Split</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.value}>
-                <td className="max-w-0 truncate" title={r.value}>
+                <td className="w-full max-w-0 truncate" title={r.value}>
                   <Labeled dimension={dimension} value={r.value}>
                     {shown(dimension, r)}
                   </Labeled>
@@ -374,12 +374,14 @@ function Split({ stat }: { stat: VitalStat }) {
       className="flex items-center gap-2"
       title={`${Math.round(good)}% good · ${Math.round(100 - good - poor)}% needs improvement · ${Math.round(poor)}% poor`}
     >
-      <span className="flex h-1.5 w-24 overflow-hidden rounded-full bg-line">
+      <span className="flex h-1.5 w-24 overflow-hidden rounded-full bg-line max-sm:hidden">
         <span className="bg-ok" style={{ width: `${good}%` }} />
         <span className="bg-warn" style={{ width: `${100 - good - poor}%` }} />
         <span className="bg-fail" style={{ width: `${poor}%` }} />
       </span>
-      <span className="text-2xs text-mut">{Math.round(good)}% good</span>
+      <span className="text-2xs whitespace-nowrap text-mut">
+        {Math.round(good)}% good
+      </span>
     </span>
   );
 }

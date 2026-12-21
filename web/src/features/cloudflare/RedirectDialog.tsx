@@ -94,8 +94,8 @@ export default function RedirectDialog({
           );
         }}
       >
-        <div className="grid grid-cols-[90px_1fr] items-center gap-x-3 gap-y-3">
-          <span className="text-mut">From</span>
+        <div className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-x-3 gap-y-3 sm:grid-cols-[100px_minmax(0,1fr)]">
+          <span className="text-xs text-faint">From</span>
           {redirect ? (
             <span className="font-mono">{redirect.hostname}</span>
           ) : (
@@ -123,7 +123,7 @@ export default function RedirectDialog({
               </select>
             </span>
           )}
-          <span className="text-mut">To</span>
+          <span className="text-xs text-faint">To</span>
           <span className="flex flex-col gap-1">
             <input
               aria-label="Target URL"
@@ -140,7 +140,7 @@ export default function RedirectDialog({
               </span>
             )}
           </span>
-          <span className="text-mut">Type</span>
+          <span className="text-xs text-faint">Type</span>
           <span
             role="radiogroup"
             aria-label="Type"
@@ -162,7 +162,7 @@ export default function RedirectDialog({
               </label>
             ))}
           </span>
-          <span className="text-mut">Path</span>
+          <span className="text-xs text-faint">Path</span>
           <span className="flex flex-wrap items-center gap-x-2">
             <Check
               label="Keep path and query"

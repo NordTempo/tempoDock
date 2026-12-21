@@ -6,7 +6,9 @@ import type { Sent } from "../../api/upload";
 import { useBuildLog } from "../../data/live";
 import { serviceWide, useAction } from "../../data/mutations";
 import {
+  envPath,
   servicePath,
+  useChanges,
   useDeployBlock,
   useReleases,
   useService,
@@ -27,6 +29,8 @@ import {
   useGitSource,
 } from "../git/api";
 import { errorSummary, imageSetting, shortImage } from "../service/releases";
+import { stopsFirst } from "../variables/apply";
+import { StagedLines, stagedLines } from "../variables/stagedLines";
 import { type PackStats, pack } from "./pack";
 import {
   archiveType,
@@ -323,6 +327,7 @@ function FolderDeploy({
       />
       <Progress phase={phase} />
       {!working && <Cutover serviceRef={ref} />}
+      {!working && <Carried serviceRef={ref} />}
       <div className="flex flex-wrap items-start gap-2">
         {working ? (
           <Button
@@ -419,8 +424,9 @@ function ImageDeploy({
   const next = (latest_release?.number ?? 0) + 1;
   const current = service.image;
   const servingImage = setting.serving?.image_ref ?? "";
+  const staged = useStagedImage(ref);
   const [image, setImage] = useState(
-    setting.differs && setting.failed ? servingImage : current,
+    staged || (setting.differs && setting.failed ? servingImage : current),
   );
   const wanted = image.trim();
   const lastOfImage = releases.find((r) => r.image_ref === wanted);
@@ -436,7 +442,11 @@ function ImageDeploy({
             : "next deploy",
         },
       ]
-    : [];
+    : staged && current
+      ? [{ ref: current, label: "live setting" }]
+      : [];
+  if (staged && !choices.some((c) => c.ref === staged))
+    choices.push({ ref: staged, label: "staged" });
   const deploy = useAction(
     (img: string) =>
       body(
@@ -508,6 +518,7 @@ function ImageDeploy({
           <Cutover serviceRef={ref} />
         </div>
       )}
+      <Carried serviceRef={ref} image={wanted} />
       <DialogFoot
         className="mt-1"
         cli={`dock deploy --image ${wanted || "<image>"} -s ${ref.service} -e ${ref.environment}`}
@@ -536,10 +547,11 @@ function ImageDeploy({
 }
 
 function Cutover({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const { service } = useService(ref);
-  const serving = service.active_release;
-  if (!serving || service.stopped_at) return null;
-  return service.stateful ? (
+  const view = useService(ref);
+  const changes = useChanges(envPath(ref));
+  const serving = view.service.active_release;
+  if (!serving || view.service.stopped_at) return null;
+  return stopsFirst(changes, view) ? (
     <p className="text-xs [&_b]:font-semibold [&_b]:text-fg">
       <b>
         {ref.service} is down for a few seconds while r{serving} stops and the
@@ -551,6 +563,61 @@ function Cutover({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       r{serving} keeps serving until the new release passes its health check, so{" "}
       {ref.service} stays reachable.
     </p>
+  );
+}
+
+/** The image staged for a service, if its image setting waits to apply. */
+const useStagedImage = (ref: ServiceRef) =>
+  useChanges(envPath(ref)).settings.find(
+    (c) => c.service === ref.service && c.field === "image",
+  )?.new;
+
+/**
+ * The service's own staged variables, settings and volumes, which any
+ * deploy takes live with it. What it deploys replaces a staged image:
+ * `image` is the one it deploys, left out for a build. Shared variables
+ * and domains wait for Apply.
+ */
+function Carried({
+  serviceRef: ref,
+  image,
+}: {
+  serviceRef: ServiceRef;
+  image?: string;
+}) {
+  const env = envPath(ref);
+  const staged = useStagedImage(ref);
+  const dropped = staged && staged !== image ? staged : undefined;
+  const changes = useChanges(env);
+  const lines = stagedLines(env, {
+    ...changes,
+    services: [],
+    domains: [],
+    settings: changes.settings.filter((c) => c.field !== "image"),
+  }).filter((l) => l.owner === ref.service);
+  if (lines.length === 0 && !dropped) return null;
+  return (
+    <section
+      aria-label="Staged changes this deploy takes"
+      className="rounded-ctl border border-warn-edge bg-stage-bg px-3 py-2"
+    >
+      {lines.length > 0 && (
+        <>
+          <p className="text-xs text-warn-text">
+            This deploy also applies {plural(lines.length, "staged change")} of{" "}
+            {ref.service}:
+          </p>
+          <StagedLines lines={lines} />
+        </>
+      )}
+      {dropped && (
+        <p className="text-xs text-warn-text">
+          It drops the staged image{" "}
+          <span className="font-mono">{shortImage(dropped)}</span>:{" "}
+          {image ? "this one" : "what it builds"} runs instead.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -592,6 +659,7 @@ function GitDeploy({
     >
       <p className="font-mono text-xs">{targetText(conn)}</p>
       <Cutover serviceRef={ref} />
+      <Carried serviceRef={ref} />
       <label className="flex flex-col gap-1">
         <span className="text-xs text-faint">Commit, branch or tag</span>
         <input

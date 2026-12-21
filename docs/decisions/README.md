@@ -186,6 +186,7 @@ decided.
 | [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
+| [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
 
 ## Template
 

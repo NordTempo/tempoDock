@@ -10,11 +10,17 @@ const after = (ms: number) => (): IgnoreUntil => ({
 });
 
 /**
- * "Ignore until ▾" for one issue: until it spikes (for an expected
- * error, first), tomorrow, a week from now, 100 more errors, a date
- * picked inline, or for good.
+ * "Ignore ▾" for one issue: until it spikes (for an expected error,
+ * first), until tomorrow, for a week, for 100 more errors, until a date
+ * picked inline, or for good. `small` is the size for a row.
  */
-export function IgnoreMenu({ issue }: { issue: ErrorIssue }) {
+export function IgnoreMenu({
+  issue,
+  small,
+}: {
+  issue: ErrorIssue;
+  small?: boolean;
+}) {
   const ignore = useIgnoreError();
   const [picking, setPicking] = useState(false);
   const [date, setDate] = useState("");
@@ -57,14 +63,14 @@ export function IgnoreMenu({ issue }: { issue: ErrorIssue }) {
   const choices: [ReactNode, () => IgnoreUntil][] = [
     [
       <>
-        <span className="shrink-0 text-fg">it spikes</span>
+        <span className="shrink-0">Until it spikes</span>
         <span className="text-right text-mut">expected, 10x usual</span>
       </>,
       () => ({ spike: true }),
     ],
-    ["tomorrow", after(day)],
-    ["a week from now", after(7 * day)],
-    ["100 more errors", () => ({ more: 100 })],
+    ["Until tomorrow", after(day)],
+    ["For a week", after(7 * day)],
+    ["For 100 more errors", () => ({ more: 100 })],
   ];
   return (
     <>
@@ -77,12 +83,12 @@ export function IgnoreMenu({ issue }: { issue: ErrorIssue }) {
         }}
       >
         <Menu
-          label={`Ignore until: ${issue.title}`}
+          label={`Ignore: ${issue.title}`}
           right
           className="inline-flex"
           button={
-            <span className="btn sm">
-              Ignore until <Icon name="chevronDown" size={12} />
+            <span className={`btn ${small ? "sm" : ""}`}>
+              Ignore <Icon name="chevronDown" size={12} />
             </span>
           }
         >
@@ -112,7 +118,7 @@ export function IgnoreMenu({ issue }: { issue: ErrorIssue }) {
                   setPicking(true);
                 }}
               >
-                a date…
+                Until a date…
               </button>
               <MoreSeparator />
               <button
@@ -126,7 +132,7 @@ export function IgnoreMenu({ issue }: { issue: ErrorIssue }) {
                   pick({});
                 }}
               >
-                for good
+                For good
               </button>
             </>
           )}

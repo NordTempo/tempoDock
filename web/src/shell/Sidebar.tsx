@@ -14,6 +14,7 @@ import {
   useProjectTree,
   useSeesPlatform,
   useSession,
+  whyNot,
 } from "../data/queries";
 import type { Org, ServiceView } from "../data/types";
 import {
@@ -34,6 +35,8 @@ import { openCreate } from "../features/create/open";
 import { useErrorChanges } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
+import { sameTab, serviceTabs } from "../features/service/tabs";
+import { useServiceTab } from "../features/service/useServiceTab";
 import { useUpdateNote } from "../features/update/data";
 import { plural } from "../ui/format";
 import { Icon } from "../ui/icons";
@@ -88,7 +91,7 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
         className="nav-row lg:hidden"
       >
         <Icon name="list" className="text-mut" />
-        {open ? "Hide navigation" : "Navigation"}
+        {mode === "console" ? "Console pages" : "Projects and services"}
       </button>
       <div
         className={`${open ? "flex" : "hidden"} flex-1 flex-col gap-0.5 *:shrink-0 lg:flex`}
@@ -145,7 +148,7 @@ function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
         aria-expanded={tree}
         aria-label={tree ? "Collapse the projects" : "Expand the projects"}
         title={`${tree ? "Collapse to the project rail" : "Expand to the project tree"} ([)`}
-        className={`nav-row text-faint ${tree ? "" : "justify-center px-0"}`}
+        className={`nav-row text-faint ${tree ? "max-lg:hidden" : "justify-center px-0"}`}
       >
         {tree && (
           <span className="flex-1 text-left text-2xs font-medium">
@@ -280,26 +283,31 @@ function ViewsMenu() {
   const org = useOrg();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const here =
-    [...orgViews]
-      .reverse()
-      .find(([to]) => path.startsWith(to.replace("$org", org)))?.[1] ?? "Views";
+  const inProjects = useProjectsColumn();
+  const [, root, view] = path.split("/");
+  const here = orgViews.find(([to]) =>
+    to === "/$org"
+      ? inProjects || (root === org && !view)
+      : view === to.split("/")[2],
+  )?.[1];
   return (
     <span className="md:hidden">
       <Menu
         label="Organization views"
         button={
           <span className="flex min-h-[28px] items-center gap-1.5 rounded-ctl px-2 text-fg">
-            {here} <Icon name="chevronDown" size={12} className="text-mut" />
+            {here ?? "Go to"}{" "}
+            <Icon name="chevronDown" size={12} className="text-mut" />
           </span>
         }
       >
         {(close) =>
-          orgViews.map(([to, label]) => (
+          [...orgViews, ["/$org/help", "Help"] as const].map(([to, label]) => (
             <button
               key={to}
               type="button"
               role="menuitem"
+              aria-current={label === here ? "page" : undefined}
               className={menuItem}
               onClick={() => {
                 close();
@@ -793,7 +801,16 @@ function ProjectNote({ services }: { services: ServiceView[] }) {
     return <span className="text-2xs text-warn">deploying</span>;
   }
   if (failed.length > 0) {
-    return <span className="text-2xs text-fail">{failed.length} failed</span>;
+    return (
+      <span
+        className="text-2xs text-fail"
+        title={failed
+          .map((s) => `${s.service.name}: ${serviceState(s).label}`)
+          .join("\n")}
+      >
+        {failed.length} failed
+      </span>
+    );
   }
   const count = new Set(services.map((s) => s.service.name)).size;
   const words = plural(count, "service");
@@ -807,6 +824,9 @@ function ProjectNote({ services }: { services: ServiceView[] }) {
 
 function ServiceLink({ view }: { view: ServiceView }) {
   const org = useOrg();
+  const session = useSession();
+  const tab = useServiceTab();
+  const here = useCurrentContext();
   const state = serviceState(view);
   const { service } = view;
   const note =
@@ -817,10 +837,18 @@ function ServiceLink({ view }: { view: ServiceView }) {
         : view.deploying
           ? "deploying"
           : state.label;
+  const ref = serviceRef(service);
+  // Another service opens on the tab in view; the one in view, on its Overview.
+  const { to } =
+    here.project === ref.project &&
+    here.environment === ref.environment &&
+    here.service === ref.service
+      ? serviceTabs[0]
+      : sameTab(tab, view, whyNot(session, "admin", ref) === undefined);
   return (
     <Link
-      to="/$org/$project/$environment/$service"
-      params={{ org, ...serviceRef(service) }}
+      to={to}
+      params={{ org, ...ref }}
       activeProps={{ "aria-current": "page" }}
       className="nav-row py-[5px] pl-[30px]"
       title={state.label}

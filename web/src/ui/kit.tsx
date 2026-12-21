@@ -248,7 +248,7 @@ export function Check({
   const why = disabled ? reason : undefined;
   return (
     <label
-      className={`inline-flex flex-wrap items-center gap-x-1.5 ${disabled ? "text-faint" : "cursor-pointer"}`}
+      className={`inline-grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1.5 ${disabled ? "text-faint" : "cursor-pointer"}`}
       title={title}
     >
       <input
@@ -259,11 +259,11 @@ export function Check({
         aria-describedby={why ? id : undefined}
         onChange={(e) => onChange(e.target.checked)}
       />
-      {label}
+      <span className="self-center">{label}</span>
       {why && (
         <span
           id={id}
-          className="basis-full pl-6 text-xs whitespace-normal text-mut"
+          className="col-start-2 text-xs whitespace-normal text-mut"
         >
           {why}
         </span>
@@ -383,7 +383,10 @@ export function DialogFoot({
     >
       <div className="flex flex-wrap items-center gap-2">
         {lines.length > 0 && <CopyCommand text={lines.join("\n")} />}
-        <span className="min-w-0 flex-1 text-xs">{note}</span>
+        <span className="min-w-0 flex-1 text-xs max-sm:order-first max-sm:basis-full max-sm:empty:hidden">
+          {note}
+        </span>
+        <span aria-hidden className="flex-1 sm:hidden" />
         {children}
       </div>
     </div>
@@ -449,8 +452,8 @@ export function PageBar({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] border-b border-line bg-page">
-      <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-2.5 sm:px-7">
+    <header className="page-bar z-10 md:sticky md:top-(--shell-top) flex min-h-[64px] border-b border-line bg-page">
+      <div className="mx-auto flex w-full max-w-page flex-wrap items-end gap-x-2.5 gap-y-2 px-4 py-2.5 sm:px-7">
         <div className="flex min-w-0 flex-col">
           {parent ? (
             <nav
@@ -460,7 +463,7 @@ export function PageBar({
               {parent}
             </nav>
           ) : (
-            <span aria-hidden className="h-[18px]" />
+            <span aria-hidden className="hidden h-[18px] sm:block" />
           )}
           <div className="flex flex-wrap items-center gap-x-2.5">
             <h1 className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
@@ -791,7 +794,7 @@ export function MoreItem({
       role="menuitem"
       disabled={disabled}
       title={cli}
-      className={`${menuItem} disabled:text-off ${danger ? "text-fail hover:text-fail" : ""}`}
+      className={`${menuItem} disabled:text-off ${danger ? "text-fail! hover:text-fail!" : ""}`}
       onClick={() => {
         close();
         onClick();

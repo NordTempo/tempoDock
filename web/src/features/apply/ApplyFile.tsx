@@ -4,7 +4,7 @@ import { useProjectOverview, useSession } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import { Act, Button, Check, ErrorText } from "../../ui/kit";
+import { Button, Check, DialogFoot, ErrorText } from "../../ui/kit";
 import { Field, Fields, input } from "../create/form";
 import { usePlanFile, useStageFile } from "./data";
 import { Plan } from "./PlanView";
@@ -103,30 +103,11 @@ export default function ApplyFile({
           </datalist>
           <span />
           <Check
-            label="remove what the file doesn't mention (prune)"
+            label="Remove what the file doesn't mention"
             checked={prune}
             onChange={edit(setPrune)}
           />
         </Fields>
-        <div className="flex flex-wrap items-center gap-2">
-          <Act
-            cli={`${cli} --plan${flags}`}
-            disabled={!file.trim() || busy}
-            onClick={() => plan.mutate(request)}
-          >
-            Plan
-          </Act>
-          <Act
-            primary
-            cli={`${cli}${flags}`}
-            disabled={!file.trim() || busy || !!staged}
-            onClick={() => stage.mutate(request)}
-          >
-            Stage
-          </Act>
-          <Button onClick={onClose}>{staged ? "Done" : "Cancel"}</Button>
-          <ErrorText error={plan.error ?? stage.error} />
-        </div>
         {staged && (
           <div className="flex flex-col gap-1 text-xs">
             {(staged.staged ?? []).map((p) => (
@@ -157,6 +138,40 @@ export default function ApplyFile({
           </div>
         )}
         {shown && <Plan plan={shown} staged={!!staged} />}
+        <ErrorText error={plan.error ?? stage.error} />
+        <DialogFoot
+          className="sticky bottom-0 bg-panel"
+          cli={plan.data ? `${cli}${flags}` : `${cli} --plan${flags}`}
+          note={
+            plan.data &&
+            !staged && (
+              <span className="text-mut">
+                Staged changes go live when you apply them.
+              </span>
+            )
+          }
+        >
+          <Button onClick={onClose}>{staged ? "Done" : "Cancel"}</Button>
+          {plan.data ? (
+            !staged && (
+              <Button
+                primary
+                disabled={busy || (plan.data.changes ?? []).length === 0}
+                onClick={() => stage.mutate(request)}
+              >
+                Stage {plural((plan.data.changes ?? []).length, "change")}
+              </Button>
+            )
+          ) : (
+            <Button
+              primary
+              disabled={!file.trim() || busy}
+              onClick={() => plan.mutate(request)}
+            >
+              Preview
+            </Button>
+          )}
+        </DialogFoot>
       </div>
     </Dialog>
   );

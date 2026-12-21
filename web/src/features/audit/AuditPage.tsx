@@ -185,9 +185,9 @@ export function AuditPage({
             aria-label="Actor"
             value={search.actor ?? ""}
             onChange={(e) => set({ actor: e.target.value || undefined })}
-            className={control}
+            className={`${control} max-sm:flex-[1_1_40%]`}
           >
-            <option value="">any actor</option>
+            <option value="">Any actor</option>
             {actors.map((a) => (
               <option key={a} value={a}>
                 {actorLabel(a)}
@@ -198,9 +198,9 @@ export function AuditPage({
             aria-label="Action"
             value={search.action ?? ""}
             onChange={(e) => set({ action: e.target.value || undefined })}
-            className={control}
+            className={`${control} max-sm:flex-[1_1_40%]`}
           >
-            <option value="">any action</option>
+            <option value="">Any action</option>
             {[...actions, ...(search.platform ? platformActions : [])].map(
               ([prefix, label]) => (
                 <option key={prefix} value={prefix}>
@@ -219,9 +219,9 @@ export function AuditPage({
                   environment: undefined,
                 })
               }
-              className={control}
+              className={`${control} max-sm:flex-[1_1_40%]`}
             >
-              <option value="">all projects</option>
+              <option value="">All projects</option>
               {projects.map((p) => (
                 <option key={p}>{p}</option>
               ))}
@@ -234,9 +234,9 @@ export function AuditPage({
               onChange={(e) =>
                 set({ environment: e.target.value || undefined })
               }
-              className={control}
+              className={`${control} max-sm:flex-[1_1_40%]`}
             >
-              <option value="">all environments</option>
+              <option value="">All environments</option>
               {environments.map((e) => (
                 <option key={e}>{e}</option>
               ))}
@@ -244,10 +244,10 @@ export function AuditPage({
           )}
           <input
             aria-label="Search"
-            placeholder="search target"
+            placeholder="Search target"
             value={search.q ?? ""}
             onChange={(e) => set({ q: e.target.value || undefined })}
-            className={`${control} max-w-[240px] min-w-[140px] flex-[1_1_140px] rounded-ctl border border-edge bg-page px-[9px] text-ctl outline-none hover:border-dash focus:border-info`}
+            className={`${control} min-w-[140px] flex-[1_1_140px] sm:max-w-[240px] rounded-ctl border border-edge bg-page px-[9px] text-ctl outline-none hover:border-dash focus:border-info`}
           />
           {filtered && (
             <button
@@ -272,17 +272,19 @@ export function AuditPage({
           , {byPeople} {byPeople === 1 ? "change" : "changes"} by people.
         </p>
         <AuditTable events={shown} />
-        <div className="flex flex-wrap items-center gap-3 text-xs text-mut">
-          <span>
-            the newest {search.limit ?? PAGE} events
-            {search.action ? " of this kind" : ""}
-          </span>
-          {!search.limit && events.length === PAGE && (
-            <Act small cli={cli} onClick={() => set({ limit: MAX })}>
-              Show up to {MAX}
-            </Act>
-          )}
-        </div>
+        {events.length >= (search.limit ?? PAGE) && (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-mut">
+            <span>
+              The newest {search.limit ?? PAGE} events
+              {search.action ? " of this kind" : ""}.
+            </span>
+            {!search.limit && (
+              <Act small cli={cli} onClick={() => set({ limit: MAX })}>
+                Show up to {MAX}
+              </Act>
+            )}
+          </div>
+        )}
       </Page>
     </>
   );

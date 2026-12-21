@@ -7,22 +7,21 @@ import type {
 /**
  * Services that get a release when an environment's staged changes are
  * applied, as the API reports them (dependents through references too).
- * A service staged for archiving is archived instead, and a staged new
- * service gets its first release only if it runs from an image or a
- * template: a source service waits for `dock deploy` or a git push.
  */
-export const affectedServices = (
+export const releasedServices = (
   changes: PendingChanges,
   services: ServiceView[],
-) =>
-  changes.affected.flatMap((name) => {
-    const view = services.find((s) => s.service.name === name);
-    if (!view) return [];
-    const { staged, image, template } = view.service;
-    if (staged === "archive") return [];
-    if (staged === "create" && !image && !template) return [];
-    return [view];
-  });
+) => services.filter((s) => changes.redeploys.includes(s.service.name));
+
+/**
+ * Whether a new release has to stop the running one first: a service with
+ * a volume, or with one staged, runs one copy at a time.
+ */
+export const stopsFirst = (changes: PendingChanges, { service }: ServiceView) =>
+  !!service.active_release &&
+  !service.stopped_at &&
+  (!!service.stateful ||
+    changes.volumes.some((v) => v.service === service.name));
 
 /** The release a service gets next: "web r62", "web r1" for a new one. */
 export const nextRelease = (s: ServiceView) =>

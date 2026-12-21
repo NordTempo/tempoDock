@@ -5,8 +5,6 @@ import { ago, plural } from "../../ui/format";
 import {
   Act,
   ErrorText,
-  Fact,
-  Facts,
   Page,
   PageBar,
   Panel,
@@ -56,7 +54,14 @@ export function SecurityPage() {
   const unknown = rows.filter((r) => r.check.status === "unknown");
   const dismissed = rows.filter((r) => r.check.dismissed);
   const total = (k: "critical" | "warning" | "info") =>
-    all.reduce((n, s) => n + s.counts[k], 0);
+    open.filter((r) => r.check.severity === k).length;
+  const counts = [
+    total("critical") > 0 && `${total("critical")} critical`,
+    total("warning") > 0 && plural(total("warning"), "warning"),
+    total("info") > 0 && `${total("info")} info`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const online = new Set(
     servers.filter((s) => s.status === "online").map((s) => s.name),
   );
@@ -91,7 +96,11 @@ export function SecurityPage() {
       <PageBar
         title="Security"
         after={
-          last && <span className="text-xs text-mut">checked {ago(last)}</span>
+          last && (
+            <span className="text-mut">
+              {counts && `${counts} · `}checked {ago(last)}
+            </span>
+          )
         }
         actions={
           operator && (
@@ -100,26 +109,12 @@ export function SecurityPage() {
               disabled={checking.size > 0 || checkable.length === 0}
               onClick={() => run(checkable)}
             >
-              {checking.size > 0 ? "Checking" : "Check all now"}
+              {checking.size > 0 ? "Checking…" : "Check all now"}
             </Act>
           )
         }
       />
       <Page>
-        <Facts>
-          <Fact label="critical">
-            <span className={total("critical") ? "text-fail" : ""}>
-              {total("critical")}
-            </span>
-          </Fact>
-          <Fact label="warnings">
-            <span className={total("warning") ? "text-warn-text" : ""}>
-              {total("warning")}
-            </span>
-          </Fact>
-          <Fact label="info">{total("info")}</Fact>
-          <Fact label="dismissed">{dismissed.length}</Fact>
-        </Facts>
         <ErrorText error={restore.error} />
 
         <section aria-label="Findings">
@@ -131,10 +126,10 @@ export function SecurityPage() {
                 <thead>
                   <tr>
                     <th className="w-6" aria-label="Severity" />
-                    <th>Server</th>
                     <th>Finding</th>
-                    <th>What to do</th>
-                    <th>Found</th>
+                    <th className="max-md:hidden">What to do</th>
+                    <th className="max-sm:hidden">Server</th>
+                    <th className="max-sm:hidden">Found</th>
                     {operator && <th aria-label="Actions" />}
                   </tr>
                 </thead>
@@ -144,30 +139,30 @@ export function SecurityPage() {
                       <td>
                         <Dot check={r.check} />
                       </td>
-                      <td className="font-mono">
-                        <Link
-                          to="/console/servers/$server"
-                          params={{ server: r.server }}
-                          className="hover:text-fg"
-                        >
-                          {r.server}
-                        </Link>
-                      </td>
-                      <td className="min-w-[240px] whitespace-normal">
+                      <td className="whitespace-normal max-sm:wrap-anywhere md:w-2/5">
                         <div>{r.check.title}</div>
                         {r.check.detail && (
                           <div className="text-xs text-mut">
                             {r.check.detail}
                           </div>
                         )}
+                        {r.check.fix && (
+                          <div className="mt-1 text-xs text-sec md:hidden">
+                            <Commands text={r.check.fix} />
+                          </div>
+                        )}
+                        <div className="text-xs text-mut sm:hidden">
+                          {r.server}, {found(r.check)}
+                        </div>
                       </td>
-                      <td className="min-w-[200px] text-xs whitespace-normal text-sec">
+                      <td className="text-xs whitespace-normal text-sec max-md:hidden md:w-3/5">
                         <Commands text={r.check.fix ?? ""} />
                       </td>
-                      <td className="whitespace-nowrap text-mut">
-                        {r.check.status === "unknown"
-                          ? "can't tell"
-                          : r.check.first_seen_at && ago(r.check.first_seen_at)}
+                      <td className="font-mono max-sm:hidden">
+                        <ServerLink name={r.server} />
+                      </td>
+                      <td className="whitespace-nowrap text-mut max-sm:hidden">
+                        {found(r.check)}
                       </td>
                       {operator && (
                         <td className="text-right">
@@ -199,19 +194,17 @@ export function SecurityPage() {
                 <tbody>
                   {dismissed.slice(0, maxRows).map((r) => (
                     <tr key={`${r.server}/${r.check.key}`}>
-                      <td className="font-mono">
-                        <Link
-                          to="/console/servers/$server"
-                          params={{ server: r.server }}
-                          className="hover:text-fg"
-                        >
-                          {r.server}
-                        </Link>
+                      <td className="w-full whitespace-normal wrap-anywhere">
+                        {r.check.title}
+                        <span className="block text-xs text-mut">
+                          "{r.check.dismissed?.reason}" ·{" "}
+                          {r.check.dismissed?.by},{" "}
+                          {r.check.dismissed && ago(r.check.dismissed.at)}
+                          <span className="sm:hidden"> · {r.server}</span>
+                        </span>
                       </td>
-                      <td>{r.check.title}</td>
-                      <td className="min-w-[200px] whitespace-normal wrap-anywhere text-mut">
-                        "{r.check.dismissed?.reason}" · {r.check.dismissed?.by},{" "}
-                        {r.check.dismissed && ago(r.check.dismissed.at)}
+                      <td className="font-mono max-sm:hidden">
+                        <ServerLink name={r.server} />
                       </td>
                       {operator && (
                         <td className="text-right">
@@ -246,8 +239,13 @@ export function SecurityPage() {
               <tbody>
                 {all.map((s) => (
                   <tr key={s.server}>
-                    <td className="w-40 font-mono">{s.server}</td>
-                    <td>
+                    <td className="font-mono max-sm:hidden sm:w-40">
+                      <ServerLink name={s.server} />
+                    </td>
+                    <td className="w-full whitespace-normal">
+                      <span className="block font-mono sm:hidden">
+                        <ServerLink name={s.server} />
+                      </span>
                       <Summary checks={s} />
                       {failed.has(s.server) && (
                         <span role="alert" className="text-fail">
@@ -256,7 +254,7 @@ export function SecurityPage() {
                         </span>
                       )}
                     </td>
-                    <td className="text-mut">
+                    <td className="text-mut max-sm:hidden">
                       {s.checked_at ? `checked ${ago(s.checked_at)}` : ""}
                     </td>
                     {operator && (
@@ -270,7 +268,7 @@ export function SecurityPage() {
                           reason={online.has(s.server) ? undefined : "offline"}
                           onClick={() => run([s.server])}
                         >
-                          {checking.has(s.server) ? "Checking" : "Check now"}
+                          {checking.has(s.server) ? "Checking…" : "Check now"}
                         </Act>
                       </td>
                     )}
@@ -293,6 +291,21 @@ export function SecurityPage() {
     </>
   );
 }
+
+function ServerLink({ name }: { name: string }) {
+  return (
+    <Link to="/console/servers/$server" params={{ server: name }}>
+      {name}
+    </Link>
+  );
+}
+
+const found = (c: HostCheck) =>
+  c.status === "unknown"
+    ? "can't tell"
+    : c.first_seen_at
+      ? ago(c.first_seen_at)
+      : "";
 
 const maxRows = 200;
 
@@ -362,7 +375,7 @@ function Summary({ checks: s }: { checks: HostChecks }) {
   return (
     <span>
       {parts.length === 0 ? (
-        <span className="text-ok">{plural(passed, "check")} pass</span>
+        <span className="text-ok">{plural(passed, "check")} passed</span>
       ) : (
         parts.map((p, i) => (
           <span key={p.key} className={p.tone}>
@@ -379,7 +392,7 @@ function Summary({ checks: s }: { checks: HostChecks }) {
 }
 
 function Commands({ text }: { text: string }) {
-  if (!text) return <span className="text-mut">-</span>;
+  if (!text) return <span className="text-faint">·</span>;
   return (
     <>
       {codeParts(text).map(({ part, code, at }) =>

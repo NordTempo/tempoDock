@@ -14,6 +14,7 @@ import { liveStatus, reconnectLive } from "../data/liveStatus";
 import { serviceTabs } from "../features/service/tabs";
 import { ErrorBlock } from "./ErrorBlock";
 import { useMountEffect } from "./hooks";
+import { TabStrip } from "./TabStrip";
 
 const orgPages: Record<string, string> = {
   alerts: "Alerts",
@@ -188,33 +189,28 @@ export function PagePending() {
           </div>
         </div>
         {service && (
-          <div className="border-b border-line">
-            <nav
-              aria-label="Service"
-              className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
-            >
-              {pendingTabs.map((t, i) => (
-                <Fragment key={t.label}>
-                  {i > 0 && pendingTabs[i - 1]?.group !== t.group && (
-                    <span
-                      aria-hidden
-                      className="mx-1.5 my-1 w-px flex-none bg-edge"
-                    />
-                  )}
-                  <Link
-                    to={t.to}
-                    params={service}
-                    activeOptions={{
-                      exact: t.label === "Overview",
-                      includeSearch: false,
-                    }}
-                  >
-                    {t.label}
-                  </Link>
-                </Fragment>
-              ))}
-            </nav>
-          </div>
+          <TabStrip label="Service">
+            {pendingTabs.map((t, i) => (
+              <Fragment key={t.label}>
+                {i > 0 && pendingTabs[i - 1]?.group !== t.group && (
+                  <span
+                    aria-hidden
+                    className="mx-1.5 my-1 w-px flex-none bg-edge"
+                  />
+                )}
+                <Link
+                  to={t.to}
+                  params={service}
+                  activeOptions={{
+                    exact: t.label === "Overview",
+                    includeSearch: false,
+                  }}
+                >
+                  {t.label}
+                </Link>
+              </Fragment>
+            ))}
+          </TabStrip>
         )}
       </div>
       <div className="mx-auto flex w-full max-w-page flex-col gap-3 px-4 pt-6 sm:px-7">

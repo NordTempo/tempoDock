@@ -8,7 +8,6 @@ import {
   useEnvironment,
   useRevealedChanges,
 } from "../../data/queries";
-import { typedValue } from "../../data/typed";
 import type {
   DiscardSelection,
   EnvRef,
@@ -19,26 +18,16 @@ import type {
 } from "../../data/types";
 import { isModEnter, modKey, useKeydown, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
-import { Dialog } from "../../ui/Dialog";
+import { CloseHint, Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import { Act, ErrorText, Glyph } from "../../ui/kit";
+import { Act, Button, DialogFoot, ErrorText, Glyph } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import { failurePhrase, stepPhrase } from "../../ui/status";
 import { openHelp } from "../help/open";
 import { DeployBlocked } from "../servers/parts";
 import { imageLabel, shortImage } from "../service/releases";
-import {
-  formatSetting,
-  isSettingKey,
-  settingLabel,
-} from "../settings/settings";
-import { affectedServices, nextRelease, stagedDomain } from "./apply";
-
-const marks: Record<VariableChange["action"], string> = {
-  add: "+",
-  update: "~",
-  remove: "−",
-};
+import { nextRelease, releasedServices, stopsFirst } from "./apply";
+import { type StagedLine, StagedLines, stagedLines } from "./stagedLines";
 
 function useStaged({
   env,
@@ -60,9 +49,9 @@ function useStaged({
   const apply = useApplyChanges();
   const discard = useDiscardChanges();
   const busy = apply.isPending || discard.isPending;
-  const affected = affectedServices(changes, services);
-  const releases = affected.map(nextRelease);
-  const keptImages = affected.flatMap((s) => {
+  const released = releasedServices(changes, services);
+  const releases = released.map(nextRelease);
+  const keptImages = released.flatMap((s) => {
     const serving = s.active_release && imageLabel(s.active_release);
     const setting = s.service.image.replace(/^docker\.io\/(library\/)?/, "");
     const staged = changes.settings.some(
@@ -74,14 +63,16 @@ function useStaged({
         ]
       : [];
   });
-  const stopping = affected.filter(
-    (s) =>
-      s.service.stateful && s.service.active_release && !s.service.stopped_at,
-  );
-  const downtimes = stopping.map(
-    (s) =>
-      `${s.service.name} is down for a few seconds while r${s.service.active_release} stops and the new release starts: only one copy can use its volume at a time.`,
-  );
+  const names = released
+    .filter((s) => stopsFirst(changes, s))
+    .map((s) => s.service.name);
+  const archived = changes.services
+    .filter((c) => c.action === "remove")
+    .map((c) => c.service);
+  const downtime =
+    names.length > 0
+      ? `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "is" : "are each"} down for a few seconds while the running release stops and the new one starts: only one copy can use a volume at a time.`
+      : undefined;
   const blocked = useDeployBlock(env);
   const applyBlocked = releases.length > 0 ? blocked : undefined;
 
@@ -109,105 +100,10 @@ function useStaged({
     (own.services?.length ?? 0) +
     (own.domains?.length ?? 0);
 
-  const values = new Map(
-    (revealed?.variables ?? []).map((c) => [`${c.service ?? ""}:${c.key}`, c]),
-  );
-  const lines: Array<{
-    id: string;
-    mark: string;
-    scope: string;
-    body: ReactNode;
-    note?: string;
-  }> = [
-    ...changes.services.map((c) => ({
-      id: `c:${c.service}`,
-      mark: marks[c.action],
-      scope: c.service,
-      body: (
-        <>
-          service{" "}
-          <span className="text-mut">
-            {c.action === "add"
-              ? "(created when applied)"
-              : "(archived when applied)"}
-          </span>
-        </>
-      ),
-      note: c.summary,
-    })),
-    ...changes.variables.map((c) => {
-      const v = shows(c)
-        ? values.get(`${c.service ?? ""}:${c.key}`)
-        : undefined;
-      const overriders =
-        c.scope === "environment"
-          ? variables
-              .filter(
-                (x) => x.scope === "service" && x.key === c.key && x.service,
-              )
-              .map((x) => x.service)
-          : [];
-      return {
-        id: `v:${c.service ?? ""}:${c.key}`,
-        mark: marks[c.action],
-        scope: c.scope === "environment" ? "env" : (c.service ?? ""),
-        body: (
-          <>
-            {c.key}{" "}
-            {c.action === "update" && v ? (
-              <>
-                <span className="text-fail">{v.old}</span> →{" "}
-                <span className="text-ok">{v.new}</span>
-              </>
-            ) : c.action === "add" || c.action === "update" ? (
-              <span className="text-ok">
-                {v?.new ?? typedValue(env, c.service, c.key) ?? "••••"}
-              </span>
-            ) : c.action === "remove" ? (
-              <span className="text-fail line-through">{v?.old ?? "••••"}</span>
-            ) : (
-              <span className="text-mut">changed</span>
-            )}
-          </>
-        ),
-        note: overriders.length
-          ? `${overriders.join(", ")} ${overriders.length === 1 ? "keeps its" : "keep their"} override`
-          : undefined,
-      };
-    }),
-    ...changes.settings.map((s) => ({
-      id: `s:${s.service}:${s.field}`,
-      mark: "~",
-      scope: s.service,
-      body: isSettingKey(s.field) ? (
-        <>
-          {settingLabel[s.field]}{" "}
-          <span className="text-fail">{formatSetting(s.field, s.old)}</span> →{" "}
-          <span className="text-ok">{formatSetting(s.field, s.new)}</span>
-        </>
-      ) : (
-        <>
-          {s.field} {s.old} → {s.new}
-        </>
-      ),
-    })),
-    ...changes.volumes.map((v) => ({
-      id: `m:${v.service}:${v.name}`,
-      mark: "+",
-      scope: v.service,
-      body: (
-        <>
-          volume {v.name} at {v.mount_path}
-        </>
-      ),
-    })),
-    ...changes.domains.map((d, i) => ({
-      id: `d:${i}:${d.service}:${d.hostname ?? ""}`,
-      mark: marks[d.action],
-      scope: d.service,
-      body: stagedDomain(d),
-    })),
-  ];
+  const lines = stagedLines(env, changes, {
+    revealed: revealed?.variables.filter(shows),
+    variables,
+  });
   return {
     env,
     service,
@@ -218,11 +114,17 @@ function useStaged({
     busy,
     releases,
     keptImages,
-    downtimes,
-    stopping: stopping.map((s) => s.service.name),
+    downtime,
+    stopping: names,
+    archived,
+    reachesFurther:
+      released.some((s) => s.service.name !== service) ||
+      names.length > 0 ||
+      archived.length > 0,
     applyBlocked,
     own,
     ownCount,
+    elsewhere: service ? changes.count - ownCount : 0,
     lines,
     applyLabel:
       releases.length > 0
@@ -264,9 +166,10 @@ export function ApplyBox(props: Parameters<typeof useStaged>[0]) {
 /**
  * The service header's control while changes wait to apply: the count,
  * which opens the review drawer (A), and Apply (⌘↵), the view's primary.
- * It sits in the header's action row, so nothing below it moves. Where
- * applying stops a service for a few seconds, Apply opens the review
- * first, which says so; Apply there runs it.
+ * It sits in the header's action row, so nothing below it moves. Apply
+ * takes the whole environment's changes: where that reaches beyond this
+ * service, stops one for a few seconds or archives one, it opens the
+ * review first, which says so; Apply there runs it.
  */
 export function ApplyControl({
   env,
@@ -281,13 +184,16 @@ export function ApplyControl({
     busy,
     applyBlocked,
     apply,
-    downtimes,
+    downtime,
     stopping,
+    reachesFurther,
     applyLabel,
+    ownCount,
+    elsewhere,
   } = staged;
   const [open, setOpen] = useState(false);
   const run = () => {
-    if (downtimes.length > 0 && !open) return setOpen(true);
+    if ((reachesFurther || elsewhere > 0) && !open) return setOpen(true);
     apply.mutate(env, {
       onSuccess: (r) =>
         notify(
@@ -325,13 +231,27 @@ export function ApplyControl({
             <span className="text-warn">
               <span className="dot" />
             </span>
-            {changes.count} to apply
+            {ownCount > 0 || elsewhere === 0
+              ? `${ownCount || changes.count} to apply`
+              : `${elsewhere} elsewhere`}
+            {ownCount === 0 && elsewhere > 0 && (
+              <span className="-ml-0.5 max-sm:hidden">to apply</span>
+            )}
+            {ownCount > 0 && elsewhere > 0 && (
+              <span className="-ml-1.5 max-sm:hidden">
+                , {elsewhere} elsewhere
+              </span>
+            )}
             {stopping.length > 0 && (
-              <span className="text-warn" title={downtimes.join(" ")}>
-                ▲ restarts{" "}
-                {stopping.length === 1
-                  ? stopping[0]
-                  : `${stopping.length} services`}
+              <span className="text-warn max-sm:hidden" title={downtime}>
+                ▲
+                <span className="max-[1400px]:sr-only">
+                  {" "}
+                  restarts{" "}
+                  {stopping.length === 1
+                    ? stopping[0]
+                    : `${stopping.length} services`}
+                </span>
               </span>
             )}
           </button>
@@ -352,13 +272,23 @@ export function ApplyControl({
           title="Changes waiting to apply"
           bare
           onClose={() => setOpen(false)}
-          className="fixed inset-y-0 right-0 left-auto m-0 flex h-full max-h-none max-w-[440px] flex-col gap-3 overflow-y-auto rounded-none border-y-0 border-r-0 px-5 py-4"
+          className="fixed inset-y-0 right-0 left-auto m-0 flex h-full max-h-none max-w-[480px] flex-col rounded-none border-y-0 border-r-0"
         >
           <StagedReview staged={staged} drawer onClose={() => setOpen(false)} />
         </Dialog>
       )}
     </>
   );
+}
+
+/** Lines under whom they change: `service` first, then the rest by name. */
+function groupLines(lines: StagedLine[], service: string | null | undefined) {
+  const owners = [...new Set(lines.map((l) => l.owner))];
+  const rank = (owner: string | null) =>
+    owner === service ? 0 : owner === null ? 1 : 2;
+  return owners
+    .sort((a, b) => rank(a) - rank(b) || (a ?? "").localeCompare(b ?? ""))
+    .map((owner) => [owner, lines.filter((l) => l.owner === owner)] as const);
 }
 
 function StagedReview({
@@ -378,11 +308,14 @@ function StagedReview({
     apply,
     discard,
     busy,
+    releases,
     keptImages,
-    downtimes,
+    downtime,
+    archived,
     applyBlocked,
     own,
     ownCount,
+    elsewhere,
     lines,
     applyLabel,
   } = staged;
@@ -394,6 +327,7 @@ function StagedReview({
       applyNow();
     }
   });
+  const pad = drawer ? "px-5 py-4" : "";
 
   if (changes.count === 0) {
     const applied = apply.data;
@@ -401,7 +335,7 @@ function StagedReview({
     const skipped = applied.skipped ?? [];
     const failed = applied.failed ?? [];
     return (
-      <div className="flex flex-col gap-1 text-mut">
+      <div className={`flex flex-col gap-1 text-mut ${pad}`}>
         <p>
           <span className="text-ok">✓</span> Applied.{" "}
           {skipped.length > 0 &&
@@ -420,20 +354,54 @@ function StagedReview({
           </p>
         ))}
         {drawer && (
-          <div className="mt-2">
-            <button type="button" className="btn" onClick={onClose}>
-              Close <kbd>esc</kbd>
-            </button>
-          </div>
+          <Button className="mt-2 self-start" onClick={onClose}>
+            Close <kbd>esc</kbd>
+          </Button>
         )}
       </div>
     );
   }
 
+  const problem = applyBlocked ? (
+    <DeployBlocked env={env} reason={applyBlocked} />
+  ) : (
+    <ErrorText error={apply.error ?? discard.error} />
+  );
+  const applyButton = (
+    <Button
+      primary
+      disabled={busy || !!applyBlocked}
+      title={applyBlocked ?? applyLabel}
+      onClick={applyNow}
+      data-autofocus={drawer || undefined}
+    >
+      Apply {elsewhere > 0 ? `all ${changes.count}` : ""}{" "}
+      <kbd>{modKey.trim()}↵</kbd>
+    </Button>
+  );
+  const discardAll = (
+    <Button
+      title={`dock discard -e ${env.environment}`}
+      disabled={busy}
+      onClick={() => discard.mutate({ env })}
+    >
+      Discard {elsewhere > 0 ? `all ${changes.count}` : ""}
+    </Button>
+  );
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 id="staged" className="font-semibold">
+    <>
+      <div
+        className={
+          drawer
+            ? "flex items-center border-b border-line px-5 py-3"
+            : "flex items-center"
+        }
+      >
+        <h2
+          id="staged"
+          className={drawer ? "text-md font-semibold" : "font-semibold"}
+        >
           <span className="text-warn">
             <span className="dot" />
           </span>{" "}
@@ -443,85 +411,99 @@ function StagedReview({
           <button
             type="button"
             aria-label="esc, close"
-            className="ml-auto inline-flex min-h-[24px] items-center rounded-ctl px-1 text-xs text-mut hover:text-fg"
+            className="ml-auto grid min-h-[24px] min-w-[32px] place-items-center rounded-ctl text-faint hover:text-fg"
             onClick={onClose}
           >
-            <kbd>esc</kbd>
+            <CloseHint />
           </button>
         )}
       </div>
-      <p className="text-xs text-mut">
-        Nothing changes until you apply. Each affected service gets a new
-        release, health checked as usual.{" "}
-        <button
-          type="button"
-          className="underline underline-offset-3"
-          onClick={() => openHelp("services")}
-        >
-          What's this?
-        </button>
-      </p>
-      {changes.last_failure && (
-        <p className="text-fail">
-          The last apply failed, so its changes wait to apply again:{" "}
-          {changes.last_failure}
-        </p>
-      )}
-      <div className="font-mono text-xs leading-[1.9]">
-        {lines.map((line) => (
-          <div key={line.id} className="wrap-break-word whitespace-pre-wrap">
-            <span className="text-warn">{line.mark}</span>{" "}
-            <span className="inline-block w-[9ch] text-faint">
-              {line.scope}
-            </span>
-            {line.body}
-            {line.note && <span className="text-mut"> {line.note}</span>}
-          </div>
-        ))}
-      </div>
-      {keptImages.map((text) => (
-        <p key={text} className="text-xs text-mut">
-          {text}
-        </p>
-      ))}
-      {downtimes.map((text) => (
-        <p key={text} className="text-xs text-warn-text">
-          ▲ {text}
-        </p>
-      ))}
-      <div className="flex flex-wrap items-start gap-2">
-        <Act
-          primary
-          cli={`dock apply -e ${env.environment}`}
-          disabled={busy || !!applyBlocked}
-          title={applyBlocked}
-          onClick={applyNow}
-          data-autofocus={drawer || undefined}
-        >
-          {applyLabel} <kbd>{modKey.trim()}↵</kbd>
-        </Act>
-        <Act
-          cli={`dock discard -e ${env.environment}`}
-          disabled={busy}
-          onClick={() => discard.mutate({ env })}
-        >
-          Discard all
-        </Act>
-        {service && ownCount > 0 && ownCount < changes.count && (
-          <Act
-            cli={`dock discard -s ${service} -e ${env.environment}`}
-            disabled={busy}
-            onClick={() => discard.mutate({ env, selection: own })}
-          >
-            Discard {service}'s {ownCount}
-          </Act>
+      <div
+        className={`flex flex-col gap-4 ${drawer ? "flex-1 overflow-y-auto" : ""} ${pad}`}
+      >
+        {changes.last_failure && (
+          <p className="text-fail">
+            ✕ {changes.last_failure.charAt(0).toUpperCase()}
+            {changes.last_failure.slice(1)}.
+          </p>
         )}
-        <span className="self-center">
-          {applyBlocked && <DeployBlocked env={env} reason={applyBlocked} />}
-          <ErrorText error={apply.error ?? discard.error} />
-        </span>
+        {groupLines(lines, service).map(([owner, group]) => (
+          <section key={owner ?? ""} className="flex flex-col gap-1">
+            <h3 className="text-xs">
+              <span className="font-semibold">
+                {owner ?? `Shared by all of ${env.environment}`}
+              </span>
+              {service && owner !== service && (
+                <span className="text-mut"> · applied with {service}'s</span>
+              )}
+            </h3>
+            <StagedLines lines={group} />
+            {service &&
+              owner === service &&
+              ownCount > 0 &&
+              ownCount < changes.count && (
+                <Button
+                  small
+                  className="mt-1 self-start"
+                  title={`dock discard -s ${service} -e ${env.environment}`}
+                  disabled={busy}
+                  onClick={() => discard.mutate({ env, selection: own })}
+                >
+                  Discard {service}'s {ownCount}
+                </Button>
+              )}
+          </section>
+        ))}
+        <div className="flex flex-col gap-1.5 border-t border-soft pt-3 text-xs text-mut">
+          <p>
+            {releases.length > 0 ? (
+              <>
+                Applying releases{" "}
+                <span className="font-mono text-fg">{releases.join(", ")}</span>
+                , health checked as usual.
+              </>
+            ) : (
+              "Applying needs no release: nothing is redeployed."
+            )}{" "}
+            <button
+              type="button"
+              className="underline underline-offset-3"
+              onClick={() => openHelp("services")}
+            >
+              How this works
+            </button>
+          </p>
+          {downtime && <p className="text-warn-text">▲ {downtime}</p>}
+          {archived.length > 0 && (
+            <p className="text-warn-text">
+              ▲ {new Intl.ListFormat("en").format(archived)}{" "}
+              {archived.length === 1
+                ? "is archived: it stops and its domains go down. Its volumes and history stay."
+                : "are archived: they stop and their domains go down. Their volumes and history stay."}
+            </p>
+          )}
+          {keptImages.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+        </div>
       </div>
-    </div>
+      {drawer ? (
+        <DialogFoot
+          className="mx-0 mt-0 mb-0"
+          cli={`dock apply -e ${env.environment}`}
+          note={problem}
+        >
+          {discardAll}
+          {applyButton}
+        </DialogFoot>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {applyButton}
+          {discardAll}
+          <span className="text-xs">{problem}</span>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -1,32 +1,43 @@
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, lazy, Suspense, useContext, useState } from "react";
+import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
-import { ago } from "../../ui/format";
+import { Dialog } from "../../ui/Dialog";
+import { plural } from "../../ui/format";
 import {
   Act,
   Button,
   Confirm,
   ErrorText,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
   Page,
   PageBar,
   Panel,
-  SectionHead,
-  StateText,
 } from "../../ui/kit";
+import { TabStrip } from "../../ui/TabStrip";
 import {
+  ConnectionCells,
   ConnectionRow,
-  faint,
   RetryFailed,
   Scope,
+  ShareItem,
   TokenForm,
-  ZoneChange,
 } from "../cloudflare/CloudflareConnection";
 import {
   type Cloudflare,
   type CloudflareScope,
   useCloudflare,
 } from "../cloudflare/data";
-import { useValidation } from "../create/form";
+import {
+  Field,
+  Fields,
+  Footer,
+  input,
+  invalid,
+  useValidation,
+} from "../create/form";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import {
   type DNSConnection,
@@ -91,31 +102,23 @@ export function DnsPage({
       ? dns.find((c) => c.name === editing.name)
       : undefined;
   const any = cloudflare.length + dns.length > 0;
-  const edit = (e: Editing) => {
-    setAdding(undefined);
-    setEditing(e);
-  };
-  const actions =
-    tab === "redirects" ? (
-      <Button primary onClick={() => setAddingRedirect(true)}>
-        Add redirect
+  const add = () =>
+    tab === "redirects" ? setAddingRedirect(true) : setAdding("cloudflare");
+  useShortcuts([
+    {
+      key: "n",
+      label: tab === "redirects" ? "add redirect" : "add connection",
+      run: add,
+    },
+  ]);
+  const actions = (
+    <>
+      {tab === "connections" && scope === "platform" && any && <RetryFailed />}
+      <Button primary onClick={add}>
+        {tab === "redirects" ? "Add redirect" : "Add connection"} <kbd>N</kbd>
       </Button>
-    ) : (
-      <>
-        {scope === "platform" && any && <RetryFailed />}
-        {!adding && (
-          <Button
-            primary
-            onClick={() => {
-              setEditing(undefined);
-              setAdding("cloudflare");
-            }}
-          >
-            Add connection
-          </Button>
-        )}
-      </>
-    );
+    </>
+  );
   return (
     <Scope.Provider value={scope}>
       {scope === "platform" ? (
@@ -134,108 +137,126 @@ export function DnsPage({
         </Suspense>
       ) : (
         <Page>
-          <section
-            aria-labelledby="connections"
-            className="flex flex-col gap-2"
-          >
-            <SectionHead id="connections">Connections</SectionHead>
-            {any ? (
-              <Panel>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Provider</th>
-                      <th>Account</th>
-                      <th>Zones</th>
-                      <th>Used for</th>
-                      {scope === "platform" && <th>Shared</th>}
-                      <th>Status</th>
-                      <th>Changed</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cloudflare.map((c) => (
-                      <ConnectionRow
-                        key={`cloudflare:${c.name}`}
-                        connection={c}
-                        saved={saved?.name === c.name ? saved : undefined}
-                        onEdit={() =>
-                          edit({ kind: "cloudflare", name: c.name })
-                        }
-                      />
-                    ))}
-                    {dns.map((c) => (
-                      <DnsRow
-                        key={`dns:${c.name}`}
-                        connection={c}
-                        onEdit={() => edit({ kind: "dns", name: c.name })}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            ) : (
-              !adding && (
-                <p className="max-w-[70ch] py-2 text-mut">
-                  {scope === "platform"
-                    ? "No connection. With a Cloudflare API token, Dock runs each server's tunnel and adds domains from your zones through it. With another provider's credentials, it points domains at a server's public addresses and gets wildcard certificates for base domains in its zones. Without one, DNS is set up by hand."
-                    : "No connection of this organization's own. Domains can use the zones the platform shares; to add domains from your own zones, connect their DNS provider here."}
-                </p>
-              )
-            )}
-            {adding && (
-              <div className="flex flex-col gap-3.5 border-t border-line pt-3.5">
-                <fieldset className="flex flex-wrap items-center gap-1.5">
-                  <legend className="sr-only">Provider</legend>
-                  {kinds.map((k) => (
-                    <Button
-                      key={k}
-                      small
-                      primary={k === adding}
-                      aria-pressed={k === adding}
-                      onClick={() => setAdding(k)}
-                    >
-                      {kindTitle(k)}
-                    </Button>
+          {any ? (
+            <Panel>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th className="max-sm:hidden">Provider</th>
+                    <th className="max-sm:hidden">Zones</th>
+                    <th className="max-sm:hidden">Used for</th>
+                    {scope === "platform" && (
+                      <th className="max-sm:hidden">Shared</th>
+                    )}
+                    <th className="max-sm:hidden">Status</th>
+                    <th className="max-sm:hidden">Changed</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {cloudflare.map((c) => (
+                    <ConnectionRow
+                      key={`cloudflare:${c.name}`}
+                      connection={c}
+                      saved={saved?.name === c.name ? saved : undefined}
+                      onEdit={() =>
+                        setEditing({ kind: "cloudflare", name: c.name })
+                      }
+                    />
                   ))}
-                </fieldset>
-                {adding === "cloudflare" ? (
-                  <TokenForm onClose={() => setAdding(undefined)} />
-                ) : (
-                  <CredentialsForm
-                    key={adding}
-                    provider={adding}
-                    onClose={() => setAdding(undefined)}
-                  />
-                )}
+                  {dns.map((c) => (
+                    <DnsRow
+                      key={`dns:${c.name}`}
+                      connection={c}
+                      onEdit={() => setEditing({ kind: "dns", name: c.name })}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          ) : (
+            <p className="max-w-[70ch] text-mut">
+              {scope === "platform"
+                ? "No connections, so DNS records are set by hand. Connect Cloudflare or another provider and Dock makes them for your domains."
+                : "No connections of this organization's own. Domains can use the zones the platform shares; connect a provider to use your own."}
+            </p>
+          )}
+          {adding && (
+            <Dialog
+              title="Add DNS connection"
+              onClose={() => setAdding(undefined)}
+            >
+              <div className="mb-2.5">
+                <Fields>
+                  <ProviderField value={adding} onChange={setAdding} />
+                </Fields>
               </div>
-            )}
-            {(editedCf || editedDns) && (
-              <div className="border-t border-line pt-3.5">
-                {editedCf && (
-                  <TokenForm
-                    key={editedCf.name}
-                    connection={editedCf}
-                    onSaved={setSaved}
-                    onClose={() => setEditing(undefined)}
-                  />
-                )}
-                {editedDns && (
-                  <CredentialsForm
-                    key={editedDns.name}
-                    provider={editedDns.provider}
-                    connection={editedDns}
-                    onClose={() => setEditing(undefined)}
-                  />
-                )}
-              </div>
-            )}
-          </section>
+              {adding === "cloudflare" ? (
+                <TokenForm onClose={() => setAdding(undefined)} />
+              ) : (
+                <CredentialsForm
+                  key={adding}
+                  provider={adding}
+                  onClose={() => setAdding(undefined)}
+                />
+              )}
+            </Dialog>
+          )}
+          {editedCf && (
+            <Dialog
+              title={`New token for ${editedCf.name}`}
+              onClose={() => setEditing(undefined)}
+            >
+              <TokenForm
+                connection={editedCf}
+                onSaved={setSaved}
+                onClose={() => setEditing(undefined)}
+              />
+            </Dialog>
+          )}
+          {editedDns && (
+            <Dialog
+              title={`New credentials for ${editedDns.name}`}
+              onClose={() => setEditing(undefined)}
+            >
+              <CredentialsForm
+                provider={editedDns.provider}
+                connection={editedDns}
+                onClose={() => setEditing(undefined)}
+              />
+            </Dialog>
+          )}
         </Page>
       )}
     </Scope.Provider>
+  );
+}
+
+function ProviderField({
+  value,
+  onChange,
+}: {
+  value: Kind;
+  onChange: (kind: Kind) => void;
+}) {
+  return (
+    <Field label="Provider">
+      <select
+        value={value}
+        onChange={(e) => {
+          const kind = kinds.find((k) => k === e.target.value);
+          if (kind) onChange(kind);
+        }}
+        className="field py-[5px]"
+      >
+        {kinds.map((k) => (
+          <option key={k} value={k}>
+            {kindTitle(k)}
+          </option>
+        ))}
+      </select>
+    </Field>
   );
 }
 
@@ -248,35 +269,30 @@ function Tabs() {
   ];
   const active = { includeSearch: true, explicitUndefined: true };
   return (
-    <div className="border-b border-line">
-      <nav
-        aria-label="DNS"
-        className="tabs mx-auto flex w-full max-w-page gap-0.5 overflow-x-auto px-4 py-2 whitespace-nowrap sm:px-7"
-      >
-        {tabs.map((t) =>
-          scope === "platform" ? (
-            <Link
-              key={t.label}
-              to="/console/dns"
-              search={t.search}
-              activeOptions={active}
-            >
-              {t.label}
-            </Link>
-          ) : (
-            <Link
-              key={t.label}
-              to="/$org/settings/dns"
-              params={{ org }}
-              search={t.search}
-              activeOptions={active}
-            >
-              {t.label}
-            </Link>
-          ),
-        )}
-      </nav>
-    </div>
+    <TabStrip label="DNS">
+      {tabs.map((t) =>
+        scope === "platform" ? (
+          <Link
+            key={t.label}
+            to="/console/dns"
+            search={t.search}
+            activeOptions={active}
+          >
+            {t.label}
+          </Link>
+        ) : (
+          <Link
+            key={t.label}
+            to="/$org/settings/dns"
+            params={{ org }}
+            search={t.search}
+            activeOptions={active}
+          >
+            {t.label}
+          </Link>
+        ),
+      )}
+    </TabStrip>
   );
 }
 
@@ -292,51 +308,21 @@ function DnsRow({
   const remove = useRemoveDNS(scope);
   const update = useUpdateDNS(scope);
   const [confirming, setConfirming] = useState(false);
-  const zones = c.zones ?? [];
   return (
-    <tr>
-      <td className="py-2 font-mono">{c.name}</td>
-      <td className="py-2">{providers[c.provider].title}</td>
-      <td className="py-2">{faint}</td>
-      <td className="py-2 font-mono whitespace-normal">
-        {zones.length > 0 ? zones.join(", ") : faint}
-        {refresh.data && <ZoneChange change={refresh.data} />}
-      </td>
-      <td className="py-2">
-        {c.records > 0
-          ? `${c.records} ${c.records === 1 ? "domain" : "domains"}`
-          : faint}
-      </td>
-      {scope === "platform" && (
-        <td className="py-2">
-          <Act
-            small
-            cli={`dock dns set ${c.name} --platform --shared=${!c.shared}`}
-            disabled={update.isPending}
-            title="Shared: organizations may add domains from its zones"
-            onClick={() =>
-              update.mutate({ name: c.name, change: { shared: !c.shared } })
-            }
-          >
-            {c.shared ? "Shared" : "Not shared"}
-          </Act>
-        </td>
-      )}
-      <td className="py-2 whitespace-normal">
-        {c.status === "ok" ? (
-          <StateText state={{ tone: "ok", glyph: "●", label: "working" }} />
-        ) : (
-          <>
-            <StateText state={{ tone: "fail", glyph: "✕", label: "invalid" }} />{" "}
-            <span className="text-mut">{c.status_reason}</span>
-          </>
-        )}
-      </td>
-      <td className="py-2 text-mut">
-        {ago(c.updated_at)} · {c.updated_by}
-      </td>
-      <td className="w-full py-1.5 text-right">
-        <span className="inline-flex items-center gap-3">
+    <tr className="*:align-middle hover:bg-hover">
+      <ConnectionCells
+        name={c.name}
+        provider={providers[c.provider].title}
+        zones={c.zones ?? []}
+        change={refresh.data}
+        usedFor={c.records > 0 ? plural(c.records, "domain") : undefined}
+        shared={c.shared}
+        status={c.status}
+        reason={c.status_reason}
+        updated={{ at: c.updated_at, by: c.updated_by }}
+      />
+      <td className="py-1.5 text-right sm:w-full">
+        <span className="inline-flex items-center gap-2">
           <ErrorText error={refresh.error ?? update.error} />
           <Act
             small
@@ -346,12 +332,34 @@ function DnsRow({
           >
             {refresh.isPending ? "Refreshing…" : "Refresh zones"}
           </Act>
-          <Button small onClick={onEdit}>
-            Change credentials
-          </Button>
-          <Button danger small onClick={() => setConfirming(true)}>
-            Remove
-          </Button>
+          <MoreMenu label={`More for ${c.name}`}>
+            {(close) => (
+              <>
+                <MoreItem close={close} onClick={onEdit}>
+                  Change credentials…
+                </MoreItem>
+                {scope === "platform" && (
+                  <ShareItem
+                    close={close}
+                    shared={c.shared}
+                    cli={`dock dns set ${c.name} --platform --shared=${!c.shared}`}
+                    disabled={update.isPending}
+                    onChange={(shared) =>
+                      update.mutate({ name: c.name, change: { shared } })
+                    }
+                  />
+                )}
+                <MoreSeparator />
+                <MoreItem
+                  close={close}
+                  danger
+                  onClick={() => setConfirming(true)}
+                >
+                  Remove…
+                </MoreItem>
+              </>
+            )}
+          </MoreMenu>
           {confirming && (
             <Confirm
               danger
@@ -442,44 +450,38 @@ function CredentialsForm({
           ? `New credentials for ${connection.name}`
           : `Add ${p.title} connection`
       }
-      className="flex max-w-[760px] flex-col gap-3.5"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      className="flex flex-col gap-4"
       onSubmit={submit}
     >
-      <div className="flex flex-wrap gap-3">
+      <Fields>
         {!connection && (
-          <label className="flex flex-[1_1_160px] flex-col gap-1.5">
-            <span>Name</span>
+          <Field label="Name" error={nameError}>
             <input
+              data-autofocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={provider}
+              spellCheck={false}
               aria-invalid={!!nameError}
-              className={`field font-mono ${nameError ? "border-fail" : ""}`}
+              className={`${input} ${invalid(nameError)}`}
             />
-            {nameError && (
-              <span role="alert" className="text-xs text-fail">
-                {nameError}
-              </span>
-            )}
-          </label>
+          </Field>
         )}
         {provider === "ovh" && (
-          <label className="flex flex-[1_1_120px] flex-col gap-1.5">
-            <span>Endpoint</span>
+          <Field label="Endpoint">
             <select
               value={endpoint}
               onChange={(e) =>
-                setEndpoint(e.target.value as (typeof endpoints)[number] | "")
+                setEndpoint(endpoints.find((x) => x === e.target.value) ?? "")
               }
-              className="field font-mono"
+              className={input}
             >
               {connection && <option value="">unchanged</option>}
               {endpoints.map((e) => (
                 <option key={e}>{e}</option>
               ))}
             </select>
-          </label>
+          </Field>
         )}
         {p.fields.map((f) => {
           const error = v.required(
@@ -487,8 +489,7 @@ function CredentialsForm({
             `Paste the ${fieldLabel(provider, f).toLowerCase()}.`,
           );
           return (
-            <label key={f} className="flex flex-[3_1_240px] flex-col gap-1.5">
-              <span>{fieldLabel(provider, f)}</span>
+            <Field key={f} label={fieldLabel(provider, f)} error={error}>
               <input
                 type={f === "key_id" ? "text" : "password"}
                 value={values[f] ?? ""}
@@ -497,41 +498,33 @@ function CredentialsForm({
                 }
                 autoComplete="new-password"
                 aria-invalid={!!error}
-                className={`field font-mono ${error ? "border-fail" : ""}`}
+                className={`${input} ${invalid(error)}`}
               />
-              {error && (
-                <span role="alert" className="text-xs text-fail">
-                  {error}
-                </span>
-              )}
-            </label>
+            </Field>
           );
         })}
-      </div>
-      <p className="text-mut">
+      </Fields>
+      <p className="text-xs text-mut">
         {p.hint} Dock adds and removes only the values it made, and never
         changes a record that points somewhere else.
       </p>
-      <ErrorText error={add.error ?? update.error} />
-      <div className="flex items-center gap-2.5">
-        <Act primary type="submit" cli={cli} disabled={pending}>
-          {pending
+      <Footer
+        submit={
+          pending
             ? "Checking the credentials…"
             : connection
               ? "Save credentials"
-              : "Add connection"}
-        </Act>
-        <Button onClick={onClose}>Cancel</Button>
-        <span className="text-xs text-fail">
-          {v.problem([
-            !connection && !name.trim() && "a name",
-            missing.length > 0 &&
-              missing
-                .map((f) => fieldLabel(provider, f).toLowerCase())
-                .join(", "),
-          ])}
-        </span>
-      </div>
+              : "Add connection"
+        }
+        pending={pending}
+        problem={v.problem([
+          !connection && !name.trim() && "a name",
+          ...missing.map((f) => `the ${fieldLabel(provider, f).toLowerCase()}`),
+        ])}
+        error={add.error ?? update.error}
+        cli={[cli]}
+        onClose={onClose}
+      />
     </form>
   );
 }

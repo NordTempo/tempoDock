@@ -164,8 +164,8 @@ export function ChangesView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <ul className="flex w-[320px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-(--g-line) p-2">
+    <div className="flex min-h-0 flex-1 max-sm:flex-col">
+      <ul className="flex w-[320px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-(--g-line) p-2 max-sm:max-h-52 max-sm:w-full max-sm:border-r-0 max-sm:border-b">
         <li className="flex flex-wrap items-center gap-2 px-1 pb-1.5">
           <select
             aria-label="Status"

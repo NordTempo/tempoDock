@@ -84,7 +84,7 @@ export function formatSetting(
     case "health_check_path":
       return String(value) || "none, TCP connect";
     case "health_check_timeout_seconds":
-      return n ? `${n}s` : "default";
+      return n ? `${n}s` : "server default";
     case "health_check_interval_seconds":
       return n < 0 ? "off" : n ? `${n}s` : "30s (default)";
     case "health_check_probe_timeout_seconds":

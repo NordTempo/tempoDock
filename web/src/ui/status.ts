@@ -185,6 +185,17 @@ export function containerState({
   }
 }
 
+/**
+ * How the serving release is doing, in the words release lists use:
+ * serving, starting, stopped, or what's wrong with its container. A
+ * release is "active" while its container crash loops; it isn't serving.
+ */
+export function servingState(service: ServiceView["service"]): State {
+  if (service.stopped_at) return { tone: "mut", glyph: "○", label: "stopped" };
+  const state = containerState(service);
+  return state.tone === "ok" ? { ...state, label: "serving" } : state;
+}
+
 const domainStates: Record<Domain["status"], State> = {
   added: { tone: "prog", glyph: "◐", label: "checking DNS" },
   waiting_for_dns: { tone: "warn", glyph: "▲", label: "waiting for DNS" },

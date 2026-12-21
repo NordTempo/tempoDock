@@ -299,7 +299,7 @@ export function ReviewPanel({
   return (
     <aside
       aria-label="Pending changes"
-      className="g-aside w-[320px] shrink-0 basis-[320px]"
+      className="g-aside sm:w-[320px] shrink-0 basis-[320px]"
     >
       <div className="flex h-7 items-center text-xs text-(--g-mut)">
         Pending changes

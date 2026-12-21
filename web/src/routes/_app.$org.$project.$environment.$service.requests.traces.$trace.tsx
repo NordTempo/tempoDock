@@ -6,7 +6,7 @@ import { traceQuery } from "../data/traces";
 import { ms } from "../features/traces/format";
 import { SpanDetails, Waterfall } from "../features/traces/Waterfall";
 import { useOrg } from "../shell/location";
-import { clockSec } from "../ui/format";
+import { clockSec, plural } from "../ui/format";
 import { CopyButton } from "../ui/kit";
 
 // A trace's own page (ADR 0075, mock B's "Open full trace"): every span
@@ -34,6 +34,10 @@ function TracePage() {
   const { at } = Route.useSearch();
   const { data: trace } = useSuspenseQuery(traceQuery(ref, params.trace, at));
   const root = trace.spans.find((s) => !s.parent) ?? trace.spans[0];
+  const request =
+    root?.kind === "edge"
+      ? (trace.spans.find((s) => s.parent === root.span) ?? root)
+      : root;
   const failedSpan =
     trace.spans.find((s) => s.events?.some((e) => e.name === "exception")) ??
     trace.spans.findLast(
@@ -46,22 +50,29 @@ function TracePage() {
   );
   return (
     <section aria-label="Trace" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs text-mut">
+      <h2 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-md font-semibold">
         <Link
           to="/$org/$project/$environment/$service/requests/traces"
           params={{ org, ...ref }}
-          className="text-xs"
+          className="font-normal"
         >
           Traces
         </Link>
-        <span className="font-mono text-fg">{trace.trace.slice(0, 16)}</span>
-        {root && <span className="text-fg">{root.name}</span>}
+        <span aria-hidden className="font-normal text-faint">
+          /
+        </span>
+        <span className="min-w-0 break-words">
+          {request?.name ?? trace.trace.slice(0, 16)}
+        </span>
+      </h2>
+      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs text-mut">
         <span>started {clockSec(trace.start)}</span>
         <span>{ms(trace.duration_ms)}</span>
         <span>
-          {trace.spans.length} spans in {services.size}{" "}
-          {services.size === 1 ? "service" : "services"}
+          {plural(trace.spans.length, "span")} in{" "}
+          {plural(services.size, "service")}
         </span>
+        <span className="font-mono">{trace.trace.slice(0, 16)}</span>
         <CopyButton text={trace.trace} label="Copy ID" />
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,34%)]">

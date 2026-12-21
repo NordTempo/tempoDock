@@ -190,7 +190,7 @@ func printChanges(g *globals, p apitypes.PendingChanges, reveal bool) error {
 		_, _ = fmt.Fprintf(g.io.Out, "Applying redeploys: %s\n", strings.Join(redeploys, ", "))
 	}
 	if later := slices.DeleteFunc(slices.Clone(p.Affected), func(s string) bool { return slices.Contains(redeploys, s) }); len(later) > 0 {
-		_, _ = fmt.Fprintf(g.io.Out, "Not running, so they take it with their first deploy: %s\n", strings.Join(later, ", "))
+		_, _ = fmt.Fprintf(g.io.Out, "No release needed: %s\n", strings.Join(later, ", "))
 	}
 	if p.LastFailure != "" {
 		g.io.Warnf("Staged again: %s", p.LastFailure)

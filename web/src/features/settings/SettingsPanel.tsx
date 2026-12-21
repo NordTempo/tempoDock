@@ -10,6 +10,7 @@ import {
 } from "../../data/mutations";
 import {
   envPath,
+  isDatabase,
   keys,
   listenPort,
   servicePath,
@@ -28,7 +29,6 @@ import type {
   SettingsPatch,
   Volume,
 } from "../../data/types";
-import { modKey } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { useLinkedTarget } from "../../ui/hooks";
 import { Act, Button, Check, ErrorText } from "../../ui/kit";
@@ -62,12 +62,6 @@ import {
 } from "./settings";
 
 type KeyedChange = SettingChange & { key: SettingKey };
-
-const whileRunning = new Set<SettingKey>([
-  "health_check_probe_timeout_seconds",
-  "health_check_retries",
-  "health_check_start_period_seconds",
-]);
 
 function sectionOf(key: SettingKey) {
   if (key === "security_headers") return "domains";
@@ -110,20 +104,21 @@ export function SettingsPanel({
 
   const change = (key: SettingKey) => changes.find((c) => c.key === key);
   const portFix = usePortFix(ref, service, change("port"));
-  const checksOff = service.health_check_interval_seconds < 0;
-  const setHere = Object.keys(settingLabel)
-    .filter(isSettingKey)
-    .filter((key) => !isDefaultSetting(key, service[key]))
-    .filter((key) => !(checksOff && whileRunning.has(key)))
-    .map(sectionOf);
+  const waiting = new Set<string>(changes.map((c) => sectionOf(c.key)));
+  if (volumes.some((v) => v.pending)) waiting.add("running");
+  const database = isDatabase(service);
+  const countable = view.domains.length > 0 || !database;
   const rail = serviceSettingSections
     .filter((s) => !("stateful" in s) || service.stateful)
+    .filter((s) => s.id !== "analytics" || countable)
     .map(({ id, label }) => ({
       id,
       label,
-      set: setHere.filter((s) => s === id).length,
+      waiting: waiting.has(id),
       danger: id === "archive",
     }));
+  const shows = (key: TextSettingKey) =>
+    edit === key || !!change(key) || !isDefaultSetting(key, service[key]);
   const hash = useLocation({ select: (l) => l.hash });
   useLinkedTarget(edit ? sectionOf(edit) : hash, (id) =>
     document.getElementById(id)?.scrollIntoView(),
@@ -145,7 +140,6 @@ export function SettingsPanel({
       changes={changes}
       service={service}
       open={!!edit && parts.some((p) => p.key === edit)}
-      staged={pending.count > 0}
       extra={extra}
       suggest={suggest}
       flag={flag}
@@ -169,16 +163,20 @@ export function SettingsPanel({
               service.image !== "" || !!change("image") || edit === "image"
             }
             build={
-              <>
-                {row(
-                  "Dockerfile",
-                  "The Dockerfile a deploy from source builds.",
-                  [{ key: "dockerfile_path" }],
-                )}
-                {row("Build command", "For deploys from source.", [
-                  { key: "build_command" },
-                ])}
-              </>
+              database &&
+              !shows("dockerfile_path") &&
+              !shows("build_command") ? undefined : (
+                <>
+                  {row(
+                    "Dockerfile",
+                    "The Dockerfile a deploy from source builds.",
+                    [{ key: "dockerfile_path" }],
+                  )}
+                  {row("Build command", "For deploys from source.", [
+                    { key: "build_command" },
+                  ])}
+                </>
+              )
             }
           />
         </SettingsSection>
@@ -255,22 +253,29 @@ export function SettingsPanel({
                   "Snapshot the environment's stateful services before the command runs",
               },
             )}
-            {row("Timeout", "How long that command may run.", [
-              { key: "pre_deploy_timeout_seconds" },
-            ])}
+            {(shows("pre_deploy_command") ||
+              shows("pre_deploy_timeout_seconds")) &&
+              row("Its time limit", "How long that command may run.", [
+                { key: "pre_deploy_timeout_seconds" },
+              ])}
           </dl>
         </SettingsSection>
 
         <SettingsSection id="health" title="Health and uptime">
           <dl className="props">
+            <Item label="Now">
+              <HealthOnServer serviceRef={ref} />
+            </Item>
             {row(
               "Health check",
               "The path traffic waits on: it moves to a new release once this answers. Empty: a TCP connect.",
               [{ key: "health_check_path" }],
             )}
-            {row("Timeout", "How long a new release has to answer.", [
-              { key: "health_check_timeout_seconds" },
-            ])}
+            {row(
+              "Answers within",
+              "How long a new release has to answer before the deploy fails and the old one keeps serving.",
+              [{ key: "health_check_timeout_seconds" }],
+            )}
             {row(
               "Check every",
               "How often it checks while running, or off. It restarts the service when every try fails.",
@@ -292,7 +297,6 @@ export function SettingsPanel({
               </>
             )}
           </dl>
-          <HealthOnServer serviceRef={ref} />
           <UptimeChecks serviceRef={ref} />
         </SettingsSection>
 
@@ -314,26 +318,25 @@ export function SettingsPanel({
           )}
         />
 
-        <ServiceAnalyticsPanel serviceRef={ref} />
+        {countable && <ServiceAnalyticsPanel serviceRef={ref} />}
 
         {service.stateful && <BackupsPanel serviceRef={ref} />}
 
         <SettingsSection
           id="archive"
           title={<span className="text-fail">Archive {ref.service}</span>}
-        >
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sec">
-            <span>
-              Stops it and takes its domains down. Volumes, variables and
-              releases are kept, listed under Archived on the project.
-            </span>
-            {isAdmin ? (
+          actions={
+            isAdmin && (
               <Button danger onClick={() => setArchiving(true)}>
                 Archive {ref.service}…
               </Button>
-            ) : (
-              <span className="text-mut">An admin can archive it.</span>
-            )}
+            )
+          }
+        >
+          <p className="text-sec">
+            Stops it and takes its domains down. Volumes, variables and releases
+            are kept, listed under Archived on the project.
+            {!isAdmin && " An admin can archive it."}
           </p>
           {archiving && (
             <ArchiveConfirm
@@ -356,7 +359,6 @@ const useAddVolume = () =>
       ref: ServiceRef;
       name: string;
       mount_path: string;
-      apply: boolean;
     }) =>
       body(
         api.POST(
@@ -379,7 +381,6 @@ function VolumesRow({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
-  const [apply, setApply] = useState(false);
   const list =
     volumes.length === 0 ? (
       <span className="text-mut">none</span>
@@ -401,13 +402,13 @@ function VolumesRow({
           <OpenValue label="Add a volume" onOpen={() => setOpen(true)}>
             <span className="flex flex-wrap items-baseline justify-between gap-3">
               {list}
-              <span className="text-xs text-mut">Add</span>
+              <span className="text-xs">Add a volume</span>
             </span>
           </OpenValue>
           {staged.length > 0 && (
             <span className="flex flex-wrap items-baseline gap-3 text-xs text-mut">
-              Saved {staged.map((v) => v.name).join(", ")}: Apply in the header
-              puts it live.
+              {staged.map((v) => v.name).join(", ")}: goes live with Apply in
+              the header.
               <button
                 type="button"
                 className="lnk"
@@ -433,7 +434,7 @@ function VolumesRow({
       </Item>
     );
   }
-  const cli = `dock volume add ${name.trim() || "<name>"} ${path.trim() || "<path>"}${apply ? " --deploy" : ""} -s ${ref.service} -e ${ref.environment}`;
+  const cli = `dock volume add ${name.trim() || "<name>"} ${path.trim() || "<path>"} -s ${ref.service} -e ${ref.environment}`;
   return (
     <Item label="Volumes">
       {volumes.length > 0 && list}
@@ -444,7 +445,7 @@ function VolumesRow({
         onSubmit={(e) => {
           e.preventDefault();
           add.mutate(
-            { ref, name: name.trim(), mount_path: path.trim(), apply },
+            { ref, name: name.trim(), mount_path: path.trim() },
             {
               onSuccess: () => {
                 setOpen(false);
@@ -462,7 +463,7 @@ function VolumesRow({
           placeholder="data"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="field w-32 py-0.5 font-mono text-xs"
+          className="field w-32 py-1 font-mono"
         />
         <span className="text-mut">at</span>
         <input
@@ -470,9 +471,8 @@ function VolumesRow({
           placeholder="/var/lib/data"
           value={path}
           onChange={(e) => setPath(e.target.value)}
-          className="field w-44 py-0.5 font-mono text-xs"
+          className="field w-52 py-1 font-mono"
         />
-        <Check label="apply now" checked={apply} onChange={setApply} />
         <Act
           small
           primary
@@ -485,14 +485,24 @@ function VolumesRow({
               : undefined
           }
         >
-          {apply ? "Add and apply" : "Stage volume"}
+          Save
         </Act>
         <Button small onClick={() => setOpen(false)}>
           Cancel
         </Button>
+        <AppliesLater />
         <ErrorText error={add.error} />
       </form>
     </Item>
+  );
+}
+
+/** Beside a form's buttons: Save keeps the change, Apply puts it live. */
+function AppliesLater() {
+  return (
+    <span className="text-xs text-mut">
+      Goes live with Apply in the header.
+    </span>
   );
 }
 
@@ -580,7 +590,6 @@ function SettingRow({
   changes,
   service,
   open,
-  staged,
   extra,
   suggest,
   flag,
@@ -592,7 +601,6 @@ function SettingRow({
   changes: KeyedChange[];
   service: Service;
   open: boolean;
-  staged: boolean;
   extra?: ReactNode;
   suggest?: Suggestion;
   flag?: Flag;
@@ -705,10 +713,12 @@ function SettingRow({
           onKeyDown={(e) => e.key === "Escape" && cancel()}
         >
           <span className="text-xs text-mut">{hint}</span>
-          <span className="flex flex-wrap items-end gap-x-3 gap-y-2">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {parts.map(({ key, word }, i) => (
               <label key={key} className="flex min-w-0 flex-col gap-1">
-                <span className="text-xs text-mut">
+                <span
+                  className={parts.length > 1 ? "text-xs text-mut" : "sr-only"}
+                >
                   {word ?? settingLabel[key]}
                 </span>
                 <input
@@ -722,7 +732,7 @@ function SettingRow({
                   style={{
                     width: `${Math.max(draft[key].length, parts.length > 1 ? 10 : 24) + 3}ch`,
                   }}
-                  className="field max-w-full py-1 font-mono text-xs"
+                  className="field max-w-full py-1 font-mono"
                 />
               </label>
             ))}
@@ -736,7 +746,7 @@ function SettingRow({
                 />
               </span>
             )}
-            <span className="flex gap-2">
+            <span className="flex flex-wrap items-center gap-2">
               <Act
                 small
                 primary
@@ -767,14 +777,10 @@ function SettingRow({
                   Use default
                 </Button>
               )}
+              <AppliesLater />
             </span>
           </span>
           {suggestion}
-          <span className="text-xs text-mut">
-            {staged &&
-              `Saved changes wait for Apply in the header (${modKey.trim()} Enter), which puts them live together. `}
-            {parts.length > 0 && "Empty means the default."}
-          </span>
           <ErrorText error={error ?? stage.error} />
         </form>
       ) : (
@@ -812,7 +818,7 @@ function SettingRow({
           </OpenValue>
           {saved.length > 0 && (
             <span className="flex flex-wrap items-baseline gap-3 text-xs text-mut">
-              Saved: Apply in the header puts it live.
+              Goes live with Apply in the header.
               <button
                 type="button"
                 className="lnk"
@@ -905,7 +911,7 @@ function DatabaseSettings({
   const urlVariable = service.database_url_variable;
   const cli = [
     `dock db settings --database ${service.database || "detect"}`,
-    urlVariable && `--url-variable ${urlVariable}`,
+    `--url-variable ${draft?.trim() || urlVariable || "''"}`,
     `-s ${ref.service} -e ${ref.environment}`,
   ]
     .filter(Boolean)
@@ -948,7 +954,7 @@ function DatabaseSettings({
                   ))}
                 </span>
                 <Button small onClick={() => setPickingEngine(false)}>
-                  Cancel <kbd>Esc</kbd>
+                  Cancel
                 </Button>
               </span>
             </form>
@@ -963,24 +969,46 @@ function DatabaseSettings({
         </Item>
         <Item label="URL variable">
           {draft !== null ? (
-            <input
-              // biome-ignore lint/a11y/noAutofocus: opened by clicking the value
-              autoFocus
-              value={draft}
-              aria-label="Database URL variable"
-              placeholder="DATABASE_URL or api.DATABASE_URL"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter")
-                  save.mutate(
-                    { database_url_variable: draft.trim() },
-                    { onSuccess: () => setDraft(null) },
-                  );
-                if (e.key === "Escape") setDraft(null);
+            <form
+              aria-label="Edit the database URL variable"
+              className="flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate(
+                  { database_url_variable: draft.trim() },
+                  { onSuccess: () => setDraft(null) },
+                );
               }}
-              onBlur={() => setDraft(null)}
-              className="field min-h-[24px] w-56 py-0.5 font-mono text-xs"
-            />
+              onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
+            >
+              <span className="text-xs text-mut">
+                The variable the Data tab reads its login from, as the active
+                release has it. Empty finds it.
+              </span>
+              <input
+                ref={autofocus}
+                value={draft}
+                aria-label="Database URL variable"
+                placeholder="DATABASE_URL or api.DATABASE_URL"
+                onChange={(e) => setDraft(e.target.value)}
+                className="field w-72 max-w-full font-mono text-xs"
+              />
+              <span className="flex flex-wrap items-center gap-2">
+                <Act
+                  small
+                  primary
+                  type="submit"
+                  cli={cli}
+                  disabled={save.isPending || draft.trim() === urlVariable}
+                >
+                  Save
+                </Act>
+                <Button small onClick={() => setDraft(null)}>
+                  Cancel
+                </Button>
+                <span className="text-xs text-mut">Applies at once.</span>
+              </span>
+            </form>
           ) : (
             <OpenValue
               label="Edit the database URL variable"
@@ -997,14 +1025,7 @@ function DatabaseSettings({
           )}
         </Item>
       </dl>
-      <p className="flex flex-wrap gap-x-4 pt-2 text-xs text-mut">
-        <span>
-          Database settings apply at once, with no release. The Data tab reads
-          credentials from the active release's variables.
-        </span>
-        <span className="font-mono">{cli}</span>
-        <ErrorText error={save.error} />
-      </p>
+      <ErrorText error={save.error} />
     </div>
   );
 }

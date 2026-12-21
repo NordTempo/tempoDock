@@ -48,7 +48,7 @@ export function JourneysView({
   const journeys = data?.journeys ?? [];
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="seg">
           {[2, 3, 4, 5].map((n) => (
             <button
@@ -271,9 +271,9 @@ function Paths({
         return (
           <div
             key={pages.join("\u0000")}
-            className="group flex items-center gap-2 border-b border-soft py-1.5"
+            className="group flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-soft py-1.5"
           >
-            <span className="min-w-0 flex-1 truncate font-mono">
+            <span className="min-w-0 basis-[60%] font-mono [overflow-wrap:anywhere] sm:flex-1 sm:basis-0">
               {pages.map((p, i) => (
                 <span key={`${i}${p}`}>
                   {i > 0 && <span className="text-mut"> → </span>}
@@ -281,8 +281,8 @@ function Paths({
                 </span>
               ))}
             </span>
-            <span className="tabular-nums">{count(j.sessions)}</span>
-            <span className="flex items-center gap-2 text-mut">
+            <span className="ml-auto tabular-nums">{count(j.sessions)}</span>
+            <span className="flex items-center gap-2 text-mut max-sm:basis-full">
               <Link
                 to="/$org/analytics/$project/$site/sessions"
                 params={{ org, project, site }}

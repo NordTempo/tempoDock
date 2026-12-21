@@ -28,6 +28,8 @@ import {
   ErrorText,
   MoreItem,
   MoreMenu,
+  MoreSeparator,
+  Panel,
   Scroll,
   StateText,
 } from "../../ui/kit";
@@ -36,7 +38,7 @@ import { SettingsSection } from "../../ui/sections";
 import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
 import { providers } from "../dns/data";
-import { AccessLine } from "./AccessLine";
+import { AccessRow } from "./AccessLine";
 
 const AddDomainDialog = lazy(() => import("./AddDomainDialog"));
 
@@ -58,8 +60,8 @@ function addedNotice(d: Domain, service: string) {
 }
 
 /**
- * Settings' Domains section: who can open them, then one table of the
- * service's domains and where each goes. A domain still waiting for DNS, verification or its
+ * Settings' Domains section: one table of the service's domains and where
+ * each goes, then who can open them. A domain still waiting for DNS, verification or its
  * certificate opens its records and "Check again" under its row. A domain
  * added here is marked in the list; its notice waits for Dock's first DNS
  * check, so it says what the row says.
@@ -69,7 +71,7 @@ export function DomainsPanel({
   headers,
 }: {
   serviceRef: ServiceRef;
-  /** The Security headers row (SettingsPanel's), under the domains. */
+  /** The Security headers row (SettingsPanel's), under who can open them. */
   headers?: ReactNode;
 }) {
   const { service, domains } = useService(ref);
@@ -119,23 +121,22 @@ export function DomainsPanel({
       }
     >
       <div className="flex flex-col gap-3">
-        <AccessLine serviceRef={ref} />
         {domains.length === 0 ? (
           <p className="py-2 text-mut">
-            No domains. Other services reach it on the private network at{" "}
+            No domains, so nothing outside reaches it. Other services do at{" "}
             <span className="font-mono text-fg">
               {service.name}:{port}
             </span>
             .
           </p>
         ) : (
-          <Scroll>
+          <Panel>
             <table>
               <thead>
                 <tr>
                   <th>Hostname</th>
                   <th>Status</th>
-                  <th>Goes to</th>
+                  <th className="max-sm:hidden">Goes to</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -154,9 +155,12 @@ export function DomainsPanel({
                 ))}
               </tbody>
             </table>
-          </Scroll>
+          </Panel>
         )}
-        {headers && <dl className="props">{headers}</dl>}
+        <dl className="props">
+          <AccessRow serviceRef={ref} />
+          {headers}
+        </dl>
       </div>
     </SettingsSection>
   );
@@ -401,9 +405,9 @@ function DnsSteps({
 }
 
 function lastCheck(d: Domain) {
-  if (!d.checked_at) return "";
+  if (!d.checked_at) return undefined;
   const ips = d.resolved_ips ?? [];
-  return ` · checked ${ago(d.checked_at)}, resolved to ${ips.length ? ips.join(", ") : "nothing"}`;
+  return `DNS checked ${ago(d.checked_at)}, resolved to ${ips.length ? ips.join(", ") : "nothing"}`;
 }
 
 function detail(d: Domain) {
@@ -483,13 +487,23 @@ function DomainRow({
   waiting: boolean;
 }) {
   const remove = useRemoveDomain();
+  const check = useCheckDomain();
   const [confirming, setConfirming] = useState(false);
+  const flags = `-s ${ref.service} -e ${ref.environment}`;
+  const goes = (
+    <>
+      {d.redirect_to ? `redirects to ${d.redirect_to}` : `:${port}`}
+      {waiting ? "" : ` · ${detail(d)}`}
+      {d.certificate && <OwnCertificate cert={d.certificate} />}
+    </>
+  );
+  const tone = d.status === "error" ? "text-fail" : "text-mut";
   return (
     <>
       <tr
         className={`${fresh ? "[&>td]:bg-sel" : ""} ${waiting ? "[&>td]:border-b-transparent" : ""}`}
       >
-        <td className="font-mono">
+        <td className="font-mono max-sm:w-full max-sm:break-all max-sm:whitespace-normal">
           {d.status === "active" && !isWildcard(d.hostname) ? (
             <a
               href={d.url}
@@ -505,17 +519,20 @@ function DomainRow({
           {isWildcard(d.hostname) && (
             <span className="ml-2 font-sans text-mut">every subdomain</span>
           )}
+          <span
+            className={`block font-sans text-xs break-normal sm:hidden ${tone}`}
+          >
+            {goes}
+          </span>
         </td>
         <td>
           <StateText state={domainState(d)} />
         </td>
         <td
-          className={`w-full whitespace-normal ${d.status === "error" ? "text-fail" : "text-mut"}`}
+          className={`w-full whitespace-normal max-sm:hidden ${tone}`}
+          title={lastCheck(d)}
         >
-          {d.redirect_to ? `redirects to ${d.redirect_to}` : `:${port}`}
-          {waiting ? "" : ` · ${detail(d)}`}
-          {d.certificate && <OwnCertificate cert={d.certificate} />}
-          <span className="text-faint">{lastCheck(d)}</span>
+          {goes}
         </td>
         <td className="py-1 text-right">
           <MoreMenu label={`${d.hostname} actions`}>
@@ -523,8 +540,34 @@ function DomainRow({
               <>
                 <MoreItem
                   close={close}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(d.url);
+                    notify(`Copied ${d.url}`);
+                  }}
+                >
+                  Copy its address
+                </MoreItem>
+                <MoreItem
+                  close={close}
+                  cli={`dock domain check ${shellArg(d.hostname)} ${flags}`}
+                  onClick={() =>
+                    check.mutate(
+                      { ref, hostname: d.hostname },
+                      {
+                        onSuccess: () =>
+                          notify(`Checked the DNS of ${d.hostname}`),
+                        onError: (e) => notify(e.message, "fail"),
+                      },
+                    )
+                  }
+                >
+                  Check its DNS again
+                </MoreItem>
+                <MoreSeparator />
+                <MoreItem
+                  close={close}
                   danger
-                  cli={`dock domain remove ${shellArg(d.hostname)} -s ${ref.service} -e ${ref.environment}`}
+                  cli={`dock domain remove ${shellArg(d.hostname)} ${flags}`}
                   onClick={() => setConfirming(true)}
                 >
                   Remove {d.hostname}…
@@ -536,7 +579,7 @@ function DomainRow({
             <Confirm
               danger
               action={`Remove ${d.hostname}`}
-              cli={`dock domain remove ${shellArg(d.hostname)} -s ${ref.service} -e ${ref.environment}`}
+              cli={`dock domain remove ${shellArg(d.hostname)} ${flags}`}
               pending={remove.isPending}
               error={remove.error}
               onConfirm={() =>

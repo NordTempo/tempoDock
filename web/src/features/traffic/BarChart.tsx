@@ -75,8 +75,7 @@ export const BarChart = memo(function BarChart({
           {title} {per}
         </figcaption>
         <p className="grid h-[120px] place-items-center text-xs text-mut">
-          No requests through Dock's proxy yet. Counts arrive every minute;
-          visitors come from the browser instead.
+          No requests to draw yet. New ones show within a minute.
         </p>
       </figure>
     );

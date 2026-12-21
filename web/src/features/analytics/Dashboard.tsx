@@ -31,8 +31,8 @@ import { ReleasesTable } from "./Releases";
 import { length } from "./ranges";
 
 // A site's dashboard (ADR 0037, mock C): the numbers against the period
-// before, the chart with deploys and domain moves, the breakdowns, and a
-// live column. Clicking a value filters by it. The globe is a view of its
+// before, the chart with deploys and domain moves beside who is there
+// now, then the breakdowns. Clicking a value filters by it. The globe is a view of its
 // own (GlobeView).
 
 export function Dashboard({
@@ -58,33 +58,33 @@ export function Dashboard({
     refetch,
   } = useQuery(siteStatsQuery(project, site.name, range, filters, cmp));
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {error && <ErrorBlock error={error} onRetry={() => refetch()} />}
       {stats && !stats.store_online && (
         <p className="text-warn-text">{stats.store_error}</p>
       )}
       {stats?.notice && <p className="text-mut">{stats.notice}</p>}
-      <div className="grid gap-x-8 gap-y-6 min-[1400px]:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_260px]">
         <div className="flex min-w-0 flex-col gap-6">
           {stats ? (
-            <Main
-              project={project}
-              info={site}
-              site={site.name}
-              stats={stats}
-              range={range}
-              cmp={cmp}
-              filters={filters}
-              onPick={onPick}
-            />
+            <Numbers stats={stats} range={range} cmp={cmp} />
           ) : (
             !error && <p className="text-mut">Loading…</p>
           )}
         </div>
-        <aside className="flex flex-col gap-6">
-          <Live project={project} site={site.name} />
-        </aside>
+        <Live project={project} site={site.name} />
       </div>
+      {stats && (
+        <Breakdowns
+          project={project}
+          info={site}
+          site={site.name}
+          stats={stats}
+          range={range}
+          filters={filters}
+          onPick={onPick}
+        />
+      )}
       <p className="text-xs text-faint">
         Locations:{" "}
         <a href="https://db-ip.com" target="_blank" rel="noreferrer">
@@ -98,29 +98,18 @@ export function Dashboard({
 
 type Metric = "visitors" | "pageviews";
 
-function Main({
-  project,
-  info,
-  site,
+function Numbers({
   stats,
   range,
   cmp,
-  filters,
-  onPick,
 }: {
-  project: string;
-  info: Site;
-  site: string;
   stats: SiteStats;
   range: StatsRange;
   cmp?: CompareTo;
-  filters: Filter[];
-  onPick: (dimension: string, row: AnalyticsRow) => void;
 }) {
   const [metric, setMetric] = useState<Metric>("visitors");
   const o = stats.overview;
   const p = stats.previous;
-  const panel = { project, site, stats, range, filters, onPick };
   const against =
     cmp === "year" ? "a year before" : `previous ${length(range)}`;
   const changes = {
@@ -136,7 +125,7 @@ function Main({
   };
   return (
     <>
-      <div className="grid grid-cols-3 gap-x-4 gap-y-3 tabular-nums min-[1400px]:grid-cols-6">
+      <div className="grid grid-cols-3 gap-x-4 gap-y-3 tabular-nums sm:grid-cols-6">
         <Kpi
           label="Visitors"
           value={count(o.visitors)}
@@ -177,77 +166,99 @@ function Main({
         />
         <Kpi label="Events" value={count(o.events)} change={changes.events} />
       </div>
-      {Object.values(changes).some(Boolean) && (
-        <p className="-mt-2 text-xs text-faint">
-          Changes compare with{" "}
-          {cmp === "year"
-            ? "the same days a year before"
-            : `the previous ${length(range)}`}
-          .
-        </p>
-      )}
       <Chart stats={stats} metric={metric} ended={/\.\.\d/.test(range)} />
-      <div className="grid gap-x-6 gap-y-6 lg:grid-cols-2">
-        <Breakdown
-          {...panel}
-          title="Pages"
-          tabs={[
-            ["Top", "page"],
-            ["Entry", "entry_page"],
-            ["Exit", "exit_page"],
-          ]}
-        />
-        {/* Next to Pages: a service's domains told apart (ADR 0104). */}
-        <Breakdown
-          {...panel}
-          title="Domains"
-          tabs={[
-            ["Domains", "hostname"],
-            ["Releases", "release"],
-            ["Services", "service"],
-          ]}
-        />
-        <Breakdown
-          {...panel}
-          title="Sources"
-          tabs={[
-            ["Referrers", "referrer"],
-            ["Channels", "channel"],
-            ["Campaigns", "utm_campaign"],
-          ]}
-        />
-        <GoalsPanel
-          project={project}
-          site={site}
-          range={range}
-          filters={filters}
-        />
-        <Breakdown
-          {...panel}
-          title="Locations"
-          tabs={[
-            ["Countries", "country"],
-            ["Regions", "region"],
-            ["Cities", "city"],
-          ]}
-        />
-        <Breakdown
-          {...panel}
-          title="Devices"
-          tabs={[
-            ["Browsers", "browser"],
-            ["OS", "os"],
-            ["Devices", "device"],
-          ]}
-        />
-        <Breakdown
-          {...panel}
-          title="Events"
-          tabs={[
-            ["Custom", "event"],
-            ["Outbound links", "outbound"],
-          ]}
-        />
+    </>
+  );
+}
+
+/**
+ * Two columns that each stack tight, so a short panel leaves no hole; on
+ * a phone the first column's (pages, sources, events) come first.
+ */
+function Breakdowns({
+  project,
+  info,
+  site,
+  stats,
+  range,
+  filters,
+  onPick,
+}: {
+  project: string;
+  info: Site;
+  site: string;
+  stats: SiteStats;
+  range: StatsRange;
+  filters: Filter[];
+  onPick: (dimension: string, row: AnalyticsRow) => void;
+}) {
+  const panel = { project, site, stats, range, filters, onPick };
+  return (
+    <>
+      <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Breakdown
+            {...panel}
+            title="Pages"
+            tabs={[
+              ["Top", "page"],
+              ["Entry", "entry_page"],
+              ["Exit", "exit_page"],
+            ]}
+          />
+          <Breakdown
+            {...panel}
+            title="Sources"
+            tabs={[
+              ["Referrers", "referrer"],
+              ["Channels", "channel"],
+              ["Campaigns", "utm_campaign"],
+            ]}
+          />
+          <Breakdown
+            {...panel}
+            title="Events"
+            tabs={[
+              ["Custom", "event"],
+              ["Outbound links", "outbound"],
+            ]}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Breakdown
+            {...panel}
+            title="Domains"
+            tabs={[
+              ["Domains", "hostname"],
+              ["Releases", "release"],
+              ["Services", "service"],
+            ]}
+          />
+          <GoalsPanel
+            project={project}
+            site={site}
+            range={range}
+            filters={filters}
+          />
+          <Breakdown
+            {...panel}
+            title="Locations"
+            tabs={[
+              ["Countries", "country"],
+              ["Regions", "region"],
+              ["Cities", "city"],
+            ]}
+          />
+          <Breakdown
+            {...panel}
+            title="Devices"
+            tabs={[
+              ["Browsers", "browser"],
+              ["OS", "os"],
+              ["Devices", "device"],
+            ]}
+          />
+        </div>
       </div>
       <ReleasesTable project={project} site={info} />
     </>
@@ -396,7 +407,7 @@ function Live({ project, site }: { project: string; site: string }) {
           )}
         </span>
       </h3>
-      <ol className="flex flex-col text-xs">
+      <ol className="flex flex-col text-xs lg:max-h-[260px] lg:overflow-y-auto">
         {live?.recent?.map((v, i) => (
           <li
             key={i}

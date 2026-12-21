@@ -27,13 +27,13 @@ function Ignores() {
             Images
           </Link>
         }
-        title="Ignores"
+        title="Ignored vulnerabilities"
       />
       <Page gap="gap-3">
         {ignores.length === 0 ? (
           <p className="text-mut">
-            None. Ignore a vulnerability from an image's findings, or with{" "}
-            <span className="font-mono">dock vulns ignore</span>.
+            Nothing is ignored. Open an image, then All, to ignore one of its
+            vulnerabilities.
           </p>
         ) : (
           <>
@@ -43,7 +43,6 @@ function Ignores() {
             </p>
           </>
         )}
-        <p className="font-mono text-2xs text-mut">dock vulns ignores</p>
       </Page>
     </>
   );

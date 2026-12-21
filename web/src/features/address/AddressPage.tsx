@@ -6,9 +6,12 @@ import {
   Confirm,
   CopyButton,
   ErrorText,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
+  Prop,
   StateText,
 } from "../../ui/kit";
 import { domainState, type State } from "../../ui/status";
@@ -30,91 +33,139 @@ import {
 
 export function AddressPage() {
   const { data: address, refetch, isFetching } = useAddress();
+  const [removing, setRemoving] = useState(false);
+  const [removed, setRemoved] = useState(0);
   return (
     <>
-      <PageBar title="Address" />
+      <PageBar
+        title="Dock's address"
+        actions={
+          address.hostname && (
+            <MoreMenu label="More for the address">
+              {(close) => (
+                <MoreItem
+                  close={close}
+                  danger
+                  cli="dock address remove"
+                  onClick={() => setRemoving(true)}
+                >
+                  Remove address…
+                </MoreItem>
+              )}
+            </MoreMenu>
+          )
+        }
+      />
       <Page>
-        <Panel>
-          <table>
-            <tbody className="[&>tr>td]:align-middle">
-              <tr>
-                <td className="w-36 pt-3 align-top! text-faint">
-                  Public address
-                </td>
-                <td className="py-1.5">
-                  <HostnameForm address={address} />
-                </td>
-              </tr>
-              {address.hostname && address.status && (
-                <tr>
-                  <td className="py-2.5 text-faint">Status</td>
-                  <td className="py-1.5 whitespace-normal">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <StateText
-                        state={domainState({ status: address.status })}
-                      />
-                      {address.checked_at && (
-                        <span className="text-faint">
-                          · checked {ago(address.checked_at)}
-                        </span>
-                      )}
-                      {address.status !== "active" && (
-                        <Act
-                          small
-                          cli="dock address"
-                          disabled={isFetching}
-                          onClick={() => refetch()}
-                        >
-                          Check again
-                        </Act>
-                      )}
-                    </span>
-                    {address.status_reason && (
-                      <span
-                        className={`block ${address.status === "error" ? "text-fail" : "text-mut"}`}
-                      >
-                        {address.status_reason}
-                      </span>
-                    )}
-                  </td>
-                </tr>
+        <dl className="props">
+          <Prop label="Public address">
+            <HostnameForm key={removed} address={address} />
+          </Prop>
+          {address.hostname && address.status && (
+            <Prop label="Status">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <StateText state={domainState({ status: address.status })} />
+                {address.checked_at && (
+                  <span className="text-mut">
+                    checked {ago(address.checked_at)}
+                  </span>
+                )}
+                {address.status !== "active" && (
+                  <Act
+                    small
+                    cli="dock address"
+                    disabled={isFetching}
+                    onClick={() => refetch()}
+                  >
+                    Check again
+                  </Act>
+                )}
+              </span>
+              {address.status_reason && (
+                <span
+                  className={`block ${address.status === "error" ? "text-fail" : "text-mut"}`}
+                >
+                  {address.status_reason}
+                </span>
               )}
-              {address.hostname && (
-                <tr>
-                  <td className="py-2.5 text-faint">DNS</td>
-                  <td className="py-2.5 font-mono whitespace-normal">
-                    <DNS address={address} />
-                  </td>
-                </tr>
-              )}
-              <tr>
-                <td className="py-2.5 text-faint">Private address</td>
-                <td className="py-2.5">
-                  <span className="font-mono">{address.private_url}</span>{" "}
-                  <span className="text-faint">· always on</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </Panel>
+            </Prop>
+          )}
+          {address.hostname && (
+            <Prop label="DNS">
+              <span className="font-mono wrap-anywhere">
+                <DNS address={address} />
+              </span>
+            </Prop>
+          )}
+          <Prop label="Private address">
+            <span className="font-mono wrap-anywhere">
+              {address.private_url}
+            </span>{" "}
+            <span className="text-mut">always works</span>
+          </Prop>
+          {address.status === "active" && address.url && (
+            <Prop label="From a terminal">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 font-mono wrap-anywhere">
+                  dock login {address.url}
+                </span>
+                <CopyButton text={`dock login ${address.url}`} />
+              </span>
+            </Prop>
+          )}
+        </dl>
         {(address.wildcards ?? []).length > 0 && (
           <Wildcards wildcards={address.wildcards ?? []} />
         )}
-        <p className="text-mut">
-          <span className="font-mono">dock login {address.url ?? "<url>"}</span>{" "}
-          works from anywhere once it is active. Logins are rate limited per
-          visitor.
-        </p>
       </Page>
+      {removing && (
+        <RemoveAddress
+          address={address}
+          onRemoved={() => setRemoved(removed + 1)}
+          onClose={() => setRemoving(false)}
+        />
+      )}
     </>
+  );
+}
+
+function RemoveAddress({
+  address,
+  onRemoved,
+  onClose,
+}: {
+  address: Address;
+  onRemoved: () => void;
+  onClose: () => void;
+}) {
+  const remove = useRemoveAddress();
+  return (
+    <Confirm
+      danger
+      action={`Remove ${address.hostname}`}
+      cli="dock address remove"
+      pending={remove.isPending}
+      error={remove.error}
+      onConfirm={() =>
+        remove.mutate(undefined, {
+          onSuccess: () => {
+            onRemoved();
+            onClose();
+          },
+        })
+      }
+      onCancel={onClose}
+    >
+      Dock stops answering at <b>{address.hostname}</b>. Invite links and GitHub
+      webhooks that use it stop working, and so do sessions and CLI logins
+      there. Dock stays at {address.private_url}.
+    </Confirm>
   );
 }
 
 function HostnameForm({ address }: { address: Address }) {
   const set = useSetAddress();
-  const remove = useRemoveAddress();
   const [draft, setDraft] = useState(address.hostname);
-  const [asking, setAsking] = useState(false);
   const [empty, setEmpty] = useState(false);
   const hostname = draft.trim().toLowerCase();
   const changed = hostname !== address.hostname;
@@ -144,7 +195,7 @@ function HostnameForm({ address }: { address: Address }) {
             setDraft(e.target.value);
           }}
           spellCheck={false}
-          className="field min-w-0 flex-[1_1_240px] py-[5px] font-mono"
+          className="field max-w-[420px] min-w-0 flex-[1_1_240px] py-[5px] font-mono"
         />
         {(changed || !address.hostname) && (
           <Act
@@ -169,11 +220,6 @@ function HostnameForm({ address }: { address: Address }) {
           </Button>
         )}
         <Saved ok={set.isSuccess && !changed} />
-        {address.hostname && !changed && (
-          <Button small danger onClick={() => setAsking(true)}>
-            Remove
-          </Button>
-        )}
       </span>
       {empty ? (
         <span role="alert" className="text-xs text-fail">
@@ -185,31 +231,6 @@ function HostnameForm({ address }: { address: Address }) {
         </span>
       )}
       <ErrorText error={set.error} />
-      {asking && (
-        <Confirm
-          danger
-          action={`Remove ${address.hostname}`}
-          cli="dock address remove"
-          pending={remove.isPending}
-          error={remove.error}
-          onConfirm={() =>
-            remove.mutate(undefined, {
-              onSuccess: () => {
-                setDraft("");
-                setAsking(false);
-              },
-            })
-          }
-          onCancel={() => {
-            remove.reset();
-            setAsking(false);
-          }}
-        >
-          Dock stops answering at <b>{address.hostname}</b>. Invite links and
-          GitHub webhooks that use it stop working, and so do sessions and CLI
-          logins there. Dock stays at {address.private_url}.
-        </Confirm>
-      )}
     </form>
   );
 }
@@ -271,10 +292,10 @@ function Wildcards({ wildcards }: { wildcards: Wildcard[] }) {
         <thead>
           <tr>
             <th>Generated hostnames</th>
-            <th>Servers</th>
-            <th>Certificate</th>
-            <th>Expires</th>
-            <th>Renews</th>
+            <th className="max-sm:hidden">Servers</th>
+            <th className="max-sm:hidden">Certificate</th>
+            <th className="max-sm:hidden">Expires</th>
+            <th className="max-sm:hidden">Renews</th>
             <th />
           </tr>
         </thead>
@@ -319,20 +340,29 @@ function WildcardRow({
     ? `retry ${clock(w.retry_at)}`
     : w.renew_at
       ? day(w.renew_at)
-      : "–";
+      : "·";
   return (
     <>
-      <tr>
-        <td className="py-2 font-mono">*.{w.base_domain}</td>
-        <td className="py-2 text-mut">{(w.servers ?? []).join(", ")}</td>
-        <td className="py-2">
+      <tr className={w.reason ? "[&>td]:border-0" : ""}>
+        <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+          <span className="font-mono">*.{w.base_domain}</span>
+          <span className="block text-2xs text-mut sm:hidden">
+            <StateText state={wildcardState(w)} />{" "}
+            {w.not_after && `expires ${day(w.not_after)} · `}
+            {(w.servers ?? []).join(", ")}
+          </span>
+        </td>
+        <td className="py-2 text-mut max-sm:hidden">
+          {(w.servers ?? []).join(", ")}
+        </td>
+        <td className="py-2 max-sm:hidden">
           <StateText state={wildcardState(w)} />
         </td>
-        <td className="py-2 text-mut">
-          {w.not_after ? day(w.not_after) : "–"}
+        <td className="py-2 text-mut max-sm:hidden">
+          {w.not_after ? day(w.not_after) : "·"}
         </td>
-        <td className="py-2 text-mut">{renews}</td>
-        <td className="w-full py-1.5 text-right">{retry}</td>
+        <td className="py-2 text-mut max-sm:hidden">{renews}</td>
+        <td className="sm:w-full py-1.5 text-right">{retry}</td>
       </tr>
       {w.reason && (
         <tr>

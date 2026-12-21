@@ -25,10 +25,7 @@ export function AccessDiff() {
     (mode: Mode) =>
       body(api.PUT("/api/v1/console/access-model", { body: { mode } })),
     () => [modelKey, keys.session],
-    (mode) =>
-      mode === "enforce"
-        ? "Groups and grants decide now"
-        : "Roles decide again; the model watches",
+    (mode) => (mode === "enforce" ? "Groups decide now" : "Roles decide again"),
   );
   if (!data || !model.data) return null;
   const mode = model.data.mode;
@@ -37,14 +34,14 @@ export function AccessDiff() {
     <section aria-labelledby="access-diff" className="flex flex-col gap-1.5">
       <SectionHead id="access-diff">
         <CliHint cli="dock platform access-diff" className="">
-          <span>Permission model</span>
+          <span>What decides access</span>
         </CliHint>
       </SectionHead>
       <div className="flex flex-wrap items-center gap-2.5">
         <span>
           {mode === "enforce"
-            ? "Enforce: groups and grants decide people's checks."
-            : "Shadow: roles decide; the model watches beside them."}
+            ? "Groups and the roles people are given."
+            : "Each person's role in the organization. Groups are only compared with it."}
         </span>
         <Act
           small
@@ -53,14 +50,13 @@ export function AccessDiff() {
           reason={operator ? undefined : "operators switch it"}
           onClick={() => set.mutate(next)}
         >
-          {next === "enforce" ? "Enforce" : "Back to shadow"}
+          {next === "enforce" ? "Let groups decide" : "Let roles decide"}
         </Act>
       </div>
       {set.error && <ErrorText error={set.error} />}
       {data.length === 0 ? (
         <p className="text-mut">
-          No check has come out differently from the roles since Dock last
-          started.
+          The two have agreed on every check since Dock last started.
         </p>
       ) : (
         <ul className="flex flex-col gap-1 font-mono text-xs">

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
+import { Dialog } from "../../ui/Dialog";
 import { plural, since, size } from "../../ui/format";
 import {
   Act,
@@ -15,6 +16,7 @@ import {
   Panel,
   SectionHead,
 } from "../../ui/kit";
+import { Field, Fields, Footer } from "../create/form";
 import { storageQuery } from "../storage/data";
 import { BucketSection } from "./BucketSection";
 import {
@@ -72,14 +74,12 @@ export function RegistryPage() {
         title="Registry"
         actions={
           <>
-            {!moving && (
-              <Button
-                disabled={registry.migration?.running}
-                onClick={() => setMoving(true)}
-              >
-                Move images
-              </Button>
-            )}
+            <Button
+              disabled={registry.migration?.running}
+              onClick={() => setMoving(true)}
+            >
+              Move images…
+            </Button>
             <Act
               cli="dock registry prune"
               disabled={
@@ -101,13 +101,18 @@ export function RegistryPage() {
         )}
         <Facts>
           <Fact label="Host">
-            <span className="font-mono">{registry.host}</span>
+            <span className="font-mono text-sm wrap-anywhere">
+              {registry.host}
+            </span>
           </Fact>
           <Fact label="Storage">
             {registry.storage === "local" ? (
               "this server's disk"
             ) : (
-              <Link to="/console/storage" className="font-mono">
+              <Link
+                to="/console/storage"
+                className="font-mono text-sm wrap-anywhere"
+              >
                 {registry.storage}
               </Link>
             )}
@@ -151,7 +156,7 @@ export function RegistryPage() {
         <section aria-labelledby="services">
           <SectionHead
             id="services"
-            aside="each service's rollback window and active release keep their images; the rest go with the next prune"
+            aside="the active release and the rollback window keep their images; the next prune deletes the rest"
           >
             Services
           </SectionHead>
@@ -163,16 +168,16 @@ export function RegistryPage() {
                 <thead>
                   <tr>
                     <th>Service</th>
-                    <th>Repository</th>
-                    <th>Kept</th>
-                    <th>Newest</th>
-                    <th>Active</th>
+                    <th className="max-sm:hidden">Repository</th>
+                    <th className="text-right">Kept</th>
+                    <th className="text-right">Newest</th>
+                    <th className="text-right">Active</th>
                   </tr>
                 </thead>
                 <tbody>
                   {services.map((s) => (
-                    <tr key={s.repository}>
-                      <td className="py-2">
+                    <tr key={s.repository} className="hover:bg-hover">
+                      <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                         {s.archived ? (
                           <span className="text-mut">
                             {s.project} / {s.environment} / {s.service}
@@ -192,18 +197,20 @@ export function RegistryPage() {
                           </Link>
                         )}
                       </td>
-                      <td className="py-2 font-mono text-mut">
+                      <td className="py-2 font-mono text-mut max-sm:hidden sm:w-full">
                         {s.repository}
                       </td>
-                      <td className="py-2 font-mono">
+                      <td className="py-2 text-right font-mono tabular-nums">
                         {s.archived ? (
                           <span className="font-sans text-warn">archived</span>
                         ) : (
                           s.kept
                         )}
                       </td>
-                      <td className="py-2 font-mono">#{s.newest}</td>
-                      <td className="w-full py-2 font-mono">
+                      <td className="py-2 text-right font-mono tabular-nums">
+                        #{s.newest}
+                      </td>
+                      <td className="py-2 text-right font-mono tabular-nums">
                         {s.active ? (
                           `#${s.active}`
                         ) : (
@@ -287,56 +294,59 @@ function MoveImages({
       ? "dock registry migrate --to local"
       : `dock registry migrate --to s3 --storage ${to}`;
   return (
-    <form
-      aria-label="Move images"
-      className="flex max-w-[760px] flex-col gap-3 border-t border-line pt-3.5"
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      onSubmit={(e) => {
-        e.preventDefault();
-        migrate.mutate(
-          to === "local" ? { to: "local" } : { to: "s3", storage: to },
-          { onSuccess: onClose },
-        );
-      }}
-    >
-      {targets.length === 0 ? (
-        <p className="text-mut">
-          Add a bucket on the <Link to="/console/storage">Storage</Link> page
-          first.
-        </p>
-      ) : (
-        <label className="flex max-w-[360px] flex-col gap-1.5">
-          <span>Move to</span>
-          <select
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="field"
-          >
-            {targets.map((t) => (
-              <option key={t} value={t}>
-                {t === "local" ? "this server's disk" : t}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <p className="text-mut">
-        The registry serves the images read-only while they are copied, and
-        builds and pulls wait. Once the copy is checked the registry switches
-        over and the old copy is deleted.
-      </p>
-      <ErrorText error={migrate.error} />
-      <div className="flex items-center gap-2.5">
-        <Act
-          primary
-          type="submit"
-          cli={cli}
-          disabled={!to || migrate.isPending}
-        >
-          Move images
-        </Act>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
-    </form>
+    <Dialog title="Move images" onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          migrate.mutate(
+            to === "local" ? { to: "local" } : { to: "s3", storage: to },
+            { onSuccess: onClose },
+          );
+        }}
+      >
+        {targets.length === 0 ? (
+          <p>
+            There is nowhere to move them yet. Add a bucket on the{" "}
+            <Link to="/console/storage" className="underline">
+              Storage
+            </Link>{" "}
+            page first.
+          </p>
+        ) : (
+          <>
+            <Fields>
+              <Field label="Move to">
+                <select
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  className="field py-[5px]"
+                >
+                  {targets.map((t) => (
+                    <option key={t} value={t}>
+                      {t === "local" ? "this server's disk" : t}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </Fields>
+            <p className="text-mut">
+              The registry is read-only while the images are copied: builds and
+              pulls wait. Once the copy is checked the registry switches over
+              and the old copy is deleted.
+            </p>
+          </>
+        )}
+        <Footer
+          submit="Move images"
+          pending={migrate.isPending}
+          disabled={!to}
+          reason=""
+          error={migrate.error}
+          cli={to ? [cli] : []}
+          onClose={onClose}
+        />
+      </form>
+    </Dialog>
   );
 }

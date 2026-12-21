@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { useCurrentContext, useOrg } from "../../shell/location";
 import { notify } from "../../ui/notice";
 import { orgPlaces, type Place, projectPlaces, servicePlaces } from "./places";
+import type { TopicMatch } from "./search";
 import { type Do, groups, type TopicId, topicIds, topics } from "./topics";
 
 type Context = ReturnType<typeof useCurrentContext>;
@@ -87,7 +88,7 @@ export function TopicBody({
           onClick={onGuide}
           className={helpLink}
         >
-          Guide
+          Read the guide
         </Link>
       </section>
     </article>
@@ -104,6 +105,7 @@ function DoRow({
   onGo?: () => void;
 }) {
   const cli = row.cli && fillCli(row.cli, here);
+  if (!cli && row.at && !placeOpens(row.at, here)) return null;
   return (
     <li className="flex items-start gap-3 border-b border-soft py-1.5 first:border-t">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -128,6 +130,9 @@ function DoRow({
     </li>
   );
 }
+
+const placeOpens = (at: Place, here: Context) =>
+  "s" in at ? !!here.service : "p" in at ? !!here.project : true;
 
 function PlaceLink({
   at,
@@ -268,5 +273,65 @@ export function TopicList({
         </section>
       ))}
     </nav>
+  );
+}
+
+/**
+ * What a help search found, each topic with the rows that match; the
+ * arrow keys move between them. The panel and the help page both show it.
+ */
+export function HelpResults({
+  query,
+  matches,
+  onPick,
+}: {
+  query: string;
+  matches: TopicMatch[];
+  onPick: (id: TopicId) => void;
+}) {
+  const here = useCurrentContext();
+  if (matches.length === 0)
+    return <p className="text-mut">No topic mentions “{query}”.</p>;
+  return (
+    <ul className="flex flex-col gap-3" aria-label="Results">
+      {matches.map((m) => (
+        <li key={m.id}>
+          <button
+            type="button"
+            data-result
+            className="flex w-full flex-col rounded-ctl px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover"
+            onClick={() => onPick(m.id)}
+            onKeyDown={(event) => {
+              const li = event.currentTarget.closest("li");
+              const to =
+                event.key === "ArrowDown"
+                  ? li?.nextElementSibling
+                  : event.key === "ArrowUp"
+                    ? li?.previousElementSibling
+                    : null;
+              if (!to) return;
+              event.preventDefault();
+              to.querySelector<HTMLElement>("[data-result]")?.focus();
+            }}
+          >
+            <span className="font-medium text-fg">{topics[m.id].title}</span>
+            {m.rows.length === 0 ? (
+              <span className="text-xs text-mut">{topics[m.id].what}</span>
+            ) : (
+              m.rows.slice(0, 3).map((row) => (
+                <span key={row.what} className="text-xs text-sec">
+                  {row.what}
+                  {row.cli && (
+                    <span className="ml-2 font-mono text-mut">
+                      {fillCli(row.cli, here)}
+                    </span>
+                  )}
+                </span>
+              ))
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

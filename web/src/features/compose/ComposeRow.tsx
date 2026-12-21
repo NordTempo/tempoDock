@@ -63,8 +63,8 @@ export function ComposeRow({
               {update}
               <button
                 type="button"
-                className="btn sm text-fail"
-                title={`dock compose unfollow ${flags}`}
+                className="btn sm danger"
+                title={`Its services stay as they are. dock compose unfollow ${flags}`}
                 disabled={unfollow.isPending}
                 onClick={() => unfollow.mutate()}
               >
@@ -77,7 +77,7 @@ export function ComposeRow({
       ) : (
         <div className="flex flex-wrap items-center gap-2 text-mut">
           <span className="mr-1 min-w-0 flex-1">
-            shape this environment's services from a docker-compose.yml
+            Keep this environment's services in step with a docker-compose.yml.
           </span>
           {update}
           {canChange && (

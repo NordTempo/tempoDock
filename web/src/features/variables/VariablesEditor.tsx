@@ -309,7 +309,7 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
                 <span className="truncate" title={v.key}>
                   {v.key}
                 </span>
-                <span className="font-sans text-mut">
+                <span className={`${valueCell} font-sans text-mut`}>
                   {usedHere(v)
                     ? `used in ${env.environment}`
                     : `not used by ${service}`}
@@ -377,9 +377,9 @@ function Lines({
   return (
     <fieldset
       aria-labelledby={labelledBy}
-      className="m-0 min-w-0 overflow-x-auto rounded-panel border border-line p-0 font-mono text-xs"
+      className="m-0 min-w-0 rounded-panel border border-line p-0 font-mono text-xs"
     >
-      <div className="min-w-[640px]">{children}</div>
+      {children}
     </fieldset>
   );
 }
@@ -389,8 +389,12 @@ const pendingMark = { add: "+", update: "~", remove: "−" } satisfies Record<
   string
 >;
 
+// Number, mark, name, value and actions in a row; on a phone the value
+// goes under the name.
 const grid =
-  "grid grid-cols-[34px_14px_minmax(120px,200px)_minmax(0,1fr)_auto] items-baseline gap-x-2.5 border-b border-soft py-[7px] pr-3.5";
+  "grid grid-cols-[34px_14px_minmax(120px,200px)_minmax(0,1fr)_auto] items-baseline gap-x-2.5 border-b border-soft py-[7px] pr-3.5 max-sm:grid-cols-[0_10px_minmax(0,1fr)_auto] max-sm:gap-x-1.5";
+const lineNumber = "text-right text-faint max-sm:invisible";
+const valueCell = "max-sm:col-span-2 max-sm:col-start-3 max-sm:row-start-2";
 
 const pendingRow = {
   add: "bg-add-bg",
@@ -450,7 +454,7 @@ function Line({
     <div
       className={`${grid} group ${v.pending ? pendingRow[v.pending] : "hover:bg-hover"}`}
     >
-      <span className="text-right text-faint">{n}</span>
+      <span className={lineNumber}>{n}</span>
       <span
         className={v.pending && pendingText[v.pending]}
         title={v.pending && pendingWord[v.pending]}
@@ -475,11 +479,11 @@ function Line({
             if (e.key === "Enter") save(e.currentTarget.value);
             if (e.key === "Escape") setEditing(false);
           }}
-          className="min-w-0 rounded-tag bg-panel px-1 outline-none ring-1 ring-info"
+          className={`${valueCell} min-w-0 rounded-tag bg-panel px-1 outline-none ring-1 ring-info`}
         />
       ) : (
         <span
-          className={`min-w-0 break-all ${overridden ? "line-through" : ""} ${current !== undefined && hasReference(current) ? "text-info" : ""}`}
+          className={`${valueCell} min-w-0 break-all ${overridden ? "line-through" : ""} ${current !== undefined && hasReference(current) ? "text-info" : ""}`}
         >
           <Value pending={v.pending} values={values} />
           {canReveal && (
@@ -543,7 +547,7 @@ function Line({
         )}
       </span>
       {resolved !== undefined && resolved !== current && (
-        <span className="col-start-4 col-end-6 text-2xs text-faint">
+        <span className="col-start-4 col-end-6 text-2xs text-faint max-sm:col-start-3 max-sm:col-end-5">
           → {resolved}
         </span>
       )}
@@ -604,9 +608,7 @@ function NewLine({
     <div
       className={`${grid} group scroll-my-24 border-b-0 focus-within:bg-info-bg`}
     >
-      <span className="text-right text-faint group-focus-within:text-info">
-        {n}
-      </span>
+      <span className={`${lineNumber} group-focus-within:text-info`}>{n}</span>
       <span />
       <input
         ref={inputRef}
@@ -620,7 +622,7 @@ function NewLine({
         aria-label="New variable, NAME=value"
         autoComplete="off"
         title={`dock env set NAME=value ${scopeFlags(env, service)}`}
-        className="col-span-2 min-h-[24px] min-w-0 rounded-ctl border border-field bg-transparent px-1.5 py-0.5 outline-none placeholder:text-faint focus:border-info focus:bg-page"
+        className="col-span-2 min-h-[24px] max-sm:col-span-1 min-w-0 rounded-ctl border border-field bg-transparent px-1.5 py-0.5 outline-none placeholder:text-faint focus:border-info focus:bg-page"
       />
       <span className="flex items-center gap-1.5 font-sans text-2xs text-faint group-focus-within:text-fg">
         <ErrorText error={stage.error} />
@@ -634,7 +636,7 @@ function NewLine({
         </button>
         ↵
       </span>
-      <span className="col-span-full pb-1 pl-[68px] font-sans text-xs text-faint group-focus-within:text-fg">
+      <span className="col-span-full pb-1 pl-[68px] max-sm:pl-7 font-sans text-xs text-faint group-focus-within:text-fg">
         NAME=value, then Enter; several lines add several. Values like {"$"}
         {"{{db.DATABASE_URL}}"} read another service's. They wait for Apply.
       </span>

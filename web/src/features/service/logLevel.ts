@@ -64,3 +64,25 @@ export function logLevel(text: string): LogLevel {
   }
   return errorWords.test(text) ? "error" : null;
 }
+
+const continues =
+  /^(?:\s+\S|\s*$|Caused by:|\.\.\. \d+ more|goroutine \d+ |\S+\(.*\)$)/;
+
+/**
+ * The level of each line, oldest first, where a line that carries on the
+ * one before it (a stack trace's frames, "Caused by", an indented rest)
+ * and states no level takes that line's, so a trace stays with its error
+ * under the level switch. stdout and stderr interleave, so each stream
+ * carries its own.
+ */
+export function carryLevels(
+  lines: readonly { text: string; stream: string; level: LogLevel }[],
+): LogLevel[] {
+  const last = new Map<string, LogLevel>();
+  return lines.map(({ text, stream, level }) => {
+    const own =
+      level ?? (continues.test(text) ? (last.get(stream) ?? null) : null);
+    last.set(stream, own);
+    return own;
+  });
+}

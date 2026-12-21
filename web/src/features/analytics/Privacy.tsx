@@ -41,17 +41,22 @@ export function PrivacyTable({ site }: { site: Site }) {
         <tr>
           <th>Data</th>
           <th>Consent</th>
-          <th>Why</th>
+          <th className="max-sm:hidden">Why</th>
         </tr>
       </thead>
       <tbody>
         {(site.privacy.features ?? []).map((f) => (
           <tr key={f.name}>
-            <td>{f.name}</td>
-            <td className={labels[f.consent].tone}>
+            <td className="align-top max-sm:whitespace-normal">
+              {f.name}
+              <span className="block text-xs text-mut sm:hidden">{f.why}</span>
+            </td>
+            <td className={`align-top ${labels[f.consent].tone}`}>
               {labels[f.consent].words}
             </td>
-            <td className="whitespace-normal text-mut">{f.why}</td>
+            <td className="whitespace-normal text-mut max-sm:hidden">
+              {f.why}
+            </td>
           </tr>
         ))}
       </tbody>

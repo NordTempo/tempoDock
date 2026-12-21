@@ -4,9 +4,9 @@ import { queries, useServers } from "../data/queries";
 import type { Server } from "../data/types";
 import { ConsoleTabs } from "../features/console/ConsoleTabs";
 import { AddServer } from "../features/servers/AddServer";
-import { Ingress, statusTitle, Version } from "../features/servers/parts";
+import { statusTitle, Version } from "../features/servers/parts";
 import { useShortcuts } from "../shell/keys";
-import { pct, since, size, until } from "../ui/format";
+import { pct, plural, since, size, until } from "../ui/format";
 import { Act, Glyph, Page, PageBar, Panel, StateText } from "../ui/kit";
 import { serverState } from "../ui/status";
 
@@ -42,35 +42,32 @@ function Servers() {
       <PageBar
         title="Servers"
         actions={
-          <Act
-            primary
-            cli="dock server add"
-            disabled={adding}
-            onClick={() => setAdding(true)}
-          >
+          <Act primary cli="dock server add" onClick={() => setAdding(true)}>
             Add server <kbd>N</kbd>
           </Act>
         }
       />
       <Page>
         {adding && <AddServer onClose={() => setAdding(false)} />}
-        <Kinds servers={servers} onAdd={() => setAdding(true)} />
+        <Kinds servers={servers} />
         <Panel>
           <table>
             <thead>
               <tr>
                 <th>Server</th>
                 <th>Status</th>
-                <th>Version</th>
-                <th>Reached at</th>
-                <th>Runs</th>
-                <th>CPU</th>
-                <th>Memory</th>
-                <th title="Memory limits of the services placed here">
-                  Memory reserved
+                <th className="max-sm:hidden">Takes</th>
+                <th className="text-right max-sm:hidden">CPU</th>
+                <th className="text-right max-sm:hidden">Memory</th>
+                <th
+                  className="text-right max-lg:hidden"
+                  title="Memory limits of the services placed here"
+                >
+                  Reserved
                 </th>
-                <th>Disk</th>
-                <th>Hosts</th>
+                <th className="text-right max-md:hidden">Disk</th>
+                <th className="max-lg:hidden">Version</th>
+                <th aria-hidden />
               </tr>
             </thead>
             <tbody>
@@ -85,7 +82,7 @@ function Servers() {
   );
 }
 
-function Kinds({ servers, onAdd }: { servers: Server[]; onAdd: () => void }) {
+function Kinds({ servers }: { servers: Server[] }) {
   const live = servers.filter((s) => s.status !== "revoked");
   const kinds = [
     ["Production", live.filter((s) => s.accepts_production)],
@@ -105,9 +102,9 @@ function Kinds({ servers, onAdd }: { servers: Server[]; onAdd: () => void }) {
               {label}{" "}
               <span className="text-mut">
                 {!accepting.length
-                  ? "no server"
+                  ? "has no server"
                   : memory
-                    ? `${pct((100 * reserved) / memory)} reserved`
+                    ? `${pct((100 * reserved) / memory)} of memory reserved`
                     : "memory unknown"}
               </span>
             </span>
@@ -119,15 +116,8 @@ function Kinds({ servers, onAdd }: { servers: Server[]; onAdd: () => void }) {
           <span className="text-warn">
             <Glyph char="▲" />
           </span>{" "}
-          Single server: the control plane and every app run on one. Add a
-          second to spread the load.{" "}
-          <button
-            type="button"
-            className="text-fg underline underline-offset-3"
-            onClick={onAdd}
-          >
-            Add server
-          </button>
+          One server runs the control plane and every app. Add a second to
+          spread the load.
         </p>
       )}
     </div>
@@ -140,8 +130,8 @@ function takes(s: Server): string {
     s.accepts_non_production && "non-production",
   ].filter(Boolean);
   return [
-    kinds.length ? kinds.join(" and ") : "no environments",
-    s.disabled_for_placement ? "closed to new projects" : "new projects",
+    kinds.join(" and ") || "no environments",
+    s.disabled_for_placement && "no new projects",
     s.builder && "builds",
   ]
     .filter(Boolean)
@@ -173,56 +163,70 @@ const ServerRow = memo(function ServerRow({ server: s }: { server: Server }) {
   const usage = s.usage;
   const dash = <span className="text-faint">·</span>;
   const note = statusNote(s);
+  const holds = s.environments
+    ? `${plural(s.environments, "environment")} of ${plural(s.projects, "project")}`
+    : s.status === "joining"
+      ? ""
+      : `empty${offline && !s.local ? ", safe to remove" : ""}`;
   return (
-    <tr id={s.name} className={offline ? "bg-fail-bg/50" : undefined}>
-      <td className="py-2.5 font-mono font-medium">
-        <Link to="/console/servers/$server" params={{ server: s.name }}>
+    <tr id={s.name} className={`row-link ${offline ? "bg-fail-bg/50" : ""}`}>
+      <td className="py-2.5 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <Link
+          to="/console/servers/$server"
+          params={{ server: s.name }}
+          className="row-main font-mono font-medium"
+        >
           {s.name}
         </Link>
-        {s.local && (
-          <div className="font-sans text-xs font-normal text-mut">
-            control plane
-          </div>
+        <span className="block text-xs text-mut">
+          {[s.local && "control plane", holds].filter(Boolean).join(", ")}
+        </span>
+        {usage && (
+          <span className="block text-xs text-mut sm:hidden">
+            CPU {pct(usage.cpu_percent)} · memory{" "}
+            {size(usage.memory_used_bytes)} of {size(usage.memory_total_bytes)}{" "}
+            · disk {size(usage.disk_used_bytes)} of{" "}
+            {size(usage.disk_total_bytes)}
+          </span>
         )}
       </td>
       <td className="py-2.5" title={statusTitle(s)}>
         <StateText state={serverState(s.status)} />
         {note && <div className="text-xs text-mut">{note}</div>}
       </td>
-      <td className="py-2.5">
-        <Version server={s} />
-      </td>
-      <td className="py-2.5">
-        <Ingress server={s} />
-      </td>
-      <td className="w-full min-w-48 py-2.5 whitespace-normal text-sec">
+      <td className="w-full py-2.5 whitespace-normal text-sec max-sm:hidden">
         {takes(s)}
-      </td>
-      <td className="py-2.5 font-mono">
-        {usage ? pct(usage.cpu_percent) : dash}
-        {usage && <span className="text-mut"> of {usage.cpus}</span>}
-      </td>
-      <td className="py-2.5 font-mono">
-        {usage ? (
-          <>
-            {size(usage.memory_used_bytes)}
-            <span className="text-mut">
-              {" "}
-              / {size(usage.memory_total_bytes)}
-            </span>
-          </>
-        ) : s.memory_bytes ? (
-          <span className="text-mut">{size(s.memory_bytes)}</span>
-        ) : (
-          dash
+        {s.ingress === "cloudflare_tunnel" && s.status !== "joining" && (
+          <span className="block text-xs text-mut">
+            through a Cloudflare tunnel
+          </span>
         )}
       </td>
-      <td className="py-2.5 font-mono">
+      <td className="py-2.5 text-right tabular-nums max-sm:hidden">
+        {usage ? pct(usage.cpu_percent) : dash}
+        {usage && (
+          <span className="block text-xs text-mut">
+            of {plural(usage.cpus, "CPU")}
+          </span>
+        )}
+      </td>
+      <td className="py-2.5 text-right tabular-nums max-sm:hidden">
+        {usage
+          ? size(usage.memory_used_bytes)
+          : s.memory_bytes
+            ? size(s.memory_bytes)
+            : dash}
+        {usage && (
+          <span className="block text-xs text-mut">
+            of {size(usage.memory_total_bytes)}
+          </span>
+        )}
+      </td>
+      <td className="py-2.5 text-right tabular-nums max-lg:hidden">
         {s.memory_bytes ? (
           <>
             {size(s.reserved_memory_bytes)}
-            <span className="text-mut">
-              {" "}
+            <span className="block text-xs text-mut">
               {pct((100 * s.reserved_memory_bytes) / s.memory_bytes)}
             </span>
           </>
@@ -230,29 +234,23 @@ const ServerRow = memo(function ServerRow({ server: s }: { server: Server }) {
           dash
         )}
       </td>
-      <td className="py-2.5 font-mono">
+      <td className="py-2.5 text-right tabular-nums max-md:hidden">
         {usage?.disk_total_bytes ? (
           <>
             {size(usage.disk_used_bytes)}
-            <span className="text-mut"> / {size(usage.disk_total_bytes)}</span>
+            <span className="block text-xs text-mut">
+              of {size(usage.disk_total_bytes)}
+            </span>
           </>
         ) : (
           dash
         )}
       </td>
-      <td className="py-2.5">
-        {s.environments ? (
-          <>
-            {s.projects} <span className="text-mut">projects</span>
-            <span className="block">
-              {s.environments} <span className="text-mut">envs</span>
-            </span>
-          </>
-        ) : (
-          <span className="text-mut">
-            nothing{offline && !s.local ? ", safe to remove" : ""}
-          </span>
-        )}
+      <td className="py-2.5 max-lg:hidden">
+        <Version server={s} />
+      </td>
+      <td className="row-go" aria-hidden>
+        ›
       </td>
     </tr>
   );

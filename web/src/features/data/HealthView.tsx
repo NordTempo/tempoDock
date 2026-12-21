@@ -479,7 +479,7 @@ function Queries({
   const sql = ins.engine !== "redis";
   const noun = sql ? "statements" : "commands";
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 max-sm:flex-col">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-(--g-line) px-3 py-1.5 text-xs text-(--g-mut)">
           <span className="flex items-center gap-2">
@@ -664,7 +664,10 @@ function StatementPane({
     new RegExp(`\\b${escapeRegExp(t.name)}\\b`, "i").test(st.text),
   );
   return (
-    <aside className="g-aside w-[380px] shrink-0 gap-3!" aria-label="Statement">
+    <aside
+      className="g-aside sm:w-[380px] shrink-0 gap-3!"
+      aria-label="Statement"
+    >
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">Statement</h2>
         <span className="truncate font-mono text-2xs text-(--g-mut)">
@@ -763,7 +766,7 @@ function Sessions({
   const redis = ins.engine === "redis";
   const id = redis ? "id" : "pid";
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 max-sm:flex-col">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-(--g-line) px-3 py-1.5 text-xs text-(--g-mut)">
           <Btn
@@ -855,7 +858,7 @@ function Sessions({
       </div>
       {current && (
         <aside
-          className="g-aside w-[380px] shrink-0 gap-3!"
+          className="g-aside sm:w-[380px] shrink-0 gap-3!"
           aria-label="Session"
         >
           <div className="flex items-center gap-2">

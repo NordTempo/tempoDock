@@ -257,19 +257,25 @@ function Palette({
           </div>
         )}
         <div className="flex flex-wrap gap-x-[18px] gap-y-1.5 border-t border-line px-4 py-2.5 text-xs text-faint">
-          <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> move
-          </span>
-          <span>
-            <kbd>↵</kbd> run
-          </span>
-          <span>
-            <kbd>{modKey.trim()}C</kbd> copy command
+          <span className="contents pointer-coarse:hidden">
+            <span>
+              <kbd>↑</kbd> <kbd>↓</kbd> move
+            </span>
+            <span>
+              <kbd>↵</kbd> run
+            </span>
+            <span>
+              <kbd>{modKey.trim()}C</kbd> copy command
+            </span>
           </span>
           <ErrorText error={error} />
-          <span className="ml-auto">
-            <kbd>esc</kbd> close
-          </span>
+          <button
+            type="button"
+            className="ml-auto hover:text-fg"
+            onClick={onClose}
+          >
+            <kbd>esc</kbd> Close
+          </button>
         </div>
       </div>
     </Dialog>

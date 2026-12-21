@@ -1,4 +1,6 @@
-import { Act, Button, ErrorText } from "../../ui/kit";
+import { useState } from "react";
+import { Dialog } from "../../ui/Dialog";
+import { Act, Button, ErrorText, SectionHead } from "../../ui/kit";
 import { AccessView } from "./AccessView";
 import {
   grantPlace,
@@ -7,11 +9,12 @@ import {
   useRevokeGrant,
   useRoleName,
 } from "./data";
-import { GrantForm } from "./GrantForm";
+import { GrantDialog } from "./GrantDialog";
 
-// One member on the Members page (ADR 0080): their one-off grants, a
-// form for another, and what they can do in all (effective access).
-
+/**
+ * One member's access (ADR 0080), over the Members page: what they can do
+ * in each environment, and the roles given to them alone.
+ */
 export function PersonAccess({
   email,
   onClose,
@@ -23,49 +26,75 @@ export function PersonAccess({
   const grant = useGrantMember();
   const revoke = useRevokeGrant();
   const roleName = useRoleName();
+  const [giving, setGiving] = useState(false);
   return (
-    <section aria-label={email} className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">{email}</h2>
-        <Button small onClick={onClose}>
-          Close
-        </Button>
+    <Dialog
+      title={`Access of ${email}`}
+      className="m-auto max-w-[860px]"
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-6">
+        <section aria-labelledby="own-grants">
+          <SectionHead
+            id="own-grants"
+            right={
+              <Button small onClick={() => setGiving(true)}>
+                Give a role
+              </Button>
+            }
+          >
+            Roles given to them alone
+          </SectionHead>
+          {grants.length === 0 ? (
+            <p className="text-mut">None: their groups decide.</p>
+          ) : (
+            <ul className="panel flex flex-col">
+              {grants.map((g) => (
+                <li
+                  key={g.id}
+                  className="flex items-center justify-between gap-2 border-b border-soft py-1.5"
+                >
+                  <span>
+                    <span title={g.role}>{roleName(g.role)}</span>{" "}
+                    <span className="text-mut">on {grantPlace(g)}</span>
+                  </span>
+                  <Act
+                    small
+                    cli={`dock grant revoke ${g.id}`}
+                    disabled={revoke.isPending}
+                    onClick={() => revoke.mutate(g.id)}
+                  >
+                    Remove
+                  </Act>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ErrorText error={revoke.error} />
+        </section>
+        <section aria-labelledby="can">
+          <SectionHead id="can">What they can do</SectionHead>
+          <AccessView who={email} />
+        </section>
       </div>
-      <h3 className="font-semibold">One-off grants</h3>
-      {grants.length === 0 ? (
-        <p className="text-faint">None: their groups decide.</p>
-      ) : (
-        <ul className="flex flex-col">
-          {grants.map((g) => (
-            <li
-              key={g.id}
-              className="flex items-center justify-between gap-2 border-b border-line py-1.5"
-            >
-              <span>
-                <span title={g.role}>{roleName(g.role)}</span>{" "}
-                <span className="text-mut">on {grantPlace(g)}</span>
-              </span>
-              <Act
-                small
-                cli={`dock grant revoke ${g.id}`}
-                disabled={revoke.isPending}
-                onClick={() => revoke.mutate(g.id)}
-              >
-                End
-              </Act>
-            </li>
-          ))}
-        </ul>
+      {giving && (
+        <GrantDialog
+          title={`Give ${email} a role`}
+          cli={`dock grant ${email}`}
+          pending={grant.isPending}
+          error={grant.error}
+          onGrant={(g) =>
+            grant.mutate(
+              { member: email, grant: g },
+              { onSuccess: () => setGiving(false) },
+            )
+          }
+          onClose={() => {
+            grant.reset();
+            setGiving(false);
+          }}
+        />
       )}
-      {revoke.error && <ErrorText error={revoke.error} />}
-      <GrantForm
-        cli={`dock grant ${email}`}
-        pending={grant.isPending}
-        error={grant.error}
-        onGrant={(g) => grant.mutate({ member: email, grant: g })}
-      />
-      <h3 className="font-semibold">Can</h3>
-      <AccessView who={email} />
-    </section>
+    </Dialog>
   );
 }

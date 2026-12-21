@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useKeydown } from "../../shell/keys";
 import { bsonText } from "./bson";
+import { Kbd } from "./kit";
 import type { DataResultColumn, DataRow, DataTable } from "./types";
 
 // The open MongoDB document (ADR 0110, mock A): its fields as a tree, each
@@ -126,7 +127,7 @@ export function DocumentDrawer({
   return (
     <aside
       aria-label="Document"
-      className="g-aside w-[360px] shrink-0 basis-[360px]"
+      className="g-aside sm:w-[360px] shrink-0 basis-[360px]"
     >
       <div className="flex h-7 items-center justify-between text-xs text-(--g-mut)">
         <span>Document</span>
@@ -136,7 +137,7 @@ export function DocumentDrawer({
           className="g-btn ghost sm"
           onClick={onClose}
         >
-          <span className="g-kbd">Esc</span>
+          Close <Kbd>Esc</Kbd>
         </button>
       </div>
       <h2
