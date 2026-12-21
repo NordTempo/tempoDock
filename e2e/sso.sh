@@ -119,7 +119,7 @@ sso_signin "sso-kc-$RUN" ann "$W/ann2"
 check "the keycloak preset links the same account by its verified email" test "$(who "$W/ann2")" = "ann-$RUN@example.com"
 
 sso_signin "sso-kc-$RUN" cat "$W/cat"
-check "an unverified email is refused with the reason" grep -q "hasn't verified cat-$RUN@example.com" <<<"$LANDED"
+check "an unverified email is refused with the reason" grep -q "/login?error=unverified&" <<<"$LANDED"
 
 log "step-ups"
 sso_signin "sso-kc-$RUN" ann "$A"
@@ -144,7 +144,7 @@ ui_login
 ui_api POST "/users/$ben/disable" >/dev/null
 check "disabling the account ends its session" test -z "$(who "$B")"
 sso_signin "sso-kc-$RUN" ben "$B"
-check "a disabled account can't sign in through Keycloak" grep -q "account is disabled" <<<"$LANDED"
+check "a disabled account can't sign in through Keycloak" grep -q "/login?error=disabled&" <<<"$LANDED"
 ui_api POST "/users/$ben/enable" >/dev/null
 sso_signin "sso-oidc-$RUN" ann "$A"
 dk sso remove "sso-oidc-$RUN" --yes >/dev/null

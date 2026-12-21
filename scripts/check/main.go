@@ -168,8 +168,29 @@ func run(o options) int {
 		fmt.Printf("FAIL: %s (%s)\n", strings.Join(c.failed, ", "), took)
 		return 1
 	}
+	if !o.staticOnly {
+		if o.full {
+			ch, _ = findChange(root, o.base)
+		}
+		if s := realServers(ch.files); len(s) > 0 {
+			fmt.Printf("next: real servers: this touches %s; run e2e/affected.sh and put its table in the pull request\n", strings.Join(s, " "))
+		}
+	}
 	fmt.Printf("ok: all checks passed (%s)\n", took)
 	return 0
+}
+
+// realServers are the e2e scenarios e2e/affected.sh runs for a change to
+// files; none when it can't say.
+func realServers(files []string) []string {
+	cmd := exec.Command("e2e/affected.sh", "--list")
+	cmd.Env = append(os.Environ(), "FILES=-")
+	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
 }
 
 type plan struct {
