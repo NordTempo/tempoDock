@@ -66,10 +66,18 @@ export type SchedulePreview = ReturnType<typeof useSchedulePreview>;
 /** Whether a read-back schedule can be saved. */
 export const scheduleOk = (p: SchedulePreview) => !!p && !("error" in p);
 
+const presets = [
+  ["*/15 * * * *", "every 15 minutes"],
+  ["0 * * * *", "every hour"],
+  ["0 3 * * *", "every day at 03:00"],
+  ["0 3 * * 1", "every Monday at 03:00"],
+  ["0 3 1 * *", "the 1st of every month"],
+] as const;
+
 /**
- * A job's cron and timezone inputs, and what they mean (preview, from
- * useSchedulePreview over the same two): its words and next times, or why
- * the schedule is refused.
+ * A job's schedule: the common ones by name, cron and timezone inputs, and
+ * what they mean (preview, from useSchedulePreview over the same two): its
+ * words and next times, or why the schedule is refused.
  */
 export function ScheduleFields({
   id,
@@ -91,6 +99,21 @@ export function ScheduleFields({
   const tz = timezone.trim() || "UTC";
   return (
     <span className="flex flex-wrap items-center gap-2.5">
+      {!readOnly && (
+        <select
+          aria-label="Common schedules"
+          className="field"
+          value={presets.some(([cron]) => cron === schedule) ? schedule : ""}
+          onChange={(e) => e.target.value && onSchedule(e.target.value)}
+        >
+          <option value="">custom</option>
+          {presets.map(([cron, label]) => (
+            <option key={cron} value={cron}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         id={id}
         aria-label="Schedule"
@@ -126,9 +149,10 @@ export function ScheduleFields({
           <span className="text-fail">{preview.error}</span>
         ) : (
           <>
-            {preview.words && <span>{preview.words}</span>}
-            <span className="font-mono text-faint">
-              {preview.times.map((t) => zoned(t, tz, true)).join(" · ")} {tz}
+            {preview.words && readOnly && <span>{preview.words}</span>}
+            <span className="text-mut tabular-nums">
+              next {preview.times.map((t) => zoned(t, tz, true)).join(" · ")}{" "}
+              {tz}
             </span>
           </>
         ))}

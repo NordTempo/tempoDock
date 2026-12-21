@@ -3,8 +3,8 @@ import { Fragment } from "react";
 import { useCanDeploy } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { ago, clock, day } from "../../ui/format";
-import { Actor, actorKind, Panel, StateText } from "../../ui/kit";
-import { type CommandRun, runQueries } from "../runs/data";
+import { Actor, actorKind, Button, Panel, StateText } from "../../ui/kit";
+import { type CommandRun, isRunning, runQueries } from "../runs/data";
 import { RunDetail, runState, took } from "../runs/RunDetail";
 import { type Job, jobQueries } from "./data";
 
@@ -33,11 +33,14 @@ export function Runs({
   jobs,
   open,
   onOpen,
+  onAgain,
 }: {
   serviceRef: ServiceRef;
   jobs: Job[];
   open: number | null;
   onOpen: (id: number | null) => void;
+  /** Puts a command run once back in the command box. */
+  onAgain: (command: string) => void;
 }) {
   const canRead = useCanDeploy(ref);
   const once = useSuspenseQuery(runQueries.list(ref)).data;
@@ -46,7 +49,13 @@ export function Runs({
     combine: (results) => results.flatMap((r) => r.data ?? []),
   });
   const runs = [...once, ...scheduled].sort((a, b) => b.id - a.id);
-  if (runs.length === 0) return <p className="text-mut">No runs yet.</p>;
+  if (runs.length === 0)
+    return (
+      <p className="text-mut">
+        No runs yet. Commands you run and scheduled jobs show here with their
+        output.
+      </p>
+    );
   return (
     <Panel>
       <table>
@@ -54,9 +63,9 @@ export function Runs({
           <tr>
             <th>Status</th>
             <th>Command</th>
-            <th>From</th>
-            <th>Started</th>
-            <th className="text-right">Took</th>
+            <th className="max-sm:hidden">From</th>
+            <th className="max-sm:hidden">Started</th>
+            <th className="text-right max-sm:hidden">Took</th>
           </tr>
         </thead>
         <tbody>
@@ -64,7 +73,10 @@ export function Runs({
             const opened = open === r.id;
             return (
               <Fragment key={r.id}>
-                <tr className={opened ? "bg-sel" : undefined}>
+                <tr
+                  className={`cursor-pointer hover:bg-hover ${opened ? "bg-sel" : ""}`}
+                  onClick={() => onOpen(opened ? null : r.id)}
+                >
                   <td>
                     <StateText state={runState(r)} />
                   </td>
@@ -73,22 +85,33 @@ export function Runs({
                       type="button"
                       aria-expanded={opened}
                       title={r.command}
-                      className="block w-full truncate text-left font-mono hover:text-fg"
-                      onClick={() => onOpen(opened ? null : r.id)}
+                      className="block w-full cursor-pointer truncate text-left font-mono"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(opened ? null : r.id);
+                      }}
                     >
                       <span aria-hidden className="text-faint">
                         {opened ? "▾" : "▸"}
                       </span>{" "}
                       {r.command}
                     </button>
+                    <span className="block truncate pl-4 text-xs text-mut sm:hidden">
+                      {[r.job, day(r.started_at), clock(r.started_at), took(r)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </td>
-                  <td>
+                  <td className="max-sm:hidden">
                     <From run={r} />
                   </td>
-                  <td className="font-mono" title={ago(r.started_at)}>
+                  <td
+                    className="tabular-nums max-sm:hidden"
+                    title={ago(r.started_at)}
+                  >
                     {day(r.started_at)} {clock(r.started_at)}
                   </td>
-                  <td className="text-right font-mono">
+                  <td className="text-right tabular-nums max-sm:hidden">
                     {r.status === "skipped" ? "" : took(r)}
                   </td>
                 </tr>
@@ -96,6 +119,15 @@ export function Runs({
                   <tr>
                     <td colSpan={5} className="pb-3 whitespace-normal">
                       <RunDetail serviceRef={ref} run={r} canRead={canRead} />
+                      {!r.job && canRead && !isRunning(r) && (
+                        <Button
+                          small
+                          className="mt-2"
+                          onClick={() => onAgain(r.command)}
+                        >
+                          Run it again…
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 )}

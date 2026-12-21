@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { servicePath } from "../data/queries";
 import { Composer } from "../features/jobs/Composer";
 import { jobQueries } from "../features/jobs/data";
@@ -37,16 +38,22 @@ function JobsTab() {
   const ref = servicePath(Route.useParams());
   const jobs = useSuspenseQuery(jobQueries.list(ref)).data;
   const [openRun, setOpenRun] = useState<number | null>(null);
+  const [again, setAgain] = useState({ command: "", n: 0 });
   const hash = useLocation({ select: (l) => l.hash });
-  useLinkedTarget(hash === "run" ? hash : undefined, () =>
+  const focusBox = () =>
     document
       .querySelector<HTMLElement>("#run textarea")
-      ?.focus({ preventScroll: false }),
-  );
+      ?.focus({ preventScroll: false });
+  useLinkedTarget(hash === "run" ? hash : undefined, focusBox);
   return (
     <>
       <section id="run">
-        <Composer serviceRef={ref} onStarted={setOpenRun} />
+        <Composer
+          key={again.n}
+          serviceRef={ref}
+          command={again.command}
+          onStarted={setOpenRun}
+        />
       </section>
       {jobs.length > 0 && (
         <section aria-labelledby="jobs-head">
@@ -56,7 +63,16 @@ function JobsTab() {
       )}
       <section aria-labelledby="runs-head">
         <SectionHead id="runs-head">Runs</SectionHead>
-        <Runs serviceRef={ref} jobs={jobs} open={openRun} onOpen={setOpenRun} />
+        <Runs
+          serviceRef={ref}
+          jobs={jobs}
+          open={openRun}
+          onOpen={setOpenRun}
+          onAgain={(command) => {
+            flushSync(() => setAgain((a) => ({ command, n: a.n + 1 })));
+            focusBox();
+          }}
+        />
       </section>
     </>
   );

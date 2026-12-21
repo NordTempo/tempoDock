@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   useDeployBlock,
@@ -7,7 +6,6 @@ import {
   useWhyNot,
 } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
-import { useOrg } from "../../shell/location";
 import { Act, Check, ErrorText } from "../../ui/kit";
 import { type RunVolumes, useRunCommand } from "../runs/data";
 import { DEFAULT_TIMEOUT, quote, timeouts } from "../runs/RunDetail";
@@ -19,6 +17,8 @@ import {
   scheduleOk,
   useSchedulePreview,
 } from "./Schedule";
+
+const DAILY = "0 3 * * *";
 
 const volumeModes: [RunVolumes, string][] = [
   ["read", "read-only"],
@@ -38,11 +38,13 @@ const seg = (on: boolean) =>
 export function Composer({
   serviceRef: ref,
   onStarted,
+  command: initial = "",
 }: {
   serviceRef: ServiceRef;
   onStarted: (id: number) => void;
+  /** The command the box starts with, to run one again. */
+  command?: string;
 }) {
-  const org = useOrg();
   const { service } = useService(ref);
   const applied = useVolumes(ref).some((v) => !v.pending);
   const denied = useWhyNot("deploy", ref);
@@ -50,12 +52,12 @@ export function Composer({
   const run = useRunCommand();
   const set = useSetJob();
   const [scheduled, setScheduled] = useState(false);
-  const [command, setCommand] = useState("");
+  const [command, setCommand] = useState(initial);
   const [timeout, setTimeoutSeconds] = useState<number>(DEFAULT_TIMEOUT);
   const [volumes, setVolumes] = useState<RunVolumes>("read");
   const [snapshot, setSnapshot] = useState(true);
   const [name, setName] = useState("");
-  const [schedule, setSchedule] = useState("");
+  const [schedule, setSchedule] = useState(DAILY);
   const [timezone, setTimezone] = useState(localZone);
 
   const tz = timezone.trim() || "UTC";
@@ -129,7 +131,7 @@ export function Composer({
               onSuccess: () => {
                 setCommand("");
                 setName("");
-                setSchedule("");
+                setSchedule(DAILY);
               },
             },
           );
@@ -199,7 +201,7 @@ export function Composer({
             ))}
           </fieldset>
           {scheduled && (
-            <>
+            <div className="flex basis-full flex-wrap items-center gap-2.5">
               <input
                 aria-label="Job name"
                 placeholder="nightly-cleanup"
@@ -209,7 +211,7 @@ export function Composer({
                 value={name}
                 disabled={!!reason}
                 onChange={(e) => setName(e.target.value)}
-                className="field w-44 font-mono"
+                className="field w-56 font-mono"
               />
               {nameError && <span className="text-fail">{nameError}</span>}
               <ScheduleFields
@@ -221,7 +223,7 @@ export function Composer({
                 preview={preview}
                 readOnly={!!reason}
               />
-            </>
+            </div>
           )}
           <label className="flex items-center gap-1.5">
             <span className="text-faint">Stop after</span>
@@ -278,15 +280,7 @@ export function Composer({
             ) : (
               service.active_release && (
                 <span className="text-xs text-faint">
-                  in r{service.active_release} ·{" "}
-                  <Link
-                    to="/$org/$project/$environment/$service/settings"
-                    params={{ org, ...ref }}
-                    search={{ edit: "start_command" }}
-                    className="text-info underline underline-offset-2"
-                  >
-                    start command
-                  </Link>
+                  in a new container of r{service.active_release}
                 </span>
               )
             )}

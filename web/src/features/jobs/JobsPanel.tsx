@@ -6,9 +6,20 @@ import {
   useWhyNot,
 } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
-import { clock, day } from "../../ui/format";
-import { Act, actorLabel, Confirm, ErrorText, Panel } from "../../ui/kit";
-import { DEFAULT_TIMEOUT, quote, timeouts } from "../runs/RunDetail";
+import { ago, clock, day } from "../../ui/format";
+import {
+  Act,
+  actorLabel,
+  Button,
+  Confirm,
+  ErrorText,
+  MoreItem,
+  MoreMenu,
+  MoreSeparator,
+  Panel,
+  StateText,
+} from "../../ui/kit";
+import { DEFAULT_TIMEOUT, quote, runState, timeouts } from "../runs/RunDetail";
 import { describeCron, knownZone, nextTimes, parseCron } from "./cron";
 import {
   type Job,
@@ -46,6 +57,8 @@ export function JobsPanel({
   const { service } = useService(ref);
   const run = useRunJob();
   const enable = useSetJobEnabled();
+  const remove = useRemoveJob();
+  const [removing, setRemoving] = useState<Job | null>(null);
   const runBlock = denied
     ? denied
     : !service.active_release
@@ -58,10 +71,12 @@ export function JobsPanel({
           <thead>
             <tr>
               <th>Job</th>
-              <th>Schedule</th>
-              <th>Next</th>
-              <th>Source</th>
-              <th />
+              <th className="max-sm:hidden">Schedule</th>
+              <th>Last run</th>
+              <th className="max-md:hidden">Next</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -76,13 +91,20 @@ export function JobsPanel({
               return (
                 <Fragment key={j.name}>
                   <tr
-                    className={`${open ? "bg-sel" : ""} ${j.enabled ? "" : "text-faint"}`}
+                    className={`cursor-pointer hover:bg-hover ${open ? "bg-sel" : ""} ${j.enabled ? "" : "text-mut"}`}
+                    onClick={(e) => {
+                      if (
+                        e.target instanceof Element &&
+                        !e.target.closest("button, a, [role=menu]")
+                      )
+                        setOpened(open ? null : j.name);
+                    }}
                   >
-                    <td>
+                    <td className="max-sm:w-full max-sm:whitespace-normal">
                       <button
                         type="button"
                         aria-expanded={open}
-                        className={`font-mono hover:text-fg ${open ? "text-fg" : ""}`}
+                        className="cursor-pointer text-left font-mono"
                         onClick={() => setOpened(open ? null : j.name)}
                       >
                         <span aria-hidden className="text-faint">
@@ -90,15 +112,36 @@ export function JobsPanel({
                         </span>{" "}
                         {j.name}
                       </button>
+                      {j.source === "repo" && (
+                        <span className="ml-2 text-xs text-mut">
+                          from dock.toml
+                        </span>
+                      )}
+                      <span className="block pl-4 text-xs text-mut sm:hidden">
+                        {words ?? j.schedule}
+                        {!j.enabled && ", off"}
+                      </span>
                     </td>
-                    <td className="w-full">
+                    <td className="w-full max-sm:hidden">
                       {words && <span className="mr-2">{words}</span>}
-                      <span className="font-mono text-faint">
+                      <span className="font-mono text-mut">
                         {j.schedule} · {j.timezone}
                       </span>
                     </td>
+                    <td title={j.last_run && ago(j.last_run.started_at)}>
+                      {j.last_run ? (
+                        <>
+                          <StateText state={runState(j.last_run)} />{" "}
+                          <span className="text-mut max-md:hidden">
+                            {ago(j.last_run.started_at)}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-mut">not yet</span>
+                      )}
+                    </td>
                     <td
-                      className="font-mono"
+                      className="tabular-nums max-md:hidden"
                       title={
                         next && `${when(next)} in your time (${localZone()})`
                       }
@@ -109,25 +152,8 @@ export function JobsPanel({
                           : ""
                         : "off"}
                     </td>
-                    <td>{j.source === "repo" ? "dock.toml" : "api"}</td>
-                    <td className="text-right">
+                    <td className="py-1 text-right">
                       <span className="inline-flex gap-1.5">
-                        <Act
-                          small
-                          className="min-w-[68px] justify-center"
-                          cli={`dock job ${j.enabled ? "disable" : "enable"} ${j.name} ${target(ref)}`}
-                          disabled={!canDeploy || pending(enable)}
-                          title={denied}
-                          onClick={() =>
-                            enable.mutate({
-                              ref,
-                              name: j.name,
-                              enabled: !j.enabled,
-                            })
-                          }
-                        >
-                          {j.enabled ? "Disable" : "Enable"}
-                        </Act>
                         <Act
                           small
                           cli={`dock job run ${j.name} ${target(ref)}`}
@@ -142,13 +168,60 @@ export function JobsPanel({
                         >
                           Run now
                         </Act>
+                        {canDeploy && (
+                          <MoreMenu label={`${j.name} actions`}>
+                            {(close) => (
+                              <>
+                                <MoreItem
+                                  close={close}
+                                  cli={`dock job ${j.enabled ? "disable" : "enable"} ${j.name} ${target(ref)}`}
+                                  onClick={() =>
+                                    enable.mutate({
+                                      ref,
+                                      name: j.name,
+                                      enabled: !j.enabled,
+                                    })
+                                  }
+                                >
+                                  {j.enabled
+                                    ? "Turn off its schedule"
+                                    : "Turn on its schedule"}
+                                </MoreItem>
+                                <MoreItem
+                                  close={close}
+                                  onClick={() => setOpened(j.name)}
+                                >
+                                  Edit
+                                </MoreItem>
+                                {j.source === "api" && (
+                                  <>
+                                    <MoreSeparator />
+                                    <MoreItem
+                                      close={close}
+                                      danger
+                                      cli={removeCli(ref, j)}
+                                      onClick={() => setRemoving(j)}
+                                    >
+                                      Remove {j.name}…
+                                    </MoreItem>
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </MoreMenu>
+                        )}
                       </span>
                     </td>
                   </tr>
                   {open && (
                     <tr>
                       <td colSpan={5} className="pt-3 pb-5">
-                        <JobDetail key={j.name} serviceRef={ref} job={j} />
+                        <Editor
+                          key={j.updated_at}
+                          serviceRef={ref}
+                          job={j}
+                          onClose={() => setOpened(null)}
+                        />
                       </td>
                     </tr>
                   )}
@@ -165,6 +238,28 @@ export function JobsPanel({
         </p>
       )}
       <ErrorText error={run.error ?? enable.error} />
+      {removing && (
+        <Confirm
+          title={`Remove ${removing.name}?`}
+          action={`Remove ${removing.name}`}
+          danger
+          cli={removeCli(ref, removing)}
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() =>
+            remove.mutate(
+              { ref, name: removing.name },
+              { onSuccess: () => setRemoving(null) },
+            )
+          }
+          onCancel={() => {
+            remove.reset();
+            setRemoving(null);
+          }}
+        >
+          It stops running, and the history of its runs goes with it.
+        </Confirm>
+      )}
     </div>
   );
 }
@@ -185,50 +280,8 @@ function nextOf(job: Job) {
 
 const target = (ref: ServiceRef) => `-s ${ref.service} -e ${ref.environment}`;
 
-function JobDetail({
-  serviceRef: ref,
-  job,
-}: {
-  serviceRef: ServiceRef;
-  job: Job;
-}) {
-  const canDeploy = useCanDeploy(ref);
-  const remove = useRemoveJob();
-  const [confirming, setConfirming] = useState(false);
-  const cli = `dock job remove ${job.name} ${target(ref)}`;
-  return (
-    <section aria-label={`Job ${job.name}`} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <span className="text-xs text-faint">
-          {job.source === "repo"
-            ? "from dock.toml"
-            : `set by ${actorLabel(job.created_by)} · ${day(job.updated_at)}`}
-        </span>
-        {job.source === "api" && canDeploy && (
-          <span className="ml-auto">
-            <Act danger small cli={cli} onClick={() => setConfirming(true)}>
-              Remove
-            </Act>
-          </span>
-        )}
-      </div>
-      {confirming && (
-        <Confirm
-          action="Remove"
-          danger
-          cli={cli}
-          pending={remove.isPending}
-          error={remove.error}
-          onConfirm={() => remove.mutate({ ref, name: job.name })}
-          onCancel={() => setConfirming(false)}
-        >
-          Remove <span className="font-mono">{job.name}</span> and its history?
-        </Confirm>
-      )}
-      <Editor key={job.updated_at} serviceRef={ref} job={job} />
-    </section>
-  );
-}
+const removeCli = (ref: ServiceRef, job: Job) =>
+  `dock job remove ${job.name} ${target(ref)}`;
 
 function duration(seconds: number) {
   const h = Math.floor(seconds / 3600);
@@ -243,9 +296,11 @@ const CONCURRENCY = Array.from({ length: 15 }, (_, i) => i + 2);
 function Editor({
   serviceRef: ref,
   job,
+  onClose,
 }: {
   serviceRef: ServiceRef;
   job: Job;
+  onClose: () => void;
 }) {
   const canDeploy = useCanDeploy(ref);
   const set = useSetJob();
@@ -291,11 +346,12 @@ function Editor({
     .filter(Boolean)
     .join(" ");
 
-  const label = "text-faint";
+  const label = "text-sec";
   return (
     <form
       aria-label={`Schedule of ${job.name}`}
-      className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2"
+      className="grid items-center gap-x-3 gap-y-2 whitespace-normal sm:grid-cols-[100px_minmax(0,1fr)]"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={(e) => {
         e.preventDefault();
         if (readOnly || !valid || !changed) return;
@@ -397,8 +453,7 @@ function Editor({
       <span className="flex flex-wrap items-center gap-2.5">
         {fromFile ? (
           <span className="text-mut">
-            From dock.toml: change it there and deploy. It can be disabled and
-            run now here.
+            From dock.toml: change it there and deploy.
           </span>
         ) : !canDeploy ? (
           <span className="text-mut">Changing jobs needs deploy access.</span>
@@ -409,18 +464,21 @@ function Editor({
               type="submit"
               cli={cli}
               disabled={!valid || !changed || set.isPending}
-              reason={
+              title={
                 !trimmed
-                  ? "type a command first"
+                  ? "Type a command first"
                   : !valid
-                    ? "fix the schedule first"
-                    : !changed
-                      ? "nothing changed yet"
-                      : undefined
+                    ? "Fix the schedule first"
+                    : undefined
               }
             >
               Save
             </Act>
+            <Button onClick={onClose}>Close</Button>
+            <span className="text-xs text-mut">
+              Applies at once. Set by {actorLabel(job.created_by)},{" "}
+              {day(job.updated_at)}.
+            </span>
             <ErrorText error={set.error} />
           </>
         )}
