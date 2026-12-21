@@ -22,9 +22,9 @@ func (h *harness) prunable(serverID int64) node.PruneImagesRequest {
 	return req
 }
 
-// A deleted project's images stay known to prunes until one has run after
-// the grace period, in which the node leaves them. One a live release
-// uses too is kept.
+// A deleted project's images stay known to prunes until they are gone from
+// the server: a prune skips one pulled lately or in use. One a live
+// release uses too is kept.
 func TestPruneKnowsDeletedProjectsImages(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
@@ -60,14 +60,16 @@ func TestPruneKnowsDeletedProjectsImages(t *testing.T) {
 		}
 	}
 	check("deleted", only)
-	prune()
-	check("pruned within the grace period", only)
-	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE left_images SET left_at = left_at - ?", int64(node.ImagePruneGrace.Seconds())+1); err != nil {
+	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE left_images SET left_at = left_at - 60"); err != nil {
 		t.Fatal(err)
 	}
-	check("past the grace period", only)
 	prune()
-	check("pruned past the grace period")
+	check("skipped by a prune", only)
+	if err := h.rt.RemoveImage(h.ctx, "app:1"); err != nil {
+		t.Fatal(err)
+	}
+	prune()
+	check("gone")
 }
 
 // A deleted environment's images stay known too.
@@ -92,7 +94,7 @@ func TestPruneKnowsDeletedEnvironmentsImages(t *testing.T) {
 }
 
 // The server an environment moved from may remove its images; the one it
-// moved to keeps them.
+// moved to keeps them, from the start of the move.
 func TestPruneKnowsMovedEnvironmentsImages(t *testing.T) {
 	p, _, _, web, _ := movePool(t)
 	id := p.deploy(web, "app:2").ImageID
@@ -107,5 +109,21 @@ func TestPruneKnowsMovedEnvironmentsImages(t *testing.T) {
 	}
 	if req := p.prunable(p.ids["cp"]); slices.Contains(req.Unneeded, id) || !slices.Contains(req.Keep, id) {
 		t.Errorf("cp: unneeded %v, keep %v; want %s kept", req.Unneeded, req.Keep, id)
+	}
+
+	var during node.PruneImagesRequest
+	p.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
+		if step == apitypes.MovePrepare {
+			during = p.prunable(p.ids["homelab"])
+		}
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, web.Env(), apitypes.MoveEnvironmentRequest{To: "homelab"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(web.Env()); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move back: %s %s", m.Status, m.Error)
+	}
+	if slices.Contains(during.Unneeded, id) || !slices.Contains(during.Keep, id) {
+		t.Errorf("homelab while it moves back: unneeded %v, keep %v; want %s kept", during.Unneeded, during.Keep, id)
 	}
 }

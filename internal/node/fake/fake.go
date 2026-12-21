@@ -545,7 +545,7 @@ func (r *Runtime) HasImage(_ context.Context, ref string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.images[ref]
-	return ok, nil
+	return ok || slices.Contains(slices.Collect(maps.Values(r.images)), ref), nil
 }
 
 // RemoveImage implements node.Containers, recorded as "rmi <ref>". An

@@ -171,7 +171,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 			if res, err = rt.PruneImages(ctx, r); err != nil {
 				break
 			}
-			err = c.store.ForgetLeftImages(ctx, store.ForgetLeftImagesParams{ServerID: srv.ID, Before: started.Add(-node.ImagePruneGrace).Unix()})
+			err = c.forgetLeftImages(ctx, srv.ID, rt, started)
 		case apitypes.PruneRollbacks:
 			if len(req.Rollbacks) == 0 {
 				break
@@ -264,6 +264,13 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 	for _, id := range left {
 		all[id] = true
 	}
+	arriving, err := c.store.ListArrivingImages(ctx, srv.ID)
+	if err != nil {
+		return node.PruneImagesRequest{}, fmt.Errorf("list images of environments moving here: %w", err)
+	}
+	for _, id := range arriving {
+		keep[id], hard[id] = true, true
+	}
 	for id := range all {
 		if !keep[id] {
 			req.Unneeded = append(req.Unneeded, id)
@@ -286,6 +293,24 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 func (d deletion) leaveImages(ctx context.Context, q *store.Queries) error {
 	for _, e := range d.envs {
 		if err := q.LeaveEnvironmentImages(ctx, e.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Core) forgetLeftImages(ctx context.Context, serverID int64, rt node.Runtime, before time.Time) error {
+	ids, err := c.store.ListLeftImages(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if there, err := rt.HasImage(ctx, id); err != nil {
+			return err
+		} else if there {
+			continue
+		}
+		if err := c.store.ForgetLeftImage(ctx, store.ForgetLeftImageParams{ServerID: serverID, ImageID: id, Before: before.Unix()}); err != nil {
 			return err
 		}
 	}

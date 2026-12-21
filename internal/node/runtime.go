@@ -123,7 +123,7 @@ type Containers interface {
 	// It returns the image's content-addressed ID (sha256:...). At most one
 	// PullOptions is used; none pulls anonymously.
 	Pull(ctx context.Context, ref string, logs io.Writer, opts ...PullOptions) (string, error)
-	// HasImage reports whether ref is present locally.
+	// HasImage reports whether ref, a reference or an image ID, is present locally.
 	HasImage(ctx context.Context, ref string) (bool, error)
 	// RemoveImage removes the local image reference ref (a tag or a
 	// digest reference); the image itself goes with its last reference.

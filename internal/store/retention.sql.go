@@ -40,19 +40,21 @@ func (q *Queries) DeleteReleaseEvents(ctx context.Context, releaseID int64) erro
 	return err
 }
 
-const forgetLeftImages = `-- name: ForgetLeftImages :exec
-DELETE FROM left_images WHERE server_id = +?1 AND left_at < +?2
+const forgetLeftImage = `-- name: ForgetLeftImage :exec
+DELETE FROM left_images
+WHERE server_id = +?1 AND image_id = +?2 AND left_at < +?3
 `
 
-type ForgetLeftImagesParams struct {
+type ForgetLeftImageParams struct {
 	ServerID int64
+	ImageID  string
 	Before   int64
 }
 
-// Forgets the images left on a server before a time (unix seconds): a
-// prune since then has removed them.
-func (q *Queries) ForgetLeftImages(ctx context.Context, arg ForgetLeftImagesParams) error {
-	_, err := q.db.ExecContext(ctx, forgetLeftImages, arg.ServerID, arg.Before)
+// Forgets an image that is gone from the server, unless it was left there
+// (again) since a time (unix seconds).
+func (q *Queries) ForgetLeftImage(ctx context.Context, arg ForgetLeftImageParams) error {
+	_, err := q.db.ExecContext(ctx, forgetLeftImage, arg.ServerID, arg.ImageID, arg.Before)
 	return err
 }
 
@@ -71,6 +73,40 @@ ON CONFLICT (server_id, image_id) DO UPDATE SET left_at = excluded.left_at
 func (q *Queries) LeaveEnvironmentImages(ctx context.Context, environmentID int64) error {
 	_, err := q.db.ExecContext(ctx, leaveEnvironmentImages, environmentID)
 	return err
+}
+
+const listArrivingImages = `-- name: ListArrivingImages :many
+SELECT DISTINCT releases.image_id
+FROM environment_moves
+JOIN services ON services.environment_id = environment_moves.environment_id
+JOIN releases ON releases.service_id = services.id
+WHERE environment_moves.to_server_id = +?1 AND environment_moves.status IN ('running', 'rolling_back')
+  AND releases.image_id != ''
+`
+
+// The images of environments moving to a server: their releases are
+// still on the server they leave.
+func (q *Queries) ListArrivingImages(ctx context.Context, serverID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listArrivingImages, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var image_id string
+		if err := rows.Scan(&image_id); err != nil {
+			return nil, err
+		}
+		items = append(items, image_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listExpiredReleaseHistory = `-- name: ListExpiredReleaseHistory :many

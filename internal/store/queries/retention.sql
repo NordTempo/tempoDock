@@ -61,7 +61,18 @@ ON CONFLICT (server_id, image_id) DO UPDATE SET left_at = excluded.left_at;
 -- name: ListLeftImages :many
 SELECT image_id FROM left_images WHERE server_id = +?;
 
--- name: ForgetLeftImages :exec
--- Forgets the images left on a server before a time (unix seconds): a
--- prune since then has removed them.
-DELETE FROM left_images WHERE server_id = +sqlc.arg(server_id) AND left_at < +sqlc.arg(before);
+-- name: ForgetLeftImage :exec
+-- Forgets an image that is gone from the server, unless it was left there
+-- (again) since a time (unix seconds).
+DELETE FROM left_images
+WHERE server_id = +sqlc.arg(server_id) AND image_id = +sqlc.arg(image_id) AND left_at < +sqlc.arg(before);
+
+-- name: ListArrivingImages :many
+-- The images of environments moving to a server: their releases are
+-- still on the server they leave.
+SELECT DISTINCT releases.image_id
+FROM environment_moves
+JOIN services ON services.environment_id = environment_moves.environment_id
+JOIN releases ON releases.service_id = services.id
+WHERE environment_moves.to_server_id = +sqlc.arg(server_id) AND environment_moves.status IN ('running', 'rolling_back')
+  AND releases.image_id != '';

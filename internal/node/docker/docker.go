@@ -302,10 +302,10 @@ func (r *Runtime) handOut(ctx context.Context, ref string) (string, error) {
 	return img.ID, nil
 }
 
-// pruneGrace is PruneGrace, node.ImagePruneGrace when it isn't set.
+// pruneGrace is PruneGrace, an hour when it isn't set.
 func (r *Runtime) pruneGrace() time.Duration {
 	if r.PruneGrace <= 0 {
-		return node.ImagePruneGrace
+		return time.Hour
 	}
 	return r.PruneGrace
 }

@@ -104,7 +104,8 @@ server it left. The nightly showed it (#682).
 |---|---|
 | Noting them | The transaction that deletes an environment's rows, or switches it to another server, first writes its releases' image IDs to `left_images` for the server it was on |
 | Pruning them | They join the images releases on that server used: unneeded unless a live release there keeps them. The disk reading counts them as reclaimable |
-| Forgetting them | An images prune that succeeded forgets those left more than an hour (`node.ImagePruneGrace`) before it: it was free to remove them |
+| Forgetting them | After an images prune the server is asked for each one, and those that are gone are forgotten. One it skipped (pulled in the last hour, or used by a container a move couldn't remove) stays known |
+| Moves | The images of an environment moving to a server are kept there until the move ends: its releases are still on the server it leaves, and one moving back would find its old images noted |
 
 Images left before this amendment stay unknown; `docker image prune -a`
 on the server removes them, with every other image no container uses.
