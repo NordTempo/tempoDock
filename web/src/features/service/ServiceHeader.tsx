@@ -347,7 +347,7 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         </span>
         <Chevron />
       </Link>
-      {service.start_command && (
+      {service.start_command && !service.template && (
         <Link to={settings} params={params} hash="running" className={factRow}>
           <FactLabel>Start command</FactLabel>
           <code className="truncate font-mono" title={service.start_command}>

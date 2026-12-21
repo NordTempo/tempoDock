@@ -84,7 +84,7 @@ function HostShellPage() {
               <span>outside the dock service's sandbox</span>
             </>
           )}
-          idle="Everything you type runs as root on the host. Audited as server.shell."
+          idle="Everything you type runs as root on the host. Opening it is recorded in Activity."
           ends="Ends when you leave this page, after 24 hours or when the shell is turned off."
         />
       </Page>

@@ -58,7 +58,7 @@ dock import compose -p shop --prune --stage  # later: update it, to review
 
 `dock import compose` converts a Compose file into a project file and shows its
 plan; nothing changes without `--apply` (or `--stage`). In the UI: New
-project › From Compose, and Update from Compose in an environment's
+project › Compose file, and Update from Compose in an environment's
 Settings.
 
 Run it again on a changed Compose file to update the project: the plan

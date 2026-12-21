@@ -171,8 +171,8 @@ it on its own, from when it also shipped as a standalone server.
   (Traffic, Visitors, Traces) are underlined links under it, each with
   its own URL. The list is `web/src/features/service/tabs.ts`.
 - **Settings**. A service's Settings is one page, its sections listed
-  on the left (sticky, the one in view marked, a count of what each sets
-  away from defaults) and one column of rows (860px at most, so a value
+  on the left (sticky, the one in view marked, a dot where changes wait
+  for Apply) and one column of rows (860px at most, so a value
   and its chevron stay close), one setting per row, in sections named
   after the job: Source, Running, Deploys, Health and
   uptime, Domains, Backups, Archive (`SettingsSection` in

@@ -68,7 +68,9 @@ export function Export({
   const path = `/api/v1/projects/${encodeURIComponent(project)}/export`;
   return (
     <div className="flex flex-wrap items-center gap-2 text-mut">
-      <span className="mr-1 min-w-0 flex-1">the whole project as one file</span>
+      <span className="mr-1 min-w-0 flex-1 max-sm:basis-full">
+        the whole project as one file
+      </span>
       <a
         href={withOrg(`${path}.toml`)}
         download
