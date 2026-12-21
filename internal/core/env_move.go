@@ -1304,7 +1304,7 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 		if err := q.ClearEnvironmentRetiredHostPorts(ctx, es.env.ID); err != nil {
 			return err
 		}
-		if err := q.SetEnvironmentServer(ctx, store.SetEnvironmentServerParams{ServerID: m.ToServerID, ID: es.env.ID}); err != nil {
+		if err := switchServer(ctx, q, es.env.ID, m.ToServerID); err != nil {
 			return err
 		}
 		if err := q.DeleteEnvironmentForwardsOn(ctx, store.DeleteEnvironmentForwardsOnParams{ServerID: m.ToServerID, EnvironmentID: es.env.ID}); err != nil {

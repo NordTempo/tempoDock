@@ -377,7 +377,7 @@ func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletio
 		if now.Name != p.Name || now.ArchivedAt == nil {
 			return conflict("project %s changed meanwhile; refresh it before deleting", p.Name)
 		}
-		return nil
+		return d.leaveImages(ctx, q)
 	})
 	if err != nil {
 		return err

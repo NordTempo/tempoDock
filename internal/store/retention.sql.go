@@ -40,6 +40,75 @@ func (q *Queries) DeleteReleaseEvents(ctx context.Context, releaseID int64) erro
 	return err
 }
 
+const forgetLeftImage = `-- name: ForgetLeftImage :exec
+DELETE FROM left_images
+WHERE server_id = +?1 AND image_id = +?2 AND left_at < +?3
+`
+
+type ForgetLeftImageParams struct {
+	ServerID int64
+	ImageID  string
+	Before   int64
+}
+
+// Forgets an image that is gone from the server, unless it was left there
+// (again) since a time (unix seconds).
+func (q *Queries) ForgetLeftImage(ctx context.Context, arg ForgetLeftImageParams) error {
+	_, err := q.db.ExecContext(ctx, forgetLeftImage, arg.ServerID, arg.ImageID, arg.Before)
+	return err
+}
+
+const leaveEnvironmentImages = `-- name: LeaveEnvironmentImages :exec
+INSERT INTO left_images (server_id, image_id, left_at)
+SELECT DISTINCT environments.server_id, releases.image_id, unixepoch()
+FROM environments
+JOIN services ON services.environment_id = environments.id
+JOIN releases ON releases.service_id = services.id
+WHERE environments.id = +?1 AND releases.image_id != ''
+ON CONFLICT (server_id, image_id) DO UPDATE SET left_at = excluded.left_at
+`
+
+// Notes the images of an environment's releases as left on its server,
+// for prunes to remove: run before its rows go or it moves away.
+func (q *Queries) LeaveEnvironmentImages(ctx context.Context, environmentID int64) error {
+	_, err := q.db.ExecContext(ctx, leaveEnvironmentImages, environmentID)
+	return err
+}
+
+const listArrivingImages = `-- name: ListArrivingImages :many
+SELECT DISTINCT releases.image_id
+FROM environment_moves
+JOIN services ON services.environment_id = environment_moves.environment_id
+JOIN releases ON releases.service_id = services.id
+WHERE environment_moves.to_server_id = +?1 AND environment_moves.status IN ('running', 'rolling_back')
+  AND releases.image_id != ''
+`
+
+// The images of environments moving to a server: their releases are
+// still on the server they leave.
+func (q *Queries) ListArrivingImages(ctx context.Context, serverID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listArrivingImages, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var image_id string
+		if err := rows.Scan(&image_id); err != nil {
+			return nil, err
+		}
+		items = append(items, image_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiredReleaseHistory = `-- name: ListExpiredReleaseHistory :many
 SELECT releases.id FROM releases
 WHERE releases.history_trimmed = 0
@@ -74,6 +143,33 @@ func (q *Queries) ListExpiredReleaseHistory(ctx context.Context, arg ListExpired
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLeftImages = `-- name: ListLeftImages :many
+SELECT image_id FROM left_images WHERE server_id = +?
+`
+
+func (q *Queries) ListLeftImages(ctx context.Context, serverID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listLeftImages, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var image_id string
+		if err := rows.Scan(&image_id); err != nil {
+			return nil, err
+		}
+		items = append(items, image_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

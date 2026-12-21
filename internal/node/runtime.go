@@ -123,7 +123,7 @@ type Containers interface {
 	// It returns the image's content-addressed ID (sha256:...). At most one
 	// PullOptions is used; none pulls anonymously.
 	Pull(ctx context.Context, ref string, logs io.Writer, opts ...PullOptions) (string, error)
-	// HasImage reports whether ref is present locally.
+	// HasImage reports whether ref, a reference or an image ID, is present locally.
 	HasImage(ctx context.Context, ref string) (bool, error)
 	// RemoveImage removes the local image reference ref (a tag or a
 	// digest reference); the image itself goes with its last reference.
@@ -555,8 +555,8 @@ type PruneImagesRequest struct {
 	// one was pulled from there by the platform.
 	Repos []string
 	// Unneeded are image IDs releases on this server used that no
-	// rollback needs any more: out of their service's rollback window, or
-	// of an archived service. Images from other registries are only
+	// rollback needs any more: out of the rollback window, archived,
+	// deleted or moved away. Images from other registries are only
 	// known this way.
 	Unneeded []string
 	// Protect are references ("alpine:latest") whose images are never

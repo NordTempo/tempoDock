@@ -152,6 +152,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 		return out, errf(apitypes.CodeServerOffline, "server %s is offline; prune it once it is back", srv.Name)
 	}
 	targets := pruneTargets(srv, asked)
+	started := time.Now()
 	var req node.PruneImagesRequest
 	if slices.ContainsFunc(targets, func(t apitypes.PruneTarget) bool { return t == apitypes.PruneImages || t == apitypes.PruneRollbacks }) {
 		var err error
@@ -167,7 +168,10 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 		case apitypes.PruneImages:
 			r := req
 			r.Rollbacks, r.Tool = nil, ""
-			res, err = rt.PruneImages(ctx, r)
+			if res, err = rt.PruneImages(ctx, r); err != nil {
+				break
+			}
+			err = c.forgetLeftImages(ctx, srv.ID, rt, started)
 		case apitypes.PruneRollbacks:
 			if len(req.Rollbacks) == 0 {
 				break
@@ -253,6 +257,20 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 			}
 		}
 	}
+	left, err := c.store.ListLeftImages(ctx, srv.ID)
+	if err != nil {
+		return node.PruneImagesRequest{}, fmt.Errorf("list images left by deleted and moved environments: %w", err)
+	}
+	for _, id := range left {
+		all[id] = true
+	}
+	arriving, err := c.store.ListArrivingImages(ctx, srv.ID)
+	if err != nil {
+		return node.PruneImagesRequest{}, fmt.Errorf("list images of environments moving here: %w", err)
+	}
+	for _, id := range arriving {
+		keep[id], hard[id] = true, true
+	}
 	for id := range all {
 		if !keep[id] {
 			req.Unneeded = append(req.Unneeded, id)
@@ -270,6 +288,40 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 	slices.Sort(req.Unneeded)
 	slices.Sort(req.Rollbacks)
 	return req, nil
+}
+
+func (d deletion) leaveImages(ctx context.Context, q *store.Queries) error {
+	for _, e := range d.envs {
+		if err := q.LeaveEnvironmentImages(ctx, e.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Core) forgetLeftImages(ctx context.Context, serverID int64, rt node.Runtime, before time.Time) error {
+	ids, err := c.store.ListLeftImages(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if there, err := rt.HasImage(ctx, id); err != nil {
+			return err
+		} else if there {
+			continue
+		}
+		if err := c.store.ForgetLeftImage(ctx, store.ForgetLeftImageParams{ServerID: serverID, ImageID: id, Before: before.Unix()}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func switchServer(ctx context.Context, q *store.Queries, envID, to int64) error {
+	if err := q.LeaveEnvironmentImages(ctx, envID); err != nil {
+		return err
+	}
+	return q.SetEnvironmentServer(ctx, store.SetEnvironmentServerParams{ServerID: to, ID: envID})
 }
 
 func (c *Core) pinnedImages(srv store.Server) []string {
