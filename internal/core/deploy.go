@@ -109,7 +109,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		if d.unhold == nil && c.leftToDeploy(fctx, d.ss) {
-			d.unhold, _ = c.holdStart(fctx, d.ss.svc.ID)
+			d.unhold, _ = c.volumes.HoldStart(fctx, d.ss.svc.ID)
 		}
 		if d.unhold != nil {
 			c.finishInterrupted(fctx, d.ss)
@@ -205,7 +205,7 @@ func (d *deployment) run(ctx context.Context) error {
 	d.stateful = len(d.cfg.Mounts) > 0
 	if d.stateful {
 
-		release, ok := c.holdStart(ctx, d.ss.svc.ID)
+		release, ok := c.volumes.HoldStart(ctx, d.ss.svc.ID)
 		if !ok {
 			return ctx.Err()
 		}

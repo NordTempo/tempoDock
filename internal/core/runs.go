@@ -255,7 +255,7 @@ func (c *Core) holdRun(ss svcScope, volumes apitypes.RunVolumes, job bool) (func
 	endWrite := func() {}
 	if volumes == apitypes.VolumesWrite {
 		var err error
-		if endWrite, err = c.holdWritingRun(ss); err != nil {
+		if endWrite, err = c.volumes.HoldRun(ss.public()); err != nil {
 			return nil, err
 		}
 	}

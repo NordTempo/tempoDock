@@ -911,17 +911,15 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 // startWaits tells, on the channel it returns, the service of each start
-// hold a path has to wait for (startHolds.waiting): a barrier at the hold.
+// hold a path has to wait for: a barrier at the hold.
 func (h *harness) startWaits() <-chan int64 {
 	waits := make(chan int64, 64)
-	h.c.starts.mu.Lock()
-	h.c.starts.waiting = func(id int64) {
+	h.c.volumes.OnStartWait(func(id int64) {
 		select {
 		case waits <- id:
 		default:
 		}
-	}
-	h.c.starts.mu.Unlock()
+	})
 	return waits
 }
 
@@ -1039,7 +1037,7 @@ func TestStatefulDeployWaitsForRecoveryStartingTheService(t *testing.T) {
 	if err := h.c.removeReleaseContainers(h.ctx, ss, r1.ID, keepData); err != nil {
 		t.Fatal(err)
 	}
-	release, ok := h.c.holdStart(h.ctx, ss.svc.ID)
+	release, ok := h.c.volumes.HoldStart(h.ctx, ss.svc.ID)
 	if !ok {
 		t.Fatal("no hold")
 	}
@@ -1138,7 +1136,7 @@ func TestRecoveryStartsAServiceOnceItsHoldEnds(t *testing.T) {
 	if err := h.store.AddEnsureRunning(h.ctx, ss.svc.ID); err != nil {
 		t.Fatal(err)
 	}
-	stop, ok := h.c.holdStart(h.ctx, ss.svc.ID) // a stop, about to be canceled
+	stop, ok := h.c.volumes.HoldStart(h.ctx, ss.svc.ID) // a stop, about to be canceled
 	if !ok {
 		t.Fatal("no hold")
 	}

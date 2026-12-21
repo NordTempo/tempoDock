@@ -42,7 +42,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		return apitypes.Service{}, err
 	}
 
-	release, ok := c.holdStartSoon(ctx, ss.svc.ID)
+	release, ok := c.volumes.HoldStartSoon(ctx, ss.svc.ID)
 	if !ok {
 		return apitypes.Service{}, conflict("%s is being deployed or started again; stop it once that finishes", ss)
 	}
@@ -51,7 +51,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	var stopped bool
 
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		if err := c.restoreWriting(ss, "stop it"); err != nil {
+		if err := c.volumes.RestoreWriting(ss.public(), "stop it"); err != nil {
 			return err
 		}
 		if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {

@@ -349,7 +349,7 @@ func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.deploy(web, "app:1")
-	release, ok := h.c.holdStart(h.ctx, h.serviceID(web))
+	release, ok := h.c.volumes.HoldStart(h.ctx, h.serviceID(web))
 	if !ok {
 		t.Fatal("no hold")
 	}

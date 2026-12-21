@@ -746,10 +746,7 @@ func (w *world) busy() string {
 	if n := w.c.claims.Held(); n > 0 {
 		return fmt.Sprintf("%d services claimed", n)
 	}
-	w.c.volumes.mu.Lock()
-	restoring, runs := len(w.c.volumes.restoring), len(w.c.volumes.running)
-	w.c.volumes.mu.Unlock()
-	if restoring+runs > 0 {
+	if restoring, runs := w.c.volumes.Held(); restoring+runs > 0 {
 		return fmt.Sprintf("volumes locked: %d restoring, %d runs", restoring, runs)
 	}
 	list, err := w.c.ServiceSnapshots(w.ctx, testSystem, w.db)

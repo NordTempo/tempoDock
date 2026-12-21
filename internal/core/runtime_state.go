@@ -382,10 +382,10 @@ func (c *Core) startInterrupted(ctx context.Context, serverID int64, rt node.Run
 }
 
 func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
-	release, ok := c.tryHoldStart(id)
+	release, ok := c.volumes.TryHoldStart(id)
 	if !ok {
 		c.goCounted("starting an interrupted service once its start hold ends", func() {
-			release, ok := c.holdStart(c.ctx, id)
+			release, ok := c.volumes.HoldStart(c.ctx, id)
 			if !ok {
 				return
 			}
@@ -434,7 +434,7 @@ func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
 	} else if !store.IsNotFound(err) {
 		return err
 	}
-	if c.restoreWriting(ss, "start it") != nil {
+	if c.volumes.RestoreWriting(ss.public(), "start it") != nil {
 
 		return nil
 	}

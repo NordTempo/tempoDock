@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -41,8 +42,8 @@ func (c *Core) backupToRestore(ctx context.Context, ss svcScope, snapshot string
 	return from, nil
 }
 
-func backupRestore(snapshot string) volumeRestore {
-	return volumeRestore{what: "the restore of backup " + snapshot[:min(8, len(snapshot))], watch: "`dock backup list`"}
+func backupRestore(snapshot string) volumelocks.Restore {
+	return volumelocks.Restore{What: "the restore of backup " + snapshot[:min(8, len(snapshot))], Watch: "`dock backup list`"}
 }
 
 // restoreVolumeBackup restores a volume backup of ss, a service that
@@ -97,13 +98,13 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	if err != nil {
 		return fail("nothing was restored", err)
 	}
-	if err := c.lockForRestore(ctx, ss, backupRestore(from.SnapshotID)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, ss.public(), backupRestore(from.SnapshotID)); err != nil {
 		return fail("something else writes the volumes, so nothing was restored", err)
 	}
 
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		return fail("the service couldn't be read", err)
 	}
 	ss.svc = svc
@@ -112,7 +113,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 		Repository: from.Repository, SnapshotID: from.SnapshotID, RestoredTo: &ss.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		return fail("nothing was restored", err)
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
@@ -130,7 +131,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 		if ctx.Err() == nil {
 			c.pruneSnapshots(ctx, ss, 0)
 		}
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		c.finishVolumeRestore(ctx, ss, row, safety.ID, log, err)
 	})
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})

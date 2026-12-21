@@ -53,6 +53,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/status/hooks"
 	"github.com/NordTempo/tempoDock/internal/core/updates"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -273,9 +274,7 @@ type Core struct {
 	recoveryRun recoveryRun
 	pitr        pitr.State
 
-	volumes volumeWriters
-
-	starts startHolds
+	volumes *volumelocks.Locks
 
 	runs runState
 
@@ -419,8 +418,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		ssoFlows:        newCeremonies(),
 		backups:         newBackupState(),
 		claims:          claims.New(),
-		volumes:         newVolumeWriters(),
-		starts:          startHolds{held: map[int64]chan struct{}{}},
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},
 		jobs:            newJobState(),
 		moves:           newMoveState(),
@@ -521,6 +518,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Store: c.store, Log: c.log, Reg: c.reg, Host: upkeepHost{c}, Alerts: c.alerting,
 		Install: c.install, KeepReleases: c.keepReleases(), Ctx: c.ctx, Go: c.goCounted,
 	})
+	c.volumes = volumelocks.New(c.store, volumesHost{c})
 	c.jobrun = jobrun.New(jobrun.Deps{
 		Store: c.store, Host: jobrunHost{c}, Install: c.install,
 		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,
