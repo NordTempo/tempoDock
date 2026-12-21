@@ -51,8 +51,9 @@ type Node struct {
 	MinBackoff, MaxBackoff time.Duration
 	Logger                 *slog.Logger
 
-	alpn     string
-	protocol int
+	alpn                        string
+	protocol                    int
+	registryWait, registryQueue time.Duration
 
 	mu   sync.Mutex
 	link Link
@@ -64,6 +65,7 @@ type Node struct {
 
 	regOnce  sync.Once
 	regConns chan net.Conn
+	regOpen  atomic.Int32
 
 	connectedOnce sync.Once
 
@@ -756,6 +758,7 @@ func serveConn(ctx context.Context, conn *tls.Conn, h http.Handler, ka time.Dura
 		HTTP2: &http.HTTP2Config{
 			SendPingTimeout: ka, PingTimeout: ka,
 
+			MaxConcurrentStreams:          linkStreams,
 			MaxReceiveBufferPerStream:     streamWindow,
 			MaxReceiveBufferPerConnection: (maxDials + maxForwards + maxRegistryConns + 64) * streamWindow,
 		},

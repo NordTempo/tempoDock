@@ -33,9 +33,16 @@ const (
 
 	registryIdle = 2
 
-	maxRegistryConns = 16
+	// maxRegistryConns caps a node's open tunnels. One docker push opens
+	// about 15 connections, so a few builds can push at once; connections
+	// beyond it wait for a tunnel (ServeRegistry).
+	maxRegistryConns = 64
 
 	registryWait = 10 * time.Second
+
+	// registryQueue bounds how long a connection waits for a tunnel while
+	// others are open: Docker gives up after 30 s without a response.
+	registryQueue = time.Minute
 
 	registryLinger = 10 * time.Second
 )
@@ -115,10 +122,13 @@ func (p *registryPool) forward(lc *linkConn) {
 // ServeRegistry serves the control plane's registry on ln, normally
 // 127.0.0.1:5000: every connection is carried over the link to the
 // registry next to the control plane. Run it next to Run; it returns when
-// ctx ends. While the control plane is offline, connections are closed
-// after registryWait.
+// ctx ends. A connection waits for a tunnel up to registryQueue while
+// others are open (all maxRegistryConns in use: one ends, the control
+// plane offers another); with none open, the control plane is offline and
+// it is closed after registryWait.
 func (n *Node) ServeRegistry(ctx context.Context, ln net.Listener) error {
 	conns := n.registryConns()
+	wait, queue := or(n.registryWait, registryWait), or(n.registryQueue, registryQueue)
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	for {
@@ -130,13 +140,30 @@ func (n *Node) ServeRegistry(ctx context.Context, ln net.Listener) error {
 			return err
 		}
 		go func() {
-			wctx, cancel := context.WithTimeout(ctx, registryWait)
-			defer cancel()
-			select {
-			case conns <- c:
-			case <-wctx.Done():
-				n.logger().Warn("registry connection closed: no tunnel to the control plane", "wait", registryWait)
-				_ = c.Close()
+			until := time.Now().Add(queue)
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			for {
+				select {
+				case conns <- c:
+					return
+				case <-ctx.Done():
+					_ = c.Close()
+					return
+				case <-t.C:
+					if left := time.Until(until); left > 0 && n.regOpen.Load() > 0 {
+						t.Reset(min(wait, left))
+						continue
+					}
+					if n.regOpen.Load() > 0 {
+						n.logger().Warn("registry connection closed: every tunnel stayed in use", "wait", queue, "tunnels", maxRegistryConns)
+						_ = c.Close()
+						return
+					}
+					n.logger().Warn("registry connection closed: no tunnel to the control plane", "wait", wait)
+					_ = c.Close()
+					return
+				}
 			}
 		}()
 	}
@@ -155,6 +182,8 @@ func (n *Node) serveRegistryCall(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case conn := <-n.registryConns():
+		n.regOpen.Add(1)
+		defer n.regOpen.Add(-1)
 		pipeCall(w, r, up, conn)
 	case <-r.Context().Done():
 	}
