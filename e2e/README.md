@@ -26,6 +26,14 @@ Each scenario prints `ok:` and `FAIL:` lines and exits non-zero when one
 failed. They never run against production: `lib.sh` refuses its address,
 and the CLI always runs with `DOCK_URL`, never a context from your config.
 
+## Before a merge: e2e/affected.sh
+
+`e2e/affected.sh` maps the files a change touches to the scenarios that
+exercise them (`e2e/affected.txt`), runs those on a slot of its own built
+from this checkout, and prints a table for the pull request. `--list`
+only names them, and so does `make check`. When a new part of Dock can
+only be proven on real servers, add its line to `e2e/affected.txt`.
+
 ## Servers: e2e/vm
 
 ```sh

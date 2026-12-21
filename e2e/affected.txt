@@ -1,0 +1,73 @@
+# What e2e/affected.sh runs on real servers for a change: a path pattern
+# (* spans directories) and the scenarios that exercise it, named as in
+# e2e/nightly.sh's SUITE. A file may match several lines. Tests in
+# scripts/ci/checks fail on a pattern no file matches and on a scenario
+# that doesn't exist. Leave out what the fake runtime already shows.
+
+# Deploying, on Docker and through Caddy
+internal/core/deploy*.go            run/zerodowntime run/failures run/daemon
+internal/core/predeploy.go          features/predeploy
+internal/core/releases.go           run/zerodowntime
+internal/core/routes.go             run/zerodowntime features/stopstart
+internal/core/service_stop.go       features/stopstart features/stopnode
+internal/core/recovery_*.go         run/daemon
+internal/node/caddy/*               run/zerodowntime features/stopstart features/move
+cmd/dock-caddy/*                    run/zerodowntime features/stopstart
+internal/node/firewall/*            run/zerodowntime features/move
+internal/node/docker/*              run/zerodowntime run/failures run/pg features/run
+internal/node/build/*               run/apps run/failures
+internal/registry/*                 run/apps features/move
+internal/core/runs.go               features/run
+internal/core/jobs*.go              features/run
+internal/core/jobrun/*              features/run
+cmd/dock-probe/*                    features/health
+internal/node/probe/*               features/health
+internal/core/health.go             features/health
+internal/core/sleep.go              release/sleep
+internal/core/diagnose*.go          release/diagnose
+
+# Several servers
+internal/node/remote/*              features/move features/nodedown run/daemon
+internal/core/nodes.go              features/nodedown features/stopnode
+internal/core/forwards.go           features/move drain/node2
+internal/core/env_move.go           features/move drain/node2
+internal/core/server_drains.go      drain/node2
+internal/volsync/*                  features/move drain/node2
+cmd/dock-sync/*                     features/move drain/node2
+
+# Data that must not be lost
+internal/core/snapshots.go          features/snapshot
+internal/core/backups*.go           features/backup restore/all checked/all
+internal/core/backup*/*             features/backup checked/all
+internal/restic/*                   features/backup restore/all checked/all
+internal/core/pitr*                 pitr/all
+internal/walarchive/*               pitr/all
+internal/storagecheck/*             features/backup checked/all
+internal/data*                      release/data
+
+# Access, alerts, logs, traces
+internal/core/access*.go            run/perms features/lock
+internal/core/perms/*               run/perms features/lock
+internal/core/lock*.go              features/lock
+internal/core/sso*                  sso/keycloak
+internal/core/alerts*               features/alerts
+internal/core/drains*.go            features/logs
+internal/core/logdrains/*           features/logs
+internal/core/traces*.go            release/traces
+internal/core/status*               release/status
+internal/core/scans*                release/vulns
+internal/core/vuln*                 release/vulns
+internal/core/apply.go              features/apply
+internal/compose/*                  features/apply
+
+# Installing
+deploy/install.sh                   fresh-install/debian:13
+deploy/systemd/*                    fresh-install/debian:13
+
+# Scenario scripts that are one scenario; name a changed one of the others
+e2e/checked.sh                      checked/all
+e2e/drain.sh                        drain/node2
+e2e/pitr.sh                         pitr/all
+e2e/restore.sh                      restore/all
+e2e/sso.sh                          sso/keycloak
+e2e/fresh-install.sh                fresh-install/debian:13
