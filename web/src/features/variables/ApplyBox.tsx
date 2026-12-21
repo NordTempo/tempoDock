@@ -244,10 +244,14 @@ export function ApplyControl({
             )}
             {stopping.length > 0 && (
               <span className="text-warn max-sm:hidden" title={downtime}>
-                ▲ restarts{" "}
-                {stopping.length === 1
-                  ? stopping[0]
-                  : `${stopping.length} services`}
+                ▲
+                <span className="max-[1400px]:sr-only">
+                  {" "}
+                  restarts{" "}
+                  {stopping.length === 1
+                    ? stopping[0]
+                    : `${stopping.length} services`}
+                </span>
               </span>
             )}
           </button>

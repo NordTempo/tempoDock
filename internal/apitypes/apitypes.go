@@ -779,10 +779,9 @@ type PendingChanges struct {
 	// The ones with an active release get a config release.
 	Affected []string `json:"affected"`
 	// Redeploys are the affected services applying starts a release for:
-	// those running a release whose config changes (not staged for
-	// archiving, and not when only domains or build settings change), and
-	// new ones that run from an image. The rest pick the changes up on
-	// their next deploy.
+	// running ones whose config changes (not where only domains or build
+	// settings do, nor ones staged for archiving), and new ones that run
+	// from an image. The rest take the changes with their next deploy.
 	Redeploys []string `json:"redeploys"`
 	// LastFailure explains why changes are staged again: the release that
 	// carried them failed, so they never went live.
