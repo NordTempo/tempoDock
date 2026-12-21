@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Checks are t's checks with their results: state, last probe,
 // percentages, the last day's strip, incidents and history. Seven
 // queries however many checks.
-func (s *Service) Checks(ctx context.Context, t Target, operator bool) ([]apitypes.UptimeCheck, error) {
+func (s *Service) Checks(ctx context.Context, t scope.Service, operator bool) ([]apitypes.UptimeCheck, error) {
 	rows, err := s.d.Store.ListServiceUptimeChecks(ctx, t.Svc.ID)
 	if err != nil || len(rows) == 0 {
 		return []apitypes.UptimeCheck{}, err

@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/store/storetest"
@@ -48,7 +49,7 @@ type fixture struct {
 	ctx context.Context
 	st  *store.Store
 	s   *Service
-	web Target
+	web scope.Service
 }
 
 func newFixture(t testing.TB) *fixture {
@@ -74,7 +75,7 @@ func newFixture(t testing.TB) *fixture {
 	}
 	al := alerts.New(alerts.Deps{Store: st, Log: discard(), Host: alertHost{}})
 	s := New(Deps{Store: st, Log: discard(), Host: fakeHost{}, Alerts: al})
-	return &fixture{t: t, ctx: ctx, st: st, s: s, web: Target{Project: p, Env: e, Svc: svc}}
+	return &fixture{t: t, ctx: ctx, st: st, s: s, web: scope.Service{Project: p, Env: e, Svc: svc}}
 }
 
 // check adds a check of web straight to the store, with the state the
@@ -163,7 +164,7 @@ func TestStep(t *testing.T) {
 // A wildcard domain names no page to check, so it gets no auto check.
 func TestDomainChecksSkipWildcards(t *testing.T) {
 	at := time.Now()
-	if got := domainChecks(Target{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
+	if got := domainChecks(scope.Service{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
 		t.Errorf("uptime checks of a wildcard: %+v", got)
 	}
 }

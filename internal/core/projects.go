@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -40,6 +41,14 @@ type svcScope struct {
 func (s envScope) String() string { return s.project.Name + "/" + s.env.Name }
 
 func (s svcScope) String() string { return s.envScope.String() + "/" + s.svc.Name }
+
+// public is the environment as core's packages take it.
+func (s envScope) public() scope.Env { return scope.Env{Project: s.project, Env: s.env} }
+
+// public is the service as core's packages take it.
+func (s svcScope) public() scope.Service {
+	return scope.Service{Project: s.project, Env: s.env, Svc: s.svc}
+}
 
 var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
@@ -226,7 +235,7 @@ func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store
 		case links[e.ServerID].status == apitypes.ServerOnline:
 			online = append(online, es)
 		case deployed[e.ID]:
-			left[e.ServerID] = append(left[e.ServerID], networkName(es))
+			left[e.ServerID] = append(left[e.ServerID], es.public().Network())
 		}
 	}
 	var notes []string
@@ -251,7 +260,7 @@ func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store
 			if rt == nil {
 				continue
 			}
-			name := networkName(es)
+			name := es.public().Network()
 			labels := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.ID, 10), Environment: strconv.FormatInt(es.env.ID, 10)}
 			if err := rt.RemoveNetwork(c.ctx, name, labels); err != nil && !errors.Is(err, node.ErrNotFound) {
 				c.log.Warn("remove the network of an archived environment", "network", name, "server", es.env.ServerID, "err", err)

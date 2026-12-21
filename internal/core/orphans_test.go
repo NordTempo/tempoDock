@@ -22,7 +22,7 @@ func TestDeployLeavesContainersFromBeforeARestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What the restored database doesn't know: release 2, started before.
-	orphan, err := h.rt.Start(h.ctx, node.ContainerSpec{Name: containerName(ss, 2), Image: "app:2", Labels: h.c.labels(ss, first.ID+1)})
+	orphan, err := h.rt.Start(h.ctx, node.ContainerSpec{Name: ss.public().Container(2), Image: "app:2", Labels: h.c.labels(ss, first.ID+1)})
 	if err != nil {
 		t.Fatal(err)
 	}

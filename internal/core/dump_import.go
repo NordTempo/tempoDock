@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/dbimport"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -61,14 +62,14 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.DumpImport{}, err
 	}
-	d, err := dbimport.Open(body, t.backup)
+	d, err := dbimport.Open(body, t.Backup)
 	if err != nil {
 		return apitypes.DumpImport{}, importErr(err)
 	}
 	defer d.Close()
 	started := now()
 	var safety int64
-	if t.backup == apitypes.BackupRedis {
+	if t.Backup == apitypes.BackupRedis {
 		safety, err = c.importStopped(ctx, a, ss, t, d, name)
 	} else {
 		safety, err = c.importLive(ctx, a, ss, t, d, name)
@@ -101,19 +102,19 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	return res, nil
 }
 
-func importTemplate(ss svcScope) (dbTemplate, error) {
+func importTemplate(ss svcScope) (dbtemplates.Template, error) {
 	if err := notArchived(ss.project); err != nil {
-		return dbTemplate{}, err
+		return dbtemplates.Template{}, err
 	}
 	if ss.svc.ArchivedAt != nil {
-		return dbTemplate{}, invalid("service %s is archived", ss)
+		return dbtemplates.Template{}, invalid("service %s is archived", ss)
 	}
-	t, ok := templateOf(ss.svc)
+	t, ok := dbtemplates.Of(ss.svc)
 	if !ok {
-		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey or libSQL service made with `dock create`", ss)
+		return dbtemplates.Template{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey or libSQL service made with `dock create`", ss)
 	}
-	if t.backup == apitypes.BackupClickHouse {
-		return dbTemplate{}, invalid("%s is ClickHouse, which doesn't take dumps; load data with clickhouse-client or an INSERT from a file", ss)
+	if t.Backup == apitypes.BackupClickHouse {
+		return dbtemplates.Template{}, invalid("%s is ClickHouse, which doesn't take dumps; load data with clickhouse-client or an INSERT from a file", ss)
 	}
 	return t, nil
 }
@@ -141,7 +142,7 @@ func importErr(err error) error {
 // importLive snapshots ss and loads d into its running server. The
 // claim on ss (no backup, snapshot or restore beside it) is held from
 // the snapshot to the end of the load.
-func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplate, d *dbimport.Dump, name string) (int64, error) {
+func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, d *dbimport.Dump, name string) (int64, error) {
 	target, err := c.importTarget(ctx, ss, t)
 	if err != nil {
 		return 0, err
@@ -177,19 +178,19 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 // snapshot keeps what it holds, the RDB is written into its volume and
 // it starts again. A failed write puts the snapshot back
 // (restoreInPlaceWith).
-func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemplate, d *dbimport.Dump, name string) (int64, error) {
+func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, d *dbimport.Dump, name string) (int64, error) {
 	vols, err := c.appliedVolumes(ctx, ss)
 	if err != nil {
 		return 0, err
 	}
 	var data string
 	for _, v := range vols {
-		if v.Name == templateVolume {
+		if v.Name == dbtemplates.Volume {
 			data = v.DockerName
 		}
 	}
 	if data == "" {
-		return 0, invalid("%s has no %s volume to import into", ss, templateVolume)
+		return 0, invalid("%s has no %s volume to import into", ss, dbtemplates.Volume)
 	}
 	if err := c.checkAOFLayout(ctx, ss); err != nil {
 		return 0, err
@@ -225,7 +226,7 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	captured, written := false, false
 	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
 		captured = true
-		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
+		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.MountPath}, []node.Mount{{Volume: data, Path: t.MountPath}})
 		written = err == nil
 		return err
 	}, nil)
@@ -277,15 +278,15 @@ func (c *Core) runningCommand(ctx context.Context, ss svcScope) (string, error) 
 	return cfg.Cmd, nil
 }
 
-func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbimport.Target, error) {
-	if t.backup == apitypes.BackupPostgres {
+func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbtemplates.Template) (dbimport.Target, error) {
+	if t.Backup == apitypes.BackupPostgres {
 		conn, err := c.dbConnection(ctx, ss)
 		if err != nil {
 			return dbimport.Target{}, notRunningErr(ss, err)
 		}
 		return dbimport.Target{Host: ss.svc.Name, Port: conn.port, User: conn.owner.User, Password: conn.owner.Password, Database: conn.database}, nil
 	}
-	if t.backup == apitypes.BackupLibSQL {
+	if t.Backup == apitypes.BackupLibSQL {
 		if c.getStatus(ss.svc.ID).State != apitypes.ServiceRunning {
 			return dbimport.Target{}, notRunningErr(ss, errNotRunning)
 		}
@@ -296,13 +297,13 @@ func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbi
 	if err != nil {
 		return dbimport.Target{}, err
 	}
-	target := dbimport.Target{Host: ss.svc.Name, Port: t.port}
-	switch t.backup {
+	target := dbimport.Target{Host: ss.svc.Name, Port: t.Port}
+	switch t.Backup {
 	case apitypes.BackupMySQL:
-		target.Password = mysqlRootPassword(env)
+		target.Password = dbtemplates.MySQLRootPassword(env)
 		target.Database = cmp.Or(env["MYSQL_DATABASE"], env["MARIADB_DATABASE"], "app")
 	case apitypes.BackupMongoDB:
-		target.User, target.Password = mongoRoot(env)
+		target.User, target.Password = dbtemplates.MongoRoot(env)
 	case apitypes.BackupLibSQL:
 		target.Password = env["LIBSQL_AUTH_TOKEN"]
 	default:
@@ -319,17 +320,17 @@ var (
 // standard input. A dump that can't be read to its end (a cut upload, a
 // damaged file) stops the job before its input closes, so the job never
 // takes part of a dump for the whole.
-func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimport.Dump, target dbimport.Target, mounts []node.Mount) error {
+func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbtemplates.Template, d *dbimport.Dump, target dbimport.Target, mounts []node.Mount) error {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
 		return err
 	}
-	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, t.image); err != nil {
+	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, t.Image); err != nil {
 		return err
 	}
 	network := ""
 	if mounts == nil {
-		network = networkName(ss.envScope)
+		network = ss.public().Network()
 	}
 	jctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -371,8 +372,8 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 	})
 	var out tail
 	res, err := rt.RunJob(jctx, node.JobSpec{
-		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_import_%d", ss.project.ID, ss.env.ID, ss.svc.ID, now().UnixNano()),
-		Image: t.image, Labels: c.labels(ss, 0), Env: d.Env(target), Script: d.Script(), Network: network, Mounts: mounts,
+		Name:  ss.public().DockerName(fmt.Sprintf("import_%d", now().UnixNano())),
+		Image: t.Image, Labels: c.labels(ss, 0), Env: d.Env(target), Script: d.Script(), Network: network, Mounts: mounts,
 		Resources: node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9},
 		Stream:    &node.JobStream{Stdin: pr, Stdout: &out, Stderr: &out},
 	})
@@ -455,13 +456,13 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ss svcSco
 	return le.withRequest(r.ID)
 }
 
-func checkHeldDump(path string, t dbTemplate) error {
+func checkHeldDump(path string, t dbtemplates.Template) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	d, err := dbimport.Open(f, t.backup)
+	d, err := dbimport.Open(f, t.Backup)
 	if err != nil {
 		return importErr(err)
 	}

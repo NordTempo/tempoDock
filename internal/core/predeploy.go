@@ -46,7 +46,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 	jctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
-	res, err := d.rt.RunJob(jctx, d.c.releaseJob(d.ss, d.rel, d.cfg, containerName(d.ss, d.rel.Number)+"_predeploy", cmd))
+	res, err := d.rt.RunJob(jctx, d.c.releaseJob(d.ss, d.rel, d.cfg, d.ss.public().Container(d.rel.Number)+"_predeploy", cmd))
 	if res.Output != "" {
 		_, _ = d.log.Write([]byte(res.Output))
 		if !strings.HasSuffix(res.Output, "\n") {
@@ -150,7 +150,7 @@ func (c *Core) releaseJob(ss svcScope, rel store.Release, cfg releaseConfig, nam
 		Labels:  c.labels(ss, rel.ID),
 		Env:     cfg.Env,
 		Script:  cmd,
-		Network: networkName(ss.envScope),
+		Network: ss.public().Network(),
 		Resources: node.Resources{
 			MemoryBytes: int64(cfg.MemoryMB) << 20,
 			NanoCPUs:    int64(cfg.CPUs * 1e9),

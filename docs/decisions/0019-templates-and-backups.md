@@ -17,7 +17,7 @@ user has to babysit.
 
 | Topic | Decision |
 |---|---|
-| Templates | Defined in Go (`internal/core/templates.go`): Postgres 17 and Redis 8, images pinned by digest. A template is a regular service plus a `template` column. |
+| Templates | Defined in Go (`internal/core/dbtemplates`): Postgres 17 and Redis 8, images pinned by digest. A template is a regular service plus a `template` column. |
 | What a template creates | The service (pinned image, tuned start command, memory limit), a `data` volume and generated credentials as staged service variables, then an image deploy that applies them. |
 | Health | Template services publish no port (private by default). A new `HealthCheck.Port` probes the container's port over TCP on its environment network, like `Dial`. |
 | Data panel | Postgres templates set `database = postgres`; the first time a release goes active, Dock runs data setup as `system` (0016's explicit-setup rule is for non-template databases). |

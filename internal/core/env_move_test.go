@@ -57,7 +57,7 @@ func (p *pool) volume(ref ServiceRef, name string) string {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	return volumeName(ss, name)
+	return ss.public().DockerName(name)
 }
 
 // hostPort is the host port of ref's active release.

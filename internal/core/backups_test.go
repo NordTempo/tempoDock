@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -65,7 +66,7 @@ func TestTemplatePostgres(t *testing.T) {
 	if !ok {
 		t.Fatal("no container")
 	}
-	t1 := templates[apitypes.TemplatePostgres]
+	t1 := dbtemplates.All[apitypes.TemplatePostgres]
 	switch {
 	case spec.Env["DATABASE_URL"] != "postgresql://postgres:"+pw+"@db:5432/app":
 		t.Errorf("DATABASE_URL = %q", spec.Env["DATABASE_URL"])
@@ -77,7 +78,7 @@ func TestTemplatePostgres(t *testing.T) {
 		t.Errorf("mounts = %+v", spec.Mounts)
 	case spec.Resources.MemoryBytes != 512<<20 || !strings.Contains(spec.Cmd, "shared_buffers=128MB") || !strings.HasPrefix(spec.Cmd, "exec docker-entrypoint.sh postgres"):
 		t.Errorf("limits and command = %d %q", spec.Resources.MemoryBytes, spec.Cmd)
-	case spec.Image == "" || !slices.Contains(h.rt.Ops(), "pull "+t1.image):
+	case spec.Image == "" || !slices.Contains(h.rt.Ops(), "pull "+t1.Image):
 		t.Errorf("image %q not pulled pinned (%v)", spec.Image, h.rt.Ops())
 	}
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
@@ -187,11 +188,11 @@ func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
 	want, _ := restic.BackupScript(apitypes.BackupPostgres)
 	switch {
-	case job.Image != templates[apitypes.TemplatePostgres].image:
+	case job.Image != dbtemplates.All[apitypes.TemplatePostgres].Image:
 		t.Errorf("job image %q, want the template's", job.Image)
 	case job.Script != want:
 		t.Errorf("script = %q", job.Script)
-	case job.Network != networkName(ss.envScope):
+	case job.Network != ss.public().Network():
 		t.Errorf("network = %q", job.Network)
 	case job.Env["PGHOST"] != "db" || job.Env["PGPASSWORD"] != pw || job.Env["PGDATABASE"] != "app" || job.Env["DOCK_TAG"] != restic.Tag(ss.svc.ID):
 		t.Errorf("env = %v", job.Env)
@@ -251,7 +252,7 @@ func TestBackupJobIgnoresTheServiceImage(t *testing.T) {
 	}
 	jobs := h.rt.Jobs()
 	job := jobs[len(jobs)-1]
-	if job.Image != templates[apitypes.TemplatePostgres].image || job.Env["RESTIC_PASSWORD"] == "" {
+	if job.Image != dbtemplates.All[apitypes.TemplatePostgres].Image || job.Env["RESTIC_PASSWORD"] == "" {
 		t.Fatalf("backup job ran %q", job.Image)
 	}
 }
@@ -503,7 +504,7 @@ func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
 	job := h.rt.Jobs()[len(h.rt.Jobs())-1]
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, restored, apitypes.ScopeRead, "testing")
 	if !slices.ContainsFunc(job.Mounts, func(m node.Mount) bool {
-		return m.Volume == volumeName(ss, templateVolume) && m.Path == "/data" && !m.ReadOnly
+		return m.Volume == ss.public().DockerName(dbtemplates.Volume) && m.Path == "/data" && !m.ReadOnly
 	}) {
 		t.Errorf("mounts = %+v", job.Mounts)
 	}

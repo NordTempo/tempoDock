@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -168,8 +169,8 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 			return left, err
 		}
 		cl := clone{svc: ns}
-		if t, ok := templateOf(ns); ok {
-			cl.gen = t.vars(ns.Name, newPassword())
+		if t, ok := dbtemplates.Of(ns); ok {
+			cl.gen = t.Vars(ns.Name, newPassword())
 		}
 		clones[s.ID] = cl
 		out.Services = append(out.Services, s.Name)
@@ -183,7 +184,7 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		default:
 			ss := svcScope{dst, cl.svc}
 			if _, err := q.CreateVolume(ctx, store.CreateVolumeParams{
-				ServiceID: cl.svc.ID, Name: v.Name, MountPath: v.MountPath, Pending: true, DockerName: volumeName(ss, v.Name),
+				ServiceID: cl.svc.ID, Name: v.Name, MountPath: v.MountPath, Pending: true, DockerName: ss.public().DockerName(v.Name),
 			}); err != nil {
 				return left, err
 			}

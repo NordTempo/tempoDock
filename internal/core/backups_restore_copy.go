@@ -155,7 +155,7 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 				continue
 			}
 			if _, err := q.CreateVolume(ctx, store.CreateVolumeParams{
-				ServiceID: to.svc.ID, Name: v.Name, MountPath: v.MountPath, DockerName: volumeName(to, v.Name),
+				ServiceID: to.svc.ID, Name: v.Name, MountPath: v.MountPath, DockerName: to.public().DockerName(v.Name),
 			}); err != nil {
 				return err
 			}

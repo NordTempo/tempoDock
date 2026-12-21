@@ -17,6 +17,7 @@ import (
 	"strconv"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -117,7 +118,7 @@ func TestPITROnOff(t *testing.T) {
 		t.Fatal("no archiver")
 	}
 	if !slices.Equal(side.Aliases, []string{pitr.ArchiverHost(ss.svc.ID)}) || !side.Mounts[0].ReadOnly ||
-		!strings.Contains(side.Env["DOCK_WAL_PREFIX"], "dock-backups/dock-wal/s") || side.Image != jobImage(ss) || side.Health == nil {
+		!strings.Contains(side.Env["DOCK_WAL_PREFIX"], "dock-backups/dock-wal/s") || side.Image != dbtemplates.JobImage(ss.svc) || side.Health == nil {
 		t.Fatalf("archiver = %+v", side)
 	}
 	spec, _ := h.rt.Spec(h.ctr(db, 2))
@@ -969,7 +970,7 @@ func TestPITRSecretsStayWithDock(t *testing.T) {
 
 	// A restore job's: its script and name hold none, its environment
 	// all (it runs Postgres for the recovery itself).
-	tpl, _ := templateOf(ss.svc)
+	tpl, _ := dbtemplates.Of(ss.svc)
 	cfg, err := h.c.walConfig(h.ctx, ss.svc.ID, "g1")
 	if err != nil {
 		t.Fatal(err)
@@ -987,7 +988,7 @@ func TestPITRSecretsStayWithDock(t *testing.T) {
 			restore = &jobs[i]
 		}
 	}
-	if restore == nil || restore.Env["DOCK_WAL_KEY"] != key || !restore.Dock || restore.Image != tpl.image {
+	if restore == nil || restore.Env["DOCK_WAL_KEY"] != key || !restore.Dock || restore.Image != tpl.Image {
 		t.Fatalf("restore job = %+v", restore)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -24,7 +25,7 @@ type Change struct {
 
 // Add adds a check of a URL on one of t's verified domains, made by by;
 // Added shows it.
-func (s *Service) Add(ctx context.Context, t Target, by string, req apitypes.AddUptimeCheckRequest) (store.UptimeCheck, error) {
+func (s *Service) Add(ctx context.Context, t scope.Service, by string, req apitypes.AddUptimeCheckRequest) (store.UptimeCheck, error) {
 	if t.Svc.ArchivedAt != nil {
 		return store.UptimeCheck{}, invalid("service %s is archived; uptime checks are for live services", t)
 	}
@@ -49,7 +50,7 @@ func (s *Service) Add(ctx context.Context, t Target, by string, req apitypes.Add
 }
 
 // Added shows a check of t that Add just made: no results yet.
-func (s *Service) Added(ctx context.Context, t Target, operator bool, row store.UptimeCheck) (apitypes.UptimeCheck, error) {
+func (s *Service) Added(ctx context.Context, t scope.Service, operator bool, row store.UptimeCheck) (apitypes.UptimeCheck, error) {
 	servers, err := s.d.Store.ListServers(ctx)
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
@@ -59,7 +60,7 @@ func (s *Service) Added(ctx context.Context, t Target, operator bool, row store.
 	return out, nil
 }
 
-func (s *Service) insert(ctx context.Context, t Target, params []store.CreateUptimeCheckParams, skip bool) ([]store.UptimeCheck, error) {
+func (s *Service) insert(ctx context.Context, t scope.Service, params []store.CreateUptimeCheckParams, skip bool) ([]store.UptimeCheck, error) {
 	var rows []store.UptimeCheck
 	err := s.d.Store.Tx(ctx, func(q *store.Queries) error {
 		existing, err := q.ListServiceUptimeChecks(ctx, t.Svc.ID)
@@ -102,7 +103,7 @@ func (s *Service) insert(ctx context.Context, t Target, params []store.CreateUpt
 // domains, those that don't redirect, on hosts it has no check of yet:
 // GET https://<host>/ with the default settings. A wildcard names no
 // page to check and gets none.
-func domainChecks(t Target, domains []store.Domain, existing []store.UptimeCheck, by string) []store.CreateUptimeCheckParams {
+func domainChecks(t scope.Service, domains []store.Domain, existing []store.UptimeCheck, by string) []store.CreateUptimeCheckParams {
 	checked := map[string]bool{}
 	for _, r := range existing {
 		if u, err := url.Parse(r.Url); err == nil {
@@ -124,7 +125,7 @@ func domainChecks(t Target, domains []store.Domain, existing []store.UptimeCheck
 
 // CheckDomains adds an auto check (ADR 0059) for each of t's verified
 // domains without a check, made by by, and returns the checks it added.
-func (s *Service) CheckDomains(ctx context.Context, t Target, by string) ([]store.UptimeCheck, error) {
+func (s *Service) CheckDomains(ctx context.Context, t scope.Service, by string) ([]store.UptimeCheck, error) {
 	if t.Svc.ArchivedAt != nil {
 		return nil, invalid("service %s is archived; uptime checks are for live services", t)
 	}
@@ -145,7 +146,7 @@ func (s *Service) CheckDomains(ctx context.Context, t Target, by string) ([]stor
 // the service's first release goes live. A domain whose DNS names no
 // public address is left out, since a probe couldn't reach it (a LAN or
 // tailnet install). Best effort: caps skip, failures are logged.
-func (s *Service) AutoChecks(ctx context.Context, t Target, host, by string) []store.UptimeCheck {
+func (s *Service) AutoChecks(ctx context.Context, t scope.Service, host, by string) []store.UptimeCheck {
 	if t.Svc.ArchivedAt != nil || t.Svc.StoppedAt != nil {
 		return nil
 	}
@@ -307,7 +308,7 @@ func parseCheckURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func checkURL(raw string, t Target, domains []store.Domain) (string, error) {
+func checkURL(raw string, t scope.Service, domains []store.Domain) (string, error) {
 	u, err := parseCheckURL(raw)
 	if err != nil {
 		return "", err
@@ -333,7 +334,7 @@ func checkURL(raw string, t Target, domains []store.Domain) (string, error) {
 // Update changes one of t's checks in place, keeping its history. The
 // scheduler reloads at once: a new interval starts from now. changed is
 // false when the settings were already so.
-func (s *Service) Update(ctx context.Context, t Target, id int64, req apitypes.UpdateUptimeCheckRequest) (ch Change, changed bool, err error) {
+func (s *Service) Update(ctx context.Context, t scope.Service, id int64, req apitypes.UpdateUptimeCheckRequest) (ch Change, changed bool, err error) {
 	missing := notFound("uptime check %d not found on service %s; `dock uptime list` lists them", id, t)
 	return s.update(ctx, id, req, minInterval, func(r store.UptimeCheck) bool { return ofService(r, t) }, missing)
 }
@@ -368,7 +369,7 @@ func (s *Service) update(ctx context.Context, id int64, req apitypes.UpdateUptim
 	return Change{URL: row.Url, Summary: checkSummary(params)}, true, nil
 }
 
-func ofService(r store.UptimeCheck, t Target) bool {
+func ofService(r store.UptimeCheck, t scope.Service) bool {
 	return r.ServiceID != nil && *r.ServiceID == t.Svc.ID
 }
 
@@ -399,7 +400,7 @@ func checkUpdate(row store.UptimeCheck, req apitypes.UpdateUptimeCheckRequest, f
 }
 
 // Check is one of t's checks with its results.
-func (s *Service) Check(ctx context.Context, t Target, operator bool, id int64) (apitypes.UptimeCheck, error) {
+func (s *Service) Check(ctx context.Context, t scope.Service, operator bool, id int64) (apitypes.UptimeCheck, error) {
 	checks, err := s.Checks(ctx, t, operator)
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
@@ -412,7 +413,7 @@ func (s *Service) Check(ctx context.Context, t Target, operator bool, id int64) 
 
 // Remove removes one of t's checks, its history and open alert, and
 // returns its URL.
-func (s *Service) Remove(ctx context.Context, t Target, id int64) (string, error) {
+func (s *Service) Remove(ctx context.Context, t scope.Service, id int64) (string, error) {
 	row, err := s.d.Store.GetUptimeCheck(ctx, id)
 	if store.IsNotFound(err) || (err == nil && !ofService(row, t)) {
 		return "", notFound("uptime check %d not found on service %s; `dock uptime list` lists them", id, t)

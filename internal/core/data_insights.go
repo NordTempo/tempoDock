@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 )
 
@@ -32,8 +33,6 @@ func (c *Core) databasePressure(ctx context.Context, ss svcScope) (apitypes.Data
 	})
 }
 
-const queryStatsFlags = "-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_utility=off"
-
 func loadsQueryStats(cmd string) bool {
 	return strings.Contains(cmd, "pg_stat_statements")
 }
@@ -47,7 +46,7 @@ func withQueryStats(cmd string) (string, bool) {
 		return cmd[:at] + "pg_stat_statements," + cmd[at:] + " -c pg_stat_statements.track_utility=off", true
 	}
 	if strings.Contains(cmd, "docker-entrypoint.sh postgres") {
-		return strings.TrimSpace(cmd) + " " + queryStatsFlags, true
+		return strings.TrimSpace(cmd) + " " + dbtemplates.QueryStatsFlags, true
 	}
 	return cmd, false
 }
@@ -70,10 +69,10 @@ func (c *Core) EnableDataQueryStats(ctx context.Context, a Actor, ref ServiceRef
 	} else if p != nil {
 		cmd = p.StartCommand
 	}
-	if t, ok := templateOf(ss.svc); ok && t.database == apitypes.DatabasePostgres && !loadsQueryStats(cmd) {
+	if t, ok := dbtemplates.Of(ss.svc); ok && t.Database == apitypes.DatabasePostgres && !loadsQueryStats(cmd) {
 		next, ok := withQueryStats(cmd)
 		if !ok {
-			return apitypes.DataQueryStatsResult{}, invalid("%s's start command doesn't run docker-entrypoint.sh postgres, so Dock won't change it; add `%s` to it yourself and deploy", ss, queryStatsFlags)
+			return apitypes.DataQueryStatsResult{}, invalid("%s's start command doesn't run docker-entrypoint.sh postgres, so Dock won't change it; add `%s` to it yourself and deploy", ss, dbtemplates.QueryStatsFlags)
 		}
 		if _, err := c.UpdateService(ctx, a, ref, apitypes.UpdateServiceRequest{StartCommand: &next}); err != nil {
 			return apitypes.DataQueryStatsResult{}, err

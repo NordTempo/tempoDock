@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -156,11 +157,11 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr st
 		User: conn.owner.User, Password: conn.owner.Password, Database: conn.database,
 	}
 	spec := node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_base%d", ss.project.ID, ss.env.ID, ss.svc.ID, row.ID),
-		Image:  jobImage(ss),
+		Name:   ss.public().DockerName(fmt.Sprintf("base%d", row.ID)),
+		Image:  dbtemplates.JobImage(ss.svc),
 		Labels: c.labels(ss, 0),
 		Env:    restic.BaseEnv(src, repo, snapshotIDs(forget)),
-		Script: restic.BaseScript(), Network: networkName(ss.envScope), Dock: true,
+		Script: restic.BaseScript(), Network: ss.public().Network(), Dock: true,
 		Mounts: []node.Mount{{Volume: vol.DockerName, Path: restic.BaseDir, ReadOnly: true}},
 	}
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/dbcopy"
@@ -42,11 +43,11 @@ type previewDataSetting struct {
 }
 
 func copyEngine(s store.Service) (dbcopy.Engine, bool) {
-	t, ok := templateOf(s)
+	t, ok := dbtemplates.Of(s)
 	if !ok {
 		return "", false
 	}
-	switch t.backup {
+	switch t.Backup {
 	case apitypes.BackupPostgres:
 		return dbcopy.Postgres, true
 	case apitypes.BackupMySQL:
@@ -75,7 +76,7 @@ func (c *Core) checkPreviewData(ctx context.Context, a Actor, ss svcScope, mode 
 		}
 	case apitypes.PreviewDataCopy, apitypes.PreviewDataMasked:
 		if _, ok := copyEngine(ss.svc); !ok {
-			if _, isTemplate := templateOf(ss.svc); isTemplate {
+			if _, isTemplate := dbtemplates.Of(ss.svc); isTemplate {
 				return invalid("previews can't copy a %s database; start %s from its newest snapshot instead (`--data snapshot`)", ss.svc.Template, ss)
 			}
 			return invalid("%s isn't a template database, so previews can't copy it; start it from its newest snapshot instead (`--data snapshot`)", ss)
@@ -248,8 +249,8 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	dump, _ := dbcopy.DumpScript(engine)
 
 	out, err := c.runCopyJob(ctx, pc.from, node.JobSpec{
-		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_copy_dump_%d", pc.to.project.ID, pc.to.env.ID, pc.to.svc.ID, now().UnixNano()),
-		Image: jobImage(pc.from), Env: dbcopy.DumpEnv(engine, src), Script: dump, Network: networkName(pc.from.envScope),
+		Name:  pc.to.public().DockerName(fmt.Sprintf("copy_dump_%d", now().UnixNano())),
+		Image: dbtemplates.JobImage(pc.from.svc), Env: dbcopy.DumpEnv(engine, src), Script: dump, Network: pc.from.public().Network(),
 		Mounts: []node.Mount{{Volume: scratch, Path: dbcopy.Path}},
 	})
 	if err != nil {
@@ -261,8 +262,8 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	pc.step(ctx, fmt.Sprintf("loading %s into the preview", megabytes(pc.stats.Bytes)))
 	load, _ := dbcopy.LoadScript(engine)
 	spec := node.JobSpec{
-		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_copy_load_%d", pc.to.project.ID, pc.to.env.ID, pc.to.svc.ID, now().UnixNano()),
-		Image: jobImage(pc.to), Script: load,
+		Name:  pc.to.public().DockerName(fmt.Sprintf("copy_load_%d", now().UnixNano())),
+		Image: dbtemplates.JobImage(pc.to.svc), Script: load,
 		Mounts: []node.Mount{{Volume: scratch, Path: dbcopy.Path}},
 	}
 	if engine == dbcopy.Redis {
@@ -272,12 +273,12 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 				return err
 			}
 		}
-		t, _ := templateOf(pc.to.svc)
+		t, _ := dbtemplates.Of(pc.to.svc)
 		vol, err := pc.volume(ctx, rt)
 		if err != nil {
 			return err
 		}
-		spec.Env, spec.Mounts = dbcopy.LoadEnv(engine, dbcopy.Target{DataDir: t.mountPath}), append(spec.Mounts, node.Mount{Volume: vol, Path: t.mountPath})
+		spec.Env, spec.Mounts = dbcopy.LoadEnv(engine, dbcopy.Target{DataDir: t.MountPath}), append(spec.Mounts, node.Mount{Volume: vol, Path: t.MountPath})
 		pc.dirty = true
 		if _, err := c.runCopyJob(ctx, pc.to, spec); err != nil {
 			return fmt.Errorf("fill the preview's volume: %w", err)
@@ -301,7 +302,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	if err != nil {
 		return err
 	}
-	spec.Env, spec.Network = dbcopy.LoadEnv(engine, target), networkName(pc.to.envScope)
+	spec.Env, spec.Network = dbcopy.LoadEnv(engine, target), pc.to.public().Network()
 	if _, err := c.runCopyJob(ctx, pc.to, spec); err != nil {
 		return fmt.Errorf("load the copy: %w", err)
 	}
@@ -312,8 +313,8 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 
 func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy.Source, error) {
 	c := pc.c
-	t, _ := templateOf(pc.from.svc)
-	src := dbcopy.Source{Host: pc.from.svc.Name, Port: t.port, MaxBytes: int64(c.copyMaxMB()) << 20}
+	t, _ := dbtemplates.Of(pc.from.svc)
+	src := dbcopy.Source{Host: pc.from.svc.Name, Port: t.Port, MaxBytes: int64(c.copyMaxMB()) << 20}
 	notRunning := func(err error) error {
 		if errors.Is(err, errNotRunning) {
 			return conflict("%s isn't running, so there is nothing to copy", pc.from)
@@ -336,11 +337,11 @@ func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy
 		case dbcopy.Redis:
 			src.Password = env["REDIS_PASSWORD"]
 		case dbcopy.Mongo:
-			src.User, src.Password = mongoRoot(env)
+			src.User, src.Password = dbtemplates.MongoRoot(env)
 		case dbcopy.LibSQL:
 			src.Password = env["LIBSQL_AUTH_TOKEN"]
 		default:
-			src.Password = mysqlRootPassword(env)
+			src.Password = dbtemplates.MySQLRootPassword(env)
 		}
 	}
 	if pc.set.mode != apitypes.PreviewDataMasked {
@@ -383,7 +384,7 @@ func (pc *previewCopy) target(ctx context.Context, engine dbcopy.Engine) (dbcopy
 	if err != nil {
 		return dbcopy.Target{}, err
 	}
-	t, _ := templateOf(to.svc)
+	t, _ := dbtemplates.Of(to.svc)
 	if engine == dbcopy.Postgres {
 		conn, err := c.dbConnection(ctx, to)
 		if err != nil {
@@ -396,16 +397,16 @@ func (pc *previewCopy) target(ctx context.Context, engine dbcopy.Engine) (dbcopy
 		return dbcopy.Target{}, notRunningErr(to, err)
 	}
 	if engine == dbcopy.Mongo {
-		user, password := mongoRoot(env)
-		return dbcopy.Target{Host: to.svc.Name, Port: t.port, User: user, Password: password}, nil
+		user, password := dbtemplates.MongoRoot(env)
+		return dbcopy.Target{Host: to.svc.Name, Port: t.Port, User: user, Password: password}, nil
 	}
 	if engine == dbcopy.LibSQL {
-		return dbcopy.Target{Host: to.svc.Name, Port: t.port, Password: env["LIBSQL_AUTH_TOKEN"]}, nil
+		return dbcopy.Target{Host: to.svc.Name, Port: t.Port, Password: env["LIBSQL_AUTH_TOKEN"]}, nil
 	}
-	return dbcopy.Target{Host: to.svc.Name, Port: t.port, Password: mysqlRootPassword(env)}, nil
+	return dbcopy.Target{Host: to.svc.Name, Port: t.Port, Password: dbtemplates.MySQLRootPassword(env)}, nil
 }
 
-func (pc *previewCopy) scratch() string { return volumeName(pc.to, "_copy") }
+func (pc *previewCopy) scratch() string { return pc.to.public().DockerName("_copy") }
 
 func (pc *previewCopy) scratchLabels() node.Labels {
 	l := pc.c.labels(pc.to, 0)
@@ -418,9 +419,9 @@ func (pc *previewCopy) volume(ctx context.Context, rt node.Runtime) (string, err
 	if err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(vols, func(v store.Volume) bool { return v.Name == templateVolume })
+	i := slices.IndexFunc(vols, func(v store.Volume) bool { return v.Name == dbtemplates.Volume })
 	if i < 0 {
-		return "", fmt.Errorf("%s has no %s volume", pc.to, templateVolume)
+		return "", fmt.Errorf("%s has no %s volume", pc.to, dbtemplates.Volume)
 	}
 	if err := rt.EnsureVolume(ctx, vols[i].DockerName, pc.c.labels(pc.to, 0)); err != nil {
 		return "", fmt.Errorf("create volume: %w", pc.c.nodeErr(pc.to.env.ServerID, err))
@@ -600,7 +601,7 @@ func (c *Core) wipeVolumes(ctx context.Context, ss svcScope) error {
 		return nil
 	}
 	_, err = c.runToolJob(ctx, ss.env.ServerID, rt, node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_wipe_%d", ss.project.ID, ss.env.ID, ss.svc.ID, now().UnixNano()),
+		Name:   ss.public().DockerName(fmt.Sprintf("wipe_%d", now().UnixNano())),
 		Labels: c.labels(ss, 0), Script: "set -eu\nfind /volumes -mindepth 2 -delete\n", Mounts: mounts,
 	})
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -236,25 +237,6 @@ func (c *Core) openConfig(r store.Release) (releaseConfig, error) {
 	return cfg, json.Unmarshal(b, &cfg)
 }
 
-func networkName(es envScope) string {
-	if es.env.Network != "" {
-		return es.env.Network
-	}
-	return fmt.Sprintf("dock_p%d_e%d", es.project.ID, es.env.ID)
-}
-
-func containerName(ss svcScope, number int64) string {
-	return fmt.Sprintf("dock_p%d_e%d_s%d_r%d", ss.project.ID, ss.env.ID, ss.svc.ID, number)
-}
-
-func buildTag(ss svcScope, number int64) string {
-	return fmt.Sprintf("dock/p%d_e%d_s%d:%d", ss.project.ID, ss.env.ID, ss.svc.ID, number)
-}
-
-func volumeName(ss svcScope, volume string) string {
-	return fmt.Sprintf("dock_p%d_e%d_s%d_%s", ss.project.ID, ss.env.ID, ss.svc.ID, volume)
-}
-
 func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *repoDeploy) (releaseConfig, error) {
 	svcs, err := q.ListServices(ctx, ss.env.ID)
 	if err != nil {
@@ -308,8 +290,8 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	if cfg.HealthCheckStartPeriod == 0 {
 		cfg.HealthCheckStartPeriod = cfg.HealthCheckTimeout
 	}
-	if t, ok := templateOf(target); ok {
-		cfg.HealthPort, cfg.HealthKind = t.port, t.health
+	if t, ok := dbtemplates.Of(target); ok {
+		cfg.HealthPort, cfg.HealthKind = t.Port, t.Health
 	}
 	if cfg.MemoryMB == 0 {
 		cfg.MemoryMB = c.cfg.Defaults.MemoryMB
@@ -478,8 +460,8 @@ func servicePort(s store.Service) int {
 	if s.Port != 0 {
 		return int(s.Port)
 	}
-	if t, ok := templateOf(s); ok {
-		return t.port
+	if t, ok := dbtemplates.Of(s); ok {
+		return t.Port
 	}
 	return defaultPort
 }
@@ -741,7 +723,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 			return ss, rel, err
 		}
 	case apitypes.SourceUpload:
-		params.ImageRef = buildTag(ss, number)
+		params.ImageRef = ss.public().BuildTag(number)
 		repo = repoDeployOf(spec.repo)
 
 		if ss.svc, err = setServiceImage(ctx, q, ss.svc, ""); err != nil {

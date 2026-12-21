@@ -821,10 +821,10 @@ func (w *world) unsettled() string {
 		if problem := w.leakedPort(ss); problem != "" {
 			return problem
 		}
-		prefix := strings.TrimSuffix(containerName(ss, 0), "0")
+		prefix := strings.TrimSuffix(ss.public().Container(0), "0")
 		var want []string
 		if active != nil && ss.svc.StoppedAt == nil {
-			want = []string{containerName(ss, active.Number)}
+			want = []string{ss.public().Container(active.Number)}
 		}
 		for id, rt := range w.rts {
 			var mine []string
@@ -865,7 +865,7 @@ func (w *world) unsettled() string {
 			}
 		}
 		if ref == w.db && w.data != nil {
-			vol := volumeName(ss, "data")
+			vol := ss.public().DockerName("data")
 			if got := w.rts[server].VolumeData(vol); !bytes.Equal(got, w.data) {
 				return fmt.Sprintf("db's data on server %d = %q, want %q", server, got, w.data)
 			}

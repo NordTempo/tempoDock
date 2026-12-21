@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/apptemplates"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -47,28 +48,28 @@ func builtinTemplate(name string) (apptemplates.Template, bool) {
 	if t, ok := cat[name]; ok {
 		return t, true
 	}
-	if t, ok := templates[apitypes.Template(name)]; ok {
+	if t, ok := dbtemplates.All[apitypes.Template(name)]; ok {
 		return dbAppTemplate(t), true
 	}
 	return apptemplates.Template{}, false
 }
 
-func dbAppTemplate(t dbTemplate) apptemplates.Template {
-	name := string(t.name)
+func dbAppTemplate(t dbtemplates.Template) apptemplates.Template {
+	name := string(t.Name)
 	return apptemplates.Template{
-		Name: name, Title: t.title, Summary: t.description, Category: "databases", License: t.license,
+		Name: name, Title: t.Title, Summary: t.Description, Category: "databases", License: t.License,
 		Revision: 1, Main: name, Mark: apptemplates.Mark(name),
-		Services: []apptemplates.Service{{Name: name, Template: t.name}},
+		Services: []apptemplates.Service{{Name: name, Template: t.Name}},
 	}
 }
 
 func appTemplateInfo(t apptemplates.Template) apitypes.AppTemplate {
 	info := t.Info()
 	for i, s := range info.Services {
-		if db, ok := templates[s.Template]; ok {
-			info.Services[i].Image = cmp.Or(s.Image, db.image)
-			info.Services[i].MemoryMB = cmp.Or(s.MemoryMB, db.memoryMB)
-			info.Services[i].Volumes = append(info.Services[i].Volumes, db.mountPath)
+		if db, ok := dbtemplates.All[s.Template]; ok {
+			info.Services[i].Image = cmp.Or(s.Image, db.Image)
+			info.Services[i].MemoryMB = cmp.Or(s.MemoryMB, db.MemoryMB)
+			info.Services[i].Volumes = append(info.Services[i].Volumes, db.MountPath)
 		}
 		info.MemoryMB += info.Services[i].MemoryMB
 	}
@@ -97,8 +98,8 @@ func (c *Core) ListAppTemplates(ctx context.Context, a Actor) ([]apitypes.AppTem
 	slices.SortFunc(out[own:], func(x, y apitypes.AppTemplate) int {
 		return cmp.Compare(strings.ToLower(x.Title), strings.ToLower(y.Title))
 	})
-	for _, name := range slices.Sorted(maps.Keys(templates)) {
-		out = append(out, appTemplateInfo(dbAppTemplate(templates[name])))
+	for _, name := range slices.Sorted(maps.Keys(dbtemplates.All)) {
+		out = append(out, appTemplateInfo(dbAppTemplate(dbtemplates.All[name])))
 	}
 	return out, nil
 }

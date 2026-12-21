@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -50,11 +51,11 @@ func (c *Core) previewSeeds(ctx context.Context, base envScope, names []string) 
 func seedLiterals(svcs []store.Service, seeds []string) func(apitypes.VariableRef) bool {
 	keys := map[apitypes.VariableRef]bool{}
 	for _, s := range svcs {
-		t, ok := templateOf(s)
+		t, ok := dbtemplates.Of(s)
 		if !ok || s.ArchivedAt != nil || !slices.Contains(seeds, s.Name) {
 			continue
 		}
-		for k, v := range t.vars(s.Name, "") {
+		for k, v := range t.Vars(s.Name, "") {
 			if !strings.Contains(v, "${{") {
 				keys[apitypes.VariableRef{Service: s.Name, Key: k}] = true
 			}

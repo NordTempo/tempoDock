@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -133,7 +134,9 @@ func (h *harness) noDrillService(db ServiceRef) {
 			h.t.Errorf("container %s of another service is left", ct.Name)
 		}
 	}
-	if vols := h.rt.Volumes(); slices.ContainsFunc(vols, func(v string) bool { return v != volumeName(ss, templateVolume) && strings.HasPrefix(v, "dock_p") }) {
+	if vols := h.rt.Volumes(); slices.ContainsFunc(vols, func(v string) bool {
+		return v != ss.public().DockerName(dbtemplates.Volume) && strings.HasPrefix(v, "dock_p")
+	}) {
 		h.t.Errorf("volumes = %v", vols)
 	}
 }

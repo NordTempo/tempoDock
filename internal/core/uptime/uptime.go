@@ -128,16 +128,6 @@ type Host interface {
 	Go(what string, fn func())
 }
 
-// Target is the service a check belongs to, its caller authorized.
-type Target struct {
-	Project store.Project
-	Env     store.Environment
-	Svc     store.Service
-}
-
-// String is the target as people write it: project/environment/service.
-func (t Target) String() string { return t.Project.Name + "/" + t.Env.Name + "/" + t.Svc.Name }
-
 // Service holds the checks' state and runs their scheduler. Make one with
 // New.
 type Service struct {

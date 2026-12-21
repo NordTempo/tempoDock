@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -93,8 +94,8 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 			Org: row.Org, Project: row.Project, Environment: row.Environment, Service: row.Name,
 			Kind: apitypes.BackupVolume, State: apitypes.RecoveryNone,
 		}
-		if t, ok := templates[apitypes.Template(row.Template)]; ok {
-			s.Kind = t.backup
+		if t, ok := dbtemplates.All[apitypes.Template(row.Template)]; ok {
+			s.Kind = t.Backup
 		}
 		n, ok := newest[row.ID]
 		switch {

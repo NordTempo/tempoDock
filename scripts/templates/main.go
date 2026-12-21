@@ -1,6 +1,6 @@
 // Command templates pins and bumps the images of the app templates
 // (internal/apptemplates/catalog, ADR 0083) and of the database templates
-// (internal/core/templates.go, ADR 0019).
+// (internal/core/dbtemplates/dbtemplates.go, ADR 0019).
 //
 //	go run ./scripts/templates pin [name...]   pin each image's tag to its current digest
 //	go run ./scripts/templates pin-db          the same for the database templates
@@ -37,7 +37,7 @@ import (
 
 const (
 	dir    = "internal/apptemplates/catalog"
-	dbFile = "internal/core/templates.go"
+	dbFile = "internal/core/dbtemplates/dbtemplates.go"
 )
 
 var dbImage = regexp.MustCompile(`"([a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})"`)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
@@ -301,8 +302,8 @@ func (c *Core) backupKindOf(ctx context.Context, ss svcScope) (apitypes.BackupKi
 	if len(vols) == 0 {
 		return "", nil, invalid("%s has no volume, so there is nothing to back up", ss)
 	}
-	if t, ok := templateOf(ss.svc); ok {
-		return t.backup, vols, nil
+	if t, ok := dbtemplates.Of(ss.svc); ok {
+		return t.Backup, vols, nil
 	}
 	return apitypes.BackupVolume, vols, nil
 }
@@ -616,42 +617,42 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 			return restic.Result{}, "", notRunningErr(ss, err)
 		}
 		src.Port, src.User, src.Password, src.Database = conn.port, conn.owner.User, conn.owner.Password, conn.database
-		image = jobImage(ss)
+		image = dbtemplates.JobImage(ss.svc)
 	case apitypes.BackupRedis:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
 			return restic.Result{}, "", err
 		}
-		t, _ := templateOf(ss.svc)
-		src.Port, src.Password, image = t.port, env["REDIS_PASSWORD"], jobImage(ss)
+		t, _ := dbtemplates.Of(ss.svc)
+		src.Port, src.Password, image = t.Port, env["REDIS_PASSWORD"], dbtemplates.JobImage(ss.svc)
 	case apitypes.BackupMySQL:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
 			return restic.Result{}, "", err
 		}
-		t, _ := templateOf(ss.svc)
-		src.Port, src.Password, image = t.port, mysqlRootPassword(env), jobImage(ss)
+		t, _ := dbtemplates.Of(ss.svc)
+		src.Port, src.Password, image = t.Port, dbtemplates.MySQLRootPassword(env), dbtemplates.JobImage(ss.svc)
 	case apitypes.BackupMongoDB:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
 			return restic.Result{}, "", err
 		}
-		t, _ := templateOf(ss.svc)
-		src.User, src.Password = mongoRoot(env)
-		src.Port, image = t.port, jobImage(ss)
+		t, _ := dbtemplates.Of(ss.svc)
+		src.User, src.Password = dbtemplates.MongoRoot(env)
+		src.Port, image = t.Port, dbtemplates.JobImage(ss.svc)
 	case apitypes.BackupClickHouse:
 		env, err := c.activeEnv(ctx, ss)
 		if err != nil {
 			return restic.Result{}, "", err
 		}
-		t, _ := templateOf(ss.svc)
-		src.User, src.Password = clickHouseUser(env)
-		image = jobImage(ss)
+		t, _ := dbtemplates.Of(ss.svc)
+		src.User, src.Password = dbtemplates.ClickHouseUser(env)
+		image = dbtemplates.JobImage(ss.svc)
 		// The server writes its BACKUP into its volume, which the job
 		// reads at the same path.
 		for _, v := range vols {
-			if v.Name == templateVolume {
-				mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: t.mountPath})
+			if v.Name == dbtemplates.Volume {
+				mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: t.MountPath})
 			}
 		}
 	case apitypes.BackupLibSQL:
@@ -659,8 +660,8 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 		if err != nil {
 			return restic.Result{}, "", err
 		}
-		t, _ := templateOf(ss.svc)
-		src.Port, src.Password, image = t.port, env["LIBSQL_AUTH_TOKEN"], jobImage(ss)
+		t, _ := dbtemplates.Of(ss.svc)
+		src.Port, src.Password, image = t.Port, env["LIBSQL_AUTH_TOKEN"], dbtemplates.JobImage(ss.svc)
 	case apitypes.BackupVolume:
 		for _, v := range vols {
 			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: restic.VolumesPath + "/" + v.Name, ReadOnly: true})
@@ -672,11 +673,11 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 		return restic.Result{}, "", err
 	}
 	spec := node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_s%d_backup%d", ss.project.ID, ss.env.ID, ss.svc.ID, row.ID),
+		Name:   ss.public().DockerName(fmt.Sprintf("backup%d", row.ID)),
 		Image:  image,
 		Labels: c.labels(ss, 0),
 		Env:    restic.BackupEnv(src, repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}, row.Trigger == "manual"),
-		Script: script, Network: networkName(ss.envScope), Mounts: mounts,
+		Script: script, Network: ss.public().Network(), Mounts: mounts,
 	}
 	spec.Env["DOCK_FORGET"] = strings.Join(forget, " ")
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
@@ -696,17 +697,6 @@ func notRunningErr(ss svcScope, err error) error {
 		return fmt.Errorf("%s isn't running; start it (deploy or restart) and try again", ss.svc.Name)
 	}
 	return err
-}
-
-// jobImage is the image a template database's backup and restore jobs
-// run in: the template's pinned image (its pg_dump or redis-cli), never
-// the service's active image. Jobs carry the install's repository
-// password and S3 credentials, and anyone with deploy on the environment
-// can deploy any image to the service, so that image must not run with
-// them (ADR 0019, amendment).
-func jobImage(ss svcScope) string {
-	t, _ := templateOf(ss.svc)
-	return t.image
 }
 
 func (c *Core) activeEnv(ctx context.Context, ss svcScope) (map[string]string, error) {

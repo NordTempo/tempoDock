@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
@@ -46,7 +47,7 @@ func TestDatabasePressure(t *testing.T) {
 // or follows docker-entrypoint.sh postgres; other commands aren't touched.
 func TestWithQueryStats(t *testing.T) {
 	for _, c := range []struct{ cmd, want string }{
-		{"exec docker-entrypoint.sh postgres -c max_connections=50", "exec docker-entrypoint.sh postgres -c max_connections=50 " + queryStatsFlags},
+		{"exec docker-entrypoint.sh postgres -c max_connections=50", "exec docker-entrypoint.sh postgres -c max_connections=50 " + dbtemplates.QueryStatsFlags},
 		{"postgres -c shared_preload_libraries=timescaledb", "postgres -c shared_preload_libraries=pg_stat_statements,timescaledb -c pg_stat_statements.track_utility=off"},
 		{"postgres -c shared_preload_libraries='timescaledb'", "postgres -c shared_preload_libraries='pg_stat_statements,timescaledb' -c pg_stat_statements.track_utility=off"},
 		{"/start.sh", ""},
@@ -65,7 +66,7 @@ func TestEnableQueryStatsStages(t *testing.T) {
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.wait(db, 1)
-	old := strings.TrimSuffix(templates[apitypes.TemplatePostgres].cmd, " "+queryStatsFlags)
+	old := strings.TrimSuffix(dbtemplates.All[apitypes.TemplatePostgres].Cmd, " "+dbtemplates.QueryStatsFlags)
 	if _, err := h.c.UpdateService(h.ctx, testSystem, db, apitypes.UpdateServiceRequest{StartCommand: &old, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestEnableQueryStatsStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending, err := pendingSettings(ss.svc)
-	if err != nil || pending == nil || pending.StartCommand != old+" "+queryStatsFlags || loadsQueryStats(ss.svc.StartCommand) {
+	if err != nil || pending == nil || pending.StartCommand != old+" "+dbtemplates.QueryStatsFlags || loadsQueryStats(ss.svc.StartCommand) {
 		t.Fatalf("pending %+v, live %q, %v", pending, ss.svc.StartCommand, err)
 	}
 	if res, err := h.c.EnableDataQueryStats(h.ctx, testSystem, db); err != nil || res.State != "staged" || !strings.Contains(res.Detail, "already waits") {

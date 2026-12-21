@@ -178,7 +178,7 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 				envs, _ := c.ListEnvironments(ctx, testSystem, p.Name)
 				for _, e := range envs {
 					es, _ := c.loadEnv(ctx, 1, EnvRef{p.Name, e.Name})
-					_, _ = cli.NetworkRemove(ctx, networkName(es), client.NetworkRemoveOptions{})
+					_, _ = cli.NetworkRemove(ctx, es.public().Network(), client.NetworkRemoveOptions{})
 				}
 			}
 			_ = cli.Close()

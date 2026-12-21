@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -221,7 +222,7 @@ func (c *Core) snapshotBeforeRun(ctx context.Context, a Actor, ss svcScope, cmd 
 }
 
 func runVolumes(ss svcScope, cfg releaseConfig, want apitypes.RunVolumes) (apitypes.RunVolumes, error) {
-	_, database := templateOf(ss.svc)
+	_, database := dbtemplates.Of(ss.svc)
 	switch {
 	case want != "" && want != apitypes.VolumesNone && want != apitypes.VolumesRead && want != apitypes.VolumesWrite:
 		return "", invalid("volumes must be none, read or write")
@@ -377,11 +378,11 @@ func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResul
 	if err != nil {
 		return node.JobResult{}, err
 	}
-	network := networkName(ss.envScope)
+	network := ss.public().Network()
 	if err := rt.EnsureNetwork(ctx, network, c.labels(ss, 0)); err != nil {
 		return node.JobResult{}, err
 	}
-	spec := c.releaseJob(ss, r.rel, r.cfg, fmt.Sprintf("dock_p%d_e%d_s%d_run%d", ss.project.ID, ss.env.ID, ss.svc.ID, r.row.ID), r.row.Command)
+	spec := c.releaseJob(ss, r.rel, r.cfg, ss.public().DockerName(fmt.Sprintf("run%d", r.row.ID)), r.row.Command)
 	if err := c.jobrun.EnsureImage(ctx, ss.env.ServerID, rt, spec.Image); err != nil {
 		return node.JobResult{}, err
 	}

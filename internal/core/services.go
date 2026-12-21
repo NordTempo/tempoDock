@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -178,9 +179,9 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 		gitReq = apitypes.GitConnectRequest{Mode: apitypes.GitModeApp, Repo: git.repo.FullName, Branch: git.branch, Dir: dir}
 	}
 	if req.Template != apitypes.TemplateNone {
-		t, ok := templates[req.Template]
+		t, ok := dbtemplates.All[req.Template]
 		if !ok {
-			return apitypes.Service{}, invalid("unknown template %q; the templates are %s", req.Template, templateNames())
+			return apitypes.Service{}, invalid("unknown template %q; the templates are %s", req.Template, dbtemplates.Names())
 		}
 		ss, err := c.createFromTemplate(ctx, a, es, req.Name, t, templateOptions{})
 		if ss.svc.ID == 0 {
@@ -504,7 +505,7 @@ func (c *Core) AddVolume(ctx context.Context, a Actor, ref ServiceRef, req apity
 	}
 	_, err = c.store.CreateVolume(ctx, store.CreateVolumeParams{
 		ServiceID: ss.svc.ID, Name: req.Name, MountPath: path.Clean(req.MountPath), Pending: true,
-		DockerName: volumeName(ss, req.Name),
+		DockerName: ss.public().DockerName(req.Name),
 	})
 	if store.IsUnique(err) {
 		return apitypes.ChangeResult{}, conflict("service %s already has a volume named %s or mounted at %s", ss, req.Name, req.MountPath)

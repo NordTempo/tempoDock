@@ -298,7 +298,7 @@ func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt n
 		}
 		es := envScope{p, e}
 		labels := node.Labels{ControlPlane: c.install, Project: pid, Environment: strconv.FormatInt(e.ID, 10)}
-		if err := rt.RemoveNetwork(ctx, networkName(es), labels); err != nil && !errors.Is(err, node.ErrNotFound) {
+		if err := rt.RemoveNetwork(ctx, es.public().Network(), labels); err != nil && !errors.Is(err, node.ErrNotFound) {
 			return fmt.Errorf("remove the network of %s: %w", es, err)
 		}
 	}
