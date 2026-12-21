@@ -66,7 +66,7 @@ func baselineAt(rev, path string) (baseline, error) {
 // addBudgetChanges adds budgetChanges against o.baseRev's baseline to t,
 // or says on stderr why it can't.
 func addBudgetChanges(o options, cur baseline, t *table) {
-	if o.baseRev == "" {
+	if o.baseRev == "" || o.baseRev == recorded {
 		return
 	}
 	old, err := baselineAt(o.baseRev, o.baseline)

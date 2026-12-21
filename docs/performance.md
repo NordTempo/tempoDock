@@ -261,11 +261,11 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   its timing budget is also timed at the base revision (`-base-rev`) in a
   temporary worktree on the same machine, and its time is judged against
   that: it is over only when the code got slower. The base is `HEAD^1` in
-  CI, `origin/main` for a local `make perf`, and the commit that last
-  recorded the baseline for the nightly run on the dev VM
-  (`e2e/nightly.sh`, which reports a failure like a scenario's), so a
-  slowdown spread over several changes since then shows within a day. The
-  speed row names the machine's CPU.
+  CI and `origin/main` for a local `make perf`. The nightly run on the
+  dev VM (`e2e/nightly.sh`, which reports a failure like a scenario's)
+  takes `-base-rev recorded`: each benchmark against the commit its
+  baseline time is from, so a slowdown spread over several changes shows
+  within a day. The speed row names the machine's CPU.
   Benchmarks named `parallel=` depend on core count, and those named
   `io=` (a `b.Run("io=files", ...)` around the loop) on the disk and
   other jobs' I/O; both are gated on allocations only. A benchmark whose

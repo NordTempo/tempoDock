@@ -90,7 +90,7 @@ func main() {
 	flag.StringVar(&o.markdown, "markdown", "", "also write the results as Markdown to this file (CI's job summary and PR comment)")
 	flag.BoolVar(&o.update, "update-baseline", false, "record binary size and benchmarks into -baseline instead of checking")
 	flag.StringVar(&o.rerecord, "rerecord", "", "with -update-baseline: re-record only the benchmarks this go test -bench pattern matches, timed in the baseline's machine units; nothing else changes")
-	flag.StringVar(&o.baseRev, "base-rev", "origin/main", "git revision whose -baseline the budgets are compared with, to show raises; empty for none")
+	flag.StringVar(&o.baseRev, "base-rev", "origin/main", "git revision whose -baseline the budgets are compared with, to show raises, and benchmarks over their timing budget are timed at; \"recorded\" times each at the commit its baseline time is from; empty for none")
 	flag.Parse()
 	o.checks = slices.DeleteFunc(strings.Split(checks, ","), func(c string) bool {
 		return slices.Contains(strings.Split(*skip, ","), c)

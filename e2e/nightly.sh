@@ -216,12 +216,11 @@ result() {
 # perf_bench runs the Go benchmarks against the baseline with timing
 # budgets enforced, then repeats the rows over budget, so the report's
 # last lines of the log name them. A time over budget is judged against
-# the same benchmark at the commit that last recorded the baseline, timed
-# on this machine: every row exists there and needs no calibration.
+# the code that time was recorded with, timed on this machine: slow drift
+# since then shows, and a machine unlike the baseline's doesn't.
 perf_bench() {
-	local out=$RUN_DIR/perf-bench.out rc base
-	base=$(git log -1 --format=%H -- scripts/perf/baseline.json)
-	make perf-bench PERF_FLAGS="-base-rev $base" >"$out" 2>&1
+	local out=$RUN_DIR/perf-bench.out rc
+	make perf-bench PERF_FLAGS="-base-rev recorded" >"$out" 2>&1
 	rc=$?
 	cat "$out"
 	printf '\nover budget:\n'

@@ -135,9 +135,8 @@ func checkBench(o options, t *table) error {
 		speed = calib / base.CalibrationNs
 	}
 	// atRev are the benchmarks over their timing budget, timed again at
-	// o.baseRev on this machine (benchAtRev), and revName that revision.
-	var atRev map[string]bench
-	revName := ""
+	// o.baseRev on this machine (timesAtBase).
+	var atRev map[string]timedAt
 
 	judge := func(name string, r bench) (measured, budget string, allocsOK, nsOK bool) {
 		b := base.Benchmarks[name]
@@ -152,8 +151,8 @@ func checkBench(o options, t *table) error {
 		nsOK = nsDelta <= o.nsTol
 		if p, ok := atRev[name]; ok && !nsOK {
 			revDelta := r.NsOp/p.NsOp - 1
-			measured += fmt.Sprintf("; %s at %s here (%+.0f%%)", nsString(p.NsOp), revName, revDelta*100)
-			budget = fmt.Sprintf("ns +%.0f%% of %s's, allocs +%.0f%%", o.nsTol*100, revName, o.allocsTol*100)
+			measured += fmt.Sprintf("; %s at %s here (%+.0f%%)", nsString(p.NsOp), p.rev, revDelta*100)
+			budget = fmt.Sprintf("ns +%.0f%% of %s's, allocs +%.0f%%", o.nsTol*100, p.rev, o.allocsTol*100)
 			nsOK = revDelta <= o.nsTol
 		}
 		return measured, budget, allocsOK, nsOK
@@ -163,12 +162,15 @@ func checkBench(o options, t *table) error {
 	// noise only adds time: benchmarks with a regression run once more and
 	// the fastest of all runs counts. Only those benchmarks (by top-level
 	// function, in their packages) run again, not their whole packages.
-	var again, funcs []string
+	var again, funcs, slow []string
 	for name, rs := range runs.byName {
 		if _, ok := base.Benchmarks[name]; !ok {
 			continue
 		}
 		if _, _, allocsOK, nsOK := judge(name, summarize(rs)); !allocsOK || !nsOK {
+			if !nsOK {
+				slow = append(slow, name)
+			}
 			if !slices.Contains(again, runs.dir[name]) {
 				again = append(again, runs.dir[name])
 			}
@@ -181,15 +183,7 @@ func checkBench(o options, t *table) error {
 		pattern := "^(" + strings.Join(funcs, "|") + ")$"
 
 		if o.baseRev != "" {
-			fmt.Fprintf(os.Stderr, "perf: timing benchmarks over budget at %s too: %s in %s\n", o.baseRev, pattern, strings.Join(again, " "))
-			br, name, err := benchAtRev(o, o.baseRev, again, pattern)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "perf: timings not compared with %s: %v\n", o.baseRev, err)
-			}
-			atRev, revName = map[string]bench{}, name
-			for n, rs := range br.byName {
-				atRev[n] = summarize(rs)
-			}
+			atRev = timesAtBase(o, base, slow, runs.dir)
 		}
 		fmt.Fprintf(os.Stderr, "perf: re-running benchmarks over budget: %s in %s\n", pattern, strings.Join(again, " "))
 		more, _, err := runBenchmarks(o, "", again, pattern)
@@ -350,6 +344,91 @@ func runBenchmarks(o options, dir string, pkgs []string, pattern string) (benchR
 	calib = append(calib, calibrate(), calibrate(), calibrate())
 	runs, err := parseBench(out.String())
 	return runs, slices.Min(calib), err
+}
+
+// recorded, as -base-rev, judges each benchmark over its timing budget
+// against the code its time was recorded with (recordedAt).
+const recorded = "recorded"
+
+// timedAt is a benchmark timed on this machine at another revision.
+type timedAt struct {
+	bench
+	rev string
+}
+
+// timesAtBase times the benchmarks names (in the package directories dirs
+// has them in) at o.baseRev, by their names today. What can't be timed
+// there is left out, with the reason on stderr.
+func timesAtBase(o options, base baseline, names []string, dirs map[string]string) map[string]timedAt {
+	type row struct{ name, now, dir string }
+	byRev := map[string][]row{}
+	for _, name := range names {
+		rev, then := o.baseRev, row{name, name, dirs[name]}
+		if rev == recorded {
+			var err error
+			if rev, then.name, err = recordedAt(o.baseline, name, base.Benchmarks[name].NsOp); err != nil {
+				fmt.Fprintf(os.Stderr, "perf: %s not compared with the code it was recorded with: %v\n", name, err)
+				continue
+			}
+			pkg, _, _ := strings.Cut(then.name, ".Benchmark")
+			then.dir = "./internal/" + pkg
+			if strings.HasPrefix(pkg, "cmd/") {
+				then.dir = "./" + pkg
+			}
+		}
+		byRev[rev] = append(byRev[rev], then)
+	}
+	out := map[string]timedAt{}
+	for rev, rows := range byRev {
+		var pkgs, funcs []string
+		for _, r := range rows {
+			pkgs, funcs = append(pkgs, r.dir), append(funcs, topLevel(r.name))
+		}
+		slices.Sort(pkgs)
+		pattern := "^(" + strings.Join(funcs, "|") + ")$"
+		fmt.Fprintf(os.Stderr, "perf: timing benchmarks over budget at %s too: %s\n", rev, pattern)
+		runs, short, err := benchAtRev(o, rev, slices.Compact(pkgs), pattern)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "perf: timings not compared with %s: %v\n", rev, err)
+			continue
+		}
+		for _, r := range rows {
+			if rs := runs.byName[r.name]; len(rs) > 0 {
+				out[r.now] = timedAt{summarize(rs), short}
+			}
+		}
+	}
+	return out
+}
+
+// recordedAt is the commit that recorded ns as benchmark name's time in
+// the baseline at path, and the benchmark's name there. A commit that
+// only renames the row, or changes others, isn't it.
+func recordedAt(path, name string, ns float64) (rev, then string, err error) {
+	text, err := json.Marshal(ns)
+	if err != nil {
+		return "", "", err
+	}
+	out, err := exec.Command("git", "log", "-1", "--format=%H", "-S", `"ns_op": `+string(text)+",", "--", path).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("git log %s: %w", path, err)
+	}
+	if rev = strings.TrimSpace(string(out)); rev == "" {
+		return "", "", fmt.Errorf("no commit records %s ns/op", text)
+	}
+	b, err := baselineAt(rev, path)
+	if err != nil {
+		return "", "", err
+	}
+	if b.Benchmarks[name].NsOp == ns {
+		return rev, name, nil
+	}
+	for old, r := range b.Benchmarks {
+		if r.NsOp == ns && topLevel(old) == topLevel(name) {
+			return rev, old, nil
+		}
+	}
+	return "", "", fmt.Errorf("%s has no such row", rev)
 }
 
 // moduleOf is the directory of the module package pkg (./a/b) is in,
