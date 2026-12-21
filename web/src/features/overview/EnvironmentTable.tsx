@@ -143,7 +143,22 @@ const ServiceRow = memo(function ServiceRow({
         )}
       </td>
       <td className="py-2.5 font-mono">
-        {active ? `r${active.number}` : <span className="text-faint">·</span>}
+        {active ? (
+          <>
+            r{active.number}
+            {!deploying && !failed && (
+              <span
+                className="font-sans text-xs text-faint max-sm:hidden"
+                title={`Released ${new Date(active.created_at).toLocaleString()}`}
+              >
+                {" "}
+                {ago(active.created_at)}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="text-faint">·</span>
+        )}
         {deploying && <span className="text-prog"> → r{deploying.number}</span>}
         {failed && (
           <Link

@@ -31,7 +31,12 @@ const MovePanel = lazy(() => import("../move/MovePanel"));
  * environment's settings, "project" on the project's own, which no
  * environment scopes.
  */
-export type ProjectTab = "services" | "activity" | "settings" | "project";
+export type ProjectTab =
+  | "services"
+  | "activity"
+  | "compare"
+  | "settings"
+  | "project";
 
 /**
  * The header every project page shares (Services, Activity, Settings),
@@ -103,11 +108,11 @@ export function ProjectHeader({
 
   const e = env?.environment;
   const envCli = (args: string) => `dock environment ${args} -p ${project}`;
-  const projectWide = tab === "project";
+  const projectWide = tab === "project" || tab === "compare";
 
   return (
     <>
-      <div className="sticky top-(--shell-top) z-10 bg-page">
+      <div className="z-10 bg-page md:sticky md:top-(--shell-top)">
         <PageBar
           title={project}
           after={
@@ -219,7 +224,7 @@ function EnvironmentSwitch({
   const navigate = useNavigate();
   const { environments } = useSuspenseQuery(queries.overview(project)).data;
   const tones = useProblemTones(project);
-  const off = tab === "project";
+  const off = tab === "project" || tab === "compare";
   const go = (name: string) =>
     tab === "settings" || tab === "project"
       ? navigate({
@@ -299,6 +304,16 @@ function ProjectTabs({
           {...(tab === "services" && here)}
         >
           Services
+        </Link>
+      )}
+      {overview.environments.length > 1 && (
+        <Link
+          to="/$org/$project/compare"
+          params={{ org, project }}
+          title="Compare environments (C)"
+          activeOptions={{ includeSearch: false }}
+        >
+          Compare
         </Link>
       )}
       <Link

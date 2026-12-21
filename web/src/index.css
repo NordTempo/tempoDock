@@ -953,6 +953,12 @@
     border-bottom: 1px solid var(--color-soft);
     align-items: baseline;
   }
+  @media (max-width: 639px) {
+    .step {
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+      row-gap: 2px;
+    }
+  }
 
   /* The CLI equivalent of an action button, shown under it on hover or focus. */
   .act {

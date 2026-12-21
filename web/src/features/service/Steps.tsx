@@ -215,29 +215,29 @@ const rowTint: Partial<Record<StepState, string>> = {
 /** The step table: glyph, name, duration, what happened. */
 export function StepTable({ steps }: { steps: Step[] }) {
   return (
-    <div className="overflow-x-auto">
-      <div className="min-w-[560px]">
-        {steps.map((step) => (
-          <div key={step.name} className={`step ${rowTint[step.state] ?? ""}`}>
-            {glyphs[step.state]}
-            <span
-              className={
-                step.state === "pending" || step.state === "skipped"
-                  ? "text-mut"
-                  : ""
-              }
-            >
-              {step.name}
-            </span>
-            <span className="text-right font-mono">
-              {step.ms !== undefined && step.state !== "pending"
-                ? elapsed(step.ms)
-                : ""}
-            </span>
-            <span className="min-w-0">{step.detail}</span>
-          </div>
-        ))}
-      </div>
+    <div>
+      {steps.map((step) => (
+        <div key={step.name} className={`step ${rowTint[step.state] ?? ""}`}>
+          {glyphs[step.state]}
+          <span
+            className={
+              step.state === "pending" || step.state === "skipped"
+                ? "text-mut"
+                : ""
+            }
+          >
+            {step.name}
+          </span>
+          <span className="text-right font-mono">
+            {step.ms !== undefined && step.state !== "pending"
+              ? elapsed(step.ms)
+              : ""}
+          </span>
+          <span className="min-w-0 break-words max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2">
+            {step.detail}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

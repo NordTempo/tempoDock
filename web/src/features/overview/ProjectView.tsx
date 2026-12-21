@@ -27,7 +27,7 @@ export function ProjectView({
   project: string;
   /** The environment in the address, if any. */
   environment?: string;
-  tab?: Exclude<ProjectTab, "settings" | "project">;
+  tab?: Exclude<ProjectTab, "compare" | "settings" | "project">;
 }) {
   const org = useOrg();
   const navigate = useNavigate();
