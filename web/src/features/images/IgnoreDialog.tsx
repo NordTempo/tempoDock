@@ -157,10 +157,10 @@ export default function IgnoreDialog({
               </span>
             )}
           </span>
-          <span className="text-mut">Until</span>
+          <span className="text-mut">How long</span>
           <span
             role="radiogroup"
-            aria-label="Until"
+            aria-label="How long"
             className="flex flex-wrap gap-x-4 gap-y-1"
           >
             {untils.map((u) => (
