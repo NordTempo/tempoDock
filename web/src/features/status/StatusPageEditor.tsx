@@ -1,12 +1,13 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useIsAdmin, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { clock, day, shellArg } from "../../ui/format";
 import { focusOnMount } from "../../ui/hooks";
+import { Icon } from "../../ui/icons";
 import {
   Act,
   Button,
@@ -14,6 +15,8 @@ import {
   Confirm,
   DialogFoot,
   ErrorText,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
@@ -52,7 +55,8 @@ import { impactText, Sources } from "./parts";
  * One status page in Dock (ADR 0073, editor mock E1): its incidents, its
  * components with what each is built from (private), their status now
  * and last 90 days, then the page's settings. People who deploy open and
- * update incidents; admins change the rest; members read it.
+ * update incidents; admins change the rest; members read it. The header
+ * leads with New incident, or with Publish until the page is public.
  */
 export function StatusPageEditor({ slug }: { slug: string }) {
   const page = useSuspenseQuery(statusQueries.page(slug)).data;
@@ -63,6 +67,7 @@ export function StatusPageEditor({ slug }: { slug: string }) {
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [opening, setOpening] = useState(false);
   const [scheduling, setScheduling] = useState(false);
+  const [removing, setRemoving] = useState(false);
   useShortcuts([
     ...(admin
       ? [{ key: "n", label: "add component", run: () => setEditing("new") }]
@@ -104,29 +109,54 @@ export function StatusPageEditor({ slug }: { slug: string }) {
                 Open page ↗
               </a>
             )}
-            {admin && (
-              <Act
-                cli={`dock status-page ${page.published ? "unpublish" : "publish"} ${slug}`}
-                disabled={publish.isPending}
-                onClick={() => publish.mutate({ published: !page.published })}
-              >
-                {page.published ? "Unpublish" : "Publish"}
-              </Act>
-            )}
             {canPost && (
-              <Button onClick={() => setScheduling(true)}>
-                Schedule maintenance
-              </Button>
-            )}
-            {canPost && (
-              <Button onClick={() => setOpening(true)}>
+              <Button primary={page.published} onClick={() => setOpening(true)}>
                 New incident <kbd>I</kbd>
               </Button>
             )}
-            {admin && (
-              <Button primary onClick={() => setEditing("new")}>
-                Add component <kbd>N</kbd>
-              </Button>
+            {admin && !page.published && (
+              <Act
+                primary
+                cli={`dock status-page publish ${slug}`}
+                disabled={publish.isPending}
+                onClick={() => publish.mutate({ published: true })}
+              >
+                Publish
+              </Act>
+            )}
+            {canPost && (
+              <MoreMenu>
+                {(close) => (
+                  <>
+                    <MoreItem close={close} onClick={() => setScheduling(true)}>
+                      Schedule maintenance…
+                    </MoreItem>
+                    {admin && page.published && (
+                      <MoreItem
+                        close={close}
+                        cli={`dock status-page unpublish ${slug}`}
+                        disabled={publish.isPending}
+                        onClick={() => publish.mutate({ published: false })}
+                      >
+                        Unpublish
+                        <span className="block text-2xs text-faint">
+                          Its address answers 404 until you publish again
+                        </span>
+                      </MoreItem>
+                    )}
+                    {admin && (
+                      <MoreItem
+                        close={close}
+                        danger
+                        cli={`dock status-page remove ${slug}`}
+                        onClick={() => setRemoving(true)}
+                      >
+                        Remove page…
+                      </MoreItem>
+                    )}
+                  </>
+                )}
+              </MoreMenu>
             )}
           </>
         }
@@ -148,7 +178,12 @@ export function StatusPageEditor({ slug }: { slug: string }) {
         </p>
         <ErrorText error={publish.error} />
         <Incidents page={page} />
-        <Components page={page} admin={admin} onEdit={setEditing} />
+        <Components
+          page={page}
+          admin={admin}
+          onAdd={() => setEditing("new")}
+          onEdit={setEditing}
+        />
         {admin && <Hooks page={page} />}
         <Settings page={page} admin={admin} />
       </Page>
@@ -161,6 +196,9 @@ export function StatusPageEditor({ slug }: { slug: string }) {
           onClose={() => setScheduling(false)}
         />
       )}
+      {removing && (
+        <RemovePage slug={page.slug} onCancel={() => setRemoving(false)} />
+      )}
       {editing !== null && (
         <ComponentDialog
           page={page}
@@ -169,6 +207,36 @@ export function StatusPageEditor({ slug }: { slug: string }) {
         />
       )}
     </>
+  );
+}
+
+function RemovePage({
+  slug,
+  onCancel,
+}: {
+  slug: string;
+  onCancel: () => void;
+}) {
+  const remove = useDeleteStatusPage(slug);
+  const navigate = useNavigate();
+  const org = useOrg();
+  return (
+    <Confirm
+      danger
+      action={`Remove ${slug}`}
+      cli={`dock status-page remove ${slug} --yes`}
+      pending={remove.isPending}
+      error={remove.error}
+      onConfirm={() =>
+        remove.mutate(undefined, {
+          onSuccess: () => navigate({ to: "/$org/status", params: { org } }),
+        })
+      }
+      onCancel={onCancel}
+    >
+      Its address stops answering at once and its components go. The services
+      and their uptime checks stay as they are.
+    </Confirm>
   );
 }
 
@@ -221,31 +289,43 @@ function Incidents({ page }: { page: StatusPage }) {
               <tr>
                 <th>Incident</th>
                 <th>State</th>
-                <th>Components</th>
-                <th className="text-right">Started</th>
+                <th className="max-sm:hidden">Components</th>
+                <th className="text-right max-sm:hidden">Started</th>
+                <th className="max-sm:hidden" />
               </tr>
             </thead>
             <tbody>
               {rest.slice(0, 50).map((i) => (
-                <tr key={i.id}>
-                  <td className="py-2 font-medium">
-                    <Link {...link(i.id)}>{i.title}</Link>
+                <tr key={i.id} className="row-link">
+                  <td className="py-2 max-sm:w-full max-sm:whitespace-normal">
+                    <Link
+                      {...link(i.id)}
+                      className="row-main font-medium hover:underline"
+                    >
+                      {i.title}
+                    </Link>
                     {i.kind === "maintenance" && (
-                      <span className="ml-2 font-normal text-mut">
-                        maintenance
-                      </span>
+                      <span className="text-mut"> maintenance</span>
                     )}
+                    <span className="block text-xs text-mut sm:hidden">
+                      {[startedText(i), impactText(i.components)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </td>
-                  <td>
+                  <td className="max-sm:align-top">
                     <StateText state={incidentState[i.state]} />
                   </td>
-                  <td className="whitespace-normal text-sec">
-                    {impactText(i.components) || "-"}
+                  <td className="whitespace-normal text-sec max-sm:hidden">
+                    {impactText(i.components) || (
+                      <span className="text-mut">none named</span>
+                    )}
                   </td>
-                  <td className="text-right font-mono text-sec tabular-nums">
-                    {i.kind === "maintenance"
-                      ? windowText(i)
-                      : `${day(i.started_at)} ${clock(i.started_at)}`}
+                  <td className="text-right font-mono text-sec tabular-nums max-sm:hidden">
+                    {startedText(i)}
+                  </td>
+                  <td className="row-go max-sm:hidden" aria-hidden>
+                    <Icon name="chevronRight" size={14} />
                   </td>
                 </tr>
               ))}
@@ -257,13 +337,18 @@ function Incidents({ page }: { page: StatusPage }) {
   );
 }
 
+const startedText = (i: StatusPage["incidents"][number]) =>
+  i.kind === "maintenance" ? windowText(i) : when(i.started_at);
+
 function Components({
   page,
   admin,
+  onAdd,
   onEdit,
 }: {
   page: StatusPage;
   admin: boolean;
+  onAdd: () => void;
   onEdit: (index: number) => void;
 }) {
   const set = useSetStatusComponents(page.slug);
@@ -273,23 +358,35 @@ function Components({
     if (c) list.splice(to, 0, c);
     set.mutate(list);
   };
+  const head = (
+    <SectionHead
+      right={
+        admin && (
+          <Button small onClick={onAdd}>
+            Add component <kbd>N</kbd>
+          </Button>
+        )
+      }
+    >
+      Components
+    </SectionHead>
+  );
   if (page.components.length === 0)
     return (
       <section>
-        <SectionHead>Components</SectionHead>
+        {head}
         <p className="text-mut">
-          None yet.{" "}
-          {admin &&
-            "Add one for each part of your product the public relies on."}
+          No components. Add one for each part of your product the public relies
+          on.
         </p>
       </section>
     );
   return (
     <section>
-      <SectionHead>Components</SectionHead>
+      {head}
       <Panel>
         <table>
-          <thead>
+          <thead className="max-sm:hidden">
             <tr>
               <th>Public name</th>
               <th>Shows (private)</th>
@@ -313,28 +410,40 @@ function Components({
                   </tr>
                 )}
                 <tr>
-                  <td className="py-2 font-medium">
-                    {c.name}
+                  <td className="py-2 max-sm:w-full max-sm:whitespace-normal">
+                    <span className="font-medium">{c.name}</span>
+                    <span className="ml-2 sm:hidden">
+                      <StateText state={statusState[c.status]} />
+                    </span>
                     {c.description && (
-                      <span className="ml-2 font-normal text-mut">
+                      <span className="text-mut max-sm:block sm:ml-2">
                         {c.description}
                       </span>
                     )}
+                    <span className="mt-0.5 block font-mono text-xs break-all text-sec sm:hidden">
+                      <Sources component={c} />
+                    </span>
+                    <span className="mt-1.5 flex items-center gap-2.5 sm:hidden">
+                      <DayBar days={c.days} />
+                      <span className="font-mono text-xs">
+                        {percent(c.uptime)}
+                      </span>
+                    </span>
                   </td>
-                  <td className="font-mono whitespace-normal text-sec">
+                  <td className="font-mono whitespace-normal text-sec max-sm:hidden">
                     <Sources component={c} />
                   </td>
-                  <td>
+                  <td className="max-sm:hidden">
                     <StateText state={statusState[c.status]} />
                   </td>
-                  <td>
+                  <td className="max-sm:hidden">
                     <DayBar days={c.days} />
                   </td>
-                  <td className="text-right font-mono tabular-nums">
+                  <td className="text-right font-mono tabular-nums max-sm:hidden">
                     {percent(c.uptime)}
                   </td>
                   {admin && (
-                    <td className="py-1.5 text-right whitespace-nowrap">
+                    <td className="py-1.5 text-right whitespace-nowrap max-sm:align-top">
                       <span className="inline-flex gap-1.5">
                         <Button
                           small
@@ -383,11 +492,15 @@ function Components({
  */
 function DayBar({ days }: { days: StatusComponent["days"] }) {
   return (
-    <span className="flex gap-px" role="img" aria-label="Last 90 days">
+    <span
+      className="flex gap-px max-sm:min-w-0 max-sm:flex-1"
+      role="img"
+      aria-label="Last 90 days"
+    >
       {days.map((d) => (
         <span
           key={d.date}
-          className={`inline-block h-3.5 w-[2px] ${dayColor(d)}`}
+          className={`inline-block h-3.5 w-[2px] max-sm:w-auto max-sm:flex-1 ${dayColor(d)}`}
           title={`${d.date}: ${d.uptime === undefined ? "no probes" : percent(d.uptime)}${d.down_minutes ? `, ${d.down_minutes} min down` : ""}${d.incident ? `, ${d.incident}` : ""}${d.maintenance ? ", maintenance" : ""}`}
         />
       ))}
@@ -416,19 +529,16 @@ const percent = (p: number | undefined) =>
 
 function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
   const update = useUpdateStatusPage(page.slug);
-  const remove = useDeleteStatusPage(page.slug);
   const navigate = useNavigate();
   const org = useOrg();
   const [name, setName] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
   const renamed = name?.trim() ?? "";
   return (
     <section>
       <SectionHead>Settings</SectionHead>
       <div className="flex flex-col gap-4 border-t border-line pt-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="w-40 text-sec">Name</span>
+        <Setting label="Name">
           {name === null ? (
             <>
               <span className="font-mono">{page.slug}</span>
@@ -484,9 +594,8 @@ function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
               )}
             </form>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="w-40 text-sec">Title</span>
+        </Setting>
+        <Setting label="Title">
           {title === null ? (
             <>
               <span>{page.title}</span>
@@ -498,7 +607,7 @@ function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
             </>
           ) : (
             <form
-              className="flex items-center gap-2"
+              className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 update.mutate({ title }, { onSuccess: () => setTitle(null) });
@@ -525,59 +634,47 @@ function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
               </Act>
             </form>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="w-40 text-sec">Percentages</span>
+        </Setting>
+        <Setting label="Percentages">
           <Check
-            label="Show uptime percentages; the bars and statuses show either way"
+            label="Show uptime as a percentage"
             checked={page.show_uptime}
             disabled={!admin || update.isPending}
             onChange={(on) => update.mutate({ show_uptime: on })}
           />
-        </div>
-        <Hostname page={page} admin={admin} />
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="w-40 text-sec">Drafts</span>
+          <span className="basis-full text-xs text-mut">
+            The bars and statuses show either way.
+          </span>
+        </Setting>
+        <Setting label="Custom hostname">
+          <Hostname page={page} admin={admin} />
+        </Setting>
+        <Setting label="Drafts">
           <Check
-            label="Draft an incident when a component's uptime check goes down or its service crash loops"
+            label="Draft an incident when a component goes down"
             checked={page.drafts}
             disabled={!admin || update.isPending}
             onChange={(on) => update.mutate({ drafts: on })}
           />
-        </div>
+          <span className="basis-full text-xs text-mut">
+            Its uptime check fails or its service crash loops. Nothing is public
+            until someone publishes the draft.
+          </span>
+        </Setting>
         <ErrorText error={update.error} />
-        {admin && (
-          <div>
-            <Act
-              danger
-              cli={`dock status-page remove ${page.slug}`}
-              onClick={() => setAsking(true)}
-            >
-              Remove page
-            </Act>
-          </div>
-        )}
       </div>
-      {asking && (
-        <Confirm
-          danger
-          action={`Remove ${page.slug}`}
-          cli={`dock status-page remove ${page.slug} --yes`}
-          pending={remove.isPending}
-          error={remove.error}
-          onConfirm={() =>
-            remove.mutate(undefined, {
-              onSuccess: () =>
-                navigate({ to: "/$org/status", params: { org } }),
-            })
-          }
-          onCancel={() => setAsking(false)}
-        >
-          Its address stops answering at once and its components go. The
-          services and their uptime checks stay as they are.
-        </Confirm>
-      )}
     </section>
+  );
+}
+
+function Setting({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-x-2.5 gap-y-1 sm:grid-cols-[160px_minmax(0,1fr)]">
+      <span className="text-sec sm:pt-1">{label}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 sm:min-h-[28px]">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -586,10 +683,10 @@ function Hooks({ page }: { page: StatusPage }) {
   const test = useTestStatusHook(page.slug);
   const remove = useRemoveStatusHook(page.slug);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   return (
     <section>
       <SectionHead
-        aside="every public update of an incident or maintenance window"
         right={
           <Button small onClick={() => setAdding(true)}>
             Add hook
@@ -598,41 +695,40 @@ function Hooks({ page }: { page: StatusPage }) {
       >
         Update hooks
       </SectionHead>
-      <ErrorText error={hooks.error ?? test.error ?? remove.error} />
+      <ErrorText error={hooks.error ?? test.error} />
       {hooks.data?.length === 0 && (
         <p className="text-mut">
-          None. Post updates to Slack, Discord or a webhook; visitors follow the
-          page's Atom feed.
+          No hooks. A hook posts every public update to Slack, Discord or a
+          webhook.
         </p>
       )}
       {hooks.data && hooks.data.length > 0 && (
         <Panel>
           <table>
-            <thead>
+            <thead className="max-sm:hidden">
               <tr>
                 <th>Name</th>
                 <th>Kind</th>
                 <th>Posts to</th>
-                <th>Last</th>
+                <th>Last update</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {hooks.data.map((h: StatusHook) => (
                 <tr key={h.name}>
-                  <td className="py-2 font-medium">{h.name}</td>
-                  <td>{h.kind}</td>
-                  <td className="font-mono text-sec">{h.target}</td>
-                  <td className="whitespace-normal">
-                    {h.last_error ? (
-                      <span className="text-fail">{h.last_error}</span>
-                    ) : h.last_sent_at ? (
-                      <span className="text-sec">
-                        sent {when(h.last_sent_at)}
-                      </span>
-                    ) : (
-                      <span className="text-faint">nothing yet</span>
-                    )}
+                  <td className="py-2 max-sm:w-full max-sm:whitespace-normal">
+                    <span className="font-medium">{h.name}</span>
+                    <span className="block text-xs text-mut sm:hidden">
+                      {h.kind} · <HookLast hook={h} />
+                    </span>
+                  </td>
+                  <td className="max-sm:hidden">{h.kind}</td>
+                  <td className="font-mono text-sec max-sm:hidden">
+                    {h.target}
+                  </td>
+                  <td className="whitespace-normal max-sm:hidden">
+                    <HookLast hook={h} />
                   </td>
                   <td className="py-1.5 text-right whitespace-nowrap">
                     <span className="inline-flex gap-1.5">
@@ -642,14 +738,13 @@ function Hooks({ page }: { page: StatusPage }) {
                         disabled={test.isPending}
                         onClick={() => test.mutate(h.name)}
                       >
-                        Test
+                        Send test
                       </Act>
                       <Act
                         small
                         danger
                         cli={`dock status-page hook rm ${page.slug} ${h.name}`}
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(h.name)}
+                        onClick={() => setRemoving(h.name)}
                       >
                         Remove
                       </Act>
@@ -661,10 +756,38 @@ function Hooks({ page }: { page: StatusPage }) {
           </table>
         </Panel>
       )}
+      {removing !== null && (
+        <Confirm
+          danger
+          action={`Remove ${removing}`}
+          cli={`dock status-page hook rm ${page.slug} ${removing}`}
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() =>
+            remove.mutate(removing, { onSuccess: () => setRemoving(null) })
+          }
+          onCancel={() => {
+            remove.reset();
+            setRemoving(null);
+          }}
+        >
+          Updates of this page stop going there. To add it back you need its URL
+          again.
+        </Confirm>
+      )}
       {adding && (
         <HookDialog slug={page.slug} onClose={() => setAdding(false)} />
       )}
     </section>
+  );
+}
+
+function HookLast({ hook: h }: { hook: StatusHook }) {
+  if (h.last_error) return <span className="text-fail">{h.last_error}</span>;
+  return h.last_sent_at ? (
+    <span className="text-sec">sent {when(h.last_sent_at)}</span>
+  ) : (
+    <span className="text-mut">nothing sent yet</span>
   );
 }
 
@@ -761,108 +884,104 @@ function Hostname({ page, admin }: { page: StatusPage; admin: boolean }) {
   const [editing, setEditing] = useState<string | null>(null);
   const h = page.hostname;
   return (
-    <div className="flex flex-wrap items-start gap-2.5">
-      <span className="w-40 pt-1 text-sec">Custom hostname</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        {editing === null ? (
-          <div className="flex flex-wrap items-center gap-2.5">
-            {h ? (
-              <>
-                <span className="font-mono">{h.hostname}</span>
-                <StateText
-                  state={
-                    h.verified
-                      ? { tone: "ok", glyph: "●", label: "verified" }
-                      : { tone: "warn", glyph: "○", label: "waiting for DNS" }
-                  }
-                />
-              </>
-            ) : (
-              <span className="text-mut">none</span>
-            )}
-            {admin && (
-              <Button small onClick={() => setEditing(h?.hostname ?? "")}>
-                {h ? "Change" : "Add"}
-              </Button>
-            )}
-            {admin && h && !h.verified && (
-              <Act
-                small
-                cli={`dock status-page hostname ${page.slug} --check`}
-                disabled={check.isPending}
-                onClick={() => check.mutate()}
-              >
-                Check now
-              </Act>
-            )}
-            {admin && h && (
-              <Act
-                small
-                danger
-                cli={`dock status-page hostname ${page.slug} --remove`}
-                disabled={update.isPending}
-                onClick={() => update.mutate({ hostname: "" })}
-              >
-                Remove
-              </Act>
-            )}
-          </div>
-        ) : (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              update.mutate(
-                { hostname: editing },
-                { onSuccess: () => setEditing(null) },
-              );
-            }}
-          >
-            <input
-              className="field w-64 font-mono"
-              aria-label="Custom hostname"
-              placeholder="status.example.com"
-              value={editing}
-              onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
-              onChange={(e) => setEditing(e.target.value)}
-            />
-            <Button small onClick={() => setEditing(null)}>
-              Cancel
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      {editing === null ? (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {h ? (
+            <>
+              <span className="font-mono">{h.hostname}</span>
+              <StateText
+                state={
+                  h.verified
+                    ? { tone: "ok", glyph: "●", label: "verified" }
+                    : { tone: "warn", glyph: "○", label: "waiting for DNS" }
+                }
+              />
+            </>
+          ) : (
+            <span className="text-mut">none</span>
+          )}
+          {admin && (
+            <Button small onClick={() => setEditing(h?.hostname ?? "")}>
+              {h ? "Change" : "Add"}
             </Button>
+          )}
+          {admin && h && !h.verified && (
             <Act
               small
-              primary
-              type="submit"
-              cli={`dock status-page hostname ${page.slug} ${editing || "<hostname>"}`}
-              disabled={!editing.trim() || update.isPending}
+              cli={`dock status-page hostname ${page.slug} --check`}
+              disabled={check.isPending}
+              onClick={() => check.mutate()}
             >
-              Save
+              Check now
             </Act>
-          </form>
-        )}
-        {h?.dns && (
-          <p className="text-xs text-mut">
-            Dock makes its record in Cloudflare zone {h.dns.zone}:{" "}
-            {h.dns.status}
-            {h.dns.reason && ` (${h.dns.reason})`}
-          </p>
-        )}
-        {h && h.records.length > 0 && (
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-mut">
-              {h.verified
-                ? "Point it at the page:"
-                : "Add these records, then check:"}
+          )}
+          {admin && h && (
+            <Act
+              small
+              danger
+              cli={`dock status-page hostname ${page.slug} --remove`}
+              disabled={update.isPending}
+              onClick={() => update.mutate({ hostname: "" })}
+            >
+              Remove
+            </Act>
+          )}
+        </div>
+      ) : (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            update.mutate(
+              { hostname: editing },
+              { onSuccess: () => setEditing(null) },
+            );
+          }}
+        >
+          <input
+            className="field w-64 font-mono"
+            aria-label="Custom hostname"
+            placeholder="status.example.com"
+            value={editing}
+            onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+            onChange={(e) => setEditing(e.target.value)}
+          />
+          <Button small onClick={() => setEditing(null)}>
+            Cancel
+          </Button>
+          <Act
+            small
+            primary
+            type="submit"
+            cli={`dock status-page hostname ${page.slug} ${editing || "<hostname>"}`}
+            disabled={!editing.trim() || update.isPending}
+          >
+            Save
+          </Act>
+        </form>
+      )}
+      {h?.dns && (
+        <p className="text-xs text-mut">
+          Dock makes its record in Cloudflare zone {h.dns.zone}: {h.dns.status}
+          {h.dns.reason && ` (${h.dns.reason})`}
+        </p>
+      )}
+      {h && h.records.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-mut">
+            {h.verified
+              ? "Point it at the page:"
+              : "Add these records, then check:"}
+          </span>
+          {h.records.map((r) => (
+            <span key={r.type} className="font-mono text-xs break-all text-sec">
+              {r.type} {r.name} {r.value}
             </span>
-            {h.records.map((r) => (
-              <span key={r.type} className="font-mono text-xs text-sec">
-                {r.type} {r.name} {r.value}
-              </span>
-            ))}
-          </div>
-        )}
-        <ErrorText error={update.error ?? check.error} />
-      </div>
+          ))}
+        </div>
+      )}
+      <ErrorText error={update.error ?? check.error} />
     </div>
   );
 }

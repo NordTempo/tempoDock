@@ -14,6 +14,8 @@ import {
   Confirm,
   DialogFoot,
   ErrorText,
+  MoreItem,
+  MoreMenu,
   Page,
   PageBar,
   Panel,
@@ -117,7 +119,7 @@ function ImpactsEditor({
       {value.map((im, i) => (
         <div key={im.component} className="flex items-center gap-2">
           <select
-            className="field w-56 py-1 text-sm"
+            className="field w-56 min-w-0 py-1 text-sm"
             aria-label="Component"
             value={im.component}
             onChange={(e) => set(i, { ...im, component: e.target.value })}
@@ -165,7 +167,7 @@ function ImpactsEditor({
               ])
             }
           >
-            + component
+            Add component
           </Button>
         </div>
       )}
@@ -277,11 +279,14 @@ export function NewIncidentDialog({
             ))}
           </select>
         </label>
-        <MessageBox
-          value={message}
-          onChange={setMessage}
-          label="First update"
-        />
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-mut">First update, public</span>
+          <MessageBox
+            value={message}
+            onChange={setMessage}
+            label="First update"
+          />
+        </div>
         <DialogFoot
           cli={cli}
           note={
@@ -376,17 +381,32 @@ function IncidentView({
                 Open public page ↗
               </a>
             )}
-            {canPost && (
-              <Button onClick={() => setTitle(inc.title)}>Edit title</Button>
-            )}
-            {admin && (
-              <Act
-                danger
-                cli={`dock incident remove ${inc.id}`}
-                onClick={() => setAsking(true)}
-              >
-                Delete
-              </Act>
+            {(canPost || admin) && (
+              <MoreMenu>
+                {(close) => (
+                  <>
+                    {canPost && (
+                      <MoreItem
+                        close={close}
+                        onClick={() => setTitle(inc.title)}
+                      >
+                        Edit title
+                      </MoreItem>
+                    )}
+                    {admin && (
+                      <MoreItem
+                        close={close}
+                        danger
+                        cli={`dock incident remove ${inc.id}`}
+                        onClick={() => setAsking(true)}
+                      >
+                        Delete{" "}
+                        {inc.kind === "maintenance" ? "window" : "incident"}…
+                      </MoreItem>
+                    )}
+                  </>
+                )}
+              </MoreMenu>
             )}
           </>
         }
@@ -394,14 +414,14 @@ function IncidentView({
       <Page>
         {title !== null && (
           <form
-            className="flex items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               rename.mutate({ title }, { onSuccess: () => setTitle(null) });
             }}
           >
             <input
-              className="field w-96"
+              className="field w-96 max-sm:w-full"
               aria-label="Title"
               value={title}
               maxLength={120}
@@ -487,22 +507,25 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
           );
         }}
       >
-        <div className="flex flex-wrap gap-1.5" role="radiogroup">
+        <fieldset className="seg" aria-label="State">
           {postStates.map((s) => (
-            <Button
+            <button
               key={s}
-              small
-              role="radio"
-              aria-checked={state === s}
-              primary={state === s}
+              type="button"
+              aria-pressed={state === s}
               onClick={() => setState(s)}
             >
               {incidentState[s].label}
-            </Button>
+            </button>
           ))}
-        </div>
+        </fieldset>
         <MessageBox value={message} onChange={setMessage} label="Update" />
-        <ImpactsEditor page={page} value={ims} onChange={setIms} />
+        {state !== "resolved" && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-mut">Affects, while open</span>
+            <ImpactsEditor page={page} value={ims} onChange={setIms} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 text-xs text-mut">
             {draft
@@ -550,7 +573,7 @@ function Timeline({ inc, canPost }: { inc: StatusIncident; canPost: boolean }) {
         {updates.map((u) => (
           <div
             key={u.id}
-            className="grid grid-cols-[110px_1fr] gap-3 border-b border-line py-2.5"
+            className="grid gap-x-3 gap-y-1 border-b border-line py-2.5 sm:grid-cols-[110px_1fr]"
           >
             <span className="font-mono text-sec tabular-nums">
               {when(u.at)}
@@ -616,7 +639,7 @@ function Timeline({ inc, canPost }: { inc: StatusIncident; canPost: boolean }) {
             </div>
           </div>
         ))}
-        <div className="grid grid-cols-[110px_1fr] gap-3 py-2.5">
+        <div className="grid gap-x-3 gap-y-1 py-2.5 sm:grid-cols-[110px_1fr]">
           <span className="font-mono text-sec tabular-nums">
             {when(inc.started_at)}
           </span>
@@ -662,11 +685,16 @@ function Affected({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
           <tbody>
             {named.map((c) => (
               <tr key={c.id}>
-                <td className="py-2 font-medium">{c.name}</td>
-                <td>
+                <td className="py-2 font-medium">
+                  {c.name}
+                  <span className="block font-mono text-xs font-normal text-sec sm:hidden">
+                    <Sources component={c} />
+                  </span>
+                </td>
+                <td className="max-sm:text-right">
                   <StateText state={statusState[c.status]} />
                 </td>
-                <td className="font-mono whitespace-normal text-sec">
+                <td className="font-mono whitespace-normal text-sec max-sm:hidden">
                   <Sources component={c} />
                 </td>
               </tr>
@@ -700,20 +728,18 @@ function PostWindowUpdate({ inc }: { inc: StatusIncident }) {
           post.mutate({ state, message }, { onSuccess: () => setMessage("") });
         }}
       >
-        <div className="flex flex-wrap gap-1.5" role="radiogroup">
+        <fieldset className="seg" aria-label="What to post">
           {states.map((s) => (
-            <Button
+            <button
               key={s}
-              small
-              role="radio"
-              aria-checked={state === s}
-              primary={state === s}
+              type="button"
+              aria-pressed={state === s}
               onClick={() => setState(s)}
             >
               {s === inc.state ? "Note" : windowAction[s]}
-            </Button>
+            </button>
           ))}
-        </div>
+        </fieldset>
         <MessageBox value={message} onChange={setMessage} label="Update" />
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1 text-xs text-mut">
@@ -733,7 +759,8 @@ function PostWindowUpdate({ inc }: { inc: StatusIncident }) {
         </div>
       </form>
       <form
-        className="mt-4 flex flex-wrap items-center gap-2.5"
+        aria-label="Window"
+        className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-line pt-3"
         onSubmit={(e) => {
           e.preventDefault();
           move.mutate({
@@ -860,6 +887,12 @@ export function ScheduleMaintenanceDialog({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs text-mut">Takes down</span>
+          {page.components.length === 0 && (
+            <p>
+              This page has no components yet. Add one first: a window says
+              which parts are down.
+            </p>
+          )}
           {page.components.map((c) => (
             <Check
               key={c.id}
@@ -873,7 +906,10 @@ export function ScheduleMaintenanceDialog({
             />
           ))}
         </div>
-        <MessageBox value={message} onChange={setMessage} label="Message" />
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-mut">Message, public (optional)</span>
+          <MessageBox value={message} onChange={setMessage} label="Message" />
+        </div>
         <DialogFoot
           cli={cli}
           note={

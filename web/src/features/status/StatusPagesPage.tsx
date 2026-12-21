@@ -51,7 +51,8 @@ export function StatusPagesPage() {
           !adding && (
             <p className="text-mut">
               No status pages. A status page tells the public how your services
-              are doing, from their uptime checks.
+              are doing, from their uptime checks, and what you are doing about
+              an incident.
             </p>
           )
         ) : (
@@ -59,32 +60,40 @@ export function StatusPagesPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th className="pr-7">Title</th>
+                  <th className="pr-7">Page</th>
                   <th>State</th>
-                  <th>Components</th>
-                  <th>Address</th>
+                  <th className="text-right max-sm:hidden">Components</th>
+                  <th className="pl-7 max-sm:hidden">Address</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {pages.map((p) => (
                   <tr key={p.slug} className="row-link">
-                    <td className="py-2 font-mono">
+                    <td className="py-2 max-sm:w-full max-sm:whitespace-normal sm:pr-7">
                       <Link
                         to="/$org/status/$page"
                         params={{ org, page: p.slug }}
                         className="row-main font-medium hover:underline"
                       >
-                        {p.slug}
+                        {p.title}
                       </Link>
+                      {p.title !== p.slug && (
+                        <span className="ml-2 font-mono text-mut max-sm:hidden">
+                          {p.slug}
+                        </span>
+                      )}
+                      <span className="block text-xs break-all text-mut sm:hidden">
+                        {p.url.replace(/^https?:\/\//, "") || p.slug}
+                      </span>
                     </td>
-                    <td className="pr-7">{p.title}</td>
                     <td>
                       <StateText state={publishState(p.published)} />
                     </td>
-                    <td className="tabular-nums">{p.components}</td>
-                    <td className="w-full font-mono text-sec">
+                    <td className="text-right tabular-nums max-sm:hidden">
+                      {p.components}
+                    </td>
+                    <td className="w-full pl-7 font-mono text-sec max-sm:hidden">
                       {p.published && p.url ? (
                         <a href={p.url} target="_blank" rel="noreferrer">
                           {p.url.replace(/^https?:\/\//, "")}
@@ -137,7 +146,7 @@ function NewPage({ onClose }: { onClose: () => void }) {
       }}
     >
       <input
-        className="field w-48 font-mono"
+        className="field w-48 font-mono max-sm:w-full"
         placeholder="name, e.g. acme"
         aria-label="Name"
         value={slug}
@@ -146,7 +155,7 @@ function NewPage({ onClose }: { onClose: () => void }) {
         onChange={(e) => setSlug(e.target.value.toLowerCase())}
       />
       <input
-        className="field w-64"
+        className="field w-64 max-sm:w-full"
         placeholder="Title (default: the name)"
         aria-label="Title"
         value={title}

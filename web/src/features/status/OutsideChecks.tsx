@@ -11,13 +11,13 @@ import {
   MoreItem,
   MoreMenu,
   Scroll,
+  SectionHead,
   StateText,
 } from "../../ui/kit";
 import { AlertSetupHint } from "../alerts/SetupHint";
 import { AdvancedEdit, CheckHistory, DownFields } from "../uptime/Advanced";
 import { type DownSettings, defaultDown, downFlags } from "../uptime/data";
 import {
-  CheckUrl,
   checkState,
   IntervalEdit,
   LastProbe,
@@ -52,19 +52,19 @@ export function OutsideChecks() {
   const [added, setAdded] = useState<number | null>(null);
   return (
     <section aria-labelledby="outside-checks" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="outside-checks" className="font-semibold">
-          Outside checks
-        </h2>
-        <span className="text-mut">
-          Sites outside Dock, for components; down alerts go to your channels.
-        </span>
-        {admin && !adding && (
-          <span className="ml-auto">
-            <Button onClick={() => setAdding(true)}>Check a URL</Button>
-          </span>
-        )}
-      </div>
+      <SectionHead
+        id="outside-checks"
+        right={
+          admin &&
+          !adding && (
+            <Button small onClick={() => setAdding(true)}>
+              Check a URL
+            </Button>
+          )
+        }
+      >
+        Outside checks
+      </SectionHead>
       <AlertSetupHint about="down" />
       <datalist id="outside-check-statuses">
         <option value="200" />
@@ -80,7 +80,12 @@ export function OutsideChecks() {
           onCancel={() => setAdding(false)}
         />
       )}
-      {checks.length === 0 && !adding && <p className="text-mut">None.</p>}
+      {checks.length === 0 && !adding && (
+        <p className="text-mut">
+          No outside checks. Check a URL that Dock doesn't run, to be alerted
+          when it is down or to show it on a status page.
+        </p>
+      )}
       {checks.length > 0 && (
         <Scroll>
           <table className="w-full">
@@ -88,13 +93,13 @@ export function OutsideChecks() {
               <tr>
                 <th>State</th>
                 <th>URL</th>
-                <th>Every</th>
-                <th>Expects</th>
-                <th>Last 24 hours</th>
-                <th className="text-right">24h</th>
-                <th className="text-right">30d</th>
-                <th>Last probe</th>
-                <th>Used by</th>
+                <th className="max-sm:hidden">Every</th>
+                <th className="max-sm:hidden">Expects</th>
+                <th className="max-sm:hidden">Last 24 hours</th>
+                <th className="text-right max-sm:hidden">24h</th>
+                <th className="text-right max-sm:hidden">30d</th>
+                <th className="max-sm:hidden">Last probe</th>
+                <th className="max-sm:hidden">Used by</th>
                 <th>
                   <span className="sr-only">Actions</span>
                 </th>
@@ -142,10 +147,20 @@ function OutsideRow({
         <td>
           <StateText state={checkState(c.state)} />
         </td>
-        <td className="whitespace-nowrap" title={c.url}>
-          <CheckUrl url={c.url} />
+        <td className="w-full max-sm:whitespace-normal sm:max-w-0 sm:min-w-[200px]">
+          <span className="block font-mono break-all sm:truncate" title={c.url}>
+            {c.url.replace(/^https:\/\//, "").replace(/^([^/]+)\/$/, "$1")}
+          </span>
+          <span
+            className={`block text-xs sm:hidden ${p && !p.up ? "text-fail" : "text-mut"}`}
+          >
+            {p && c.uptime_24h !== undefined && (
+              <>{percent(c.uptime_24h)} in 24 h · </>
+            )}
+            <LastProbe check={c} />
+          </span>
         </td>
-        <td className="whitespace-nowrap">
+        <td className="whitespace-nowrap max-sm:hidden">
           {admin ? (
             <IntervalEdit
               check={c}
@@ -157,7 +172,7 @@ function OutsideRow({
             <span className="font-mono">{c.interval_seconds}s</span>
           )}
         </td>
-        <td className="whitespace-nowrap">
+        <td className="whitespace-nowrap max-sm:hidden">
           {admin ? (
             <StatusEdit
               check={c}
@@ -168,17 +183,21 @@ function OutsideRow({
             <span className="font-mono">{c.expect_status}</span>
           )}
         </td>
-        <td>
+        <td className="max-sm:hidden">
           <Strip series={c.series} />
         </td>
-        <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
-        <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
+        <td className="text-right font-mono max-sm:hidden">
+          {percent(c.uptime_24h)}
+        </td>
+        <td className="text-right font-mono max-sm:hidden">
+          {percent(c.uptime_30d)}
+        </td>
         <td
-          className={`min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
+          className={`min-w-[150px] whitespace-normal max-sm:hidden ${p && !p.up ? "text-fail" : "text-mut"}`}
         >
           <LastProbe check={c} />
         </td>
-        <td className="w-full min-w-[140px] whitespace-normal text-sec">
+        <td className="min-w-[140px] whitespace-normal text-sec max-sm:hidden">
           {usedBy(c) || <span className="text-mut">not used</span>}
         </td>
         <td className="w-px py-1 text-right whitespace-nowrap">
@@ -231,6 +250,21 @@ function OutsideRow({
       {advanced && (
         <tr>
           <td colSpan={10} className="whitespace-normal">
+            <span className="mb-2 flex flex-wrap items-center gap-2.5 text-sec sm:hidden">
+              Every
+              <IntervalEdit
+                check={c}
+                useUpdate={useUpdateOutsideCheck}
+                targetFlags="--outside"
+                floor={floor}
+              />
+              Expects
+              <StatusEdit
+                check={c}
+                useUpdate={useUpdateOutsideCheck}
+                targetFlags="--outside"
+              />
+            </span>
             <AdvancedEdit
               check={c}
               update={update}
@@ -282,14 +316,14 @@ function AddOutside({
       }}
     >
       <span className="flex flex-wrap items-end gap-2.5">
-        <label className="flex flex-col gap-1">
+        <label className="flex flex-col gap-1 max-sm:w-full">
           <span className="text-xs text-sec">URL</span>
           <input
             ref={focusOnMount}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://status.example.com/"
-            className={`field w-[320px] max-w-full font-mono ${control}`}
+            className={`field w-[320px] max-w-full font-mono max-sm:w-full ${control}`}
           />
         </label>
         <label

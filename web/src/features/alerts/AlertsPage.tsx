@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { createContext, useContext, useState } from "react";
 import { useIsAdmin } from "../../data/queries";
+import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { since } from "../../ui/format";
 import {
@@ -83,6 +85,7 @@ export function AlertLists({
 }) {
   const kept = (alerts: Alert[]) =>
     skip ? alerts.filter((a) => !skip(a)) : alerts;
+  const org = useOrg();
   const open = kept(useOpenAlerts(scope));
   const recent = useAllAlerts(scope);
   const [shown, setShown] = useState(false);
@@ -90,11 +93,26 @@ export function AlertLists({
   const older = useOlderAlerts(scope, more);
   const resolved = kept(older.data ?? recent)
     .filter((a) => a.resolved_at)
+    .sort((a, b) => (b.resolved_at ?? "").localeCompare(a.resolved_at ?? ""))
     .slice(0, more ? MAX : HISTORY);
   return (
     <Scope.Provider value={scope}>
       <section aria-labelledby="open">
-        <SectionHead id="open" aside={open.length > 0 && open.length}>
+        <SectionHead
+          id="open"
+          aside={open.length > 0 && open.length}
+          right={
+            scope === "org" && (
+              <Link
+                to="/$org/settings/alerts"
+                params={{ org }}
+                className="btn sm"
+              >
+                Where alerts go
+              </Link>
+            )
+          }
+        >
           {title}
         </SectionHead>
         {open.length > 0 ? (
@@ -110,7 +128,7 @@ export function AlertLists({
             aside={!shown && resolved.length}
             right={
               <>
-                {shown && !more && (
+                {shown && !more && recent.length >= HISTORY && (
                   <Act
                     small
                     cli={`dock alerts --all --limit ${MAX}${scopeFlag(scope)}`}

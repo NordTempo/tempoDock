@@ -32,7 +32,7 @@ export function AlertTable({
 }) {
   return (
     <Panel>
-      <table>
+      <table className="max-sm:block">
         <thead className="sr-only">
           <tr>
             <th>Severity</th>
@@ -42,7 +42,7 @@ export function AlertTable({
             <th>Actions</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {alerts.map((a) => (
             <AlertRow
               key={a.id}
@@ -72,13 +72,16 @@ function AlertRow({
   const resolve = useResolveAlert();
   const tone = a.resolved_at ? "text-mut" : toneText[severityTone[a.severity]];
   const { text, cli } = alertText(a);
+  const age = a.resolved_at
+    ? `${since(a.resolved_at)} ago`
+    : `open ${since(a.opened_at)}`;
   return (
-    <tr>
+    <tr className="max-sm:grid max-sm:grid-cols-[24px_minmax(0,1fr)] max-sm:border-b max-sm:border-soft max-sm:pb-2 max-sm:[&>td]:border-0">
       <td className={`w-0 py-2 whitespace-nowrap ${tone}`} title={a.severity}>
         <Glyph char={a.severity === "critical" ? "✕" : "▲"} />
         <span className="sr-only">{a.severity}</span>
       </td>
-      <td className="w-full min-w-[240px] py-2 whitespace-normal">
+      <td className="w-full py-2 whitespace-normal sm:min-w-[240px]">
         {a.title}
         {a.count > 1 && <span className="text-mut"> {a.count} times</span>}
         {text && (
@@ -96,12 +99,14 @@ function AlertRow({
             Clear since {ago(a.cleared_at)}, resolves once it stays clear
           </span>
         )}
+        <span className="mt-0.5 block text-xs text-mut sm:hidden">
+          {where(a) && <span className="font-mono">{where(a)} · </span>}
+          {age}
+        </span>
       </td>
-      <td className="py-2 pr-7 font-mono text-mut">{where(a)}</td>
-      <td className="py-2 whitespace-nowrap text-mut">
-        {a.resolved_at ? `${since(a.resolved_at)} ago` : since(a.opened_at)}
-      </td>
-      <td className="py-1.5 text-right">
+      <td className="py-2 pr-7 font-mono text-mut max-sm:hidden">{where(a)}</td>
+      <td className="py-2 whitespace-nowrap text-mut max-sm:hidden">{age}</td>
+      <td className="py-1.5 text-right max-sm:col-start-2 max-sm:p-0 max-sm:text-left">
         <span className="inline-flex items-center gap-2 whitespace-nowrap">
           <ErrorText error={resolve.error} />
           <AlertLink alert={a} className="btn sm no-underline" title={cli} />
