@@ -145,7 +145,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 	}
 	res, err := restic.ParseBackup(out)
 	if err != nil {
-		return res, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
+		return res, fmt.Errorf("%w%s", err, jobrun.WithOutput(maskJob(spec.Env, out)))
 	}
 	return res, nil
 }

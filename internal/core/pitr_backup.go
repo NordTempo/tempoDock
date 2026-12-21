@@ -171,11 +171,11 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pr st
 	}
 	res, err := restic.ParseBackup(out)
 	if err != nil {
-		return walarchive.Base{}, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
+		return walarchive.Base{}, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(log))
 	}
 	base, err := walarchive.ParseBase(out)
 	if err != nil {
-		return base, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
+		return base, res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(log))
 	}
 	return base, res, log, nil
 }
