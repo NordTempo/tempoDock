@@ -4,7 +4,7 @@ summary = "Collaborative Markdown notes, edited live together"
 category = "docs"
 website = "https://hedgedoc.org"
 license = "AGPL-3.0"
-revision = 2
+revision = 3
 main = "app"
 domain = true
 private = true
@@ -12,7 +12,7 @@ notes = "Register with email and password. CMD_ALLOW_ANONYMOUS=false keeps peopl
 
 [[services]]
   name = "app"
-  image = "quay.io/hedgedoc/hedgedoc:1.12.3-alpine@sha256:535ae0664a88bdf9017ab2bb4a1b35808509d1be64c75f1b843f4242f3d96a8d"
+  image = "quay.io/hedgedoc/hedgedoc:1.12.3-alpine@sha256:e191931cc628de2c449d656f3ad48d19e170213c2c9eddb5d45d94d91f3b873c"
   track = '^\d+\.\d+\.\d+-alpine$'
   port = 3000
   health_check_path = "/_health"
