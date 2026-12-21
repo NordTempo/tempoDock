@@ -257,15 +257,15 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   runners time the workload about as fast as the baseline's machine but
   tight, allocation-free loops 1.5-2.8x slower (`BenchmarkDrainEnqueue`
   14 ns there, 5 ns on the dev VM), so after CI moved to them (#344)
-  the same nine rows warned on every pull request. So on shared runners
-  (`-soft-timing`) a benchmark still over its timing budget is also timed
-  at the base revision (`-base-rev`, CI's `HEAD^1`) in a temporary
-  worktree on the same runner, and its time is judged against that: it
-  warns only when the change made it slower. A local `make perf` keeps to
-  the baseline, and so does the nightly run on the dev VM
-  (`e2e/nightly.sh`, which reports a failure like a scenario's): a
-  slowdown spread over several changes shows within a day. The speed row
-  names the runner's CPU.
+  the same nine rows warned on every pull request. So a benchmark over
+  its timing budget is also timed at the base revision (`-base-rev`) in a
+  temporary worktree on the same machine, and its time is judged against
+  that: it is over only when the code got slower. The base is `HEAD^1` in
+  CI, `origin/main` for a local `make perf`, and the commit that last
+  recorded the baseline for the nightly run on the dev VM
+  (`e2e/nightly.sh`, which reports a failure like a scenario's), so a
+  slowdown spread over several changes since then shows within a day. The
+  speed row names the machine's CPU.
   Benchmarks named `parallel=` depend on core count, and those named
   `io=` (a `b.Run("io=files", ...)` around the loop) on the disk and
   other jobs' I/O; both are gated on allocations only. A benchmark whose

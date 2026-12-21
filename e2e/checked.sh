@@ -88,6 +88,8 @@ use_proxy_of "$P"
 out=$(dk_p template use memos --json 2>&1) || { fail "template use memos: $(tail -2 <<<"$out")"; exit 1; }
 dk_p service create db --template postgres >/dev/null || { fail "db not created"; exit 1; }
 HOST=$(api GET "$(svc_path "$P" "$S")/domains" | jq -r '.[0].hostname')
+check "memos starts behind Dock's login" wait_for 60 code_is "$HOST" / 401
+dk_p access public -s "$S" >/dev/null || fail "opening memos' domain"
 check "memos serves" wait_for 60 serves "$HOST"
 
 log "a volume backup, restored in place"

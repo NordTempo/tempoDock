@@ -163,21 +163,27 @@ device_login() {
 	return 1
 }
 
+# answers URL CODE waits up to a minute for URL to answer CODE through Caddy.
+answers() {
+	local host=${1#http://}
+	for _ in $(seq 60); do
+		[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "$host:80:$IP:80" "$1/") == "$2" ]] && return 0
+		sleep 1
+	done
+	echo "$1 doesn't answer $2" >&2
+	return 1
+}
+
 # template deploys a template with no --environment (the project's only
-# one) and checks the URL it prints serves through Caddy.
+# one) and checks the URL it prints asks for Dock's login, and serves
+# through Caddy once it is opened as the template's notes say.
 template() {
-	local out url host
+	local out url
 	laptop project create fresh >/dev/null || return 1
 	out=$(laptop template use memos -p fresh 2>&1) || { echo "$out" >&2; return 1; }
 	url=$(grep -Eo "http://[a-z0-9.-]+\.$NAME\.test" <<<"$out" | head -1)
 	[[ -n $url ]] || { echo "no URL printed: $out" >&2; return 1; }
-	host=${url#http://}
-	for _ in $(seq 60); do
-		[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "$host:80:$IP:80" "$url/") == 200 ]] && APP=$url && return 0
-		sleep 1
-	done
-	echo "$url doesn't answer 200" >&2
-	return 1
+	answers "$url" 401 && laptop access public -p fresh -s memos >/dev/null && answers "$url" 200 && APP=$url
 }
 
 domain() {

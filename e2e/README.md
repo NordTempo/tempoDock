@@ -113,7 +113,9 @@ GitHub's runners):
 
 It holds `/tmp/dock-heavy.lock` from the build to the last scenario
 (waiting up to 90 minutes for it), skips the night when less than 8 GB of
-RAM is free, and caps the whole cycle at 4 hours.
+RAM is free, and caps the whole cycle at 4 hours. When less than 15 GB of
+disk is free it stops with one failure, `host/disk`, instead of failing
+every scenario after it.
 
 **Results.** Everything goes to `~/.cache/dock-nightly/<date>/`:
 `nightly.log`, one log per step (`perf-bench`, `build`, `up`, `update`, ...) and per

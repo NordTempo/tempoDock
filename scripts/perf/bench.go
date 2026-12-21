@@ -180,7 +180,7 @@ func checkBench(o options, t *table) error {
 	if len(again) > 0 {
 		pattern := "^(" + strings.Join(funcs, "|") + ")$"
 
-		if o.softTiming && o.baseRev != "" {
+		if o.baseRev != "" {
 			fmt.Fprintf(os.Stderr, "perf: timing benchmarks over budget at %s too: %s in %s\n", o.baseRev, pattern, strings.Join(again, " "))
 			br, name, err := benchAtRev(o, o.baseRev, again, pattern)
 			if err != nil {

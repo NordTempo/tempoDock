@@ -50,6 +50,7 @@ export DOCK_URL=http://127.0.0.1:9 DOCK_TOKEN=none DOCK_CONTEXT=
 export E2E_SLOT=e2e-nightly E2E_SUBNET=10.250.251.0/24 E2E_VM_MEMORY=${NIGHTLY_VM_MEMORY:-5g}
 NODES=2
 MIN_FREE_GB=${NIGHTLY_MIN_FREE_GB:-8}  # MemAvailable needed to start
+MIN_DISK_GB=${NIGHTLY_MIN_DISK_GB:-15} # disk that must stay free, for Docker and the logs
 MAX_RUNTIME=${NIGHTLY_MAX_RUNTIME:-4h} # the whole cycle, teardown excluded
 LOCK_WAIT=${NIGHTLY_LOCK_WAIT:-5400}   # seconds to wait for /tmp/dock-heavy.lock
 SCENARIO_TIMEOUT=45m
@@ -138,6 +139,7 @@ inner() {
 	export TMPDIR=$HOME_DIR/tmp GOTMPDIR=$HOME_DIR/tmp
 	mkdir -p "$TMPDIR"
 	nightly_key || die "can't make the nightly signing key"
+	disk_left || return 1
 	# Timing budgets enforced, as on a quiet machine (the heavy lock is
 	# held); a failure is reported like a scenario's, and the night goes on.
 	((${#ONLY[@]})) || step perf-bench perf_bench
@@ -153,7 +155,7 @@ inner() {
 	[[ $DOCK_URL == http://10.250.251.* ]] || die "refusing: $DOCK_URL isn't the nightly slot"
 	source e2e/lib.sh
 	step update update_with_soak "$nv" || return 1
-	scenarios
+	scenarios || return 1
 	# The build installed fresh on bare Debian and Ubuntu servers of their
 	# own (slot e2e-nightly-fresh), piped as the README says.
 	step fresh-install env E2E_RELEASE_DIR="$RUN_DIR/release/$nv" DOCK_TRUSTED_KEYS="$(nightly_pub)" \
@@ -190,6 +192,19 @@ step() {
 	return $rc
 }
 
+# disk_left fails, with one host/disk row that says so, once Docker's or
+# the logs' disk has less than MIN_DISK_GB free: whatever ran next would
+# fail for want of space, not for a bug, and results couldn't be written.
+disk_left() {
+	local free
+	free=$(df --output=avail -BG "$(docker info -f '{{.DockerRootDir}}')" "$RUN_DIR" | tail -n +2 | tr -dc '0-9\n' | sort -n | head -1)
+	((free >= MIN_DISK_GB)) && return 0
+	say "stopping: only ${free} GB of disk free, ${MIN_DISK_GB} needed"
+	docker system df >"$RUN_DIR/disk.log" 2>&1
+	result host/disk 1 0 disk.log
+	return 1
+}
+
 # result NAME RC SECONDS LOG records a row: pass, fail or timeout.
 result() {
 	local st=pass
@@ -200,10 +215,13 @@ result() {
 
 # perf_bench runs the Go benchmarks against the baseline with timing
 # budgets enforced, then repeats the rows over budget, so the report's
-# last lines of the log name them.
+# last lines of the log name them. A time over budget is judged against
+# the same benchmark at the commit that last recorded the baseline, timed
+# on this machine: every row exists there and needs no calibration.
 perf_bench() {
-	local out=$RUN_DIR/perf-bench.out rc
-	make perf-bench PERF_FLAGS="-base-rev ''" >"$out" 2>&1
+	local out=$RUN_DIR/perf-bench.out rc base
+	base=$(git log -1 --format=%H -- scripts/perf/baseline.json)
+	make perf-bench PERF_FLAGS="-base-rev $base" >"$out" 2>&1
 	rc=$?
 	cat "$out"
 	printf '\nover budget:\n'
@@ -318,7 +336,7 @@ $keys" || return 1
 }
 
 # scenarios runs SUITE (or the ones given), each in its own process and
-# log, skipping the quarantined ones.
+# log, skipping the quarantined ones. It fails only when the disk is full.
 scenarios() {
 	local s suite name t0 rc q list=("${ONLY[@]}")
 	((${#list[@]})) || list=("${SUITE[@]}")
@@ -338,6 +356,7 @@ scenarios() {
 			printf '%s\tquarantined\t0\t%s\n' "$s" "$q" >>"$RESULTS"
 			continue
 		fi
+		disk_left || return 1
 		say "scenario $s"
 		t0=$SECONDS
 		# Fresh hostnames per scenario need no state from another, except
@@ -347,6 +366,7 @@ scenarios() {
 		result "$s" "$rc" "$((SECONDS - t0))" "${s//\//-}.log"
 		((rc == 0)) || { say "$s failed ($rc)"; journals "${s//\//-}" "$((SECONDS - t0))"; }
 	done
+	return 0
 }
 
 # journals NAME SECONDS keeps what dock logged on every server of the slot
