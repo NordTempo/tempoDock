@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -224,7 +225,7 @@ func (c *Core) mountedVolumes(ctx context.Context, ss svcScope) ([]store.Volume,
 		return nil, err
 	}
 	return slices.DeleteFunc(vols, func(v store.Volume) bool {
-		return !slices.ContainsFunc(cfg.Mounts, func(m configMount) bool { return m.DockerName == v.DockerName })
+		return !slices.ContainsFunc(cfg.Mounts, func(m relconfig.Mount) bool { return m.DockerName == v.DockerName })
 	}), nil
 }
 

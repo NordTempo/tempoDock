@@ -5,9 +5,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/node"
-	"github.com/NordTempo/tempoDock/internal/repoconfig"
-	"github.com/NordTempo/tempoDock/internal/store"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 )
 
 func TestHealthCheckSettingsValidation(t *testing.T) {
@@ -101,77 +99,12 @@ func TestResolveConfigHealthCheckDefaults(t *testing.T) {
 	}
 
 	// dock.toml wins over the service's settings.
-	repo := &repoDeploy{HealthCheckIntervalSeconds: livenessOff, HealthCheckRetries: 7}
+	repo := &relconfig.Repo{HealthCheckIntervalSeconds: relconfig.LivenessOff, HealthCheckRetries: 7}
 	cfg, err = h.c.resolveConfig(h.ctx, h.store.Queries, ss, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HealthCheckInterval != livenessOff || cfg.HealthCheckRetries != 7 {
+	if cfg.HealthCheckInterval != relconfig.LivenessOff || cfg.HealthCheckRetries != 7 {
 		t.Fatalf("from dock.toml: %+v", cfg)
-	}
-}
-
-// TestHealthCheckOf: a deploy asks an unpublished Postgres template to
-// accept connections, and everything else what it asked before.
-func TestHealthCheckOf(t *testing.T) {
-	pg := healthCheckOf(releaseConfig{HealthPort: 5432, HealthKind: node.HealthPostgres, HealthCheckTimeout: 60})
-	if pg.Port != 5432 || pg.Kind != node.HealthPostgres {
-		t.Errorf("Postgres template: %+v", pg)
-	}
-	if hc := healthCheckOf(releaseConfig{HealthPort: 6379, HealthCheckTimeout: 60}); hc.Port != 6379 || hc.Kind != "" {
-		t.Errorf("another template: %+v", hc)
-	}
-	if hc := healthCheckOf(releaseConfig{Port: 8080, Published: true, HealthPort: 5432, HealthKind: node.HealthPostgres}); hc.Port != 0 || hc.Kind != "" {
-		t.Errorf("published service: %+v", hc)
-	}
-}
-
-func TestLiveness(t *testing.T) {
-	want := func(port int, path string) *node.LivenessCheck {
-		return &node.LivenessCheck{
-			Port: port, Path: path, Interval: 30 * time.Second, Timeout: 5 * time.Second, Retries: 3,
-			StartPeriod: 60 * time.Second, StartInterval: 2 * time.Second,
-		}
-	}
-	tests := []struct {
-		name string
-		cfg  releaseConfig
-		want *node.LivenessCheck
-	}{
-		// Zeros, as in a config sealed before the ongoing check existed.
-		{"published HTTP", releaseConfig{Port: 3000, Published: true, HealthCheckPath: "/up", HealthCheckTimeout: 60}, want(3000, "/up")},
-		{"published TCP", releaseConfig{Port: 8080, Published: true, HealthCheckTimeout: 60}, want(8080, "")},
-		{"template database", releaseConfig{Port: 8080, HealthPort: 5432, HealthCheckTimeout: 60}, want(5432, "")},
-		// The ongoing check of a Postgres template stays TCP (liveness).
-		{"Postgres template", releaseConfig{Port: 8080, HealthPort: 5432, HealthKind: node.HealthPostgres, HealthCheckTimeout: 60}, want(5432, "")},
-		// A published service never gets the kind: it is the port probe's.
-		{"published with a kind", releaseConfig{Port: 8080, Published: true, HealthPort: 5432, HealthKind: node.HealthPostgres, HealthCheckTimeout: 60}, want(8080, "")},
-		{"worker", releaseConfig{Port: 8080, HealthCheckTimeout: 60}, nil},
-		{"off", releaseConfig{Port: 3000, Published: true, HealthCheckInterval: livenessOff}, nil},
-		{"set", releaseConfig{
-			Port: 3000, Published: true, HealthCheckInterval: 1, HealthCheckProbeTimeout: 9, HealthCheckRetries: 4, HealthCheckStartPeriod: 20, HealthCheckTimeout: 60,
-		}, &node.LivenessCheck{Port: 3000, Interval: time.Second, Timeout: 9 * time.Second, Retries: 4, StartPeriod: 20 * time.Second, StartInterval: time.Second}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := liveness(tt.cfg)
-			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
-				t.Fatalf("got %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-// dock.toml's `health_check_interval = "off"` reaches the service settings
-// as -1, so the release gets no ongoing check.
-func TestRepoHealthCheckIntervalOff(t *testing.T) {
-	rc, err := repoconfig.Parse([]byte("[deploy]\nhealth_check_interval = \"off\"\nhealth_check_retries = 5\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var s store.Service
-	repoDeployOf(&rc).apply(&s)
-	if s.HealthCheckIntervalSeconds != livenessOff || s.HealthCheckRetries != 5 {
-		t.Fatalf("interval %d, retries %d; want %d, 5", s.HealthCheckIntervalSeconds, s.HealthCheckRetries, livenessOff)
 	}
 }

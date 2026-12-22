@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/errparse"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
@@ -31,9 +32,9 @@ type diagInput struct {
 	offline bool
 
 	pulled bool
-	cfg    releaseConfig
+	cfg    relconfig.Config
 
-	last   *releaseConfig
+	last   *relconfig.Config
 	health node.HealthFailure
 	exit   *apitypes.DiagnosisExit
 	pre    *apitypes.DiagnosisPreDeploy
@@ -76,7 +77,7 @@ const diagRun apitypes.DiagnosisKind = "run"
 // that exited with code after printing output, or "" when no rule
 // matched: the cause line of a failed run or job (ADR 0071, phase 3).
 // That it exited is not a cause, so exited never is one here.
-func runCause(cmd string, cfg releaseConfig, code int, output string) string {
+func runCause(cmd string, cfg relconfig.Config, code int, output string) string {
 	cfg.Cmd = cmd
 	in := diagInput{kind: diagRun, cfg: cfg, container: tailLines(output, diagContainerLines),
 		exit: &apitypes.DiagnosisExit{ExitCode: &code, MemoryLimitMB: cfg.MemoryMB}}

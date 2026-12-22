@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -54,7 +55,7 @@ type Run struct {
 	actor   Actor
 	ss      svcScope
 	rel     store.Release
-	cfg     releaseConfig
+	cfg     relconfig.Config
 	row     store.ServiceRun
 	job     *store.ServiceJob
 	once    sync.Once
@@ -222,7 +223,7 @@ func (c *Core) snapshotBeforeRun(ctx context.Context, a Actor, ss svcScope, cmd 
 	return &snap.ID, nil
 }
 
-func runVolumes(ss svcScope, cfg releaseConfig, want apitypes.RunVolumes) (apitypes.RunVolumes, error) {
+func runVolumes(ss svcScope, cfg relconfig.Config, want apitypes.RunVolumes) (apitypes.RunVolumes, error) {
 	_, database := dbtemplates.Of(ss.svc)
 	switch {
 	case want != "" && want != apitypes.VolumesNone && want != apitypes.VolumesRead && want != apitypes.VolumesWrite:

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -14,7 +15,7 @@ import (
 // removed once the file no longer has them. A release whose source had
 // no dock.toml (an image deploy) leaves them. A file job takes over a
 // UI job of its name; a file job's on or off is kept, it's the UI's.
-func (c *Core) syncRepoJobs(ctx context.Context, ss svcScope, cfg releaseConfig) {
+func (c *Core) syncRepoJobs(ctx context.Context, ss svcScope, cfg relconfig.Config) {
 	if cfg.Repo == nil || !cfg.Repo.JobsFromFile {
 		return
 	}
@@ -27,7 +28,7 @@ func (c *Core) syncRepoJobs(ctx context.Context, ss svcScope, cfg releaseConfig)
 	}
 }
 
-func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []repoJob) (bool, error) {
+func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []relconfig.Job) (bool, error) {
 	have, err := c.store.ListServiceJobs(ctx, ss.svc.ID)
 	if err != nil {
 		return false, err

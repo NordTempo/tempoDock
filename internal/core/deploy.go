@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -31,7 +32,7 @@ type deployment struct {
 	ss   svcScope
 	rel  store.Release
 	rt   node.Runtime
-	cfg  releaseConfig
+	cfg  relconfig.Config
 	log  *logWriter
 	spec releaseSpec
 
@@ -244,9 +245,9 @@ func (d *deployment) run(ctx context.Context) error {
 	}
 
 	d.setStatus(ctx, apitypes.ReleaseHealthChecking)
-	hc := healthCheckOf(d.cfg)
+	hc := d.cfg.HealthCheck(healthGrace)
 	if err := d.rt.HealthCheck(ctx, ctr, hc); err != nil {
-		return step(apitypes.CodeHealthCheckFailed, "health check failed (%s, timeout %s): %w", healthWhat(d.cfg, hc), hc.Timeout, err)
+		return step(apitypes.CodeHealthCheckFailed, "health check failed (%s, timeout %s): %w", d.cfg.HealthWhat(hc), hc.Timeout, err)
 	}
 	d.event(ctx, "Health check passed")
 	return d.cutover(ctx)
@@ -336,35 +337,6 @@ func (d *deployment) waitForMove(ctx context.Context) error {
 		d.rel.HostPort = port
 		return q.MoveReleaseServing(ctx, store.MoveReleaseServingParams{HostPort: port, ContainerID: d.rel.ContainerID, ID: d.rel.ID})
 	})
-}
-
-// healthCheckOf is the check a release's new container must pass before
-// it gets traffic: a deploy's, and a moved environment's (ADR 0053).
-func healthCheckOf(cfg releaseConfig) node.HealthCheck {
-	hc := node.HealthCheck{
-		Path:     cfg.HealthCheckPath,
-		Timeout:  time.Duration(cfg.HealthCheckTimeout) * time.Second,
-		Interval: time.Second,
-		Grace:    min(healthGrace, time.Duration(cfg.HealthCheckTimeout)*time.Second),
-	}
-	if !cfg.Published {
-		hc.Port, hc.Kind = cfg.HealthPort, cfg.HealthKind
-	}
-	return hc
-}
-
-func healthWhat(cfg releaseConfig, hc node.HealthCheck) string {
-	switch {
-	case hc.Path != "":
-		return "HTTP check on " + hc.Path
-	case hc.Port != 0 && hc.Kind == node.HealthPostgres:
-		return "PostgreSQL must accept connections on port " + strconv.Itoa(hc.Port) + " in the environment network"
-	case hc.Port != 0:
-		return "TCP check on port " + strconv.Itoa(hc.Port) + " in the environment network"
-	case !cfg.Published:
-		return "container must stay running"
-	}
-	return "TCP check on port " + strconv.Itoa(cfg.Port)
 }
 
 func (d *deployment) image(ctx context.Context) (string, error) {
@@ -863,7 +835,7 @@ func (c *Core) labels(ss svcScope, releaseID int64) node.Labels {
 	return ss.public().Labels(c.install, releaseID)
 }
 
-func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) node.ContainerSpec {
+func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg relconfig.Config) node.ContainerSpec {
 	image := rel.ImageRef
 	if rel.ImageID != "" {
 
@@ -892,37 +864,10 @@ func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) 
 	for _, m := range cfg.Mounts {
 		spec.Mounts = append(spec.Mounts, node.Mount{Volume: m.DockerName, Path: m.Path})
 	}
-	spec.Health = liveness(cfg)
+	spec.Health = cfg.Liveness()
 	c.addTracing(&spec, ss, rel)
 	c.addArchiving(&spec, ss)
 	return spec
-}
-
-// livenessStartInterval is how often the ongoing check probes during its
-// start period, so a healthy start is seen quickly (ADR 0043).
-const livenessStartInterval = 2 * time.Second
-
-func liveness(cfg releaseConfig) *node.LivenessCheck {
-	if cfg.HealthCheckInterval == livenessOff {
-		return nil
-	}
-	lc := node.LivenessCheck{
-		Interval:    time.Duration(cmp.Or(cfg.HealthCheckInterval, defaultLivenessInterval)) * time.Second,
-		Timeout:     time.Duration(cmp.Or(cfg.HealthCheckProbeTimeout, defaultProbeTimeout)) * time.Second,
-		Retries:     cmp.Or(cfg.HealthCheckRetries, defaultLivenessRetries),
-		StartPeriod: time.Duration(cmp.Or(cfg.HealthCheckStartPeriod, cfg.HealthCheckTimeout)) * time.Second,
-	}
-	lc.StartInterval = min(livenessStartInterval, lc.Interval)
-	switch {
-	case cfg.Published:
-		lc.Port, lc.Path = cfg.Port, cfg.HealthCheckPath
-	case cfg.HealthPort != 0:
-
-		lc.Port = cfg.HealthPort
-	default:
-		return nil
-	}
-	return &lc
 }
 
 // keepData removes the container of a release that went live: its
