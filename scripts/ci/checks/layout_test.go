@@ -44,7 +44,7 @@ const maxFileLines = 1500
 // bigFiles are the files over maxFileLines from before the cap, at their
 // size then. They may shrink, not grow; one under the cap leaves the list.
 var bigFiles = map[string]int{
-	"internal/node/fake/fake.go":                1816,
+	"internal/node/fake/fake.go":                1777,
 	"internal/apitypes/apitypes.go":             1804,
 	"internal/core/env_move.go":                 1714,
 	"internal/cli/analytics.go":                 1733,
