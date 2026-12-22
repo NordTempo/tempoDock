@@ -1376,10 +1376,16 @@ func TestMoveEnvironmentOverMemory(t *testing.T) {
 	p.configure(p.ids["cp"], poolServer{"cp", true, true, 1})
 	p.createService("staging", "big", apitypes.CreateServiceRequest{MemoryMB: 2048})
 	req := apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}
-	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "--over-memory") {
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "dock env move staging -p shop --to "+req.To+" --over-memory") {
 		t.Fatalf("without over_memory: %v", err)
 	}
 	req.OverMemory = true
+	// Everything else is still checked.
+	p.rt.SetHostStats(node.HostStats{Disks: []node.Disk{{Total: 40 << 30, Used: 40 << 30}}})
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "disk") {
+		t.Fatalf("a full disk: %v", err)
+	}
+	p.rt.SetHostStats(node.HostStats{Disks: []node.Disk{{Total: 40 << 30, Used: 1 << 30}}})
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); err != nil {
 		t.Fatal(err)
 	}
