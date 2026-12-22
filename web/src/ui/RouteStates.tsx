@@ -308,8 +308,7 @@ export function NotFound() {
         </p>
         <p className="text-mut">
           It may have been renamed, archived or removed, or the link has a typo.
-          {m.kind === "project" &&
-            " Archived projects are under Archived in the sidebar."}
+          {m.kind === "project" && " Archived projects are listed in Settings."}
         </p>
         <div className="mt-2 flex gap-2">
           <a href={up} className="btn pri">
