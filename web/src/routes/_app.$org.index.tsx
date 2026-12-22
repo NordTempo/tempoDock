@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -11,26 +11,31 @@ import { AlertTable } from "../features/alerts/AlertTable";
 import { useOrgOpenAlerts } from "../features/alerts/data";
 import { canCreateProject } from "../features/create/access";
 import { openCreate } from "../features/create/open";
-import { Board } from "../features/overview/Board";
-import { boardProject, byUrgency } from "../features/overview/boardData";
+import { byUrgency, homeProject } from "../features/overview/homeData";
+import { ProjectMaps } from "../features/overview/ProjectMaps";
 import { useOrg } from "../shell/location";
 import { cliInstallLine } from "../ui/cliInstall";
-import { plural } from "../ui/format";
 import { Button, CopyButton, Page, PageBar } from "../ui/kit";
 
-// An organization's home ("/" lands here too), Projects in the top bar:
-// every project as a cell on a board, worst first, each with what needs
-// someone there and the button to it; alerts about no project (servers,
-// updates) above it. Errors and status pages have their own views in the
-// top bar. With no projects yet, it offers to create one or says how to
+// An organization's home ("/" lands here too), Projects in the menu: every
+// project as a small map of its services, worst first, with what needs
+// someone beside its name; alerts about no project (servers, updates)
+// above them. With no projects yet, it offers to create one or says how to
 // deploy from a terminal.
 export const Route = createFileRoute("/_app/$org/")({
   loader: async ({ context: { queryClient } }) => {
     const projects = await queryClient.ensureQueryData(queries.projects());
     await Promise.allSettled(
-      projects.map((p) =>
-        queryClient.ensureQueryData(queries.overview(p.name)),
-      ),
+      projects.map(async ({ name: project }) => {
+        const overview = await queryClient.ensureQueryData(
+          queries.overview(project),
+        );
+        const { environment } = homeProject(overview, []);
+        if (environment)
+          await queryClient.prefetchQuery(
+            queries.serviceLinks({ project, environment }),
+          );
+      }),
     );
   },
   component: Home,
@@ -39,14 +44,12 @@ export const Route = createFileRoute("/_app/$org/")({
 const FILTER_FROM = 12;
 
 function Home() {
-  const org = useOrg();
   const projects = useProjects();
   const canCreate = canCreateProject(useSession());
   const overviews = useQueries({
     queries: projects.map((p) => queries.overview(p.name)),
   });
   const alerts = useOrgOpenAlerts();
-  const traffic = useQuery(queries.projectsTraffic()).data;
   const [filter, setFilter] = useState("");
   if (projects.length === 0) return <NoProjects />;
   const names = new Set(projects.map((p) => p.name));
@@ -55,39 +58,20 @@ function Home() {
   const ranked = overviews
     .flatMap((q) => (q.data ? [q.data] : []))
     .map((o) =>
-      boardProject(
+      homeProject(
         o,
         alerts.filter((a) => a.project === o.project.name),
       ),
     )
     .sort(byUrgency);
-  const need = ranked.filter((p) => p.alerts.length > 0 || p.rank === 4).length;
   const q = projects.length >= FILTER_FROM ? filter.trim().toLowerCase() : "";
   const shown = q
     ? ranked.filter((p) => p.overview.project.name.toLowerCase().includes(q))
     : ranked;
-  const lines = traffic && {
-    since: Date.parse(traffic.since),
-    projects: new Map(
-      (traffic.projects ?? []).map((t) => [t.project, t.requests ?? []]),
-    ),
-  };
   return (
     <>
       <PageBar
         title="Projects"
-        after={
-          <span className="text-mut">
-            {plural(projects.length, "project")} ·{" "}
-            {need > 0 ? (
-              <Link to="/$org/inbox" params={{ org }} className="text-warn">
-                {need} {need === 1 ? "needs" : "need"} you
-              </Link>
-            ) : (
-              <span className="text-ok">nothing needs you</span>
-            )}
-          </span>
-        }
         actions={
           <>
             {projects.length >= FILTER_FROM && (
@@ -113,7 +97,7 @@ function Home() {
           <AlertTable scope="org" alerts={elsewhere} resolvable brief />
         )}
         {shown.length > 0 ? (
-          <Board projects={shown} fold={!q} traffic={lines} />
+          <ProjectMaps projects={shown} />
         ) : (
           <p className="text-mut">No project matches “{filter}”.</p>
         )}

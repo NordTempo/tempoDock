@@ -3,13 +3,11 @@ import type { ProjectOverview, ServiceView } from "../../data/types";
 import type { Alert } from "../alerts/data";
 import { stages } from "./pipeline";
 
-// The Projects page as a board: a cell per project, worst first (the
-// quiet ones fold into lines, ./quiet.ts).
-
-/** A project with what its cell shows, ranked for the board's order. */
-export type BoardProject = {
+/** A project with what the Projects page shows of it, ranked for its order. */
+export type HomeProject = {
   overview: ProjectOverview;
-  /** The environment its cell lists: production, else the last lane. */
+  /** The environment its map shows: production, else the last lane. */
+  environment: string | undefined;
   services: ServiceView[];
   alerts: Alert[];
   staged: { environment: string; count: number } | undefined;
@@ -20,14 +18,14 @@ export type BoardProject = {
   rank: number;
 };
 
-/** A project's cell data from its overview and the org's open alerts. */
-export function boardProject(
+/** A project for the Projects page, from its overview and its open alerts. */
+export function homeProject(
   overview: ProjectOverview,
   alerts: Alert[],
-): BoardProject {
+): HomeProject {
   const { lanes } = stages(overview.environments);
   const all = overview.environments.flatMap((e) => e.services);
-  const services = lanes.at(-1)?.services ?? [];
+  const shown = lanes.at(-1);
   const pending = lanes.find((e) => e.pending_changes > 0);
   const deploying = all.some((s) => s.deploying);
   let last = 0;
@@ -48,7 +46,8 @@ export function boardProject(
           : 0;
   return {
     overview,
-    services,
+    environment: shown?.environment.name,
+    services: shown?.services ?? [],
     alerts,
     staged: pending && {
       environment: pending.environment.name,
@@ -61,5 +60,5 @@ export function boardProject(
 }
 
 /** Worst first, then the most recently deployed. */
-export const byUrgency = (a: BoardProject, b: BoardProject) =>
+export const byUrgency = (a: HomeProject, b: HomeProject) =>
   b.rank - a.rank || b.last - a.last;

@@ -153,12 +153,10 @@ it on its own, from when it also shipped as a standalone server.
   the columns that tell its rows apart and moves the rest under them;
   nothing you need sits off the right edge. Key hints are hidden and a
   window's close button says Close.
-- **Pages.** An organization's home is Projects: what needs you (the
-  first five alerts with their buttons, the rest a count into the
-  Inbox), then each project with something going on as a pipeline, its
-  services by environment with what lies between two (same image,
-  settings that differ, an image that failed there), the quiet
-  ones a row each, then recent deploys; a project page
+- **Pages.** An organization's home is Projects: alerts about no project,
+  then every project, worst first, as a small map of its production
+  services with the one thing that needs someone beside its name (past
+  seven services, three of them and how many more); a project page
   shows one environment at a time (the switch in its header): its
   problems, then a map of its services with a line from each to the ones
   it uses, only what needs a look coloured and named; on a phone a list.

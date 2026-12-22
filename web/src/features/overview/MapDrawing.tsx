@@ -23,14 +23,14 @@ const noteOf = (s: ServiceView) => {
 const pen = document.createElement("canvas").getContext("2d");
 
 /** How wide `text` is in the page's font at `size` pixels. */
-function textWidth(text: string, size: number) {
+export function textWidth(text: string, size: number) {
   if (!pen) return text.length * size * 0.55;
   pen.font = `${size}px ${getComputedStyle(document.body).fontFamily}`;
   return pen.measureText(text).width;
 }
 
 /** A name's width on the map: its icon, itself, its note and room for a line to start. */
-const widthOf = (s: ServiceView) => {
+export const widthOf = (s: ServiceView) => {
   const note = noteOf(s);
   return Math.min(
     maxName,
@@ -65,6 +65,32 @@ export const toMapService = (s: ServiceView): MapService => ({
   front: s.domains.length > 0,
   data: holdsData(s),
 });
+
+/** The look of a service's link on a map: plain unless it needs a look. */
+export const serviceLinkClass = (s: ServiceView) =>
+  `flex min-w-0 items-center gap-2 hover:underline ${mapTone[serviceState(s).tone]}`;
+
+/** What a service's link on a map holds: its icon, name and, unless it's fine, its state. */
+export function ServiceName({
+  service: s,
+  links,
+}: {
+  service: ServiceView;
+  links: readonly Pick<ServiceLink, "from" | "to">[];
+}) {
+  const note = noteOf(s);
+  return (
+    <>
+      <Icon name={serviceIcon(s, links)} size={15} className="shrink-0" />
+      <span className="truncate">{s.service.name}</span>
+      {note ? (
+        <span className="shrink-0 text-xs">{note}</span>
+      ) : (
+        <span className="sr-only">, {serviceState(s).label}</span>
+      )}
+    </>
+  );
+}
 
 /** The width of each column's widest name. */
 function columnWidths(
@@ -182,19 +208,17 @@ export function MapDrawing({
         const { name, project, environment } = s.service;
         const at = places.get(name);
         if (!at) return null;
-        const state = serviceState(s);
-        const note = noteOf(s);
         return (
           <Link
             key={s.service.id}
             to="/$org/$project/$environment/$service"
             params={{ org, project, environment, service: name }}
-            title={state.label}
+            title={serviceState(s).label}
             onPointerEnter={() => onPoint?.(name)}
             onPointerLeave={() => onPoint?.(undefined)}
             onFocus={() => onFocus?.(name)}
             onBlur={() => onFocus?.(undefined)}
-            className={`absolute flex items-center gap-2 hover:underline ${mapTone[state.tone]} ${dim(name === lit || beside.has(name))}`}
+            className={`absolute ${serviceLinkClass(s)} ${dim(name === lit || beside.has(name))}`}
             style={{
               left: x(at),
               top: y(at) - nameHeight / 2,
@@ -202,13 +226,7 @@ export function MapDrawing({
               maxWidth: maxName,
             }}
           >
-            <Icon name={serviceIcon(s, links)} size={15} className="shrink-0" />
-            <span className="truncate">{name}</span>
-            {note ? (
-              <span className="shrink-0 text-xs">{note}</span>
-            ) : (
-              <span className="sr-only">, {state.label}</span>
-            )}
+            <ServiceName service={s} links={links} />
             {describe?.(name) && (
               <span className="sr-only">, {describe(name)}</span>
             )}
