@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -56,7 +57,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 	}
 	took := time.Since(start).Round(time.Second)
 	// How it ran, for a diagnosis (ADR 0071).
-	d.pre = &apitypes.DiagnosisPreDeploy{Command: cmd, DurationMS: time.Since(start).Milliseconds(), Tail: diagLines(tailLines(res.Output, diagPreDeployLines))}
+	d.pre = &apitypes.DiagnosisPreDeploy{Command: cmd, DurationMS: time.Since(start).Milliseconds(), Tail: diagnosis.Lines(diagnosis.Tail(res.Output, diagPreDeployLines))}
 	if err == nil {
 		d.pre.ExitCode = new(res.ExitCode)
 	}
@@ -67,7 +68,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 	case err != nil:
 		return step(apitypes.CodeDeployFailed, "pre-deploy command could not run: %w", d.c.nodeErr(d.ss.env.ServerID, err))
 	case res.ExitCode != 0:
-		if tail := lastLines(res.Output, preDeployTailLines); tail != "" {
+		if tail := diagnosis.LastLines(res.Output, preDeployTailLines); tail != "" {
 
 			if red, err := d.c.releaseRedactor(d.rel); err != nil {
 				d.c.log.Error("mask pre-deploy output", "release", d.rel.ID, "err", err)
@@ -157,20 +158,4 @@ func (c *Core) releaseJob(ss svcScope, rel store.Release, cfg relconfig.Config, 
 			NanoCPUs:    int64(cfg.CPUs * 1e9),
 		},
 	}
-}
-
-func lastLines(s string, n int) string {
-	s = strings.TrimRight(s, "\n")
-	if s == "" {
-		return ""
-	}
-	i := len(s)
-	for range n {
-		j := strings.LastIndexByte(s[:i], '\n')
-		if j < 0 {
-			return s
-		}
-		i = j
-	}
-	return s[i+1:]
 }

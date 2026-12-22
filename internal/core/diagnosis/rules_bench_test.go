@@ -1,4 +1,4 @@
-package core
+package diagnosis
 
 import (
 	"fmt"
@@ -17,15 +17,15 @@ func BenchmarkDiagnoseRules(b *testing.B) {
 	for i := range 30 {
 		env[fmt.Sprintf("VAR_%d", i)] = fmt.Sprintf("value-%d", i)
 	}
-	lines := make([]string, diagContainerLines)
+	lines := make([]string, ContainerLines)
 	for i := range lines {
 		lines[i] = fmt.Sprintf(`2026-11-10T14:01:%02dZ {"level":30,"time":1731247291000,"msg":"request completed","req":{"id":%d,"url":"/api/items"}}`, i%60, i)
 	}
 	lines[len(lines)-1] = `2026-11-10T14:01:59Z {"level":30,"msg":"Server listening at http://0.0.0.0:3000"}`
 	msg := "health check timed out after 1m0s: connect to 127.0.0.1:20001: connection closed, is the app listening on the container port?"
-	in := diagInput{service: "web", environment: "production", step: apitypes.ReleaseHealthChecking, code: apitypes.CodeHealthCheckFailed,
-		err: msg, health: node.ParseHealthFailure(msg), container: lines,
-		cfg: relconfig.Config{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512, Env: env}}
+	in := Input{Service: "web", Environment: "production", Step: apitypes.ReleaseHealthChecking, Code: apitypes.CodeHealthCheckFailed,
+		Err: msg, Health: node.ParseHealthFailure(msg), Container: lines,
+		Config: relconfig.Config{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512, Env: env}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if r := diagnose(&in); r.cause.Rule != "port_mismatch" {

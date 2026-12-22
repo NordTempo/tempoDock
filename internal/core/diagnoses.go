@@ -1,23 +1,15 @@
 package core
 
 import (
-	"bufio"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"os"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/redact"
-	"github.com/NordTempo/tempoDock/internal/core/relconfig"
+	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -25,17 +17,13 @@ import (
 // Deploy diagnoses (ADR 0071): when a release fails, deployment.fail
 // captures what explains it (captureContainer before its container goes,
 // then recordDiagnosis) and stores it as one bounded bundle, with the
-// likely cause from the rules in diagnose.go. Nothing runs while nothing
+// likely cause from internal/core/diagnosis. Nothing runs while nothing
 // fails: no timer, goroutine or cache. Log lines are stored as written
 // and masked when read, as logs are (logRedactor).
 
 const (
-	diagContainerLines = 60
 	diagBuildLines     = 40
 	diagPreDeployLines = 40
-	diagLineBytes      = 400
-
-	diagMaxBytes = 48 << 10
 
 	diagKeep = 20
 
@@ -75,36 +63,17 @@ func readContainer(ctx context.Context, rt node.Runtime, id string, memoryMB int
 		}
 		out.healthOutput = ctr.HealthOutput
 	}
-	lines, err := rt.Logs(ctx, id, node.LogOptions{Tail: diagContainerLines})
+	lines, err := rt.Logs(ctx, id, node.LogOptions{Tail: diagnosis.ContainerLines})
 	if err != nil {
 		return out
 	}
 	for l := range lines {
-		out.lines = append(out.lines, diagLogLine(l))
+		out.lines = append(out.lines, diagnosis.LogLine(l))
 	}
-	if n := len(out.lines); n > diagContainerLines {
-		out.lines = out.lines[n-diagContainerLines:]
+	if n := len(out.lines); n > diagnosis.ContainerLines {
+		out.lines = out.lines[n-diagnosis.ContainerLines:]
 	}
 	return out
-}
-
-func diagLogLine(l node.LogLine) string {
-	s := l.Time.UTC().Format(time.RFC3339) + " "
-	if l.Stream == "stderr" {
-		s += "[stderr] "
-	}
-	return cutLine(s + l.Text)
-}
-
-func cutLine(s string) string {
-	if len(s) <= diagLineBytes {
-		return s
-	}
-	i := diagLineBytes
-	for i > 0 && !utf8.RuneStart(s[i]) {
-		i--
-	}
-	return s[:i] + "…"
 }
 
 func (d *deployment) recordDiagnosis(ctx context.Context, code apitypes.ErrorCode, msg string, offline bool, cc containerCapture) {
@@ -134,22 +103,22 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 		ContainerTail: []apitypes.DiagnosisLine{}, BuildTail: []apitypes.DiagnosisLine{}, Errors: []apitypes.DiagnosisError{},
 		PreDeploy: d.pre,
 	}
-	in := diagInput{
-		kind: apitypes.DiagnosisRelease, service: d.ss.svc.Name, environment: d.ss.env.Name,
-		step: b.Failure.Step, code: code, err: msg, offline: offline,
-		pulled: apitypes.ReleaseSource(d.rel.Source) != apitypes.SourceUpload,
-		cfg:    d.cfg, exit: cc.exit, pre: d.pre, stalled: d.stalled, container: cc.lines,
-		build: tailFile(c.buildLogPath(d.rel.ID), diagBuildLines),
+	in := diagnosis.Input{
+		Kind: apitypes.DiagnosisRelease, Service: d.ss.svc.Name, Environment: d.ss.env.Name,
+		Step: b.Failure.Step, Code: code, Err: msg, Offline: offline,
+		Pulled: apitypes.ReleaseSource(d.rel.Source) != apitypes.SourceUpload,
+		Config: d.cfg, Exit: cc.exit, PreDeploy: d.pre, Stalled: d.stalled.forDiagnosis(), Container: cc.lines,
+		Build: diagnosis.TailFile(c.buildLogPath(d.rel.ID), diagBuildLines),
 	}
-	if in.inHealthCheck() {
-		in.health = node.ParseHealthFailure(msg)
-		b.Health = healthOf(d.cfg, in.health)
-		if in.health.Kind == node.HealthFailOOM && b.Failure.Exit != nil {
+	if in.InHealthCheck() {
+		in.Health = node.ParseHealthFailure(msg)
+		b.Health = diagnosis.HealthOf(d.cfg, in.Health)
+		if in.Health.Kind == node.HealthFailOOM && b.Failure.Exit != nil {
 			b.Failure.Exit.OOMKilled = true
 		}
-		if e := b.Failure.Exit; e != nil && e.Running && e.ExitCode == nil && in.health.Kind == node.HealthFailExited {
+		if e := b.Failure.Exit; e != nil && e.Running && e.ExitCode == nil && in.Health.Kind == node.HealthFailExited {
 
-			e.ExitCode = new(in.health.ExitCode)
+			e.ExitCode = new(in.Health.ExitCode)
 		}
 	}
 	last, err := c.lastGoodRelease(ctx, d.ss.svc.ID, d.rel.Number)
@@ -161,12 +130,12 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 		if err != nil {
 			return b, apitypes.DiagnosisCause{}, err
 		}
-		in.last = &lastCfg
+		in.Last = &lastCfg
 		b.LastGoodRelease = last.Number
-		b.Changes = releaseChanges(*last, lastCfg, d.rel, d.cfg)
+		b.Changes = diagnosis.Changes(*last, lastCfg, d.rel, d.cfg, commitOf(d.rel))
 	}
 
-	fillDiagnosis(&b, diagnose(&in), cc.lines, in.build)
+	in.Fill(&b)
 	if b.Errors, err = c.errorsAround(ctx, d.ss.svc.ID, d.rel.CreatedAt); err != nil {
 		return b, b.Cause, err
 	}
@@ -174,16 +143,6 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 		return b, b.Cause, err
 	}
 	return b, b.Cause, nil
-}
-
-func fillDiagnosis(b *apitypes.Diagnosis, res diagResult, container, build []string) {
-	b.Cause, b.AlsoMatched, b.Checked = res.cause, append(b.AlsoMatched, res.also...), append(b.Checked, res.checked...)
-	for i, l := range container {
-		b.ContainerTail = append(b.ContainerTail, apitypes.DiagnosisLine{Text: l, Matched: slices.Contains(res.matched, i)})
-	}
-	for _, l := range build {
-		b.BuildTail = append(b.BuildTail, apitypes.DiagnosisLine{Text: l})
-	}
 }
 
 func newDiagnosis(kind apitypes.DiagnosisKind, release int64, at time.Time) apitypes.Diagnosis {
@@ -218,7 +177,7 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 	}
 	exit.OOMKilled = exit.OOMKilled || st.OOMKilled
 	exit.Restarts = max(exit.Restarts, st.RestartCount)
-	in := diagInput{kind: kind, service: ss.svc.Name, environment: ss.env.Name, step: apitypes.ReleaseActive, cfg: cfg, exit: exit, container: cc.lines}
+	in := diagnosis.Input{Kind: kind, Service: ss.svc.Name, Environment: ss.env.Name, Step: apitypes.ReleaseActive, Config: cfg, Exit: exit, Container: cc.lines}
 	switch kind {
 	case apitypes.DiagnosisCrashLoop:
 		exit.ExitCode = new(st.ExitCode)
@@ -228,24 +187,24 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 		if cc.healthOutput != "" {
 			b.Failure.Error += ": " + cc.healthOutput
 		}
-		in.health = node.ParseHealthFailure(cc.healthOutput)
-		b.Health = &apitypes.DiagnosisHealth{Kind: "tcp", Port: in.port(), TimeoutSeconds: cfg.HealthCheckProbeTimeout,
-			Result: string(in.health.Kind), Status: in.health.Status}
+		in.Health = node.ParseHealthFailure(cc.healthOutput)
+		b.Health = &apitypes.DiagnosisHealth{Kind: "tcp", Port: in.Port(), TimeoutSeconds: cfg.HealthCheckProbeTimeout,
+			Result: string(in.Health.Kind), Status: in.Health.Status}
 		if cfg.HealthCheckPath != "" {
 			b.Health.Kind, b.Health.Path = "http", cfg.HealthCheckPath
 		}
 	default:
 	}
-	in.err = b.Failure.Error
+	in.Err = b.Failure.Error
 	b.Failure.Exit = exit
 	if last, err := c.lastGoodRelease(ctx, ss.svc.ID, rel.Number); err == nil && last != nil {
 		if lastCfg, err := c.openConfig(*last); err == nil {
-			in.last = &lastCfg
+			in.Last = &lastCfg
 			b.LastGoodRelease = last.Number
-			b.Changes = releaseChanges(*last, lastCfg, rel, cfg)
+			b.Changes = diagnosis.Changes(*last, lastCfg, rel, cfg, commitOf(rel))
 		}
 	}
-	fillDiagnosis(&b, diagnose(&in), cc.lines, nil)
+	in.Fill(&b)
 	if b.Errors, err = c.errorsAround(ctx, ss.svc.ID, at); err == nil {
 		b.Resources, err = c.resourcesBefore(ctx, ss.svc.ID, at, &rel)
 	}
@@ -261,21 +220,6 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 	return &apitypes.DiagnosisRef{ID: id, Kind: kind, Rule: b.Cause.Rule, Summary: b.Cause.Summary}
 }
 
-func healthOf(cfg relconfig.Config, f node.HealthFailure) *apitypes.DiagnosisHealth {
-	h := &apitypes.DiagnosisHealth{TimeoutSeconds: cfg.HealthCheckTimeout, Result: string(f.Kind), Status: f.Status}
-	switch {
-	case cfg.HealthCheckPath != "" && cfg.Published:
-		h.Kind, h.Path, h.Port = "http", cfg.HealthCheckPath, cfg.Port
-	case cfg.Published:
-		h.Kind, h.Port = "tcp", cfg.Port
-	case cfg.HealthPort != 0:
-		h.Kind, h.Port = "tcp", cfg.HealthPort
-	default:
-		h.Kind = "running"
-	}
-	return h
-}
-
 func (c *Core) lastGoodRelease(ctx context.Context, serviceID, number int64) (*store.Release, error) {
 	rows, err := c.store.ListReleases(ctx, store.ListReleasesParams{ServiceID: serviceID, Limit: 50})
 	if err != nil {
@@ -289,103 +233,6 @@ func (c *Core) lastGoodRelease(ctx context.Context, serviceID, number int64) (*s
 	return nil, nil
 }
 
-func releaseChanges(from store.Release, fromCfg relconfig.Config, to store.Release, toCfg relconfig.Config) *apitypes.DiagnosisChanges {
-	out := &apitypes.DiagnosisChanges{
-		Variables: apitypes.DiagnosisVariables{Added: []string{}, Removed: []string{}, Changed: []string{}},
-		Settings:  []apitypes.DiagnosisSetting{},
-	}
-	if from.ImageID != to.ImageID || from.ImageRef != to.ImageRef {
-		out.Image = &apitypes.DiagnosisImage{From: imageName(from), To: imageName(to), Commit: commitOf(to)}
-	}
-	for _, k := range slices.Sorted(maps.Keys(toCfg.Env)) {
-		old, had := fromCfg.Env[k]
-		switch {
-		case !had:
-			out.Variables.Added = append(out.Variables.Added, k)
-		case old != toCfg.Env[k] && !platformVar(k):
-			out.Variables.Changed = append(out.Variables.Changed, k)
-		}
-	}
-	for _, k := range slices.Sorted(maps.Keys(fromCfg.Env)) {
-		if _, has := toCfg.Env[k]; !has {
-			out.Variables.Removed = append(out.Variables.Removed, k)
-		}
-	}
-	set := func(name, a, b string) {
-		if a != b {
-			out.Settings = append(out.Settings, apitypes.DiagnosisSetting{Name: name, From: a, To: b})
-		}
-	}
-	set("port", strconv.Itoa(fromCfg.Port), strconv.Itoa(toCfg.Port))
-	set("start_command", cmp.Or(fromCfg.Cmd, "image default"), cmp.Or(toCfg.Cmd, "image default"))
-	set("health_check_path", cmp.Or(fromCfg.HealthCheckPath, "TCP"), cmp.Or(toCfg.HealthCheckPath, "TCP"))
-	set("health_check_timeout", fmt.Sprintf("%ds", fromCfg.HealthCheckTimeout), fmt.Sprintf("%ds", toCfg.HealthCheckTimeout))
-	set("memory", fmt.Sprintf("%d MB", fromCfg.MemoryMB), fmt.Sprintf("%d MB", toCfg.MemoryMB))
-	set("cpus", strconv.FormatFloat(fromCfg.CPUs, 'g', -1, 64), strconv.FormatFloat(toCfg.CPUs, 'g', -1, 64))
-	set("pre_deploy_command", cmp.Or(fromCfg.PreDeploy, "none"), cmp.Or(toCfg.PreDeploy, "none"))
-	set("volumes", mountsText(fromCfg.Mounts), mountsText(toCfg.Mounts))
-	return out
-}
-
-func platformVar(k string) bool { return k == "PORT" || strings.HasPrefix(k, "DOCK_") }
-
-func imageName(r store.Release) string {
-	id := strings.TrimPrefix(r.ImageID, "sha256:")
-	if len(id) > 12 {
-		id = id[:12]
-	}
-	if id == "" {
-		return r.ImageRef
-	}
-	return r.ImageRef + " (" + id + ")"
-}
-
-func mountsText(ms []relconfig.Mount) string {
-	if len(ms) == 0 {
-		return "none"
-	}
-	parts := make([]string, len(ms))
-	for i, m := range ms {
-		parts[i] = m.Volume + " at " + m.Path
-	}
-	return strings.Join(parts, ", ")
-}
-
-func tailFile(path string, n int) []string {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-	ring := make([]string, 0, n)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for sc.Scan() {
-		line := strings.TrimRight(sc.Text(), "\r")
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if len(ring) == n {
-			copy(ring, ring[1:])
-			ring = ring[:n-1]
-		}
-		ring = append(ring, cutLine(line))
-	}
-	return ring
-}
-
-func tailLines(s string, n int) []string {
-	t := lastLines(s, n)
-	if t == "" {
-		return []string{}
-	}
-	out := strings.Split(t, "\n")
-	for i, l := range out {
-		out[i] = cutLine(strings.TrimRight(l, "\r"))
-	}
-	return out
-}
-
 func (c *Core) errorsAround(ctx context.Context, serviceID int64, started time.Time) ([]apitypes.DiagnosisError, error) {
 	rows, err := c.store.ListServiceErrorIssues(ctx, store.ListServiceErrorIssuesParams{ServiceID: serviceID, State: 0, MaxRows: diagErrorsMax})
 	if err != nil {
@@ -397,7 +244,7 @@ func (c *Core) errorsAround(ctx context.Context, serviceID int64, started time.T
 		if r.LastSeen.Before(since) {
 			break
 		}
-		out = append(out, apitypes.DiagnosisError{ID: r.ID, Title: cutLine(r.Title), Count: r.Count, FirstRelease: r.FirstRelease})
+		out = append(out, apitypes.DiagnosisError{ID: r.ID, Title: diagnosis.Cut(r.Title), Count: r.Count, FirstRelease: r.FirstRelease})
 	}
 	return out, nil
 }
@@ -421,7 +268,7 @@ func (c *Core) resourcesBefore(ctx context.Context, serviceID int64, at time.Tim
 }
 
 func (c *Core) storeDiagnosis(ctx context.Context, serviceID, releaseID int64, b apitypes.Diagnosis, cause apitypes.DiagnosisCause) (int64, error) {
-	body, err := fitDiagnosis(&b)
+	body, err := diagnosis.Fit(&b)
 	if err != nil {
 		return 0, err
 	}
@@ -436,28 +283,6 @@ func (c *Core) storeDiagnosis(ctx context.Context, serviceID, releaseID int64, b
 		return q.TrimDiagnoses(ctx, store.TrimDiagnosesParams{ServiceID: serviceID, Keep: diagKeep})
 	})
 	return id, err
-}
-
-func fitDiagnosis(b *apitypes.Diagnosis) ([]byte, error) {
-	for {
-		body, err := json.Marshal(b)
-		if err != nil || len(body) <= diagMaxBytes {
-			return body, err
-		}
-		b.Truncated = true
-		switch {
-		case len(b.ContainerTail) > 10:
-			b.ContainerTail = b.ContainerTail[len(b.ContainerTail)/2:]
-		case len(b.BuildTail) > 0:
-			b.BuildTail = b.BuildTail[len(b.BuildTail)/2:]
-		case b.PreDeploy != nil && len(b.PreDeploy.Tail) > 0:
-			b.PreDeploy.Tail = b.PreDeploy.Tail[len(b.PreDeploy.Tail)/2:]
-		case len(b.ContainerTail) > 0:
-			b.ContainerTail = b.ContainerTail[1:]
-		default:
-			return body, nil
-		}
-	}
 }
 
 // ListDiagnoses lists a service's diagnoses, newest first, without their
@@ -519,7 +344,7 @@ func (c *Core) GetDiagnosis(ctx context.Context, a Actor, ref ServiceRef, id int
 		return b, err
 	}
 	b.Trace = c.failedTrace(ctx, ss, rel, b.CapturedAt)
-	maskDiagnosis(&b, red)
+	diagnosis.Mask(&b, red)
 	return b, nil
 }
 
@@ -541,28 +366,6 @@ func (c *Core) failedTrace(ctx context.Context, ss svcScope, rel store.Release, 
 		name = strings.TrimSpace(t.Method + " " + t.Route)
 	}
 	return &apitypes.DiagnosisTrace{ID: t.Trace.String(), At: time.UnixMicro(t.Start).UTC(), Name: name, HTTPStatus: t.HTTPStatus, DurationMS: ms(t.Duration)}
-}
-
-func maskDiagnosis(b *apitypes.Diagnosis, red *redact.Redactor) {
-	if red == nil {
-		return
-	}
-	mask := func(s *string) { *s, _ = red.Line(*s) }
-	lines := func(ls []apitypes.DiagnosisLine) {
-		for i := range ls {
-			mask(&ls[i].Text)
-		}
-	}
-	mask(&b.Failure.Error)
-	mask(&b.Cause.Detail)
-	if b.Trace != nil {
-		mask(&b.Trace.Name)
-	}
-	lines(b.ContainerTail)
-	lines(b.BuildTail)
-	if b.PreDeploy != nil {
-		lines(b.PreDeploy.Tail)
-	}
 }
 
 func (c *Core) diagnosisRefs(ctx context.Context, serviceID int64) (map[int64]*apitypes.DiagnosisRef, error) {

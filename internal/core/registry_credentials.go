@@ -160,16 +160,6 @@ func (c *Core) registryLogin(ctx context.Context, orgID int64, ref string) (node
 	return node.PullOptions{Username: row.Username, Password: string(secret)}, host, nil
 }
 
-func pullRefused(msg string) bool {
-	msg = strings.ToLower(msg)
-	for _, s := range []string{"unauthorized", "denied", "authentication required", "forbidden", "no basic auth credentials"} {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
-}
-
 func toRegistryCredential(r store.RegistryCredential) apitypes.RegistryCredential {
 	return apitypes.RegistryCredential{
 		Host: r.Host, Username: r.Username,
