@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -143,6 +144,38 @@ func TestSecondPrepareOfAQueryDoesNotWait(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("keeping the first statement waited for the second's connection")
 	}
+}
+
+// Callers that all use a query for the first time at once leave no more
+// spare statements than there are connections.
+func TestFirstUseByManyKeepsFewSpares(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newDataFixture(t)
+		var held []*sql.Conn
+		for range poolSize {
+			c, err := f.s.DB.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			held = append(held, c)
+		}
+		var wg sync.WaitGroup
+		for range 10 * poolSize {
+			wg.Go(func() {
+				if _, err := f.s.stmts.get(t.Context(), listOrgMembers); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		synctest.Wait()
+		for _, c := range held {
+			_ = c.Close()
+		}
+		wg.Wait()
+		if n := len(f.s.stmts.spare); n >= poolSize {
+			t.Errorf("%d spare statements, want fewer than %d", n, poolSize)
+		}
+	})
 }
 
 // Close waits for the prepare a transaction left running in the

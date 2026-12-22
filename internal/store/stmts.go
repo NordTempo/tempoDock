@@ -18,6 +18,8 @@ type stmts struct {
 
 	spare []*sql.Stmt
 
+	preparing chan struct{}
+
 	warming map[string]bool
 
 	closed bool
@@ -29,7 +31,7 @@ type stmts struct {
 var errStmtsClosed = errors.New("sql: database is closed")
 
 func newStmts(db *sql.DB) *stmts {
-	s := &stmts{db: db, m: map[string]*sql.Stmt{}, warming: map[string]bool{}}
+	s := &stmts{db: db, m: map[string]*sql.Stmt{}, warming: map[string]bool{}, preparing: make(chan struct{}, poolSize)}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	return s
 }
@@ -55,7 +57,19 @@ func (s *stmts) warm(query string) {
 	})
 }
 
+// get returns the query's statement, preparing it on first use. No more
+// callers prepare at once than there are connections, and the ones that
+// waited look again first, so a query has at most poolSize-1 spares.
 func (s *stmts) get(ctx context.Context, query string) (*sql.Stmt, error) {
+	if st := s.cached(query); st != nil {
+		return st, nil
+	}
+	select {
+	case s.preparing <- struct{}{}:
+		defer func() { <-s.preparing }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	if st := s.cached(query); st != nil {
 		return st, nil
 	}
