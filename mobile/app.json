@@ -10,7 +10,10 @@
     "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "com.nordtempo.dock",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.nordtempo.dock",
@@ -19,7 +22,12 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": ["android.permission.POST_NOTIFICATIONS"]
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -75,7 +83,15 @@
           "faceIDPermission": "Dock asks for Face ID before it approves, denies, rolls back or restarts anything."
         }
       ],
-      "expo-notifications"
-    ]
+      "expo-notifications",
+      "expo-font",
+      "expo-status-bar"
+    ],
+    "owner": "nordtempo",
+    "extra": {
+      "eas": {
+        "projectId": "1ea2e937-cce6-4fb0-b29d-e1432799f15c"
+      }
+    }
   }
 }
