@@ -78,7 +78,7 @@ func (h *harness) baseJobs() *int {
 	return n
 }
 
-func init() { offRetryDelay = time.Millisecond }
+func init() { pitr.OffRetryDelay = time.Millisecond }
 
 func setPITR(on bool, days int) apitypes.SetPITRRequest {
 	return apitypes.SetPITRRequest{Enabled: &on, Days: &days}
@@ -113,7 +113,7 @@ func TestPITROnOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	side, ok := h.rt.Sidecars()[archiverName(ss)]
+	side, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 	if !ok {
 		t.Fatal("no archiver")
 	}
@@ -155,7 +155,7 @@ func TestPITROnOff(t *testing.T) {
 	// It outlives the old container, which archives its last segment as
 	// it stops, and goes once the restart is live.
 	h.until("the archiver is removed", func() bool {
-		_, ok := h.rt.Sidecars()[archiverName(ss)]
+		_, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 		return !ok
 	})
 	if spec, _ := h.rt.Spec(h.ctr(db, 3)); strings.Contains(spec.Cmd, "archive") {
@@ -163,10 +163,10 @@ func TestPITROnOff(t *testing.T) {
 	}
 	// What follows an earlier release going active may get here only now:
 	// it starts no archiver again.
-	if _, on, err := h.c.keepArchiver(h.ctx, ss); on || err != nil {
+	if _, on, err := h.c.pitr.KeepArchiver(h.ctx, ss.public()); on || err != nil {
 		t.Fatalf("keeping the archiver after off: %v, %v", on, err)
 	}
-	if _, ok := h.rt.Sidecars()[archiverName(ss)]; ok {
+	if _, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]; ok {
 		t.Fatal("a late start brought the archiver back")
 	}
 }
@@ -237,7 +237,7 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := h.c.walConfig(h.ctx, ss.svc.ID, bases[0].WalGeneration)
+	cfg, err := h.c.pitr.Config(h.ctx, ss.svc.ID, bases[0].WalGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,26 +279,26 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 	if n := listedBut(pruning) - before; n != 0 {
 		t.Fatalf("%d bucket listings for a window that was read before", n)
 	}
-	_, err = h.c.planToTime(h.ctx, ss, gap)
+	_, err = h.c.pitr.PlanFor(h.ctx, ss.public(), gap)
 	if err == nil || !strings.Contains(err.Error(), "wasn't archived from "+end.UTC().Format(time.RFC3339)) ||
 		!strings.Contains(err.Error(), "it restores from "+bases[0].ConsistentAt.UTC().Format(time.RFC3339)+" to "+end.UTC().Format(time.RFC3339)+" and from ") {
 		t.Fatalf("a time in the gap: %v", err)
 	}
-	if plan, err := h.c.planToTime(h.ctx, ss, end); err != nil || plan.base.ID != bases[0].ID {
-		t.Fatalf("a time before the gap: base %d, %v", plan.base.ID, err)
+	if plan, err := h.c.pitr.PlanFor(h.ctx, ss.public(), end); err != nil || plan.Base.ID != bases[0].ID {
+		t.Fatalf("a time before the gap: base %d, %v", plan.Base.ID, err)
 	}
 
 	// Latest: nothing archived past the newest base backup yet refuses;
 	// then it is where that archive ends.
-	if _, err := h.c.latestRestorable(h.ctx, ss); err == nil || !strings.Contains(err.Error(), "try again in a minute") {
+	if _, err := h.c.pitr.Latest(h.ctx, ss.public()); err == nil || !strings.Contains(err.Error(), "try again in a minute") {
 		t.Fatalf("latest with nothing archived: %v", err)
 	}
-	cfg2, err := h.c.walConfig(h.ctx, ss.svc.ID, bases[1].WalGeneration)
+	cfg2, err := h.c.pitr.Config(h.ctx, ss.svc.ID, bases[1].WalGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys.Store(&[]string{walarchive.Key(cfg.Prefix, bases[0].WalStart, end), walarchive.Key(cfg2.Prefix, bases[1].WalStart, end2)})
-	if at, err := h.c.latestRestorable(h.ctx, ss); err != nil || !at.Equal(end2) {
+	if at, err := h.c.pitr.Latest(h.ctx, ss.public()); err != nil || !at.Equal(end2) {
 		t.Fatalf("latest = %v, %v; want %v", at, err, end2)
 	}
 	if _, err := h.c.RestoreLatest(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{ToLatest: true, ToTime: &end}); CodeOf(err) != apitypes.CodeValidation {
@@ -307,10 +307,10 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 
 	// The storage down: a refusal that says so, not an internal error.
 	srv.Close()
-	if _, err := h.c.planToTime(h.ctx, ss, end); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "can't be read (connection refused)") {
+	if _, err := h.c.pitr.PlanFor(h.ctx, ss.public(), end); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "can't be read (connection refused)") {
 		t.Fatalf("with the storage down: %v", err)
 	}
-	if _, err := h.c.latestRestorable(h.ctx, ss); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "can't be read (connection refused)") {
+	if _, err := h.c.pitr.Latest(h.ctx, ss.public()); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "can't be read (connection refused)") {
 		t.Fatalf("latest with the storage down: %v", err)
 	}
 }
@@ -358,7 +358,7 @@ func TestPITROffRestartFails(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, archiver := h.rt.Sidecars()[archiverName(ss)]
+			_, archiver := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 			spec, _ := h.rt.Spec(h.ctr(db, 2))
 			archives := strings.Contains(spec.Cmd, "archive_mode=on")
 			b, err := h.c.ServiceBackups(h.ctx, testSystem, db)
@@ -434,7 +434,7 @@ func TestPITROnWhileTheOffRestartRuns(t *testing.T) {
 		t.Fatalf("release 3: %s (%s)", rel.Status, rel.Error)
 	}
 	h.until("the archiver is removed", func() bool {
-		_, ok := h.rt.Sidecars()[archiverName(ss)]
+		_, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 		return !ok
 	})
 	row, err := h.c.store.GetPITR(h.ctx, ss.svc.ID)
@@ -466,7 +466,7 @@ func TestPITROnThatCantRestartChangesNothing(t *testing.T) {
 		t.Fatalf("on in a suspended org: %v", err)
 	}
 	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
-	_, archiver := h.rt.Sidecars()[archiverName(ss)]
+	_, archiver := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
 		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
 	}
@@ -520,7 +520,7 @@ func TestPITROffRowWriteFails(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, archiver = h.rt.Sidecars()[archiverName(ss)]
+		_, archiver = h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 		return r.Enabled, b.PITR.Enabled, archiver
 	}
 	if row, page, archiver := state(); !row || page || !archiver {
@@ -560,7 +560,7 @@ func TestPITRMoveDuringATurnOn(t *testing.T) {
 	if _, err := h.c.SetPITR(h.ctx, testSystem, db, setPITR(true, 7)); err != nil {
 		t.Fatal(err)
 	}
-	h.c.pitrAfterMove(h.ctx)
+	h.c.pitr.Moved(h.ctx)
 	h.untilNoFirstBase(ss)
 	stops()
 	if rel := h.wait(db, 2); rel.Status != apitypes.ReleaseActive {
@@ -599,7 +599,7 @@ func TestPITRMoveDuringAFailingDeploy(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.waitStatus(db, 3, apitypes.ReleaseHealthChecking)
-	h.c.pitrAfterMove(h.ctx)
+	h.c.pitr.Moved(h.ctx)
 	h.untilNoFirstBase(ss)
 	h.rt.FailHealthCheck(func(s node.ContainerSpec) error {
 		if s.Name == h.ctr(db, 3) {
@@ -638,7 +638,7 @@ func TestPITRMoveDuringAFailingTurnOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.waitStatus(db, 2, apitypes.ReleaseHealthChecking)
-	h.c.pitrAfterMove(h.ctx)
+	h.c.pitr.Moved(h.ctx)
 	h.untilNoFirstBase(ss)
 	h.rt.FailHealthCheck(func(s node.ContainerSpec) error {
 		if s.Name == h.ctr(db, 2) {
@@ -680,7 +680,7 @@ func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
 	}
 	h.rt.FailStop(nil)
 	h.until("the archiver is removed", func() bool {
-		_, ok := h.rt.Sidecars()[archiverName(ss)]
+		_, ok := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 		return !ok
 	})
 	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
@@ -696,7 +696,7 @@ func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
 	}
 
 	h.restart()
-	h.c.pitrAfterMove(h.ctx)
+	h.c.pitr.Moved(h.ctx)
 	h.untilNoFirstBase(ss)
 	if n, seen := bases.taken(), bases.nonArchiving(); n > 0 || len(seen) > 0 {
 		t.Fatalf("%d base backups, while %v didn't archive; want none", n, seen)
@@ -724,7 +724,7 @@ func TestPITRTurnWhileTheEnvironmentMoves(t *testing.T) {
 		t.Fatalf("on while the environment moves: %v", err)
 	}
 	_, rowErr := h.c.store.GetPITR(h.ctx, ss.svc.ID)
-	_, archiver := h.rt.Sidecars()[archiverName(ss)]
+	_, archiver := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 	if !store.IsNotFound(rowErr) || archiver || h.c.pitr.On(ss.svc.ID) {
 		t.Fatalf("after the refused turn-on: row %v, archiver %v, containers archive %v; want none", rowErr, archiver, h.c.pitr.On(ss.svc.ID))
 	}
@@ -858,7 +858,7 @@ func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := h.c.walConfig(h.ctx, ss.svc.ID, bases[0].WalGeneration)
+	cfg, err := h.c.pitr.Config(h.ctx, ss.svc.ID, bases[0].WalGeneration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +880,7 @@ func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
 	if w := window(); len(w.Ranges) != 1 || !w.Ranges[0].Through.Equal(end) || w.Through == nil || !w.Through.Equal(end) {
 		t.Fatalf("the window is %+v ending at %v, want one range to the old archive's end %v", w.Ranges, w.Through, end)
 	}
-	_, err = h.c.planToTime(h.ctx, ss, time.Now())
+	_, err = h.c.pitr.PlanFor(h.ctx, ss.public(), time.Now())
 	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "the base backup that opens the new one hasn't succeeded yet") ||
 		!strings.Contains(err.Error(), "until it has, it restores from "+bases[0].ConsistentAt.UTC().Format(time.RFC3339)+" to "+end.UTC().Format(time.RFC3339)) {
 		t.Fatalf("a time in the new archive: %v", err)
@@ -908,8 +908,8 @@ func TestStalledArchiverAlerts(t *testing.T) {
 	defer srv.Close()
 	h.rt.DialTo(strings.TrimPrefix(srv.URL, "http://"))
 
-	h.rt.SidecarHealth(archiverName(ss), node.HealthUnhealthy)
-	a := h.openAlert(pitrAlertKey(ss), true)
+	h.rt.SidecarHealth(pitr.ArchiverName(ss.public()), node.HealthUnhealthy)
+	a := h.openAlert(pitr.AlertKey(ss.public()), true)
 	if !strings.Contains(a.Message, "unarchived WAL takes 1.1 GB") || !strings.Contains(a.Message, "dock backup pitr off") {
 		t.Fatalf("alert = %s", a.Message)
 	}
@@ -917,8 +917,8 @@ func TestStalledArchiverAlerts(t *testing.T) {
 	if err != nil || b.PITR.Archiver == nil || b.PITR.Archiver.Healthy || b.PITR.Archiver.WaitingBytes != 70<<24 {
 		t.Fatalf("backups page: %+v, %v", b.PITR, err)
 	}
-	h.rt.SidecarHealth(archiverName(ss), node.HealthHealthy)
-	h.openAlert(pitrAlertKey(ss), false)
+	h.rt.SidecarHealth(pitr.ArchiverName(ss.public()), node.HealthHealthy)
+	h.openAlert(pitr.AlertKey(ss.public()), false)
 }
 
 // TestPITRSecretsStayWithDock: the archive's key and the bucket's secret
@@ -941,7 +941,7 @@ func TestPITRSecretsStayWithDock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	side := h.rt.Sidecars()[archiverName(ss)]
+	side := h.rt.Sidecars()[pitr.ArchiverName(ss.public())]
 	key := side.Env["DOCK_WAL_KEY"]
 	if len(key) != 2*walarchive.KeySize || side.Env["DOCK_WAL_SECRET_ACCESS_KEY"] != testS3Secret {
 		t.Fatalf("the archiver's environment lacks the key or the secret: %v", side.Env)
@@ -971,12 +971,12 @@ func TestPITRSecretsStayWithDock(t *testing.T) {
 	// A restore job's: its script and name hold none, its environment
 	// all (it runs Postgres for the recovery itself).
 	tpl, _ := dbtemplates.Of(ss.svc)
-	cfg, err := h.c.walConfig(h.ctx, ss.svc.ID, "g1")
+	cfg, err := h.c.pitr.Config(h.ctx, ss.svc.ID, "g1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now()
-	plan := pitrPlan{base: store.Backup{SnapshotID: "base0000snap", WalStart: "000000010000000000000003", WalSegmentBytes: walarchive.DefaultSegmentBytes, ConsistentAt: &at}, cfg: cfg, target: at}
+	plan := pitr.Plan{Base: store.Backup{SnapshotID: "base0000snap", WalStart: "000000010000000000000003", WalSegmentBytes: walarchive.DefaultSegmentBytes, ConsistentAt: &at}, Archive: cfg, Target: at}
 	if _, err := h.c.recoverJob(h.ctx, ss, tpl, plan, 99, "vol", map[string]string{"POSTGRES_USER": "postgres", "POSTGRES_PASSWORD": "pw"}); err != nil {
 		t.Fatal(err)
 	}

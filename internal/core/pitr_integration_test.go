@@ -16,6 +16,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
@@ -179,7 +180,7 @@ func TestIntegrationPointInTimeRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := c.walConfig(ctx, ss.svc.ID, row.Generation)
+	cfg, err := c.pitr.Config(ctx, ss.svc.ID, row.Generation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func noSecrets(t *testing.T, c *Core, docker *client.Client, src ServiceRef, dbs
 	if err != nil {
 		t.Fatal(err)
 	}
-	side, err := docker.ContainerInspect(ctx, archiverName(ss), client.ContainerInspectOptions{})
+	side, err := docker.ContainerInspect(ctx, pitr.ArchiverName(ss.public()), client.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -13,11 +12,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
-	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
-	"github.com/NordTempo/tempoDock/internal/walarchive"
 )
 
 // Restores to a time (ADR 0093): the newest base backup that ended by
@@ -25,119 +22,6 @@ import (
 // restore_command and recovery_target_time until it is promoted. Into a
 // new service like every database restore (ADR 0061), or explicitly in
 // place behind a safety snapshot (ADR 0047).
-
-type pitrPlan struct {
-	base   store.Backup
-	cfg    walarchive.Config
-	target time.Time
-}
-
-func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (pitrPlan, error) {
-	if target.After(now()) {
-		return pitrPlan{}, invalid("%s is in the future", target.UTC().Format(time.RFC3339))
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return pitrPlan{}, err
-	}
-	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
-	if err != nil {
-		return pitrPlan{}, err
-	}
-	var base *store.Backup
-	var earliest, next *time.Time
-	for i, b := range bases {
-		if b.ConsistentAt == nil || b.WalStart == "" || b.Repository != set.Repository {
-			continue
-		}
-		if earliest == nil {
-			earliest = b.ConsistentAt
-		}
-		switch {
-		case !b.ConsistentAt.After(target):
-			base = &bases[i]
-		case next == nil:
-			next = b.ConsistentAt
-		}
-	}
-	switch {
-	case base == nil && earliest == nil:
-		return pitrPlan{}, invalid("%s has no base backup to restore to a time from; point-in-time restore takes one when it is turned on (`dock backup pitr on`)", ss)
-	case base == nil:
-		return pitrPlan{}, invalid("the earliest time %s restores to is %s", ss, earliest.UTC().Format(time.RFC3339))
-	}
-	cfg, err := c.walConfig(ctx, ss.svc.ID, base.WalGeneration)
-	if err != nil {
-		return pitrPlan{}, err
-	}
-	ix, err := walarchive.List(ctx, cfg)
-	if err != nil {
-		return pitrPlan{}, c.archiveUnreadable(ss, err)
-	}
-	if err := ix.Reaches(base.WalStart, base.WalSegmentBytes, target); err != nil {
-
-		if cov, cerr := ix.Cover(base.WalStart, base.WalSegmentBytes); cerr == nil && cov.Last != "" && next != nil {
-			return pitrPlan{}, invalid("%s can't be restored to %s: it wasn't archived from %s to %s (point-in-time restore was off or started over); %s",
-				ss, target.UTC().Format(time.RFC3339), cov.Through.UTC().Format(time.RFC3339), next.UTC().Format(time.RFC3339), c.restorableText(ctx, ss, set, bases))
-		}
-
-		if cov, cerr := ix.Cover(base.WalStart, base.WalSegmentBytes); cerr == nil && cov.Last != "" {
-			if row, rerr := c.pitrRow(ctx, ss.svc.ID); rerr == nil && row.Enabled && row.Generation != base.WalGeneration {
-				return pitrPlan{}, invalid("%s can't be restored to %s: its archive started over after %s (an in-place restore, or point-in-time restore off and on) and the base backup that opens the new one hasn't succeeded yet (`dock backup list` shows it); until it has, %s",
-					ss, target.UTC().Format(time.RFC3339), cov.Through.UTC().Format(time.RFC3339), c.restorableText(ctx, ss, set, bases))
-			}
-		}
-		return pitrPlan{}, invalid("%s can't be restored to %s: %v", ss, target.UTC().Format(time.RFC3339), err)
-	}
-	return pitrPlan{base: *base, cfg: cfg, target: target}, nil
-}
-
-func (c *Core) restorableText(ctx context.Context, ss svcScope, set store.BackupSetting, bases []store.Backup) string {
-	row, _ := c.pitrRow(ctx, ss.svc.ID)
-	live, _ := c.archiverLive(ctx, ss, row.Enabled)
-	ranges := c.pitrRanges(ctx, ss, row, pitr.Generations(bases, set.Repository), live)
-	if len(ranges) == 0 {
-		return "pick a time before or after that"
-	}
-	parts := make([]string, len(ranges))
-	for i, r := range ranges {
-		parts[i] = "from " + r.From.UTC().Format(time.RFC3339) + " to " + r.Through.UTC().Format(time.RFC3339)
-	}
-	return "it restores " + strings.Join(parts, " and ")
-}
-
-func (c *Core) latestRestorable(ctx context.Context, ss svcScope) (time.Time, error) {
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
-	bases, err := c.store.ListPITRBases(ctx, ss.svc.ID)
-	if err != nil {
-		return time.Time{}, err
-	}
-	gens := pitr.Generations(bases, set.Repository)
-	if len(gens) == 0 {
-		return time.Time{}, invalid("%s has no base backup to restore to a time from; point-in-time restore takes one when it is turned on (`dock backup pitr on`)", ss)
-	}
-	base := gens[len(gens)-1].Last
-	cfg, err := c.walConfig(ctx, ss.svc.ID, base.WalGeneration)
-	if err != nil {
-		return time.Time{}, err
-	}
-	ix, err := walarchive.List(ctx, cfg)
-	if err != nil {
-		return time.Time{}, c.archiveUnreadable(ss, err)
-	}
-	cov, err := ix.Cover(base.WalStart, base.WalSegmentBytes)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if cov.Last == "" || !cov.Through.After(*base.ConsistentAt) {
-		return time.Time{}, invalid("nothing of %s is archived past its newest base backup (%s) yet; try again in a minute, or restore to a time before it",
-			ss, base.ConsistentAt.UTC().Format(time.RFC3339))
-	}
-	return cov.Through.UTC(), nil
-}
 
 // RestoreLatest is RestoreBackup to the newest moment a Postgres
 // database with point-in-time restore restores to (req.ToLatest, ADR
@@ -155,21 +39,12 @@ func (c *Core) RestoreLatest(ctx context.Context, a Actor, ref ServiceRef, req a
 	if t, ok := dbtemplates.Of(ss.svc); !ok || t.Database != apitypes.DatabasePostgres {
 		return apitypes.RestoreResult{}, invalid("only a Postgres database with point-in-time restore restores to its latest moment; restore one of %s's backups instead", ss)
 	}
-	at, err := c.latestRestorable(ctx, ss)
+	at, err := c.pitr.Latest(ctx, ss.public())
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
 	req.ToTime = &at
 	return c.RestoreBackup(ctx, a, ref, req)
-}
-
-func (c *Core) archiveUnreadable(ss svcScope, err error) error {
-	why := httpkit.NetErrorText(err, 0)
-	if why == "" {
-		c.log.Error("list the WAL archive", "service", ss.String(), "err", err)
-		why = "the storage's answer is in the daemon log"
-	}
-	return conflict("%s can't be restored to a time right now: its WAL archive on the backup storage can't be read (%s); check the storage (`dock backup status`) and try again", ss, why)
 }
 
 func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
@@ -191,7 +66,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	plan, err := c.planToTime(ctx, ss, req.ToTime.UTC())
+	plan, err := c.pitr.PlanFor(ctx, ss.public(), req.ToTime.UTC())
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
@@ -215,20 +90,20 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	if err := c.volumes.LockForRestore(ctx, to.public(), timeRestore(plan.target)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, to.public(), timeRestore(plan.Target)); err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	row, err := c.store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
-		ServiceID: ss.svc.ID, Repository: plan.base.Repository, SnapshotID: plan.base.SnapshotID, RestoredTo: &to.svc.ID,
-		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.base.WalGeneration, RestoreToTime: &plan.target,
+		ServiceID: ss.svc.ID, Repository: plan.Base.Repository, SnapshotID: plan.Base.SnapshotID, RestoredTo: &to.svc.ID,
+		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.Base.WalGeneration, RestoreToTime: &plan.Target,
 	})
 	if err != nil {
 		c.volumes.Unlock(to.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	at := plan.target.UTC().Format(time.RFC3339)
+	at := plan.Target.UTC().Format(time.RFC3339)
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restoring %s as it was at %s into new service %s", ss.svc.Name, at, name))
 	c.goCounted("restoring to a time into a new service", func() {
 		ctx := c.ctx
@@ -264,7 +139,7 @@ func timeRestore(t time.Time) volumelocks.Restore {
 	return volumelocks.Restore{What: "the restore to " + t.UTC().Format(time.RFC3339), Watch: "`dock backup list`"}
 }
 
-func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Template, plan pitrPlan, rowID int64, vol string, keep map[string]string) (string, error) {
+func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Template, plan pitr.Plan, rowID int64, vol string, keep map[string]string) (string, error) {
 	rt, err := c.runtimeFor(to.env.ServerID)
 	if err != nil {
 		return "", err
@@ -278,7 +153,7 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Templa
 		return "", err
 	}
 	user := cmp.Or(keep["POSTGRES_USER"], "postgres")
-	env := restic.PITRRestoreEnv(repo, plan.cfg.Env(nil), plan.base.SnapshotID, plan.base.WalStart, plan.base.WalSegmentBytes, plan.target, user)
+	env := restic.PITRRestoreEnv(repo, plan.Archive.Env(nil), plan.Base.SnapshotID, plan.Base.WalStart, plan.Base.WalSegmentBytes, plan.Target, user)
 	env["PGPASSWORD"] = keep["POSTGRES_PASSWORD"]
 	spec := node.JobSpec{
 		Name:  to.public().DockerName(fmt.Sprintf("pitr%d", rowID)),
@@ -290,9 +165,9 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Templa
 	return backuprun.JobLog(spec.Env, out), err
 }
 
-func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
-	at := plan.target.UTC().Format(time.RFC3339)
-	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, safetyNote(store.Backup{RestoreToTime: &plan.target}), 0)
+func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitr.Plan, keep map[string]string) (apitypes.RestoreResult, error) {
+	at := plan.Target.UTC().Format(time.RFC3339)
+	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, safetyNote(store.Backup{RestoreToTime: &plan.Target}), 0)
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
@@ -305,11 +180,11 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	if err != nil {
 		return fail("nothing was restored", err)
 	}
-	vol, err := c.dataVolume(ctx, ss)
+	vol, err := c.pitr.DataVolume(ctx, ss.public())
 	if err != nil {
 		return fail("nothing was restored", err)
 	}
-	if err := c.volumes.LockForRestore(ctx, ss.public(), timeRestore(plan.target)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, ss.public(), timeRestore(plan.Target)); err != nil {
 		return fail("something else writes the volumes, so nothing was restored", err)
 	}
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
@@ -319,8 +194,8 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	}
 	ss.svc = svc
 	row, err := c.store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
-		ServiceID: ss.svc.ID, Repository: plan.base.Repository, SnapshotID: plan.base.SnapshotID, RestoredTo: &ss.svc.ID,
-		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.base.WalGeneration, RestoreToTime: &plan.target,
+		ServiceID: ss.svc.ID, Repository: plan.Base.Repository, SnapshotID: plan.Base.SnapshotID, RestoredTo: &ss.svc.ID,
+		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.Base.WalGeneration, RestoreToTime: &plan.Target,
 	})
 	if err != nil {
 		c.volumes.Unlock(ss.svc.ID)
@@ -337,7 +212,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 				log, err = c.recoverJob(ctx, ss, t, plan, row.ID, vol.DockerName, keep)
 				return err
 			}, func(ctx context.Context) {
-				c.pitrNewGeneration(ctx, ss)
+				c.pitr.Renew(ctx, ss.public())
 			})
 		})
 		if ctx.Err() == nil {
@@ -346,25 +221,11 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		c.volumes.Unlock(ss.svc.ID)
 		c.finishToTime(ctx, ss, ss.svc.Name, row, log, err)
 		if err == nil {
-			c.pitrAfterActive(ctx, ss, false, true)
+			c.pitr.Active(ctx, ss.public(), false, true)
 		}
 	})
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
-}
-
-func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
-	if !c.pitr.On(ss.svc.ID) {
-		return
-	}
-	gen := pitr.NewGeneration()
-	if err := c.store.SetPITRGeneration(ctx, store.SetPITRGenerationParams{Generation: gen, ServiceID: ss.svc.ID}); err != nil {
-		c.log.Warn("start a new WAL archive generation", "service", ss.String(), "err", err)
-		return
-	}
-	if _, _, err := c.keepArchiver(ctx, ss); err != nil {
-		c.log.Warn("move the WAL archiver to a new generation", "service", ss.String(), "err", err)
-	}
 }
 
 func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row store.Backup, log string, err error) {

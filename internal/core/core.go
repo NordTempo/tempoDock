@@ -278,7 +278,7 @@ type Core struct {
 	recovery atomic.Pointer[cpbackup.Recovery]
 
 	recoveryRun recoveryRun
-	pitr        pitr.State
+	pitr        *pitr.Service
 
 	volumes *volumelocks.Locks
 
@@ -541,6 +541,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.drills = drill.New(drill.Deps{
 		Store: c.store, Log: c.log, Host: drillHost{c}, Alerts: c.alerting, Claims: c.claims, Started: c.backups.started, System: System.Name,
 	})
+	c.pitr = pitr.New(pitr.Deps{
+		Store: c.store, Log: c.log, Host: pitrHost{c}, Alerts: c.alerting, Claims: c.claims, Jobs: c.jobrun, Runs: c.backupRun,
+		Install: c.install, System: System.Name, Kick: c.backupSched.Kick, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
 	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{
 		Store: c.store, Log: c.log, Host: scansHost{c}, Config: c.cfg.Scan, Tool: c.cfg.Backup.ResticImage,
@@ -673,7 +677,7 @@ func (c *Core) Start(ctx context.Context) error {
 	}
 	c.loadAccessModel(ctx)
 	c.applyRegistryStorage(ctx)
-	if err := c.loadPITR(ctx); err != nil {
+	if err := c.pitr.Load(ctx); err != nil {
 		return fmt.Errorf("point-in-time restore: %w", err)
 	}
 	if err := c.convertBackupRepository(ctx); err != nil {

@@ -117,5 +117,5 @@ func (c *Core) scheduledBackup(ctx context.Context, serviceID int64) {
 		return
 	}
 	c.backupRun.Run(ctx, ss.public(), row)
-	c.scheduledBase(ctx, ss)
+	c.pitr.ScheduledBase(ctx, ss.public())
 }

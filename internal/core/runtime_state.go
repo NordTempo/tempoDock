@@ -207,7 +207,7 @@ func (c *Core) onContainerEvent(ctx context.Context, serverID int64, ev node.Con
 	}
 	if ev.Role == node.RoleSidecar {
 		// A database's WAL archiver, not an app (ADR 0093).
-		c.onArchiverEvent(ctx, serverID, ev)
+		c.pitr.ArchiverEvent(ctx, serverID, ev)
 		return
 	}
 	if ev.Action == node.ActionWake {
