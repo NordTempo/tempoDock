@@ -5,7 +5,7 @@ const typed = new Map<string, string>();
 const id = (env: EnvRef, service: string | null | undefined, key: string) =>
   `${env.project}/${env.environment}/${service ?? ""}/${key}`;
 
-/** Remembers what was staged; called by the stage mutation. */
+/** Remembers what was staged; called once the stage mutation has saved. */
 export function rememberTyped(
   env: EnvRef,
   service: string | null | undefined,
