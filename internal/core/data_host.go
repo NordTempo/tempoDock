@@ -327,6 +327,16 @@ func (h dataHost) ExpireChangesets(ctx context.Context, at time.Time) error {
 	return err
 }
 
+// expireProposals expires a service's pending changesets. Call it when a
+// restore or an import replaces the service's data: they were written
+// against rows that are gone.
+func (c *Core) expireProposals(ctx context.Context, serviceID int64) error {
+	_, err := c.store.ExpireServiceChangesets(ctx, store.ExpireServiceChangesetsParams{
+		ServiceID: serviceID, Now: new(now()), Reason: "a restore or an import replaced the database's data; propose the change again",
+	})
+	return err
+}
+
 // Audit records a data event against the service's project and
 // environment and publishes it; with a detail, both rows go in one
 // transaction. Failures are logged.

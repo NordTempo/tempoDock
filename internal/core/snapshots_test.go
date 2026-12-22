@@ -322,6 +322,31 @@ func TestSnapshotRestoreRenamesNamedValues(t *testing.T) {
 	}
 }
 
+// proposeChange stores a pending changeset for ref's data.
+func proposeChange(t *testing.T, c *Core, ref ServiceRef) store.Changeset {
+	t.Helper()
+	ss, err := c.loadService(t.Context(), 1, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := c.store.CreateChangeset(t.Context(), store.CreateChangesetParams{
+		ServiceID: ss.svc.ID, Author: "dev", AuthorKind: "user", Changes: "[]", CreatedAt: now(), ExpiresAt: now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cs
+}
+
+func readProposal(t *testing.T, c *Core, cs store.Changeset) store.Changeset {
+	t.Helper()
+	cs, err := c.store.GetChangeset(t.Context(), store.GetChangesetParams{ID: cs.ID, ServiceID: cs.ServiceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cs
+}
+
 func TestSnapshotRestoreInPlace(t *testing.T) {
 	h := newHarness(t)
 	h.snapshotJobs(nil)
@@ -333,7 +358,9 @@ func TestSnapshotRestoreInPlace(t *testing.T) {
 		t.Fatalf("restore into new: %v", err)
 	}
 
-	// While the copy runs, deploys wait.
+	// While the copy runs, deploys wait, and changes proposed against the
+	// data it replaces can't be approved anymore.
+	proposed, elsewhere := proposeChange(t, h.c, app), proposeChange(t, h.c, h.volumeService("other"))
 	copying, release := make(chan struct{}), make(chan struct{})
 	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
 		if spec.Script == snapshotRestoreScript {
@@ -346,6 +373,12 @@ func TestSnapshotRestoreInPlace(t *testing.T) {
 	<-copying
 	if _, err := h.c.Restart(h.ctx, testSystem, app); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("deploy during an in-place restore: %v", err)
+	}
+	if cs := readProposal(t, h.c, proposed); cs.Status != "expired" || cs.DecidedAt == nil || !strings.Contains(cs.Reason, "propose the change again") {
+		t.Errorf("a change proposed before the restore = %+v", cs)
+	}
+	if cs := readProposal(t, h.c, elsewhere); cs.Status != "pending" {
+		t.Errorf("another service's proposed change = %+v", cs)
 	}
 	close(release)
 	r := h.waitRestore(app, res.Restore.ID)

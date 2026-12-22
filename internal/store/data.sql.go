@@ -338,6 +338,27 @@ func (q *Queries) ExpireChangesets(ctx context.Context, now time.Time) (int64, e
 	return result.RowsAffected()
 }
 
+const expireServiceChangesets = `-- name: ExpireServiceChangesets :execrows
+UPDATE changesets SET status = 'expired', decided_at = ?1, reason = ?2
+WHERE service_id = +?3 AND status = 'pending'
+`
+
+type ExpireServiceChangesetsParams struct {
+	Now       *time.Time
+	Reason    string
+	ServiceID int64
+}
+
+// Marks one database's pending changesets as expired now, whatever their
+// expiry, with why in reason.
+func (q *Queries) ExpireServiceChangesets(ctx context.Context, arg ExpireServiceChangesetsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireServiceChangesets, arg.Now, arg.Reason, arg.ServiceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAuditDetail = `-- name: GetAuditDetail :one
 SELECT id, sql, "rows", duration_ms, outcome FROM audit_details WHERE id = ?
 `

@@ -103,7 +103,9 @@ func TestIntegrationImportPostgres(t *testing.T) {
 		t.Fatal("the import dropped pg_stat_statements")
 	}
 
-	// A cut upload, and a dump the server refuses halfway, change nothing.
+	// A cut upload, and a dump the server refuses halfway, change nothing,
+	// so what was proposed against the data stays open.
+	proposed := proposeChange(t, c, db)
 	cut := strings.Replace(pgImportDump, "3\tthird", "3\tthird\n4\tfourth", 1)
 	if _, err := c.ImportDump(ctx, testSystem, db, "cut.sql", cutReader{strings.NewReader(cut[:len(cut)-40])}); err == nil {
 		t.Fatal("a cut upload imported")
@@ -115,6 +117,9 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	if out := psql("SELECT count(*) FROM billing.invoices"); out != "3" {
 		t.Fatalf("after failed imports: %s rows, want the 3 imported before", out)
 	}
+	if cs := readProposal(t, c, proposed); cs.Status != "pending" {
+		t.Fatalf("a proposed change after failed imports = %+v", cs)
+	}
 
 	// A custom-format dump of the database itself goes back in.
 	psql("INSERT INTO billing.invoices VALUES (9, 'nine'); SELECT lo_from_bytea(4242, 'blob');")
@@ -125,6 +130,9 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	psql("DROP SCHEMA billing CASCADE")
 	if res, err = c.ImportDump(ctx, testSystem, db, "app.dump", strings.NewReader(string(custom))); err != nil {
 		t.Fatal(err)
+	}
+	if cs := readProposal(t, c, proposed); cs.Status != "expired" {
+		t.Fatalf("a proposed change after an import = %+v", cs)
 	}
 	if res.Format != "postgres-custom" {
 		t.Fatalf("format %s", res.Format)

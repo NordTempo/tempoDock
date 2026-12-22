@@ -206,6 +206,9 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		if planned.State == apitypes.RecoveryLost {
 			res.Detail = "its backups were not in this repository (a server's local one went with the server): it starts on empty volumes"
 		}
+		if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
+			return fail("expire the changes proposed against the data that was lost: %v", err)
+		}
 	}
 	var log string
 	var row store.Backup

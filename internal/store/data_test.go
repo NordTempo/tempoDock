@@ -237,6 +237,7 @@ func TestDataQueryPlans(t *testing.T) {
 		{"ListPendingChangesets", listPendingChangesets, []any{1}},
 		{"DecideChangeset", decideChangeset, []any{"committed", now, "a", "", "", "", 1}},
 		{"ExpireChangesets", expireChangesets, []any{now}},
+		{"ExpireServiceChangesets", expireServiceChangesets, []any{now, "r", 1}},
 		{"GetAuditDetail", getAuditDetail, []any{1}},
 		{"GetAuditEventByDetail", getAuditEventByDetail, []any{1}},
 		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "staging/postgres", 1, nil, math.MaxInt64, 50}},

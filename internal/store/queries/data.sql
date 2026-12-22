@@ -129,6 +129,12 @@ RETURNING *;
 UPDATE changesets SET status = 'expired', decided_at = expires_at
 WHERE status = 'pending' AND expires_at <= +sqlc.arg(now);
 
+-- name: ExpireServiceChangesets :execrows
+-- Marks one database's pending changesets as expired now, whatever their
+-- expiry, with why in reason.
+UPDATE changesets SET status = 'expired', decided_at = sqlc.arg(now), reason = sqlc.arg(reason)
+WHERE service_id = +sqlc.arg(service_id) AND status = 'pending';
+
 -- name: AddAuditDetail :one
 -- The detail row of a data audit event. The caller cuts sql at
 -- apitypes.AuditSQLMaxBytes.

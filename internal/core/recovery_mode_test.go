@@ -280,6 +280,7 @@ func TestRecoveryRunFailedFillAndNoBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.deploy(uploads, "app:1")
+	proposed := proposeChange(t, h.c, uploads)
 	h.recover(true)
 	old := recoverVolumes
 	t.Cleanup(func() { recoverVolumes = old })
@@ -311,6 +312,9 @@ func TestRecoveryRunFailedFillAndNoBackup(t *testing.T) {
 	}
 	if r := got["uploads"]; r.Outcome != apitypes.RecoveryEmpty {
 		t.Errorf("uploads = %+v", r)
+	}
+	if cs := readProposal(t, h.c, proposed); cs.Status != "expired" {
+		t.Errorf("a change proposed against the data that was lost = %+v", cs)
 	}
 	if running := h.rt.Running(); len(running) != 1 {
 		t.Errorf("running = %v, want only the service without a backup", running)
