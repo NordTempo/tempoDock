@@ -162,7 +162,7 @@ export function OrgSettingsColumn() {
   return (
     <nav
       aria-label="Organization settings"
-      className="border-b border-line px-4 py-2 md:sticky md:top-(--shell-top) md:max-h-[calc(100vh-var(--shell-top))] md:self-start md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-4"
+      className="border-b border-line px-4 py-2 md:sticky md:top-(--shell-top) md:h-[calc(100vh-var(--shell-top))] md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:px-3 md:py-4"
     >
       <select
         aria-label="Settings section"

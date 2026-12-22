@@ -116,7 +116,7 @@ or for good.
 
 The organization's page shows what changed since you last looked (the
 last day on your first visit): new and regressed issues and spikes,
-newest first, between the releases that went live. The top bar counts
+newest first, between the releases that went live. The menu counts
 them. Opened from a project, it shows that project's and says how many
 changed elsewhere; they count as seen once no change is left out. Every
 other open issue folds into one line, and **Earlier** widens

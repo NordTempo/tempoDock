@@ -76,7 +76,7 @@ function Bar({ title }: { title: string }) {
       ?.map((p) => p.name) ?? [];
   const crumbs = crumbsFor(path, projects);
   return (
-    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] border-b border-line bg-page">
+    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] bg-page">
       <div className="mx-auto flex w-full max-w-page items-center px-4 py-2.5 sm:px-7">
         <div className="flex min-w-0 flex-col">
           {crumbs.length > 0 ? (
@@ -161,7 +161,7 @@ export function PagePending() {
   return (
     <div aria-busy="true" className="flex flex-1 flex-col">
       <div className="sticky top-(--shell-top) z-10 bg-page">
-        <div className="flex min-h-[64px] border-b border-line">
+        <div className="flex min-h-[64px]">
           <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2.5 px-4 py-2.5 sm:px-7">
             <div className="flex min-w-0 flex-col">
               <span className="flex h-[18px] items-center text-xs text-mut">

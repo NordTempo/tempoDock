@@ -452,7 +452,7 @@ export function PageBar({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-bar z-10 md:sticky md:top-(--shell-top) flex min-h-[64px] border-b border-line bg-page">
+    <header className="page-bar z-10 flex min-h-[64px] bg-page md:sticky md:top-(--shell-top)">
       <div className="mx-auto flex w-full max-w-page flex-wrap items-end gap-x-2.5 gap-y-2 px-4 py-2.5 sm:px-7">
         <div className="flex min-w-0 flex-col">
           {parent ? (
@@ -657,6 +657,8 @@ export function Menu({
     if (dialog) trigger.current?.focus();
   };
   const open = { enabled: !!at };
+  // At the foot of the window it opens above its button.
+  const up = !!at && document.documentElement.clientHeight - at.bottom < 160;
   const dismiss = () => setAt(null);
   const inside = (target: EventTarget | null, el: HTMLElement | null) =>
     target instanceof Node && !!el?.contains(target);
@@ -718,8 +720,15 @@ export function Menu({
           {...{ role: dialog ? "dialog" : "menu", "aria-label": label }}
           tabIndex={dialog ? -1 : undefined}
           style={{
-            top: at.bottom + 4,
-            maxHeight: `calc(100dvh - ${at.bottom + 12}px)`,
+            ...(up
+              ? {
+                  bottom: document.documentElement.clientHeight - at.top + 4,
+                  maxHeight: at.top - 12,
+                }
+              : {
+                  top: at.bottom + 4,
+                  maxHeight: `calc(100dvh - ${at.bottom + 12}px)`,
+                }),
             ...(right
               ? { right: document.documentElement.clientWidth - at.right }
               : { left: at.left }),

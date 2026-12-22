@@ -8,7 +8,6 @@ import { DrainStrip } from "../features/servers/DrainStrip";
 import { Icon } from "../ui/icons";
 import { Notices } from "../ui/notice";
 import { PagePending } from "../ui/RouteStates";
-import { modKey } from "./keys";
 import { NotLive } from "./NotLive";
 import { PaletteProvider } from "./palette";
 import {
@@ -18,18 +17,15 @@ import {
   Sidebar,
   TopBar,
   topBarClass,
-  topLinkClass,
-  useProjectsColumn,
   useShellMode,
-  useTreeOpen,
 } from "./Sidebar";
 
 /**
- * Everything behind login: the sidebar and the page (which brings its own
- * PageBar). One command surface, the palette (Cmd+K or the top bar's
- * search), finds pages, settings and commands; ? opens help for the page,
- * with its keys. The platform console has no top bar: its sidebar says
- * where you are and has the way back. A person whose org needs a
+ * Everything behind login: the side menu (a top bar on narrow screens) and
+ * the page, which brings its own PageBar. One command surface, the palette
+ * (Cmd+K or Search), finds pages, settings and commands; ? opens help for
+ * the page, with its keys. The platform console has a menu of its own,
+ * with the way back. A person whose org needs a
  * second factor (ADR 0057) or single sign-on (ADR 0058) they didn't sign
  * in with acts in none: they get their account page alone, with the way
  * back.
@@ -44,7 +40,6 @@ function OrgShell() {
   useLiveUpdates();
   const mode = useShellMode();
   const demo = useSession()?.demo === true;
-  const projects = useProjectsColumn();
   return (
     <PaletteProvider>
       <a
@@ -60,7 +55,7 @@ function OrgShell() {
       </div>
       {mode === "console" && <DrainStrip />}
       <div className="flex min-h-[calc(100vh-var(--shell-top))] flex-col lg:flex-row">
-        {(mode === "console" || projects) && <Sidebar mode={mode} />}
+        <Sidebar mode={mode} />
         <main id="main" className="flex min-w-0 flex-1 flex-col">
           <TwoFactorNotice />
           <div className="flex flex-1 flex-col">
@@ -85,68 +80,50 @@ export const RoutePending = PagePending;
 
 /**
  * The shell as it will look, while its first data loads (a cold start,
- * _app's pendingComponent): the top bar's fixed parts (none on the
- * console), the left column at the width it will have (the saved tree or
- * rail choice) and the page's
- * frame. Nothing here reads a query; the org is the address's slug. The
- * column shows where the shell shows it (useProjectsColumn).
+ * _app's pendingComponent): the menu's fixed rows, or the top bar on
+ * narrow screens, and the page's frame. Nothing here reads a query; the
+ * org is the address's slug.
  */
 export function ShellPending() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const inConsole = path === "/console" || path.startsWith("/console/");
-  const [saved] = useTreeOpen();
-  const projects = useProjectsColumn();
-  const wide = inConsole || saved;
+  const [org = "", area] = path.split("/").filter(Boolean);
+  const here = area ? `/$org/${area}` : "/$org";
+  const badge = (
+    <span className="flex items-center gap-2 p-1.5">
+      <OrgBadge org={{ slug: org, name: org }} />
+      <span className="font-semibold">{org}</span>
+      <Icon name="chevronDown" size={12} className="text-mut" />
+    </span>
+  );
   return (
     <>
-      <div className="sticky top-0 z-30">
-        {!inConsole && <TopBarFrame path={path} />}
-      </div>
+      {!inConsole && (
+        <header className={`${topBarClass} sticky top-0 z-30`}>{badge}</header>
+      )}
       <div className="flex min-h-[calc(100vh-var(--shell-top))] flex-col lg:flex-row">
-        {(inConsole || projects) && (
-          <div className={columnClass(wide)}>
-            <span className="nav-row text-mut lg:hidden">
-              <Icon name="list" />
-              {inConsole ? "Console pages" : "Projects and services"}
-            </span>
-            <div className="hidden flex-col gap-0.5 lg:flex">
-              {wide ? (
-                <>
-                  {inConsole ? (
-                    <span className="px-2.5 pt-1 pb-2 font-semibold">
-                      Platform
-                    </span>
-                  ) : (
-                    <span className="nav-row text-2xs font-medium text-faint">
-                      Projects
-                    </span>
-                  )}
-                  {["w-24", "w-20", "w-28"].map((w) => (
-                    <span key={w} className="nav-row">
-                      <span
-                        className={`block h-[10px] rounded-tag bg-dash ${w}`}
-                      />
-                    </span>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <span className="nav-row justify-center px-0 text-mut">
-                    <Icon name="chevronRight" size={14} />
-                  </span>
-                  <span className="flex flex-col items-center gap-1">
-                    {[0, 1, 2].map((i) => (
-                      <span
-                        key={i}
-                        className="block size-9 rounded-ctl border border-edge"
-                      />
-                    ))}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+        <div className={`${columnClass} ${inConsole ? "" : "max-lg:hidden"}`}>
+          {inConsole ? (
+            <span className="px-2 font-semibold">Platform console</span>
+          ) : (
+            <>
+              <div className="mb-3">{badge}</div>
+              {orgViews.map(([to, label, icon]) => (
+                <Link
+                  key={to}
+                  to={to}
+                  params={{ org }}
+                  activeOptions={{ exact: true }}
+                  aria-current={to === here ? "page" : undefined}
+                  className="nav-row"
+                >
+                  <Icon name={icon} className="text-mut" />
+                  {label}
+                </Link>
+              ))}
+            </>
+          )}
+        </div>
         <main id="main" className="flex min-w-0 flex-1 flex-col">
           <PagePending />
         </main>
@@ -155,57 +132,6 @@ export function ShellPending() {
   );
 }
 
-function TopBarFrame({ path }: { path: string }) {
-  const [org = "", area] = path.split("/").filter(Boolean);
-  const here = area ? `/$org/${area}` : "/$org";
-  return (
-    <header className={topBarClass}>
-      <span className="flex items-center gap-2 p-1.5">
-        <OrgBadge org={{ slug: org, name: org }} />
-        <span className="hidden font-semibold sm:inline">{org}</span>
-        <Icon name="chevronDown" size={12} className="text-mut" />
-      </span>
-      <nav
-        aria-label="Organization views"
-        className="hidden items-center gap-0.5 lg:flex"
-      >
-        {orgViews.map(([to, label]) => (
-          <Link
-            key={to}
-            to={to}
-            params={{ org }}
-            activeOptions={{ exact: true }}
-            aria-current={to === here ? "page" : undefined}
-            className={topLinkClass}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <span className="flex-1" />
-      <span className="flex min-h-[28px] items-center gap-2 rounded-ctl border border-line px-2.5 text-mut">
-        <Icon name="search" />
-        <span className="sr-only sm:not-sr-only">Search</span>
-        <kbd className="hidden sm:inline">{modKey.trim()}K</kbd>
-      </span>
-      <Link to="/$org/inbox" params={{ org }} className={topLinkClass}>
-        Inbox
-      </Link>
-      <Link to="/$org/settings" params={{ org }} className={topLinkClass}>
-        Settings
-      </Link>
-      <span
-        aria-hidden
-        className="hidden min-h-[28px] items-center px-2.5 text-mut sm:flex"
-      >
-        ?
-      </span>
-      <span aria-hidden className="size-7 rounded-full bg-edge" />
-    </header>
-  );
-}
-
-/**
 /**
  * The public demo's strip (ADR 0100), above every page: that it's
  * view-only, and where to get Dock. A fixed 30px, which index.css

@@ -4,19 +4,10 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useLogout } from "../data/mutations";
-import {
-  canDeploy,
-  serviceRef,
-  useOrgs,
-  useProjects,
-  useProjectTree,
-  useSeesPlatform,
-  useSession,
-  whyNot,
-} from "../data/queries";
-import type { Org, ServiceView } from "../data/types";
+import { useOrgs, useSeesPlatform, useSession } from "../data/queries";
+import type { Org } from "../data/types";
 import {
   type Alert,
   useOrgOpenAlerts,
@@ -27,29 +18,21 @@ import {
   consoleEntryOf,
   consoleNav,
 } from "../features/console/nav";
-import {
-  canCreateEnvironment,
-  canCreateProject,
-} from "../features/create/access";
 import { openCreate } from "../features/create/open";
 import { useErrorChanges } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
-import { samePlace, serviceTabs } from "../features/service/tabs";
-import { useServicePlace } from "../features/service/useServicePlace";
 import { useUpdateNote } from "../features/update/data";
-import { plural } from "../ui/format";
-import { Icon } from "../ui/icons";
-import { Glyph, Menu, menuItem } from "../ui/kit";
-import { serviceState, toneText } from "../ui/status";
-import { modKey, useShortcuts } from "./keys";
-import { useCurrentContext, useOrg } from "./location";
+import { Icon, type IconName } from "../ui/icons";
+import { Menu, menuItem } from "../ui/kit";
+import { modKey } from "./keys";
+import { useOrg } from "./location";
 import { usePalette } from "./palette";
-import { isScoped, ScopeChip, useProjectScope } from "./scope";
+import { isScoped, ScopeRow, useProjectScope } from "./scope";
 
 /**
- * Which sidebar a page gets: the project tree (every organization page,
- * its settings included), or the platform console (operators: every page
+ * Which menu a page gets: the organization's (every page of it, its
+ * settings included), or the platform console (operators: every page
  * under /console).
  */
 export type ShellMode = "app" | "console";
@@ -61,30 +44,27 @@ export const useShellMode = (): ShellMode =>
   });
 
 /**
- * The left column: the project tree (or its rail) inside a project, the
- * console's views on the console. The organization's own views have none
- * (useProjectsColumn; the shell leaves it out there). Wide screens keep
- * it in view while the page scrolls; narrow ones put it above the page.
+ * The menu down the left on wide screens, in view while the page
+ * scrolls: the organization's (OrgNav), or the console's. On narrow ones
+ * TopBar stands in for the organization's, and the console's folds above
+ * the page.
  */
 export function Sidebar({ mode }: { mode: ShellMode }) {
   const [open, setOpen] = useState(false);
-  const [tree, toggleTree] = useTreeOpen();
-  useShortcuts(
-    mode === "app"
-      ? [{ key: "[", label: "project tree or rail", run: toggleTree }]
-      : [],
-  );
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [foldedAt, setFoldedAt] = useState(path);
   if (foldedAt !== path) {
     setFoldedAt(path);
     setOpen(false);
   }
+  if (mode === "app")
+    return (
+      <nav aria-label="Organization" className={`${columnClass} max-lg:hidden`}>
+        <OrgNav />
+      </nav>
+    );
   return (
-    <nav
-      aria-label={mode === "console" ? "Platform" : "Organization"}
-      className={columnClass(mode === "console" || tree)}
-    >
+    <nav aria-label="Platform" className={columnClass}>
       <button
         type="button"
         aria-expanded={open}
@@ -92,155 +72,122 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
         className="nav-row lg:hidden"
       >
         <Icon name="list" className="text-mut" />
-        {mode === "console" ? "Console pages" : "Projects and services"}
+        Console pages
       </button>
       <div
         className={`${open ? "flex" : "hidden"} flex-1 flex-col gap-0.5 *:shrink-0 lg:flex`}
       >
-        {mode === "app" ? (
-          <AppNav tree={tree} onToggle={toggleTree} />
-        ) : (
-          <ConsoleNav />
-        )}
+        <ConsoleNav />
       </div>
     </nav>
   );
 }
 
 /**
- * The left column's box: the tree's 248px or the rail's 60px on wide
- * screens, a strip above the page on narrow ones. The shell's loading
- * frame (ShellPending) uses it too, so the column doesn't move on load.
+ * The left column's box: 224px on wide screens, a strip above the page
+ * on narrow ones. The shell's loading frame (ShellPending) uses it too,
+ * so the column doesn't move on load.
  */
-export const columnClass = (wide: boolean) =>
-  `flex flex-col gap-0.5 border-b border-line bg-side px-2 py-2.5 lg:sticky ${wide ? "lg:w-[248px]" : "lg:w-[60px]"} lg:flex-none lg:overflow-y-auto lg:border-r lg:border-b-0 lg:top-(--shell-top) lg:h-[calc(100vh-var(--shell-top))]`;
+export const columnClass =
+  "flex flex-col gap-0.5 border-b border-line bg-side px-2.5 py-3 *:shrink-0 lg:sticky lg:top-(--shell-top) lg:h-[calc(100vh-var(--shell-top))] lg:w-[224px] lg:flex-none lg:overflow-y-auto lg:border-r lg:border-b-0";
 
 /**
  * Whether the page is in Projects: the Projects page (`/$org`) or any
- * page inside a project (its services, environments, settings). Those
- * have the project tree or rail down their left side and Projects marked
- * in the top bar; the organization's other views (Errors, Analytics,
- * Images, Status pages, Activity, Inbox, Settings) get the full width (Saile).
+ * page inside a project. Those mark Projects in the navigation.
  */
-export const useProjectsColumn = () =>
+const useInProjects = () =>
   useMatches({
-    select: (ms) => ms.some((m) => m.routeId.startsWith("/_app/$org/$project")),
+    select: (ms) =>
+      ms.some(
+        (m) =>
+          m.routeId === "/_app/$org/" ||
+          m.routeId.startsWith("/_app/$org/$project"),
+      ),
   });
 
-const treeKey = "dock.tree";
-export function useTreeOpen() {
-  const [open, setOpen] = useState(
-    () => localStorage.getItem(treeKey) !== "rail",
-  );
-  const toggle = () =>
-    setOpen((o) => {
-      localStorage.setItem(treeKey, o ? "rail" : "tree");
-      return !o;
-    });
-  return [open, toggle] as const;
-}
-
-function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
+/**
+ * The organization's menu: the switcher, its views (under Projects the
+ * one the page is about, ScopeRow), and at the foot what deploys, search,
+ * the Inbox, Settings and the account.
+ */
+function OrgNav() {
+  const openPalette = usePalette();
   return (
     <>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={tree}
-        aria-label={tree ? "Collapse the projects" : "Expand the projects"}
-        title={`${tree ? "Collapse to the project rail" : "Expand to the project tree"} ([)`}
-        className={`nav-row text-faint ${tree ? "max-lg:hidden" : "justify-center px-0"}`}
-      >
-        {tree && (
-          <span className="flex-1 text-left text-2xs font-medium">
-            Projects
-          </span>
-        )}
-        <Icon name="sidebar" size={14} />
+      <div className="mb-3">
+        <OrgSwitcher />
+      </div>
+      {orgViews.map(([to, label, icon]) => (
+        <Fragment key={to}>
+          <NavLink to={to} icon={icon}>
+            <span className="flex-1">{label}</span>
+            {to === "/$org/errors" && <ErrorCount />}
+          </NavLink>
+          {to === "/$org" && <ScopeRow />}
+        </Fragment>
+      ))}
+      <div className="min-h-4 flex-1" />
+      <DeployCount row />
+      <button type="button" onClick={() => openPalette()} className="nav-row">
+        <Icon name="search" className="text-mut" />
+        <span className="flex-1 text-left">Search</span>
+        <kbd>{modKey.trim()}K</kbd>
       </button>
-      {tree ? <ProjectTree /> : <ProjectRail />}
+      <NavLink to="/$org/inbox" icon="bell">
+        <span className="flex-1">Inbox</span>
+        <InboxCount />
+      </NavLink>
+      <NavLink to="/$org/settings" icon="gear">
+        Settings
+      </NavLink>
+      <AccountMenu row />
     </>
   );
 }
 
-function ProjectRail() {
+type OrgPage = (typeof orgViews)[number][0] | "/$org/inbox" | "/$org/settings";
+
+/** What a link to one of the organization's pages needs: the project follows along. */
+function useOrgLink(to: OrgPage) {
   const org = useOrg();
-  const projects = useProjects();
-  const tone = new Map(
-    useProjectTree().map((o) => {
-      const tones = o.environments.flatMap((e) =>
-        e.services.map((v) => serviceState(v).tone),
-      );
-      return [
-        o.project.name,
-        tones.includes("fail")
-          ? "fail"
-          : tones.includes("warn")
-            ? "warn"
-            : tones.includes("ok")
-              ? "ok"
-              : undefined,
-      ] as const;
-    }),
-  );
-  const dot = { fail: "bg-fail", warn: "bg-warn", ok: "bg-ok" } as const;
-  const word = {
-    fail: "failing",
-    warn: "needs a look",
-    ok: "running",
-  } as const;
+  const inProjects = useInProjects();
+  const project = useProjectScope()?.project;
+  return {
+    to,
+    params: { org },
+    search: isScoped(to) ? { project } : {},
+    activeOptions: { exact: to === "/$org", includeSearch: false },
+    ...(to === "/$org" && inProjects && { "aria-current": "page" as const }),
+  };
+}
+
+function NavLink({
+  to,
+  icon,
+  children,
+}: {
+  to: OrgPage;
+  icon: IconName;
+  children: ReactNode;
+}) {
   return (
-    <ul className="flex flex-col items-center gap-1">
-      {projects.map((p) => {
-        const t = tone.get(p.name);
-        return (
-          <li key={p.name}>
-            <Link
-              to="/$org/$project"
-              params={{ org, project: p.name }}
-              activeProps={{ "aria-current": "page" }}
-              title={t ? `${p.name}: ${word[t]}` : p.name}
-              className="relative grid size-9 place-items-center rounded-ctl border border-line text-xs font-medium uppercase hover:bg-hover aria-[current=page]:border-edge aria-[current=page]:bg-sel"
-            >
-              {p.name.slice(0, 2)}
-              {t && (
-                <span
-                  role="img"
-                  aria-label={`, ${word[t]}`}
-                  className={`absolute -top-0.5 -right-0.5 size-2 rounded-full ${dot[t]}`}
-                />
-              )}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+    <Link {...useOrgLink(to)} className="nav-row">
+      <Icon name={icon} className="text-mut" />
+      {children}
+    </Link>
   );
 }
 
 /**
- * The org's top bar (option 3): the switcher, the project the page is
- * about (ScopeChip), the org's views, search, Inbox, Settings and the
- * account. Help (?) here and in the account menu; the console in the
- * switcher.
+ * What stands in for the side menu on narrow screens: the switcher, the
+ * organization's views as a menu, search, Inbox, Settings and the
+ * account.
  */
 export function TopBar() {
   const openPalette = usePalette();
   return (
     <header className={topBarClass}>
       <OrgSwitcher />
-      <ScopeChip />
-      <nav
-        aria-label="Organization views"
-        className="hidden items-center gap-0.5 lg:flex"
-      >
-        {orgViews.map(([to, label]) => (
-          <TopLink key={to} to={to}>
-            {label}
-            {to === "/$org/errors" && <ErrorCount />}
-          </TopLink>
-        ))}
-      </nav>
       <ViewsMenu />
       <span className="flex-1" />
       <button
@@ -268,89 +215,69 @@ export function TopBar() {
  * frame (ShellPending) so the bar doesn't move when the shell arrives.
  */
 export const topBarClass =
-  "app-shell flex h-[52px] items-center gap-1 border-b border-line bg-side px-3 whitespace-nowrap";
+  "app-shell flex h-[52px] items-center gap-1 border-b border-line bg-side px-3 whitespace-nowrap lg:hidden";
 export const topLinkClass =
   "flex min-h-[28px] items-center gap-1.5 rounded-ctl px-2 text-mut hover:text-fg aria-[current=page]:bg-sel aria-[current=page]:text-fg sm:px-2.5";
 
-/** The org's views, in the top bar's order. */
+/** The organization's views, in the menu's order. */
 export const orgViews = [
-  ["/$org", "Projects"],
-  ["/$org/errors", "Errors"],
-  ["/$org/analytics", "Analytics"],
-  ["/$org/images", "Images"],
-  ["/$org/status", "Status pages"],
-  ["/$org/activity", "Activity"],
-] as const;
+  ["/$org", "Projects", "grid"],
+  ["/$org/errors", "Errors", "alert"],
+  ["/$org/analytics", "Analytics", "bars"],
+  ["/$org/images", "Images", "box"],
+  ["/$org/status", "Status pages", "activity"],
+  ["/$org/activity", "Activity", "history"],
+] as const satisfies readonly (readonly [string, string, IconName])[];
 
 function ViewsMenu() {
   const org = useOrg();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const inProjects = useProjectsColumn();
+  const inProjects = useInProjects();
   const project = useProjectScope()?.project;
-  const [, root, view] = path.split("/");
+  const view = path.split("/")[2];
   const here = orgViews.find(([to]) =>
-    to === "/$org"
-      ? inProjects || (root === org && !view)
-      : view === to.split("/")[2],
+    to === "/$org" ? inProjects : view === to.split("/")[2],
   )?.[1];
   return (
-    <span className="lg:hidden">
-      <Menu
-        label="Organization views"
-        button={
-          <span className="flex min-h-[28px] items-center gap-1.5 rounded-ctl px-2 text-fg">
-            {here ?? "Go to"}{" "}
-            <Icon name="chevronDown" size={12} className="text-mut" />
-          </span>
-        }
-      >
-        {(close) =>
-          [...orgViews, ["/$org/help", "Help"] as const].map(([to, label]) => (
-            <button
-              key={to}
-              type="button"
-              role="menuitem"
-              aria-current={label === here ? "page" : undefined}
-              className={menuItem}
-              onClick={() => {
-                close();
-                navigate({
-                  to,
-                  params: { org },
-                  search: isScoped(to) ? { project } : {},
-                });
-              }}
-            >
-              {label}
-              {to === "/$org/errors" && <ErrorCount />}
-            </button>
-          ))
-        }
-      </Menu>
-    </span>
+    <Menu
+      label="Organization views"
+      button={
+        <span className="flex min-h-[28px] items-center gap-1.5 rounded-ctl px-2 text-fg">
+          {here ?? "Go to"}{" "}
+          <Icon name="chevronDown" size={12} className="text-mut" />
+        </span>
+      }
+    >
+      {(close) =>
+        [...orgViews, ["/$org/help", "Help"] as const].map(([to, label]) => (
+          <button
+            key={to}
+            type="button"
+            role="menuitem"
+            aria-current={label === here ? "page" : undefined}
+            className={menuItem}
+            onClick={() => {
+              close();
+              navigate({
+                to,
+                params: { org },
+                search: isScoped(to) ? { project } : {},
+              });
+            }}
+          >
+            {label}
+            {to === "/$org/errors" && <ErrorCount />}
+          </button>
+        ))
+      }
+    </Menu>
   );
 }
 
-function TopLink({
-  to,
-  children,
-}: {
-  to: (typeof orgViews)[number][0] | "/$org/inbox" | "/$org/settings";
-  children: ReactNode;
-}) {
-  const org = useOrg();
-  const inProjects = useProjectsColumn();
-  const project = useProjectScope()?.project;
+function TopLink({ to, children }: { to: OrgPage; children: ReactNode }) {
   return (
-    <Link
-      to={to}
-      params={{ org }}
-      search={isScoped(to) ? { project } : {}}
-      activeOptions={{ exact: to === "/$org", includeSearch: false }}
-      {...(to === "/$org" && inProjects && { "aria-current": "page" as const })}
-      className={topLinkClass}
-    >
+    <Link {...useOrgLink(to)} className={topLinkClass}>
       {children}
     </Link>
   );
@@ -520,21 +447,27 @@ function Me() {
   );
 }
 
-function AccountMenu() {
+/** Your account, Help and Log out; `row` for the side menu, named. */
+function AccountMenu({ row }: { row?: boolean }) {
   const session = useSession();
   const logout = useLogout();
   const navigate = useNavigate();
   if (!session) return null;
   return (
     <Menu
-      label="Account"
-      right
+      label={row ? `Account: ${session.name}` : "Account"}
+      right={!row}
       button={
         <span
-          className="grid size-7 place-items-center rounded-full bg-edge text-2xs font-semibold"
+          className={row ? "nav-row w-full" : ""}
           title={session.email ?? session.name}
         >
-          {session.name.slice(0, 1).toUpperCase()}
+          <span
+            aria-hidden
+            data-letter={session.name.slice(0, 1).toUpperCase()}
+            className={`grid flex-none place-items-center rounded-full bg-edge font-semibold before:content-[attr(data-letter)] ${row ? "size-[18px] text-tag" : "size-7 text-2xs"}`}
+          />
+          {row && <span className="truncate">{session.name}</span>}
         </span>
       }
     >
@@ -635,256 +568,10 @@ function OpenAlertCount({ open, bare }: { open: Alert[]; bare?: boolean }) {
   );
 }
 
-function ProjectTree() {
-  const org = useOrg();
-  const projects = useProjects();
-  const overviews = new Map(
-    useProjectTree().map((o) => [o.project.name, o.environments]),
-  );
-  const here = useCurrentContext();
-  const session = useSession();
-  const newProject = canCreateProject(session) && (
-    <button
-      type="button"
-      onClick={() => openCreate({ kind: "project" })}
-      className="flex w-full items-center rounded-ctl text-faint hover:bg-panel hover:text-sec"
-    >
-      <span className="grid h-[28px] w-[24px] flex-none place-items-center">
-        <Icon name="plus" size={12} />
-      </span>
-      New project
-    </button>
-  );
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const setFold = (name: string, expanded: boolean) =>
-    setFolds((prev) => new Map(prev).set(name, expanded));
-  if (projects.length === 0) {
-    return (
-      <>
-        <p className="py-1 pl-[24px] text-xs text-faint">No projects yet</p>
-        {newProject}
-      </>
-    );
-  }
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {projects.map((project) => {
-        const environments = overviews.get(project.name);
-        const current = project.name === here.project;
-        const expanded = folds.get(project.name) ?? current;
-        const env =
-          (current &&
-            environments?.find(
-              (e) => e.environment.name === here.environment,
-            )) ||
-          environments?.find((e) => e.environment.kind === "production") ||
-          environments?.[0];
-        return (
-          <li key={project.id}>
-            <div
-              className={`group flex items-center rounded-ctl hover:bg-panel ${current && !here.environment ? "bg-sel" : ""}`}
-            >
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-label={`${expanded ? "Hide" : "Show"} the services of ${project.name}`}
-                onClick={() => setFold(project.name, !expanded)}
-                className="grid h-[28px] w-[24px] flex-none place-items-center rounded-ctl text-mut hover:text-fg"
-              >
-                <Icon
-                  name={expanded ? "chevronDown" : "chevronRight"}
-                  size={12}
-                />
-              </button>
-              <Link
-                to="/$org/$project"
-                params={{ org, project: project.name }}
-                activeOptions={{ exact: true }}
-                activeProps={{ "aria-current": "page" }}
-                onClick={() => setFold(project.name, true)}
-                className={`flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-2 ${current ? "font-medium text-fg" : "text-sec"}`}
-              >
-                <span className="flex-1 truncate">{project.name}</span>
-                {environments && (
-                  <ProjectNote
-                    services={environments.flatMap((e) => e.services)}
-                  />
-                )}
-              </Link>
-              <NewInProject
-                project={project.name}
-                environment={env?.environment.name}
-                current={current}
-              />
-            </div>
-            {expanded && !environments && (
-              <p className="py-1 pl-[30px] text-2xs text-faint">
-                Services not loaded
-              </p>
-            )}
-            {expanded && env && environments && (
-              <ul className="flex flex-col gap-px pb-1">
-                {env.services.map((s) => (
-                  <li key={s.service.id}>
-                    <ServiceLink view={s} />
-                  </li>
-                ))}
-                {env.services.length === 0 && (
-                  <li className="py-1 pl-[30px] text-2xs text-faint">
-                    No services
-                  </li>
-                )}
-              </ul>
-            )}
-          </li>
-        );
-      })}
-      {newProject && <li>{newProject}</li>}
-    </ul>
-  );
-}
-
-function NewInProject({
-  project,
-  environment,
-  current,
-}: {
-  project: string;
-  environment: string | undefined;
-  current: boolean;
-}) {
-  const session = useSession();
-  const env = environment && { project, environment };
-  const service = env && canDeploy(session, env) ? env : undefined;
-  const newEnv = canCreateEnvironment(session, project);
-  if (!service && !newEnv) return null;
-  return (
-    <Menu
-      label={`New in ${project}`}
-      right
-      className="flex-none"
-      button={
-        <span
-          className={`grid h-[28px] w-[24px] place-items-center text-faint group-focus-within:opacity-100 group-hover:opacity-100 hover:text-fg in-aria-expanded:opacity-100 ${current ? "" : "lg:opacity-0"}`}
-        >
-          <Icon name="plus" size={12} />
-        </span>
-      }
-    >
-      {(close) => (
-        <>
-          {service && (
-            <button
-              type="button"
-              className={menuItem}
-              role="menuitem"
-              onClick={() => {
-                close();
-                openCreate({ kind: "service", env: service });
-              }}
-            >
-              New service
-            </button>
-          )}
-          {newEnv && (
-            <button
-              type="button"
-              className={menuItem}
-              role="menuitem"
-              onClick={() => {
-                close();
-                openCreate({ kind: "environment", project });
-              }}
-            >
-              New environment
-            </button>
-          )}
-        </>
-      )}
-    </Menu>
-  );
-}
-
-function ProjectNote({ services }: { services: ServiceView[] }) {
-  const failed = services.filter((s) => serviceState(s).tone === "fail");
-  if (services.some((s) => s.deploying)) {
-    return <span className="text-2xs text-warn">deploying</span>;
-  }
-  if (failed.length > 0) {
-    return (
-      <span
-        className="text-2xs text-fail"
-        title={failed
-          .map((s) => `${s.service.name}: ${serviceState(s).label}`)
-          .join("\n")}
-      >
-        {failed.length} failed
-      </span>
-    );
-  }
-  const count = new Set(services.map((s) => s.service.name)).size;
-  const words = plural(count, "service");
-  return (
-    <span title={words} className="text-2xs text-faint">
-      <span aria-hidden>{count}</span>
-      <span className="sr-only">{words}</span>
-    </span>
-  );
-}
-
-function ServiceLink({ view }: { view: ServiceView }) {
-  const org = useOrg();
-  const session = useSession();
-  const place = useServicePlace();
-  const here = useCurrentContext();
-  const state = serviceState(view);
-  const { service } = view;
-  const note =
-    service.staged === "archive" && !view.deploying
-      ? "archive waits for apply"
-      : state.tone === "ok"
-        ? undefined
-        : view.deploying
-          ? "deploying"
-          : state.label;
-  const ref = serviceRef(service);
-  // Another service opens on the tab in view; the one in view, on its Overview.
-  const { to } =
-    here.project === ref.project &&
-    here.environment === ref.environment &&
-    here.service === ref.service
-      ? serviceTabs[0]
-      : samePlace(place, view, whyNot(session, "admin", ref) === undefined);
-  return (
-    <Link
-      to={to}
-      params={{ org, ...ref }}
-      activeProps={{ "aria-current": "page" }}
-      className="nav-row py-[5px] pl-[30px]"
-      title={state.label}
-    >
-      {state.glyph ? (
-        <span className={toneText[state.tone]}>
-          <Glyph char={state.glyph} />
-        </span>
-      ) : (
-        <span aria-hidden className="w-[7px] flex-none" />
-      )}
-      <span className="flex-1 truncate">{service.name}</span>
-      <span
-        className={`max-w-28 truncate text-2xs ${state.tone === "ok" || state.tone === "mut" ? "text-faint" : toneText[state.tone]}`}
-      >
-        {note}
-      </span>
-    </Link>
-  );
-}
-
 /**
- * The platform console's sidebar (ADR 0099): a header row, "Platform" with
- * a quiet console label, that leads back to projects, then its nine entries by job
- * (features/console/nav.ts), each marked on any of its pages, with Updates
- * by the account at the foot. Only operators reach it.
+ * The platform console's menu (ADR 0099): the way back to projects, its
+ * nine entries by job (features/console/nav.ts), each marked on any of its
+ * pages, and Updates by the account at the foot. Only operators reach it.
  */
 function ConsoleNav() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -894,18 +581,13 @@ function ConsoleNav() {
   return (
     <>
       {/* In place of the organization: the console has none (ADR 0062). */}
-      <Link
-        to="/"
-        preload={false}
-        className="group -mx-2 mb-2 flex min-h-[44px] items-center gap-2 border-b border-line px-[18px] hover:bg-hover lg:-mt-2.5 lg:min-h-[64px] lg:pt-[18px]"
-      >
-        <span className="font-semibold">Platform</span>
-        <span className="text-2xs text-warn">console</span>
-        <span className="flex-1" />
-        <span className="text-xs text-mut group-hover:text-fg">
-          <span aria-hidden>← </span>Projects
+      <Link to="/" preload={false} className="nav-row">
+        <span aria-hidden className="w-[14px] text-center text-mut">
+          ←
         </span>
+        Projects
       </Link>
+      <span className="mt-3 mb-1 px-2 font-semibold">Platform console</span>
       {entries.map((e) => (
         <ConsoleLink key={e.label} entry={e} current={e === here}>
           {e.label === "Alerts" ? (

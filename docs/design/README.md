@@ -116,35 +116,29 @@ it on its own, from when it also shipped as a standalone server.
 
 ## Structure (2026-11 redesign)
 
-- **Navigation**. A top bar across every
-  page: the organization switcher (the Platform console in it for
-  operators), the project the page is about, the organization's views
-  (Projects, Errors, Analytics, Images, Status pages, Activity), one
-  search (the palette, Cmd+K: pages, settings sections, actions, `dock`
-  commands and help topics in one list), Inbox with its count, Settings
-  (the organization's: Members and where alerts go are inside), Help
-  (`?`) and the account menu (account, Help, Log out).
-- **The project follows you.** On a project's pages the top bar holds the
-  project's name, and Errors, Analytics, Images and Activity open narrowed
-  to it (`?project=`). Its name goes back to the project, ✕ widens to
-  every project. The address alone says which project it is, so a link
+- **Navigation**. One menu down the left of every page (`shell/Sidebar.tsx`):
+  the organization switcher (the Platform console in it for operators),
+  the organization's views (Projects, Errors, Analytics, Images, Status
+  pages, Activity), and at the foot what deploys, Search (the palette,
+  Cmd+K: pages, settings sections, actions, `dock` commands and help topics
+  in one list), Inbox with its count, Settings (the organization's) and
+  the account (account, Help, Log out). Below 1024px a top bar stands in
+  for it, with the views in a menu. The console has a menu of its own.
+- **The project follows you.** On a project's pages its name sits under
+  Projects in the menu, and Errors, Analytics, Images and Activity open
+  narrowed to it (`?project=`). Its name goes back to the project, ✕ widens
+  to every project. The address alone says which project it is, so a link
   opens what you see. Below 1024px each view has the same choice as a
   select. A view that can't be narrowed (Status pages, Inbox, Settings)
   never shows the project (`web/src/shell/scope.tsx`).
-- **Help.** `?` (the key or the top bar's button) opens a panel at the
+- **Help.** `?` (the key, or Help in the account menu) opens a panel at the
   right edge, beside the page, on the topic for where you are: one line
   on what it is, the things to do there with their `dock` commands, what
   to watch out for, related topics, a link into the guide, and the page's
   keys. Topics are short and live in `web/src/features/help/topics.ts`;
   routes map to them in `where.ts`. `/$org/help/$topic` and
   `/$org/help/guide/$page` give a topic and a guide page an address.
-  On the Projects page and every page inside a project, the projects
-  down the left: a rail of tiles (initials and a health dot) that
-  expands into the tree and stays expanded until collapsed (`[`), with
-  Projects marked in the top bar. The organization's other views
-  (Errors, Analytics, Images, Status pages, Activity, Inbox, Settings)
-  have the full width; Settings' left column is its list of sections. Sticky bars sit under the top bar
-  (`--shell-top`). There is no second command bar.
+  Sticky bars sit at `--shell-top`. There is no second command bar.
 - **One shape at every level**. Org, project, service and
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
@@ -152,8 +146,8 @@ it on its own, from when it also shipped as a standalone server.
   one order: operate, run, connect, then archive or delete in red. A
   project has no tabs: its `···` holds Activity, Compare, Settings and
   Lock, and New adds a service or an environment. A service has tabs (`ui/TabStrip.tsx`) on their own line,
-  with Settings always last. Going from one service to another in the
-  sidebar or the environment switch keeps the tab, and Monitor's view and
+  with Settings always last. The
+  environment switch keeps the tab, and Monitor's view and
   time.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;

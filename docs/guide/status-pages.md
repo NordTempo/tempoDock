@@ -15,7 +15,7 @@ dock status-page component add acme "Web app" --service shop/production/web --gr
 dock status-page publish acme
 ```
 
-Or in the UI: **Status** in the top bar, then **New status page**.
+Or in the UI: **Status** in the menu, then **New status page**.
 Organization admins make and change pages; every member sees them.
 
 - **The name** is unique in your organization; another organization may
