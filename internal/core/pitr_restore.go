@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
@@ -255,7 +256,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		}
 	})
 	svc, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: svc, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
+	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
 func timeRestore(t time.Time) volumelocks.Restore {
@@ -285,7 +286,7 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Templa
 		Mounts: []node.Mount{{Volume: vol, Path: t.MountPath}},
 	}
 	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
-	return jobLog(spec.Env, out), err
+	return backuprun.JobLog(spec.Env, out), err
 }
 
 func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbtemplates.Template, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
@@ -348,7 +349,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		}
 	})
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
+	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }
 
 func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
@@ -374,7 +375,7 @@ func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row s
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, from.svc.ID, row.ID, log)
+	c.backupRun.KeepLog(ctx, from.svc.ID, row.ID, log)
 	at := "the time"
 	if row.RestoreToTime != nil {
 		at = row.RestoreToTime.UTC().Format(time.RFC3339)

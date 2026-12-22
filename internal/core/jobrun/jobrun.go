@@ -46,9 +46,6 @@ type Deps struct {
 	// ResticImage and RcloneImage are the images the tools are copied
 	// out of.
 	ResticImage, RcloneImage string
-	// Mask masks the secrets of a job's variables, env, in what it
-	// printed. Errors quote only masked output.
-	Mask func(env map[string]string, out string) string
 }
 
 // Runner runs job containers.
@@ -64,8 +61,8 @@ func New(d Deps) *Runner { return &Runner{d: d, tools: map[toolVolume]bool{}} }
 // Restic runs spec on the server with restic (and rclone when its
 // storage needs it) mounted, the local repository's volume when repo is
 // local, and a job network unless spec names one. It answers what the
-// job printed, its secrets unmasked; a job that couldn't reach the storage raises its
-// connection alert, and one that ran resolves it.
+// job printed, its secrets unmasked (Mask); a job that couldn't reach the
+// storage raises its connection alert, and one that ran resolves it.
 func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec) (string, error) {
 	tools := []jobTool{r.resticTool()}
 	if restic.UsesRclone(spec.Env) {
@@ -101,7 +98,7 @@ func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, re
 	if err != nil {
 		return res.Output, r.d.Host.NodeErr(serverID, err)
 	}
-	storage, said := "storage:"+repo.URL, r.d.Mask(spec.Env, res.Output)
+	storage, said := "storage:"+repo.URL, Mask(spec.Env, res.Output)
 	if res.ExitCode == restic.UnreachableExit {
 		if text := Output(said); text != "" {
 			err := errors.New(strings.TrimPrefix(text, "dock: "))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
@@ -135,7 +136,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 		c.finishVolumeRestore(ctx, ss, row, safety.ID, log, err)
 	})
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
+	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }
 
 func backupSafetyNote(snapshot string) string {
@@ -220,7 +221,7 @@ func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string,
 		Script: restic.VolumeRestoreScript, Network: ss.public().Network(), Mounts: mounts,
 	}
 	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
-	return jobLog(spec.Env, out), err
+	return backuprun.JobLog(spec.Env, out), err
 }
 
 func (c *Core) finishVolumeRestore(ctx context.Context, ss svcScope, row store.Backup, safetyID int64, log string, err error) {
@@ -228,7 +229,7 @@ func (c *Core) finishVolumeRestore(ctx context.Context, ss svcScope, row store.B
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
+	c.backupRun.KeepLog(ctx, ss.svc.ID, row.ID, log)
 	short := row.SnapshotID[:min(8, len(row.SnapshotID))]
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
 	if err != nil {

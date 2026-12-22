@@ -396,7 +396,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbtemplates.Template
 	case err != nil:
 		return c.nodeErr(ss.env.ServerID, err)
 	case res.ExitCode != 0:
-		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, jobrun.WithOutput(maskJob(env, cmp.Or(out.String(), res.Output))))
+		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, jobrun.WithOutput(jobrun.Mask(env, cmp.Or(out.String(), res.Output))))
 	case werr != nil:
 		return werr
 	}

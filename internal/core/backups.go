@@ -12,13 +12,12 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
-	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
-	"github.com/NordTempo/tempoDock/internal/core/redact"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
-	"github.com/NordTempo/tempoDock/internal/walarchive"
 )
 
 // Backups (ADR 0019): every stateful service is backed up daily with
@@ -31,8 +30,6 @@ import (
 const volumeBackupWarning = "File-level backup of a running service's volumes: files a database is writing can be inconsistent. Database templates back up with the database's own tool. A backup restores in place: the service stops, a snapshot keeps what its volumes hold, and they are replaced."
 
 const serviceBackupRuns = 50
-
-const backupLogRuns = 20
 
 type backupState struct {
 	mu sync.Mutex
@@ -294,21 +291,6 @@ func (c *Core) ConfigureBackups(ctx context.Context, a Actor, req apitypes.Confi
 	return out, c.withBackupStorage(ctx, a, &out, s, move)
 }
 
-func (c *Core) backupKindOf(ctx context.Context, ss svcScope) (apitypes.BackupKind, []store.Volume, error) {
-	vols, err := c.store.ListVolumes(ctx, ss.svc.ID)
-	if err != nil {
-		return "", nil, err
-	}
-	vols = slices.DeleteFunc(vols, func(v store.Volume) bool { return v.Pending })
-	if len(vols) == 0 {
-		return "", nil, invalid("%s has no volume, so there is nothing to back up", ss)
-	}
-	if t, ok := dbtemplates.Of(ss.svc); ok {
-		return t.Backup, vols, nil
-	}
-	return apitypes.BackupVolume, vols, nil
-}
-
 // ServiceBackups returns a stateful service's backup schedule and runs.
 func (c *Core) ServiceBackups(ctx context.Context, a Actor, ref ServiceRef) (apitypes.ServiceBackups, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "listing backups")
@@ -319,7 +301,7 @@ func (c *Core) ServiceBackups(ctx context.Context, a Actor, ref ServiceRef) (api
 }
 
 func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.ServiceBackups, error) {
-	kind, vols, err := c.backupKindOf(ctx, ss)
+	kind, vols, err := c.backupRun.Kind(ctx, ss.public())
 	if err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
@@ -366,7 +348,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 		return out, err
 	}
 	for _, r := range rows {
-		run := toBackupRun(r, ss.svc.Name, names)
+		run := backuprun.ToRun(r, ss.svc.Name, names)
 		run.SafetySnapshot = safety[r.ID]
 		if r.Operation == "backup" && r.Status == string(apitypes.BackupSucceeded) && !r.Pruned && r.SnapshotID != "" {
 			run.NotRestorable = notRestorableHere(r.Repository, set.Repository)
@@ -413,64 +395,9 @@ func (c *Core) BackupLog(ctx context.Context, a Actor, ref ServiceRef, id int64)
 		return apitypes.BackupLog{}, err
 	}
 	if out == "" && row.Status == string(apitypes.BackupSucceeded) {
-		out = fmt.Sprintf("The %s succeeded and kept no log: its job printed nothing, or it is older than the service's newest %d runs.\n", row.Operation, backupLogRuns)
+		out = fmt.Sprintf("The %s succeeded and kept no log: its job printed nothing, or it is older than the service's newest %d runs.\n", row.Operation, backuprun.KeptLogs)
 	}
 	return apitypes.BackupLog{ID: id, Output: out}, nil
-}
-
-// jobSecrets are the variables of a backup, restore or copy job whose
-// values maskJob masks, Dock's own (DOCK_*) too.
-var jobSecrets = slices.Concat([]string{
-	"RESTIC_PASSWORD", "RESTIC_FROM_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken,
-}, walarchive.Secrets, restic.RemoteSecrets)
-
-// maskJob masks the jobSecrets of a job that ran with env in out, what it
-// printed.
-func maskJob(env map[string]string, out string) string {
-	if out == "" {
-		return ""
-	}
-	secrets := make([]string, 0, len(jobSecrets))
-	for _, k := range jobSecrets {
-		secrets = append(secrets, env[k])
-	}
-	out, _ = redact.New(secrets).Line(out)
-	return out
-}
-
-// jobLog is the log to keep of a job that ran with env and printed out: its
-// secrets masked, and only the end of a long one.
-func jobLog(env map[string]string, out string) string {
-	return runTail(maskJob(env, out))
-}
-
-func (c *Core) keepBackupLog(ctx context.Context, serviceID, backupID int64, log string) {
-	if log == "" {
-		return
-	}
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
-		if err := q.SaveBackupLog(ctx, store.SaveBackupLogParams{BackupID: backupID, ServiceID: serviceID, Output: log}); err != nil {
-			return err
-		}
-		return q.TrimBackupLogs(ctx, store.TrimBackupLogsParams{ServiceID: serviceID, Keep: backupLogRuns})
-	})
-	if err != nil {
-		c.log.Warn("keep backup log", "backup", backupID, "err", err)
-	}
-}
-
-func toBackupRun(r store.Backup, service string, names map[int64]string) apitypes.BackupRun {
-	out := apitypes.BackupRun{
-		ID: r.ID, Service: service, Operation: r.Operation, Kind: apitypes.BackupKind(r.Kind), Trigger: r.Trigger,
-		Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
-		Repository: restic.Label(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
-		CreatedBy: r.CreatedBy, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		ConsistentAt: r.ConsistentAt, ToTime: r.RestoreToTime,
-	}
-	if r.RestoredTo != nil {
-		out.RestoredTo = names[*r.RestoredTo]
-	}
-	return out
 }
 
 // RunBackup starts a backup of a stateful service now. It runs in the
@@ -486,7 +413,7 @@ func (c *Core) RunBackup(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.BackupRun{}, err
 	}
-	row, err := c.startBackup(ctx, a, ss, "manual")
+	row, err := c.backupRun.Start(ctx, ss.public(), a.Name, "manual")
 	if err != nil {
 		return apitypes.BackupRun{}, err
 	}
@@ -494,94 +421,9 @@ func (c *Core) RunBackup(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	c.wg.Add(1)
 	c.goCaught("running a backup", func() {
 		defer c.wg.Done()
-		c.runBackup(c.ctx, ss, row)
+		c.backupRun.Run(c.ctx, ss.public(), row)
 	})
-	return toBackupRun(row, ss.svc.Name, nil), nil
-}
-
-func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger string) (store.Backup, error) {
-	kind, _, err := c.backupKindOf(ctx, ss)
-	if err != nil {
-		return store.Backup{}, err
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return store.Backup{}, err
-	}
-	if c.claims.Moving() {
-		return store.Backup{}, conflict("the backups are moving to other storage; back up %s once the move finishes", ss)
-	}
-	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
-		return store.Backup{}, err
-	}
-	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "back it up"); err != nil {
-		return store.Backup{}, err
-	}
-	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
-		ServiceID: ss.svc.ID, Operation: "backup", Kind: string(kind), Trigger: trigger,
-		Repository: set.Repository, CreatedBy: a.Name, StartedAt: now(),
-	})
-	if err != nil {
-		c.claims.Release(ss.svc.ID)
-		return store.Backup{}, err
-	}
-	return row, nil
-}
-
-func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
-	defer c.backupSched.Kick()
-	// A database whose point-in-time restore is off lets its base
-	// backups age out with its dumps (ADR 0093).
-	var forget []store.Backup
-	if f, pr := c.baseForget(ctx, ss); !pr.Enabled && row.Kind == string(apitypes.BackupPostgres) {
-		forget = f
-	}
-	res, log, err := c.backupJob(ctx, ss, row, snapshotIDs(forget))
-	c.claims.Release(ss.svc.ID)
-	if ctx.Err() != nil {
-		return
-	}
-	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
-
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
-	if err != nil {
-		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		c.audit(ctx, System, "backup.failed", &ss.project, &ss.env, ss.String(), fmt.Sprintf("backup %d failed: %v", row.ID, err))
-		s := backupFailed(ss.project.Name, ss.env.Name, ss.svc.Name, row.ID, err.Error(), ss.svc.ID)
-		s.ProjectID = ss.project.ID
-		c.alerting.Signal(ctx, s)
-	} else {
-		c.alerting.Signal(ctx, alerts.Signal{Key: "backup:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name), Resolve: true})
-		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
-		if res.Kept != nil {
-			c.markPruned(ctx, ss.svc.ID, row.Kind, row.Repository, res.Kept)
-		}
-		if len(forget) > 0 {
-			c.afterForget(ctx, ss, row.Repository, log, forget, nil)
-			defer c.pruneWAL(ctx, ss)
-		}
-		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
-		c.audit(ctx, System, "backup.succeeded", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), restic.Label(row.Repository)))
-	}
-	if err := c.store.FinishBackup(ctx, fin); err != nil {
-		c.log.Error("record backup", "backup", row.ID, "err", err)
-	}
-}
-
-func (c *Core) markPruned(ctx context.Context, serviceID int64, kind, repository string, kept []string) {
-	rows, err := c.store.ListUnprunedBackups(ctx, store.ListUnprunedBackupsParams{ServiceID: serviceID, Repository: repository})
-	if err != nil {
-		c.log.Warn("list backups for retention", "service", serviceID, "err", err)
-		return
-	}
-	for _, r := range rows {
-		if (r.Kind == string(apitypes.BackupPITR)) == (kind == string(apitypes.BackupPITR)) && !slices.Contains(kept, r.SnapshotID) {
-			if err := c.store.PruneBackup(ctx, r.ID); err != nil {
-				c.log.Warn("mark backup pruned", "backup", r.ID, "err", err)
-			}
-		}
-	}
+	return backuprun.ToRun(row, ss.svc.Name, nil), nil
 }
 
 func humanBytes(n int64) string {
@@ -595,111 +437,6 @@ func humanBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
-func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, forget []string) (res restic.Result, log string, err error) {
-	rt, err := c.runtimeFor(ss.env.ServerID)
-	if err != nil {
-		return restic.Result{}, "", err
-	}
-	set, err := c.backupSettings(ctx)
-	if err != nil {
-		return restic.Result{}, "", err
-	}
-	if set.Repository != row.Repository {
-		return restic.Result{}, "", errors.New("the backup repository changed after this backup started; run it again")
-	}
-	repo, err := c.repoOf(ctx, set)
-	if err != nil {
-		return restic.Result{}, "", err
-	}
-	kind, vols, err := c.backupKindOf(ctx, ss)
-	if err != nil {
-		return restic.Result{}, "", err
-	}
-	src := restic.Source{Kind: kind, ServiceID: ss.svc.ID, Host: ss.svc.Name}
-	image := c.cfg.Backup.ResticImage
-	var mounts []node.Mount
-	switch kind {
-	case apitypes.BackupPostgres:
-		conn, err := c.dbConnection(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", notRunningErr(ss, err)
-		}
-		src.Port, src.User, src.Password, src.Database = conn.port, conn.owner.User, conn.owner.Password, conn.database
-		image = dbtemplates.JobImage(ss.svc)
-	case apitypes.BackupRedis:
-		env, err := c.activeEnv(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", err
-		}
-		t, _ := dbtemplates.Of(ss.svc)
-		src.Port, src.Password, image = t.Port, env["REDIS_PASSWORD"], dbtemplates.JobImage(ss.svc)
-	case apitypes.BackupMySQL:
-		env, err := c.activeEnv(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", err
-		}
-		t, _ := dbtemplates.Of(ss.svc)
-		src.Port, src.Password, image = t.Port, dbtemplates.MySQLRootPassword(env), dbtemplates.JobImage(ss.svc)
-	case apitypes.BackupMongoDB:
-		env, err := c.activeEnv(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", err
-		}
-		t, _ := dbtemplates.Of(ss.svc)
-		src.User, src.Password = dbtemplates.MongoRoot(env)
-		src.Port, image = t.Port, dbtemplates.JobImage(ss.svc)
-	case apitypes.BackupClickHouse:
-		env, err := c.activeEnv(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", err
-		}
-		t, _ := dbtemplates.Of(ss.svc)
-		src.User, src.Password = dbtemplates.ClickHouseUser(env)
-		image = dbtemplates.JobImage(ss.svc)
-		// The server writes its BACKUP into its volume, which the job
-		// reads at the same path.
-		for _, v := range vols {
-			if v.Name == dbtemplates.Volume {
-				mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: t.MountPath})
-			}
-		}
-	case apitypes.BackupLibSQL:
-		env, err := c.activeEnv(ctx, ss)
-		if err != nil {
-			return restic.Result{}, "", err
-		}
-		t, _ := dbtemplates.Of(ss.svc)
-		src.Port, src.Password, image = t.Port, env["LIBSQL_AUTH_TOKEN"], dbtemplates.JobImage(ss.svc)
-	case apitypes.BackupVolume:
-		for _, v := range vols {
-			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: restic.VolumesPath + "/" + v.Name, ReadOnly: true})
-		}
-	default:
-	}
-	script, err := restic.BackupScript(kind)
-	if err != nil {
-		return restic.Result{}, "", err
-	}
-	spec := node.JobSpec{
-		Name:   ss.public().DockerName(fmt.Sprintf("backup%d", row.ID)),
-		Image:  image,
-		Labels: c.labels(ss, 0),
-		Env:    restic.BackupEnv(src, repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}, row.Trigger == "manual"),
-		Script: script, Network: ss.public().Network(), Mounts: mounts,
-	}
-	spec.Env["DOCK_FORGET"] = strings.Join(forget, " ")
-	out, err := c.jobrun.Restic(ctx, ss.env.ServerID, rt, repo, spec)
-	log = jobLog(spec.Env, out)
-	if err != nil {
-		return restic.Result{}, log, err
-	}
-	res, err = restic.ParseBackup(out)
-	if err != nil {
-		return res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(log))
-	}
-	return res, log, nil
 }
 
 func notRunningErr(ss svcScope, err error) error {
@@ -780,3 +517,82 @@ func (h jobrunHost) ConnectionFailed(ctx context.Context, key, conn, title, msg,
 }
 
 func (h jobrunHost) ConnectionWorks(ctx context.Context, key string) { h.c.connectionWorks(ctx, key) }
+
+// backupRunHost is core as the backups' backuprun.Host.
+type backupRunHost struct{ c *Core }
+
+var _ backuprun.Host = backupRunHost{}
+
+func (h backupRunHost) Runtime(serverID int64) (node.Runtime, error) { return h.c.runtimeFor(serverID) }
+
+func (h backupRunHost) Settings(ctx context.Context) (store.BackupSetting, error) {
+	return h.c.backupSettings(ctx)
+}
+
+func (h backupRunHost) Repo(ctx context.Context, set store.BackupSetting) (restic.Repo, error) {
+	return h.c.repoOf(ctx, set)
+}
+
+func (h backupRunHost) Claim(ctx context.Context, svc scope.Service) error {
+	return h.c.claimBackup(ctx, privateScope(svc))
+}
+
+func (h backupRunHost) Env(ctx context.Context, svc scope.Service) (map[string]string, error) {
+	return h.c.activeEnv(ctx, privateScope(svc))
+}
+
+func (h backupRunHost) Postgres(ctx context.Context, svc scope.Service) (restic.Source, error) {
+	return h.c.postgresSource(ctx, privateScope(svc))
+}
+
+func (h backupRunHost) OldBases(ctx context.Context, svc scope.Service) []store.Backup {
+	if forget, pr := h.c.baseForget(ctx, privateScope(svc)); !pr.Enabled {
+		return forget
+	}
+	return nil
+}
+
+func (h backupRunHost) PruneWAL(ctx context.Context, svc scope.Service) {
+	h.c.pruneWAL(ctx, privateScope(svc))
+}
+
+func (h backupRunHost) Audit(ctx context.Context, action string, svc scope.Service, summary string) {
+	h.c.audit(ctx, System, action, &svc.Project, &svc.Env, svc.String(), summary)
+}
+
+func (h backupRunHost) Alert(ctx context.Context, svc scope.Service, id int64, failure error) {
+	h.c.backupAlert(ctx, privateScope(svc), id, failure)
+}
+
+// claimBackup claims ss for a backup unless its environment is moving or
+// another backup or restore has it.
+func (c *Core) claimBackup(ctx context.Context, ss svcScope) error {
+	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
+		return err
+	}
+	return c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "back it up")
+}
+
+// postgresSource is how a backup job reaches the Postgres ss runs.
+func (c *Core) postgresSource(ctx context.Context, ss svcScope) (restic.Source, error) {
+	conn, err := c.dbConnection(ctx, ss)
+	if err != nil {
+		return restic.Source{}, notRunningErr(ss, err)
+	}
+	return restic.Source{
+		Kind: apitypes.BackupPostgres, ServiceID: ss.svc.ID, Host: ss.svc.Name, Port: conn.port,
+		User: conn.owner.User, Password: conn.owner.Password, Database: conn.database,
+	}, nil
+}
+
+// backupAlert raises the alert that backup id of ss failed, or resolves it
+// when failure is nil.
+func (c *Core) backupAlert(ctx context.Context, ss svcScope, id int64, failure error) {
+	if failure == nil {
+		c.alerting.Signal(ctx, alerts.Signal{Key: "backup:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name), Resolve: true})
+		return
+	}
+	s := backupFailed(ss.project.Name, ss.env.Name, ss.svc.Name, id, failure.Error(), ss.svc.ID)
+	s.ProjectID = ss.project.ID
+	c.alerting.Signal(ctx, s)
+}

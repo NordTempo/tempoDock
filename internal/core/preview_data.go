@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
@@ -571,7 +572,7 @@ func (c *Core) runCopyJob(ctx context.Context, ss svcScope, spec node.JobSpec) (
 	spec.Labels = c.labels(ss, 0)
 	spec.Resources = node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9}
 	res, err := rt.RunJob(ctx, spec)
-	out := jobLog(spec.Env, res.Output)
+	out := backuprun.JobLog(spec.Env, res.Output)
 	if err != nil {
 		return out, c.nodeErr(ss.env.ServerID, err)
 	}

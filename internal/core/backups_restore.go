@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -99,7 +100,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 		r.finish(c.ctx, err)
 	}
 	svc, err := c.toService(ctx, a, r.to, apitypes.PendingChanges{})
-	return apitypes.RestoreResult{Service: svc, Restore: toBackupRun(r.row, ss.svc.Name, map[int64]string{r.to.svc.ID: name})}, r.done, err
+	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(r.row, ss.svc.Name, map[int64]string{r.to.svc.ID: name})}, r.done, err
 }
 
 type restore struct {
@@ -273,7 +274,7 @@ func (r *restore) run(ctx context.Context, to svcScope, target restic.Source, mo
 		Network: to.public().Network(), Mounts: mounts,
 	}
 	out, err := c.jobrun.Restic(ctx, to.env.ServerID, rt, repo, spec)
-	r.log = jobLog(spec.Env, out)
+	r.log = backuprun.JobLog(spec.Env, out)
 	return err
 }
 
@@ -285,7 +286,7 @@ func (r *restore) finish(ctx context.Context, err error) {
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, r.from.svc.ID, r.row.ID, r.log)
+	c.backupRun.KeepLog(ctx, r.from.svc.ID, r.row.ID, r.log)
 	if err == nil {
 		_ = c.ensureDataAccess(ctx, r.to)
 	}

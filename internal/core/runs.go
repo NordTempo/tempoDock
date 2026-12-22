@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -355,7 +356,7 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	defer fcancel()
 	output := ""
 	if !r.row.Tty {
-		output = runTail(res.Output)
+		output = jobrun.Tail(res.Output)
 	}
 	switch {
 	case err == nil && res.ExitCode == 0:
@@ -503,13 +504,6 @@ func (t *tail) String() string {
 		return rest
 	}
 	return string(t.b)
-}
-
-func runTail(out string) string {
-	if len(out) > apitypes.MaxRunOutputBytes {
-		out = out[len(out)-apitypes.MaxRunOutputBytes:]
-	}
-	return strings.ToValidUTF8(out, "")
 }
 
 // StartRun opens a run and runs it in the background, without a stream

@@ -309,7 +309,7 @@ func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error)
 	if ctx.Err() != nil {
 		return
 	}
-	c.keepBackupLog(ctx, r.from.svc.ID, r.row.ID, r.log)
+	c.backupRun.KeepLog(ctx, r.from.svc.ID, r.row.ID, r.log)
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: new(now()), ID: r.row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
