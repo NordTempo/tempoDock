@@ -37,7 +37,9 @@
 #   --restore ARCHIVE  install a control plane from `dock admin backup` (ADR 0021),
 #                 on a fresh server: same identity, so nodes keep trusting it. The
 #                 old config.toml is kept except what describes the machine
-#                 (addresses, ingress, sizes), which is set as for a new install
+#                 (addresses, ingress, sizes), which is set as for a new install.
+#                 On a node of that control plane, the node becomes the control
+#                 plane's server: its apps keep running and it keeps its settings
 #   --old-server-becomes-node  with --restore: the old server keeps its apps and
 #                 joins this control plane as a node, instead of being replaced
 #   --restore-from-bucket  the server is gone (ADR 0098): fetch the newest control
@@ -971,7 +973,16 @@ main() {
   # A server is one or the other; re-runs keep what it is. The exception is
   # a control plane that moved away (`dock admin backup --move` left its
   # marker): it may become a node of the new one, keeping its apps.
-  [[ -f /etc/systemd/system/dock-node.service ]] && node_mode=true
+  # Another is a node that gets the control plane it belongs to restored
+  # on it (--restore): its apps keep running. By $NODE_STATE, which the
+  # restore removes last, so a failed run can go again.
+  onto_node=false
+  if [[ -n "$restore" && "$from_bucket" == false && "$node_mode" == false && -f "$NODE_STATE" ]]; then
+    onto_node=true
+    old_server_node=true
+  elif [[ -f /etc/systemd/system/dock-node.service ]]; then
+    node_mode=true
+  fi
   convert=false
   if [[ "$node_mode" == true && -f /etc/systemd/system/dock.service ]]; then
     [[ -f "$MOVED" ]] \
@@ -1014,7 +1025,7 @@ main() {
     cloudflare_tunnel) tunnel=true ;;
     *) die "INGRESS must be direct or cloudflare_tunnel" ;;
   esac
-  if [[ -f "$CONF" && -z "$restore" && "$(toml_get "$CONF" ingress mode)" == cloudflare_tunnel ]]; then
+  if [[ -f "$CONF" && ( -z "$restore" || "$onto_node" == true ) && "$(toml_get "$CONF" ingress mode)" == cloudflare_tunnel ]]; then
     [[ "${INGRESS:-}" != direct ]] \
       || die "this server is in tunnel mode; install.sh doesn't switch it to direct: set [ingress] mode = \"direct\" and public_ip in $CONF, then restart dock"
     tunnel=true
@@ -1299,6 +1310,20 @@ CONF
     fi
   fi
 
+  # A node keeps its own settings when it becomes the control plane.
+  if [[ "$onto_node" == true && -f "$CONF" ]]; then
+    for k in "${MACHINE_KEYS[@]}" :base_domain caddy:disable_tls; do
+      case "$k" in
+        :public_ip) [[ -z "${PUBLIC_IP:-}" ]] || continue ;;
+        :base_domain) [[ -z "${BASE_DOMAIN+x}" ]] || continue ;;
+        caddy:disable_tls) [[ -z "${DISABLE_TLS:-}" ]] || continue ;;
+        ingress:*) [[ -z "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || continue ;;
+      esac
+      v="$(toml_get_raw "$CONF" "${k%%:*}" "${k#*:}")"
+      [[ -z "$v" ]] || toml_set "$staged" "${k%%:*}" "${k#*:}" "$v"
+    done
+  fi
+
   # A restore keeps the old control plane's config, with the machine's own
   # keys from the new install written above (ADR 0021). The base domain and
   # plain HTTP go with the server's role, so they are kept only when this
@@ -1424,6 +1449,13 @@ CONF
     retired="/var/lib/dock-retired-$(date +%Y%m%d-%H%M%S)"
     install -d -m 0700 "$retired"
     find /var/lib/dock -mindepth 1 -maxdepth 1 ! -name railpack -exec mv -t "$retired" {} +
+  fi
+
+  if [[ "$onto_node" == true ]]; then
+    say "==> stop the node"
+    # Its apps, Caddy and tunnel keep running; dock takes them over below.
+    systemctl disable --now dock-node.service 2>/dev/null || true
+    rm -f /etc/systemd/system/dock-node.service
   fi
 
   say "==> systemd"

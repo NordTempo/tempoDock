@@ -22,6 +22,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -249,6 +250,10 @@ their backups). With --old-server-becomes-node the old server keeps its apps
 and joins this control plane as a node under its name: run
 ` + "`dock server add <name>`" + ` and install.sh --node there.
 
+On a node of the archive's control plane, the node becomes the control
+plane's own server: its apps keep running, untouched, and the old server
+waits to join as with --old-server-becomes-node.
+
 --recovery is for a server that replaces a lost one (install.sh
 --restore-from-bucket): the control plane starts in recovery mode, where
 scheduled backups wait, so an empty volume is never backed up over a good
@@ -273,6 +278,11 @@ one. ` + "`dock admin recover`" + ` shows what will be restored and ends the mod
 			cfg, err := config.Load(configPath)
 			if err != nil {
 				return err
+			}
+			if key, err := joinedNodeKey(cfg); err != nil {
+				return err
+			} else if recovery && key != "" {
+				return usageError("--recovery is for a fresh server, and this one is a node with apps on it", "Restore on a fresh server, or without --recovery to move the control plane onto this node.")
 			}
 			if recovery && oldServerNode {
 				return usageError("--recovery is for a server that replaces a lost one", "Leave out --old-server-becomes-node, or --recovery when the old server still runs its apps.")
@@ -315,6 +325,11 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 	}
 	defer unlock()
 	t := cpbackup.Target{DataDir: cfg.DataDir}
+	nodeKey, err := joinedNodeKey(cfg)
+	if err != nil {
+		return err
+	}
+	t.KeepSpools = nodeKey != ""
 	if cfg.Registry.Enabled {
 		t.RegistryDir = cfg.Registry.StorageDir
 	}
@@ -327,12 +342,20 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 		return err
 	}
 	from := fmt.Sprintf("a backup of %s taken %s (dock %s)", m.Hostname, m.CreatedAt.Format(time.RFC3339), m.Version)
-	old, err := core.AfterRestore(ctx, st, from, oldServerNode)
+	old, err := core.AfterRestore(ctx, st, core.Restored{From: from, OldServerBecomesNode: oldServerNode, NodeKey: nodeKey})
 	if cerr := st.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return err
+		// Nothing started on it: without it the same command can run again.
+		return errors.Join(err, removeDB(cfg.DBPath()))
+	}
+	if nodeKey != "" {
+		for _, name := range []string{remote.StateFile, remote.NodeKeyFile, remote.NodeKeyFile + ".next"} {
+			if err := os.Remove(filepath.Join(cfg.DataDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("the control plane is restored, but the node's identity is still there: %w", err)
+			}
+		}
 	}
 	if recovery {
 		if err := cpbackup.MarkRecovering(cfg.DataDir, from); err != nil {
@@ -363,6 +386,27 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 		_, _ = fmt.Fprintf(stderr, "Server %s keeps its apps and waits to join as a node: run `dock server add %s --non-production` (it keeps the kinds it had), then install.sh --node with the token on it.\n", old, old)
 	}
 	return nil
+}
+
+// joinedNodeKey is the key fingerprint of the node this server is, or ""
+// when it never joined a control plane.
+func joinedNodeKey(cfg config.Config) (string, error) {
+	if _, err := os.Stat(cfg.NodeStatePath()); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	return remote.KeyFingerprint(cfg.NodeKeyPath())
+}
+
+func removeDB(path string) error {
+	var errs []error
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func chownTree(root, name string) error {

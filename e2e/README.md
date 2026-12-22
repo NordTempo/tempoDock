@@ -18,6 +18,7 @@ the CLI and real traffic through the proxy.
 | `upgrade/run.sh` | one published release updated to another, with data checks |
 | `sso.sh` | single sign-on through a real Keycloak over HTTPS (its own CA, in the slot): the oidc kind and the keycloak preset, invites, refusals, step-ups, logout |
 | `recover.sh` | a lost server: backups in a MinIO bucket, the control plane removed with everything on it, `install.sh --restore-from-bucket` on a fresh one, `dock admin recover --yes`, then the database's rows, the app and the old token are checked. `RECOVER_FROM=sftp` runs it from an SFTP server instead. Removes the slot's control plane: run it last or in a slot of its own (`e2e/vm/up.sh 0`) |
+| `move-control-plane.sh` | the control plane moves onto a node with `install.sh --restore`: a cut-short archive is refused, the node's database and app keep their containers and answer throughout, the old token works, the other node follows, and the old server comes back as a node. Leaves the slot's control plane on node1: run it last or in a slot of its own (`e2e/vm/up.sh 2`) |
 | `fresh-install.sh` | the README's install on bare Debian 12/13 and Ubuntu 22.04/24.04: piped install with Docker, CLI login, a template, re-run, uninstall, a failed download changing nothing, the site's `install.sh` refusing another key and installing the latest release |
 | `nightly.sh` | all of the above that fits one cycle, every night (below) |
 | `repeat.sh` | one scenario N times, a line per run, for failures too rare for one run |

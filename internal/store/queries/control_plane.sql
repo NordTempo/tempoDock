@@ -34,6 +34,15 @@ UPDATE servers SET local = 0, key_fingerprint = NULL, next_key_fingerprint = NUL
 WHERE local = 1
 RETURNING *;
 
+-- name: AdoptNodeAsLocal :execrows
+-- Makes a joined node the local server, when the control plane was
+-- restored on it: it keeps its environments and settings, and its ingress
+-- comes from its config file from now on. Detach the old local server
+-- first (DetachLocalServer).
+UPDATE servers SET local = 1, key_fingerprint = NULL, next_key_fingerprint = NULL,
+    ingress = 'direct', public_ips = '[]', tunnel_hostname = '', plain_http = 0, disconnect_reason = ''
+WHERE id = +? AND local = 0;
+
 -- name: MoveControlPlaneSnapshot :exec
 -- Points the control plane's latest backup at its copy in another
 -- repository (a backup move).

@@ -24,6 +24,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -372,6 +373,17 @@ type Target struct {
 	DataDir string
 	// RegistryDir gets the registry's storage; "" skips it.
 	RegistryDir string
+	// KeepSpools leaves out the old server's spools: DataDir was a
+	// node's, whose own hold events the stores have yet to fetch.
+	KeepSpools bool
+}
+
+// spools are the data dir's events of the server itself, which the
+// analytics and trace stores fetch by a cursor of their own per server.
+var spools = []string{"analytics/spool", "analytics/replay", "traces/spool", "traces/metrics"}
+
+func inSpool(rel string) bool {
+	return slices.ContainsFunc(spools, func(dir string) bool { return rel == dir || strings.HasPrefix(rel, dir+"/") })
 }
 
 const restoringDB = DBFile + ".restoring"
@@ -420,6 +432,9 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 		}
 		if !filepath.IsLocal(rel) {
 			return m, fmt.Errorf("refusing %q in the backup: the path leaves its directory", hdr.Name)
+		}
+		if t.KeepSpools && root == t.DataDir && inSpool(rel) {
+			continue
 		}
 		switch {
 		case root == t.DataDir && rel == DBFile:
