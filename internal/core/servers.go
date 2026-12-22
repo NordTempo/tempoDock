@@ -187,10 +187,20 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
 		return apitypes.Server{}, err
 	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return apitypes.Server{}, err
+	}
 	for {
-		out, err := c.updateServer(ctx, a, name, req)
+		out, err := c.updateServer(ctx, a, srv, req)
 		if !errors.Is(err, errServerChanged) {
 			return out, err
+		}
+		// By ID: the name can belong to another server by now.
+		if srv, err = c.store.GetServer(ctx, srv.ID); store.IsNotFound(err) {
+			return apitypes.Server{}, notFound("server %q was removed meanwhile", name)
+		} else if err != nil {
+			return apitypes.Server{}, err
 		}
 	}
 }
@@ -216,11 +226,7 @@ func serverPlacement(srv store.Server) store.UpdateServerPlacementParams {
 	}
 }
 
-func (c *Core) updateServer(ctx context.Context, a Actor, name string, req apitypes.UpdateServerRequest) (apitypes.Server, error) {
-	srv, err := c.loadServer(ctx, name)
-	if err != nil {
-		return apitypes.Server{}, err
-	}
+func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req apitypes.UpdateServerRequest) (apitypes.Server, error) {
 	rename := req.Name != nil && *req.Name != srv.Name
 	if rename {
 		if err := validName("server", *req.Name); err != nil {
@@ -231,6 +237,7 @@ func (c *Core) updateServer(ctx context.Context, a Actor, name string, req apity
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
 		if base != "" {
+			var err error
 			if base, err = hostnames.Normalize(base); err != nil {
 				return apitypes.Server{}, err
 			}
@@ -303,6 +310,9 @@ func (c *Core) updateServer(ctx context.Context, a Actor, name string, req apity
 	if len(changes) > 0 || rename {
 		err := c.store.Tx(ctx, func(q *store.Queries) error {
 			current, err := q.GetServer(ctx, srv.ID)
+			if store.IsNotFound(err) {
+				return errServerChanged
+			}
 			if err != nil {
 				return err
 			}
