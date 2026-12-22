@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, retainSearchParams } from "@tanstack/react-router";
 import { ChangesView, useChanges } from "../features/errors/ChangesView";
 import { type ErrorFilter, errorsQuery } from "../features/errors/data";
 import { ErrorsPicker } from "../features/errors/ErrorsView";
@@ -15,6 +15,7 @@ export const Route = createFileRoute("/_app/$org/errors")({
     service: text(s.service),
     all: s.all === true || s.all === "1" || undefined,
   }),
+  search: { middlewares: [retainSearchParams(["project"])] },
   loaderDeps: ({ search }) => search,
   loader: ({ context: { queryClient }, deps, cause }) =>
     cause === "stay"

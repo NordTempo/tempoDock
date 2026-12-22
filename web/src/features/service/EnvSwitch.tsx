@@ -6,8 +6,8 @@ import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { LockMark, Menu, menuItem } from "../../ui/kit";
 import { serviceState } from "../../ui/status";
-import { sameTab } from "./tabs";
-import { useServiceTab } from "./useServiceTab";
+import { samePlace } from "./tabs";
+import { useServicePlace } from "./useServicePlace";
 
 /**
  * A service's environment switch: the project header's buttons, one for
@@ -27,7 +27,7 @@ export function EnvSwitch({
   service: string;
 }) {
   const org = useOrg();
-  const tab = useServiceTab();
+  const place = useServicePlace();
   const session = useSession();
   const twins = useProjectOverview(project).environments.flatMap((e) => {
     const view = e.services.find((s) => s.service.name === service);
@@ -49,8 +49,8 @@ export function EnvSwitch({
       <Link
         key={env.id}
         to={
-          sameTab(
-            tab,
+          samePlace(
+            place,
             view,
             whyNot(session, "admin", { project, environment: env.name }) ===
               undefined,

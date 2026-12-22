@@ -58,8 +58,8 @@ dock traces --errors --route /orders         # what failed
 dock traces show 4f2a9c1e…                   # one trace as a tree of its spans
 ```
 
-In the UI, a service's Requests tab has a Traces view: a trace opens its
-spans in place, and "Open full trace" gives it a page of its own. A failed
+In the UI, a service's **Monitor** tab has a **Traces** view: a trace opens
+its spans in place, and "Open full trace" gives it a page of its own. A failed
 release's diagnosis links to the request that failed, and an error from a
 service's logs links to its latest trace when the app sends the same
 exception in a span.
@@ -71,8 +71,8 @@ Agents get the same through MCP: `traces`, which with `trace` reads one.
 The same SDKs send their metrics to Dock too, when the service sets no
 OTLP exporter of its own: the runtime's (heap, garbage collection, the
 event loop, goroutines), the libraries' (a database pool's connections)
-and your own counters and histograms. A service's Metrics tab shows
-them below its CPU and memory, as charts:
+and your own counters and histograms. **Monitor**, **Resources**
+shows them below the service's CPU and memory, as charts:
 
 - Until someone pins charts, Dock shows its own: the runtime metrics a
   stock SDK sends (`v8js.memory.heap.used`, `nodejs.eventloop.delay.p99`,
@@ -94,7 +94,7 @@ Dock keeps a point a minute a series for the spans' retention (7 days),
 and hourly points for 90 days, which charts over 7 and 30 days read. A
 service keeps at most 2,000 series and 200 metrics a day (`[traces]
 metric_series`, `metric_names`): past either, a new series' points are
-dropped while the series it already sent go on, and the Metrics tab says
+dropped while the series it already sent go on, and Resources says
 which metric and which of its attributes has the most values (often a
 user ID or a URL): drop that attribute from the metric.
 

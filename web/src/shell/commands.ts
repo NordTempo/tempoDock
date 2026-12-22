@@ -20,6 +20,7 @@ import {
 import { openCreate } from "../features/create/open";
 import { openDeploy } from "../features/deploy/start";
 import { openHelp } from "../features/help/open";
+import { viewsFor } from "../features/monitor/views";
 import { requestLock } from "../features/overview/lockRequest";
 import { projectSettingSections } from "../features/overview/sections";
 import { openQueue } from "../features/queue/open";
@@ -30,6 +31,7 @@ import { serviceState, type Tone } from "../ui/status";
 import { openConfirm } from "./confirmHost";
 import { useCurrentContext, useOrg } from "./location";
 import { useShellMode } from "./Sidebar";
+import { isScoped, useProjectScope } from "./scope";
 
 export type Command = {
   id: string;
@@ -69,6 +71,7 @@ export function useCommands({
   // The console has no organization, so no projects (ADR 0062).
   const projects = useProjectTreeIf(useShellMode() !== "console");
   const here = useCurrentContext();
+  const scope = useProjectScope()?.project;
   const org = useOrg();
   const navigate = useNavigate();
   const logout = useLogout();
@@ -327,10 +330,10 @@ export function useCommands({
           weight,
           run: open,
         });
-        for (const tab of tabsFor(
-          svc,
-          whyNot(session, "admin", params) === undefined,
-        )) {
+        for (const tab of [
+          ...tabsFor(svc, whyNot(session, "admin", params) === undefined),
+          ...viewsFor(svc),
+        ]) {
           if (tab.label === "Overview") continue;
           add({
             id: `go:${id}:${tab.label}`,
@@ -414,7 +417,9 @@ export function useCommands({
               ? "Platform console"
               : entry.pages.length > 1
                 ? `${page.label} · ${entry.label}`
-                : page.label,
+                : page.to === "/console/audit"
+                  ? "Activity · platform"
+                  : page.label,
           keywords: `console platform ${entry.label}`,
           cli: consoleCli[page.to] ?? "",
           weight: 0,
@@ -438,7 +443,8 @@ export function useCommands({
     ["Analytics", "/$org/analytics", "dock analytics sites"],
     ["Images", "/$org/images", "dock images"],
     ["Vulnerability ignores", "/$org/images/ignores", "dock vulns ignores"],
-    ["Status", "/$org/status", "dock status-page list"],
+    ["Status pages", "/$org/status", "dock status-page list"],
+    ["Activity", "/$org/activity", "dock audit"],
   ] as const;
   for (const [label, to, cli] of orgPages) {
     add({
@@ -447,13 +453,18 @@ export function useCommands({
       label,
       cli,
       weight: 0,
-      run: () => navigate({ to, params: { org } }),
+      keywords: to === "/$org/activity" ? "audit log history who changed" : "",
+      run: () =>
+        navigate({
+          to,
+          params: { org },
+          search: isScoped(to) ? { project: scope } : {},
+        }),
     });
   }
   const admin = session?.scope === "admin";
   for (const s of orgSettingSections) {
     if (s.admin && !admin) continue;
-    if (s.to === "/$org/settings/activity" && operator) continue;
     add({
       id: `go:${s.to}`,
       group: "Settings",
@@ -588,13 +599,6 @@ const orgSettingSections = [
     admin: false,
     cli: "dock org env list",
     words: "organization variables shared secrets",
-  },
-  {
-    to: "/$org/settings/activity",
-    label: "Activity",
-    admin: false,
-    cli: "dock audit",
-    words: "audit log history who changed",
   },
   {
     to: "/$org/settings/members",

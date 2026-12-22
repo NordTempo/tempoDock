@@ -1,0 +1,124 @@
+// The numbers behind Monitor's charts, and which release gets the blame.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Release, TrafficPoint } from "../../data/types.ts";
+import {
+  failingSince,
+  quantile,
+  releaseAt,
+  served,
+  slices,
+} from "./signals.ts";
+
+const minute = 60_000;
+const now = Date.parse("2026-12-01T23:00:00Z");
+const ago = (minutes: number) => now - minutes * minute;
+
+const point = (t: number, requests: number, failed = 0) =>
+  ({
+    time: new Date(t).toISOString(),
+    requests,
+    status_4xx: 0,
+    status_5xx: failed,
+    bytes: 0,
+    avg_duration_ms: 10,
+  }) as TrafficPoint;
+
+/** A point every 10 minutes for 3 hours, `failed(minutes ago)` of 100 failing. */
+const traffic = (failed: (ago: number) => number) =>
+  Array.from({ length: 18 }, (_, i) => (18 - i) * 10).map((m) =>
+    point(ago(m), 100, failed(m)),
+  );
+
+const release = (number: number, minutesAgo: number, status = "superseded") =>
+  ({
+    number,
+    status,
+    finished_at: new Date(ago(minutesAgo)).toISOString(),
+  }) as Release;
+
+const releases = [
+  release(6, 30, "active"),
+  release(5, 70),
+  release(4, 80, "failed"),
+  release(3, 500),
+];
+
+test("served adds up only what falls in the stretch", () => {
+  const s = served(
+    [
+      { ...point(ago(3), 10, 1), latency: [1, 9] },
+      { ...point(ago(2), 5), latency: [5, 0] },
+      point(ago(1), 7),
+    ],
+    [ago(3), ago(1)],
+  );
+  assert.deepEqual(
+    [s.requests, s.server, s.ms, s.latency],
+    [15, 1, 150, [6, 9]],
+  );
+});
+
+test("quantile agrees with the server's (internal/core/traffic.go)", () => {
+  const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500];
+  const latency = [0, 0, 0, 2, 2, 0, 0, 0, 0, 0];
+  assert.equal(quantile(latency, bounds, 0.5), 50);
+  assert.equal(quantile(latency, bounds, 0.95), 95);
+  assert.equal(quantile([0, 0, 0, 0, 0, 0, 0, 0, 0, 2], bounds, 1), 5000);
+  assert.equal(quantile([], bounds, 0.95), undefined);
+});
+
+test("slices cover the stretch, the last one short", () => {
+  assert.deepEqual(slices([0, 25], 10), [
+    [0, 10],
+    [10, 20],
+    [20, 25],
+  ]);
+});
+
+test("a stretch reads the output of the release live at its end", () => {
+  assert.equal(releaseAt(releases, [ago(90), ago(60)])?.number, 5);
+  assert.equal(releaseAt(releases, [ago(90), ago(75)])?.number, 3);
+  assert.equal(releaseAt(releases, [ago(900), ago(800)]), undefined);
+});
+
+test("the first release that fails is named, not the one after it", () => {
+  const found = failingSince(
+    traffic((m) => (m <= 70 ? 6 : 0)),
+    releases,
+    now,
+  );
+  assert.equal(found?.release.number, 5);
+  assert.equal(found?.before.release.number, 3);
+  assert.equal(found?.share, 6);
+  assert.equal(found?.before.share, 0);
+});
+
+test("no release is blamed without reason", () => {
+  const since = (failed: (ago: number) => number) =>
+    failingSince(traffic(failed), releases, now);
+  assert.equal(
+    since(() => 0),
+    undefined,
+    "nothing fails",
+  );
+  assert.equal(
+    since(() => 6),
+    undefined,
+    "it failed before too",
+  );
+  assert.equal(
+    since((m) => (m > 60 && m <= 70 ? 50 : 0)),
+    undefined,
+    "it stopped",
+  );
+  assert.equal(
+    failingSince(
+      traffic(() => 0).concat(point(ago(1), 3, 3)),
+      [release(7, 2, "active"), ...releases],
+      now,
+    ),
+    undefined,
+    "too few requests since",
+  );
+});

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { queries, useAuditLog } from "../../data/queries";
 import type { AuditEvent } from "../../data/types";
+import { ProjectPicker } from "../../shell/scope";
 import { csv } from "../../ui/csv";
 import { downloadText } from "../../ui/download";
 import { Act, actorLabel, Button, Page, PageBar } from "../../ui/kit";
-import { OrgSettingsBar } from "../org/SettingsBar";
 import { AuditTable } from "./AuditTable";
 import { type AuditSearch, MAX } from "./search";
 
@@ -67,27 +67,18 @@ function toCsv(events: AuditEvent[]) {
 
 /**
  * The audit log, called Activity everywhere, with its filters: the
- * organization's (/audit, search.platform unset) or the platform's (the
+ * organization's (/activity, search.platform unset) or the platform's (the
  * console's /console/audit sets it; ADR 0062: the console shows platform
  * events only, an org's own activity is its members'). The route owns
- * the URL; onSearch replaces its search params. inSettings puts it under
- * Organization settings' heading instead of a page bar of its own.
+ * the URL; onSearch replaces its search params.
  */
 export function AuditPage({
   search,
   onSearch,
-  inSettings = false,
 }: {
   search: AuditSearch;
   onSearch: (search: AuditSearch) => void;
-  inSettings?: boolean;
 }) {
-  const projects = (
-    useQuery({ ...queries.projects(), enabled: !search.platform }).data ?? []
-  ).map((p) => p.name);
-  if (search.project && !projects.includes(search.project)) {
-    projects.push(search.project);
-  }
   const environments =
     useQuery({
       ...queries.overview(search.project ?? ""),
@@ -116,7 +107,7 @@ export function AuditPage({
 
   const q = search.q?.toLowerCase();
   const filtered = !!(
-    search.project ||
+    search.environment ||
     search.action ||
     search.kind ||
     search.actor ||
@@ -149,17 +140,16 @@ export function AuditPage({
 
   return (
     <>
-      {inSettings ? (
-        <OrgSettingsBar actions={exportCsv} />
-      ) : (
-        <PageBar title="Activity" actions={exportCsv} />
-      )}
+      <PageBar title="Activity" actions={exportCsv} />
       <Page gap="gap-4">
         <form
           aria-label="Filters"
           className="flex flex-wrap items-center gap-2.5"
           onSubmit={(e) => e.preventDefault()}
         >
+          {!search.platform && (
+            <ProjectPicker to="/$org/activity" project={search.project} />
+          )}
           <fieldset
             aria-label="Actor type"
             className={`seg ${control} *:flex *:items-center`}
@@ -209,24 +199,6 @@ export function AuditPage({
               ),
             )}
           </select>
-          {!search.platform && (
-            <select
-              aria-label="Project"
-              value={search.project ?? ""}
-              onChange={(e) =>
-                set({
-                  project: e.target.value || undefined,
-                  environment: undefined,
-                })
-              }
-              className={`${control} max-sm:flex-[1_1_40%]`}
-            >
-              <option value="">All projects</option>
-              {projects.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          )}
           {search.project && (
             <select
               aria-label="Environment"
@@ -252,7 +224,9 @@ export function AuditPage({
           {filtered && (
             <button
               type="button"
-              onClick={() => onSearch({ platform: search.platform })}
+              onClick={() =>
+                onSearch({ platform: search.platform, project: search.project })
+              }
               className="lnk"
             >
               Clear

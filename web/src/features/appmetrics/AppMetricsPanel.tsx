@@ -18,7 +18,7 @@ import {
 } from "./data";
 import { MetricChart } from "./MetricChart";
 
-// The Metrics tab's app metrics (ADR 0075, mock C): the service's pinned
+// Monitor's app metrics, under Resources (ADR 0075, mock C): the service's pinned
 
 const MAX_CHARTS = 24;
 

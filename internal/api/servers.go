@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -193,8 +194,10 @@ func registerServers(s *Server, a huma.API) {
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		TrafficRangeQuery
+		Since time.Time `query:"since" doc:"Totals and paths from the hour this time is in (RFC 3339); default the start of the range"`
+		Until time.Time `query:"until" doc:"Totals and paths up to the hour this time is in (RFC 3339); default now"`
 	}) (*out[apitypes.ServiceTraffic], error) {
-		return reply(s.core.ServiceTraffic(ctx, actor, in.ref(), in.Range))
+		return reply(s.core.ServiceTraffic(ctx, actor, in.ref(), core.TrafficQuery{Range: in.Range, Since: in.Since, Until: in.Until}))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "projects-traffic", Method: http.MethodGet, Path: Prefix + "/traffic",

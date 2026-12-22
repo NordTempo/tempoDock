@@ -35,8 +35,8 @@ import { openCreate } from "../features/create/open";
 import { useErrorChanges } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
-import { sameTab, serviceTabs } from "../features/service/tabs";
-import { useServiceTab } from "../features/service/useServiceTab";
+import { samePlace, serviceTabs } from "../features/service/tabs";
+import { useServicePlace } from "../features/service/useServicePlace";
 import { useUpdateNote } from "../features/update/data";
 import { plural } from "../ui/format";
 import { Icon } from "../ui/icons";
@@ -45,6 +45,7 @@ import { serviceState, toneText } from "../ui/status";
 import { modKey, useShortcuts } from "./keys";
 import { useCurrentContext, useOrg } from "./location";
 import { usePalette } from "./palette";
+import { isScoped, ScopeChip, useProjectScope } from "./scope";
 
 /**
  * Which sidebar a page gets: the project tree (every organization page,
@@ -119,7 +120,7 @@ export const columnClass = (wide: boolean) =>
  * page inside a project (its services, environments, settings). Those
  * have the project tree or rail down their left side and Projects marked
  * in the top bar; the organization's other views (Errors, Analytics,
- * Images, Status, Inbox, Settings) get the full width (Saile).
+ * Images, Status pages, Activity, Inbox, Settings) get the full width (Saile).
  */
 export const useProjectsColumn = () =>
   useMatches({
@@ -218,19 +219,20 @@ function ProjectRail() {
 }
 
 /**
- * The org's top bar (option 3): the switcher, the org's views,
- * search, Inbox, Settings and the account. Members and Activity live
- * under Settings; Help (?) here and in the account menu; the console in
- * the switcher.
+ * The org's top bar (option 3): the switcher, the project the page is
+ * about (ScopeChip), the org's views, search, Inbox, Settings and the
+ * account. Help (?) here and in the account menu; the console in the
+ * switcher.
  */
 export function TopBar() {
   const openPalette = usePalette();
   return (
     <header className={topBarClass}>
       <OrgSwitcher />
+      <ScopeChip />
       <nav
         aria-label="Organization views"
-        className="hidden items-center gap-0.5 md:flex"
+        className="hidden items-center gap-0.5 lg:flex"
       >
         {orgViews.map(([to, label]) => (
           <TopLink key={to} to={to}>
@@ -276,7 +278,8 @@ export const orgViews = [
   ["/$org/errors", "Errors"],
   ["/$org/analytics", "Analytics"],
   ["/$org/images", "Images"],
-  ["/$org/status", "Status"],
+  ["/$org/status", "Status pages"],
+  ["/$org/activity", "Activity"],
 ] as const;
 
 function ViewsMenu() {
@@ -284,6 +287,7 @@ function ViewsMenu() {
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const inProjects = useProjectsColumn();
+  const project = useProjectScope()?.project;
   const [, root, view] = path.split("/");
   const here = orgViews.find(([to]) =>
     to === "/$org"
@@ -291,7 +295,7 @@ function ViewsMenu() {
       : view === to.split("/")[2],
   )?.[1];
   return (
-    <span className="md:hidden">
+    <span className="lg:hidden">
       <Menu
         label="Organization views"
         button={
@@ -311,7 +315,11 @@ function ViewsMenu() {
               className={menuItem}
               onClick={() => {
                 close();
-                navigate({ to, params: { org } });
+                navigate({
+                  to,
+                  params: { org },
+                  search: isScoped(to) ? { project } : {},
+                });
               }}
             >
               {label}
@@ -333,11 +341,13 @@ function TopLink({
 }) {
   const org = useOrg();
   const inProjects = useProjectsColumn();
+  const project = useProjectScope()?.project;
   return (
     <Link
       to={to}
       params={{ org }}
-      activeOptions={{ exact: to === "/$org" }}
+      search={isScoped(to) ? { project } : {}}
+      activeOptions={{ exact: to === "/$org", includeSearch: false }}
       {...(to === "/$org" && inProjects && { "aria-current": "page" as const })}
       className={topLinkClass}
     >
@@ -580,7 +590,7 @@ function AccountMenu() {
 /** How many errors changed since you looked, after Errors in the nav. */
 function ErrorCount() {
   const n = useErrorChanges();
-  if (n === 0) return null;
+  if (!n) return null;
   return (
     <span className="ml-1 text-2xs text-fail">
       <span className="sr-only">, </span>
@@ -825,7 +835,7 @@ function ProjectNote({ services }: { services: ServiceView[] }) {
 function ServiceLink({ view }: { view: ServiceView }) {
   const org = useOrg();
   const session = useSession();
-  const tab = useServiceTab();
+  const place = useServicePlace();
   const here = useCurrentContext();
   const state = serviceState(view);
   const { service } = view;
@@ -844,7 +854,7 @@ function ServiceLink({ view }: { view: ServiceView }) {
     here.environment === ref.environment &&
     here.service === ref.service
       ? serviceTabs[0]
-      : sameTab(tab, view, whyNot(session, "admin", ref) === undefined);
+      : samePlace(place, view, whyNot(session, "admin", ref) === undefined);
   return (
     <Link
       to={to}

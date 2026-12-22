@@ -101,6 +101,16 @@ func TestReadingTraces(t *testing.T) {
 	if l, _ := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{SinceRelease: 1, SlowerThan: 100 * time.Millisecond}); len(l.Traces) != 1 {
 		t.Errorf("since release 1, slower than 100 ms: %+v", l.Traces)
 	}
+	between := time.UnixMicro(start + 2000)
+	if l, _ := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Until: between}); len(l.Traces) != 1 || l.Traces[0].Name != "POST /orders" {
+		t.Errorf("until between the two: %+v", l.Traces)
+	}
+	if l, _ := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Since: between}); len(l.Traces) != 1 || l.Traces[0].Name != "GET /" {
+		t.Errorf("since between the two: %+v", l.Traces)
+	}
+	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Since: between, Until: between}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("an empty stretch: %v", err)
+	}
 	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Range: "1y"}); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("a year: %v", err)
 	}

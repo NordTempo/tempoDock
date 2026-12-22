@@ -18478,6 +18478,16 @@
           "environment": {
             "type": "string"
           },
+          "latency_bounds_ms": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "paths": {
             "description": "The most requested methods and paths, most first; IDs in paths are :id",
             "items": {
@@ -18533,6 +18543,7 @@
           "since",
           "totals",
           "points",
+          "latency_bounds_ms",
           "paths"
         ],
         "type": "object"
@@ -23084,6 +23095,17 @@
             "description": "Response bytes sent",
             "format": "int64",
             "type": "integer"
+          },
+          "latency": {
+            "description": "Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last; absent when not measured",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "requests": {
             "format": "int64",
@@ -68535,6 +68557,17 @@
             }
           },
           {
+            "description": "Only lines before this time (RFC 3339); ends the stream there",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Only lines before this time (RFC 3339); ends the stream there",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
             "description": "Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines",
             "explode": false,
             "in": "query",
@@ -73127,6 +73160,28 @@
             }
           },
           {
+            "description": "From this time (RFC 3339) instead of range",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "From this time (RFC 3339) instead of range",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Up to this time (RFC 3339); default now",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Up to this time (RFC 3339); default now",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
             "description": "Only this release (number)",
             "explode": false,
             "in": "query",
@@ -73488,6 +73543,28 @@
                 "7d",
                 "30d"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Totals and paths from the hour this time is in (RFC 3339); default the start of the range",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Totals and paths from the hour this time is in (RFC 3339); default the start of the range",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Totals and paths up to the hour this time is in (RFC 3339); default now",
+            "explode": false,
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "description": "Totals and paths up to the hour this time is in (RFC 3339); default now",
+              "format": "date-time",
               "type": "string"
             }
           }

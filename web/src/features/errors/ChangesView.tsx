@@ -12,6 +12,7 @@ import {
   type ErrorIssue,
   type ErrorRelease,
   errorsQuery,
+  useErrorChanges,
   useMarkErrorsSeen,
   useResolveError,
 } from "./data";
@@ -24,13 +25,13 @@ const day = 86_400_000;
 /**
  * The org's errors since you last looked, for one visit: the list asked
  * with since=seen (the route loads it), then held to the time that
- * returned, so marking seen (once, on arrival with nothing picked)
- * doesn't empty the page while you read it. Earlier widens the window a
- * day at a time. Undefined until the list is in; a list that fails
+ * returned, so marking seen (once nothing that changed is left out by
+ * the filter) doesn't empty the page while you read it. Earlier widens
+ * the window a day at a time. Undefined until the list is in; a list that fails
  * throws to the route's error page.
  */
 export function useChanges(filter: ErrorFilter) {
-  const markSeen = useMarkErrorsSeen();
+  const all = useErrorChanges();
   const [held, setHeld] = useState<{
     since: string;
     first: string;
@@ -52,16 +53,23 @@ export function useChanges(filter: ErrorFilter) {
       ids: new Set(ids),
     });
   }
-  const picked = !!(filter.project || filter.environment || filter.service);
-  useMountEffect(() => {
-    if (!picked) markSeen.mutate();
-  });
   if (!list) return undefined;
+  const picked = !!(filter.project || filter.environment || filter.service);
+  const narrow =
+    query.isPlaceholderData || held?.since !== held?.first
+      ? undefined
+      : list.issues?.filter((i) => i.changed).length;
   const since = held?.since ?? list.since ?? "";
   const seenAt = held?.seenAt ?? list.seen_at;
   return {
     list,
     loading: query.isPlaceholderData,
+    /** How many changes the filter leaves out; undefined while unknown. */
+    elsewhere: !picked
+      ? 0
+      : all === undefined || narrow === undefined
+        ? undefined
+        : Math.max(0, all - narrow),
     since:
       since !== (held?.first ?? since)
         ? `since ${when(Date.parse(since))}`
@@ -79,6 +87,12 @@ export function useChanges(filter: ErrorFilter) {
         since: new Date(Date.parse(held.since) - day).toISOString(),
       }),
   };
+}
+
+function MarkSeen() {
+  const markSeen = useMarkErrorsSeen();
+  useMountEffect(() => markSeen.mutate());
+  return null;
 }
 
 type Item =
@@ -115,7 +129,7 @@ export function ChangesView({
   filter: ErrorFilter;
   onFilter: (next: ErrorFilter) => void;
 }) {
-  const { list, loading, since, changed, earlier } = changes;
+  const { list, loading, since, changed, elsewhere, earlier } = changes;
   const [open, setOpen] = useState(() => fold.get() === "open" || !!filter.all);
   const show = (next: boolean) => {
     setOpen(next);
@@ -142,6 +156,22 @@ export function ChangesView({
         <Button small title="Look a day further back" onClick={earlier}>
           Earlier
         </Button>
+        {elsewhere === 0 && <MarkSeen />}
+        {!!elsewhere && (
+          <Button
+            small
+            onClick={() =>
+              onFilter({
+                ...filter,
+                project: undefined,
+                environment: undefined,
+                service: undefined,
+              })
+            }
+          >
+            {elsewhere} more elsewhere
+          </Button>
+        )}
       </div>
       {items.length > 0 && (
         <ul className="border-t border-line">

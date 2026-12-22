@@ -183,7 +183,7 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
       const looping = isCrashLooping(status);
       const logs = (
         <Link
-          to="/$org/$project/$environment/$service/logs"
+          to="/$org/$project/$environment/$service/monitor"
           params={{ org, ...ref }}
           className={actionClass}
           data-problem={n}

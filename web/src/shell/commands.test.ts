@@ -1,4 +1,5 @@
 // Open /tests/palette.html under Vite. No backend: pure functions only.
+import { viewsFor } from "../features/monitor/views";
 import { tabsFor } from "../features/service/tabs";
 import { type Command, matchCommands } from "./commands";
 
@@ -7,9 +8,10 @@ function check(ok: boolean, message: string) {
 }
 
 // Which tabs a service has decides the palette's "Logs · api" commands.
-type Shape = Parameters<typeof tabsFor>[0];
+type Shape = Parameters<typeof tabsFor>[0] & Parameters<typeof viewsFor>[0];
 const labels = (view: Shape, canShell = false) =>
   tabsFor(view, canShell).map((t) => t.label);
+const views = (view: Shape) => viewsFor(view).map((v) => v.label);
 const app = {
   service: { image: "nginx", stateful: false },
   domains: [],
@@ -19,8 +21,8 @@ const db = {
   domains: [{ hostname: "db.example.com" }],
 } as unknown as Shape;
 check(
-  !labels(app).includes("Data") && !labels(app).includes("Requests"),
-  "an app without a domain has no Data or Requests tab",
+  !labels(app).includes("Data") && !views(app).includes("Requests"),
+  "an app without a domain has no Data tab and no Requests in Monitor",
 );
 check(
   labels(app).includes("Variables") && labels(app).includes("Jobs"),
@@ -29,8 +31,8 @@ check(
 check(
   labels(db).includes("Data") &&
     labels(db).includes("Settings") &&
-    labels(db).includes("Errors"),
-  "a database with a domain has Data, Settings and Errors",
+    views(db).includes("Errors"),
+  "a database with a domain has Data, Settings and Errors in Monitor",
 );
 check(
   !labels(app).includes("Shell") && labels(app, true).includes("Shell"),

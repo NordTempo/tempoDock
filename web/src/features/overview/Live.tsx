@@ -101,7 +101,7 @@ export function Activity({
         id="activity"
         right={
           <Link
-            to="/$org/settings/activity"
+            to="/$org/activity"
             params={{ org }}
             search={{ project, environment }}
           >

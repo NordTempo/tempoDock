@@ -45,10 +45,14 @@ export const Route = createFileRoute(
 
 function ServiceLayout() {
   const ref = servicePath(Route.useParams());
-  const tab = useMatches({ select: (matches) => matches.at(-1)?.routeId });
-  const ownLayout =
-    tab === "/_app/$org/$project/$environment/$service/variables" ||
-    tab === "/_app/$org/$project/$environment/$service/logs";
+  const ownLayout = useMatches({
+    select: (matches) =>
+      matches.some(
+        ({ routeId }) =>
+          routeId === "/_app/$org/$project/$environment/$service/variables" ||
+          routeId === "/_app/$org/$project/$environment/$service/monitor",
+      ),
+  });
   const header = useResizeObserver<HTMLDivElement>((el) =>
     document.documentElement.style.setProperty(
       "--service-top",

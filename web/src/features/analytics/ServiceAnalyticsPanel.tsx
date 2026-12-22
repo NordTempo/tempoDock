@@ -8,7 +8,7 @@ import { Act, Confirm, CopyButton, ErrorText } from "../../ui/kit";
 import { SettingsSection } from "../../ui/sections";
 import { useCountVisits, useMoveSite, useStopCounting } from "./data";
 import { sitesQuery } from "./loaders";
-import { addsScript, scriptTag } from "./ServiceSite";
+import { addsScript, scriptTag } from "./serviceSites";
 
 /**
  * Settings' Analytics section (ADR 0104): whether Dock Analytics counts

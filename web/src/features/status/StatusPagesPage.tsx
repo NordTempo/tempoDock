@@ -35,7 +35,7 @@ export function StatusPagesPage() {
   return (
     <>
       <PageBar
-        title="Status"
+        title="Status pages"
         actions={
           admin &&
           !adding && (

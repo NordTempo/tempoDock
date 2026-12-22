@@ -1,32 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { queries } from "../data/queries";
-import { AuditPage } from "../features/audit/AuditPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { validateAuditSearch } from "../features/audit/search";
 
-// The organization's activity as the caller may see it, operators' actions
-// on it included (ADR 0062), as a section of Organization settings.
-// Project and service tabs are filtered views of it. The platform's own
-// activity is the console's (/console/audit).
+// Activity's address from when it was a section of Organization settings:
+// the page itself now, with the filters it was opened with.
 export const Route = createFileRoute("/_app/$org/settings/activity")({
   validateSearch: validateAuditSearch,
-  loaderDeps: ({ search }) => ({
-    project: search.project,
-    environment: search.environment,
-    action: search.action,
-    limit: search.limit,
-  }),
-  loader: ({ context, deps }) =>
-    context.queryClient.ensureQueryData(queries.audit(deps)),
-  component: Activity,
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/$org/activity", params, search, replace: true });
+  },
 });
-
-function Activity() {
-  const navigate = Route.useNavigate();
-  return (
-    <AuditPage
-      inSettings
-      search={{ ...Route.useSearch(), platform: undefined }}
-      onSearch={(search) => navigate({ search, replace: true })}
-    />
-  );
-}

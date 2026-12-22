@@ -79,7 +79,7 @@ A release's output outlives its container. When a release is replaced,
 fails or is archived, Dock copies what its container wrote to the server
 it ran on before removing it, so `dock logs --release 41` still shows
 last night's crash in the release before this one (`--follow` ends after
-it). The logs tab has the same in its release list: the live release
+it). Monitor, **Logs** has the same in its release list: the live release
 first, then earlier ones with kept output. Each service keeps the newest
 64 MB (compressed) for 30 days, and a server 2 GB in all; `[logs]` in
 [config.toml](config-toml.md) changes that. On a disk with less

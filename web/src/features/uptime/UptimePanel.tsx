@@ -103,7 +103,7 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <h3 className="font-semibold">Uptime checks</h3>
         {checks.length > 0 && (
           <Link
-            to="/$org/$project/$environment/$service/metrics"
+            to="/$org/$project/$environment/$service/monitor/resources"
             params={{ org, ...ref }}
             hash="uptime"
           >

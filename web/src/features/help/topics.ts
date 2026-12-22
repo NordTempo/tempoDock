@@ -495,7 +495,7 @@ export const topics: Record<TopicId, Topic> = {
   logs: {
     title: "Logs",
     group: "Watch",
-    what: "A service's output and its build logs, live.",
+    what: "A service's output and its build logs, live. Pick a time on Monitor's charts to read the lines of that moment.",
     do: [
       {
         what: "Follow live",
@@ -505,6 +505,10 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Search the last hour",
         cli: "dock logs -s {service} -e {env} --grep timeout --since 1h",
+      },
+      {
+        what: "Read one stretch of time",
+        cli: "dock logs -s {service} -e {env} -n 0 --since 2026-11-17T14:00:00Z --until 2026-11-17T14:10:00Z",
       },
       {
         what: "Read a release's build",
@@ -518,7 +522,7 @@ export const topics: Record<TopicId, Topic> = {
       { what: "Test a drain", cli: "dock logs drain test loki -e {env}" },
     ],
     watch: [
-      "Errors in the output are grouped on the Errors tab.",
+      "Errors in the output are grouped under Errors.",
       "A drain covers every service in its environment.",
     ],
     related: ["errors", "requests", "deploying"],
@@ -556,7 +560,7 @@ export const topics: Record<TopicId, Topic> = {
   requests: {
     title: "Requests and traces",
     group: "Watch",
-    what: "What reached a service: traffic by route and status, visitors, and traces from apps that send them.",
+    what: "What reached a service: traffic by route and status, and traces from apps that send them.",
     do: [
       {
         what: "Traffic by route and status",
@@ -579,7 +583,7 @@ export const topics: Record<TopicId, Topic> = {
       { what: "Turn tracing on (operators)", cli: "dock tracing on" },
     ],
     watch: [
-      "Only services with a domain have Requests.",
+      "Only services with a domain have requests, traces and errors.",
       "Traces need an OpenTelemetry SDK in the app; Dock sets where it sends.",
     ],
     related: ["metrics", "logs", "analytics"],
@@ -588,7 +592,7 @@ export const topics: Record<TopicId, Topic> = {
   },
 
   metrics: {
-    title: "Metrics",
+    title: "Resources and metrics",
     group: "Watch",
     what: "CPU and memory, uptime, and the metrics your app sends over OpenTelemetry.",
     do: [
@@ -605,7 +609,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Read your app's metrics",
         cli: "dock metrics -s {service} -e {env}",
-        at: { s: "metrics" },
+        at: { s: "resources" },
       },
       {
         what: "Pin a chart",

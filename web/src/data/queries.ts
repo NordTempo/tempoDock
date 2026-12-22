@@ -485,6 +485,31 @@ export const queries = {
       },
       staleTime: 60_000,
     }),
+  /** The same, its totals and paths only from the hours `since` to `until` (RFC 3339) touch. */
+  trafficHours: (
+    ref: ServiceRef,
+    range: TrafficRange,
+    since: string,
+    until: string,
+  ) =>
+    queryOptions({
+      queryKey: [...keys.serviceTraffic(ref, range), since, until],
+      queryFn: async (): Promise<ServiceTraffic> => {
+        const t = await body(
+          api.GET(
+            "/api/v1/projects/{project}/environments/{environment}/services/{service}/traffic",
+            {
+              params: {
+                path: servicePath(ref),
+                query: { range, since, until },
+              },
+            },
+          ),
+        );
+        return { ...t, points: t.points ?? [], paths: t.paths ?? [] };
+      },
+      staleTime: 60_000,
+    }),
   // Hourly points: fresh for five minutes.
   projectsTraffic: () =>
     queryOptions({

@@ -118,12 +118,19 @@ it on its own, from when it also shipped as a standalone server.
 
 - **Navigation**. A top bar across every
   page: the organization switcher (the Platform console in it for
-  operators), the organization's views (Projects, Errors, Analytics,
-  Images, Status pages), one search (the palette, Cmd+K: pages, settings
-  sections, actions, `dock` commands and help topics in one list), Inbox
-  with its count, Settings (the organization's: Members, Activity and
-  where alerts go are inside), Help (`?`) and the account menu (account,
-  Help, Log out).
+  operators), the project the page is about, the organization's views
+  (Projects, Errors, Analytics, Images, Status pages, Activity), one
+  search (the palette, Cmd+K: pages, settings sections, actions, `dock`
+  commands and help topics in one list), Inbox with its count, Settings
+  (the organization's: Members and where alerts go are inside), Help
+  (`?`) and the account menu (account, Help, Log out).
+- **The project follows you.** On a project's pages the top bar holds the
+  project's name, and Errors, Analytics, Images and Activity open narrowed
+  to it (`?project=`). Its name goes back to the project, ✕ widens to
+  every project. The address alone says which project it is, so a link
+  opens what you see. Below 1024px each view has the same choice as a
+  select. A view that can't be narrowed (Status pages, Inbox, Settings)
+  never shows the project (`web/src/shell/scope.tsx`).
 - **Help.** `?` (the key or the top bar's button) opens a panel at the
   right edge, beside the page, on the topic for where you are: one line
   on what it is, the things to do there with their `dock` commands, what
@@ -135,8 +142,8 @@ it on its own, from when it also shipped as a standalone server.
   down the left: a rail of tiles (initials and a health dot) that
   expands into the tree and stays expanded until collapsed (`[`), with
   Projects marked in the top bar. The organization's other views
-  (Errors, Analytics, Images, Status pages, Inbox, Settings) have the
-  full width; Settings' left column is its list of sections. Sticky bars sit under the top bar
+  (Errors, Analytics, Images, Status pages, Activity, Inbox, Settings)
+  have the full width; Settings' left column is its list of sections. Sticky bars sit under the top bar
   (`--shell-top`). There is no second command bar.
 - **One shape at every level**. Org, project, service and
   server pages: a header with the name, its state, one primary button
@@ -146,7 +153,8 @@ it on its own, from when it also shipped as a standalone server.
   project page has no menu: Lock and New service sit in its header, the
   rest in Settings. Then tabs (`ui/TabStrip.tsx`) on their own line,
   with Settings always last. Going from one service to another in the
-  sidebar or the environment switch keeps the tab.
+  sidebar or the environment switch keeps the tab, and Monitor's view and
+  time.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;
   nothing you need sits off the right edge. Key hints are hidden and a
@@ -163,13 +171,17 @@ it on its own, from when it also shipped as a standalone server.
   and Settings; an environment's address
   (`/org/project/env`) is that page with the environment picked. A
   service's tabs come in three groups with a line between them: watching
-  it (Overview, Logs, Requests, Errors, Metrics), operating it (Jobs,
-  Data, Variables), its record (History, Settings). Metrics shows
-  resources and the uptime result; uptime checks are set up in Settings.
+  it (Overview, Monitor), operating it (Jobs, Shell, Data, Variables),
+  its record (History, Settings). Uptime checks are set up in Settings.
   Jobs is one-off commands and scheduled jobs; History is releases and
-  activity, and a release opens under it in the shell. Requests' views
-  (Traffic, Visitors, Traces) are underlined links under it, each with
-  its own URL. The list is `web/src/features/service/tabs.ts`.
+  activity, and a release opens under it in the shell. The list
+  is `web/src/features/service/tabs.ts`.
+- **Monitor.** The service's signals stacked on one time axis (requests,
+  failed, response time, CPU), a line through all of them where each
+  release went live. Under them what explains a bump, as underlined
+  links, each with its own URL: Logs, Requests, Traces, Errors,
+  Resources. The range and the stretch picked on the charts hold for
+  every view and are in the address.
 - **Settings**. A service's Settings is one page, its sections listed
   on the left (sticky, the one in view marked, a dot where changes wait
   for Apply) and one column of rows (860px at most, so a value
@@ -190,9 +202,10 @@ it on its own, from when it also shipped as a standalone server.
 - **Overview.** One column: status (the header's environment buttons
   switch), a failed deploy with its cause, where the same image
   works and how that environment's settings differ, and the fix that
-  fits, then what else needs attention, facts (each a row into its home
-  in Settings, Metrics or Requests), the deploy in flight, the three
-  newest releases. Logs have their own tab; all
+  fits, then what else needs attention (first a release that made
+  requests fail), the signals compared with before the newest release,
+  facts (each a row into its home in Settings or Monitor), the deploy in flight, the three
+  newest releases. All
   releases are on History; Connect from your machine is in the header's
   `···`.
 - **Width.** Every page sits in one centered column, at most 1400px
@@ -245,7 +258,8 @@ it on its own, from when it also shipped as a standalone server.
   (a blind trial that hid them lost discoverability).
 - **A failure is said once**. On a service's Overview,
   everything that needs a look is one "Needs attention" list under the
-  status line: a row each (a fresh failed deploy, vulnerabilities in the
+  status line: a row each (a release that made requests fail, a fresh
+  failed deploy, vulnerabilities in the
   live image, a down uptime check, a domain), a coloured mark, what is
   wrong and its one action. Elsewhere it is state: a chip, a dot, a count,
   or the project's problems.

@@ -1071,21 +1071,27 @@ const serviceUrl = (ref: ServiceRef) =>
 /**
  * How much backlog a log view starts with, like `dock logs`: the last
  * `tail` lines (0 for all), only those newer than `since` (10m, 1h, an
- * RFC 3339 time) when set. `follow: false` reads the backlog only, for an
- * earlier release whose output was kept after its container went.
+ * RFC 3339 time) when set, and before `until` (RFC 3339). `follow: false`
+ * reads the backlog only, for an earlier release whose output was kept
+ * after its container went.
  */
-export type Backlog = { tail: number; since?: string; follow?: boolean };
+export type Backlog = {
+  tail: number;
+  since?: string;
+  until?: string;
+  follow?: boolean;
+};
 
 /** Follows a release's container output: its backlog, then live. */
 export const useServiceLogs = (
   ref: ServiceRef,
   release: number | null,
-  { tail, since, follow = true }: Backlog = { tail: 500 },
+  { tail, since, until, follow = true }: Backlog = { tail: 500 },
 ) =>
   useLineStream<components["schemas"]["LogLine"]>(
     release === null
       ? null
-      : `${serviceUrl(ref)}/logs?follow=${follow}&tail=${tail}&release=${release}${since ? `&since=${encodeURIComponent(since)}` : ""}`,
+      : `${serviceUrl(ref)}/logs?follow=${follow}&tail=${tail}&release=${release}${since ? `&since=${encodeURIComponent(since)}` : ""}${until ? `&until=${encodeURIComponent(until)}` : ""}`,
     (line, n) => ({
       key: `${release}:${n}`,
       time: line.time,

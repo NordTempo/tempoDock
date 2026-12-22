@@ -1,19 +1,21 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { domainNeedsAttention } from "../../data/problems";
 import type { Domain, ServiceRef, ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { movedTag, UpdateImage } from "../images/UpdateImage";
 import { VulnRow } from "../images/VulnRow";
+import { FailingRelease, useFailingRelease } from "../monitor/FailingRelease";
+import { AttentionRow as Row } from "./AttentionRow";
 
 /**
  * What needs a look on a service, said once (ADR 0076): under the
  * Overview's status, one list instead of stacked bands. A row each for
- * critical or high vulnerabilities in the live image, a template
- * database whose image tag has a newer image (with vulnerabilities, Update
- * sits in their row), a down uptime check and a domain that needs
- * attention, each with its one way to act (a
- * failed deploy has its own block above, FailedDeploy). Elsewhere these are a dot, a chip or a count.
+ * a release that made requests fail, critical or high vulnerabilities in
+ * the live image, a template database whose image tag has a newer image
+ * (with vulnerabilities, Update sits in their row), a down uptime check
+ * and a domain that needs attention, each with its way to act (a failed
+ * deploy has its own block above, FailedDeploy). Elsewhere these are a
+ * dot, a chip or a count.
  * Nothing renders while nothing needs a look.
  */
 export function NeedsAttention({
@@ -31,12 +33,15 @@ export function NeedsAttention({
   const update = !vulnerable && view.service.template ? moved : undefined;
   const down = view.uptime?.state === "down";
   const domains = view.domains.filter(domainNeedsAttention);
-  if (!vulnerable && !update && !down && !domains.length) return null;
+  const failing = useFailingRelease(ref);
+  if (!failing && !vulnerable && !update && !down && !domains.length)
+    return null;
   return (
     <section
       aria-label="Needs attention"
       className="border-t border-line [&>*:last-child]:border-b-0"
     >
+      {failing && <FailingRelease serviceRef={ref} failing={failing} />}
       {vulnerable && scan && (
         <VulnRow serviceRef={ref} view={view} scan={scan} />
       )}
@@ -123,32 +128,5 @@ function domainProblem(d: Domain) {
         </span>
       )}
     </>
-  );
-}
-
-/**
- * One row of NeedsAttention: a coloured mark, what is wrong, and the
- * action at the end. VulnRow uses it too.
- */
-export function Row({
-  tone,
-  action,
-  children,
-}: {
-  tone: "fail" | "warn";
-  action: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-soft py-2">
-      <span
-        aria-hidden
-        className={`w-3 flex-none text-center ${tone === "fail" ? "text-fail" : "text-warn"}`}
-      >
-        {tone === "fail" ? "✕" : "▲"}
-      </span>
-      <p className="min-w-0 flex-1">{children}</p>
-      <span className="flex flex-wrap items-center gap-2">{action}</span>
-    </div>
   );
 }

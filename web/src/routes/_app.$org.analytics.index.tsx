@@ -1,5 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  retainSearchParams,
+  useNavigate,
+} from "@tanstack/react-router";
 import { serviceRef, useProjects, useProjectTree } from "../data/queries";
 import {
   type OrgSitesRange,
@@ -15,6 +20,7 @@ import {
 } from "../features/analytics/SiteList";
 import { RangeSwitch } from "../features/stats/parts";
 import { useOrg } from "../shell/location";
+import { ProjectPicker, projectSearch } from "../shell/scope";
 import { Page, PageBar, Panel, SectionHead } from "../ui/kit";
 
 // The Analytics area (ADR 0059, layout C): the organization's sites with
@@ -24,11 +30,15 @@ import { Page, PageBar, Panel, SectionHead } from "../ui/kit";
 // nothing yet are listed too, with the way to turn analytics on: a
 // domain's switch on its service's Domains tab.
 export const Route = createFileRoute("/_app/$org/analytics/")({
-  validateSearch: (s: Record<string, unknown>): { range?: OrgSitesRange } => ({
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { project?: string; range?: OrgSitesRange } => ({
+    ...projectSearch(s),
     range: orgSitesRanges.includes(s.range as OrgSitesRange)
       ? (s.range as OrgSitesRange)
       : undefined,
   }),
+  search: { middlewares: [retainSearchParams(["project"])] },
   loaderDeps: ({ search: { range } }) => ({
     range: range ?? sitesRange.get(),
   }),
@@ -38,28 +48,33 @@ export const Route = createFileRoute("/_app/$org/analytics/")({
 });
 
 function Sites() {
-  const { range = sitesRange.get() } = Route.useSearch();
+  const { project, range = sitesRange.get() } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [view, setView] = useSiteView();
-  const sites = useSuspenseQuery(orgSitesQuery(range)).data;
+  const sites = useSuspenseQuery(orgSitesQuery(range)).data.filter(
+    (s) => !project || s.project === project,
+  );
   return (
     <>
       <PageBar
         title="Analytics"
         actions={
-          sites.length > 0 && (
-            <>
-              <RangeSwitch
-                value={range}
-                options={orgSitesRanges}
-                onChange={(r) => {
-                  sitesRange.set(r);
-                  navigate({ search: { range: r } });
-                }}
-              />
-              <ViewSwitch value={view} onChange={setView} />
-            </>
-          )
+          <>
+            <ProjectPicker to="/$org/analytics" project={project} />
+            {sites.length > 0 && (
+              <>
+                <RangeSwitch
+                  value={range}
+                  options={orgSitesRanges}
+                  onChange={(r) => {
+                    sitesRange.set(r);
+                    navigate({ search: { project, range: r } });
+                  }}
+                />
+                <ViewSwitch value={view} onChange={setView} />
+              </>
+            )}
+          </>
         }
       />
       <Page>
@@ -77,18 +92,29 @@ function Sites() {
         ) : (
           <SiteRows sites={sites} range={range} />
         )}
-        <WithoutAnalytics counted={new Set(sites.map((s) => s.project))} />
+        <WithoutAnalytics
+          project={project}
+          counted={new Set(sites.map((s) => s.project))}
+        />
       </Page>
     </>
   );
 }
 
-function WithoutAnalytics({ counted }: { counted: Set<string> }) {
+function WithoutAnalytics({
+  project,
+  counted,
+}: {
+  project: string | undefined;
+  counted: Set<string>;
+}) {
   const org = useOrg();
   const overviews = new Map(
     useProjectTree().map((o) => [o.project.name, o.environments ?? []]),
   );
-  const off = useProjects().filter((p) => !counted.has(p.name));
+  const off = useProjects().filter(
+    (p) => !counted.has(p.name) && (!project || p.name === project),
+  );
   if (off.length === 0) return null;
   return (
     <section aria-labelledby="off">

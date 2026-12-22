@@ -135,7 +135,7 @@ export function IssuePage({ id }: { id: number }) {
           {i.latest_trace && (
             <Prop label="Latest trace">
               <Link
-                to="/$org/$project/$environment/$service/requests/traces/$trace"
+                to="/$org/$project/$environment/$service/monitor/traces/$trace"
                 params={{ ...svc, trace: i.latest_trace.id }}
                 search={{ at: i.latest_trace.at }}
                 className="font-mono"
@@ -190,7 +190,7 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
     <>
       <ErrorText error={resolve.error ?? unignore.error} />
       <Link
-        to="/$org/$project/$environment/$service/logs"
+        to="/$org/$project/$environment/$service/monitor"
         params={{
           org,
           project: i.project,

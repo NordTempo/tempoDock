@@ -12,7 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// The errors page and a service's Errors tab (ADR 0062): an org's error
+// The errors page and a service's Errors view (ADR 0062): an org's error
 // issues, read in a fixed number of queries however many services it
 // has: the issues, the org's hourly counts for their trends, and the
 // facets. Issues of archived services, environments and projects are
@@ -34,7 +34,7 @@ type ErrorFilter struct {
 	// maxErrorList at most.
 	Limit int
 	// Since, when set, marks the issues that changed since then and adds
-	// the releases that went live since then. SinceSeen sets it to the
+	// the releases that went live there since then. SinceSeen sets it to the
 	// actor's seen time, or 24 hours ago without one.
 	Since     time.Time
 	SinceSeen bool
@@ -85,7 +85,7 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 		env = a.EnvironmentName
 	}
 	return c.errorIssues.List(ctx, errorissues.ListQuery{
-		Org: a.OrgID, Rows: rows, Limit: limit, Environment: env, Since: f.Since, Seen: seen,
+		Org: a.OrgID, Rows: rows, Limit: limit, Project: f.Project, Environment: env, Service: f.Service, Since: f.Since, Seen: seen,
 		Reads: func(project, env int64) bool {
 			return a.canSee(a.OrgID, project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
 		},

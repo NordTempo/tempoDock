@@ -25,7 +25,6 @@ type Section = {
     | "/$org/settings/data-access"
     | "/$org/settings/analytics"
     | "/$org/settings/alerts"
-    | "/$org/settings/activity"
     | "/$org/settings/archived";
   label: string;
   admin: boolean;
@@ -42,7 +41,6 @@ export const settingsGroups: { label: string; sections: Section[] }[] = [
     sections: [
       { to: "/$org/settings/general", label: "General", admin: false },
       { to: "/$org/settings/variables", label: "Variables", admin: false },
-      { to: "/$org/settings/activity", label: "Activity", admin: false },
     ],
   },
   {

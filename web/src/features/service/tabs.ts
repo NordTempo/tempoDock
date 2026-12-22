@@ -1,5 +1,6 @@
 import { isDatabase } from "../../data/queries";
 import type { ServiceView } from "../../data/types";
+import { type MonitorView, monitorViews, viewsFor } from "../monitor/views";
 
 /**
  * A service's tabs: label, route, G-sequence key and group (watching it,
@@ -19,32 +20,11 @@ export const serviceTabs = [
     key: "g o",
     group: "watch",
   },
+  // Its signals over time, and under them logs, requests, traces, errors
+  // and resources (features/monitor/views.ts).
   {
-    label: "Logs",
-    to: "/$org/$project/$environment/$service/logs",
-    key: "g l",
-    group: "watch",
-  },
-  // Services with a domain only: what reached them. Traffic (ADR 0033),
-  // Visitors (ADR 0037) and, with tracing, Traces (ADR 0075).
-  {
-    label: "Requests",
-    to: "/$org/$project/$environment/$service/requests",
-    key: "g t",
-    group: "watch",
-  },
-  // (ADR 0059), next to Logs and Requests, the other places problems show.
-  {
-    label: "Errors",
-    to: "/$org/$project/$environment/$service/errors",
-    key: "g e",
-    group: "watch",
-  },
-  // (ADR 0055) and the health check on its server: Resources and Uptime
-  // in one (ADR 0076).
-  {
-    label: "Metrics",
-    to: "/$org/$project/$environment/$service/metrics",
+    label: "Monitor",
+    to: "/$org/$project/$environment/$service/monitor",
     key: "g m",
     group: "watch",
   },
@@ -93,11 +73,11 @@ export const serviceTabs = [
 export type ServiceTab = (typeof serviceTabs)[number];
 
 /**
- * The tabs this service has: Data, Errors and Requests only where they
- * apply, Shell only for those who may open one (canShell).
+ * The tabs this service has: Data only on a database, Shell only for
+ * those who may open one (canShell).
  */
 export const tabsFor = (
-  view: Pick<ServiceView, "service" | "domains">,
+  view: Pick<ServiceView, "service">,
   canShell: boolean,
 ) =>
   serviceTabs.filter((tab) => {
@@ -106,17 +86,27 @@ export const tabsFor = (
         return canShell;
       case "Data":
         return isDatabase(view.service);
-      case "Errors":
-      case "Requests":
-        return view.domains.length > 0;
       default:
         return true;
     }
   });
 
-/** `tab` where the service has it, else its Overview: for a link from one service to another. */
-export const sameTab = (
-  tab: ServiceTab,
+/**
+ * A place on a service that can be kept from one service to the next: a
+ * tab, or a view of Monitor.
+ */
+export type ServicePlace = ServiceTab | MonitorView;
+
+/**
+ * `place` where the service has it, for a link from one service to
+ * another: else Monitor for a view it lacks, and its Overview for a tab.
+ */
+export function samePlace(
+  place: ServicePlace,
   view: Pick<ServiceView, "service" | "domains">,
   canShell: boolean,
-): ServiceTab => (tabsFor(view, canShell).includes(tab) ? tab : serviceTabs[0]);
+): ServicePlace {
+  if (!("group" in place))
+    return viewsFor(view).includes(place) ? place : monitorViews[0];
+  return tabsFor(view, canShell).includes(place) ? place : serviceTabs[0];
+}

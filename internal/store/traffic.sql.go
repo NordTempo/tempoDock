@@ -10,8 +10,9 @@ import (
 )
 
 const addTraffic = `-- name: AddTraffic :exec
-INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms, documents)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms, documents,
+    lat0, lat1, lat2, lat3, lat4, lat5, lat6, lat7, lat8, lat9)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, res, at) DO UPDATE SET
     requests = requests + excluded.requests,
     status_2xx = status_2xx + excluded.status_2xx,
@@ -20,7 +21,10 @@ ON CONFLICT (service_id, res, at) DO UPDATE SET
     status_5xx = status_5xx + excluded.status_5xx,
     bytes = bytes + excluded.bytes,
     duration_ms = duration_ms + excluded.duration_ms,
-    documents = documents + excluded.documents
+    documents = documents + excluded.documents,
+    lat0 = lat0 + excluded.lat0, lat1 = lat1 + excluded.lat1, lat2 = lat2 + excluded.lat2, lat3 = lat3 + excluded.lat3,
+    lat4 = lat4 + excluded.lat4, lat5 = lat5 + excluded.lat5, lat6 = lat6 + excluded.lat6, lat7 = lat7 + excluded.lat7,
+    lat8 = lat8 + excluded.lat8, lat9 = lat9 + excluded.lat9
 `
 
 type AddTrafficParams struct {
@@ -35,6 +39,16 @@ type AddTrafficParams struct {
 	Bytes      int64
 	DurationMs int64
 	Documents  int64
+	Lat0       int64
+	Lat1       int64
+	Lat2       int64
+	Lat3       int64
+	Lat4       int64
+	Lat5       int64
+	Lat6       int64
+	Lat7       int64
+	Lat8       int64
+	Lat9       int64
 }
 
 // AddTraffic adds to a service's point: a new minute, or the hour so far.
@@ -51,6 +65,16 @@ func (q *Queries) AddTraffic(ctx context.Context, arg AddTrafficParams) error {
 		arg.Bytes,
 		arg.DurationMs,
 		arg.Documents,
+		arg.Lat0,
+		arg.Lat1,
+		arg.Lat2,
+		arg.Lat3,
+		arg.Lat4,
+		arg.Lat5,
+		arg.Lat6,
+		arg.Lat7,
+		arg.Lat8,
+		arg.Lat9,
 	)
 	return err
 }
@@ -195,7 +219,8 @@ func (q *Queries) ListTrafficHosts(ctx context.Context) ([]ListTrafficHostsRow, 
 }
 
 const listTrafficStats = `-- name: ListTrafficStats :many
-SELECT at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms
+SELECT at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms,
+       lat0, lat1, lat2, lat3, lat4, lat5, lat6, lat7, lat8, lat9
 FROM traffic_stats WHERE service_id = +? AND res = +? AND at >= +? ORDER BY at
 `
 
@@ -214,6 +239,16 @@ type ListTrafficStatsRow struct {
 	Status5xx  int64
 	Bytes      int64
 	DurationMs int64
+	Lat0       int64
+	Lat1       int64
+	Lat2       int64
+	Lat3       int64
+	Lat4       int64
+	Lat5       int64
+	Lat6       int64
+	Lat7       int64
+	Lat8       int64
+	Lat9       int64
 }
 
 func (q *Queries) ListTrafficStats(ctx context.Context, arg ListTrafficStatsParams) ([]ListTrafficStatsRow, error) {
@@ -234,6 +269,16 @@ func (q *Queries) ListTrafficStats(ctx context.Context, arg ListTrafficStatsPara
 			&i.Status5xx,
 			&i.Bytes,
 			&i.DurationMs,
+			&i.Lat0,
+			&i.Lat1,
+			&i.Lat2,
+			&i.Lat3,
+			&i.Lat4,
+			&i.Lat5,
+			&i.Lat6,
+			&i.Lat7,
+			&i.Lat8,
+			&i.Lat9,
 		); err != nil {
 			return nil, err
 		}
@@ -339,14 +384,15 @@ SELECT method, path, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(errors
        CAST(sum(lat3) AS INTEGER) AS lat3, CAST(sum(lat4) AS INTEGER) AS lat4, CAST(sum(lat5) AS INTEGER) AS lat5,
        CAST(sum(lat6) AS INTEGER) AS lat6, CAST(sum(lat7) AS INTEGER) AS lat7, CAST(sum(lat8) AS INTEGER) AS lat8,
        CAST(sum(lat9) AS INTEGER) AS lat9
-FROM traffic_paths WHERE service_id = +? AND at >= +?
-GROUP BY method, path ORDER BY 3 DESC, path, method LIMIT +?
+FROM traffic_paths WHERE service_id = +?1 AND at >= +?2 AND at < +?3
+GROUP BY method, path ORDER BY 3 DESC, path, method LIMIT +?4
 `
 
 type TopTrafficPathsParams struct {
 	ServiceID int64
-	At        int64
-	Limit     int64
+	Since     int64
+	Until     int64
+	Lim       int64
 }
 
 type TopTrafficPathsRow struct {
@@ -366,9 +412,14 @@ type TopTrafficPathsRow struct {
 	Lat9     int64
 }
 
-// TopTrafficPaths is a service's most requested paths since a time.
+// TopTrafficPaths is a service's most requested paths in a range of hours.
 func (q *Queries) TopTrafficPaths(ctx context.Context, arg TopTrafficPathsParams) ([]TopTrafficPathsRow, error) {
-	rows, err := q.db.QueryContext(ctx, topTrafficPaths, arg.ServiceID, arg.At, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, topTrafficPaths,
+		arg.ServiceID,
+		arg.Since,
+		arg.Until,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -546,12 +597,13 @@ SELECT CAST(coalesce(sum(requests), 0) AS INTEGER) AS requests,
        CAST(coalesce(sum(status_5xx), 0) AS INTEGER) AS status_5xx,
        CAST(coalesce(sum(bytes), 0) AS INTEGER) AS bytes,
        CAST(coalesce(sum(duration_ms), 0) AS INTEGER) AS duration_ms
-FROM traffic_stats WHERE service_id = +? AND res = 3600 AND at >= +?
+FROM traffic_stats WHERE service_id = +?1 AND res = 3600 AND at >= +?2 AND at < +?3
 `
 
 type TrafficTotalsParams struct {
 	ServiceID int64
-	At        int64
+	Since     int64
+	Until     int64
 }
 
 type TrafficTotalsRow struct {
@@ -564,9 +616,9 @@ type TrafficTotalsRow struct {
 	DurationMs int64
 }
 
-// TrafficTotals adds up a service's hour points since a time.
+// TrafficTotals adds up a service's hour points in a range of hours.
 func (q *Queries) TrafficTotals(ctx context.Context, arg TrafficTotalsParams) (TrafficTotalsRow, error) {
-	row := q.db.QueryRowContext(ctx, trafficTotals, arg.ServiceID, arg.At)
+	row := q.db.QueryRowContext(ctx, trafficTotals, arg.ServiceID, arg.Since, arg.Until)
 	var i TrafficTotalsRow
 	err := row.Scan(
 		&i.Requests,

@@ -44,8 +44,11 @@ type ListQuery struct {
 	// first. More than Limit of them sets Truncated.
 	Rows  []Row
 	Limit int
-	// Environment is the environment the facets cover, "" for all.
+	// Environment is the environment the facets and releases cover, ""
+	// for all.
 	Environment string
+	// Project and Service narrow the releases too, "" for all.
+	Project, Service string
 	// Since, when set, marks the issues that changed since then and adds
 	// the releases that went live since then; Seen is the reader's seen
 	// time it may be.
@@ -147,8 +150,8 @@ func (s *Service) weeks(ctx context.Context, rows []Row, trends map[int64][]int6
 	return week, err
 }
 
-// releasesLive returns the releases of q's org that q's reader sees and
-// that went live since a time, newest first.
+// releasesLive returns the releases where q looks that its reader sees
+// and that went live since a time, newest first.
 func (s *Service) releasesLive(ctx context.Context, q ListQuery, since time.Time) ([]apitypes.ErrorRelease, error) {
 	since = since.UTC()
 	rows, err := s.d.Store.ListOrgReleasesLive(ctx, store.ListOrgReleasesLiveParams{OrgID: q.Org, Since: &since, MaxRows: maxReleases * 10})
@@ -157,7 +160,8 @@ func (s *Service) releasesLive(ctx context.Context, q ListQuery, since time.Time
 	}
 	out := []apitypes.ErrorRelease{}
 	for _, r := range rows {
-		if r.FinishedAt == nil || !q.Sees(r.ProjectID, r.EnvironmentID) {
+		if r.FinishedAt == nil || !q.Sees(r.ProjectID, r.EnvironmentID) ||
+			!within(q.Project, r.Project) || !within(q.Environment, r.Environment) || !within(q.Service, r.Service) {
 			continue
 		}
 		out = append(out, apitypes.ErrorRelease{
@@ -170,6 +174,8 @@ func (s *Service) releasesLive(ctx context.Context, q ListQuery, since time.Time
 	}
 	return out, nil
 }
+
+func within(filter, name string) bool { return filter == "" || filter == name }
 
 // Detail returns issue r with its latest sample, its week of hourly
 // counts, the releases of its service that went live in that week and,

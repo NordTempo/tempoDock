@@ -274,7 +274,7 @@ export function LockPill({
                   </Act>
                 ))}
               <Link
-                to="/$org/settings/activity"
+                to="/$org/activity"
                 params={{ org }}
                 search={{
                   project: ref.project,

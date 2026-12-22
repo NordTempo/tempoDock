@@ -35,7 +35,7 @@ export function UptimeFact({
   if (!uptime) return null;
   return (
     <Link
-      to="/$org/$project/$environment/$service/metrics"
+      to="/$org/$project/$environment/$service/monitor/resources"
       params={{ org, ...ref }}
       hash="uptime"
       className={className}
@@ -68,7 +68,7 @@ export function UptimeFact({
 
 /**
  * The site the service's hostnames count for: visitors in 24 hours,
- * opening Requests' Visitors view.
+ * opening its page in Analytics.
  */
 export function VisitorsFact({
   serviceRef: ref,
@@ -93,9 +93,8 @@ export function VisitorsFact({
   if (!found) return null;
   return (
     <Link
-      to="/$org/$project/$environment/$service/requests/visitors"
-      params={{ org, ...ref }}
-      search={{ site: found.site.name }}
+      to="/$org/analytics/$project/$site"
+      params={{ org, project: ref.project, site: found.site.name }}
       className={className}
     >
       <FactLabel>Visitors</FactLabel>

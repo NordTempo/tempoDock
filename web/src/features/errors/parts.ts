@@ -45,3 +45,14 @@ export function ignoreSpan(i: ErrorIssue): { short: string; long: string } {
   }
   return { short: "", long: "for good" };
 }
+
+/**
+ * Whether an issue may have happened in a stretch of time (ms): seen
+ * first before its end and last after its start.
+ */
+export const seenIn = (
+  i: ErrorIssue,
+  span: readonly [from: number, to: number] | undefined,
+) =>
+  !span ||
+  (Date.parse(i.first_seen) < span[1] && Date.parse(i.last_seen) >= span[0]);

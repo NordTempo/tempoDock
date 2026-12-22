@@ -18,9 +18,6 @@ export const rangeLabel: Record<StatsRange, string> = {
   "7d": "last 7 days",
 };
 
-/** A service's Metrics range last picked on this browser, 1h until one is. */
-export const metricsRange = remembered("metrics.range", ranges, "1h");
-
 /** A server's page range last picked on this browser, 1h until one is. */
 export const serverRange = remembered("server.range", ranges, "1h");
 

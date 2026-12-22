@@ -654,6 +654,12 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 	if err != nil || len(list.Releases) != 1 || list.Releases[0].Number != rel.Number || list.Releases[0].Service != "web" {
 		t.Fatalf("releases since an hour ago = %+v, %v", list.Releases, err)
 	}
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := h.c.ListErrors(h.ctx, ada, ErrorFilter{Project: "blog", Since: time.Now().Add(-time.Hour)}); err != nil || len(list.Releases) != 0 {
+		t.Fatalf("releases in another project = %+v, %v", list.Releases, err)
+	}
 	if list, _ := h.c.ListErrors(h.ctx, ada, ErrorFilter{}); list.Releases != nil {
 		t.Fatalf("releases without since = %+v", list.Releases)
 	}

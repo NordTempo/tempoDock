@@ -169,9 +169,9 @@ func newMetricShowCmd(g *globals) *cobra.Command {
 func newMetricPinCmd(g *globals, pin bool) *cobra.Command {
 	var f targetFlags
 	var spec apitypes.MetricChartSpec
-	use, short := "pin <metric>", "Pin a chart of an app metric to the service's Metrics tab"
+	use, short := "pin <metric>", "Pin a chart of an app metric to the service's Resources view"
 	if !pin {
-		use, short = "unpin <metric>", "Unpin a chart from the service's Metrics tab"
+		use, short = "unpin <metric>", "Unpin a chart from the service's Resources view"
 	}
 	cmd := &cobra.Command{
 		Use:   use,

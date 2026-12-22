@@ -98,7 +98,7 @@ func (h *handler) metricsDashboard(ctx context.Context, c *call, ref core.Servic
 		switch {
 		case mc.Error != "":
 
-			broken = append(broken, fmt.Sprintf(" The pinned chart %s %s can't be read (%s); someone with deploy access unpins it with `dock metrics unpin %s --agg %s` or the Metrics tab's Edit.",
+			broken = append(broken, fmt.Sprintf(" The pinned chart %s %s can't be read (%s); someone with deploy access unpins it with `dock metrics unpin %s --agg %s` or Edit on Monitor, Resources.",
 				mc.Name, mc.Agg, mc.Error, mc.Name, mc.Agg))
 		case len(parts) < 4:
 			parts = append(parts, chartSummary(mc))
