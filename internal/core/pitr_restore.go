@@ -79,11 +79,15 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 	if err := validName("service", name); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
+	built, err := c.builtImage(ctx, ss, name)
+	if err != nil {
+		return apitypes.RestoreResult{}, err
+	}
 	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
 
-	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, keep: keep, from: &ss.svc})
+	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, keep: keep, from: &ss.svc, built: built})
 	if err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
@@ -94,7 +98,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring %s as it was at %s into new service %s", ss.svc.Name, plan.Target.UTC().Format(time.RFC3339), name))
-	run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, done) })
+	run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, built, done) })
 	svc, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }

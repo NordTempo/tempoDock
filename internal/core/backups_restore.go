@@ -70,10 +70,16 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
+	opts := templateOptions{noDeploy: true, from: &ss.svc, templateCmd: t.Backup == apitypes.BackupRedis}
+	if !opts.templateCmd {
+		if opts.built, err = c.builtImage(ctx, ss, name); err != nil {
+			return apitypes.RestoreResult{}, nil, err
+		}
+	}
 	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
-	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, from: &ss.svc})
+	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, opts)
 	if err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, nil, err
@@ -84,7 +90,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring snapshot %s into new service %s", short(from.SnapshotID), name))
-	done = run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, done) })
+	done = run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, opts.built, done) })
 	svc, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, done, err
 }

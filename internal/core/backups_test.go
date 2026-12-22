@@ -1,6 +1,8 @@
 package core
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -480,13 +482,17 @@ func TestRestorePostgresIntoNewService(t *testing.T) {
 }
 
 // A database on its own build of the template's image needs that image, its
-// start command and the memory it was tuned for to load its dump. The job
-// holds the backup's credentials, so it stays on the template's image.
+// start command, the variables that command reads and the memory it was
+// tuned for to load its dump, but a login of its own. The job holds the
+// backup's credentials, so it stays on the template's image.
 func TestRestoreRunsTheSourcesImageAndCommand(t *testing.T) {
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
-	image, command, memory := "ghcr.io/acme/postgres-postgis:17", "exec docker-entrypoint.sh postgres -c shared_buffers=1GB", 2048
+	image, command, memory := "ghcr.io/acme/postgres-postgis:17", `exec docker-entrypoint.sh postgres -c shared_buffers="$BUFFERS"`, 2048
 	if _, err := h.c.UpdateService(h.ctx, testSystem, db, apitypes.UpdateServiceRequest{Image: &image, StartCommand: &command, MemoryMB: &memory}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetVariables(h.ctx, testSystem, db.Env(), apitypes.SetVariablesRequest{Service: "db", Set: map[string]string{"BUFFERS": "1GB"}}); err != nil {
 		t.Fatal(err)
 	}
 	h.deploy(db, image)
@@ -508,15 +514,73 @@ func TestRestoreRunsTheSourcesImageAndCommand(t *testing.T) {
 	if spec.Image != source.Image || spec.Cmd != command || spec.Resources.MemoryBytes != int64(memory)<<20 {
 		t.Errorf("restored service runs %q with %q and %d bytes, want the source's", spec.Image, spec.Cmd, spec.Resources.MemoryBytes)
 	}
+	if spec.Env["BUFFERS"] != "1GB" || spec.Env["POSTGRES_PASSWORD"] == source.Env["POSTGRES_PASSWORD"] {
+		t.Errorf("restored service's variables = %v, want the source's BUFFERS and a password of its own", spec.Env)
+	}
 	jobs := h.rt.Jobs()
 	if job := jobs[len(jobs)-1]; job.Image != dbtemplates.All[apitypes.TemplatePostgres].Image {
 		t.Errorf("restore job %s runs in %q, want the template's image", job.Name, job.Image)
 	}
 }
 
+// deploySource uploads files as ref's source and waits for the release.
+func (h *harness) deploySource(ref ServiceRef, files map[string]string) {
+	h.t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, body := range files {
+		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		_, _ = tw.Write([]byte(body))
+	}
+	_ = tw.Close()
+	rel, err := h.c.DeploySource(h.ctx, testSystem, ref, &buf, 1<<20)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if done := h.wait(ref, rel.Number); done.Status != apitypes.ReleaseActive {
+		h.t.Fatalf("release %d: %s (%s)", rel.Number, done.Status, done.Error)
+	}
+}
+
+// A database deployed from source has no image to go by, and its dock.toml
+// can set its start command: the restore runs what the source runs.
+func TestRestoreRunsTheSourcesBuild(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.deploySource(db, map[string]string{
+		"Dockerfile": "FROM postgres:17-alpine\n",
+		"dock.toml":  "[deploy]\nstart_command = \"exec postgis.sh\"\n",
+	})
+	snap := "abab1212abab1212"
+	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+		return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
+	})
+	h.runBackup(db)
+
+	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: snap, As: "db-old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore = %+v", done)
+	}
+	source, _ := h.rt.Spec(h.ctr(db, 2))
+	spec, _ := h.rt.Spec(h.ctr(ServiceRef{db.Project, db.Environment, "db-old"}, 1))
+	if spec.Image != source.Image || spec.Cmd != "exec postgis.sh" || spec.Cmd != source.Cmd {
+		t.Errorf("restored service runs %q with %q, want %q with %q", spec.Image, spec.Cmd, source.Image, source.Cmd)
+	}
+}
+
+// A Redis backup is restored as the append-only files the template's
+// command reads: a source without them must not come back empty.
 func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
 	h := newHarness(t)
 	cache := h.templateDB("cache", apitypes.TemplateRedis)
+	command := `exec redis-server --requirepass "$REDIS_PASSWORD" --save 60 1`
+	if _, err := h.c.UpdateService(h.ctx, testSystem, cache, apitypes.UpdateServiceRequest{StartCommand: &command}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(cache, dbtemplates.All[apitypes.TemplateRedis].Image)
 	snap := "eeee5555eeee"
 	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
 		return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
@@ -535,6 +599,9 @@ func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
 	start := indexOf(ops, "start "+h.ctr(restored, 1))
 	if fill < 0 || start < 0 || fill > start {
 		t.Fatalf("volume filled at %d, started at %d: %v", fill, start, ops)
+	}
+	if spec, _ := h.rt.Spec(h.ctr(restored, 1)); spec.Cmd != dbtemplates.All[apitypes.TemplateRedis].Cmd {
+		t.Errorf("restored service starts with %q, want the template's command", spec.Cmd)
 	}
 	job := h.rt.Jobs()[len(h.rt.Jobs())-1]
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, restored, apitypes.ScopeRead, "testing")
