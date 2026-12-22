@@ -21,6 +21,9 @@ type Mode string
 const (
 	ModeMCP Mode = "mcp"
 	ModeCLI Mode = "cli"
+	// ModeSkill is ModeCLI with the skill `dock skill install` writes in
+	// the agent's project, for it to load on its own.
+	ModeSkill Mode = "skill"
 	// ModeManual is any other agent, e.g. another vendor's run by hand or
 	// by an orchestrator: each case's prompt, URL and token go to
 	// <out>/tasks/<case>.json, and its answer is read from
@@ -74,8 +77,12 @@ func (a agentRun) run(ctx context.Context) Transcript {
 		return Transcript{Error: err.Error()}
 	}
 	defer func() { _ = os.RemoveAll(work) }()
+	settings := ""
+	if a.Mode == ModeCLI || a.Mode == ModeSkill {
+		settings = "project" // loads the project's skills: Dock's, in ModeSkill
+	}
 	args := []string{"-p", a.Prompt, "--model", a.Model,
-		"--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+		"--setting-sources", settings, "--strict-mcp-config", "--no-session-persistence",
 		"--output-format", "stream-json", "--verbose", "--max-turns", "40"}
 	env := append(cleanEnv(), "ENABLE_TOOL_SEARCH=false")
 	switch a.Mode {
@@ -90,9 +97,15 @@ func (a agentRun) run(ctx context.Context) Transcript {
 			return Transcript{Error: err.Error()}
 		}
 		args = append(args, "--tools", "", "--mcp-config", p, "--allowedTools", "mcp__dock", "--append-system-prompt", system)
-	case ModeCLI:
-
-		args = append(args, "--tools", "Bash,Read,Write", "--allowedTools", "Bash(dock:*)", "Read", "Write", "--append-system-prompt", system+cliSystem)
+	case ModeCLI, ModeSkill:
+		if a.Mode == ModeSkill {
+			install := exec.CommandContext(ctx, a.D.bin, "skill", "install")
+			install.Dir = work
+			if out, err := install.CombinedOutput(); err != nil {
+				return Transcript{Error: fmt.Sprintf("dock skill install: %v: %s", err, out)}
+			}
+		}
+		args = append(args, "--tools", "Bash,Read,Write,Skill", "--allowedTools", "Bash(dock:*)", "Read", "Write", "Skill", "--append-system-prompt", system+cliSystem)
 		env = append(env, "DOCK_URL="+a.D.url, "DOCK_TOKEN="+a.Token,
 			"PATH="+filepath.Dir(a.D.bin)+":"+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"))
 	default:

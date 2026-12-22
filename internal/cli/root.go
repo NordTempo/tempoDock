@@ -122,7 +122,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.PersistentFlags().StringVar(&g.reason, "reason", "", "why you make this change; shown to the admin if a locked environment turns it into an access request")
 	addGroup(root, "start", "Getting started:",
 		newLoginCmd(g), newLinkCmd(g), newUnlinkCmd(g), newWhoamiCmd(g), newMeCmd(g), newContextCmd(g), newOrgCmd(g), newLogoutCmd(g), newVersionCmd(g), newSelfUpdateCmd(g),
-		newMCPCmd(g))
+		newMCPCmd(g), newSkillCmd(g))
 	addGroup(root, "ship", "Deploy and operate:",
 		newDeployCmd(g), newStatusCmd(g), newLogsCmd(g), newErrorsCmd(g), newQueueCmd(g), newTrafficCmd(g), newTracesCmd(g), newMetricsCmd(g), newUptimeCmd(g), newStatusPageCmd(g), newIncidentCmd(g), newMaintenanceCmd(g), newReleaseListCmd(g, "releases"), newReleaseCmd(g), newDiagnoseCmd(g), newVulnsCmd(g), newImagesCmd(g), newScanCmd(g), newImageUpdatesCmd(g), newSBOMCmd(g),
 		newRollbackCmd(g), newRestartCmd(g), newDBCmd(g), newConnectCmd(g), newRunCmd(g), newRunsCmd(g), newExecCmd(g), newJobCmd(g), newGitCmd(g), newBackupCmd(g), newRequestCmd(g))
