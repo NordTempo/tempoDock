@@ -505,13 +505,14 @@ RUN node -e 'const a = []; for (;;) a.push(Buffer.alloc(16 << 20, 1))'
 // BuildKit itself dying mid-build (the OOM killer can pick buildkitd over
 // the step) drops the connection before Docker restarts the container; the
 // error still says what most likely happened. Killed here once the RUN
-// step runs.
+// step's output shows it runs, so its snapshot is committed: the next test
+// builds on the same cache volume.
 func TestBuildKitKilledMidBuild(t *testing.T) {
 	b := newBuilder(t, dockerClient(t), 512)
 	running := make(chan struct{})
 	var once sync.Once
 	logs := writerFunc(func(p []byte) (int, error) {
-		if strings.Contains(string(p), "RUN sleep 60") {
+		if strings.Contains(string(p), "step 42 runs") {
 			once.Do(func() { close(running) })
 		}
 		return len(p), nil
@@ -523,7 +524,7 @@ func TestBuildKitKilledMidBuild(t *testing.T) {
 		killed <- err
 	}()
 	_, err := b.Build(t.Context(), node.BuildRequest{
-		Source: sourceTar(t, map[string]string{"Dockerfile": "FROM alpine:3.22\nRUN sleep 60\n"}),
+		Source: sourceTar(t, map[string]string{"Dockerfile": "FROM alpine:3.22\nRUN echo step $((6 * 7)) runs && sleep 60\n"}),
 		Tag:    "dock-test/hello:killed",
 		Logs:   logs,
 	})

@@ -231,7 +231,7 @@ func (c *Core) onContainerEvent(ctx context.Context, serverID int64, ev node.Con
 	}
 
 	change := func(fn func(*apitypes.ServiceStatus)) {
-		for !c.changeStatusSince(ss, since, fn) {
+		for !c.ofEarlierRun(ctx, ss, ev) && !c.changeStatusSince(ss, since, fn) {
 			since = c.statusClock()
 			if rel, ss, ok = c.eventTarget(ctx, serverID, ev); !ok || !followsRelease(rel, ss) {
 				return
@@ -315,6 +315,22 @@ func (c *Core) eventTarget(ctx context.Context, serverID int64, ev node.Containe
 // (sleep.go), which set the status themselves.
 func followsRelease(rel store.Release, ss svcScope) bool {
 	return rel.Status == string(apitypes.ReleaseActive) && ss.svc.StoppedAt == nil && ss.env.AsleepAt == nil
+}
+
+// ofEarlierRun reports whether ev is from before the run ss's status
+// describes. A container keeps its ID when it sleeps and wakes, so the die
+// of its sleep can arrive once it runs again. A server's clock can be set
+// back, so an event that looks old counts as such only while the container
+// is still in that run; a destroyed one has no later run.
+func (c *Core) ofEarlierRun(ctx context.Context, ss svcScope, ev node.ContainerEvent) bool {
+	c.statusMu.Lock()
+	started := c.status[ss.svc.ID].StartedAt
+	c.statusMu.Unlock()
+	if ev.Action == "destroy" || ev.Time.IsZero() || started == nil || !ev.Time.Before(*started) {
+		return false
+	}
+	ct, err := c.runtime(ss.env.ServerID).Inspect(ctx, ev.ContainerID)
+	return err == nil && ct.State == node.StateRunning && ct.StartedAt.Equal(*started)
 }
 
 func started(s *apitypes.ServiceStatus, ev node.ContainerEvent) {

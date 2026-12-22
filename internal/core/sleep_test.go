@@ -185,8 +185,8 @@ func TestWakeForRequest(t *testing.T) {
 	if err := w.Wake(h.ctx, key, "GET /orders/:id"); err != nil {
 		t.Fatal(err)
 	}
-	if h.state(web) != apitypes.ServiceRunning || h.wakeKey(host) != "" {
-		t.Fatalf("after the request: web %s, wake key %q", h.state(web), h.wakeKey(host))
+	if s, k := h.state(web), h.wakeKey(host); s != apitypes.ServiceRunning || k != "" {
+		t.Fatalf("after the request: web %s, wake key %q", s, k)
 	}
 	v, err := h.c.GetEnvironment(h.ctx, testSystem, staging)
 	if err != nil || v.Sleep == nil || v.Sleep.WokeBy != "GET /orders/:id" {
@@ -212,6 +212,56 @@ func TestWakeForRequest(t *testing.T) {
 		t.Errorf("%d goroutines left by 200 held requests", n)
 	}
 	h.c.endOp(id, op, true, nil)
+}
+
+// The die of a container's sleep, handled only once it woke, says nothing
+// about the run it woke to: its service neither shows as crashed nor
+// counts a restart.
+func TestLateDieAfterWake(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	staging := EnvRef{"shop", "staging"}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	slept := time.Now()
+	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	ct, err := h.rt.Inspect(h.ctx, h.containerID(web, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "die", Time: slept})
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "start", Time: ct.StartedAt})
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "health_status", Health: node.HealthHealthy})
+	var got apitypes.ServiceStatus
+	eventually(t, "the events after the late die", func() bool {
+		v, err := h.c.GetService(h.ctx, testSystem, web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = v.Status
+		return got.Health == apitypes.HealthHealthy
+	})
+	if got.State != apitypes.ServiceRunning || got.RestartCount != 0 {
+		t.Fatalf("web is %s with %d restarts after its wake", got.State, got.RestartCount)
+	}
+}
+
+// A crash counts after a server's clock was set back, though its event is
+// then older than the run's start.
+func TestCrashAfterTheClockIsSetBack(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.c.changeStatus(ss, func(s *apitypes.ServiceStatus) { s.StartedAt = new(time.Now().Add(time.Hour)) })
+	h.rt.Emit(node.ContainerEvent{ContainerID: h.containerID(web, 1), Action: "die", ExitCode: 7})
+	eventually(t, "the crash", func() bool { return h.state(web) == apitypes.ServiceCrashed })
 }
 
 // Sleeping takes the environment from its users: deploy scope, refused to

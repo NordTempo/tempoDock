@@ -187,6 +187,32 @@ func (q *Queries) FinishEmail(ctx context.Context, arg FinishEmailParams) (Email
 	return i, err
 }
 
+const getEmail = `-- name: GetEmail :one
+SELECT id, kind, org_id, ref, to_addr, subject, nonce, body, status, attempts, next_at, error, created_at, done_at FROM email_outbox WHERE id = ?
+`
+
+func (q *Queries) GetEmail(ctx context.Context, id int64) (EmailOutbox, error) {
+	row := q.db.QueryRowContext(ctx, getEmail, id)
+	var i EmailOutbox
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.OrgID,
+		&i.Ref,
+		&i.ToAddr,
+		&i.Subject,
+		&i.Nonce,
+		&i.Body,
+		&i.Status,
+		&i.Attempts,
+		&i.NextAt,
+		&i.Error,
+		&i.CreatedAt,
+		&i.DoneAt,
+	)
+	return i, err
+}
+
 const getEmailSettings = `-- name: GetEmailSettings :one
 SELECT id, host, port, security, username, password, from_addr, from_name, reply_to, updated_by, updated_at, last_ok_at, last_error, last_error_at FROM email_settings WHERE id = 1
 `

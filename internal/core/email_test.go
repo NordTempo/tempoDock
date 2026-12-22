@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/email"
+	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/mail/mailtest"
 )
 
@@ -128,6 +130,27 @@ func TestEmailFailuresAndRetries(t *testing.T) {
 	h.setEmail(srv)
 	if d := waitEmail(t, sub, apitypes.EmailSent); d.To != "kim@example.com" {
 		t.Fatalf("sent = %+v", d)
+	}
+}
+
+// The sender can be done with a mail before the request that queued it
+// announces it: the announcement carries the mail's state by then, as
+// subscribers show the last one they get.
+func TestEmailSentBeforeItIsAnnounced(t *testing.T) {
+	h, srv, sub := emailHarness(t)
+	content, err := mail.TestMail(mail.Test{Site: "dock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := h.c.email.Queue(h.ctx, h.store.Queries, email.Outgoing{Kind: apitypes.EmailNotice, To: "kim@example.com", Content: content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.setEmail(srv) // wakes the sender
+	waitEmail(t, sub, apitypes.EmailSent)
+	h.c.email.Queued(h.ctx, row)
+	if ev := <-sub.ch; ev.Email.ID != row.ID || ev.Email.Status != apitypes.EmailSent {
+		t.Fatalf("announced as %+v", ev.Email)
 	}
 }
 

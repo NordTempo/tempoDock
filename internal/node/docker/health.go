@@ -40,8 +40,9 @@ func probeDelay(n int, interval time.Duration) time.Duration {
 
 // HealthCheck waits until c passes hc (see node.HealthCheck). It probes at
 // once, then backs off from 50 ms to hc.Interval (probeBackoff). It fails fast
-// if the container exits or restarts while being checked; c.RestartCount is
-// the baseline for detecting restarts. The container's state is checked
+// if the container exits or restarts while being checked, a probe still
+// waiting for its answer included; c.RestartCount is the baseline for
+// detecting restarts. The container's state is checked
 // before anything else, so an app that exits right away is reported as
 // exited, not as missing a port (an exited container publishes none).
 func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.HealthCheck) error {
@@ -56,13 +57,13 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 		interval = defaultInterval
 	}
 
-	evCtx, stopEvents := context.WithCancel(ctx)
-	defer stopEvents()
+	checking, stop := context.WithCancel(ctx)
+	defer stop()
 	var since string
 	if !c.StartedAt.IsZero() {
 		since = fmt.Sprintf("%d.%09d", c.StartedAt.Unix(), c.StartedAt.Nanosecond())
 	}
-	sub := r.cli.Events(evCtx, client.EventsListOptions{Since: since, Filters: client.Filters{}.
+	sub := r.cli.Events(checking, client.EventsListOptions{Since: since, Filters: client.Filters{}.
 		Add("type", "container").
 		Add("container", c.ID).
 		Add("event", "die", "oom")})
@@ -70,10 +71,12 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 	oom := false
 
 	timer := time.NewTimer(interval)
+	timer.Stop()
 	defer timer.Stop()
 
 	var lastErr error
 	for attempt := 0; ; attempt++ {
+		var probed chan error
 		st, err := r.inspect(ctx, c.ID)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -93,46 +96,59 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 			if hc.Path != "" && cur.HostPort == 0 {
 				return errors.New("health check path is set but the container publishes no port")
 			}
-			if hc.Path == "" && hc.Port != 0 {
-				lastErr = r.probeNetwork(ctx, st, hc.Port, hc.Kind)
-			} else {
-				lastErr = probe(ctx, cur, hc)
-			}
-			if lastErr == nil {
-				return nil
-			}
+			probed = make(chan error, 1)
+			go func() {
+				if hc.Path == "" && hc.Port != 0 {
+					probed <- r.probeNetwork(checking, st, hc.Port, hc.Kind)
+				} else {
+					probed <- probe(checking, cur, hc)
+				}
+			}()
 		}
-		timer.Reset(probeDelay(attempt, interval))
 
-		select {
-		case <-ctx.Done():
-			if parent.Err() != nil {
-				return parent.Err()
-			}
-			if lastErr != nil {
-				return fmt.Errorf("health check timed out after %s: %w", hc.Timeout, lastErr)
-			}
-			return fmt.Errorf("health check timed out after %s", hc.Timeout)
-		case ev := <-evs:
-			if ev.Action == "oom" {
-				oom = true
-				continue
-			}
-			code, _ := strconv.Atoi(ev.Actor.Attributes["exitCode"])
-			st, err := r.inspect(ctx, c.ID)
-			oom = oom || err == nil && st.State != nil && st.State.OOMKilled
-			if !oom && code == oomExitCode {
+		for next := false; !next; {
+			select {
+			case lastErr = <-probed:
+				if lastErr == nil {
+					return nil
+				}
+				probed = nil
+				timer.Reset(probeDelay(attempt, interval))
+			case <-timer.C:
+				next = true
+			case <-ctx.Done():
+				if parent.Err() != nil {
+					return parent.Err()
+				}
+				if probed != nil {
+					if lastErr = <-probed; lastErr == nil {
+						return nil
+					}
+				}
+				if lastErr != nil {
+					return fmt.Errorf("health check timed out after %s: %w", hc.Timeout, lastErr)
+				}
+				return fmt.Errorf("health check timed out after %s", hc.Timeout)
+			case ev := <-evs:
+				if ev.Action == "oom" {
+					oom = true
+					continue
+				}
+				code, _ := strconv.Atoi(ev.Actor.Attributes["exitCode"])
+				st, err := r.inspect(ctx, c.ID)
+				oom = oom || err == nil && st.State != nil && st.State.OOMKilled
+				if !oom && code == oomExitCode {
 
-				oom = awaitOOM(ctx, evs)
-			}
-			return node.ExitedError(code, oom, memoryLimit(st))
-		case err := <-evErrs:
+					oom = awaitOOM(ctx, evs)
+				}
+				return node.ExitedError(code, oom, memoryLimit(st))
+			case err := <-evErrs:
 
-			if ctx.Err() == nil {
-				slog.Debug("health check event stream failed", "container", c.ID, "err", err)
+				if ctx.Err() == nil {
+					slog.Debug("health check event stream failed", "container", c.ID, "err", err)
+				}
+				evs, evErrs = nil, nil
 			}
-			evs, evErrs = nil, nil
-		case <-timer.C:
 		}
 	}
 }
