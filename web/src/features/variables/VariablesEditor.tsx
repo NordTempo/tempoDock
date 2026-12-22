@@ -31,13 +31,13 @@ import { hasReference, maskUrlPasswords, resolve } from "./references";
 const MASK = "••••••••••••";
 
 function typedOnly(env: EnvRef, v: Variable) {
+  if (!v.pending || v.pending === "remove") return undefined;
   const value = typedValue(
     env,
     v.scope === "service" ? v.service : null,
     v.key,
   );
-  if (value === undefined || v.pending === "remove") return undefined;
-  return v.pending ? { new: value } : { live: value };
+  return value === undefined ? undefined : { new: value };
 }
 
 const scopeFlags = (env: EnvRef, service: string | null) =>
@@ -81,7 +81,8 @@ function useShownValues(env: EnvRef, revealAll: boolean) {
  * project Settings' shared lines of one environment, with their apply
  * panel (there is no service header to hold Apply). Lines are edited in
  * place, a .env pastes in, and staged lines go live together with Apply.
- * Values stay masked until an admin shows them. `footer` goes under the
+ * Values stay masked until an admin shows them, except those staged from
+ * this tab, until they are applied or discarded. `footer` goes under the
  * shared lines.
  */
 export function VariablesEditor({
@@ -444,6 +445,8 @@ function Line({
     current !== undefined && hasReference(current)
       ? maskUrlPasswords(resolve(current, all))
       : undefined;
+  const nothingHidden =
+    v.pending === "add" && current !== undefined && !hasReference(current);
   const save = (value: string) =>
     stage.mutate(
       { env, service, set: { [v.key]: value } },
@@ -486,7 +489,7 @@ function Line({
           className={`${valueCell} min-w-0 break-all ${overridden ? "line-through" : ""} ${current !== undefined && hasReference(current) ? "text-info" : ""}`}
         >
           <Value pending={v.pending} values={values} />
-          {canReveal && (
+          {canReveal && !nothingHidden && (
             <button
               type="button"
               className="lnk ml-2 font-sans text-2xs"
