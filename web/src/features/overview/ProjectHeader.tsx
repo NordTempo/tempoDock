@@ -106,8 +106,12 @@ export function ProjectHeader({
         parent={
           page !== "services" && (
             <Link
-              to="/$org/$project"
-              params={{ org, project }}
+              {...(environment
+                ? {
+                    to: "/$org/$project/$environment",
+                    params: { org, project, environment },
+                  }
+                : { to: "/$org/$project", params: { org, project } })}
               className="inline-flex min-h-[24px] items-center hover:text-fg"
             >
               {project}
@@ -170,6 +174,7 @@ export function ProjectHeader({
             {scoped && (
               <NewMenu
                 project={project}
+                target={target?.environment.name}
                 newService={newService}
                 canNewEnv={canNewEnv}
               />
@@ -195,10 +200,13 @@ export function ProjectHeader({
 
 function NewMenu({
   project,
+  target,
   newService,
   canNewEnv,
 }: {
   project: string;
+  /** The environment a new service goes in. */
+  target: string | undefined;
   newService: (() => void) | undefined;
   canNewEnv: boolean;
 }) {
@@ -217,7 +225,7 @@ function NewMenu({
               close={close}
               onClick={newService}
               keyHint="N"
-              cli={`dock service create <name> -p ${project}`}
+              cli={`dock service create <name> -p ${project} -e ${target}`}
             >
               Service
             </MoreItem>

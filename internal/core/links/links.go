@@ -60,10 +60,11 @@ type finder struct {
 }
 
 // targets lists the services value points at, each once. A shared value is
-// read as part of the value that asks for it, as a release gets it.
+// read as part of the value that asks for it, as a release gets it, up to
+// maxShared bytes of them.
 func (f finder) targets(key, value string) []string {
 	var out []string
-	seen := map[string]bool{}
+	reading, room := map[string]bool{}, maxShared
 	add := func(host string) {
 		if name, ok := f.hosts[host]; ok && !slices.Contains(out, name) {
 			out = append(out, name)
@@ -76,8 +77,10 @@ func (f finder) targets(key, value string) []string {
 			switch scope, k := m[1], m[2]; {
 			case scope != Shared:
 				add(scope)
-			case !seen[k]:
-				seen[k] = true
+			case !reading[k] && len(f.shared[k]) <= room:
+				room -= len(f.shared[k])
+				reading[k] = true
+				defer delete(reading, k)
 				return fill(f.shared[k])
 			}
 			return unread
@@ -88,6 +91,10 @@ func (f finder) targets(key, value string) []string {
 	}
 	return out
 }
+
+// maxShared is how much of shared values one value is read with: far more
+// than addresses take, and an end to ones that multiply each other.
+const maxShared = 64 << 10
 
 // unread stands for a reference's value inside an address. No host has it.
 const unread = "$"

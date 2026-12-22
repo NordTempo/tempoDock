@@ -6,8 +6,17 @@ export type MapService = { name: string; front: boolean; data: boolean };
 /** A point a line passes, in columns and (fractional) rows. */
 export type MapPoint = { column: number; row: number };
 
-/** A line of the map: its service at each end and the points between. */
-export type MapLine = { from: string; to: string; points: MapPoint[] };
+/**
+ * A line of the map: its service at each end, left to right, and the
+ * points between. `link` is its own name, as two services that use each
+ * other have a line each.
+ */
+export type MapLine = {
+  link: string;
+  from: string;
+  to: string;
+  points: MapPoint[];
+};
 
 export type ServiceMapLayout = {
   places: Map<string, MapPoint>;
@@ -15,7 +24,7 @@ export type ServiceMapLayout = {
   rows: number;
 };
 
-type Edge = readonly [from: string, to: string];
+type Edge = readonly [from: string, to: string, link: string];
 
 /** The edges without the ones that close a circle, those turned around. */
 function acyclic(names: readonly string[], edges: readonly Edge[]): Edge[] {
@@ -23,9 +32,9 @@ function acyclic(names: readonly string[], edges: readonly Edge[]): Edge[] {
   const out: Edge[] = [];
   const visit = (name: string) => {
     state.set(name, "open");
-    for (const [from, to] of edges) {
+    for (const [from, to, link] of edges) {
       if (from !== name) continue;
-      out.push(state.get(to) === "open" ? [to, from] : [from, to]);
+      out.push(state.get(to) === "open" ? [to, from, link] : [from, to, link]);
       if (!state.has(to)) visit(to);
     }
     state.set(name, "done");
@@ -138,7 +147,9 @@ export function layoutServices(
   const edges = acyclic(
     [...known],
     links.flatMap(({ from, to }): Edge[] =>
-      from && known.has(from) && known.has(to) ? [[from, to]] : [],
+      from && known.has(from) && known.has(to)
+        ? [[from, to, `${from} ${to}`]]
+        : [],
     ),
   );
   const column = columnsOf(services, edges);
@@ -150,10 +161,10 @@ export function layoutServices(
     near.set(b, [...(near.get(b) ?? []), a]);
   };
   for (const { name } of services) columns[column.get(name) ?? 0]?.push(name);
-  const chains = edges.map(([from, to]) => {
+  const chains = edges.map(([from, to, link]) => {
     const chain = [from];
     for (let c = (column.get(from) ?? 0) + 1; c < (column.get(to) ?? 0); c++) {
-      const pass = `${from} ${to} ${c}`;
+      const pass = `${link} ${c}`;
       column.set(pass, c);
       columns[c]?.unshift(pass);
       chain.push(pass);
@@ -162,7 +173,7 @@ export function layoutServices(
     chain.slice(1).forEach((n, i) => {
       join(chain[i] ?? from, n);
     });
-    return { from, to, chain };
+    return { link, from, to, chain };
   });
 
   let best = Number.POSITIVE_INFINITY;
@@ -222,7 +233,8 @@ export function layoutServices(
   });
   return {
     places: new Map(services.map((s) => [s.name, point(s.name)])),
-    lines: chains.map(({ from, to, chain }) => ({
+    lines: chains.map(({ link, from, to, chain }) => ({
+      link,
       from,
       to,
       points: chain.map(point),

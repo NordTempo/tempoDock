@@ -46,6 +46,20 @@ test("services that point at each other still get a place each", () => {
   assert.equal(m.lines.length, 3);
 });
 
+test("two services that use each other have a line each, a row apart", () => {
+  const m = map("a b c", "a>b b>c a>c c>a");
+  assert.deepEqual(m.lines.map((l) => l.link).sort(), [
+    "a b",
+    "a c",
+    "b c",
+    "c a",
+  ]);
+  const [one, other] = m.lines
+    .filter((l) => l.points.length === 3)
+    .map((l) => l.points[1]?.row ?? 0);
+  assert.ok(Math.abs((one ?? 0) - (other ?? 0)) > 0.999);
+});
+
 test("a service nothing links keeps a row of its own", () => {
   const m = map("web* db! cron", "web>db");
   const [web, cron] = [m.places.get("web"), m.places.get("cron")];

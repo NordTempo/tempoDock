@@ -11,11 +11,13 @@ import type {
 import { useOrg } from "../../shell/location";
 import { useResizeObserver } from "../../ui/hooks";
 import { Icon } from "../../ui/icons";
-import { StateText } from "../../ui/kit";
+import { Button, StateText } from "../../ui/kit";
 import { serviceState } from "../../ui/status";
-import { MapDrawing, placeServices, serviceIcon } from "./MapDrawing";
+import { MapDrawing, serviceIcon, toMapService } from "./MapDrawing";
+import { layoutServices, type MapService } from "./mapLayout";
 
 const none: ServiceLink[] = [];
+const nowhere: MapService[] = [];
 
 /** Services and lines a map can hold and still be read, and laid out at once. */
 const mapHolds = 250;
@@ -31,40 +33,63 @@ const names = (links: readonly ServiceLink[]) =>
  */
 export function ServiceMap({ env }: { env: EnvironmentView }) {
   const { environment, services } = env;
-  const { data: links = none, error } = useQuery(
+  const { data, error } = useQuery(
     queries.serviceLinks({
       project: environment.project,
       environment: environment.name,
     }),
   );
+  const links = data ?? none;
+  // Stays the same array while only states and usage change.
+  const { data: places = nowhere } = useQuery({
+    ...queries.overview(environment.project),
+    select: (o) =>
+      o.environments
+        .find((e) => e.environment.name === environment.name)
+        ?.services.map(toMapService),
+  });
   const own = useMemo(() => links.filter((l) => l.from), [links]);
   const shared = links.filter((l) => !l.from);
   const drawn = services.length + own.length <= mapHolds;
   const hidden = error instanceof ApiError && error.status === 403;
   const note =
-    error && !hidden
-      ? `Couldn't load what uses what: ${error.message}`
-      : shared.length > 0
-        ? `Shared variables point at ${names(shared)}.`
-        : "";
+    shared.length > 0 ? `Shared variables point at ${names(shared)}.` : "";
   return (
     <>
-      {drawn && <Lines services={services} links={own} note={note} />}
+      {drawn && (
+        <Lines
+          services={services}
+          places={places}
+          links={own}
+          known={!!data}
+          note={note}
+        />
+      )}
       <div className={drawn ? "sm:hidden" : ""}>
         <List services={services} links={own} />
         {note && <p className="mt-2 text-xs text-mut">{note}</p>}
       </div>
+      {error && !hidden && (
+        <p className="text-xs text-mut">
+          Couldn't load what uses what: {error.message}
+        </p>
+      )}
     </>
   );
 }
 
 function Lines({
   services,
+  places,
   links,
+  known,
   note,
 }: {
   services: readonly ServiceView[];
+  places: readonly MapService[];
   links: readonly ServiceLink[];
+  /** Whether `links` are here, so that a service without any has none. */
+  known: boolean;
   /** What the line under the map says while no service is pointed at. */
   note: string;
 }) {
@@ -75,11 +100,9 @@ function Lines({
   const box = useResizeObserver<HTMLDivElement>((el) =>
     setWidth(el.clientWidth),
   );
-  const layout = useMemo(
-    () => placeServices(services, links),
-    [services, links],
-  );
+  const layout = useMemo(() => layoutServices(places, links), [places, links]);
   const said = (name: string) => {
+    if (!known) return "";
     const uses = links.filter((l) => l.from === name);
     const usedBy = links.filter((l) => l.to === name).map((l) => l.from);
     const parts = [
@@ -112,13 +135,16 @@ function Lines({
             key={name ?? ""}
             className={`[grid-area:1/1] ${name === lit ? "" : "invisible"}`}
           >
-            {name ? `${name} ${said(name)}` : note}
+            {name && known ? `${name} ${said(name)}` : note}
           </p>
         ))}
       </div>
     </div>
   );
 }
+
+/** Rows the list starts with. */
+const firstRows = 100;
 
 /** The services as rows: what each is, uses and is doing. */
 function List({
@@ -129,36 +155,47 @@ function List({
   links: readonly ServiceLink[];
 }) {
   const org = useOrg();
+  const [all, setAll] = useState(false);
   return (
-    <ul className="border-t border-line">
-      {services.map((s) => {
-        const { name } = s.service;
-        const uses = links.filter((l) => l.from === name).map((l) => l.to);
-        return (
-          <li key={s.service.id} className="border-b border-line">
-            <Link
-              to="/$org/$project/$environment/$service"
-              params={{ org, ...serviceRef(s.service) }}
-              className="flex items-center gap-2.5 py-2.5 no-underline"
-            >
-              <Icon
-                name={serviceIcon(s, links)}
-                size={15}
-                className="shrink-0 text-mut"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{name}</span>
-                {uses.length > 0 && (
-                  <span className="block text-xs text-mut">
-                    uses {uses.join(", ")}
-                  </span>
+    <>
+      <ul className="border-t border-line">
+        {services.slice(0, all ? undefined : firstRows).map((s) => {
+          const { name } = s.service;
+          const uses = links.filter((l) => l.from === name).map((l) => l.to);
+          return (
+            <li key={s.service.id} className="border-b border-line">
+              <Link
+                to="/$org/$project/$environment/$service"
+                params={{ org, ...serviceRef(s.service) }}
+                className="flex items-center gap-2.5 py-2.5 no-underline"
+              >
+                <Icon
+                  name={serviceIcon(s, links)}
+                  size={15}
+                  className="shrink-0 text-mut"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{name}</span>
+                  {uses.length > 0 && (
+                    <span className="block text-xs text-mut">
+                      uses {uses.join(", ")}
+                    </span>
+                  )}
+                </span>
+                {s.service.staged === "archive" && (
+                  <span className="text-xs text-mut">archive staged</span>
                 )}
-              </span>
-              <StateText state={serviceState(s)} />
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+                <StateText state={serviceState(s)} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {!all && services.length > firstRows && (
+        <Button small onClick={() => setAll(true)}>
+          Show all {services.length}
+        </Button>
+      )}
+    </>
   );
 }

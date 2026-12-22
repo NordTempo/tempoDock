@@ -4,11 +4,7 @@ import type { ServiceLink, ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Icon, type IconName } from "../../ui/icons";
 import { serviceState, type Tone, toneText } from "../../ui/status";
-import {
-  layoutServices,
-  type MapPoint,
-  type ServiceMapLayout,
-} from "./mapLayout";
+import type { MapPoint, MapService, ServiceMapLayout } from "./mapLayout";
 
 const nameHeight = 28;
 const maxName = 220;
@@ -16,7 +12,12 @@ const maxName = 220;
 /** What a service that needs a look says after its name; the rest are plain. */
 const noteOf = (s: ServiceView) => {
   const { tone, label } = serviceState(s);
-  return tone === "fail" || tone === "warn" || tone === "prog" ? label : "";
+  return [
+    (tone === "fail" || tone === "warn" || tone === "prog") && label,
+    s.service.staged === "archive" && "archive staged",
+  ]
+    .filter(Boolean)
+    .join(", ");
 };
 
 const pen = document.createElement("canvas").getContext("2d");
@@ -58,19 +59,12 @@ export function serviceIcon(
 
 const mapTone: Record<Tone, string> = { ...toneText, ok: "", info: "" };
 
-/** Places services for a MapDrawing; memo it, it's the slow part. */
-export const placeServices = (
-  services: readonly ServiceView[],
-  links: readonly ServiceLink[],
-) =>
-  layoutServices(
-    services.map((s) => ({
-      name: s.service.name,
-      front: s.domains.length > 0,
-      data: holdsData(s),
-    })),
-    links,
-  );
+/** What decides where a service sits on a map; its state doesn't. */
+export const toMapService = (s: ServiceView): MapService => ({
+  name: s.service.name,
+  front: s.domains.length > 0,
+  data: holdsData(s),
+});
 
 /** The width of each column's widest name. */
 function columnWidths(
@@ -173,11 +167,11 @@ export function MapDrawing({
         height={height}
         className="absolute inset-0 fill-none"
       >
-        {lines.map(({ from, to, points }) => {
+        {lines.map(({ link, from, to, points }) => {
           const on = from === lit || to === lit;
           return (
             <path
-              key={`${from} ${to}`}
+              key={link}
               d={path(points, from)}
               className={`${on ? "stroke-fg" : "stroke-field"} ${dim(on)}`}
             />
@@ -215,7 +209,9 @@ export function MapDrawing({
             ) : (
               <span className="sr-only">, {state.label}</span>
             )}
-            {describe && <span className="sr-only">, {describe(name)}</span>}
+            {describe?.(name) && (
+              <span className="sr-only">, {describe(name)}</span>
+            )}
           </Link>
         );
       })}
