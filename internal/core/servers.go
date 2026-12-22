@@ -191,31 +191,58 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	if err != nil {
 		return apitypes.Server{}, err
 	}
-	rename := req.Name != nil && *req.Name != srv.Name
-	if rename {
-		if err := validName("server", *req.Name); err != nil {
+	for {
+		out, err := c.updateServer(ctx, a, srv, req)
+		if !errors.Is(err, errServerChanged) {
+			return out, err
+		}
+		// By ID: the name can belong to another server by now.
+		if srv, err = c.store.GetServer(ctx, srv.ID); store.IsNotFound(err) {
+			return apitypes.Server{}, notFound("server %q was removed meanwhile", name)
+		} else if err != nil {
 			return apitypes.Server{}, err
 		}
 	}
-	settings := store.UpdateServerSettingsParams{
+}
+
+// errServerChanged is a server whose settings changed while an update of
+// it was worked out from them.
+var errServerChanged = errors.New("the server's settings changed meanwhile")
+
+func serverSettings(srv store.Server) store.UpdateServerSettingsParams {
+	return store.UpdateServerSettingsParams{
 		BaseDomain: srv.BaseDomain, Builder: srv.Builder, ThroughTunnel: srv.ThroughTunnel,
 		BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
 		BuildsPreviews:  srv.BuildsPreviews,
 		ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
 		ParallelBuilds: srv.ParallelBuilds, Shell: srv.Shell, ID: srv.ID,
 	}
+}
+
+func serverPlacement(srv store.Server) store.UpdateServerPlacementParams {
+	return store.UpdateServerPlacementParams{
+		AcceptsProduction: srv.AcceptsProduction, AcceptsNonProduction: srv.AcceptsNonProduction,
+		DisabledForPlacement: srv.DisabledForPlacement, ID: srv.ID,
+	}
+}
+
+func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req apitypes.UpdateServerRequest) (apitypes.Server, error) {
+	rename := req.Name != nil && *req.Name != srv.Name
+	if rename {
+		if err := validName("server", *req.Name); err != nil {
+			return apitypes.Server{}, err
+		}
+	}
+	settings, params := serverSettings(srv), serverPlacement(srv)
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
 		if base != "" {
+			var err error
 			if base, err = hostnames.Normalize(base); err != nil {
 				return apitypes.Server{}, err
 			}
 		}
 		settings.BaseDomain = base
-	}
-	params := store.UpdateServerPlacementParams{
-		AcceptsProduction: srv.AcceptsProduction, AcceptsNonProduction: srv.AcceptsNonProduction,
-		DisabledForPlacement: srv.DisabledForPlacement, ID: srv.ID,
 	}
 	var changes []string
 	set := func(field *bool, to *bool, on, off string) {
@@ -282,6 +309,16 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	}
 	if len(changes) > 0 || rename {
 		err := c.store.Tx(ctx, func(q *store.Queries) error {
+			current, err := q.GetServer(ctx, srv.ID)
+			if store.IsNotFound(err) {
+				return errServerChanged
+			}
+			if err != nil {
+				return err
+			}
+			if serverSettings(current) != serverSettings(srv) || serverPlacement(current) != serverPlacement(srv) {
+				return errServerChanged
+			}
 			if rename {
 				if err := renameServer(ctx, q, srv, *req.Name); err != nil {
 					return err
@@ -292,7 +329,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 					return err
 				}
 			}
-			_, err := q.UpdateServerSettings(ctx, settings)
+			_, err = q.UpdateServerSettings(ctx, settings)
 			return err
 		})
 		if err != nil {
