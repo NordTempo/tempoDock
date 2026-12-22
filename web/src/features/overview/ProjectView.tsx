@@ -7,29 +7,27 @@ import { Button, Page } from "../../ui/kit";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { DeployBanner } from "./DeployBanner";
-import { EnvironmentTable } from "./EnvironmentTable";
+import { EnvironmentServices } from "./EnvironmentServices";
 import { Activity } from "./Live";
 import { defaultEnvironment } from "./load";
 import { Problems } from "./Problems";
-import { ProjectHeader, type ProjectTab } from "./ProjectHeader";
-import { ServiceMap } from "./ServiceMap";
+import { ProjectHeader, type ProjectPage } from "./ProjectHeader";
 
 /**
  * A live project's page, for one environment at a time (the address's,
- * else defaultEnvironment): the shared header, then the Services tab
- * (deploys in flight, what needs a look, how the services connect, the
- * services) or the Activity
- * tab. Settings is its own route under the same header.
+ * else defaultEnvironment): the shared header, then deploys in flight,
+ * what needs a look and the map of its services, or its activity.
+ * Settings and Compare are their own routes under the same header.
  */
 export function ProjectView({
   project,
   environment: named,
-  tab = "services",
+  page = "services",
 }: {
   project: string;
   /** The environment in the address, if any. */
   environment?: string;
-  tab?: Exclude<ProjectTab, "compare" | "settings" | "project">;
+  page?: Extract<ProjectPage, "services" | "activity">;
 }) {
   const org = useOrg();
   const navigate = useNavigate();
@@ -60,7 +58,7 @@ export function ProjectView({
 
   return (
     <>
-      <ProjectHeader project={project} environment={environment} tab={tab} />
+      <ProjectHeader project={project} environment={environment} page={page} />
       <Page>
         {!env ? (
           <p className="flex flex-wrap items-center gap-2.5 text-mut">
@@ -75,7 +73,7 @@ export function ProjectView({
               </Button>
             )}
           </p>
-        ) : tab === "activity" ? (
+        ) : page === "activity" ? (
           <Activity
             project={project}
             environment={env.environment.name}
@@ -95,8 +93,7 @@ export function ProjectView({
               </div>
             )}
             <Problems project={project} environment={env.environment.name} />
-            <ServiceMap env={env} />
-            <EnvironmentTable env={env} />
+            <EnvironmentServices env={env} />
           </>
         )}
       </Page>

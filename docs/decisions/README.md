@@ -179,16 +179,17 @@ decided.
 | [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted; superseded in part by [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 | [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
-| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
+| [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md); amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
 | [2026-12-18-a-pitr-turn-on-that-fails-early-stays-off](2026-12-18-a-pitr-turn-on-that-fails-early-stays-off.md) | A point-in-time restore turn-on that fails early stays off | accepted |
 | [2026-12-18-a-refused-pitr-turn-changes-nothing](2026-12-18-a-refused-pitr-turn-changes-nothing.md) | A refused point-in-time restore turn changes nothing | accepted |
 | [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
-| [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
+| [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
 | [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) | One Monitor tab | accepted |
 | [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted |
+| [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted |
 
 ## Template
 

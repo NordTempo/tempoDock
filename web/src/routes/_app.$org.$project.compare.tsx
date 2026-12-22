@@ -101,7 +101,7 @@ function Compare() {
 
   return (
     <>
-      <ProjectHeader project={project} environment={toName} tab="compare" />
+      <ProjectHeader project={project} environment={toName} page="compare" />
       <Page gap="gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="flex items-center gap-1.5">

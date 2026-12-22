@@ -150,8 +150,8 @@ it on its own, from when it also shipped as a standalone server.
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
   one order: operate, run, connect, then archive or delete in red. A
-  project page has no menu: Lock and New service sit in its header, the
-  rest in Settings. Then tabs (`ui/TabStrip.tsx`) on their own line,
+  project has no tabs: its `···` holds Activity, Compare, Settings and
+  Lock, and New adds a service or an environment. A service has tabs (`ui/TabStrip.tsx`) on their own line,
   with Settings always last. Going from one service to another in the
   sidebar or the environment switch keeps the tab, and Monitor's view and
   time.
@@ -165,13 +165,12 @@ it on its own, from when it also shipped as a standalone server.
   services by environment with what lies between two (same image,
   settings that differ, an image that failed there), the quiet
   ones a row each, then recent deploys; a project page
-  shows one environment at a time (the switch beside its name) in tabs:
-  Services (its problems, a map of which service uses which, then its
-  services and where each is reached; on a phone what uses what is text
-  after them),
+  shows one environment at a time (the switch in its header): its
+  problems, then a map of its services with a line from each to the ones
+  it uses, only what needs a look coloured and named; on a phone a list.
   Activity, Compare (two environments side by side, once there are two)
-  and Settings; an environment's address
-  (`/org/project/env`) is that page with the environment picked. A
+  and Settings are pages under it; an environment's address
+  (`/org/project/env`) is the project's page with it picked. A
   service's tabs come in three groups with a line between them: watching
   it (Overview, Monitor), operating it (Jobs, Shell, Data, Variables),
   its record (History, Settings). Uptime checks are set up in Settings.

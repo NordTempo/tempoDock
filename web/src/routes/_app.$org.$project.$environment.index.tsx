@@ -3,7 +3,7 @@ import { loadProject } from "../features/overview/load";
 import { ProjectView } from "../features/overview/ProjectView";
 
 // An environment's address: the project's page with this environment
-// picked, on its Services tab, or Activity with ?tab=activity. Its shared
+// picked: its services, or its activity with ?tab=activity. Its shared
 // variables, log drains and placement are in the project's Settings
 // (ADR 0059), and ?service=web, what one service sees, is the service's
 // Variables tab.
@@ -47,7 +47,7 @@ function Environment() {
     <ProjectView
       project={project}
       environment={environment}
-      tab={tab ?? "services"}
+      page={tab ?? "services"}
     />
   );
 }
