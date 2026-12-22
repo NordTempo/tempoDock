@@ -2,6 +2,8 @@
 // shell needs no icon library.
 const paths = {
   chevronDown: "m7 10 5 5 5-5",
+  home: "M4 11 12 4l8 7v9h-5v-6H9v6H4Z",
+  terminal: "m5 7 5 5-5 5M12 18h7",
   chevronRight: "m10 7 5 5-5 5",
   sidebar: "M4 5h16v14H4ZM9 5v14",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM20 20l-3.5-3.5",

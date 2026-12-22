@@ -49,7 +49,7 @@ reasons behind it, see the [docs index](../../README.md#docs).
 | [Databases](databases.md) | Postgres, MySQL, Redis, MongoDB and others as templates, snapshots, permissions |
 | [Database backups](backups.md) | Daily backups, where they go, checked backups |
 | [Restore a database](restore.md) | Into a new service and switch, point-in-time restore |
-| [Browse and query data](data.md) | The Data tab and `dock db`: tables, queries, Redis, MongoDB, connecting from your machine |
+| [Browse and query data](data.md) | The Data page and `dock db`: tables, queries, Redis, MongoDB, connecting from your machine |
 | [Change data](data-changes.md) | Staged changes, who may do what, sensitive columns, agents, audit |
 | [Database health](database-health.md) | Slow queries, sessions, storage and what to do about them |
 
@@ -60,7 +60,7 @@ reasons behind it, see the [docs index](../../README.md#docs).
 | [Logs and errors](watching.md) | Logs, log drains, errors |
 | [Alerts](alerts.md) | Alerts, channels, the Inbox, outside heartbeats |
 | [Analytics](analytics.md) | Visitors, pages, events, sessions, without a script of your own |
-| [Tracing](tracing.md) | Apps' traces and metrics with no setup: OpenTelemetry SDKs send to Dock, `dock traces`, `dock metrics` and the Monitor tab read them |
+| [Tracing](tracing.md) | Apps' traces and metrics with no setup: OpenTelemetry SDKs send to Dock, `dock traces`, `dock metrics` and a service's Traces and Resources pages read them |
 | [Image vulnerabilities](images.md) | Scans of the images your services run |
 | [Status pages](status-pages.md) | A public page of your services' status and 90 days of uptime, from Dock's uptime checks and checks of sites outside Dock |
 

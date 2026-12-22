@@ -151,7 +151,8 @@ const pendingTabs = serviceTabs.filter((t) => t.label !== "Data");
 /**
  * A page's frame while it loads, still (no shimmer), shaped by its
  * address so nothing jumps when it arrives: PageBar's two lines with the
- * names the address gives, a service's tab row under it, then a table's
+ * names the address gives, a service's tab row under it on narrow
+ * screens, then a table's
  * rows and a plain "Loading…". The shell's loading frame (ShellPending)
  * and a slow page inside the shell (RoutePending) both show it.
  */
@@ -178,7 +179,7 @@ export function PagePending() {
                   </span>
                 )}
                 {service && (
-                  <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl">
+                  <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl lg:hidden">
                     {service.environment}
                   </span>
                 )}
@@ -187,7 +188,7 @@ export function PagePending() {
           </div>
         </div>
         {service && (
-          <TabStrip label="Service">
+          <TabStrip label="Service" className="lg:hidden">
             {pendingTabs.map((t, i) => (
               <Fragment key={t.label}>
                 {i > 0 && pendingTabs[i - 1]?.group !== t.group && (

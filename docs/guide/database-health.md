@@ -1,6 +1,6 @@
 # Database health
 
-The Data tab's **Health** view shows it: an overview with what needs a
+The Data page's **Health** view shows it: an overview with what needs a
 look, then the queries, sessions, tables and indexes, each with details on
 the side. It reads when you open it and when you press R; Follow on
 Sessions refreshes every 5 seconds while the page is visible, for up to

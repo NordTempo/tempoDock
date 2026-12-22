@@ -155,7 +155,7 @@ function Monitor() {
               <div className={web ? "h-[211px]" : "h-[127px]"} />
             ))}
         </div>
-        <div className="border-b border-line">
+        <div className="border-b border-line lg:hidden">
           <div className="mx-auto w-full max-w-page px-4 sm:px-7">
             <nav aria-label="Monitor" className="seg views">
               {viewsFor(view).map((v) => (

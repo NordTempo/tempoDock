@@ -56,9 +56,9 @@ The others follow the same pattern:
   A Postgres database counts as healthy once it accepts connections, not
   when its port opens: one that is still starting up, or recovering after
   a crash or a restore, waits until it is ready.
-  From your laptop use the Data tab, `dock db`, or your own client through
+  From your laptop use the Data page, `dock db`, or your own client through
   [`dock connect`](data.md#connecting-from-your-machine).
-- Postgres templates get the [Data tab](data.md) set up automatically.
+- Postgres templates get the [Data page](data.md) set up automatically.
 - Changing `POSTGRES_PASSWORD` later doesn't change the database's
   password (Postgres only reads it when the volume is first initialised).
   The same goes for `MONGO_INITDB_ROOT_PASSWORD`.
@@ -73,10 +73,10 @@ The others follow the same pattern:
   client speaks; `CLICKHOUSE_URL` holds the user, password and database.
   Its metric, trace and text log tables are turned off, and `query_log`
   keeps a week, so a quiet server doesn't fill its disk on its own. It
-  has no Data tab.
+  has no Data page.
 - libSQL clients take two values: `url` from `LIBSQL_URL` and
   `authToken` from `LIBSQL_AUTH_TOKEN`. The token has full access and no
-  expiry; a restored copy gets its own. It has no Data tab yet.
+  expiry; a restored copy gets its own. It has no Data page yet.
 
 ## Snapshots
 

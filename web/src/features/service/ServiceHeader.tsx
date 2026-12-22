@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { useRollback } from "../../data/mutations";
-import { domainNeedsAttention } from "../../data/problems";
 import {
   envPath,
   findService,
@@ -68,13 +67,14 @@ import {
   shortImage,
 } from "./releases";
 import { UptimeFact, VisitorsFact } from "./Signals";
+import { useTabMarks } from "./tabMarks";
 import { type ServiceTab, tabsFor } from "./tabs";
 import { CpuUsage, MemoryUsage } from "./Usage";
 
 /**
- * A service's header bar: project / service, the environment switch, its
- * state and, on the Overview tab, Stop or Start, Restart, Roll back and
- * Deploy.
+ * A service's header bar: its name, on narrow screens its project and
+ * the environment switch (ServiceNav has them on wide ones), its state
+ * and its actions (Stop or Start, Restart, Roll back, Deploy).
  */
 export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
@@ -92,14 +92,13 @@ export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           {ref.project}
         </Link>
       }
+      narrowParent
       title={ref.service}
       after={
         <>
-          <EnvSwitch
-            project={ref.project}
-            environment={ref.environment}
-            service={ref.service}
-          />
+          <span className="contents lg:hidden">
+            <EnvSwitch {...ref} />
+          </span>
           <span className="text-xs">
             <StateText state={state} />
             {serving && !view.deploying && !view.service.stopped_at && (
@@ -144,12 +143,12 @@ function SourceLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
 /**
  * The service's sections under its header bar, with the staged dot where
  * changes wait to be applied and ▲ where something needs a look. G then
- * a letter switches tabs.
+ * a letter switches tabs. Wide screens have ServiceNav's rows instead, and
+ * the same keys.
  */
 export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const view = useService(ref);
-  const changes = useChanges(ref);
   const navigate = useNavigate();
   const shown = tabsFor(view, useWhyNot("admin", ref) === undefined);
   useShortcuts([
@@ -173,30 +172,13 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       run: () => navigate({ to: v.to, params: { org, ...ref } }),
     })),
   ]);
-  const mine = (c: { service?: string }) =>
-    !c.service || c.service === ref.service;
-  const staged: Partial<Record<ServiceTab["label"], boolean>> = {
-    Variables: changes.variables.some(mine),
-    Settings:
-      changes.settings.some(mine) ||
-      changes.volumes.some((v) => v.service === ref.service) ||
-      changes.domains.some((d) => d.service === ref.service),
-  };
-  const warnings: Partial<
-    Record<ServiceTab["label"], { word: string; says: string }>
-  > = {
-    ...(view.domains.some(domainNeedsAttention) && {
-      Settings: {
-        word: "domain",
-        says: "a domain needs attention: waiting for DNS or failing",
-      },
-    }),
-    ...(view.uptime?.state === "down" && {
-      Monitor: { word: "down", says: "an uptime check is down" },
-    }),
+  const { staged, domain, uptime } = useTabMarks(ref, view);
+  const warnings: Partial<Record<ServiceTab["label"], typeof domain>> = {
+    Settings: domain,
+    Monitor: uptime,
   };
   return (
-    <TabStrip label="Service">
+    <TabStrip label="Service" className="lg:hidden">
       {shown.map((tab, i) => (
         <Fragment key={tab.to}>
           {i > 0 && shown[i - 1]?.group !== tab.group && (

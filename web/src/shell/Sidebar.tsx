@@ -4,7 +4,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, lazy, type ReactNode, Suspense, useState } from "react";
 import { useLogout } from "../data/mutations";
 import { useOrgs, useSeesPlatform, useSession } from "../data/queries";
 import type { Org } from "../data/types";
@@ -26,9 +26,11 @@ import { useUpdateNote } from "../features/update/data";
 import { Icon, type IconName } from "../ui/icons";
 import { Menu, menuItem } from "../ui/kit";
 import { modKey } from "./keys";
-import { useOrg } from "./location";
+import { useCurrentContext, useOrg } from "./location";
 import { usePalette } from "./palette";
 import { isScoped, ScopeRow, useProjectScope } from "./scope";
+
+const ServiceNav = lazy(() => import("../features/service/ServiceNav"));
 
 /**
  * Which menu a page gets: the organization's (every page of it, its
@@ -45,8 +47,9 @@ export const useShellMode = (): ShellMode =>
 
 /**
  * The menu down the left on wide screens, in view while the page
- * scrolls: the organization's (OrgNav), or the console's. On narrow ones
- * TopBar stands in for the organization's, and the console's folds above
+ * scrolls: the organization's (OrgNav), on a service's pages the service's
+ * (ServiceNav), or the console's. On narrow ones TopBar stands in for the
+ * first two, and the console's folds above
  * the page.
  */
 export function Sidebar({ mode }: { mode: ShellMode }) {
@@ -57,12 +60,28 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
     setFoldedAt(path);
     setOpen(false);
   }
-  if (mode === "app")
+  const { project, environment, service } = useCurrentContext();
+  if (mode === "app") {
+    const inService = project && environment && service;
     return (
-      <nav aria-label="Organization" className={`${columnClass} max-lg:hidden`}>
-        <OrgNav />
+      <nav
+        aria-label={inService ? "Service" : "Organization"}
+        className={`${columnClass} max-lg:hidden`}
+      >
+        {inService ? (
+          <>
+            <Suspense>
+              <ServiceNav serviceRef={{ project, environment, service }} />
+            </Suspense>
+            <div className="min-h-4 flex-1" />
+            <Foot />
+          </>
+        ) : (
+          <OrgNav />
+        )}
       </nav>
     );
+  }
   return (
     <nav aria-label="Platform" className={columnClass}>
       <button
@@ -112,7 +131,6 @@ const useInProjects = () =>
  * the Inbox, Settings and the account.
  */
 function OrgNav() {
-  const openPalette = usePalette();
   return (
     <>
       <div className="mb-3">
@@ -128,6 +146,20 @@ function OrgNav() {
         </Fragment>
       ))}
       <div className="min-h-4 flex-1" />
+      <Foot>
+        <NavLink to="/$org/settings" icon="gear">
+          Settings
+        </NavLink>
+      </Foot>
+    </>
+  );
+}
+
+/** The foot of the menu: what deploys, search, the Inbox, `children` and the account. */
+function Foot({ children }: { children?: ReactNode }) {
+  const openPalette = usePalette();
+  return (
+    <>
       <DeployCount row />
       <button type="button" onClick={() => openPalette()} className="nav-row">
         <Icon name="search" className="text-mut" />
@@ -138,9 +170,7 @@ function OrgNav() {
         <span className="flex-1">Inbox</span>
         <InboxCount />
       </NavLink>
-      <NavLink to="/$org/settings" icon="gear">
-        Settings
-      </NavLink>
+      {children}
       <AccountMenu row />
     </>
   );

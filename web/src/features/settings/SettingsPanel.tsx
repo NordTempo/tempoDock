@@ -873,7 +873,7 @@ const engineNames: Record<NonNullable<Service["data_engine"]>, string> = {
 };
 
 function detectedText(service: Service) {
-  if (service.database === "none") return "not a database: no Data tab";
+  if (service.database === "none") return "not a database: no Data page";
   if (service.database) return `${engineNames[service.database]}, set here`;
   return service.data_engine
     ? `${engineNames[service.data_engine]}, detected from the image`

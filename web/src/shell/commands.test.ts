@@ -22,7 +22,7 @@ const db = {
 } as unknown as Shape;
 check(
   !labels(app).includes("Data") && !views(app).includes("Requests"),
-  "an app without a domain has no Data tab and no Requests in Monitor",
+  "an app without a domain has no Data page and no Requests in Monitor",
 );
 check(
   labels(app).includes("Variables") && labels(app).includes("Jobs"),

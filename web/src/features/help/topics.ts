@@ -216,7 +216,7 @@ export const topics: Record<TopicId, Topic> = {
     ],
     watch: [
       "The services are ordinary afterwards; a newer template doesn't change them.",
-      "Generated secrets are variables: reveal them on the Variables tab.",
+      "Generated secrets are variables: reveal them on the Variables page.",
     ],
     related: ["services", "variables", "data"],
     guide: "templates",
@@ -398,7 +398,7 @@ export const topics: Record<TopicId, Topic> = {
   data: {
     title: "Databases and Data",
     group: "Data",
-    what: "Postgres, MySQL and Redis services, browsed, queried and changed in the Data tab.",
+    what: "Postgres, MySQL and Redis services, browsed, queried and changed on the Data page.",
     do: [
       {
         what: "Create a database",

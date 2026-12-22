@@ -8,9 +8,11 @@ import { type ReactNode, useCallback } from "react";
  */
 export function TabStrip({
   label,
+  className = "",
   children,
 }: {
   label: string;
+  className?: string;
   children: ReactNode;
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -23,7 +25,7 @@ export function TabStrip({
     [path],
   );
   return (
-    <div className="border-b border-line">
+    <div className={`border-b border-line ${className}`}>
       <nav
         ref={nav}
         aria-label={label}

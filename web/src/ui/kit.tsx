@@ -439,14 +439,18 @@ export function Page({
  * title, what follows it (an environment switch, a status) and actions on
  * the right. It sticks to the top while the page scrolls; its line spans
  * the pane and its content sits in the page column, over the Page's.
+ * `narrowParent` leaves the crumb to narrow screens, for a page whose side
+ * menu says it.
  */
 export function PageBar({
   parent,
+  narrowParent,
   title,
   after,
   actions,
 }: {
   parent?: ReactNode;
+  narrowParent?: boolean;
   title: ReactNode;
   after?: ReactNode;
   actions?: ReactNode;
@@ -455,15 +459,19 @@ export function PageBar({
     <header className="page-bar z-10 flex min-h-[64px] bg-page md:sticky md:top-(--shell-top)">
       <div className="mx-auto flex w-full max-w-page flex-wrap items-end gap-x-2.5 gap-y-2 px-4 py-2.5 sm:px-7">
         <div className="flex min-w-0 flex-col">
-          {parent ? (
+          {parent && (
             <nav
               aria-label="Breadcrumb"
-              className="flex h-[18px] items-center text-xs text-mut"
+              className={`flex h-[18px] items-center text-xs text-mut ${narrowParent ? "lg:hidden" : ""}`}
             >
               {parent}
             </nav>
-          ) : (
-            <span aria-hidden className="hidden h-[18px] sm:block" />
+          )}
+          {(!parent || narrowParent) && (
+            <span
+              aria-hidden
+              className={`hidden h-[18px] ${parent ? "lg:block" : "sm:block"}`}
+            />
           )}
           <div className="flex flex-wrap items-center gap-x-2.5">
             <h1 className="text-2xl leading-7 font-semibold tracking-[-0.01em]">

@@ -1,6 +1,6 @@
 # Browse and query data
 
-Browse, query and change the data in a database service: the **Data** tab
+Browse, query and change the data in a database service: the **Data** page
 on the service page, or `dock db` in the terminal. Both use the same API
 and the same permissions, and everything is in the audit log. Who may do
 what is in [Change data](data-changes.md#who-may-do-what), and how the
@@ -135,7 +135,7 @@ dock db query 'ZRANGE board 0 9 REV WITHSCORES' --db 0
   `SCAN`, `TYPE`, `TTL`, `INFO`, ...). Commands that read a whole value
   run only up to 10 000 elements (1 MB for strings), else they say what to
   use instead; nothing that writes, blocks, scripts or runs `KEYS`.
-- The Data tab's **Keys** view is one grid of keys (type, length,
+- The Data page's **Keys** view is one grid of keys (type, length,
   sampled size, TTL) filtered by match, type and database, with the open
   key's value on the side; Enter opens it full width, and clicking a part
   of a key's name (`user` in `user:1042`) shows the keys with that prefix.

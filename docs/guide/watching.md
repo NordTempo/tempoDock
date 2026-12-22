@@ -6,7 +6,9 @@ something breaks. Traces and app metrics have their own page,
 
 ## Monitor
 
-A service's **Monitor** tab puts its signals on one time axis: requests,
+A service's **Logs**, **Requests**, **Traces**, **Errors** and
+**Resources** pages (on a phone, the views of its **Monitor** tab) share
+the service's signals on one time axis: requests,
 the share that failed (5xx), response time and CPU, or CPU and memory for
 a service with no domain. A line through them marks where each release
 went live, so a change in the numbers lines up with its cause.
@@ -24,7 +26,7 @@ path that fails most and a rollback to the release before.
 
 ## Logs
 
-**Logs**, the first view of a service's Monitor tab, follows its output
+A service's **Logs** page follows its output
 live: stdout and stderr, with
 error lines marked. Pick a release to read an older one: when Dock
 replaces or removes a container it keeps its log, up to 64 MB per
@@ -89,8 +91,7 @@ dock logs drain remove http
 
 ## Errors
 
-**Errors** (the organization's view, and a view of each service's
-Monitor tab) groups
+**Errors** (the organization's view, and each service's own page) groups
 errors from three places into issues:
 
 | Source | Counted |

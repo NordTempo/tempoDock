@@ -145,10 +145,12 @@ it on its own, from when it also shipped as a standalone server.
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
   one order: operate, run, connect, then archive or delete in red. A
   project has no tabs: its `···` holds Activity, Compare, Settings and
-  Lock, and New adds a service or an environment. A service has tabs (`ui/TabStrip.tsx`) on their own line,
-  with Settings always last. The
-  environment switch keeps the tab, and Monitor's view and
-  time.
+  Lock, and New adds a service or an environment. A service has the side menu to itself
+  (`features/service/ServiceNav.tsx`): the way back, its project, a switch
+  to the environment's other services, the environment switch and its
+  pages, with Settings always last. Both switches keep the page, and
+  Monitor's time. Below 1024px the pages are tabs (`ui/TabStrip.tsx`)
+  under the header.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;
   nothing you need sits off the right edge. Key hints are hidden and a
@@ -165,8 +167,8 @@ it on its own, from when it also shipped as a standalone server.
   Activity, Compare (two environments side by side, once there are two)
   and Settings are pages under it; an environment's address
   (`/org/project/env`) is the project's page with it picked. A
-  service's tabs come in three groups with a line between them: watching
-  it (Overview, Monitor), operating it (Jobs, Shell, Data, Variables),
+  service's pages come in three groups: watching
+  it (Overview, then Monitor's views, one Monitor tab on narrow screens), operating it (Jobs, Shell, Data, Variables),
   its record (History, Settings). Uptime checks are set up in Settings.
   Jobs is one-off commands and scheduled jobs; History is releases and
   activity, and a release opens under it in the shell. The list
@@ -218,7 +220,7 @@ it on its own, from when it also shipped as a standalone server.
 - **Keys mean one thing everywhere.** N adds to the page's list (service,
   variable, domain, member, token, server), S opens settings, / filters,
   D deploys, R restarts, B rolls back, digits pick the nth item or view, G
-  then a letter switches tabs, ? lists the keys, Cmd+K searches.
+  then a letter switches a service's pages, ? lists the keys, Cmd+K searches.
 - **One primary per view.** The header's Deploy is primary until changes
   wait to apply; then the header's Apply is. Page actions next to it are
   secondary.

@@ -30,7 +30,7 @@ for a project of its own. Pick the app, fill in its inputs, Create.
 
 The services are ordinary: change settings, variables and volumes, roll
 back, archive, as with any service. Generated secrets are variables;
-admins reveal them on the Variables tab. The service page says which
+admins reveal them on the Variables page. The service page says which
 template made it (`dock service show`), and a newer template never changes
 it. Each template's notes say what to do first, such as creating the
 admin account.

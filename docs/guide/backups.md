@@ -18,7 +18,7 @@ in it:
 
 - **Role passwords.** A restored role has none and can't log in until you
   set one: `ALTER ROLE tenant PASSWORD '...'` on the restored service
-  (the Data tab or `dock db`).
+  (the Data page or `dock db`).
 - **Grants and ownership.** A restored copy's objects belong to its own
   user; grant your roles their tables again.
 - **Other databases** in the same server.
