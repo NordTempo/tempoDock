@@ -47,6 +47,7 @@ export type ServiceBackups = Omit<Schemas["ServiceBackups"], "runs"> & {
 };
 export type Variable = Schemas["Variable"];
 export type VariableChange = Schemas["VariableChange"];
+export type ServiceLink = Schemas["ServiceLink"];
 export type SettingChange = Schemas["SettingChange"];
 export type ServiceStaging = Schemas["ServiceStaging"];
 export type DomainStaging = Schemas["DomainStaging"];

@@ -28,7 +28,7 @@ function ProjectSettings() {
       <ProjectHeader
         project={project}
         environment={picked ?? defaultEnvironment(overview)}
-        tab={picked ? "settings" : "project"}
+        page="settings"
       />
       <div className="mx-auto flex w-full max-w-page min-w-0 flex-1 flex-col md:flex-row">
         <SettingsRail project={project} />

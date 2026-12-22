@@ -59,6 +59,8 @@ export const keys = {
     [...envKey(e), "changes"],
     [...envKey(e), "variables"],
   ],
+  /** Under variables, which the links are read from. */
+  serviceLinks: (e: EnvRef) => [...envKey(e), "variables", "links"],
   variables: (e: EnvRef, service: string | null, reveal = false) => [
     ...envKey(e),
     "variables",
@@ -389,6 +391,18 @@ export const queries = {
           ),
         ).then(toChanges),
       ...(reveal && revealed),
+    }),
+  /** Which services point at which, as their live variables say. */
+  serviceLinks: (env: EnvRef) =>
+    queryOptions({
+      queryKey: keys.serviceLinks(env),
+      queryFn: () =>
+        list(
+          api.GET(
+            "/api/v1/projects/{project}/environments/{environment}/links",
+            { params: { path: envPath(env) } },
+          ),
+        ),
     }),
   /** Shared variables, plus one service's when `service` is set. */
   variables: (env: EnvRef, service: string | null, reveal = false) =>

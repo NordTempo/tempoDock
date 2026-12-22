@@ -1,0 +1,124 @@
+// Package links reads which services of an environment point at which from
+// their variables' values.
+package links
+
+import (
+	"cmp"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+)
+
+// Reference matches a ${{scope.KEY}} reference in a value: the scope (a
+// service's name, Shared or the organization's) and the key.
+var Reference = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+
+// Shared is the scope of the environment's shared variables.
+const Shared = "shared"
+
+// Variable is a live variable. Service is empty for a shared one.
+type Variable struct{ Service, Key, Value string }
+
+// Find says which services point at which: a reference to one (also one
+// behind a shared variable), or an address whose host is one. hosts maps
+// every service's name and domains to its name. A link from shared
+// variables has no From. It names variables and never tells a value.
+func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
+	f := finder{hosts: hosts, shared: map[string]string{}}
+	for _, v := range vars {
+		if v.Service == "" {
+			f.shared[v.Key] = v.Value
+		}
+	}
+	type pair struct{ from, to string }
+	keys := map[pair][]string{}
+	for _, v := range vars {
+		for _, to := range f.targets(v.Key, v.Value) {
+			if p := (pair{v.Service, to}); to != v.Service {
+				keys[p] = append(keys[p], v.Key)
+			}
+		}
+	}
+	out := make([]apitypes.ServiceLink, 0, len(keys))
+	for p, ks := range keys {
+		slices.Sort(ks)
+		out = append(out, apitypes.ServiceLink{From: p.from, To: p.to, Variables: ks})
+	}
+	slices.SortFunc(out, func(a, b apitypes.ServiceLink) int {
+		return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
+	})
+	return out
+}
+
+// finder finds the services a variable's value points at.
+type finder struct {
+	// hosts maps a service's name and its domains to its name.
+	hosts  map[string]string
+	shared map[string]string
+}
+
+// targets lists the services value points at, each once. A shared value is
+// read as part of the value that asks for it, as a release gets it, up to
+// maxShared bytes of them.
+func (f finder) targets(key, value string) []string {
+	var out []string
+	reading, room := map[string]bool{}, maxShared
+	add := func(host string) {
+		if name, ok := f.hosts[host]; ok && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	var fill func(value string) string
+	fill = func(value string) string {
+		return Reference.ReplaceAllStringFunc(value, func(ref string) string {
+			m := Reference.FindStringSubmatch(ref)
+			switch scope, k := m[1], m[2]; {
+			case scope != Shared:
+				add(scope)
+			case !reading[k] && len(f.shared[k]) <= room:
+				room -= len(f.shared[k])
+				reading[k] = true
+				defer delete(reading, k)
+				return fill(f.shared[k])
+			}
+			return unread
+		})
+	}
+	for part := range strings.SplitSeq(fill(value), ",") {
+		add(addressHost(key, part))
+	}
+	return out
+}
+
+// maxShared is how much of shared values one value is read with: far more
+// than addresses take, and an end to ones that multiply each other.
+const maxShared = 64 << 10
+
+// unread stands for a reference's value inside an address. No host has it.
+const unread = "$"
+
+var (
+	portRe    = regexp.MustCompile(`:(\d+|\$)$`)
+	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
+)
+
+// addressHost is the host of a URL or host:port, or of a bare name when
+// the variable's own name says it holds one (DB_HOST=db); else "".
+func addressHost(key, value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	_, rest, isURL := strings.Cut(value, "://")
+	if !isURL {
+		rest = value
+	}
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	rest = rest[strings.LastIndex(rest, "@")+1:]
+	host := portRe.ReplaceAllString(rest, "")
+	if !isURL && host == rest && !hostKeyRe.MatchString(key) {
+		return ""
+	}
+	return host
+}

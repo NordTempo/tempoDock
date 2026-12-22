@@ -9,13 +9,10 @@ import {
   useSession,
 } from "../../data/queries";
 import type { EnvironmentView } from "../../data/types";
-import { envSegment } from "../../shell/context";
 import { EnvButtons } from "../../shell/EnvButtons";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
-import { Icon } from "../../ui/icons";
-import { Act, PageBar } from "../../ui/kit";
-import { TabStrip } from "../../ui/TabStrip";
+import { Menu, MoreItem, MoreMenu, MoreSeparator, PageBar } from "../../ui/kit";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
@@ -26,38 +23,34 @@ import { useProblemTones } from "./Problems";
 const MovePanel = lazy(() => import("../move/MovePanel"));
 
 /**
- * A project page's tabs: Services and Activity for the picked
- * environment, then Settings. "settings" is the Settings tab on one
- * environment's settings, "project" on the project's own, which no
- * environment scopes.
+ * A project's pages: its services and its activity in the picked
+ * environment, two environments compared, and its settings.
  */
-export type ProjectTab =
-  | "services"
-  | "activity"
-  | "compare"
-  | "settings"
-  | "project";
+export type ProjectPage = "services" | "activity" | "compare" | "settings";
+
+const titles = {
+  activity: "Activity",
+  compare: "Compare",
+  settings: "Settings",
+} satisfies Record<Exclude<ProjectPage, "services">, string>;
 
 /**
- * The header every project page shares (Services, Activity, Settings),
- * one row per scope. The project's row: its name and the environment
- * switch. The environment's row: its tabs, then its lock (a pill that
- * opens the lock's details and controls) or Lock, and New service. Its
- * other actions are rows of its settings. Under it, whatever the picked
+ * The header every project page shares: the project's name (above the
+ * page's own on the others), the environment switch where the page shows
+ * one environment, its lock while it has one, the "···" menu with the
+ * project's other pages and Lock, and New. Under it, whatever the picked
  * environment needs said or asked: a running move and its details, and
- * the form Lock opens. On the project's own settings, which no
- * environment scopes, no environment is marked and its actions, lock and
- * strips stay away.
+ * the form Lock opens.
  */
 export function ProjectHeader({
   project,
   environment,
-  tab,
+  page,
 }: {
   project: string;
   /** The picked environment; undefined while the project has none. */
   environment: string | undefined;
-  tab: ProjectTab;
+  page: ProjectPage;
 }) {
   const org = useOrg();
   const navigate = useNavigate();
@@ -82,8 +75,6 @@ export function ProjectHeader({
         })
     : undefined;
   const [open, setOpen] = useState<"lock" | "move" | null>(null);
-  const toggle = (what: NonNullable<typeof open>) =>
-    setOpen(open === what ? null : what);
   if (useLockRequested(ref) && open !== "lock") {
     lockRequestDone();
     setOpen("lock");
@@ -107,56 +98,91 @@ export function ProjectHeader({
   ]);
 
   const e = env?.environment;
-  const envCli = (args: string) => `dock environment ${args} -p ${project}`;
-  const projectWide = tab === "project" || tab === "compare";
+  const scoped = page === "services" || page === "activity";
 
   return (
     <>
-      <div className="z-10 bg-page md:sticky md:top-(--shell-top)">
-        <PageBar
-          title={project}
-          after={
-            <EnvironmentSwitch
-              project={project}
-              environment={environment}
-              tab={tab}
-              canNew={canNewEnv}
-            />
-          }
-          actions={
-            !projectWide && (
-              <>
-                {e &&
-                  (e.lock ? (
-                    <LockPill key={e.id} envRef={ref} lock={e.lock} />
-                  ) : (
-                    admin && (
-                      <Act
-                        small
-                        cli={envCli(`lock ${e.name}`)}
-                        aria-expanded={open === "lock"}
-                        onClick={() => toggle("lock")}
+      <PageBar
+        parent={
+          page !== "services" && (
+            <Link
+              {...(environment
+                ? {
+                    to: "/$org/$project/$environment",
+                    params: { org, project, environment },
+                  }
+                : { to: "/$org/$project", params: { org, project } })}
+              className="inline-flex min-h-[24px] items-center hover:text-fg"
+            >
+              {project}
+            </Link>
+          )
+        }
+        title={page === "services" ? project : titles[page]}
+        actions={
+          <>
+            {scoped && e?.lock && (
+              <LockPill key={e.id} envRef={ref} lock={e.lock} />
+            )}
+            {scoped && overview.environments.length > 0 && (
+              <EnvironmentSwitch
+                project={project}
+                environment={environment}
+                page={page}
+              />
+            )}
+            <MoreMenu label="More of this project">
+              {(close) => (
+                <>
+                  {environment && (
+                    <MoreItem
+                      close={close}
+                      onClick={() =>
+                        navigate({
+                          to: "/$org/$project/$environment",
+                          params: { org, project, environment },
+                          search: { tab: "activity" },
+                        })
+                      }
+                    >
+                      Activity
+                    </MoreItem>
+                  )}
+                  {overview.environments.length > 1 && (
+                    <MoreItem close={close} onClick={compare} keyHint="C">
+                      Compare environments
+                    </MoreItem>
+                  )}
+                  <MoreItem close={close} onClick={settings} keyHint="S">
+                    Settings
+                  </MoreItem>
+                  {scoped && e && !e.lock && admin && (
+                    <>
+                      <MoreSeparator />
+                      <MoreItem
+                        close={close}
+                        onClick={() => setOpen("lock")}
+                        cli={`dock environment lock ${e.name} -p ${project}`}
                       >
-                        <Icon name="lock" size={12} /> Lock {e.name}
-                      </Act>
-                    )
-                  ))}
-                {newService && (
-                  <Act
-                    primary
-                    cli={`dock service create <name> -p ${project} -e ${target?.environment.name}`}
-                    onClick={newService}
-                  >
-                    New service <kbd>N</kbd>
-                  </Act>
-                )}
-              </>
-            )
-          }
-        />
-        <ProjectTabs project={project} environment={environment} tab={tab} />
-      </div>
-      {e && !projectWide && (
+                        Lock {e.name}
+                      </MoreItem>
+                    </>
+                  )}
+                </>
+              )}
+            </MoreMenu>
+            {scoped && (
+              <NewMenu
+                project={project}
+                target={target?.environment.name}
+                newService={newService}
+                canNewEnv={canNewEnv}
+              />
+            )}
+          </>
+        }
+      />
+      {e && scoped && (
         <EnvironmentStrips env={env} open={open} onClose={() => setOpen(null)}>
           {e.moving && open !== "move" && (
             <MoveStrip
@@ -169,6 +195,53 @@ export function ProjectHeader({
         </EnvironmentStrips>
       )}
     </>
+  );
+}
+
+function NewMenu({
+  project,
+  target,
+  newService,
+  canNewEnv,
+}: {
+  project: string;
+  /** The environment a new service goes in. */
+  target: string | undefined;
+  newService: (() => void) | undefined;
+  canNewEnv: boolean;
+}) {
+  if (!newService && !canNewEnv) return null;
+  return (
+    <Menu
+      label="New"
+      right
+      className="inline-flex"
+      button={<span className="btn pri">New</span>}
+    >
+      {(close) => (
+        <>
+          {newService && (
+            <MoreItem
+              close={close}
+              onClick={newService}
+              keyHint="N"
+              cli={`dock service create <name> -p ${project} -e ${target}`}
+            >
+              Service
+            </MoreItem>
+          )}
+          {canNewEnv && (
+            <MoreItem
+              close={close}
+              onClick={() => openCreate({ kind: "environment", project })}
+              cli={`dock environment create <name> -p ${project}`}
+            >
+              Environment
+            </MoreItem>
+          )}
+        </>
+      )}
+    </Menu>
   );
 }
 
@@ -212,130 +285,28 @@ function EnvironmentStrips({
 function EnvironmentSwitch({
   project,
   environment,
-  tab,
-  canNew,
+  page,
 }: {
   project: string;
   environment: string | undefined;
-  tab: ProjectTab;
-  canNew: boolean;
+  page: ProjectPage;
 }) {
   const org = useOrg();
   const navigate = useNavigate();
   const { environments } = useSuspenseQuery(queries.overview(project)).data;
-  const tones = useProblemTones(project);
-  const off = tab === "project" || tab === "compare";
-  const go = (name: string) =>
-    tab === "settings" || tab === "project"
-      ? navigate({
-          to: "/$org/$project/settings",
-          params: { org, project },
-          search: { env: name },
-        })
-      : navigate({
-          to: "/$org/$project/$environment",
-          params: { org, project, environment: name },
-          search: tab === "activity" ? { tab } : {},
-        });
   return (
     <EnvButtons
       nav
       environments={environments.map((e) => e.environment)}
-      picked={off ? undefined : environment}
-      onPick={go}
-      tones={tones}
-    >
-      {canNew && (
-        <button
-          type="button"
-          aria-label="New environment"
-          title={`New environment (dock environment create <name> -p ${project})`}
-          onClick={() => openCreate({ kind: "environment", project })}
-          className={`${envSegment} ${environments.length > 0 ? "border-l border-edge" : ""}`}
-        >
-          +
-        </button>
-      )}
-    </EnvButtons>
-  );
-}
-
-function ProjectTabs({
-  project,
-  environment,
-  tab,
-}: {
-  project: string;
-  environment: string | undefined;
-  tab: ProjectTab;
-}) {
-  const org = useOrg();
-  const overview = useSuspenseQuery(queries.overview(project)).data;
-  const staged = overview.environments.some((e) => e.pending_changes > 0);
-  const here = { "aria-current": "page" as const };
-  const exact = { exact: true, includeSearch: true };
-  return (
-    <TabStrip label="Project">
-      {environment ? (
-        <>
-          <Link
-            to="/$org/$project/$environment"
-            params={{ org, project, environment }}
-            activeOptions={exact}
-            {...(tab === "services" && here)}
-          >
-            Services
-          </Link>
-          <Link
-            to="/$org/$project/$environment"
-            params={{ org, project, environment }}
-            search={{ tab: "activity" }}
-            activeOptions={exact}
-            {...(tab === "activity" && here)}
-          >
-            Activity
-          </Link>
-        </>
-      ) : (
-        <Link
-          to="/$org/$project"
-          params={{ org, project }}
-          activeOptions={exact}
-          {...(tab === "services" && here)}
-        >
-          Services
-        </Link>
-      )}
-      {overview.environments.length > 1 && (
-        <Link
-          to="/$org/$project/compare"
-          params={{ org, project }}
-          title="Compare environments (C)"
-          activeOptions={{ includeSearch: false }}
-        >
-          Compare
-        </Link>
-      )}
-      <Link
-        to="/$org/$project/settings"
-        params={{ org, project }}
-        search={environment && tab !== "project" ? { env: environment } : {}}
-        title="Settings (S)"
-        activeOptions={exact}
-        {...((tab === "settings" || tab === "project") && here)}
-      >
-        Settings
-        {staged && (
-          <span
-            className="ml-1.5 text-warn"
-            role="img"
-            aria-label=", changes waiting to apply"
-            title="Changes waiting to apply"
-          >
-            <span className="dot" />
-          </span>
-        )}
-      </Link>
-    </TabStrip>
+      picked={environment}
+      onPick={(name) =>
+        navigate({
+          to: "/$org/$project/$environment",
+          params: { org, project, environment: name },
+          search: page === "activity" ? { tab: page } : {},
+        })
+      }
+      tones={useProblemTones(project)}
+    />
   );
 }

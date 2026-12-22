@@ -278,6 +278,15 @@ func registerProjects(s *Server, a huma.API) {
 		return reply(s.core.ListVariables(ctx, actor, in.ref(), in.Service, in.Reveal))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-service-links", Method: http.MethodGet, Path: envPathT + "/links",
+		Summary: "List links between services", Description: "Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. It is a best guess: services that aren't listed may still be connected.",
+		Tags: tags,
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		EnvPath
+	}) (*out[[]apitypes.ServiceLink], error) {
+		return reply(s.core.ServiceLinks(ctx, actor, in.ref()))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "set-variables", Method: http.MethodPatch, Path: envPathT + "/variables",
 		Summary: "Stage variable changes", Description: "Sets and unsets variables as staged changes; `apply: true` also applies the environment's staged changes. Values may reference `${{service.KEY}}` or `${{shared.KEY}}`. Scope: deploy.",
 		Tags: tags,

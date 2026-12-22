@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/links"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -78,6 +79,56 @@ func (c *Core) ListVariables(ctx context.Context, a Actor, ref EnvRef, service s
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// ServiceLinks says which services of an environment point at which, read
+// from the live variables (links.Find). It names services and
+// variables and never tells a value. Scope: read, as listing variables.
+func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitypes.ServiceLink, error) {
+	es, err := c.envFor(ctx, a, ref, apitypes.ScopeRead, "listing variables")
+	if err != nil {
+		return nil, err
+	}
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	domains, err := c.store.ListEnvironmentDomains(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := c.store.ListVariables(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	names, hosts := map[int64]string{}, map[string]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt == nil {
+			names[s.ID], hosts[s.Name] = s.Name, s.Name
+		}
+	}
+	for _, d := range domains {
+		if name, ok := names[d.ServiceID]; ok {
+			hosts[d.Hostname] = name
+		}
+	}
+	vars := make([]links.Variable, 0, len(rows))
+	for _, v := range rows {
+		var service string
+		if v.ServiceID != nil {
+			if service = names[*v.ServiceID]; service == "" {
+				continue
+			}
+		}
+		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+		if err != nil {
+			return nil, err
+		}
+		if value != nil {
+			vars = append(vars, links.Variable{Service: service, Key: v.Key, Value: *value})
+		}
+	}
+	return links.Find(hosts, vars), nil
 }
 
 // SetVariables stages setting and unsetting variables at environment or
@@ -248,9 +299,9 @@ func describeVariableChange(req apitypes.SetVariablesRequest) string {
 	return "staged: " + strings.Join(parts, "; ")
 }
 
-var refRe = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+var refRe = links.Reference
 
-const sharedScope = "shared"
+const sharedScope = links.Shared
 
 type resolver struct {
 	env      string

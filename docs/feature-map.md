@@ -187,7 +187,7 @@ No route of their own: an `open*` function shows them over the page.
 
 | Opens | Function | Opened from |
 | --- | --- | --- |
-| Opens a create dialog. | `openCreate` in features/create/open.tsx | features/overview/EnvironmentTable.tsx, features/overview/ProjectHeader.tsx, features/overview/ProjectView.tsx, routes/_app.$org.index.tsx, shell/Sidebar.tsx, shell/commands.ts |
+| Opens a create dialog. | `openCreate` in features/create/open.tsx | features/overview/EnvironmentServices.tsx, features/overview/ProjectHeader.tsx, features/overview/ProjectView.tsx, routes/_app.$org.index.tsx, shell/Sidebar.tsx, shell/commands.ts |
 | Opens the Deploy window for a service; each call opens a fresh one. | `openDeploy` in features/deploy/start.tsx | features/images/VulnRow.tsx, features/service/FixAndDeploy.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.$project.$environment.$service.history.$number.tsx, routes/_app.$org.$project.$environment.$service.tsx, routes/_app.$org.images.$id.tsx, shell/commands.ts |
 | Opens help on `topic`, or on the current page's topic. | `openHelp` in features/help/open.tsx | features/connect/ConnectHint.tsx, features/help/HelpPanel.tsx, features/variables/ApplyBox.tsx, shell/Sidebar.tsx, shell/commands.ts, shell/palette.tsx |
 | Opens the queue's panel, closing help's. | `openQueue` in features/queue/open.tsx | shell/commands.ts |
