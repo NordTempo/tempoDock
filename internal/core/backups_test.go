@@ -479,6 +479,41 @@ func TestRestorePostgresIntoNewService(t *testing.T) {
 	}
 }
 
+// A database on its own build of the template's image needs that image, its
+// start command and the memory it was tuned for to load its dump. The job
+// holds the backup's credentials, so it stays on the template's image.
+func TestRestoreRunsTheSourcesImageAndCommand(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	image, command, memory := "ghcr.io/acme/postgres-postgis:17", "exec docker-entrypoint.sh postgres -c shared_buffers=1GB", 2048
+	if _, err := h.c.UpdateService(h.ctx, testSystem, db, apitypes.UpdateServiceRequest{Image: &image, StartCommand: &command, MemoryMB: &memory}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(db, image)
+	snap := "dddd4444dddd4444"
+	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+		return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
+	})
+	h.runBackup(db)
+
+	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: snap, As: "db-old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore = %+v", done)
+	}
+	source, _ := h.rt.Spec(h.ctr(db, 2))
+	spec, _ := h.rt.Spec(h.ctr(ServiceRef{db.Project, db.Environment, "db-old"}, 1))
+	if spec.Image != source.Image || spec.Cmd != command || spec.Resources.MemoryBytes != int64(memory)<<20 {
+		t.Errorf("restored service runs %q with %q and %d bytes, want the source's", spec.Image, spec.Cmd, spec.Resources.MemoryBytes)
+	}
+	jobs := h.rt.Jobs()
+	if job := jobs[len(jobs)-1]; job.Image != dbtemplates.All[apitypes.TemplatePostgres].Image {
+		t.Errorf("restore job %s runs in %q, want the template's image", job.Name, job.Image)
+	}
+}
+
 func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
 	h := newHarness(t)
 	cache := h.templateDB("cache", apitypes.TemplateRedis)

@@ -33,28 +33,29 @@ type templateOptions struct {
 
 	done func(ok bool)
 
-	image string
-
 	keep map[string]string
 
-	marksFrom int64
+	from *store.Service
 }
 
 func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, name string, t dbtemplates.Template, opts templateOptions) (svcScope, error) {
 	var ss svcScope
-	image := opts.image
+	image, command, memory := "", t.Cmd, int64(t.MemoryMB)
+	if src := opts.from; src != nil {
+		image, command, memory = src.Image, src.StartCommand, src.MemoryMb
+	}
 	if image == "" {
 		image = c.templateImage(ctx, c.store.Queries, t)
 	}
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		s, err := q.CreateService(ctx, store.CreateServiceParams{
-			EnvironmentID: es.env.ID, Name: name, Image: image, StartCommand: t.Cmd, MemoryMb: int64(t.MemoryMB),
+			EnvironmentID: es.env.ID, Name: name, Image: image, StartCommand: command, MemoryMb: memory,
 			SecurityHeaders: true, // as every new service (ADR 0107)
 		})
 		if store.IsUnique(err) {
 
 			if held, gerr := q.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: es.env.ID, Name: name}); gerr == nil && held.ArchivedAt != nil {
-				if opts.marksFrom != 0 {
+				if opts.from != nil {
 					return conflict("service %q in %s is archived and still holds that name; restore under another name with `--as <name>`", name, es)
 				}
 				return conflict("service %q in %s is archived and still holds that name; pick another name", name, es)
@@ -79,8 +80,8 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 		}); err != nil {
 			return err
 		}
-		if opts.marksFrom != 0 {
-			copied := store.CopySensitiveMarksParams{ToService: s.ID, FromService: opts.marksFrom}
+		if opts.from != nil {
+			copied := store.CopySensitiveMarksParams{ToService: s.ID, FromService: opts.from.ID}
 			if err := q.CopySensitiveMarks(ctx, copied); err != nil {
 				return err
 			}
