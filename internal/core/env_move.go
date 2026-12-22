@@ -1180,9 +1180,11 @@ func (c *Core) moveCopy(ctx context.Context, es envScope, m store.EnvironmentMov
 	return errors.Join(errs...)
 }
 
+// tail keeps the end of what a job prints.
 type tail struct {
-	mu sync.Mutex
-	b  []byte
+	mu  sync.Mutex
+	b   []byte
+	cut bool
 }
 
 func (t *tail) Write(p []byte) (int, error) {
@@ -1190,14 +1192,19 @@ func (t *tail) Write(p []byte) (int, error) {
 	defer t.mu.Unlock()
 	t.b = append(t.b, p...)
 	if over := len(t.b) - 4096; over > 0 {
-		t.b = append(t.b[:0], t.b[over:]...)
+		t.b, t.cut = append(t.b[:0], t.b[over:]...), true
 	}
 	return len(p), nil
 }
 
+// String is the last lines printed. A first line that lost its start is left
+// out: masking wouldn't know what is left of a secret in it.
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if _, rest, ok := strings.Cut(string(t.b), "\n"); ok && t.cut {
+		return rest
+	}
 	return string(t.b)
 }
 

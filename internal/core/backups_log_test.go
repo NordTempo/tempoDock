@@ -14,31 +14,47 @@ import (
 // Every secret a job is given is masked in what it printed, those in Dock's
 // own variables too.
 func TestMaskJobMasksEverySecret(t *testing.T) {
-	const secret = "hunter2hunter2"
-	repo := restic.Repo{URL: "s3:https://s3.example/b", SecretAccessKey: secret, Password: secret}
-	envs := map[string]map[string]string{
-		"copy": restic.CopyEnv(repo, repo),
-		"wal":  walarchive.Config{Bucket: s3.Bucket{SecretAccessKey: secret}}.Env(nil),
+	s3Repo := restic.Repo{URL: "s3:https://s3.example/b", AccessKeyID: "id", SecretAccessKey: "s3-secret", Password: "repo-password"}
+	remote := func(kind apitypes.StorageKind) restic.Repo {
+		return restic.Remote{Kind: kind, Address: "nas:22", Password: "remote-password", PrivateKey: "remote-key"}.Repo("remote-repo-password")
 	}
-	for _, kind := range []apitypes.BackupKind{
-		apitypes.BackupPostgres, apitypes.BackupRedis, apitypes.BackupMySQL, apitypes.BackupMongoDB, apitypes.BackupClickHouse, apitypes.BackupLibSQL,
+	sftp, webdav := remote(apitypes.StorageSFTP), remote(apitypes.StorageWebDAV)
+	db := func(kind apitypes.BackupKind) map[string]string {
+		return restic.RestoreEnv("", restic.Source{Kind: kind, Password: "db-password"}, restic.Repo{})
+	}
+	for _, job := range []struct {
+		env     map[string]string
+		secrets []string
+	}{
+		{restic.CopyEnv(sftp, s3Repo), []string{"RESTIC_PASSWORD", "RESTIC_FROM_PASSWORD", "AWS_SECRET_ACCESS_KEY", "RCLONE_CONFIG_DOCKFROM_PASS", "RCLONE_CONFIG_DOCKFROM_KEY_PEM"}},
+		{sftp.Env(), []string{"RESTIC_PASSWORD", "RCLONE_CONFIG_DOCK_PASS", "RCLONE_CONFIG_DOCK_KEY_PEM"}},
+		{webdav.Env(), []string{"RESTIC_PASSWORD", "RCLONE_CONFIG_DOCK_PASS"}},
+		{walarchive.Config{Bucket: s3.Bucket{SecretAccessKey: "s3-secret"}, Key: []byte("wal-key")}.Env(nil), []string{"DOCK_WAL_SECRET_ACCESS_KEY", "DOCK_WAL_KEY"}},
+		{db(apitypes.BackupPostgres), []string{"PGPASSWORD"}},
+		{db(apitypes.BackupRedis), []string{"REDISCLI_AUTH"}},
+		{db(apitypes.BackupMySQL), []string{"MYSQL_PWD"}},
+		{db(apitypes.BackupMongoDB), []string{restic.MongoPassword}},
+		{db(apitypes.BackupClickHouse), []string{"CLICKHOUSE_PASSWORD"}},
+		{db(apitypes.BackupLibSQL), []string{restic.LibSQLToken}},
 	} {
-		envs[string(kind)] = restic.RestoreEnv("", restic.Source{Kind: kind, Password: secret}, repo)
+		for _, k := range job.secrets {
+			v := job.env[k]
+			if v == "" {
+				t.Errorf("the job was given no %s", k)
+			} else if got := maskJob(map[string]string{k: v}, "login "+v+" failed"); got != "login "+secretMask+" failed" {
+				t.Errorf("%s isn't masked: %q", k, got)
+			}
+		}
 	}
-	for what, env := range envs {
-		found := false
-		for k, v := range env {
-			if v != secret {
-				continue
-			}
-			found = true
-			if got := maskJob(map[string]string{k: v}, "login "+v+" failed"); got != "login "+secretMask+" failed" {
-				t.Errorf("%s: %s isn't masked: %q", what, k, got)
-			}
-		}
-		if !found {
-			t.Errorf("%s: the job was given no secret", what)
-		}
+}
+
+// A secret cut in half by the end tail keeps isn't shown: what is left of it
+// can't be masked.
+func TestTailDropsACutLine(t *testing.T) {
+	var out tail
+	_, _ = out.Write([]byte("password hunter2hunter2\n" + strings.Repeat("x", 4078) + "\nrefused"))
+	if got := out.String(); strings.Contains(got, "hunter2") || !strings.HasSuffix(got, "\nrefused") {
+		t.Fatalf("tail = %.40q...", got)
 	}
 }
 
