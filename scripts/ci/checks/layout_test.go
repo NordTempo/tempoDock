@@ -49,7 +49,6 @@ var bigFiles = map[string]int{
 	"internal/core/env_move.go":                 1714,
 	"internal/cli/analytics.go":                 1733,
 	"internal/analytics/fakestore/fakestore.go": 1641,
-	"internal/node/runtime.go":                  1544,
 }
 
 // TestNoGodFiles fails for a hand-written Go file (tests included) over
