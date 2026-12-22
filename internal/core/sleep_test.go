@@ -116,6 +116,41 @@ func TestSleepAndWake(t *testing.T) {
 	}
 }
 
+// A container that is gone by the time its environment wakes is made again
+// from its release.
+func TestWakeStartsAGoneContainerAgain(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	staging := EnvRef{"shop", "staging"}
+	gone := h.ctrID(web, 1)
+	if err := h.rt.Stop(h.ctx, gone, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.rt.Remove(h.ctx, gone, node.RemoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.state(web); s != apitypes.ServiceRunning {
+		t.Fatalf("web is %s after wake", s)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+	if err != nil || rel.Number != 1 || rel.ContainerID == gone {
+		t.Fatalf("active release = %d on container %s, %v; want release 1 on a new one", rel.Number, rel.ContainerID, err)
+	}
+	if ct, err := h.rt.Inspect(h.ctx, rel.ContainerID); err != nil || ct.State != node.StateRunning || ct.HostPort != int(rel.HostPort) {
+		t.Fatalf("its container = %+v, %v", ct, err)
+	}
+}
+
 // An environment idle for its setting goes to sleep on the tick, unless
 // Caddy still proxies requests to it; one with requests stays awake, and
 // production never sleeps.

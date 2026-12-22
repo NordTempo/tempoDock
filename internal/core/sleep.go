@@ -483,7 +483,14 @@ func (c *Core) endOpState(envID int64) {
 }
 
 func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release, cfg relconfig.Config) error {
-	if err := rt.Resume(ctx, rel.ContainerID); err != nil {
+	err := rt.Resume(ctx, rel.ContainerID)
+	if errors.Is(err, node.ErrNotFound) {
+		c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Starting release %d again: its container was gone", rel.Number))
+		if err = c.restartRelease(ctx, ss, rel); err == nil {
+			rel, err = c.store.GetRelease(ctx, rel.ID)
+		}
+	}
+	if err != nil {
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
 	}
