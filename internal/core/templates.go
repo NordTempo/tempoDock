@@ -75,7 +75,7 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 	}
 	runs := image
 	if opts.built != nil {
-		runs = opts.built.imageRef
+		runs, opts.built.ownCommand = opts.built.imageRef, opts.templateCmd
 	} else if image == "" {
 		image = c.templateImage(ctx, c.store.Queries, t)
 		runs = image

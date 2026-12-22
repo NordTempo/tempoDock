@@ -543,31 +543,39 @@ func (h *harness) deploySource(ref ServiceRef, files map[string]string) {
 }
 
 // A database deployed from source has no image to go by, and its dock.toml
-// can set its start command: the restore runs what the source runs.
+// can set its start command: the restore runs what the source runs, except
+// that a Redis backup keeps the command that reads the files it restores.
 func TestRestoreRunsTheSourcesBuild(t *testing.T) {
-	h := newHarness(t)
-	db := h.templateDB("db", apitypes.TemplatePostgres)
-	h.deploySource(db, map[string]string{
-		"Dockerfile": "FROM postgres:17-alpine\n",
-		"dock.toml":  "[deploy]\nstart_command = \"exec postgis.sh\"\n",
-	})
-	snap := "abab1212abab1212"
-	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
-		return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
-	})
-	h.runBackup(db)
+	for template, command := range map[apitypes.Template]string{
+		apitypes.TemplatePostgres: "exec custom.sh",
+		apitypes.TemplateRedis:    dbtemplates.All[apitypes.TemplateRedis].Cmd,
+	} {
+		t.Run(string(template), func(t *testing.T) {
+			h := newHarness(t)
+			db := h.templateDB("db", template)
+			h.deploySource(db, map[string]string{
+				"Dockerfile": "FROM scratch\n",
+				"dock.toml":  "[deploy]\nstart_command = \"exec custom.sh\"\n",
+			})
+			snap := "abab1212abab1212"
+			h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+				return node.JobResult{Output: resticOutput(snap, 100, snap)}, nil
+			})
+			h.runBackup(db)
 
-	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: snap, As: "db-old"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupSucceeded {
-		t.Fatalf("restore = %+v", done)
-	}
-	source, _ := h.rt.Spec(h.ctr(db, 2))
-	spec, _ := h.rt.Spec(h.ctr(ServiceRef{db.Project, db.Environment, "db-old"}, 1))
-	if spec.Image != source.Image || spec.Cmd != "exec postgis.sh" || spec.Cmd != source.Cmd {
-		t.Errorf("restored service runs %q with %q, want %q with %q", spec.Image, spec.Cmd, source.Image, source.Cmd)
+			res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: snap, As: "db-old"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupSucceeded {
+				t.Fatalf("restore = %+v", done)
+			}
+			source, _ := h.rt.Spec(h.ctr(db, 2))
+			spec, _ := h.rt.Spec(h.ctr(ServiceRef{db.Project, db.Environment, "db-old"}, 1))
+			if source.Cmd != "exec custom.sh" || spec.Image != source.Image || spec.Cmd != command {
+				t.Errorf("restored service runs %q with %q, want %q with %q", spec.Image, spec.Cmd, source.Image, command)
+			}
+		})
 	}
 }
 

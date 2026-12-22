@@ -566,6 +566,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 			return ss, rel, err
 		}
 		repo = fromCfg.Repo
+		if repo != nil && p.ownCommand {
+			repo.StartCommand = ""
+		}
 		commit = commitOf(p.from)
 	default:
 	}
