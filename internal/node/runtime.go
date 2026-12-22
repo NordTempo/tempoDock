@@ -211,6 +211,7 @@ type Containers interface {
 
 	// Logs streams a container's logs. The channel closes when the stream ends
 	// (immediately after the backlog when opts.Follow is false) or ctx ends.
+	// A stream that fails partway says so in its last value (LogLine.Err).
 	Logs(ctx context.Context, id string, opts LogOptions) (<-chan LogLine, error)
 	// ArchiveLogs copies a managed container's whole log into its
 	// release's archive in this server's data dir (ADR 0046), as a new
@@ -1089,6 +1090,9 @@ type LogLine struct {
 	Time   time.Time
 	Stream string // "stdout" or "stderr"
 	Text   string
+	// Err is set on the last value of a stream that failed partway, which
+	// has no text; a stream that ends without one is complete.
+	Err error
 }
 
 // LogLimits bound a service's log archives on a server (ADR 0046,

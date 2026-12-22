@@ -509,23 +509,23 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 		res, err := rt.RunJob(ctx, a.node())
 		return jobResult{ExitCode: res.ExitCode, Output: trimJobOutput(res.Output)}, err
 	}))
-	h(opLogs, stream(func(ctx context.Context, a logsRequest) (<-chan node.LogLine, error) {
+	h(opLogs, serveLogs(func(ctx context.Context, a logsRequest) (<-chan node.LogLine, error) {
 		return rt.Logs(ctx, a.ID, node.LogOptions{Follow: a.Follow, Tail: a.Tail, Since: a.Since})
-	}, toWireLogLine))
+	}))
 	h(opArchiveLogs, unary(func(ctx context.Context, a archiveLogsRequest) (archiveLogsResult, error) {
 		r, err := rt.ArchiveLogs(ctx, a.ID, node.LogLimits{MaxBytes: a.MaxBytes, MaxAge: ms(a.MaxAgeMS), MaxTotalBytes: a.MaxTotalBytes})
 		return archiveLogsResult(r), err
 	}))
-	h(opArchivedLogs, stream(func(ctx context.Context, a archivedLogsRequest) (<-chan node.LogLine, error) {
+	h(opArchivedLogs, serveLogs(func(ctx context.Context, a archivedLogsRequest) (<-chan node.LogLine, error) {
 		return rt.ArchivedLogs(ctx, node.LogArchiveQuery{Service: a.Service, Release: a.Release, Tail: a.Tail, Since: a.Since})
-	}, toWireLogLine))
+	}))
 	h(opPruneLogs, unary(func(ctx context.Context, a pruneLogsRequest) (pruneResult, error) {
 		r, err := rt.PruneLogs(ctx, node.LogPrune{KeepServices: a.KeepServices, Limits: node.LogLimits{MaxBytes: a.MaxBytes, MaxAge: ms(a.MaxAgeMS), MaxTotalBytes: a.MaxTotalBytes}})
 		return pruneResult(r), err
 	}))
 	h(opEvents, stream(func(ctx context.Context, _ empty) (<-chan node.ContainerEvent, error) {
 		return n.events(ctx, rt)
-	}, toWireEvent))
+	}, toWireEvent, nil))
 	h(opResume, unary(func(ctx context.Context, a containerRequest) (empty, error) {
 		return empty{}, rt.Resume(ctx, a.ID)
 	}))
@@ -583,9 +583,9 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opHostShell, serveHostShell(rt))
 	h(opAllContainers, unary(serveAllContainers(rt)))
 	h(opControlContainer, unary(serveControlContainer(rt)))
-	h(opForeignLogs, stream(func(ctx context.Context, a logsRequest) (<-chan node.LogLine, error) {
+	h(opForeignLogs, serveLogs(func(ctx context.Context, a logsRequest) (<-chan node.LogLine, error) {
 		return rt.ForeignLogs(ctx, a.ID, node.LogOptions{Follow: a.Follow, Tail: a.Tail, Since: a.Since})
-	}, toWireLogLine))
+	}))
 	h(opSetAnalytics, unary(func(ctx context.Context, a setAnalyticsRequest) (empty, error) {
 		cfg := node.AnalyticsConfig{Salts: a.Salts, YearSalts: a.YearSalts, TraceKey: a.TraceKey}
 		if a.Sites != nil {
@@ -598,7 +598,7 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	}))
 	h(opTailSpool, stream(func(ctx context.Context, a tailSpoolRequest) (<-chan node.SpoolBatch, error) {
 		return rt.TailSpool(ctx, node.Spool(a.Spool), a.After)
-	}, toWireSpoolBatch))
+	}, toWireSpoolBatch, nil))
 	h(opAckSpool, unary(func(ctx context.Context, a ackSpoolRequest) (empty, error) {
 		return empty{}, rt.AckSpool(ctx, node.Spool(a.Spool), a.Position, a.Events)
 	}))
@@ -629,7 +629,11 @@ func withLogs[A, R any](fn func(context.Context, A, io.Reader, io.Writer) (R, er
 	}
 }
 
-func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv func(T) W) http.HandlerFunc {
+func serveLogs[A any](fn func(context.Context, A) (<-chan node.LogLine, error)) http.HandlerFunc {
+	return stream(fn, toWireLogLine, func(l node.LogLine) error { return l.Err })
+}
+
+func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv func(T) W, failed func(T) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out := newResponder(w)
 		a, _, err := readArgs[A](r)
@@ -647,6 +651,12 @@ func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv fun
 			return
 		}
 		for v := range ch {
+			if failed != nil {
+				if err := failed(v); err != nil {
+					out.fail(wireError(err))
+					return
+				}
+			}
 			raw, err := json.Marshal(conv(v))
 			if err != nil {
 				out.fail(wireError(err))

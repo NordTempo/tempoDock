@@ -345,6 +345,10 @@ func (c *Core) saveContainerLogs(ctx context.Context, ss svcScope, releaseID int
 	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for l := range lines {
+		if l.Err != nil {
+			c.log.Warn("save container logs", "release", releaseID, "err", l.Err)
+			return
+		}
 		_ = enc.Encode(apitypes.LogLine{Time: l.Time, Stream: l.Stream, Text: l.Text})
 	}
 }
@@ -413,7 +417,7 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 			return err
 		}
 		ready()
-		return sendLogs(lines, red, q, send)
+		return c.nodeErr(ss.env.ServerID, sendLogs(lines, red, q, send))
 	})), nil
 }
 
@@ -477,7 +481,12 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
 	batch := make([]apitypes.LogLine, 0, logSendBatch)
 	ended := false
+	var failed error
 	add := func(l node.LogLine) {
+		if l.Err != nil {
+			failed = l.Err
+			return
+		}
 		if ended = ended || !q.Until.IsZero() && !l.Time.Before(q.Until); ended {
 			return
 		}
@@ -505,6 +514,9 @@ func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send 
 			if err := send(batch...); err != nil {
 				return err
 			}
+		}
+		if failed != nil && !ended {
+			return failed
 		}
 		if !open || ended {
 			return nil

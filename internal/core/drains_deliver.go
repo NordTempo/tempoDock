@@ -316,6 +316,9 @@ func (c *Core) follow(f *follower, id string, releaseID int64, since time.Time, 
 	f.errs.mu.Unlock()
 	defer f.errs.end(c)
 	for l := range lines {
+		if l.Err != nil {
+			return
+		}
 		f.errs.line(c, l)
 		if ds := *env.drains.Load(); len(ds) > 0 {
 			r := drainLine(l, src)

@@ -110,7 +110,7 @@ func (c *Client) ForeignLogs(ctx context.Context, id string, opts node.LogOption
 	if err != nil {
 		return nil, err
 	}
-	return streamOn(ctx, s, opForeignLogs, logsRequest{ID: id, Follow: opts.Follow, Tail: opts.Tail, Since: opts.Since}, wireLogLine.node)
+	return streamLogs(ctx, s, opForeignLogs, logsRequest{ID: id, Follow: opts.Follow, Tail: opts.Tail, Since: opts.Since})
 }
 
 func serveControlContainer(rt node.Runtime) func(context.Context, controlContainerRequest) (empty, error) {

@@ -40,7 +40,7 @@ func TestWireRoundTrip(t *testing.T) {
 	}, toWireContainer, wireContainer.node)
 	check(t, node.HealthCheck{Path: "/up", Port: 5432, Kind: node.HealthPostgres, Timeout: time.Minute, Interval: 2 * time.Second, Grace: 3 * time.Second},
 		toWireHealthCheck, wireHealthCheck.node)
-	check(t, node.LogLine{Time: at, Stream: "stderr", Text: "boom"}, toWireLogLine, wireLogLine.node)
+	check(t, node.LogLine{Time: at, Stream: "stderr", Text: "boom"}, toWireLogLine, wireLogLine.node, "Err")
 	check(t, node.ContainerEvent{ContainerID: "abc", Labels: labels, Action: "health_status", ExitCode: 1, Health: node.HealthUnhealthy, Time: at, Request: "GET /", Role: node.RoleSidecar},
 		toWireEvent, wireEvent.node)
 	check(t, node.Route{Hostnames: []string{"a.example.com"}, Upstream: "127.0.0.1:1", RedirectTo: "b.example.com", PathPrefix: "/p/", Traffic: true, TunnelOnly: true, Stopped: "web", Hold: true, Wake: "7", QuietProbes: true, Trace: "dtr1.x", Key: "s7", SecurityHeaders: true, Crawlers: bots.Rules{"ai-training": bots.Block},

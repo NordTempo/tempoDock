@@ -1279,7 +1279,7 @@ func (c *Core) ServerContainerLogs(ctx context.Context, a Actor, server, contain
 			return c.dockerRefused(srv.ID, err)
 		}
 		ready()
-		err = sendLogs(lines, nil, q, send)
+		err = c.nodeErr(srv.ID, sendLogs(lines, nil, q, send))
 		if errors.Is(context.Cause(ctx), errHostShellOff) {
 			return errHostShellOff
 		}
