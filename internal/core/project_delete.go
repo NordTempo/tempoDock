@@ -287,9 +287,6 @@ func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt n
 			mine = append(mine, ct)
 		}
 	}
-	if err := c.awaitRemovals(ctx, mine); err != nil {
-		return fmt.Errorf("wait for the containers of %s to stop: %w", d.what, err)
-	}
 	if err := c.removeContainers(ctx, sid, mine, node.RemoveOptions{}); err != nil {
 		return fmt.Errorf("remove the containers of %s: %w", d.what, err)
 	}
@@ -320,23 +317,6 @@ func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt n
 	}
 	if err := c.deleteSnapshots(ctx, sid, snaps); err != nil {
 		return fmt.Errorf("delete the volume snapshots of %s: %w", d.what, err)
-	}
-	return nil
-}
-
-func (c *Core) awaitRemovals(ctx context.Context, ctrs []node.Container) error {
-	ctx, cancel := context.WithTimeout(ctx, stopTimeout+30*time.Second)
-	defer cancel()
-	for _, ct := range ctrs {
-		done := c.removalOf(ct.ID)
-		if done == nil {
-			continue
-		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return fmt.Errorf("container %s is still stopping; delete again in a minute: %w", ct.Name, ctx.Err())
-		}
 	}
 	return nil
 }

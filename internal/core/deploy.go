@@ -884,53 +884,68 @@ var keepData = node.RemoveOptions{KeepAnonymousVolumes: true}
 // Until its destroy event arrives, the container's events are ignored
 // (see onContainerEvent): stopping an active release's container
 // (stateful recreate, archive) is not a crash or drift. Once stopped, its
-// output is archived on its server (archiveLogs, ADR 0046).
+// output is archived on its server (archiveLogs, ADR 0046). One removal of
+// a container runs at a time: a second call waits for the first, and takes
+// over if it failed.
 func (c *Core) removeContainer(ctx context.Context, serverID int64, id string, opts node.RemoveOptions) error {
-	c.setRemoving(id, true)
+	finish, err := c.claimRemoval(ctx, id)
+	if finish == nil {
+		return err
+	}
+	removed := false
+	defer func() { finish(removed) }()
 	rt := c.runtime(serverID)
 	if err := rt.Stop(ctx, id, stopTimeout); errors.Is(err, node.ErrNotFound) {
-		c.setRemoving(id, false)
 		return nil
 	} else if err != nil {
-		c.setRemoving(id, false)
 		return fmt.Errorf("stop container %s: %w", id, err)
 	}
 	c.archiveLogs(ctx, serverID, rt, id)
 	if err := rt.Remove(ctx, id, opts); err != nil && !errors.Is(err, node.ErrNotFound) {
-		c.setRemoving(id, false)
 		return fmt.Errorf("remove container %s: %w", id, err)
 	}
+	removed = true
 	return nil
+}
+
+func (c *Core) claimRemoval(ctx context.Context, id string) (finish func(removed bool), err error) {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout+30*time.Second)
+	defer cancel()
+	var waited chan struct{}
+	for {
+		c.statusMu.Lock()
+		running, ok := c.removing[id]
+		if !ok {
+			ours := make(chan struct{})
+			c.removing[id] = ours
+			c.statusMu.Unlock()
+			return func(removed bool) {
+				c.statusMu.Lock()
+				if !removed && c.removing[id] == ours {
+					delete(c.removing, id)
+				}
+				c.statusMu.Unlock()
+				close(ours)
+			}, nil
+		}
+		c.statusMu.Unlock()
+		if running == waited {
+			return nil, nil
+		}
+		select {
+		case <-running:
+			waited = running
+		case <-ctx.Done():
+			return nil, fmt.Errorf("container %s is still stopping; try again in a minute: %w", id, ctx.Err())
+		}
+	}
 }
 
 func (c *Core) isRemoving(id string) bool {
-	return c.removalOf(id) != nil
-}
-
-func (c *Core) removalOf(id string) <-chan struct{} {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
-	if ch, ok := c.removing[id]; ok {
-		return ch
-	}
-	return nil
-}
-
-func (c *Core) setRemoving(id string, on bool) {
-	c.statusMu.Lock()
-	defer c.statusMu.Unlock()
-	if !on {
-		c.endRemovalLocked(id)
-	} else if _, ok := c.removing[id]; !ok {
-		c.removing[id] = make(chan struct{})
-	}
-}
-
-func (c *Core) endRemovalLocked(id string) {
-	if ch, ok := c.removing[id]; ok {
-		close(ch)
-		delete(c.removing, id)
-	}
+	_, ok := c.removing[id]
+	return ok
 }
 
 func (c *Core) ownRemoval(ev node.ContainerEvent) bool {
@@ -940,7 +955,7 @@ func (c *Core) ownRemoval(ev node.ContainerEvent) bool {
 		return false
 	}
 	if ev.Action == "destroy" {
-		c.endRemovalLocked(ev.ContainerID)
+		delete(c.removing, ev.ContainerID)
 	}
 	return true
 }

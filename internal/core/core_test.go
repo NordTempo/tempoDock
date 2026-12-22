@@ -1014,6 +1014,47 @@ func TestStatefulDeployRemovesLeftovers(t *testing.T) {
 	}
 }
 
+// Two calls that remove the same container, as an archive and the delete
+// right after it do, remove it once; the second waits for the first, and
+// does it itself if the first failed.
+func TestContainerIsRemovedOnce(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	id, name := h.ctrID(web, 1), h.ctr(web, 1)
+	remove := func() error { return h.c.removeContainer(h.ctx, h.c.localID, id, keepData) }
+	both := func() (errs []error) {
+		release := h.rt.HoldStops()
+		done := make(chan error, 2)
+		for range 2 {
+			go func() { done <- remove() }()
+		}
+		eventually(t, "the removal to start", func() bool { return h.c.isRemoving(id) })
+		release()
+		return []error{<-done, <-done}
+	}
+
+	h.rt.FailStop(errors.New("docker is busy"))
+	if errs := both(); errs[0] == nil || errs[1] == nil {
+		t.Fatalf("both removals failed to stop it, got %v", errs)
+	}
+	h.rt.FailStop(nil)
+	before := len(h.rt.Ops())
+	if errs := both(); errs[0] != nil || errs[1] != nil {
+		t.Fatalf("remove = %v", errs)
+	}
+	stops := 0
+	for _, op := range h.rt.Ops()[before:] {
+		if op == "stop "+name {
+			stops++
+		}
+	}
+	if stops != 1 {
+		t.Errorf("stopped %d times: %v", stops, h.rt.Ops()[before:])
+	}
+	h.settleEvents()
+}
+
 // A stateful deploy waits while recovery starts its service's active
 // release again (startInterrupted, on a remote server's reconnect), then
 // replaces it: it never starts its container next to the one recovery
