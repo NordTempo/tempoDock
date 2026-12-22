@@ -446,7 +446,7 @@
   html:has(.demo-bar) {
     --demo-bar: 30px;
   }
-  @media (max-width: 1023px) {
+  @media (width < 64rem) {
     html:has(.app-shell) {
       --shell-top: calc(52px + var(--not-live) + var(--demo-bar));
     }

@@ -85,11 +85,12 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
 
 /**
  * The left column's box: 224px on wide screens, a strip above the page
- * on narrow ones. The shell's loading frame (ShellPending) uses it too,
- * so the column doesn't move on load.
+ * on narrow ones. It sits over the page's sticky bars so that its menus
+ * do too. The shell's loading frame (ShellPending) uses it as well, so
+ * the column doesn't move on load.
  */
 export const columnClass =
-  "flex flex-col gap-0.5 border-b border-line bg-side px-2.5 py-3 *:shrink-0 lg:sticky lg:top-(--shell-top) lg:h-[calc(100vh-var(--shell-top))] lg:w-[224px] lg:flex-none lg:overflow-y-auto lg:border-r lg:border-b-0";
+  "flex flex-col gap-0.5 border-b border-line bg-side px-2.5 py-3 *:shrink-0 lg:sticky lg:top-(--shell-top) lg:z-20 lg:h-[calc(100vh-var(--shell-top))] lg:w-[224px] lg:flex-none lg:overflow-y-auto lg:border-r lg:border-b-0";
 
 /**
  * Whether the page is in Projects: the Projects page (`/$org`) or any

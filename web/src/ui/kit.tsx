@@ -657,8 +657,9 @@ export function Menu({
     if (dialog) trigger.current?.focus();
   };
   const open = { enabled: !!at };
-  // At the foot of the window it opens above its button.
-  const up = !!at && document.documentElement.clientHeight - at.bottom < 160;
+  // At the foot of the window it opens above its button, if that's roomier.
+  const below = at ? document.documentElement.clientHeight - at.bottom : 0;
+  const up = !!at && below < 160 && at.top > below;
   const dismiss = () => setAt(null);
   const inside = (target: EventTarget | null, el: HTMLElement | null) =>
     target instanceof Node && !!el?.contains(target);
