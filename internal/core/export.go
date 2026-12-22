@@ -140,6 +140,15 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			continue
 		}
 		ee := apitypes.EnvironmentExport{Name: e.Name, Kind: apitypes.EnvironmentKind(e.Kind), SharedVariables: shared[e.ID], SharedValues: sharedValues[e.ID]}
+		protected, err := c.store.ListEnvironmentAccess(ctx, e.ID)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range protected {
+			if se := bySvc[r.ServiceID]; se != nil && r.Mode == string(apitypes.AccessLogin) {
+				se.Access = apitypes.AccessLogin
+			}
+		}
 		drains, err := c.store.ListLogDrains(ctx, e.ID)
 		if err != nil {
 			return out, err

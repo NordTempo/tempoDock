@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/apptemplates"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
@@ -146,11 +145,6 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	if err != nil {
 		return out, err
 	}
-	if t.Private && !req.Plan {
-		if err := c.loginSupported(es.env.ServerID); err != nil {
-			return out, invalid("%s starts behind a Dock login, and %v", t.Title, err)
-		}
-	}
 	ex, err := t.Expand(es.env.Name, apptemplates.Use{Name: req.Name, Domain: strings.TrimSpace(req.Domain), Inputs: req.Inputs})
 	if err != nil {
 		return out, invalid("%v", err)
@@ -197,9 +191,6 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		addPlan(&out.Plan, ep)
 		header := fmt.Sprintf("The %s template (revision %d) for %s, as a project file.\n", t.Title, t.Revision, es) +
 			"Its generated secrets are listed in variables without values: set them before deploying.\n"
-		if t.Private {
-			header += fmt.Sprintf("The template starts %s behind a Dock login, which a project file can't: run `dock access login -s %s` right after applying it.\n", ex.Main, ex.Main)
-		}
 		file, err := apitypes.ProjectExport{Version: apitypes.ExportVersion, Project: ref.Project, Environments: []apitypes.EnvironmentExport{fe}}.TOMLWith(
 			header + "Plan it with `dock apply FILE --plan`.\n")
 		out.File = string(file)
@@ -236,15 +227,6 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 			}
 			s.Staged, s.FromTemplate, s.FromTemplateRevision = "", t.Name, int64(t.Revision)
 			created = append(created, s)
-			if t.Private && s.Name == ex.Main {
-				key, err := c.box.Seal(access.NewKey(), accessKeyAAD(s.ID))
-				if err != nil {
-					return err
-				}
-				if err := q.SetServiceAccess(ctx, store.SetServiceAccessParams{ServiceID: s.ID, Mode: string(apitypes.AccessLogin), Key: key, UpdatedBy: a.Name, UpdatedAt: now()}); err != nil {
-					return err
-				}
-			}
 		}
 		return nil
 	})

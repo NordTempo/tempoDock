@@ -17965,6 +17965,12 @@
       "ServiceExport": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "enum": [
+              "login"
+            ],
+            "type": "string"
+          },
           "build_command": {
             "type": "string"
           },

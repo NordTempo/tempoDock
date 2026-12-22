@@ -75,7 +75,11 @@ type ServiceExport struct {
 	PreDeploySnapshot         bool    `json:"pre_deploy_snapshot,omitempty" toml:"pre_deploy_snapshot,omitempty"`
 	// SecurityHeaders is only written when off. Left out, a new service
 	// gets them and an existing one keeps its setting (ADR 0107).
-	SecurityHeaders     *bool           `json:"security_headers,omitempty" toml:"security_headers,omitempty"`
+	SecurityHeaders *bool `json:"security_headers,omitempty" toml:"security_headers,omitempty"`
+	// Access is AccessLogin for a service behind a Dock login, else empty: a
+	// password is a secret, so a file can't carry that mode. An apply sets it
+	// on a service it creates and compares it on one that exists.
+	Access              AccessMode      `json:"access,omitempty" toml:"access,omitempty" enum:"login"`
 	Database            DatabaseSetting `json:"database,omitempty" toml:"database,omitempty"`
 	DatabaseURLVariable string          `json:"database_url_variable,omitempty" toml:"database_url_variable,omitempty"`
 	// Variables are the names of the service's own variables whose values

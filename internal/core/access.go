@@ -117,6 +117,14 @@ func (c *Core) SetServiceAccess(ctx context.Context, a Actor, ref ServiceRef, re
 	return toAccess(row), nil
 }
 
+func (c *Core) setLogin(ctx context.Context, q *store.Queries, serviceID int64, by string) error {
+	key, err := c.box.Seal(access.NewKey(), accessKeyAAD(serviceID))
+	if err != nil {
+		return err
+	}
+	return q.SetServiceAccess(ctx, store.SetServiceAccessParams{ServiceID: serviceID, Mode: string(apitypes.AccessLogin), Key: key, UpdatedBy: by, UpdatedAt: now()})
+}
+
 func accessUsername(u string) (string, error) {
 	u = strings.TrimSpace(u)
 	switch {

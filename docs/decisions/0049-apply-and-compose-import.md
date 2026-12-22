@@ -203,3 +203,16 @@ offered it only for new projects. Now:
 A project file without `kind` no longer gets the "an environment's kind
 doesn't change" line for an existing environment: no kind is no opinion.
 
+
+## Amendment (2026-12-22): a service behind a Dock login
+
+A file that creates an app nobody should reach yet had no way to say so:
+its domain was open until someone ran `dock access login`. A service's
+`access = "login"` ([0030](0030-access-protection.md)) now goes in with
+the service, in the transaction that stages it, so its first route
+already asks for the login. App templates with `private = true`
+([0083](0083-app-templates.md)) use the same key.
+
+Access isn't staged, so on a service that exists it is compared and the
+plan names the command. `password` is refused: the file would hold a
+secret. An export writes `login` and leaves a password out.

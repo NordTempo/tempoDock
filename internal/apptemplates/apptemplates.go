@@ -370,6 +370,9 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 				fs.Domains = []apitypes.DomainExport{{Generated: true}}
 			}
 		}
+		if s.Name == t.Main && t.Private {
+			fs.Access = apitypes.AccessLogin
+		}
 		byLocal[s.Name] = len(out.Services)
 		out.Services = append(out.Services, fs)
 	}

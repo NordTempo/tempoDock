@@ -373,6 +373,7 @@ type liveSvc struct {
 	stagedDomains map[string]store.ListEnvironmentStagedDomainsRow
 	git           *store.ListEnvironmentGitConnectionsRow
 	jobs          []store.ServiceJob
+	access        apitypes.AccessMode
 }
 
 func (c *Core) liveEnvFor(ctx context.Context, q *store.Queries, a Actor, p store.Project, name string) (*liveEnv, error) {
@@ -482,6 +483,15 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 			ls.jobs = append(ls.jobs, j)
 		}
 	}
+	protected, err := q.ListEnvironmentAccess(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range protected {
+		if ls := byID[r.ServiceID]; ls != nil {
+			ls.access = apitypes.AccessMode(r.Mode)
+		}
+	}
 	if srv, err := q.GetServer(ctx, e.ServerID); err == nil {
 		ing := c.ingressOf(srv)
 		le.baseDomain, le.bases = ing.baseDomain != "", c.reservedBases(ing)
@@ -507,6 +517,8 @@ type envPlan struct {
 	domains   []domainStage
 
 	jobs []jobOp
+
+	by string
 }
 
 type varSet struct {
@@ -557,7 +569,7 @@ func addPlan(p *apitypes.ApplyPlan, ep envPlan) {
 }
 
 func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, values map[varKey]string, pr pruning) (envPlan, error) {
-	ep := envPlan{settings: map[string]*apitypes.ServiceSettings{}, blind: !a.revealsAt(0, 0, 0)}
+	ep := envPlan{by: a.Name, settings: map[string]*apitypes.ServiceSettings{}, blind: !a.revealsAt(0, 0, 0)}
 	if le != nil {
 		ep.blind = !a.revealsAt(le.row.ProjectID, le.row.ID, perms.EnvKind(le.row))
 	}
@@ -674,6 +686,9 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 				line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeAdd, Name: ch.Field, New: ch.New}))
 			}
 		}
+		if fs.Access != "" {
+			line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeAdd, Name: "access", New: string(fs.Access)}))
+		}
 		ep.create = append(ep.create, fs)
 		ep.staged++
 		ls = &liveSvc{vars: map[string]string{}, staged: map[string]string{}, vols: map[string]store.Volume{}, stagedDomains: map[string]store.ListEnvironmentStagedDomainsRow{}}
@@ -713,6 +728,11 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 			line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeUpdate, Name: "settings", Note: "drops its staged settings: the file matches the live ones"}))
 			ep.settings[name] = nil
 			ep.staged++
+		}
+		if fs.Access != "" && fs.Access != ls.access {
+			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeUpdate, Name: "access",
+				Old: string(cmp.Or(ls.access, apitypes.AccessPublic)), New: string(fs.Access),
+				Note: fmt.Sprintf("who can open a service applies at once and isn't staged; change it with `dock access %s -s %s -e %s`", fs.Access, name, le.row.Name)}))
 		}
 		if tmpl == nil && (fs.Database != apitypes.DatabaseSetting(ls.row.Database) || fs.DatabaseURLVariable != ls.row.DatabaseUrlVariable) {
 			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanDatabase, Action: apitypes.ChangeUpdate, Name: "database",
@@ -1131,6 +1151,14 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 		if err != nil {
 			return err
 		}
+		if fs.Access == apitypes.AccessLogin {
+			if err := c.loginSupported(es.env.ServerID); err != nil {
+				return invalid("%s starts behind a Dock login, and %v", fs.Name, err)
+			}
+			if err := c.setLogin(ctx, q, s.ID, ep.by); err != nil {
+				return err
+			}
+		}
 		byName[fs.Name] = s
 	}
 	for _, name := range ep.unarchive {
@@ -1289,6 +1317,9 @@ func discardStagedService(ctx context.Context, q *store.Queries, envID, id int64
 		return err
 	}
 	if err := q.DeleteServiceStagedDomains(ctx, id); err != nil {
+		return err
+	}
+	if err := q.DeleteServiceAccess(ctx, id); err != nil {
 		return err
 	}
 	return q.DeleteStagedService(ctx, id)

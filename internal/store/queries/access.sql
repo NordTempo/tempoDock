@@ -1,6 +1,13 @@
 -- name: GetServiceAccess :one
 SELECT * FROM service_access WHERE service_id = +?;
 
+-- name: ListEnvironmentAccess :many
+-- An environment's protected services: what its export writes and a
+-- project file's plan compares.
+SELECT service_access.service_id, service_access.mode FROM service_access
+JOIN services ON services.id = service_access.service_id
+WHERE services.environment_id = +?;
+
 -- name: SetServiceAccess :exec
 INSERT INTO service_access (service_id, mode, username, password_hash, key, updated_by, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
