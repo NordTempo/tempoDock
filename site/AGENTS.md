@@ -15,17 +15,23 @@ pnpm build   # dist/
 docker build site   # the image, built from site/ as Dock builds it
 ```
 
-- Keep it static. Interactions are CSS (the stack's hover is `:has()`),
-  illustrations are computed in the component frontmatter (`src/iso.ts`).
+- The home page is one day on a server, a `Moment` per time of day: a
+  feature gets a place in it only when the day needs it, else a word in
+  `OtherDays.astro`. Its moments agree with each other: what 14:03 breaks
+  is what 14:05 to 14:08 fix (`Incident.astro`).
+- Keep it static. Interactions are CSS (14:03's picker is `:has()` on
+  radios).
 - Numbers on the page come from `docs/performance.md`; change them together.
 - Terminal examples use real CLI commands and messages.
 - Copy: short sentences, no em dashes, no ADR citations (they are for
   agents; say what Dock does). True black, white text, the
-  feature colours from `src/styles/global.css`.
+  feature colours from `src/styles/global.css` (`src/tones.ts`).
 - The docs (`/docs`, `/docs/<guide>`) are `docs/guide/*.md`, rendered at
   build time from where they are (`src/content.config.ts`): never copy
-  guide text into `site/`. The guide's README has the sections, their
-  pages and order, and a page missing from it fails the build.
+  guide text into `site/`. The guide's README lists every page in
+  sections; `tasks` in `src/docs.ts` groups those by what people are
+  doing. A page missing from the README, or a section missing from
+  `tasks`, fails the build.
   `src/markdown.ts` turns the guide's links into site or GitHub links and
   its shell blocks into commands to copy. The image build fetches
   `docs/guide` from `main` (`Dockerfile`; CI's build passes `GUIDE_REF`,

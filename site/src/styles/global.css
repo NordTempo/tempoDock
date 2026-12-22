@@ -20,7 +20,7 @@
   src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
 }
 
-/* True black, white text, quiet lines; the feature colours match the stack. */
+/* True black, white text, quiet lines; one colour per feature. */
 @theme {
   --font-sans:
     "Inter", "JetBrains Mono", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -54,12 +54,38 @@
   }
 }
 
-/* The section heading: a white line, then a dim one. */
+/* The site's column, header to footer. */
+@utility page {
+  margin-inline: auto;
+  max-width: 1280px;
+  padding-inline: 20px;
+  @media (width >= 48rem) {
+    padding-inline: 48px;
+  }
+}
+
+/* A page's one big line. */
+@utility display {
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+  font-size: clamp(48px, 8.2vw, 124px);
+}
+
 @utility heading {
   font-weight: 650;
-  letter-spacing: -0.04em;
-  line-height: 1;
-  font-size: clamp(2.25rem, 5vw, 3.5rem);
+  letter-spacing: -0.045em;
+  line-height: 1.02;
+  font-size: clamp(32px, 4vw, 58px);
+}
+
+/* The sentence or two under a heading. */
+@utility prose-line {
+  max-width: 640px;
+  color: var(--color-sub);
+  font-size: 18px;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 @utility eyebrow {

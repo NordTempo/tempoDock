@@ -5,7 +5,6 @@ export const tones = {
   ok: "text-deploys",
   warn: "text-domains",
   bad: "text-errors",
-  info: "text-analytics",
 } as const;
 
 export type Tone = keyof typeof tones;

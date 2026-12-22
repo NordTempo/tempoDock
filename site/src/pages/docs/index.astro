@@ -4,36 +4,37 @@ import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import { loadDocs } from "../../docs";
 import Page from "../../layouts/Page.astro";
+import { rails } from "../../tones";
 
-/** The docs' front page: the search and every page by section. */
+/** The docs' front page: the search and every page by what it helps with. */
 const { groups } = await loadDocs();
 ---
 
 <Page
   title="Docs · Tempo Dock"
-  description="How to install, use and automate Tempo Dock: every page by section, and a search over all of them."
+  description="How to install, use and automate Tempo Dock: every page by what you are doing, and a search over all of them."
 >
   <Nav current="docs"><DocsSearch /></Nav>
-  <main class="mx-auto mt-7 max-w-[1200px] border-t border-line px-6 pt-10 pb-20 md:px-14">
-    <h1 class="text-[34px] leading-[1.1] font-[650] tracking-[-0.035em]">Docs</h1>
+  <main class="page pt-12 pb-20 lg:pt-18">
+    <h1 class="display text-[clamp(44px,6.8vw,104px)]">What are you doing?</h1>
     <button
       type="button"
       data-docs-search
-      class="mt-5 flex w-full max-w-[640px] items-center justify-between border border-edge px-3.5 py-2.5 text-left text-base text-meta hover:border-neutral-500"
+      class="mt-10 mb-5 flex w-full items-center justify-between border border-edge bg-panel px-4 py-4 text-left text-[17px] text-body hover:border-neutral-500"
     >
-      Search docs
-      <kbd class="border border-edge px-1.5 font-mono text-[11px] text-body">/</kbd>
+      Search the docs
+      <kbd data-shortcut class="hidden font-mono text-sm sm:inline">⌘K</kbd>
     </button>
-    <div class="mt-10 grid grid-cols-1 gap-x-8 gap-y-8 border-t border-line pt-6 sm:grid-cols-2 lg:grid-cols-4">
-      {groups.map((group) => (
-        <section>
-          <h2 class="mb-2 text-sm font-semibold">{group.name}</h2>
-          {group.guides.map((guide) => (
-            <a href={guide.href} title={guide.summary} class="block py-0.5 text-sm text-body hover:text-white">{guide.title}</a>
+    {groups.map(({ name, rail, guides }) => (
+      <section class="grid items-baseline gap-3 border-b border-line py-6 lg:grid-cols-[330px_minmax(0,1fr)]">
+        <h2 class:list={["border-l-[3px] pl-4 text-2xl leading-tight font-[650] tracking-[-0.03em]", rails[rail]]}>{name}</h2>
+        <div class="flex flex-wrap gap-x-7 gap-y-2 pl-[19px] text-[17px] lg:pl-0">
+          {guides.map((guide) => (
+            <a href={guide.href} title={guide.summary} class="text-sub hover:text-white">{guide.title}</a>
           ))}
-        </section>
-      ))}
-    </div>
+        </div>
+      </section>
+    ))}
   </main>
   <Footer />
 </Page>

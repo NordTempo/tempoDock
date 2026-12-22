@@ -1,0 +1,156 @@
+---
+import type { Line } from "../terminal";
+import Moment from "./Moment.astro";
+import Terminal from "./Terminal.astro";
+
+/**
+ * 14:03 to 14:08, one broken release from failing to fixed. The visitor
+ * picks what went wrong, and every moment after it follows the pick (CSS,
+ * :has() on the radios).
+ */
+const service = "-s web -e production";
+const causes = [
+  {
+    id: "variable",
+    label: "A missing variable",
+    cause: "PAYMENTS_URL isn't set",
+    fix: `dock env set PAYMENTS_URL=... ${service}`,
+    run: `dock env set PAYMENTS_URL=https://pay.acme.example ${service}`,
+    reason: "r42 needs PAYMENTS_URL",
+    action: "setting variables",
+    asks: "stage variable changes",
+  },
+  {
+    id: "port",
+    label: "The wrong port",
+    cause: "The app listens on :3000, Dock checks :8080",
+    fix: `dock service update --port 3000 ${service}`,
+    run: `dock service update --port 3000 ${service}`,
+    reason: "r42 listens on 3000",
+    action: "changing service settings",
+    asks: "stage settings changes",
+  },
+  {
+    id: "memory",
+    label: "Out of memory",
+    cause: "Killed for using more than its 512 MB memory limit",
+    fix: `dock service update --memory 1024 ${service}`,
+    run: `dock service update --memory 1024 ${service}`,
+    reason: "r42 needs more than 512 MB",
+    action: "changing service settings",
+    asks: "stage settings changes",
+  },
+] as const;
+type Cause = (typeof causes)[number];
+
+const diagnosis = ({ cause, fix }: Cause): Line[] => [
+  { tone: "cmd", text: `$ dock diagnose -r 42 ${service}` },
+  {
+    tone: "meta",
+    text: "Release 42 of shop/production/web failed in health checking, after 6.4s.",
+  },
+  { tone: "bad", text: `likely cause  ${cause}` },
+  { tone: "ok", text: `fix           ${fix}` },
+];
+const request = ({ run, reason, action }: Cause): Line[] => [
+  { tone: "cmd", text: `$ ${run} \\\n    --reason "${reason}"` },
+  {
+    tone: "warn",
+    text: `error: environment shop/production is locked: ${action} waits for an admin's approval as access request #12.`,
+  },
+];
+
+const releases = [
+  {
+    name: "r43",
+    status: "● serving",
+    tone: "text-deploys",
+    what: "same commit, fixed settings",
+  },
+  {
+    name: "r42",
+    status: "● failed",
+    tone: "text-errors",
+    what: "never got traffic",
+  },
+  {
+    name: "r41",
+    status: "replaced",
+    tone: "text-sub",
+    what: "served until r43 was healthy",
+  },
+];
+---
+
+<div class="incident">
+  <Moment time="14:03" title="It's broken. Nobody notices." rail="errors">
+    <fieldset>
+      <legend class="prose-line">r42 never gets traffic. r41 keeps serving. Pick what went wrong:</legend>
+      <div class="mt-[22px] flex flex-wrap gap-2.5">
+        {causes.map(({ id, label }, n) => (
+          <label class="cursor-pointer border border-edge px-[15px] py-2 text-[15px] font-[550] hover:border-neutral-500 has-checked:border-white has-checked:bg-white has-checked:text-black has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white">
+            <input type="radio" name="cause" value={id} checked={n === 0} class="sr-only" />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <div class="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-y-2 font-mono text-[13px] text-sub ">
+      <span>r41</span>
+      <span class="bg-[#0f2e1a] px-3 py-2.5 text-deploys">serving</span>
+      <span>r42</span>
+      <span class="ml-[10%] w-[76%] bg-[#3b1212] px-3 py-2.5 whitespace-nowrap text-errors sm:ml-[16%] sm:w-[46%]">health check failed</span>
+      <span>visitors</span>
+      <span class="h-10 bg-[repeating-linear-gradient(90deg,var(--color-deploys)_0_3px,transparent_3px_9px)]" role="img" aria-label="every request answered"></span>
+    </div>
+    {causes.map((cause) => <div data-cause={cause.id}><Terminal lines={diagnosis(cause)} /></div>)}
+  </Moment>
+
+  <Moment time="14:05" title="Your agent has the fix. It has to ask." rail="agents">
+    <p class="prose-line">Agents get their own tokens and limits. They never approve themselves.</p>
+    {causes.map((cause) => <div data-cause={cause.id}><Terminal lines={request(cause)} /></div>)}
+  </Moment>
+
+  <Moment time="14:07" title="You say yes." rail="agents">
+    <p class="prose-line">It runs once, as the agent. Production stays locked.</p>
+    <div class="flex flex-wrap items-center gap-x-8 gap-y-4 border-y border-line py-5 text-[15px]">
+      <div class="min-w-0 flex-1 basis-[340px]">
+        {causes.map(({ id, asks, reason }) => (
+          <div data-cause={id}>
+            <p><span class="text-agents">◇ deploy-bot</span> asks to {asks} in <b class="font-semibold">shop/production/web</b></p>
+            <p class="mt-1 text-body">"{reason}"</p>
+          </div>
+        ))}
+        <p class="mt-1 text-sm text-meta">asked 2 minutes ago · expires in 23 hours</p>
+      </div>
+      <div class="flex gap-2 text-sm font-[550]" aria-hidden="true">
+        <span class="border border-edge px-3.5 py-2">Reject</span>
+        <span class="border border-white bg-white px-3.5 py-2 text-black">Approve and run…</span>
+      </div>
+    </div>
+  </Moment>
+</div>
+
+<Moment time="14:08" title="r43 is serving." rail="deploys">
+  <p class="prose-line">You deploy the same commit again. Six minutes, no downtime, and every release is one you can go back to.</p>
+  <table class="w-full text-left text-[15px]">
+    {releases.map(({ name, status, tone, what }) => (
+      <tr class="border-b border-line">
+        <td class="py-3 pr-4 font-mono">{name}</td>
+        <td class:list={["py-3 pr-4 whitespace-nowrap", tone]}>{status}</td>
+        <td class="py-3 text-sub">{what}</td>
+      </tr>
+    ))}
+  </table>
+</Moment>
+
+<style>
+  [data-cause] {
+    display: none;
+  }
+  .incident:has([value="variable"]:checked) [data-cause="variable"],
+  .incident:has([value="port"]:checked) [data-cause="port"],
+  .incident:has([value="memory"]:checked) [data-cause="memory"] {
+    display: block;
+  }
+</style>

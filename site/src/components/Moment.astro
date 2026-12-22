@@ -1,0 +1,24 @@
+---
+import { type Rail, rails } from "../tones";
+
+/**
+ * One moment of the home page's day: the time at the left, what happened
+ * at the right of a coloured rule. The title breaks between sentences first. The slot goes under the heading, spaced
+ * evenly. From lg up the time stays in view while its moment scrolls by.
+ */
+interface Props {
+  time: string;
+  title: string;
+  rail?: Rail;
+}
+
+const { time, title, rail = "quiet" } = Astro.props;
+---
+
+<article class="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+  <time class="pt-7 pb-2.5 text-[46px] leading-none font-[650] tracking-[-0.055em] tabular-nums lg:sticky lg:top-0 lg:self-start lg:pt-13 lg:text-[72px]">{time}</time>
+  <div class:list={["grid min-w-0 content-start gap-[22px] border-l-[3px] pt-2.5 pb-9 pl-[18px] *:min-w-0 lg:pt-13 lg:pb-[72px] lg:pl-12", rails[rail]]}>
+    <h2 class="heading">{title.split(/(?<=\.) /).map((sentence) => <><span class="inline-block">{sentence}</span>{" "}</>)}</h2>
+    <slot />
+  </div>
+</article>
