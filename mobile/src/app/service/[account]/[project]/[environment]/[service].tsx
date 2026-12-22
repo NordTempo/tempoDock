@@ -7,19 +7,15 @@ import {
   useReleases,
 } from "../../../../../actions/service-actions.tsx";
 import { type Account, useAccounts } from "../../../../../api/accounts.ts";
-import type { Release } from "../../../../../api/schema.ts";
 import { useOverviews } from "../../../../../data/queries.ts";
-import { host, serviceState } from "../../../../../ui/describe.ts";
+import {
+  host,
+  releaseState,
+  serviceState,
+} from "../../../../../ui/describe.ts";
 import { ago } from "../../../../../ui/format.ts";
 import { Failure, Muted, Row, Section, s } from "../../../../../ui/kit.tsx";
-import { color, type Tone, toneColor } from "../../../../../ui/theme.ts";
-
-const releaseTone: Partial<Record<Release["status"], Tone>> = {
-  active: "ok",
-  failed: "fail",
-  superseded: "off",
-  canceled: "off",
-};
+import { color, toneColor } from "../../../../../ui/theme.ts";
 
 export default function ServiceScreen() {
   const ref = useLocalSearchParams<{
@@ -101,15 +97,18 @@ function Releases({
   return (
     <>
       <Section>Releases</Section>
-      {latest.map((r) => (
-        <Row
-          key={r.id}
-          tone={releaseTone[r.status] ?? "warn"}
-          title={`${r.number} ${r.status.replace("_", " ")}`}
-          sub={releaseWhat(r)}
-          right={ago(r.created_at)}
-        />
-      ))}
+      {latest.map((r) => {
+        const { tone, word } = releaseState(r.status);
+        return (
+          <Row
+            key={r.id}
+            tone={tone}
+            title={`${r.number} ${word}`}
+            sub={releaseWhat(r)}
+            right={ago(r.created_at)}
+          />
+        );
+      })}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { serviceState } from "./describe.ts";
+import { releaseState, serviceState } from "./describe.ts";
 
 const running = { status: { state: "running" as const } };
 
@@ -35,5 +35,16 @@ test("a live release without a container is a failure", () => {
   assert.deepEqual(serviceState({ service: none }), {
     tone: "off",
     line: "not deployed",
+  });
+});
+
+test("a release status this app doesn't know yet still has a dot and a word", () => {
+  assert.deepEqual(releaseState("superseded"), {
+    tone: "off",
+    word: "replaced",
+  });
+  assert.deepEqual(releaseState("rolling_out"), {
+    tone: "warn",
+    word: "rolling out",
   });
 });
