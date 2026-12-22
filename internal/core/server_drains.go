@@ -238,7 +238,7 @@ func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.S
 	if err != nil {
 		return 0, err
 	}
-	return c.checkMove(ctx, es, from, to, src, dst, svcs)
+	return c.checkMove(ctx, es, from, to, src, dst, svcs, false)
 }
 
 var errWaitable = errors.New("waits")

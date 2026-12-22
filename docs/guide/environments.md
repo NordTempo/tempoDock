@@ -63,7 +63,9 @@ Operators move an environment when a server joins or is retired,
 without downtime; the UI has the same in the environment's settings. Everything is checked
 first: the server accepts the environment's kind, both servers are online
 and run Dock 0.34.0 or later (`dock update apply` updates them), and the
-target has the memory, disk, images and Cloudflare tunnels. Then:
+target has the memory, disk, images and Cloudflare tunnels. Memory counts
+the services' limits, not what they use; `--over-memory` moves the
+environment anyway. Then:
 
 | Step | What happens |
 |---|---|

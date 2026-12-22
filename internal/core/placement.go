@@ -462,3 +462,23 @@ func (o offlineRuntime) PruneScanDatabase(context.Context, node.ScanDatabasePrun
 func (o offlineRuntime) ImportScanDatabase(context.Context, node.ScanDatabaseRequest, io.Reader, int64) (node.ScanDatabase, error) {
 	return node.ScanDatabase{}, o.err
 }
+
+// checkMoveMemory refuses a move of es to a server whose memory, less the
+// limits of the services already placed there, doesn't fit needMB. It
+// counts limits, not use, so MoveEnvironmentRequest.OverMemory skips it.
+func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server, needMB int64) error {
+	loads, err := c.store.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
+	if err != nil {
+		return err
+	}
+	for _, l := range loads {
+		if l.Server.ID != to.ID || l.Server.MemoryBytes == 0 {
+			continue
+		}
+		if free := l.Server.MemoryBytes>>20 - l.ReservedMb; needMB > free {
+			return conflict("server %s has %d MB of memory free and %s's services reserve %d MB; free memory there, pick another server, or move it anyway with `dock env move %s --to %s --over-memory`",
+				to.Name, max(free, 0), es, needMB, es.env.Name, to.Name)
+		}
+	}
+	return nil
+}

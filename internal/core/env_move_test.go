@@ -1369,3 +1369,21 @@ func TestForwardKeepsCrawlerRules(t *testing.T) {
 		t.Errorf("homelab's forward with analytics off: crawlers %v", r.Crawlers)
 	}
 }
+
+func TestMoveEnvironmentOverMemory(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	p.configure(p.ids["cp"], poolServer{"cp", true, true, 1})
+	p.createService("staging", "big", apitypes.CreateServiceRequest{MemoryMB: 2048})
+	req := apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "--over-memory") {
+		t.Fatalf("without over_memory: %v", err)
+	}
+	req.OverMemory = true
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, req); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded || m.To != p.ids2name("cp") {
+		t.Fatalf("move: %+v", m)
+	}
+}

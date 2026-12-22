@@ -43,6 +43,9 @@ type MoveEnvironmentRequest struct {
 	// says the final copy fits, and the move fails without stopping
 	// anything if it never does.
 	MaxHold int `json:"max_hold,omitempty" minimum:"0" maximum:"600"`
+	// OverMemory moves the environment even when its services' memory
+	// limits don't fit what the target has unreserved.
+	OverMemory bool `json:"over_memory,omitempty"`
 }
 
 // DefaultMaxHold is a move's hold budget when the request sets none, in

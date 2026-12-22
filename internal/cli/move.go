@@ -20,7 +20,7 @@ func newEnvironmentMoveCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var to string
 	var hold int
-	var status, detach, yes bool
+	var status, detach, yes, overMemory bool
 	cmd := &cobra.Command{
 		Use:   "move [<environment>] --to <server> [--detach] [--yes] | --status",
 		Short: "Move an environment to another server",
@@ -37,6 +37,10 @@ copy and are checked, and the new server starts: no write is lost, and
 callers see a slow answer rather than an error. A move whose data keeps
 changing too fast for that fails before anything stops. A failure before
 the switch rolls back and leaves the environment where it was.
+
+Memory is counted by the services' limits, not by what they use.
+--over-memory moves past that check, for a server whose services use far
+less than their limits; if they do fill it, the kernel stops some of them.
 
 Domains Dock routes through Cloudflare follow by themselves; the old server
 forwards the rest while it is there, and the move lists the DNS records to
@@ -80,7 +84,7 @@ environment's lock applies.`,
 				}
 				defer w.close()
 			}
-			m, err := send[apitypes.EnvironmentMove](ctx, s, http.MethodPost, path, apitypes.MoveEnvironmentRequest{To: to, MaxHold: hold})
+			m, err := send[apitypes.EnvironmentMove](ctx, s, http.MethodPost, path, apitypes.MoveEnvironmentRequest{To: to, MaxHold: hold, OverMemory: overMemory})
 			if err != nil {
 				return err
 			}
@@ -110,6 +114,7 @@ environment's lock applies.`,
 	f.add(cmd, needEnvironment)
 	cmd.Flags().StringVar(&to, "to", "", "the server to move to (see dock server list)")
 	cmd.Flags().IntVar(&hold, "max-hold", 0, "longest the move may hold requests, in seconds (default 30)")
+	cmd.Flags().BoolVar(&overMemory, "over-memory", false, "move even when the services' memory limits don't fit the server's unreserved memory")
 	cmd.Flags().BoolVar(&status, "status", false, "show the running or latest move instead of starting one")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	addDetachFlag(cmd, &detach)
