@@ -20,7 +20,7 @@ var _ scans.Host = scansHost{}
 
 func (h scansHost) Runtime(serverID int64) node.Runtime   { return h.c.connected(serverID) }
 func (h scansHost) DiskFull(serverID int64) bool          { return h.c.diskFull(serverID) }
-func (h scansHost) CanBuild(s store.Server) bool          { return h.c.canBuild(s) }
+func (h scansHost) CanBuild(s store.Server) bool          { return h.c.builders.CanBuild(s) }
 func (h scansHost) Registry() bool                        { return h.c.reg != nil }
 func (h scansHost) RegistryRef(ref, digest string) string { return h.c.registryRef(ref, digest) }
 func (h scansHost) DockNamed(ref string) bool             { return h.c.dockNamed(ref) }

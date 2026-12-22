@@ -164,7 +164,7 @@ func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string 
 }
 
 func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string {
-	anyBuilder := slices.ContainsFunc(servers, c.canBuild)
+	anyBuilder := slices.ContainsFunc(servers, c.builders.CanBuild)
 	prod, nonProd := false, false
 	for s := range c.scans.Roles(servers) {
 		prod, nonProd = prod || s.ScansProduction, nonProd || s.ScansNonProduction
@@ -477,7 +477,7 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 	prod, nonProd := c.scans.Kinds(servers)
 	switch {
 	case !out.Enabled:
-	case len(out.Builders) == 0 && !slices.ContainsFunc(servers, c.canBuild):
+	case len(out.Builders) == 0 && !slices.ContainsFunc(servers, c.builders.CanBuild):
 		out.Waiting = "No server builds images, and only builders scan"
 	case len(out.Builders) == 0:
 		out.Waiting = "No builder scans images; let one with `dock server update NAME --scans all`"

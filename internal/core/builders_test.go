@@ -96,7 +96,7 @@ func TestBuilderScopes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _, err = h.c.builderFor(h.ctx, srv, e)
+		_, _, err = h.c.builders.Pick(h.ctx, srv, e.public())
 		return err
 	}
 	only := []apitypes.BuilderScope{{Org: "test", Project: "shop"}}
@@ -152,20 +152,20 @@ func TestNodeBuildCapsAdoptedOnce(t *testing.T) {
 	p.withRegistry(&fakeRegistry{})
 	id := p.ids["homelab"]
 	p.nodes.add(id, lab, remote.Hello{Protocol: remote.BuilderCapsProtocol - 1, Ingress: remote.IngressDirect, Builder: true})
-	p.c.configureBuilder(p.ctx, id)
+	p.c.builders.Configure(p.ctx, id)
 	if srv, _ := p.store.GetServer(p.ctx, id); !srv.BuildFromFile {
 		t.Fatal("an old node's caps were taken without it reporting them")
 	}
 	waitOps(t, lab, "configure builder parallel=1")
 	p.nodes.add(id, lab, remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressDirect, Builder: true, BuildMemoryMB: 4096, BuildCPUs: 3})
-	p.c.configureBuilder(p.ctx, id)
+	p.c.builders.Configure(p.ctx, id)
 	srv, _ := p.store.GetServer(p.ctx, id)
 	if srv.BuildFromFile || srv.BuildMemoryMb != 4096 || srv.BuildCpus != 3 {
 		t.Fatalf("after a hello with caps: %+v", srv)
 	}
 	waitOps(t, lab, "configure builder parallel=1 memory=4096 cpus=3")
 	p.nodes.add(id, lab, remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressDirect, Builder: true, BuildMemoryMB: 1024})
-	p.c.configureBuilder(p.ctx, id)
+	p.c.builders.Configure(p.ctx, id)
 	if srv, _ := p.store.GetServer(p.ctx, id); srv.BuildMemoryMb != 4096 {
 		t.Fatalf("the file won again: %d MB", srv.BuildMemoryMb)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/builders"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -248,10 +249,10 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 		return apitypes.Server{}, invalid("only builders scan images (they have the network the vulnerability database downloads through); make %s one with `dock server update %s --builder`", srv.Name, srv.Name)
 	}
 	if n := req.ParallelBuilds; n != nil && int64(*n) != settings.ParallelBuilds {
-		if *n < 1 || *n > maxParallelBuilds {
-			return apitypes.Server{}, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", maxParallelBuilds)
+		if *n < 1 || *n > builders.MaxParallel {
+			return apitypes.Server{}, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", builders.MaxParallel)
 		}
-		if v, old := c.tooOldToParallel(srv); old && *n > 1 {
+		if v, old := c.builders.TooOldToParallel(srv); old && *n > 1 {
 			return apitypes.Server{}, invalid("server %s runs dock %s, which builds one at a time; upgrade dock on it first", srv.Name, v)
 		}
 		settings.ParallelBuilds = int64(*n)
@@ -326,7 +327,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 		}
 		after := srv
 		after.Builder, after.ScansProduction, after.ScansNonProduction = settings.Builder, settings.ScansProduction, settings.ScansNonProduction
-		c.builderChanged(ctx, srv, after)
+		c.builders.Changed(ctx, srv, after)
 		if srv.Local && settings.BaseDomain != srv.BaseDomain {
 			c.publicSitesChanged(ctx)
 			c.statusPagesChanged(ctx)

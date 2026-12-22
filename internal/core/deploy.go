@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/builders"
 	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
@@ -435,7 +436,7 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 
 func (d *deployment) build(ctx context.Context) (string, error) {
 	c, ref := d.c, d.rel.ImageRef
-	builder, brt, err := c.builderFor(ctx, d.server, d.ss.envScope)
+	builder, brt, err := c.builders.Pick(ctx, d.server, d.ss.envScope.public())
 	if err != nil {
 		return "", step(apitypes.CodeBuildFailed, "%w", err)
 	}
@@ -457,8 +458,8 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		}
 		defer release()
 	}
-	ticket, ahead := c.builds.join(builder.ID, d.rel.ID, d.ss.project.OrgID)
-	unlock := func() { c.builds.leave(ticket) }
+	ticket, ahead := c.builders.Slots.Join(builder.ID, d.rel.ID, d.ss.project.OrgID)
+	unlock := func() { c.builders.Slots.Leave(ticket) }
 	defer unlock()
 	if ahead > 0 {
 		if ahead == 1 {
@@ -467,9 +468,9 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 			d.event(ctx, fmt.Sprintf("Waiting for %d other builds on %s to finish", ahead, where))
 		}
 
-		wait := stalledPhase{what: "waiting for other builds on " + where, limit: time.Duration(ahead) * buildTimeout(builder), code: apitypes.CodeBuildFailed,
+		wait := stalledPhase{what: "waiting for other builds on " + where, limit: time.Duration(ahead) * builders.Timeout(builder), code: apitypes.CodeBuildFailed,
 			hint: "the build before it didn't end"}
-		if err := d.within(ctx, wait, func(ctx context.Context) error { return c.builds.wait(ctx, ticket) }); err != nil {
+		if err := d.within(ctx, wait, func(ctx context.Context) error { return c.builders.Slots.Wait(ctx, ticket) }); err != nil {
 			return "", err
 		}
 	}
@@ -499,7 +500,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	} else {
 		d.event(ctx, "Building "+ref)
 	}
-	timeout := buildTimeout(builder)
+	timeout := builders.Timeout(builder)
 	bctx, cancel := context.WithTimeout(ctx, timeout)
 	built, err := brt.Build(bctx, req)
 	cancel()
