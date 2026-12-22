@@ -1,7 +1,7 @@
 # Organizations
 
 An organization owns projects, members, tokens and settings. One person
-can belong to several and switch between them in the top bar's switcher
+can belong to several and switch between them in the menu's switcher
 or with `dock org use`. Servers are the operators': an organization says
 whether an environment is production or not, and Dock places it.
 
@@ -99,5 +99,5 @@ stopped. See [Agents](agents.md).
 
 ## Activity
 
-The top bar's **Activity** lists every change in the organization, by
+The menu's **Activity** lists every change in the organization, by
 whom (`dock audit`). Opened from a project, it shows that project's.

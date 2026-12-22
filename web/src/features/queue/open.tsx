@@ -61,11 +61,12 @@ export function countText(active: number, waiting: number) {
 }
 
 /**
- * The top bar's count of the org's releases deploying and waiting: shown
- * only while there are some, and it opens the panel. The queue is read
+ * The count of the org's releases deploying and waiting, in the top bar
+ * or as a `row` of the side menu: shown only while there are some, and it
+ * opens the panel. The queue is read
  * once and kept live by events (data.ts), so the count never polls.
  */
-export function DeployCount() {
+export function DeployCount({ row }: { row?: boolean }) {
   const { data } = useQuery(queueQuery(false));
   const shown = useQueueOpen();
   const { active, waiting } = queueCount(data);
@@ -76,9 +77,12 @@ export function DeployCount() {
       aria-expanded={shown}
       title="What deploys and what waits for a builder"
       onClick={() => (shown ? closeQueue() : openQueue())}
-      className="flex min-h-[28px] items-center gap-2 rounded-ctl border border-line px-2.5 text-sec hover:border-edge hover:text-fg aria-expanded:bg-sel aria-expanded:text-fg"
+      className={`aria-expanded:bg-sel aria-expanded:text-fg ${row ? "nav-row" : "flex min-h-[28px] items-center gap-2 rounded-ctl border border-line px-2.5 text-sec hover:border-edge hover:text-fg"}`}
     >
-      <span aria-hidden className="size-[7px] rounded-full bg-warn" />
+      <span
+        aria-hidden
+        className={`size-[7px] rounded-full bg-warn ${row ? "mx-1" : ""}`}
+      />
       <span className="hidden sm:inline">{countText(active, waiting)}</span>
       <span className="sm:hidden">
         {active + waiting}

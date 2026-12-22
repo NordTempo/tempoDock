@@ -429,10 +429,10 @@
 
   /*
    * The height of the shell's sticky stack (Shell.tsx), which every
-   * sticky page bar and the sidebar sit under: the org's top bar (option
-   * 3), plus the not-live strip under it while it shows
-   * (shell/NotLive.tsx) and the public demo's strip above it (Shell.tsx,
-   * ADR 0100); the console has no top bar, sign-in no stack. Each has a
+   * sticky page bar and the side menu sit under: the top bar that stands in
+   * for the menu on narrow screens, the not-live strip under it while it
+   * shows (shell/NotLive.tsx) and the public demo's strip above it
+   * (Shell.tsx, ADR 0100); the console has no top bar. Each has a
    * fixed height so the offsets stay exact.
    */
   :root {
@@ -446,8 +446,10 @@
   html:has(.demo-bar) {
     --demo-bar: 30px;
   }
-  html:has(.app-shell) {
-    --shell-top: calc(52px + var(--not-live) + var(--demo-bar));
+  @media (width < 64rem) {
+    html:has(.app-shell) {
+      --shell-top: calc(52px + var(--not-live) + var(--demo-bar));
+    }
   }
 
   /*

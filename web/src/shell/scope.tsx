@@ -34,7 +34,7 @@ export const projectSearch = (
  * The project the page is about, read from the address alone: the path's
  * on a project's pages, else ?project= on a scoped view and the pages
  * under it. Links to a scoped view pass it on, so the project follows
- * from page to page until ScopeChip's ✕ widens to every project. `here`
+ * from page to page until ScopeRow's ✕ widens to every project. `here`
  * is the page itself when ?project= narrows it, `view` the scoped view it
  * belongs to.
  */
@@ -50,24 +50,24 @@ export function useProjectScope() {
 }
 
 /**
- * The project in the top bar, on its pages and on the views narrowed to
- * it: its name opens it, ✕ widens to every project. Small screens have
- * the view's own ProjectPicker instead.
+ * The project the page is about, under Projects in the side menu, on its
+ * pages and on the views narrowed to it: its name opens it, ✕ widens to
+ * every project. Small screens have the view's own ProjectPicker instead.
  */
-export function ScopeChip() {
+export function ScopeRow() {
   const org = useOrg();
   const scope = useProjectScope();
   if (!scope) return null;
   const { project, view, here } = scope;
   return (
-    <span className="mr-1 hidden min-h-[28px] items-center rounded-ctl border border-edge lg:flex">
+    <span className="nav-row py-0 pr-1 pl-[31px]">
       <Link
         to="/$org/$project"
         params={{ org, project }}
         title={`Open ${project}`}
-        className="flex min-h-[26px] items-center gap-1.5 pl-2.5 hover:underline"
+        className="block min-w-0 flex-1 truncate py-1.5"
       >
-        <span className="max-w-[160px] truncate">{project}</span>
+        {project}
       </Link>
       <Link
         to={here ?? view ?? "/$org"}
@@ -90,7 +90,7 @@ export function ScopeChip() {
 
 /**
  * A scoped view's project filter. Wide screens hide it once a project is
- * picked: ScopeChip shows that one in the top bar, with the way out.
+ * picked: ScopeRow shows that one in the menu, with the way out.
  */
 export function ProjectPicker({
   to,
