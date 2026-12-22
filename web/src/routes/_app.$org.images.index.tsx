@@ -1,4 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  retainSearchParams,
+} from "@tanstack/react-router";
 import { useState } from "react";
 import { AlertSetupHint } from "../features/alerts/SetupHint";
 import {
@@ -22,22 +26,25 @@ import {
   updateTargets,
 } from "../features/images/UpdateMany";
 import { useOrg } from "../shell/location";
+import { ProjectPicker, projectSearch } from "../shell/scope";
 import { ago, day, plural, since } from "../ui/format";
 import { Icon } from "../ui/icons";
 import { Button, Page, PageBar, Panel } from "../ui/kit";
 
 // The org's images in use (ADR 0074, mock I1): one row per image however
 type Show = "vulnerable" | "updates" | "unscanned";
-type Search = { everywhere?: true; show?: Show };
+type Search = { project?: string; everywhere?: true; show?: Show };
 
 export const Route = createFileRoute("/_app/$org/images/")({
   validateSearch: (s: Record<string, unknown>): Search => ({
+    ...projectSearch(s),
     everywhere: s.everywhere === true || s.everywhere === "1" || undefined,
     show:
       s.show === "vulnerable" || s.show === "updates" || s.show === "unscanned"
         ? s.show
         : undefined,
   }),
+  search: { middlewares: [retainSearchParams(["project"])] },
   loaderDeps: ({ search }) => ({ everywhere: !!search.everywhere }),
   loader: ({ context: { queryClient }, deps }) =>
     queryClient.ensureQueryData(imageQueries.list(!deps.everywhere)),
@@ -55,7 +62,11 @@ function Images() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { images: all, database_built } = useImages(!search.everywhere);
-  const images = all ?? [];
+  const images = (all ?? []).flatMap((i) => {
+    if (!search.project) return [i];
+    const used_by = i.used_by?.filter((u) => u.project === search.project);
+    return used_by?.length ? [{ ...i, used_by }] : [];
+  });
   const [shown, setShown] = useState(CAP);
   const counts = {
     all: images.length,
@@ -109,6 +120,7 @@ function Images() {
       />
       <Page gap="gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <ProjectPicker to="/$org/images" project={search.project} />
           <span className="seg">
             <button
               type="button"

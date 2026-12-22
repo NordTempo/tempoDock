@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
+import { useProjectScope } from "../../shell/scope";
 import { ago } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Menu, menuItem } from "../../ui/kit";
@@ -11,28 +12,34 @@ import {
   type ErrorList,
   useErrors,
 } from "./data";
-import { ignoreSpan, lastDay, spikeText, stateText } from "./parts";
+import { ignoreSpan, lastDay, seenIn, spikeText, stateText } from "./parts";
 
 /**
- * A service's error issues as one list (its Errors tab): new and
- * regressed first, then the busiest of the last 24 hours.
+ * A service's error issues as one list (Monitor's Errors view): new and
+ * regressed first, then the busiest of the last 24 hours; with `during`,
+ * only those seen in that stretch of time (ms).
  */
 export function ErrorsView({
   filter,
+  during,
   onFilter,
 }: {
   filter: ErrorFilter;
+  during?: readonly [from: number, to: number];
   onFilter: (next: ErrorFilter) => void;
 }) {
   const list = useErrors(filter);
-  const issues = list.issues ?? [];
+  const all = list.issues ?? [];
+  const issues = all.filter((i) => seenIn(i, during));
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {issues.length === 0 ? (
         <p className="text-mut">
-          {filter.all
-            ? "No errors seen."
-            : "No open errors. New ones show here as they happen."}
+          {all.length > 0
+            ? `No errors seen in this time, ${all.length} outside it.`
+            : filter.all
+              ? "No errors seen."
+              : "No open errors. New ones show here as they happen."}
         </p>
       ) : (
         <IssueTable issues={issues} withService={!filter.service} />
@@ -194,65 +201,67 @@ export function ErrorsPicker({
     .filter((f) => f.project === filter.project)
     .sort((a, b) => b.new - a.new || b.issues - a.issues);
   const withEnv = envs.length > 1 && !filter.environment;
-  if (facets.length === 0) return null;
+  if (facets.length === 0 && !filter.project) return null;
   return (
     <span className="flex flex-wrap items-center gap-1 text-xs">
-      <Segment
-        label="Project"
-        text={filter.project ?? "All projects"}
-        on={!!filter.project}
-        items={[
-          {
-            key: "",
-            text: "All projects",
-            facets: inEnv,
-            on: !filter.project,
-            next: { ...filter, project: undefined, service: undefined },
-          },
-          ...projects.map((p) => ({
-            key: p,
-            text: p,
-            facets: inEnv.filter((f) => f.project === p),
-            on: filter.project === p,
-            next: { ...filter, project: p, service: undefined },
-          })),
-        ]}
-        onPick={onFilter}
-      />
-      {filter.project && (
-        <>
+      <span className={filter.project ? "contents lg:hidden" : "contents"}>
+        <Segment
+          label="Project"
+          text={filter.project ?? "All projects"}
+          on={!!filter.project}
+          items={[
+            {
+              key: "",
+              text: "All projects",
+              facets: inEnv,
+              on: !filter.project,
+              next: { ...filter, project: undefined, service: undefined },
+            },
+            ...projects.map((p) => ({
+              key: p,
+              text: p,
+              facets: inEnv.filter((f) => f.project === p),
+              on: filter.project === p,
+              next: { ...filter, project: p, service: undefined },
+            })),
+          ]}
+          onPick={onFilter}
+        />
+        {filter.project && (
           <span aria-hidden className="text-faint">
             /
           </span>
-          <Segment
-            label="Service"
-            text={filter.service ?? "All services"}
-            on={!!filter.service}
-            items={[
-              {
-                key: "",
-                text: "All services",
-                facets: services,
-                on: !filter.service,
-                next: { ...filter, service: undefined },
+        )}
+      </span>
+      {filter.project && (
+        <Segment
+          label="Service"
+          text={filter.service ?? "All services"}
+          on={!!filter.service}
+          items={[
+            {
+              key: "",
+              text: "All services",
+              facets: services,
+              on: !filter.service,
+              next: { ...filter, service: undefined },
+            },
+            ...services.map((f) => ({
+              key: `${f.environment}/${f.service}`,
+              text: withEnv ? `${f.service} · ${f.environment}` : f.service,
+              facets: [f],
+              on:
+                filter.service === f.service &&
+                (!filter.environment || filter.environment === f.environment),
+              next: {
+                ...filter,
+                service: f.service,
+                environment: filter.environment ?? f.environment,
               },
-              ...services.map((f) => ({
-                key: `${f.environment}/${f.service}`,
-                text: withEnv ? `${f.service} · ${f.environment}` : f.service,
-                facets: [f],
-                on:
-                  filter.service === f.service &&
-                  (!filter.environment || filter.environment === f.environment),
-                next: {
-                  ...filter,
-                  service: f.service,
-                  environment: filter.environment ?? f.environment,
-                },
-              })),
-            ]}
-            onPick={onFilter}
-          />
-        </>
+            })),
+          ]}
+          onPick={onFilter}
+        />
       )}
       {envs.length > 1 && (
         <Segment
@@ -354,6 +363,7 @@ function IssueRow({
   withService: boolean;
 }) {
   const org = useOrg();
+  const scope = useProjectScope()?.project;
   const day = lastDay(i);
   const where = `${i.project}/${i.service}`;
   const state = i.spike ? "spiking" : i.state;
@@ -368,6 +378,7 @@ function IssueRow({
       <Link
         to="/$org/errors/$id"
         params={{ org, id: String(i.id) }}
+        search={{ project: scope }}
         className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left text-fg no-underline hover:bg-hover`}
       >
         <span className={`text-xs max-sm:hidden ${tone}`}>

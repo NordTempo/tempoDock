@@ -5,7 +5,7 @@ import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Act } from "../../ui/kit";
 import { openDeploy } from "../deploy/start";
-import { Row } from "../service/Attention";
+import { AttentionRow as Row } from "../service/AttentionRow";
 import type { ImageScan } from "./data";
 import { Kev, total, WorstCounts, worstFixSentence } from "./parts";
 import { movedTag, UpdateImage } from "./UpdateImage";
@@ -39,6 +39,7 @@ export function VulnRow({
         navigate({
           to: "/$org/images/$id",
           params: { org, id: String(scan.id) },
+          search: { project: ref.project },
         }),
     },
   ]);
@@ -67,6 +68,7 @@ export function VulnRow({
           <Link
             to="/$org/images/$id"
             params={{ org, id: String(scan.id) }}
+            search={{ project: ref.project }}
             className="btn sm"
           >
             See all {total(scan)} <kbd>V</kbd>

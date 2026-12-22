@@ -13,7 +13,7 @@ import {
   useBuildLog,
   useServiceLogs,
 } from "../../data/live";
-import { useReleases, useService } from "../../data/queries";
+import { useReleaseHistory, useService } from "../../data/queries";
 import type { LogLine, ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { clockSec, since } from "../../ui/format";
@@ -24,10 +24,11 @@ import {
   useResizeObserver,
 } from "../../ui/hooks";
 import { CopyButton } from "../../ui/kit";
-import { servingState } from "../../ui/status";
-import { LogChart } from "./LogChart";
+import { releaseState, servingState } from "../../ui/status";
+import { releaseAt } from "../monitor/signals";
 import { carryLevels, type LogLevel, logLevel, namedLevel } from "./logLevel";
 import { type ParsedLog, parseLog } from "./logParse";
+import { wentLive } from "./releaseMarkers";
 
 export type LogFilter = {
   /** A release's output; null follows the active release. */
@@ -42,13 +43,11 @@ export type LogFilter = {
   follow: boolean;
   /** Lines of backlog to start with; 0 for all (`dock logs -n`). */
   tail: number;
-  /** Only lines newer than this: 10m, 1h, 24h (`dock logs --since`). */
-  since: string;
   /**
-   * Only the loaded lines in this window (ms, the end exclusive), picked
-   * by dragging over the chart; null for all of them.
+   * Every line of this stretch of time (ms, the end exclusive) instead of
+   * the newest ones; null follows the output.
    */
-  range: readonly [from: number, to: number] | null;
+  during: readonly [from: number, to: number] | null;
 };
 
 export const noFilter: LogFilter = {
@@ -58,12 +57,10 @@ export const noFilter: LogFilter = {
   query: "",
   follow: true,
   tail: 500,
-  since: "",
-  range: null,
+  during: null,
 };
 
 const tails = [100, 500, 2000, 0];
-const sinces = ["", "10m", "1h", "6h", "24h"];
 const levels = [
   [null, "All"],
   ["warn", "Warn"],
@@ -91,7 +88,6 @@ type Row = {
   stream: string;
   level: LogLevel;
   log: ParsedLog;
-  at: number | null;
 };
 
 const read = new WeakMap<LogLine, Row>();
@@ -106,7 +102,6 @@ function rowOf(line: LogLine): Row {
       stream: line.stream,
       level: named === undefined ? logLevel(line.text) : named,
       log,
-      at: line.time ? Date.parse(line.time) : null,
     };
     read.set(line, row);
   }
@@ -141,18 +136,12 @@ function matcher(query: string): (text: string) => boolean {
 const toEnd = () =>
   window.scrollTo({ top: document.documentElement.scrollHeight });
 
-function stuckBottom(el: HTMLElement | null) {
-  if (!el) return 0;
-  const top = Number.parseFloat(getComputedStyle(el).top);
-  return (Number.isNaN(top) ? 0 : top) + el.offsetHeight;
-}
-
 /**
- * The logs tab: release tabs (the deploy in flight, the serving release,
- * the build), a picker for earlier releases whose output was kept, a text
- * or /regex/ filter and a level switch over a volume chart and a table of
- * lines split into time, level, message and fields (a click opens every
- * field). The window scrolls it: following keeps the newest line in view,
+ * A service's logs: a switch between the deploy in flight, the serving
+ * release and the build, a picker for earlier releases whose output was
+ * kept, a text or /regex/ filter and a level switch over a table of lines
+ * split into time, level, message and fields (a click opens every field).
+ * The window scrolls it: following keeps the newest line in view,
  * scrolling up pauses that and scrolling to the end resumes it.
  */
 export function LogsPane({
@@ -168,13 +157,9 @@ export function LogsPane({
   cli: string;
 }) {
   const { service, deploying } = useService(ref);
-  const releases = useReleases(ref);
+  const releases = useReleaseHistory(ref);
   const input = useRef<HTMLInputElement>(null);
-  const controls = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const foot = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [seen, setSeen] = useState<readonly [number, number] | null>(null);
 
   const active = service.active_release ?? null;
   const release =
@@ -184,11 +169,19 @@ export function LogsPane({
       : (deploying?.number ?? active));
   const liveNumber = deploying?.number ?? active;
   const live = release === active || release === deploying?.number;
-  const app = useServiceLogs(ref, filter.build ? null : release, {
-    tail: filter.tail,
-    since: filter.since || undefined,
-    follow: live,
-  });
+  const during = filter.build ? null : filter.during;
+  const app = useServiceLogs(
+    ref,
+    filter.build ? null : release,
+    during
+      ? {
+          tail: 0,
+          since: new Date(during[0]).toISOString(),
+          until: new Date(during[1]).toISOString(),
+          follow: false,
+        }
+      : { tail: filter.tail, follow: live },
+  );
   const earlier = releases.filter(
     (r) =>
       r.number !== active &&
@@ -197,8 +190,7 @@ export function LogsPane({
   );
   const build = useBuildLog(ref, filter.build ? release : null);
   const stream: LogStream = filter.build ? build : app;
-  const range = filter.build ? null : filter.range;
-  const followable = (live || filter.build) && !range;
+  const followable = (live || filter.build) && !during;
 
   useShortcuts([
     {
@@ -218,15 +210,13 @@ export function LogsPane({
     for (const [i, plain] of read.entries()) {
       if (matches && !matches(plain.text)) continue;
       const row = withLevel(plain, levels[read.length - 1 - i] ?? null);
-      if (range && (row.at === null || row.at < range[0] || row.at >= range[1]))
-        continue;
       counts.all++;
       if (row.level) counts[row.level]++;
       if (filter.level && row.level !== filter.level) continue;
       if (out.length < VISIBLE) out.push(row);
     }
     return { shown: out.reverse(), counts };
-  }, [stream.lines, filter.level, filter.query, range]);
+  }, [stream.lines, filter.level, filter.query]);
 
   const [mark, setMark] = useState<string | undefined>();
   if (useChanged(filter.follow))
@@ -236,27 +226,15 @@ export function LogsPane({
   const evicted = mark !== undefined && markAt < 0;
   const fresh = evicted ? stream.lines.length : Math.max(markAt, 0);
 
-  const outline = () => {
-    const rows = body.current?.querySelectorAll<HTMLElement>("tr[data-at]");
-    if (!rows?.length) return setSeen(null);
-    const top = stuckBottom(controls.current);
-    const bottom = window.innerHeight - (foot.current?.offsetHeight ?? 0);
-    const first = Math.min(firstBelow(rows, top), rows.length - 1);
-    const last = Math.max(first, firstBelow(rows, bottom) - 1);
-    const from = Number(rows[first]?.dataset.at);
-    const to = Number(rows[last]?.dataset.at);
-    setSeen((was) => (was?.[0] === from && was[1] === to ? was : [from, to]));
-  };
   const settled = useRef(0);
   const settleNow = useEffectEvent(() => {
     settled.current = 0;
     if (filter.follow && followable) toEnd();
-    outline();
   });
   const settle = useEffectEvent(() => {
     settled.current ||= requestAnimationFrame(() => settleNow());
   });
-  const pane = useResizeObserver<HTMLDivElement>(settle, body);
+  const pane = useResizeObserver<HTMLDivElement>(settle);
   const [shownAt, setShownAt] = useState(0);
   if (useChanged(shown)) setShownAt((n) => n + 1);
   const linesChanged = useCallback((el: HTMLSpanElement | null) => {
@@ -280,7 +258,6 @@ export function LogsPane({
         if (followable && atEnd !== filter.follow) {
           onFilter({ ...filter, follow: atEnd });
         }
-        outline();
       });
     },
     { passive: true },
@@ -292,18 +269,6 @@ export function LogsPane({
     settled.current = 0;
   });
 
-  const jump = (at: number) => {
-    const row = [
-      ...(body.current?.querySelectorAll<HTMLElement>("tr[data-at]") ?? []),
-    ].find((r) => Number(r.dataset.at) >= at);
-    if (!row) return;
-    window.scrollTo({
-      top:
-        row.getBoundingClientRect().top +
-        window.scrollY -
-        stuckBottom(controls.current),
-    });
-  };
   const toggle = useCallback(
     (key: string) =>
       setOpen((was) => {
@@ -332,9 +297,28 @@ export function LogsPane({
       : []),
   ];
 
+  const started =
+    during &&
+    wentLive(releases).find(
+      (l) => l.release.number === release && l.t > during[0] && l.t < during[1],
+    );
+  const earlierHere =
+    during && started && releaseAt(releases, [during[0], started.t]);
   const note =
-    !live && !filter.build ? (
-      <div className="text-faint">Release {release}, kept history</div>
+    started && earlierHere ? (
+      <div className="font-sans text-mut">
+        r{release} went live {clockSec(new Date(started.t).toISOString())}.
+        Before that it was r{earlierHere.number}:{" "}
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => onFilter({ ...filter, release: earlierHere.number })}
+        >
+          Show r{earlierHere.number}'s lines
+        </button>
+      </div>
+    ) : !live && !filter.build ? (
+      <div className="text-mut">Release {release}, kept history</div>
     ) : null;
   const empty = stream.error ? (
     service.stopped_at && release === active && !filter.build ? (
@@ -352,7 +336,7 @@ export function LogsPane({
         ? "Not deployed yet."
         : stream.live
           ? "Waiting for output."
-          : filter.query || filter.level || range
+          : filter.query || filter.level || during
             ? "No lines match."
             : "No output."}
     </div>
@@ -360,10 +344,7 @@ export function LogsPane({
 
   return (
     <div ref={pane} className="flex flex-1 flex-col">
-      <div
-        ref={controls}
-        className="z-[5] border-b border-line bg-page md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px))]"
-      >
+      <div className="z-[5] border-b border-line bg-page md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px)+var(--monitor-stuck,0px))]">
         <div className="mx-auto w-full max-w-page px-4 sm:px-7">
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 py-2.5">
             <fieldset aria-label="Source" className="seg font-mono text-2xs">
@@ -376,7 +357,10 @@ export function LogsPane({
                     onFilter({
                       ...filter,
                       build: false,
-                      release: tab.n === active && !deploying ? null : tab.n,
+                      release:
+                        tab.n === active && !deploying && !during
+                          ? null
+                          : tab.n,
                     })
                   }
                 >
@@ -399,7 +383,11 @@ export function LogsPane({
                 onChange={(e) =>
                   onFilter({
                     ...filter,
-                    release: e.target.value ? Number(e.target.value) : null,
+                    release: e.target.value
+                      ? Number(e.target.value)
+                      : during
+                        ? liveNumber
+                        : null,
                   })
                 }
                 className="field min-h-[24px] py-0.5 font-mono text-2xs"
@@ -409,7 +397,7 @@ export function LogsPane({
                 </option>
                 {earlier.map((r) => (
                   <option key={r.number} value={r.number}>
-                    r{r.number} {r.status}{" "}
+                    r{r.number} {releaseState(r.status).label}{" "}
                     {since(r.finished_at ?? r.created_at)}
                   </option>
                 ))}
@@ -445,53 +433,22 @@ export function LogsPane({
                 </button>
               ))}
             </fieldset>
-            {range && (
-              <button
-                type="button"
-                aria-label={`Lines from ${clockSec(new Date(range[0]).toISOString())} to ${clockSec(new Date(range[1]).toISOString())}: show every line again`}
-                title="Show every line again"
-                onClick={() =>
-                  onFilter({ ...filter, range: null, follow: true })
+            {!filter.build && !during && (
+              <select
+                aria-label="Backlog lines"
+                title={`dock logs -n; the view keeps the newest ${LOG_CAP}`}
+                value={filter.tail}
+                onChange={(e) =>
+                  onFilter({ ...filter, tail: Number(e.target.value) })
                 }
-                className="btn sm font-mono"
+                className="field min-h-[24px] py-0.5 text-xs"
               >
-                {clockSec(new Date(range[0]).toISOString())} to{" "}
-                {clockSec(new Date(range[1]).toISOString())} ×
-              </button>
-            )}
-            {!filter.build && (
-              <span className="flex items-center gap-1.5 text-xs text-sec">
-                <select
-                  aria-label="Backlog lines"
-                  title={`dock logs -n; the view keeps the newest ${LOG_CAP}`}
-                  value={filter.tail}
-                  onChange={(e) =>
-                    onFilter({ ...filter, tail: Number(e.target.value) })
-                  }
-                  className="field min-h-[24px] py-0.5 text-xs"
-                >
-                  {tails.map((n) => (
-                    <option key={n} value={n}>
-                      {n ? `last ${n}` : "all lines"}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Since"
-                  title="dock logs --since"
-                  value={filter.since}
-                  onChange={(e) =>
-                    onFilter({ ...filter, since: e.target.value })
-                  }
-                  className="field min-h-[24px] py-0.5 text-xs"
-                >
-                  {sinces.map((s) => (
-                    <option key={s} value={s}>
-                      {s ? `since ${s}` : "any time"}
-                    </option>
-                  ))}
-                </select>
-              </span>
+                {tails.map((n) => (
+                  <option key={n} value={n}>
+                    {n ? `last ${n}` : "all lines"}
+                  </option>
+                ))}
+              </select>
             )}
             {followable && (
               <button
@@ -507,33 +464,20 @@ export function LogsPane({
               </button>
             )}
           </div>
-          {!filter.build && (
-            <>
-              <LogChart
-                lines={shown}
-                seen={seen}
-                onJump={jump}
-                onRange={(from, to) => {
-                  onFilter({ ...filter, range: [from, to], follow: false });
-                  window.scrollTo({ top: 0 });
-                }}
-              />
-              {shown.length > 0 && (
-                <table className="-mx-4 w-[calc(100%+2rem)] table-fixed sm:-mx-7 sm:w-[calc(100%+3.5rem)]">
-                  {cols}
-                  <thead>
-                    <tr>
-                      <th className="border-0 py-1.5 pl-4 sm:pl-7">Time</th>
-                      <th className="border-0 py-1.5">Level</th>
-                      <th className="border-0 py-1.5">Message</th>
-                      <th className="hidden border-0 py-1.5 sm:table-cell">
-                        Fields
-                      </th>
-                    </tr>
-                  </thead>
-                </table>
-              )}
-            </>
+          {!filter.build && shown.length > 0 && (
+            <table className="-mx-4 w-[calc(100%+2rem)] table-fixed sm:-mx-7 sm:w-[calc(100%+3.5rem)]">
+              {cols}
+              <thead>
+                <tr>
+                  <th className="border-0 py-1.5 pl-4 sm:pl-7">Time</th>
+                  <th className="border-0 py-1.5">Level</th>
+                  <th className="border-0 py-1.5">Message</th>
+                  <th className="hidden border-0 py-1.5 sm:table-cell">
+                    Fields
+                  </th>
+                </tr>
+              </thead>
+            </table>
           )}
         </div>
       </div>
@@ -574,10 +518,7 @@ export function LogsPane({
       )}
       <span key={shownAt} ref={linesChanged} hidden />
       <div className="flex-1" />
-      <div
-        ref={foot}
-        className="sticky bottom-0 border-t border-line bg-page text-xs text-mut"
-      >
+      <div className="sticky bottom-0 border-t border-line bg-page text-xs text-mut">
         <div className="relative mx-auto flex w-full max-w-page items-center gap-3.5 px-4 py-1.5 sm:px-7">
           {followable && !filter.follow && shown.length > 0 && (
             <button
@@ -606,20 +547,8 @@ export function LogsPane({
   );
 }
 
-function firstBelow(rows: NodeListOf<HTMLElement>, y: number) {
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const r = rows[mid];
-    if (r && r.getBoundingClientRect().bottom <= y) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
 const LogTableRow = memo(function LogTableRow({
-  row: { line, level, log, at },
+  row: { line, level, log },
   open,
   onToggle,
 }: {
@@ -639,7 +568,6 @@ const LogTableRow = memo(function LogTableRow({
   return (
     <>
       <tr
-        data-at={at ?? undefined}
         onClick={() =>
           getSelection()?.isCollapsed !== false && onToggle(line.key)
         }

@@ -68,7 +68,7 @@ export const useErrorChanges = () =>
   useQuery({
     queryKey: errorKeys.changes,
     queryFn: () => body(api.GET("/api/v1/errors/changes")),
-  }).data?.changes ?? 0;
+  }).data?.changes;
 
 /**
  * Moves your seen time to now: the nav's count goes to 0, and the next

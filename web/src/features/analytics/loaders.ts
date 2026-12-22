@@ -171,7 +171,7 @@ export type Vital = (typeof vitals)[number];
  * Redirects an old service analytics URL (…/web/analytics/vitals?site=…)
  * to its site's page in the Analytics area (ADR 0059): the site in its
  * search, or the first the service's hostnames count for; the area's list
- * without one. rest is the view below the site: "", "vitals", "funnels",
+ * narrowed to the project without one. rest is the view below the site: "", "vitals", "funnels",
  * "replays" or "replays/<id>".
  */
 export async function siteRedirect(
@@ -191,7 +191,11 @@ export async function siteRedirect(
         (s.hostnames ?? []).some((h) => h.service === ref.service),
     );
   if (!site)
-    throw redirect({ to: "/$org/analytics", params: { org: ref.org } });
+    throw redirect({
+      to: "/$org/analytics",
+      params: { org: ref.org },
+      search: { project: ref.project },
+    });
   const params = { org: ref.org, project: ref.project, site: site.name };
   const [view, replay] = rest.split("/");
   if (view === "replays" && replay)

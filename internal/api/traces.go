@@ -14,6 +14,8 @@ import (
 // TracesQuery picks a service's traces.
 type TracesQuery struct {
 	Range        apitypes.TraceRange `query:"range" enum:"1h,24h,7d" default:"24h" doc:"How far back, ending now"`
+	Since        time.Time           `query:"since" doc:"From this time (RFC 3339) instead of range"`
+	Until        time.Time           `query:"until" doc:"Up to this time (RFC 3339); default now"`
 	Release      int64               `query:"release" doc:"Only this release (number)"`
 	SinceRelease int64               `query:"since_release" doc:"Only this release (number) and later ones"`
 	Method       string              `query:"method" doc:"Only this HTTP method"`
@@ -37,7 +39,7 @@ func registerTraces(s *Server, a huma.API) {
 	}) (*out[apitypes.TraceList], error) {
 		q := in.TracesQuery
 		return reply(s.core.ListTraces(ctx, actor, in.ref(), core.TraceFilter{
-			Range: q.Range, Release: q.Release, SinceRelease: q.SinceRelease, Method: q.Method, Route: q.Route,
+			Range: q.Range, Since: q.Since, Until: q.Until, Release: q.Release, SinceRelease: q.SinceRelease, Method: q.Method, Route: q.Route,
 			Errors: q.Errors, SlowerThan: time.Duration(q.SlowerThanMS) * time.Millisecond, Slowest: q.Slowest, Limit: q.Limit,
 		}))
 	})

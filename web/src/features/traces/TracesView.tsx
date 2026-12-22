@@ -5,20 +5,17 @@ import {
   type TraceFilter,
   type TraceSummary,
   traceQuery,
-  traceRanges,
   tracesQuery,
 } from "../../data/traces";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { clockSec } from "../../ui/format";
 import { ErrorText } from "../../ui/kit";
-import { RequestsTools } from "../service/RequestsTools";
-import { RangeSwitch } from "../stats/parts";
 import { ms } from "./format";
 import { TracingOff } from "./TracingOff";
 import { INLINE_SPANS, SpanDetails, Waterfall } from "./Waterfall";
 
-// Requests' Traces view (ADR 0075, mock B): the service's traces, each
+// Monitor's Traces view (ADR 0075, mock B): the service's traces, each
 
 const kept = {
   sampled: "text-mut",
@@ -42,13 +39,6 @@ export function TracesView({
   if (list.tracing_off) return <TracingOff what="Traces" />;
   return (
     <section aria-label="Traces" className="flex flex-col gap-3">
-      <RequestsTools>
-        <RangeSwitch
-          value={filter.range ?? "24h"}
-          options={traceRanges}
-          onChange={(range) => onFilter({ ...filter, range })}
-        />
-      </RequestsTools>
       <div className="-ml-[9px] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <fieldset className="seg" aria-label="Order">
           <button
@@ -96,7 +86,7 @@ export function TracesView({
       </div>
       {list.traces.length === 0 ? (
         <p className="text-mut">
-          No traces in this range. Requests to the service's domains are traced
+          No traces in this time. Requests to the service's domains are traced
           while tracing is on, and apps with an OpenTelemetry SDK add their own
           spans.
         </p>
@@ -137,7 +127,7 @@ export function TracesView({
       )}
       {list.more && (
         <p className="text-xs text-faint">
-          More traces match; narrow the range or the filters.
+          More traces match; pick a shorter time or the filters.
         </p>
       )}
     </section>
@@ -248,7 +238,7 @@ function OpenTrace({
   const full = (
     <Link
       className="btn sm no-underline"
-      to="/$org/$project/$environment/$service/requests/traces/$trace"
+      to="/$org/$project/$environment/$service/monitor/traces/$trace"
       params={{ org, ...serviceRef, trace: summary.trace }}
       search={{ at: summary.start }}
     >

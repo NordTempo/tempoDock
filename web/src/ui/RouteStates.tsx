@@ -17,6 +17,7 @@ import { useMountEffect } from "./hooks";
 import { TabStrip } from "./TabStrip";
 
 const orgPages: Record<string, string> = {
+  activity: "Activity",
   alerts: "Alerts",
   analytics: "Analytics",
   audit: "Activity",
@@ -26,13 +27,12 @@ const orgPages: Record<string, string> = {
   inbox: "Inbox",
   requests: "Requests",
   settings: "Settings",
-  status: "Status",
+  status: "Status pages",
 };
 
 const settingsTitles: Record<string, string> = {
   general: "General",
   variables: "Variables",
-  activity: "Activity",
   members: "Members",
   groups: "Groups",
   roles: "Roles",
@@ -146,9 +146,7 @@ function shapeOf(path: string): {
   };
 }
 
-const pendingTabs = serviceTabs.filter(
-  (t) => t.label !== "Data" && t.label !== "Errors" && t.label !== "Requests",
-);
+const pendingTabs = serviceTabs.filter((t) => t.label !== "Data");
 
 /**
  * A page's frame while it loads, still (no shimmer), shaped by its

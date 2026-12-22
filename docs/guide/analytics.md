@@ -184,5 +184,5 @@ does the same. Cities are placed with the location database; a country
 none of whose cities it can place shows as one dot at its middle, for
 all its visitors.
 
-The top bar's **Analytics** has every site; a service's Requests tab
-shows its own site's visitors.
+The top bar's **Analytics** has every site; **Visitors** on a service's
+Overview opens its own.

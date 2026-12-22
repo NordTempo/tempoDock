@@ -1,12 +1,31 @@
 # Logs and errors
 
 What Dock shows about running services, and where it sends word when
-something breaks. Requests, traces and metrics have their own page,
+something breaks. Traces and app metrics have their own page,
 [Tracing](tracing.md); status pages theirs, [Status pages](status-pages.md).
+
+## Monitor
+
+A service's **Monitor** tab puts its signals on one time axis: requests,
+the share that failed (5xx), response time and CPU, or CPU and memory for
+a service with no domain. A line through them marks where each release
+went live, so a change in the numbers lines up with its cause.
+
+Drag over the charts to pick a time, or click a release's name for the
+time around it. With the keyboard, the arrows read a moment, and Shift
+with the arrows, then Enter, picks a stretch. Under the charts, **Logs**,
+**Requests**, **Traces** and **Errors** then show only that time, and the
+address keeps it, so a link opens the same view.
+
+The Overview has the same signals, each compared with before the newest
+release. When over 1% of requests fail since a release went live, and at
+least three times the share before it, the Overview says so, with the
+path that fails most and a rollback to the release before.
 
 ## Logs
 
-A service's **Logs** tab follows its output live: stdout and stderr, with
+**Logs**, the first view of a service's Monitor tab, follows its output
+live: stdout and stderr, with
 error lines marked. Pick a release to read an older one: when Dock
 replaces or removes a container it keeps its log, up to 64 MB per
 service (compressed) and 30 days.
@@ -14,6 +33,7 @@ service (compressed) and 30 days.
 ```sh
 dock logs -s web --follow                  # live, on to each new release
 dock logs -s web --grep timeout --since 1h # search
+dock logs -s web -n 0 --since 2026-11-17T14:00:00Z --until 2026-11-17T14:10:00Z  # one stretch of time
 dock logs -s web --release 41              # a release that no longer runs
 dock logs -s web --build                   # the newest build's log
 ```
@@ -69,7 +89,8 @@ dock logs drain remove http
 
 ## Errors
 
-**Errors** (the organization's view, and each service's tab) groups
+**Errors** (the organization's view, and a view of each service's
+Monitor tab) groups
 errors from three places into issues:
 
 | Source | Counted |
@@ -96,7 +117,9 @@ or for good.
 The organization's page shows what changed since you last looked (the
 last day on your first visit): new and regressed issues and spikes,
 newest first, between the releases that went live. The top bar counts
-them. Every other open issue folds into one line, and **Earlier** widens
+them. Opened from a project, it shows that project's and says how many
+changed elsewhere; they count as seen once no change is left out. Every
+other open issue folds into one line, and **Earlier** widens
 the window a day at a time.
 
 A deploy that fails opens issues for the errors its app logged, like a

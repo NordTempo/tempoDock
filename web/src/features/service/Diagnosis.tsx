@@ -198,7 +198,7 @@ export function Evidence({ d, ref }: { d: Diagnosis; ref: ServiceRef }) {
             <span className="text-mut">None around the failure</span>
           ) : (
             <Link
-              to="/$org/$project/$environment/$service/errors"
+              to="/$org/$project/$environment/$service/monitor/errors"
               params={{ org, ...ref }}
               className="text-info"
             >
@@ -212,7 +212,7 @@ export function Evidence({ d, ref }: { d: Diagnosis; ref: ServiceRef }) {
         {d.trace && (
           <Prop label="Failed trace">
             <Link
-              to="/$org/$project/$environment/$service/requests/traces/$trace"
+              to="/$org/$project/$environment/$service/monitor/traces/$trace"
               params={{ org, ...ref, trace: d.trace.id }}
               search={{ at: d.trace.at }}
               className="text-info"

@@ -96,4 +96,8 @@ stopped. See [Agents](agents.md).
 | DNS | Connections that create DNS records: Cloudflare (tunnels and redirects too, `dock cloudflare add`) and other providers (`dock dns add`) |
 | Registries | Credentials for private images (`dock registry login`) |
 | Data access | Who can read or change databases' data, from groups and grants (`dock group grant`, `dock grant`) |
-| Activity | Every change, by whom (`dock audit`) |
+
+## Activity
+
+The top bar's **Activity** lists every change in the organization, by
+whom (`dock audit`). Opened from a project, it shows that project's.

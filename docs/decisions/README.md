@@ -87,7 +87,7 @@ decided.
 | [0059](0059-analytics-area-and-slimmer-service-page.md) | An Analytics area, a slimmer service page, project settings and uptime checks that set themselves up | accepted; superseded in part by [0076](0076-service-page-in-nine-tabs.md) |
 | [0060](0060-invite-links-signed-out.md) | Invite links work signed out, with a sign-up step | accepted; amended by [0065](0065-sign-in-is-the-platforms.md), [0079](0079-dock-sends-its-own-email.md) |
 | [0061](0061-one-restore-model.md) | One restore model: restore points, a restored service, and switching to it | accepted; amended by [0093](0093-point-in-time-restore.md) |
-| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | accepted; superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md), [0115](0115-data-access-in-grants.md), [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md); amended by [0064](0064-changing-an-org-slug.md), [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
+| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | accepted; superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md), [0115](0115-data-access-in-grants.md), [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md); amended by [0064](0064-changing-an-org-slug.md), [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
 | [0063](0063-moves-without-downtime-and-server-drains.md) | Moves without downtime, and draining a server | accepted; amended by [0091](0091-switches-without-reloads.md) |
 | [0064](0064-changing-an-org-slug.md) | Changing an organization's slug | accepted |
 | [0065](0065-sign-in-is-the-platforms.md) | Sign-in is the platform's | accepted; amended by [0081](0081-named-identity-providers.md) |
@@ -101,7 +101,7 @@ decided.
 | [0073](0073-public-status-pages.md) | Public status pages | accepted; amended by [0087](0087-unguessable-generated-hostnames.md) |
 | [0074](0074-image-vulnerability-scanning.md) | Image vulnerability scanning | accepted; amended by [0101](0101-features-on-and-off.md) |
 | [0075](0075-tracing-over-otlp.md) | Tracing over OTLP | accepted; amended by [0101](0101-features-on-and-off.md) |
-| [0076](0076-service-page-in-nine-tabs.md) | The service page in nine tabs, one save model, a failure said once | accepted; amended by [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
+| [0076](0076-service-page-in-nine-tabs.md) | The service page in nine tabs, one save model, a failure said once | accepted; superseded in part by [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md); amended by [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
 | [0077](0077-previews-belong-to-services.md) | Previews belong to services | accepted; amended by [0092](0092-preview-database-copies.md) |
 | [0078](0078-deleting-archived-projects.md) | Renaming and deleting archived projects | accepted |
 | [0079](0079-dock-sends-its-own-email.md) | Dock sends its own email | accepted |
@@ -176,17 +176,19 @@ decided.
 | [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md) | Choosing a new environment's server | accepted |
 | [2026-12-17-clickhouse-in-the-data-panel](2026-12-17-clickhouse-in-the-data-panel.md) | ClickHouse in the Data panel | accepted |
 | [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) | Dock's own answers aren't an app's traffic | accepted |
-| [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted |
+| [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) | Errors only on the Errors page | accepted; superseded in part by [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) |
 | [2026-12-17-libsql-in-the-data-panel](2026-12-17-libsql-in-the-data-panel.md) | libSQL in the Data panel | accepted |
 | [2026-12-17-more-bots-left-out](2026-12-17-more-bots-left-out.md) | More bots left out of visits | accepted |
 | [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md) | No project menu | accepted; amended by [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) |
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
 | [2026-12-18-a-pitr-turn-on-that-fails-early-stays-off](2026-12-18-a-pitr-turn-on-that-fails-early-stays-off.md) | A point-in-time restore turn-on that fails early stays off | accepted |
 | [2026-12-18-a-refused-pitr-turn-changes-nothing](2026-12-18-a-refused-pitr-turn-changes-nothing.md) | A refused point-in-time restore turn changes nothing | accepted |
-| [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) |
+| [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
+| [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) | One Monitor tab | accepted |
+| [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted |
 
 ## Template
 

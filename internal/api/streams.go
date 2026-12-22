@@ -293,14 +293,15 @@ func registerStreams(s *Server, a huma.API) {
 		name: func(apitypes.LogLine) string { return "line" },
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
-		Release int64  `query:"release" doc:"Release number; default the active release"`
-		Follow  bool   `query:"follow" doc:"Keep streaming new lines"`
-		Tail    int    `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
-		Since   string `query:"since" doc:"RFC 3339 time or a duration like 10m"`
-		Grep    string `query:"grep" doc:"Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines"`
-		Stderr  bool   `query:"stderr" doc:"Only lines written to stderr. Applied after tail, like grep"`
+		Release int64     `query:"release" doc:"Release number; default the active release"`
+		Follow  bool      `query:"follow" doc:"Keep streaming new lines"`
+		Tail    int       `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
+		Since   string    `query:"since" doc:"RFC 3339 time or a duration like 10m"`
+		Until   time.Time `query:"until" doc:"Only lines before this time (RFC 3339), applied after tail; not with follow"`
+		Grep    string    `query:"grep" doc:"Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines"`
+		Stderr  bool      `query:"stderr" doc:"Only lines written to stderr. Applied after tail, like grep"`
 	}) (core.Stream[apitypes.LogLine], error) {
-		q := core.LogQuery{Release: in.Release, Follow: in.Follow, Tail: in.Tail, Grep: in.Grep, Stderr: in.Stderr}
+		q := core.LogQuery{Release: in.Release, Follow: in.Follow, Tail: in.Tail, Until: in.Until, Grep: in.Grep, Stderr: in.Stderr}
 		since, err := parseSince(in.Since)
 		if err != nil {
 			return nil, err

@@ -14,7 +14,7 @@ import (
 )
 
 // App metrics (ADR 0075, phase 6): what a service's apps send over OTLP,
-// read from the trace store, on its Metrics tab as a dashboard of pinned
+// read from the trace store, on Monitor, Resources, as a dashboard of pinned
 // charts. A service that pinned nothing has Dock's default charts: those
 // of the runtime metrics a stock SDK sends (defaultCharts) that it sends.
 // Pinning is a service setting (deploy scope), saved whole: the first

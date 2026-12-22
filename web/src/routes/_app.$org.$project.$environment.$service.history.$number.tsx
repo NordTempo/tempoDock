@@ -138,7 +138,7 @@ function ReleasePage() {
     release.error_code === "build_failed" || release.status === "building";
   const openLogs = (build: boolean) =>
     navigate({
-      to: "/$org/$project/$environment/$service/logs",
+      to: "/$org/$project/$environment/$service/monitor",
       params: { org, ...ref },
       search: build
         ? { release: release.number, build: true }
@@ -358,7 +358,7 @@ function ReleasePage() {
                     close={close}
                     onClick={() =>
                       navigate({
-                        to: "/$org/$project/$environment/$service/requests/traces",
+                        to: "/$org/$project/$environment/$service/monitor/traces",
                         params: { org, ...ref },
                         search: { release: release.number },
                       })
@@ -569,7 +569,7 @@ function LastLines({ release }: { release: Release }) {
         id="lines"
         right={
           <Link
-            to="/$org/$project/$environment/$service/logs"
+            to="/$org/$project/$environment/$service/monitor"
             params={{ org, ...ref }}
             search={{ release: release.number }}
             className="text-mut"
@@ -650,6 +650,7 @@ function collapseRepeats(lines: LogLine[]): Row[] {
  */
 function ScanLine({ scan }: { scan: NonNullable<Release["scan"]> }) {
   const org = useOrg();
+  const { project } = servicePath(Route.useParams());
   if (!hasFindings(scan))
     return (
       <span className="text-mut">
@@ -671,6 +672,7 @@ function ScanLine({ scan }: { scan: NonNullable<Release["scan"]> }) {
       <Link
         to="/$org/images/$id"
         params={{ org, id: String(scan.id) }}
+        search={{ project }}
         className="text-info hover:underline"
       >
         Image page

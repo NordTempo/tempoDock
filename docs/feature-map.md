@@ -20,23 +20,25 @@ parameter a real value, as in
 | Projects | `/$org` | org | Getting around | routes/_app.$org.tsx, features/alerts, features/create, features/overview | `dock org use acme` |
 | project overview | `/$org/$project` | project | Getting around | routes/_app.$org.$project.index.tsx, features/overview |  |
 | environment overview | `/$org/$project/$environment` | project | Getting around | routes/_app.$org.$project.$environment.index.tsx, features/overview |  |
-| Overview | `/$org/$project/$environment/$service` | service | Services and settings | routes/_app.$org.$project.$environment.$service.tsx, features/backups, features/deploy, features/overview, features/service | `dock release cancel -s {service} -e {env}`, `dock service stop {service} -e {env}` |
+| Overview | `/$org/$project/$environment/$service` | service | Services and settings | routes/_app.$org.$project.$environment.$service.tsx, features/backups, features/deploy, features/monitor, features/overview, features/service | `dock release cancel -s {service} -e {env}`, `dock service stop {service} -e {env}` |
+| analytics | `/$org/$project/$environment/$service/analytics` | service | Services and settings | routes/_app.$org.$project.$environment.$service.analytics.tsx, features/analytics |  |
 | Data | `/$org/$project/$environment/$service/data` | service | Databases and Data | routes/_app.$org.$project.$environment.$service.data.tsx, features/backups, features/connect, features/data | `dock db tables -s {service} -e {env}`, `dock db query 'select count(*) from users' -s {service} -e {env}` |
-| Errors | `/$org/$project/$environment/$service/errors` | service | Errors | routes/_app.$org.$project.$environment.$service.errors.tsx, features/errors | `dock errors -p {project} -e {env} -s {service}` |
 | History | `/$org/$project/$environment/$service/history` | service | Deploying | routes/_app.$org.$project.$environment.$service.history.index.tsx, features/audit, features/git, features/service | `dock rollback -s {service} -e {env}`, `dock diagnose -s {service} -e {env}` |
 | history › one | `/$org/$project/$environment/$service/history/$number` | service | Deploying | routes/_app.$org.$project.$environment.$service.history.$number.tsx, features/deploy, features/git, features/images, features/servers, features/service |  |
 | Jobs | `/$org/$project/$environment/$service/jobs` | service | Jobs | routes/_app.$org.$project.$environment.$service.jobs.tsx, features/jobs, features/runs | `dock run -s {service} -e {env} -- npm run migrate`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock runs -s {service} -e {env}` |
-| Logs | `/$org/$project/$environment/$service/logs` | service | Logs | routes/_app.$org.$project.$environment.$service.logs.tsx, features/service | `dock logs -s {service} -e {env} --follow` |
-| Metrics | `/$org/$project/$environment/$service/metrics` | service | Metrics | routes/_app.$org.$project.$environment.$service.metrics.tsx, features/appmetrics, features/stats, features/uptime | `dock metrics -s {service} -e {env}` |
-| Requests | `/$org/$project/$environment/$service/requests` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.requests.tsx, features/service, features/stats, features/traffic | `dock traffic -s {service} -e {env}` |
-| Traces | `/$org/$project/$environment/$service/requests/traces` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.requests.traces.index.tsx, features/traces | `dock traces --slowest -s {service} -e {env}` |
-| requests › traces › one | `/$org/$project/$environment/$service/requests/traces/$trace` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.requests.traces.$trace.tsx, features/traces |  |
-| Visitors | `/$org/$project/$environment/$service/requests/visitors` | service | Analytics | routes/_app.$org.$project.$environment.$service.requests.visitors.tsx, features/analytics |  |
+| Logs | `/$org/$project/$environment/$service/monitor` | service | Logs | routes/_app.$org.$project.$environment.$service.monitor.tsx, features/errors, features/monitor, features/service, features/stats | `dock logs -s {service} -e {env} --follow` |
+| Errors | `/$org/$project/$environment/$service/monitor/errors` | service | Errors | routes/_app.$org.$project.$environment.$service.monitor.errors.tsx, features/errors, features/monitor | `dock errors -p {project} -e {env} -s {service}` |
+| Requests | `/$org/$project/$environment/$service/monitor/requests` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.requests.tsx, features/monitor, features/stats | `dock traffic -s {service} -e {env}` |
+| Resources | `/$org/$project/$environment/$service/monitor/resources` | service | Resources and metrics | routes/_app.$org.$project.$environment.$service.monitor.resources.tsx, features/appmetrics, features/monitor, features/service, features/stats, features/uptime | `dock metrics -s {service} -e {env}` |
+| Traces | `/$org/$project/$environment/$service/monitor/traces` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.traces.index.tsx, features/monitor, features/traces | `dock traces --slowest -s {service} -e {env}` |
+| monitor › traces › one | `/$org/$project/$environment/$service/monitor/traces/$trace` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.traces.$trace.tsx, features/traces |  |
+| requests › visitors | `/$org/$project/$environment/$service/requests/visitors` | service | Services and settings | routes/_app.$org.$project.$environment.$service.requests.visitors.tsx, features/analytics |  |
 | Settings | `/$org/$project/$environment/$service/settings` | service | Services and settings | routes/_app.$org.$project.$environment.$service.settings.tsx, features/analytics, features/backups, features/settings, features/uptime | `dock git connect acme/web -s {service} -e {env}`, `dock service update {service} --health-check-path /healthz -e {env}`, `dock volume add data /var/lib/app -s {service} -e {env}`, `dock service update {service} --cpus 0.5 --memory 512 -e {env}` |
 | Shell | `/$org/$project/$environment/$service/shell` | service | Jobs | routes/_app.$org.$project.$environment.$service.shell.tsx, features/shell | `dock exec -s {service} -e {env}` |
 | Variables | `/$org/$project/$environment/$service/variables` | service | Variables | routes/_app.$org.$project.$environment.$service.variables.tsx, features/variables | `dock env set KEY=value -s {service} -e {env}` |
 | Compare | `/$org/$project/compare` | project | Deploying | routes/_app.$org.$project.compare.tsx, features/overview, features/servers, features/service |  |
 | settings | `/$org/$project/settings` | project | Services and settings | routes/_app.$org.$project.settings.tsx, features/apply, features/compose, features/create, features/logdrains, features/move, features/overview, features/previews, features/templates, features/variables |  |
+| Activity | `/$org/activity` | org | Organizations | routes/_app.$org.activity.tsx, features/audit | `dock audit` |
 | Analytics | `/$org/analytics` | org | Analytics | routes/_app.$org.analytics.index.tsx, features/analytics, features/stats | `dock analytics enable -s web` |
 | analytics › one | `/$org/analytics/$project/$site` | org | Analytics | routes/_app.$org.analytics.$project.$site.tsx, features/analytics |  |
 | analytics › bots | `/$org/analytics/$project/$site/bots` | org | Analytics | routes/_app.$org.analytics.$project.$site.bots.tsx, features/analytics |  |
@@ -62,7 +64,6 @@ parameter a real value, as in
 | images › ignores | `/$org/images/ignores` | org | Images | routes/_app.$org.images.ignores.tsx, features/images |  |
 | Inbox | `/$org/inbox` | org | Alerts and Inbox | routes/_app.$org.inbox.tsx, features/alerts, features/requests | `dock alerts`, `dock request list --status pending` |
 | settings | `/$org/settings` | org | Organizations | routes/_app.$org.settings.tsx, features/org |  |
-| Activity | `/$org/settings/activity` | org | Organizations | routes/_app.$org.settings.activity.tsx, features/audit | `dock audit` |
 | settings › agents | `/$org/settings/agents` | org | Agents (MCP) | routes/_app.$org.settings.agents.tsx, features/access |  |
 | Alerts settings | `/$org/settings/alerts` | org | Alerts and Inbox | routes/_app.$org.settings.alerts.tsx, features/alerts, features/org | `dock alerts channel add team --slack https://hooks.slack.com/services/T0/B0/x` |
 | settings › analytics | `/$org/settings/analytics` | org | Analytics | routes/_app.$org.settings.analytics.tsx, features/analytics, features/org |  |
@@ -78,7 +79,7 @@ parameter a real value, as in
 | settings › roles | `/$org/settings/roles` | org | Access and tokens | routes/_app.$org.settings.roles.tsx, features/access |  |
 | Tokens | `/$org/settings/tokens` | org | Access and tokens | routes/_app.$org.settings.tokens.tsx, features/tokens | `dock token create ci --scope deploy --project {project}`, `dock token revoke 7`, `dock token create agent --scope deploy --project {project}` |
 | Variables | `/$org/settings/variables` | org | Variables | routes/_app.$org.settings.variables.tsx, features/org | `dock org env set SENTRY_DSN=https://example` |
-| Status | `/$org/status` | org | Status pages | routes/_app.$org.status.index.tsx, features/status | `dock status-page create status` |
+| Status pages | `/$org/status` | org | Status pages | routes/_app.$org.status.index.tsx, features/status | `dock status-page create status` |
 | status › one | `/$org/status/$page` | org | Status pages | routes/_app.$org.status.$page.tsx, features/status |  |
 | status › incidents › one | `/$org/status/$page/incidents/$incident` | org | Status pages | routes/_app.$org.status.$page_.incidents.$incident.tsx, features/status |  |
 | access | `/access` | signed out |  | routes/access.tsx |  |
@@ -120,20 +121,25 @@ Routes that only redirect, so old links keep working.
 | Route | Goes to |
 | --- | --- |
 | `/` | `/$org` |
-| `/$org/$project/$environment/$service/analytics` | `/$org/$project/$environment/$service/requests/visitors` |
-| `/$org/$project/$environment/$service/analytics/$` | `/$org/$project/$environment/$service/errors` |
+| `/$org/$project/$environment/$service/analytics/$` | `/$org/$project/$environment/$service/monitor/errors` |
 | `/$org/$project/$environment/$service/audit` | `/$org/$project/$environment/$service/history#activity` |
 | `/$org/$project/$environment/$service/backups` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/build` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/domains` | `/$org/$project/$environment/$service/settings#domains` |
+| `/$org/$project/$environment/$service/errors` | `/$org/$project/$environment/$service/monitor/errors` |
+| `/$org/$project/$environment/$service/logs` | `/$org/$project/$environment/$service/monitor` |
+| `/$org/$project/$environment/$service/metrics` | `/$org/$project/$environment/$service/monitor/resources` |
 | `/$org/$project/$environment/$service/releases` | `/$org/$project/$environment/$service/history` |
 | `/$org/$project/$environment/$service/releases/$number` | `/$org/$project/$environment/$service/history/$number` |
-| `/$org/$project/$environment/$service/resources` | `/$org/$project/$environment/$service/metrics` |
+| `/$org/$project/$environment/$service/requests` | `/$org/$project/$environment/$service/monitor/requests` |
+| `/$org/$project/$environment/$service/requests/traces` | `/$org/$project/$environment/$service/monitor/traces` |
+| `/$org/$project/$environment/$service/requests/traces/$trace` | `/$org/$project/$environment/$service/monitor/traces/$trace` |
+| `/$org/$project/$environment/$service/resources` | `/$org/$project/$environment/$service/monitor/resources` |
 | `/$org/$project/$environment/$service/run` | `/$org/$project/$environment/$service/jobs#run` |
 | `/$org/$project/$environment/$service/settings/backups` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/settings/domains` | `/$org/$project/$environment/$service/settings#domains` |
-| `/$org/$project/$environment/$service/traffic` | `/$org/$project/$environment/$service/requests` |
-| `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/metrics#uptime` |
+| `/$org/$project/$environment/$service/traffic` | `/$org/$project/$environment/$service/monitor/requests` |
+| `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/monitor/resources#uptime` |
 | `/$org/$project/project-settings` | `/$org/$project/settings` |
 | `/$org/$project/settings/log-drains` | `/$org/$project/settings#log-drains` |
 | `/$org/$project/settings/previews` | `/$org/$project/settings` |
@@ -141,8 +147,9 @@ Routes that only redirect, so old links keep working.
 | `/$org/$project/settings/variables/$environment` | `/$org/$project/settings#variables` |
 | `/$org/alerts` | `/$org/inbox` |
 | `/$org/analytics/$project/$site/errors` | `/$org/errors` |
-| `/$org/audit` | `/$org/settings/activity` |
+| `/$org/audit` | `/$org/activity` |
 | `/$org/requests` | `/$org/inbox` |
+| `/$org/settings/activity` | `/$org/activity` |
 | `/$org/settings/cloudflare` | `/$org/settings/dns` |
 | `/$org/status-pages` | `/$org/status` |
 | `/$org/status-pages/$` | `computed in routes/_app.$org.status-pages.$.tsx` |
@@ -202,10 +209,10 @@ The in-app help's topics (`features/help/topics.ts`), each with its guide page a
 | Jobs (jobs) | Commands run once in a service's image, and commands on a schedule. | cron schedule run command shell migrate one-off | docs/guide/jobs.md | `dock run -s {service} -e {env} -- npm run migrate`, `dock run -it -s {service} -e {env} -- sh`, `dock exec -s {service} -e {env}`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock job run nightly -s {service} -e {env}`, `dock runs -s {service} -e {env}` |
 | Databases and Data (data) | Postgres, MySQL and Redis services, browsed, queried and changed in the Data tab. | postgres mysql redis valkey mongodb libsql sqlite clickhouse documents collections sql query table rows policy sensitive | docs/guide/data.md | `dock service create db --template postgres -e {env}`, `dock connect -s {service} -e {env}`, `dock db tables -s {service} -e {env}`, `dock db query 'select count(*) from users' -s {service} -e {env}`, `dock db changes list -s {service} -e {env}`, `dock db queries -s {service} -e {env}` |
 | Backups (backups) | Database dumps and volume snapshots as restore points; restoring makes a new service beside the old one. | restore snapshot restic dump pg_dump schedule pitr point in time wal | docs/guide/backups.md | `dock backup run -s {service} -e {env}`, `dock backup list -s {service} -e {env}`, `dock backup restore -s {service} -e {env} --snapshot 4f2a --as db-restored`, `dock service switch-references {service} --to db-restored -e {env}`, `dock backup restore -s {service} -e {env} --to-time 2026-11-17T14:01Z`, `dock backup restore -s {service} -e {env} --to-time latest`, `dock backup pitr on -s {service} -e {env} --days 7`, `dock backup schedule -s {service} -e {env} --hour 4`, `dock volume snapshot -s {service} -e {env}` |
-| Logs (logs) | A service's output and its build logs, live. | output stdout stderr build drain loki syslog | docs/guide/watching.md#logs | `dock logs -s {service} -e {env} --follow`, `dock logs -s {service} -e {env} --grep timeout --since 1h`, `dock logs -s {service} -e {env} --build`, `dock logs drain add loki https://loki.example.com -e {env}`, `dock logs drain test loki -e {env}` |
+| Logs (logs) | A service's output and its build logs, live. Pick a time on Monitor's charts to read the lines of that moment. | output stdout stderr build drain loki syslog | docs/guide/watching.md#logs | `dock logs -s {service} -e {env} --follow`, `dock logs -s {service} -e {env} --grep timeout --since 1h`, `dock logs -s {service} -e {env} -n 0 --since 2026-11-17T14:00:00Z --until 2026-11-17T14:10:00Z`, `dock logs -s {service} -e {env} --build`, `dock logs drain add loki https://loki.example.com -e {env}`, `dock logs drain test loki -e {env}` |
 | Errors (errors) | Errors from logs, browsers and 5xx spikes, grouped, with the release they started in. | exception crash 5xx stack issue regress | docs/guide/watching.md#errors | `dock errors`, `dock errors -p {project} -e {env} -s {service}`, `dock errors show 12`, `dock errors resolve 12` |
-| Requests and traces (requests) | What reached a service: traffic by route and status, visitors, and traces from apps that send them. | traffic latency slow spans otel opentelemetry http | docs/guide/tracing.md | `dock traffic -s {service} -e {env}`, `dock traces --slowest -s {service} -e {env}`, `dock traces --errors -s {service} -e {env}`, `dock traces show 4bf92f3577b34da6 -s {service} -e {env}`, `dock tracing on` |
-| Metrics (metrics) | CPU and memory, uptime, and the metrics your app sends over OpenTelemetry. | cpu memory resources uptime otel opentelemetry chart p99 | docs/guide/tracing.md#app-metrics | `dock service update {service} --cpus 0.5 --memory 512 -e {env}`, `dock uptime add https://shop.example.com/health -s {service} -e {env}`, `dock metrics -s {service} -e {env}`, `dock metrics pin queue.depth --agg max --by queue -s {service} -e {env}` |
+| Requests and traces (requests) | What reached a service: traffic by route and status, and traces from apps that send them. | traffic latency slow spans otel opentelemetry http | docs/guide/tracing.md | `dock traffic -s {service} -e {env}`, `dock traces --slowest -s {service} -e {env}`, `dock traces --errors -s {service} -e {env}`, `dock traces show 4bf92f3577b34da6 -s {service} -e {env}`, `dock tracing on` |
+| Resources and metrics (metrics) | CPU and memory, uptime, and the metrics your app sends over OpenTelemetry. | cpu memory resources uptime otel opentelemetry chart p99 | docs/guide/tracing.md#app-metrics | `dock service update {service} --cpus 0.5 --memory 512 -e {env}`, `dock uptime add https://shop.example.com/health -s {service} -e {env}`, `dock metrics -s {service} -e {env}`, `dock metrics pin queue.depth --agg max --by queue -s {service} -e {env}` |
 | Analytics (analytics) | Cookieless visits, browser errors, Web Vitals and replays for your sites. | visitors pageviews vitals lcp replay funnel goal site events track bounce exit users retention cohort returning | docs/guide/analytics.md | `dock analytics enable -s web`, `dock analytics stats shop`, `dock analytics stats shop --compare year`, `dock analytics errors shop`, `dock analytics vitals shop`, `dock analytics releases shop`, `dock analytics sessions shop`, `dock analytics journeys shop`, `dock analytics pages shop`, `dock analytics events shop signup`, `dock analytics site set shop --remember-visitors on`, `dock analytics users shop`, `dock analytics retention shop`, `dock analytics replays shop`, `dock analytics site set shop --consent all`, `dock analytics funnels add shop checkout page:/cart page:/pay page:/done` |
 | Status pages (status-pages) | A public page of your services' status and 90 days of uptime. | incident maintenance uptime public subscribe outside vendor | docs/guide/status-pages.md | `dock status-page create status`, `dock status-page component add status API --service {service}`, `dock uptime add https://status.example.com/ --outside`, `dock status-page publish status`, `dock incident open status 'Checkout is slow' --message 'Looking into it'`, `dock status-page hostname status status.example.com` |
 | Alerts and Inbox (alerts) | Crash loops, failed deploys and failing checks, and access requests waiting for an admin, in one list. | notify slack discord pushover telegram ntfy email webhook lock approve request inbox | docs/guide/alerts.md | `dock alerts`, `dock alerts channel add team --slack https://hooks.slack.com/services/T0/B0/x`, `dock alerts channel test team`, `dock alerts resolve 31`, `dock request list --status pending`, `dock env lock production` |

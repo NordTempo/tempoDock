@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,7 +57,7 @@ func TestTrafficTickStoresAndServes(t *testing.T) {
 		node.HostTraffic{Host: "shop.example.com", Requests: 3, Status: [4]uint64{3}, Paths: []node.PathCount{{Method: "POST", Path: "/cart", Requests: 3}}},
 	)
 
-	got, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, apitypes.TrafficRange24h)
+	got, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Range: apitypes.TrafficRange24h})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,15 +74,28 @@ func TestTrafficTickStoresAndServes(t *testing.T) {
 	if fmt.Sprint(got.Paths) != fmt.Sprint(want) {
 		t.Errorf("paths = %+v, want %+v", got.Paths, want)
 	}
-	if week, _ := h.c.ServiceTraffic(h.ctx, testSystem, ref, apitypes.TrafficRange7d); len(week.Points) != 1 || week.Points[0].Requests != 15 {
+	if l := got.Points[0].Latency; !slices.Equal(l, []int64{0, 0, 0, 2, 2, 0, 0, 0, 0, 0}) || len(l) != len(got.LatencyBoundsMS)+1 || got.Points[1].Latency != nil {
+		t.Errorf("latency = %v and %v, bounds %v; want the paths' added up, none for the minute without", l, got.Points[1].Latency, got.LatencyBoundsMS)
+	}
+	// A part of the range has the totals and paths of the hours it touches.
+	for until, want := range map[time.Time]int64{base: 15, base.Add(-time.Hour): 0} {
+		part, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Since: base.Add(-90 * time.Minute), Until: until})
+		if err != nil || part.Totals.Requests != want || (len(part.Paths) > 0) != (want > 0) || len(part.Points) != 2 {
+			t.Errorf("until %s = %+v, %v; want %d requests", until, part, err, want)
+		}
+	}
+	if _, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Since: base.Add(time.Minute), Until: base}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("until before since: %v", err)
+	}
+	if week, _ := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Range: apitypes.TrafficRange7d}); len(week.Points) != 1 || week.Points[0].Requests != 15 {
 		t.Errorf("7d points = %+v; want the hour so far", week.Points)
 	}
 
 	other := Actor{Kind: "token", OrgID: 1, Name: "blog", Scope: apitypes.ScopeRead, ProjectID: 99, ProjectName: "blog"}
-	if _, err := h.c.ServiceTraffic(h.ctx, other, ref, apitypes.TrafficRange24h); err == nil {
+	if _, err := h.c.ServiceTraffic(h.ctx, other, ref, TrafficQuery{Range: apitypes.TrafficRange24h}); err == nil {
 		t.Error("a token for another project read the service's traffic")
 	}
-	if _, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, "1y"); CodeOf(err) != apitypes.CodeValidation {
+	if _, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Range: "1y"}); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("range 1y: %v, want a validation error", err)
 	}
 }
@@ -108,11 +123,11 @@ func TestTrafficHoursTrimAndPrune(t *testing.T) {
 	}
 	hour := base.Truncate(time.Hour).Unix()
 
-	if all, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, At: hour, Limit: 1000}); len(all) != 150 {
+	if all, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, Since: hour, Until: math.MaxInt64, Lim: 1000}); len(all) != 150 {
 		t.Fatalf("paths during the hour = %d, want 150", len(all))
 	}
 	h.trafficTick(col, base.Add(time.Hour))
-	top, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, At: hour, Limit: 1000})
+	top, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, Since: hour, Until: math.MaxInt64, Lim: 1000})
 	if len(top) != 100 || top[0].Path != "/p0" || top[99].Path != "/p99" {
 		t.Fatalf("paths after the hour = %d, want the top 100", len(top))
 	}
@@ -121,7 +136,7 @@ func TestTrafficHoursTrimAndPrune(t *testing.T) {
 	if pts, _ := h.store.ListTrafficStats(h.ctx, store.ListTrafficStatsParams{ServiceID: svc, Res: trafficHour, At: 0}); len(pts) != 0 {
 		t.Errorf("hour points after a month: %+v", pts)
 	}
-	if top, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, At: 0, Limit: 1}); len(top) != 0 {
+	if top, _ := h.store.TopTrafficPaths(h.ctx, store.TopTrafficPathsParams{ServiceID: svc, Since: 0, Until: math.MaxInt64, Lim: 1}); len(top) != 0 {
 		t.Errorf("paths after a month: %+v", top)
 	}
 }

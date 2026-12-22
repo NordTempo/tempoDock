@@ -50,6 +50,7 @@ import { TabStrip } from "../../ui/TabStrip";
 import { ConnectHint } from "../connect/ConnectHint";
 import { openDeploy } from "../deploy/start";
 import { treeURL, useGitSource } from "../git/api";
+import { viewsFor } from "../monitor/views";
 import { sleepCli, useWakeEnvironment } from "../overview/EnvironmentSleep";
 import { DeployBlocked } from "../servers/parts";
 import { ApplyControl } from "../variables/ApplyBox";
@@ -166,19 +167,11 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           params: { org, ...ref },
         }),
     },
-    ...(view.domains.length > 0
-      ? [
-          {
-            key: "g y",
-            label: "visitors",
-            run: () =>
-              navigate({
-                to: "/$org/$project/$environment/$service/requests/visitors",
-                params: { org, ...ref },
-              }),
-          },
-        ]
-      : []),
+    ...viewsFor(view).map((v) => ({
+      key: v.key,
+      label: v.label.toLowerCase(),
+      run: () => navigate({ to: v.to, params: { org, ...ref } }),
+    })),
   ]);
   const mine = (c: { service?: string }) =>
     !c.service || c.service === ref.service;
@@ -199,7 +192,7 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       },
     }),
     ...(view.uptime?.state === "down" && {
-      Metrics: { word: "down", says: "an uptime check is down" },
+      Monitor: { word: "down", says: "an uptime check is down" },
     }),
   };
   return (
@@ -250,7 +243,7 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
  * The Overview's facts, two columns of rows: each says one thing about
  * the service and opens its one home (ADR 0099): the image and the
  * domains open their Settings sections, resources and uptime open
- * Metrics, visitors open Requests. No buttons of their own; the row is
+ * Monitor's Resources, visitors open the site in Analytics. No buttons of their own; the row is
  * the target, with a chevron.
  */
 export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
@@ -314,7 +307,7 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         </Link>
       )}
       <Link
-        to="/$org/$project/$environment/$service/metrics"
+        to="/$org/$project/$environment/$service/monitor/resources"
         params={params}
         title="CPU and memory, latest sample against the limit"
         className={factRow}

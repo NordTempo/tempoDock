@@ -3,7 +3,7 @@ package apitypes
 import "time"
 
 // App metrics (ADR 0075, phase 6): what a service's apps send over OTLP,
-// on its Metrics tab as a dashboard of pinned charts.
+// on Monitor, Resources, as a dashboard of pinned charts.
 
 // AppMetricsRange is how far back app metrics are read.
 type AppMetricsRange string

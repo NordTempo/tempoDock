@@ -161,7 +161,7 @@ export function AlertLink({
         );
       return (
         <Link
-          to="/$org/$project/$environment/$service/logs"
+          to="/$org/$project/$environment/$service/monitor"
           params={svc}
           {...props}
         >

@@ -485,6 +485,31 @@ export const queries = {
       },
       staleTime: 60_000,
     }),
+  /** The same, its totals and paths only from the hours `since` to `until` (RFC 3339) touch. */
+  trafficHours: (
+    ref: ServiceRef,
+    range: TrafficRange,
+    since: string,
+    until: string,
+  ) =>
+    queryOptions({
+      queryKey: [...keys.serviceTraffic(ref, range), since, until],
+      queryFn: async (): Promise<ServiceTraffic> => {
+        const t = await body(
+          api.GET(
+            "/api/v1/projects/{project}/environments/{environment}/services/{service}/traffic",
+            {
+              params: {
+                path: servicePath(ref),
+                query: { range, since, until },
+              },
+            },
+          ),
+        );
+        return { ...t, points: t.points ?? [], paths: t.paths ?? [] };
+      },
+      staleTime: 60_000,
+    }),
   // Hourly points: fresh for five minutes.
   projectsTraffic: () =>
     queryOptions({
@@ -609,6 +634,14 @@ export function findService(overview: ProjectOverview, ref: ServiceRef) {
 
 export const useReleases = (ref: ServiceRef, limit?: number) =>
   useSuspenseQuery(queries.releases(ref, limit)).data;
+/**
+ * The service's newest 100 releases, the most the API lists at once; the
+ * newest 20 until those are here.
+ */
+export const useReleaseHistory = (ref: ServiceRef) => {
+  const newest = useReleases(ref);
+  return useQuery(queries.releases(ref, 100)).data ?? newest;
+};
 export const useRelease = (ref: ServiceRef, number: number) =>
   useSuspenseQuery(queries.release(ref, number)).data;
 export const useVolumes = (ref: ServiceRef) =>

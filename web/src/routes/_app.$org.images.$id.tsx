@@ -1,4 +1,9 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  notFound,
+  retainSearchParams,
+} from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { withOrg } from "../api/client";
 import { canDeploy, useSession } from "../data/queries";
@@ -35,6 +40,7 @@ import {
   updateTargets,
 } from "../features/images/UpdateMany";
 import { useOrg } from "../shell/location";
+import { projectSearch } from "../shell/scope";
 import { ago, day, plural, since } from "../ui/format";
 import { Icon } from "../ui/icons";
 import {
@@ -52,14 +58,16 @@ import {
 
 // One image (ADR 0074): where it runs, its scan, its findings grouped by
 type View = "all" | "ignored";
-type Search = { view?: View };
+type Search = { view?: View; project?: string };
 
 const IgnoreDialog = lazy(() => import("../features/images/IgnoreDialog"));
 
 export const Route = createFileRoute("/_app/$org/images/$id")({
   validateSearch: (s: Record<string, unknown>): Search => ({
     view: s.view === "all" || s.view === "ignored" ? s.view : undefined,
+    ...projectSearch(s),
   }),
+  search: { middlewares: [retainSearchParams(["project"])] },
   loader: ({ context: { queryClient }, params }) => {
     const id = Number(params.id);
     if (!Number.isInteger(id) || id < 1)

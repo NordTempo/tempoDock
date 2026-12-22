@@ -7,26 +7,22 @@
  */
 export const servicePlaces = {
   overview: { to: "/$org/$project/$environment/$service", label: "Overview" },
-  logs: { to: "/$org/$project/$environment/$service/logs", label: "Logs" },
+  logs: { to: "/$org/$project/$environment/$service/monitor", label: "Logs" },
   requests: {
-    to: "/$org/$project/$environment/$service/requests",
+    to: "/$org/$project/$environment/$service/monitor/requests",
     label: "Requests",
   },
   traces: {
-    to: "/$org/$project/$environment/$service/requests/traces",
+    to: "/$org/$project/$environment/$service/monitor/traces",
     label: "Traces",
   },
-  visitors: {
-    to: "/$org/$project/$environment/$service/requests/visitors",
-    label: "Visitors",
-  },
   errors: {
-    to: "/$org/$project/$environment/$service/errors",
+    to: "/$org/$project/$environment/$service/monitor/errors",
     label: "Errors",
   },
-  metrics: {
-    to: "/$org/$project/$environment/$service/metrics",
-    label: "Metrics",
+  resources: {
+    to: "/$org/$project/$environment/$service/monitor/resources",
+    label: "Resources",
   },
   jobs: { to: "/$org/$project/$environment/$service/jobs", label: "Jobs" },
   shell: { to: "/$org/$project/$environment/$service/shell", label: "Shell" },
@@ -89,7 +85,7 @@ export const orgPlaces = {
   errors: { to: "/$org/errors", label: "Errors" },
   analytics: { to: "/$org/analytics", label: "Analytics" },
   images: { to: "/$org/images", label: "Images" },
-  statusPages: { to: "/$org/status", label: "Status" },
+  statusPages: { to: "/$org/status", label: "Status pages" },
   inbox: { to: "/$org/inbox", label: "Inbox" },
   alerts: { to: "/$org/settings/alerts", label: "Alerts settings" },
   members: { to: "/$org/settings/members", label: "Members" },
@@ -100,7 +96,7 @@ export const orgPlaces = {
   cloudflare: { to: "/$org/settings/dns", label: "DNS" },
   registries: { to: "/$org/settings/registries", label: "Registries" },
   certificates: { to: "/$org/settings/certificates", label: "Certificates" },
-  activity: { to: "/$org/settings/activity", label: "Activity" },
+  activity: { to: "/$org/activity", label: "Activity" },
   archived: { to: "/$org/settings/archived", label: "Archived projects" },
 } as const;
 

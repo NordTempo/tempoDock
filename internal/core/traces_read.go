@@ -20,6 +20,9 @@ import (
 type TraceFilter struct {
 	// Range ends now; empty is 24h.
 	Range apitypes.TraceRange
+	// Since and Until pick a stretch of time instead of Range; without
+	// Until it ends now.
+	Since, Until time.Time
 	// Release picks one release by number, SinceRelease those from it on.
 	Release, SinceRelease int64
 	Method, Route         string
@@ -61,8 +64,18 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 		return apitypes.TraceList{}, invalid("a list shows at most %d traces", analytics.MaxTraces)
 	}
 	to := now()
+	if !f.Until.IsZero() {
+		to = f.Until
+	}
+	from := to.Add(-span)
+	if !f.Since.IsZero() {
+		from = f.Since
+	}
+	if !from.Before(to) {
+		return apitypes.TraceList{}, invalid("since %s is not before until %s", from.Format(time.RFC3339), to.Format(time.RFC3339))
+	}
 	q := analytics.TracesQuery{
-		Org: ss.project.OrgID, Services: []int64{ss.svc.ID}, From: to.Add(-span).UnixMicro(), To: to.UnixMicro(),
+		Org: ss.project.OrgID, Services: []int64{ss.svc.ID}, From: from.UnixMicro(), To: to.UnixMicro(),
 		Method: f.Method, Route: f.Route, MinDuration: f.SlowerThan.Microseconds(), Limit: f.Limit,
 	}
 	if f.Errors {
@@ -100,7 +113,7 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if err != nil {
 		return apitypes.TraceList{}, err
 	}
-	out := apitypes.TraceList{Range: rng, Since: to.Add(-span), Traces: make([]apitypes.TraceSummary, 0, len(res.Traces)), More: res.More}
+	out := apitypes.TraceList{Range: rng, Since: from, Traces: make([]apitypes.TraceSummary, 0, len(res.Traces)), More: res.More}
 	if rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err == nil {
 		if cfg, err := c.openConfig(rel); err == nil {
 			out.ExportsElsewhere = exportsElsewhere(cfg.Env)

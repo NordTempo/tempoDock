@@ -13574,6 +13574,7 @@ export interface components {
         };
         ServiceTraffic: {
             environment: string;
+            latency_bounds_ms: number[] | null;
             /** @description The most requested methods and paths, most first; IDs in paths are :id */
             paths: components["schemas"]["TrafficPath"][] | null;
             points: components["schemas"]["TrafficPoint"][] | null;
@@ -15017,6 +15018,8 @@ export interface components {
              * @description Response bytes sent
              */
             bytes: number;
+            /** @description Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last. Counted on the most requested paths, so they can add up to less than requests; absent when not measured */
+            latency?: number[] | null;
             /** Format: int64 */
             requests: number;
             /** Format: int64 */
@@ -46209,6 +46212,8 @@ export interface operations {
                 tail?: number;
                 /** @description RFC 3339 time or a duration like 10m */
                 since?: string;
+                /** @description Only lines before this time (RFC 3339), applied after tail; not with follow */
+                until?: string;
                 /** @description Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines */
                 grep?: string;
                 /** @description Only lines written to stderr. Applied after tail, like grep */
@@ -49020,6 +49025,10 @@ export interface operations {
                 org?: string;
                 /** @description How far back, ending now */
                 range?: "1h" | "24h" | "7d";
+                /** @description From this time (RFC 3339) instead of range */
+                since?: string;
+                /** @description Up to this time (RFC 3339); default now */
+                until?: string;
                 /** @description Only this release (number) */
                 release?: number;
                 /** @description Only this release (number) and later ones */
@@ -49180,6 +49189,10 @@ export interface operations {
                 org?: string;
                 /** @description 24h: a point per minute; 7d and 30d: a point per hour */
                 range?: "24h" | "7d" | "30d";
+                /** @description Totals and paths from the hour this time is in (RFC 3339); default the start of the range */
+                since?: string;
+                /** @description Totals and paths up to the hour this time is in (RFC 3339); default now */
+                until?: string;
             };
             header?: {
                 /** @description Expected project identity for linked clients */

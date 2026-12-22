@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -73,6 +74,16 @@ func TestServiceLogsFilter(t *testing.T) {
 				t.Errorf("%s, release %d: %d sends of %q, %v; want %q", tc.name, rel.Number, sends, got, err, tc.want)
 			}
 		}
+	}
+
+	until := time.Now()
+	h.rt.AddLogs(h.ctr(web, live.Number), "GET /after 200")
+	got, err := h.readLogs(testSystem, web, LogQuery{Release: live.Number, Until: until})
+	if err != nil || len(got) != 4 || got[3] != "warn: slow query" {
+		t.Errorf("until = %+v, %v; want the 4 lines before it", got, err)
+	}
+	if _, err := h.readLogs(testSystem, web, LogQuery{Follow: true, Until: until}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("follow with until: %v", err)
 	}
 }
 

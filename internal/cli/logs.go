@@ -22,7 +22,7 @@ type logsFlags struct {
 	targetFlags
 	follow, build, stderr bool
 	tail                  int
-	since, grep           string
+	since, until, grep    string
 	release               int64
 }
 
@@ -48,9 +48,13 @@ filters, after --tail:
 With --json, every line is one JSON object on its own line.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if f.build && (f.grep != "" || f.stderr) {
-				return &output.Error{Exit: output.ExitUsage, Message: "--grep and --stderr filter service output, not build logs",
+			if f.build && (f.grep != "" || f.stderr || f.until != "") {
+				return &output.Error{Exit: output.ExitUsage, Message: "--grep, --stderr and --until filter service output, not build logs",
 					Hint: "Pipe the build log through grep: `dock logs --build | grep TEXT`."}
+			}
+			if f.follow && f.until != "" {
+				return &output.Error{Exit: output.ExitUsage, Message: "--follow keeps going and --until ends: use one of them",
+					Hint: "For one stretch of time: `dock logs -n 0 --since TIME --until TIME`."}
 			}
 			s, t, err := g.open(f.targetFlags, needService)
 			if err != nil {
@@ -72,6 +76,7 @@ With --json, every line is one JSON object on its own line.`,
 	cmd.Flags().BoolVarP(&f.follow, "follow", "f", false, "keep printing new lines")
 	cmd.Flags().IntVarP(&f.tail, "tail", "n", 100, "lines of backlog to show, 0 for all")
 	cmd.Flags().StringVar(&f.since, "since", "", "only lines newer than this: a duration like 10m or an RFC 3339 time")
+	cmd.Flags().StringVar(&f.until, "until", "", "only lines before this RFC 3339 time (after --tail; use -n 0 for all of them; not with --follow)")
 	cmd.Flags().Int64VarP(&f.release, "release", "r", 0, "release number (default: the active release; with --build, the newest)")
 	cmd.Flags().StringVar(&f.grep, "grep", "", "only lines containing this text (plain; lower case matches any case; after --tail)")
 	cmd.Flags().BoolVar(&f.stderr, "stderr", false, "only lines written to stderr (after --tail)")
@@ -82,7 +87,7 @@ With --json, every line is one JSON object on its own line.`,
 
 // serviceLogs streams a release container's output, filtered on the
 // server. Following the active release follows on to the next one when
-// a deploy replaces it, as the Logs tab does, and says why it ended
+// a deploy replaces it, as the web UI does, and says why it ended
 // otherwise.
 func (g *globals) serviceLogs(ctx context.Context, s *session, t target, f logsFlags) error {
 	if !f.follow || f.release != 0 {
@@ -143,6 +148,9 @@ func (g *globals) releaseLogs(ctx context.Context, s *session, t target, f logsF
 	}
 	if f.since != "" {
 		q.Set("since", f.since)
+	}
+	if f.until != "" {
+		q.Set("until", f.until)
 	}
 	if f.release != 0 {
 		q.Set("release", itoa(f.release))

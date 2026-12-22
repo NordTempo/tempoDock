@@ -50,9 +50,13 @@ type serviceTraffic struct {
 	host   store.ListTrafficHostsRow
 	counts node.HostTraffic
 	paths  map[trafficPathKey]*node.PathCount
+	// latency is the paths' latency buckets added up.
+	latency [latencyBuckets]int64
 	// bots are each bot's requests (ADR 0116), by ID; nil without any.
 	bots map[string]*node.BotCount
 }
+
+const latencyBuckets = len(node.LatencyBounds) + 1
 
 type trafficPathKey struct{ method, path string }
 
@@ -112,6 +116,7 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 			sum.Errors += p.Errors
 			for i, n := range p.Latency {
 				sum.Latency[i] += n
+				st.latency[i] += toInt64(n)
 			}
 		}
 
@@ -168,17 +173,19 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 	points := make(map[int64]apitypes.TrafficPoint, len(tr.services))
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		for id, st := range tr.services {
+			l := st.latency
 			p := store.AddTrafficParams{
 				ServiceID: id, Res: statsMinute, At: at, Requests: toInt64(st.counts.Requests),
 				Status2xx: toInt64(st.counts.Status[0]), Status3xx: toInt64(st.counts.Status[1]),
 				Status4xx: toInt64(st.counts.Status[2]), Status5xx: toInt64(st.counts.Status[3]),
 				Bytes: toInt64(st.counts.Bytes), DurationMs: st.counts.Duration.Milliseconds(),
 				Documents: toInt64(st.counts.Documents),
+				Lat0:      l[0], Lat1: l[1], Lat2: l[2], Lat3: l[3], Lat4: l[4], Lat5: l[5], Lat6: l[6], Lat7: l[7], Lat8: l[8], Lat9: l[9],
 			}
 			if err := q.AddTraffic(ctx, p); err != nil {
 				return err
 			}
-			points[id] = trafficPoint(at, p.Requests, p.Status2xx, p.Status3xx, p.Status4xx, p.Status5xx, p.Bytes, p.DurationMs)
+			points[id] = trafficPoint(at, trafficCounts(p.Requests, p.Status2xx, p.Status3xx, p.Status4xx, p.Status5xx, p.Bytes, p.DurationMs), l)
 			p.Res, p.At = trafficHour, tr.hour
 			if err := q.AddTraffic(ctx, p); err != nil {
 				return err
@@ -250,8 +257,12 @@ func (c *Core) publishTraffic(tr *trafficState, points map[int64]apitypes.Traffi
 	}
 }
 
-func trafficPoint(at, requests, s2, s3, s4, s5, bytes, durationMS int64) apitypes.TrafficPoint {
-	return apitypes.TrafficPoint{Time: time.Unix(at, 0).UTC(), TrafficCounts: trafficCounts(requests, s2, s3, s4, s5, bytes, durationMS)}
+func trafficPoint(at int64, counts apitypes.TrafficCounts, latency [latencyBuckets]int64) apitypes.TrafficPoint {
+	p := apitypes.TrafficPoint{Time: time.Unix(at, 0).UTC(), TrafficCounts: counts}
+	if latency != [latencyBuckets]int64{} {
+		p.Latency = latency[:]
+	}
+	return p
 }
 
 func trafficCounts(requests, s2, s3, s4, s5, bytes, durationMS int64) apitypes.TrafficCounts {
@@ -276,44 +287,66 @@ func trafficSpan(r apitypes.TrafficRange, now time.Time) (res, since int64, err 
 	return 0, 0, invalid("range must be 24h, 7d or 30d")
 }
 
+// TrafficQuery is what ServiceTraffic reads: a range ending now, and
+// optionally a part of it (Since to Until) for the totals and paths, which
+// are kept by the hour, so every hour the part touches counts.
+type TrafficQuery struct {
+	Range        apitypes.TrafficRange
+	Since, Until time.Time
+}
+
 // ServiceTraffic returns what a service's domains served over a range:
 // points, totals and the most requested paths.
-func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, r apitypes.TrafficRange) (apitypes.ServiceTraffic, error) {
+func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, q TrafficQuery) (apitypes.ServiceTraffic, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "reading service traffic")
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
-	res, since, err := trafficSpan(r, time.Now())
+	res, since, err := trafficSpan(q.Range, time.Now())
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
-	from := since - since%trafficHour
+	if !q.Since.IsZero() && !q.Until.IsZero() && !q.Since.Before(q.Until) {
+		return apitypes.ServiceTraffic{}, invalid("since %s is not before until %s", q.Since.Format(time.RFC3339), q.Until.Format(time.RFC3339))
+	}
+	from, until := since, int64(math.MaxInt64)
+	if !q.Since.IsZero() {
+		from = max(since, q.Since.Unix())
+	}
+	from -= from % trafficHour
+	if !q.Until.IsZero() {
+		until = q.Until.Unix()
+	}
 	id := ss.svc.ID
 	rows, err := c.store.ListTrafficStats(ctx, store.ListTrafficStatsParams{ServiceID: id, Res: res, At: since})
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
-	tot, err := c.store.TrafficTotals(ctx, store.TrafficTotalsParams{ServiceID: id, At: from})
+	tot, err := c.store.TrafficTotals(ctx, store.TrafficTotalsParams{ServiceID: id, Since: from, Until: until})
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
-	paths, err := c.store.TopTrafficPaths(ctx, store.TopTrafficPathsParams{ServiceID: id, At: from, Limit: trafficTopPaths})
+	paths, err := c.store.TopTrafficPaths(ctx, store.TopTrafficPathsParams{ServiceID: id, Since: from, Until: until, Lim: trafficTopPaths})
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
 
 	out := apitypes.ServiceTraffic{
 		Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
-		Range: cmp.Or(r, apitypes.TrafficRange24h), ResolutionSeconds: int(res), Since: time.Unix(from, 0).UTC(),
+		Range: cmp.Or(q.Range, apitypes.TrafficRange24h), ResolutionSeconds: int(res), Since: time.Unix(from, 0).UTC(),
 		Totals: trafficCounts(tot.Requests, tot.Status2xx, tot.Status3xx, tot.Status4xx, tot.Status5xx, tot.Bytes, tot.DurationMs),
 		Points: make([]apitypes.TrafficPoint, len(rows)),
 		Paths:  make([]apitypes.TrafficPath, len(paths)),
 	}
+	for _, b := range node.LatencyBounds {
+		out.LatencyBoundsMS = append(out.LatencyBoundsMS, b.Milliseconds())
+	}
 	for i, p := range rows {
-		out.Points[i] = trafficPoint(p.At, p.Requests, p.Status2xx, p.Status3xx, p.Status4xx, p.Status5xx, p.Bytes, p.DurationMs)
+		out.Points[i] = trafficPoint(p.At, trafficCounts(p.Requests, p.Status2xx, p.Status3xx, p.Status4xx, p.Status5xx, p.Bytes, p.DurationMs),
+			[latencyBuckets]int64{p.Lat0, p.Lat1, p.Lat2, p.Lat3, p.Lat4, p.Lat5, p.Lat6, p.Lat7, p.Lat8, p.Lat9})
 	}
 	for i, p := range paths {
-		lat := [...]int64{p.Lat0, p.Lat1, p.Lat2, p.Lat3, p.Lat4, p.Lat5, p.Lat6, p.Lat7, p.Lat8, p.Lat9}
+		lat := [latencyBuckets]int64{p.Lat0, p.Lat1, p.Lat2, p.Lat3, p.Lat4, p.Lat5, p.Lat6, p.Lat7, p.Lat8, p.Lat9}
 		out.Paths[i] = apitypes.TrafficPath{Method: p.Method, Path: p.Path, Requests: p.Requests, Errors: p.Errors,
 			P50MS: latencyQuantile(lat, 0.5), P95MS: latencyQuantile(lat, 0.95), P99MS: latencyQuantile(lat, 0.99)}
 	}
@@ -361,7 +394,7 @@ func (c *Core) ProjectsTraffic(ctx context.Context, a Actor) (apitypes.ProjectsT
 	return out, nil
 }
 
-func latencyQuantile(counts [len(node.LatencyBounds) + 1]int64, q float64) float64 {
+func latencyQuantile(counts [latencyBuckets]int64, q float64) float64 {
 	var total int64
 	for _, n := range counts {
 		total += n

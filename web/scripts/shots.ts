@@ -11,9 +11,9 @@
  *
  * Usage (from the repo root):
  *
- *   node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /acme/inbox
+ *   node web/scripts/shots.ts --check '/$org/$project/$environment/$service/monitor' /acme/inbox
  *   node web/scripts/shots.ts --check --all
- *   node web/scripts/shots.ts '/$org/$project/$environment/$service/logs'
+ *   node web/scripts/shots.ts '/$org/$project/$environment/$service/monitor'
  *   node web/scripts/shots.ts --help
  *
  * Routes are paths as in docs/feature-map.md: $org, $project,
@@ -169,7 +169,7 @@ const routes = [
         "/$org",
         "/$org/$project",
         "/$org/$project/$environment/$service",
-        "/$org/$project/$environment/$service/logs",
+        "/$org/$project/$environment/$service/monitor",
       ]
   ).map(fill),
 ];

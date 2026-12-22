@@ -167,7 +167,7 @@ function TopBarFrame({ path }: { path: string }) {
       </span>
       <nav
         aria-label="Organization views"
-        className="hidden items-center gap-0.5 md:flex"
+        className="hidden items-center gap-0.5 lg:flex"
       >
         {orgViews.map(([to, label]) => (
           <Link

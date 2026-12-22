@@ -454,7 +454,7 @@ function ServiceRow({
     <tr>
       <td className={nameCell}>
         <Link
-          to="/$org/$project/$environment/$service/metrics"
+          to="/$org/$project/$environment/$service/monitor/resources"
           params={{
             org,
             project: s.project,

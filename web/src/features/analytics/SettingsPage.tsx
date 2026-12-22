@@ -26,9 +26,9 @@ import {
   publicDraft,
 } from "./PublicSection";
 import { count } from "./parts";
-import { addsScript, scriptTag } from "./ServiceSite";
 import { SettingInput } from "./SettingInput";
 import { useSiteView } from "./SitePage";
+import { addsScript, scriptTag } from "./serviceSites";
 import {
   type Field,
   fields,

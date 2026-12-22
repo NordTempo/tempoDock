@@ -265,7 +265,7 @@ export function SpanDetails({
         {where && (
           <Link
             className="btn sm no-underline"
-            to="/$org/$project/$environment/$service/logs"
+            to="/$org/$project/$environment/$service/monitor"
             params={{ org, ...where }}
             search={{ q: trace }}
           >

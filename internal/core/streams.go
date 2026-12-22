@@ -288,6 +288,10 @@ type LogQuery struct {
 	// buffered to find 100 matches.
 	Tail  int
 	Since time.Time
+	// Until ends the stream at the first line from then on. Like Grep it
+	// is applied after Tail, so ask for every line (Tail 0) with it. Not
+	// with Follow, which has no end.
+	Until time.Time
 	// Grep keeps only lines whose text contains it: plain text, smart
 	// case like ripgrep's -S (all lower case matches any case, so "error"
 	// finds "TypeError" and "ERROR"; an upper case letter makes it exact).
@@ -374,6 +378,9 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "reading logs")
 	if err != nil {
 		return nil, err
+	}
+	if q.Follow && !q.Until.IsZero() {
+		return nil, invalid("follow keeps going and until ends: ask for one of them")
 	}
 	var rel store.Release
 	if q.Release != 0 {
@@ -469,7 +476,11 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 
 func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
 	batch := make([]apitypes.LogLine, 0, logSendBatch)
+	ended := false
 	add := func(l node.LogLine) {
+		if ended = ended || !q.Until.IsZero() && !l.Time.Before(q.Until); ended {
+			return
+		}
 		text, _ := red.Line(l.Text)
 		if ll := (apitypes.LogLine{Time: l.Time, Stream: l.Stream, Text: text}); q.match(ll) {
 			batch = append(batch, ll)
@@ -495,7 +506,7 @@ func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send 
 				return err
 			}
 		}
-		if !open {
+		if !open || ended {
 			return nil
 		}
 	}

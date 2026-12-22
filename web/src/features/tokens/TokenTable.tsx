@@ -104,7 +104,7 @@ function TokenRow({
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
         <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
           <Link
-            to={operator ? "/console/audit" : "/$org/settings/activity"}
+            to={operator ? "/console/audit" : "/$org/activity"}
             params={{ org }}
             search={{ actor: token.name }}
             title={`What ${token.name} did`}

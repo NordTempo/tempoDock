@@ -192,7 +192,7 @@ function Body({
           </Link>
         )}
         <Link
-          to="/$org/$project/$environment/$service/logs"
+          to="/$org/$project/$environment/$service/monitor"
           params={{ org, ...ref }}
           search={
             buildFailed

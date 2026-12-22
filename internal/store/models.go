@@ -1570,6 +1570,16 @@ type TrafficStat struct {
 	Bytes      int64
 	DurationMs int64
 	Documents  int64
+	Lat0       int64
+	Lat1       int64
+	Lat2       int64
+	Lat3       int64
+	Lat4       int64
+	Lat5       int64
+	Lat6       int64
+	Lat7       int64
+	Lat8       int64
+	Lat9       int64
 }
 
 type UptimeCheck struct {

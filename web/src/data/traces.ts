@@ -2,7 +2,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { api, body } from "../api/client";
 import type { components } from "../api/schema";
 import { servicePath } from "./queries";
-import { remembered } from "./remembered";
 import type { ServiceRef } from "./types";
 
 // Traces (ADR 0075): a service's list and one trace, read when a view
@@ -13,20 +12,12 @@ export type TraceSpan = Schemas["TraceSpan"];
 /** The API's list and trace, their arrays never null. */
 export type TraceList = Schemas["TraceList"] & { traces: TraceSummary[] };
 export type Trace = Schemas["Trace"] & { spans: TraceSpan[] };
-export type TraceRange = TraceList["range"];
-
-export const traceRanges = [
-  "1h",
-  "24h",
-  "7d",
-] as const satisfies readonly TraceRange[];
-
-/** Requests' Traces range last picked on this browser, 24h until one is. */
-export const traceRange = remembered("traces.range", traceRanges, "24h");
 
 /** What a list shows; the API's query parameters. */
 export type TraceFilter = {
-  range?: TraceRange;
+  /** From and up to when (RFC 3339); without until, now. */
+  since?: string;
+  until?: string;
   errors?: boolean;
   slowest?: boolean;
   route?: string;
@@ -70,7 +61,8 @@ export const tracesQuery = (ref: ServiceRef, f: TraceFilter) =>
             params: {
               path: servicePath(ref),
               query: {
-                range: f.range,
+                since: f.since,
+                until: f.until,
                 errors: f.errors || undefined,
                 slowest: f.slowest || undefined,
                 route: f.route || undefined,

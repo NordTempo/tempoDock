@@ -11,7 +11,7 @@ export const Route = createFileRoute(
     const { _splat: rest = "", ...ref } = params;
     if (rest === "errors")
       throw redirect({
-        to: "/$org/$project/$environment/$service/errors",
+        to: "/$org/$project/$environment/$service/monitor/errors",
         params: ref,
         search,
       });
