@@ -13,7 +13,7 @@ import {
   useBuildLog,
   useServiceLogs,
 } from "../../data/live";
-import { useReleases, useService } from "../../data/queries";
+import { useReleaseHistory, useService } from "../../data/queries";
 import type { LogLine, ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { clockSec, since } from "../../ui/format";
@@ -157,7 +157,7 @@ export function LogsPane({
   cli: string;
 }) {
   const { service, deploying } = useService(ref);
-  const releases = useReleases(ref);
+  const releases = useReleaseHistory(ref);
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
@@ -357,7 +357,10 @@ export function LogsPane({
                     onFilter({
                       ...filter,
                       build: false,
-                      release: tab.n === active && !deploying ? null : tab.n,
+                      release:
+                        tab.n === active && !deploying && !during
+                          ? null
+                          : tab.n,
                     })
                   }
                 >
@@ -380,7 +383,11 @@ export function LogsPane({
                 onChange={(e) =>
                   onFilter({
                     ...filter,
-                    release: e.target.value ? Number(e.target.value) : null,
+                    release: e.target.value
+                      ? Number(e.target.value)
+                      : during
+                        ? liveNumber
+                        : null,
                   })
                 }
                 className="field min-h-[24px] py-0.5 font-mono text-2xs"

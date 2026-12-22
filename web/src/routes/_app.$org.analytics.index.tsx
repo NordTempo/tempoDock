@@ -80,8 +80,8 @@ function Sites() {
       <Page>
         {sites.length === 0 ? (
           <p className="text-mut">
-            No site counts visits yet. Turn counting on for a service in its
-            Settings › Analytics, or with{" "}
+            No site {project && `in ${project} `}counts visits yet. Turn
+            counting on for a service in its Settings › Analytics, or with{" "}
             <code className="font-mono text-fg">
               dock analytics enable -s &lt;service&gt;
             </code>

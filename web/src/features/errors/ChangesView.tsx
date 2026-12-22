@@ -37,6 +37,8 @@ export function useChanges(filter: ErrorFilter) {
     first: string;
     seenAt?: string;
     ids: Set<number>;
+    /** The changes the nav's count no longer has: marked seen in this visit. */
+    seen: Set<number>;
   }>();
   const query = useQuery({
     ...errorsQuery({ ...filter, since: held?.since ?? "seen" }),
@@ -51,14 +53,25 @@ export function useChanges(filter: ErrorFilter) {
       first: list.since,
       seenAt: list.seen_at,
       ids: new Set(ids),
+      seen: new Set(),
     });
+  }
+  if (held && all === 0 && !query.isPlaceholderData) {
+    const unseen = list?.issues?.filter(
+      (i) => i.changed && !held.seen.has(i.id),
+    );
+    if (unseen?.length)
+      setHeld({
+        ...held,
+        seen: new Set([...held.seen, ...unseen.map((i) => i.id)]),
+      });
   }
   if (!list) return undefined;
   const picked = !!(filter.project || filter.environment || filter.service);
   const narrow =
     query.isPlaceholderData || held?.since !== held?.first
       ? undefined
-      : list.issues?.filter((i) => i.changed).length;
+      : list.issues?.filter((i) => i.changed && !held?.seen.has(i.id)).length;
   const since = held?.since ?? list.since ?? "";
   const seenAt = held?.seenAt ?? list.seen_at;
   return {

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { servicePath } from "../data/queries";
 import { type TraceFilter, tracesQuery } from "../data/traces";
-import { pickedSpan, wholeSpan } from "../features/monitor/range";
+import { pickedSpan, viewSpan } from "../features/monitor/range";
 import { TracesView } from "../features/traces/TracesView";
 
 type Search = Pick<TraceFilter, "slowest" | "errors" | "route" | "release">;
@@ -23,7 +23,7 @@ export const Route = createFileRoute(
   loaderDeps: ({ search }) => search,
   loader: async ({ context: { queryClient }, params, deps }) => {
     const { slowest, errors, route, release } = deps;
-    const [from, to] = wholeSpan(deps);
+    const [from, to] = viewSpan(deps);
     const filter: TraceFilter = {
       slowest,
       errors,

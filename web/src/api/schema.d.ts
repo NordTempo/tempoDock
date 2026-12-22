@@ -15018,7 +15018,7 @@ export interface components {
              * @description Response bytes sent
              */
             bytes: number;
-            /** @description Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last; absent when not measured */
+            /** @description Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last. Counted on the most requested paths, so they can add up to less than requests; absent when not measured */
             latency?: number[] | null;
             /** Format: int64 */
             requests: number;
@@ -46212,7 +46212,7 @@ export interface operations {
                 tail?: number;
                 /** @description RFC 3339 time or a duration like 10m */
                 since?: string;
-                /** @description Only lines before this time (RFC 3339); ends the stream there */
+                /** @description Only lines before this time (RFC 3339), applied after tail; not with follow */
                 until?: string;
                 /** @description Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines */
                 grep?: string;

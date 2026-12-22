@@ -62,7 +62,7 @@ type TrafficCounts struct {
 type TrafficPoint struct {
 	Time time.Time `json:"time" doc:"Start of the interval"`
 	TrafficCounts
-	Latency []int64 `json:"latency,omitempty" doc:"Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last; absent when not measured"`
+	Latency []int64 `json:"latency,omitempty" doc:"Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last. Counted on the most requested paths, so they can add up to less than requests; absent when not measured"`
 }
 
 // TrafficPath is how often one method and path was requested.

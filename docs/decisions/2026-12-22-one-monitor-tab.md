@@ -29,10 +29,10 @@ What others have written about this:
 
 | Topic | Decision |
 |---|---|
-| Tabs | Overview, Monitor; Jobs, Shell, Data, Variables; History, Settings. Every old address redirects, filters and all |
+| Tabs | Overview, Monitor; Jobs, Shell, Data, Variables; History, Settings. Every old address redirects, with the filters its view still has |
 | Monitor | Requests, failed (5xx), response time (p95) and CPU on one time axis, with a line where each release went live. A service without a domain has CPU and memory |
 | Its views | Logs, Requests, Traces, Errors, Resources under the charts, one route each. `G` then `L`, `T`, `Y`, `E` or `R` opens one |
-| Time | One range for all of it (3 hours, 24 hours, 7 or 30 days). Dragging on the charts, a release's name, or Shift and the arrows then Enter picks a stretch, and every view shows only that. Both are in the address and stay from service to service |
+| Time | One range for all of it (3 hours, 24 hours, 7 or 30 days). Dragging on the charts, a release's name, or Shift and the arrows then Enter picks a stretch, and every view shows only that (app metrics keep the whole range, and say so). Both are in the address and stay from service to service |
 | Overview | The same four signals, each next to what it was before the newest release |
 | A failing release | When over 1% of requests fail since a release went live, still in the last hour, and at least three times the share of the release before it, the service's Needs attention says so, names the path most failures are on, and offers the rollback |
 | Visitors | Leaves the service page; the Overview's Visitors row opens the site in Analytics |
@@ -45,10 +45,11 @@ or on Projects.
 ## Consequences
 
 - Traffic keeps its latency buckets by the hour and the minute, so p95 is
-  over any stretch of time. Hours from before are filled in from the
-  per-path counts.
+  over any stretch of time. The buckets add up the most requested paths,
+  the ones the servers time, so a service with very many paths has its
+  rarest left out. Hours from before are filled in the same way.
 - Logs, traces and traffic take `until` beside `since` in the API;
-  `dock logs --until` too.
+  `dock logs --until` too. Logs take it without `follow`, which has no end.
 - The Logs view lost its own volume chart and its "since" select: the
   shared charts do both.
 - CPU history is kept for 7 days, so over 30 days its line covers the

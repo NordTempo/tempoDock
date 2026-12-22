@@ -35,9 +35,12 @@ const same = (a: ChartSpec, b: ChartSpec) =>
 export function AppMetricsPanel({
   serviceRef: ref,
   range,
+  shows,
 }: {
   serviceRef: ServiceRef;
   range: AppMetricsRange;
+  /** What the charts cover, said when the page around them shows another time. */
+  shows?: string;
 }) {
   const { data: m, error } = useQuery(appMetricsQuery(ref, range));
   const canDeploy = useCanDeploy(ref);
@@ -65,6 +68,7 @@ export function AppMetricsPanel({
     <section aria-labelledby="app-metrics">
       <SectionHead
         id="app-metrics"
+        aside={shows}
         right={
           canDeploy &&
           !m.tracing_off &&

@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { servicePath, useReleases, useService } from "../data/queries";
+import { servicePath, useReleaseHistory, useService } from "../data/queries";
 import { pickedSpan } from "../features/monitor/range";
 import { releaseAt } from "../features/monitor/signals";
 import {
@@ -54,7 +54,7 @@ function LogsView() {
   const ref = servicePath(Route.useParams());
   const search = Route.useSearch();
   const { deploying } = useService(ref);
-  const releases = useReleases(ref);
+  const releases = useReleaseHistory(ref);
   const navigate = useNavigate({ from: Route.fullPath });
   const picked = search.build ? undefined : pickedSpan(search);
   const follows = !!search.build || matchMedia(chartsStay).matches;

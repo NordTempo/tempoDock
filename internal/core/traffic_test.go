@@ -84,6 +84,9 @@ func TestTrafficTickStoresAndServes(t *testing.T) {
 			t.Errorf("until %s = %+v, %v; want %d requests", until, part, err, want)
 		}
 	}
+	if _, err := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Since: base.Add(time.Minute), Until: base}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("until before since: %v", err)
+	}
 	if week, _ := h.c.ServiceTraffic(h.ctx, testSystem, ref, TrafficQuery{Range: apitypes.TrafficRange7d}); len(week.Points) != 1 || week.Points[0].Requests != 15 {
 		t.Errorf("7d points = %+v; want the hour so far", week.Points)
 	}

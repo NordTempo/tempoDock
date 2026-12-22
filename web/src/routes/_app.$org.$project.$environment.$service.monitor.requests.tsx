@@ -7,9 +7,14 @@ import {
   plans,
   rangeOf,
   rangeText,
-  wholeSpan,
+  viewSpan,
 } from "../features/monitor/range";
-import { quantile, type Served, served } from "../features/monitor/signals";
+import {
+  quantile,
+  type Served,
+  served,
+  touched,
+} from "../features/monitor/signals";
 import { msText, timeText } from "../features/monitor/useSignals";
 import { Stat } from "../features/stats/parts";
 import { useOrg } from "../shell/location";
@@ -30,7 +35,7 @@ export const Route = createFileRoute(
   loader: async ({ context: { queryClient }, params, deps }) => {
     const ref = servicePath(params);
     const plan = plans[rangeOf(deps)];
-    const hours = wholeSpan(deps, hour);
+    const hours = touched(viewSpan(deps), hour);
     await Promise.all([
       queryClient.ensureQueryData(queries.serviceTraffic(ref, plan.traffic)),
       queryClient.ensureQueryData(hoursQuery(ref, plan.traffic, hours)),
@@ -67,7 +72,10 @@ function Requests() {
   );
   const { data: part } = useSuspenseQuery(hoursQuery(ref, plan.traffic, hours));
   const picked = pickedSpan(search);
-  const total = served(traffic.points, picked ?? [now - plan.ms, now]);
+  const total = served(
+    traffic.points,
+    plan.traffic === "24h" ? (picked ?? [now - plan.ms, now]) : hours,
+  );
 
   if (!domains.some((d) => !d.redirect_to) && !total.requests)
     return (
@@ -87,7 +95,9 @@ function Requests() {
     return (
       <p className="text-mut">
         {picked
-          ? "No requests in this time."
+          ? picked[0] < now - plans["30d"].ms
+            ? "Requests are kept for 30 days."
+            : "No requests in this time."
           : `No requests in the ${rangeText[range].toLowerCase()}. New ones show within a minute.`}
       </p>
     );

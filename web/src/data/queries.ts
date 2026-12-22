@@ -634,6 +634,14 @@ export function findService(overview: ProjectOverview, ref: ServiceRef) {
 
 export const useReleases = (ref: ServiceRef, limit?: number) =>
   useSuspenseQuery(queries.releases(ref, limit)).data;
+/**
+ * The service's newest 100 releases, the most the API lists at once; the
+ * newest 20 until those are here.
+ */
+export const useReleaseHistory = (ref: ServiceRef) => {
+  const newest = useReleases(ref);
+  return useQuery(queries.releases(ref, 100)).data ?? newest;
+};
 export const useRelease = (ref: ServiceRef, number: number) =>
   useSuspenseQuery(queries.release(ref, number)).data;
 export const useVolumes = (ref: ServiceRef) =>

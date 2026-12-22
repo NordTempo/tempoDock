@@ -1,7 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { queries, servicePath, useReleases, useService } from "../data/queries";
+import {
+  queries,
+  servicePath,
+  useReleaseHistory,
+  useService,
+} from "../data/queries";
 import type { Service, ServiceRef } from "../data/types";
 import { AppMetricsPanel } from "../features/appmetrics/AppMetricsPanel";
 import { appMetricsQuery } from "../features/appmetrics/data";
@@ -10,6 +15,8 @@ import {
   pickedSpan,
   plans,
   rangeOf,
+  rangeText,
+  shownRange,
 } from "../features/monitor/range";
 import type { Span } from "../features/monitor/signals";
 import { releaseMarkers } from "../features/service/releaseMarkers";
@@ -56,8 +63,8 @@ const appRange = (range: MonitorRange) => (range === "3h" ? "24h" : range);
 function Resources() {
   const ref = servicePath(Route.useParams());
   const search = Route.useSearch();
-  const range = rangeOf(search);
   const view = useService(ref);
+  const range = shownRange(rangeOf(search), view.domains.length > 0);
   const { service } = view;
   const live = useLiveService(ref);
   const checked = view.domains.length > 0 || !!view.uptime;
@@ -86,7 +93,15 @@ function Resources() {
           service={service}
         />
       </section>
-      <AppMetricsPanel serviceRef={ref} range={appRange(range)} />
+      <AppMetricsPanel
+        serviceRef={ref}
+        range={appRange(range)}
+        shows={
+          pickedSpan(search) || appRange(range) !== range
+            ? rangeText[appRange(range)].toLowerCase()
+            : undefined
+        }
+      />
       {checked && <Uptime serviceRef={ref} />}
     </>
   );
@@ -178,7 +193,7 @@ function History({
   const { data: stats, dataUpdatedAt } = useSuspenseQuery(
     queries.serviceStats(ref, plans[range].stats),
   );
-  const releases = useReleases(ref);
+  const releases = useReleaseHistory(ref);
   const from = picked?.[0] ?? dataUpdatedAt - plans[range].ms;
   const to = picked?.[1] ?? dataUpdatedAt;
   const markers = useMemo(

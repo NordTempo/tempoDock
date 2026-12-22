@@ -113,7 +113,7 @@ export const LineChart = memo(function LineChart({
     let prev = -1;
     for (const [i, m] of (markers ?? []).entries()) {
       const x = xOf(m.t) / W;
-      if (m.short && x - prev > 0.04) {
+      if (m.short && Math.abs(x - prev) > 0.04) {
         out.add(i);
         prev = x;
       }

@@ -82,6 +82,9 @@ func TestServiceLogsFilter(t *testing.T) {
 	if err != nil || len(got) != 4 || got[3] != "warn: slow query" {
 		t.Errorf("until = %+v, %v; want the 4 lines before it", got, err)
 	}
+	if _, err := h.readLogs(testSystem, web, LogQuery{Follow: true, Until: until}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("follow with until: %v", err)
+	}
 }
 
 // Grep sees lines as masked for the actor, so it can't probe for a

@@ -2,11 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
+import { ErrorBlock } from "../../ui/ErrorBlock";
 import { SectionHead } from "../../ui/kit";
 import { RangeSwitch } from "../stats/parts";
 import { useFailingRelease } from "./FailingRelease";
 import { Plot } from "./Plot";
-import { monitorRange, rangeText } from "./range";
+import { monitorRange, rangeText, shownRange } from "./range";
 import type { Span } from "./signals";
 import { type Signal, useSignals } from "./useSignals";
 import { monitorViews } from "./views";
@@ -34,8 +35,8 @@ export function OverviewSignals({
 }) {
   const org = useOrg();
   const [picked, setPicked] = useState(monitorRange.get);
-  const range = picked === "30d" ? "7d" : picked;
-  const data = useSignals(ref, range);
+  const range = shownRange(picked, false);
+  const { signals: data, error, retry } = useSignals(ref, range);
   const failing = useFailingRelease(ref)?.release.number;
   const at = Math.max(
     0,
@@ -64,7 +65,11 @@ export function OverviewSignals({
       >
         {rangeText[range]}
       </SectionHead>
-      <div className="grid min-h-[134px] grid-cols-2 border-y border-line @3xl:grid-cols-4">
+      {error && !data && <ErrorBlock error={error} onRetry={retry} />}
+      <div
+        hidden={!!error && !data}
+        className="grid min-h-[134px] grid-cols-2 border-y border-line @3xl:grid-cols-4"
+      >
         {data?.signals.map((s, i) => {
           const now = s.over(release ? [release.t, to] : data.span);
           const was = before && s.over(before);

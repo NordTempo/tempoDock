@@ -18,6 +18,7 @@ import {
   plans,
   rangeOf,
   rangeText,
+  shownRange,
 } from "../features/monitor/range";
 import { SignalLanes } from "../features/monitor/SignalLanes";
 import type { Span } from "../features/monitor/signals";
@@ -25,6 +26,7 @@ import { timeText, useSignals } from "../features/monitor/useSignals";
 import { viewsFor } from "../features/monitor/views";
 import { RangeSwitch } from "../features/stats/parts";
 import { useOrg } from "../shell/location";
+import { ErrorBlock } from "../ui/ErrorBlock";
 import { useResizeObserver } from "../ui/hooks";
 import { Page } from "../ui/kit";
 
@@ -44,6 +46,9 @@ export const Route = createFileRoute(
     void queryClient.prefetchQuery(
       queries.serviceStats(servicePath(params), plan.stats),
     );
+    return queryClient.prefetchQuery(
+      queries.releases(servicePath(params), 100),
+    );
   },
   component: Monitor,
 });
@@ -58,9 +63,9 @@ function Monitor() {
   const view = useService(ref);
   const at = useMatches({ select: (ms) => ms.at(-1)?.routeId });
   const web = view.domains.length > 0;
-  const range = rangeOf(search);
+  const range = shownRange(rangeOf(search), web);
   const picked = pickedSpan(search);
-  const signals = useSignals(ref, range);
+  const { signals, error, retry } = useSignals(ref, range);
   const errors = useQuery({ ...errorsQuery(ref), enabled: web }).data;
   const logs = at === "/_app/$org/$project/$environment/$service/monitor/";
   const resources = at?.endsWith("/monitor/resources");
@@ -79,6 +84,7 @@ function Monitor() {
       to: ".",
       search: (s) => ({
         ...s,
+        range,
         from: span && Math.floor(span[0]),
         to: span && Math.ceil(span[1]),
       }),
@@ -143,6 +149,8 @@ function Monitor() {
           {lanes &&
             (signals ? (
               <SignalLanes signals={signals} picked={picked} onPick={pick} />
+            ) : error ? (
+              <ErrorBlock error={error} onRetry={retry} />
             ) : (
               <div className={web ? "h-[211px]" : "h-[127px]"} />
             ))}

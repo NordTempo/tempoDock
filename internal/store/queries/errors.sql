@@ -217,7 +217,8 @@ ON CONFLICT (user_id, org_id) DO UPDATE SET seen_at = excluded.seen_at, spiking 
 
 -- name: ListOrgReleasesLive :many
 -- The releases of an org's live services that went live since a time,
--- newest first: what the Errors page shows its changes next to.
+-- newest first: what the Errors page shows its changes next to. An empty
+-- project, environment or service is every one.
 SELECT r.number, r.source, r.finished_at, e.project_id, s.environment_id,
        p.name AS project, e.name AS environment, s.name AS service
 FROM releases r
@@ -225,6 +226,9 @@ JOIN services s ON s.id = r.service_id
 JOIN environments e ON e.id = s.environment_id
 JOIN projects p ON p.id = e.project_id
 WHERE p.org_id = +sqlc.arg(org_id) AND r.finished_at >= sqlc.arg(since) AND r.status IN ('active', 'superseded')
+  AND (CAST(sqlc.arg(project) AS TEXT) = '' OR p.name = CAST(sqlc.arg(project) AS TEXT))
+  AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
+  AND (CAST(sqlc.arg(service) AS TEXT) = '' OR s.name = CAST(sqlc.arg(service) AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
 ORDER BY r.finished_at DESC
 LIMIT +sqlc.arg(max_rows);

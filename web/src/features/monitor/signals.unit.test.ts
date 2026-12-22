@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Release, TrafficPoint } from "../../data/types.ts";
+import { rangeOf } from "./range.ts";
 import {
   failingSince,
   quantile,
   releaseAt,
   served,
   slices,
+  trafficSeries,
 } from "./signals.ts";
 
 const minute = 60_000;
@@ -57,6 +59,38 @@ test("served adds up only what falls in the stretch", () => {
     [s.requests, s.server, s.ms, s.latency],
     [15, 1, 150, [6, 9]],
   );
+});
+
+test("a release's own hour counts for neither side, its minutes do", () => {
+  const live = ago(40);
+  const hourly = [180, 120, 60].map((m) => point(ago(m), 6000));
+  const minutes = Array.from({ length: 180 }, (_, i) => 180 - i).map((m) =>
+    point(ago(m), 100, m <= 40 ? 10 : 0),
+  );
+  const rate = ({ requests, minutes }: { requests: number; minutes: number }) =>
+    requests / minutes;
+
+  const fine = trafficSeries(hourly, minutes, ago(180), now);
+  assert.equal(rate(fine.over([live, now])), 100);
+  assert.equal(fine.over([live, now]).server, 400);
+  assert.equal(fine.over([ago(180), live]).server, 0);
+
+  const coarse = trafficSeries(hourly, minutes, now, now);
+  assert.deepEqual(
+    [ago(180), ago(90)].map((from) => rate(coarse.over([from, now]))),
+    [100, 100],
+  );
+  assert.equal(coarse.over([ago(180), ago(90)]).requests, 6000);
+  assert.equal(rate(coarse.over([ago(50), ago(20)])), 100, "within one hour");
+});
+
+test("the range reaches back to a stretch picked days ago", () => {
+  const at = (minutes: number) =>
+    rangeOf({ range: "3h", from: ago(minutes), to: ago(minutes - 5) }, now);
+  assert.equal(at(180), "3h");
+  assert.equal(at(200), "24h");
+  assert.equal(at(2 * 24 * 60), "7d");
+  assert.equal(at(90 * 24 * 60), "30d");
 });
 
 test("quantile agrees with the server's (internal/core/traffic.go)", () => {

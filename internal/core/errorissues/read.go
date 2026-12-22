@@ -154,14 +154,15 @@ func (s *Service) weeks(ctx context.Context, rows []Row, trends map[int64][]int6
 // and that went live since a time, newest first.
 func (s *Service) releasesLive(ctx context.Context, q ListQuery, since time.Time) ([]apitypes.ErrorRelease, error) {
 	since = since.UTC()
-	rows, err := s.d.Store.ListOrgReleasesLive(ctx, store.ListOrgReleasesLiveParams{OrgID: q.Org, Since: &since, MaxRows: maxReleases * 10})
+	rows, err := s.d.Store.ListOrgReleasesLive(ctx, store.ListOrgReleasesLiveParams{
+		OrgID: q.Org, Since: &since, Project: q.Project, Environment: q.Environment, Service: q.Service, MaxRows: maxReleases * 10,
+	})
 	if err != nil {
 		return nil, err
 	}
 	out := []apitypes.ErrorRelease{}
 	for _, r := range rows {
-		if r.FinishedAt == nil || !q.Sees(r.ProjectID, r.EnvironmentID) ||
-			!within(q.Project, r.Project) || !within(q.Environment, r.Environment) || !within(q.Service, r.Service) {
+		if r.FinishedAt == nil || !q.Sees(r.ProjectID, r.EnvironmentID) {
 			continue
 		}
 		out = append(out, apitypes.ErrorRelease{
@@ -174,8 +175,6 @@ func (s *Service) releasesLive(ctx context.Context, q ListQuery, since time.Time
 	}
 	return out, nil
 }
-
-func within(filter, name string) bool { return filter == "" || filter == name }
 
 // Detail returns issue r with its latest sample, its week of hourly
 // counts, the releases of its service that went live in that week and,

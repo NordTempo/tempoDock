@@ -660,6 +660,9 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 	if list, err := h.c.ListErrors(h.ctx, ada, ErrorFilter{Project: "blog", Since: time.Now().Add(-time.Hour)}); err != nil || len(list.Releases) != 0 {
 		t.Fatalf("releases in another project = %+v, %v", list.Releases, err)
 	}
+	if list, err := h.c.ListErrors(h.ctx, ada, ErrorFilter{Project: web.Project, Environment: web.Environment, Service: web.Service, Since: time.Now().Add(-time.Hour)}); err != nil || len(list.Releases) != 1 {
+		t.Fatalf("releases of web = %+v, %v", list.Releases, err)
+	}
 	if list, _ := h.c.ListErrors(h.ctx, ada, ErrorFilter{}); list.Releases != nil {
 		t.Fatalf("releases without since = %+v", list.Releases)
 	}

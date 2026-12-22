@@ -243,7 +243,7 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
  * The Overview's facts, two columns of rows: each says one thing about
  * the service and opens its one home (ADR 0099): the image and the
  * domains open their Settings sections, resources and uptime open
- * Metrics, visitors open Requests. No buttons of their own; the row is
+ * Monitor's Resources, visitors open the site in Analytics. No buttons of their own; the row is
  * the target, with a chevron.
  */
 export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {

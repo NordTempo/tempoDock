@@ -289,7 +289,8 @@ type LogQuery struct {
 	Tail  int
 	Since time.Time
 	// Until ends the stream at the first line from then on. Like Grep it
-	// is applied after Tail, so ask for every line (Tail 0) with it.
+	// is applied after Tail, so ask for every line (Tail 0) with it. Not
+	// with Follow, which has no end.
 	Until time.Time
 	// Grep keeps only lines whose text contains it: plain text, smart
 	// case like ripgrep's -S (all lower case matches any case, so "error"
@@ -377,6 +378,9 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "reading logs")
 	if err != nil {
 		return nil, err
+	}
+	if q.Follow && !q.Until.IsZero() {
+		return nil, invalid("follow keeps going and until ends: ask for one of them")
 	}
 	var rel store.Release
 	if q.Release != 0 {

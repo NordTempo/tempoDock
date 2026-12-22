@@ -108,6 +108,9 @@ func TestReadingTraces(t *testing.T) {
 	if l, _ := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Since: between}); len(l.Traces) != 1 || l.Traces[0].Name != "GET /" {
 		t.Errorf("since between the two: %+v", l.Traces)
 	}
+	if l, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Until: between.Add(-48 * time.Hour)}); err != nil || len(l.Traces) != 0 {
+		t.Errorf("only an until, older than the range: %+v, %v", l.Traces, err)
+	}
 	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Since: between, Until: between}); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("an empty stretch: %v", err)
 	}

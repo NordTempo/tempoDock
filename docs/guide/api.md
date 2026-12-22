@@ -138,7 +138,7 @@ Two more SSE endpoints use `event: line`:
 | Endpoint | Streams |
 |---|---|
 | `GET .../releases/{number}/build-log/stream` | Build log so far, then new lines until the build ends |
-| `GET .../services/{service}/logs?follow=true&tail=100&since=10m&until=T&release=N` | Container output (`time`, `stream`, `text`), up to `until` (RFC 3339) when set |
+| `GET .../services/{service}/logs?follow=true&tail=100&since=10m&until=T&release=N` | Container output (`time`, `stream`, `text`), or up to `until` (RFC 3339) without `follow` |
 
 `GET .../releases/{number}/build-log` returns the whole build log as plain
 text.

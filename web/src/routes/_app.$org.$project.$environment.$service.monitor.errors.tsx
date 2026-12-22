@@ -12,7 +12,7 @@ export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/monitor/errors",
 )({
   validateSearch: (s: Record<string, unknown>): { all?: boolean } => ({
-    all: s.all === true || s.all === "1" || undefined,
+    all: s.all === true || s.all === 1 || undefined,
   }),
   loaderDeps: ({ search: { all } }) => ({ all }),
   loader: ({ context: { queryClient }, params, deps }) =>

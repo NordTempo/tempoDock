@@ -751,15 +751,21 @@ JOIN services s ON s.id = r.service_id
 JOIN environments e ON e.id = s.environment_id
 JOIN projects p ON p.id = e.project_id
 WHERE p.org_id = +?1 AND r.finished_at >= ?2 AND r.status IN ('active', 'superseded')
+  AND (CAST(?3 AS TEXT) = '' OR p.name = CAST(?3 AS TEXT))
+  AND (CAST(?4 AS TEXT) = '' OR e.name = CAST(?4 AS TEXT))
+  AND (CAST(?5 AS TEXT) = '' OR s.name = CAST(?5 AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
 ORDER BY r.finished_at DESC
-LIMIT +?3
+LIMIT +?6
 `
 
 type ListOrgReleasesLiveParams struct {
-	OrgID   int64
-	Since   *time.Time
-	MaxRows int64
+	OrgID       int64
+	Since       *time.Time
+	Project     string
+	Environment string
+	Service     string
+	MaxRows     int64
 }
 
 type ListOrgReleasesLiveRow struct {
@@ -774,9 +780,17 @@ type ListOrgReleasesLiveRow struct {
 }
 
 // The releases of an org's live services that went live since a time,
-// newest first: what the Errors page shows its changes next to.
+// newest first: what the Errors page shows its changes next to. An empty
+// project, environment or service is every one.
 func (q *Queries) ListOrgReleasesLive(ctx context.Context, arg ListOrgReleasesLiveParams) ([]ListOrgReleasesLiveRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOrgReleasesLive, arg.OrgID, arg.Since, arg.MaxRows)
+	rows, err := q.db.QueryContext(ctx, listOrgReleasesLive,
+		arg.OrgID,
+		arg.Since,
+		arg.Project,
+		arg.Environment,
+		arg.Service,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}

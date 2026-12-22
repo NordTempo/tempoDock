@@ -18,6 +18,8 @@ export const scopedViews = [
 
 type ScopedView = (typeof scopedViews)[number];
 
+const narrowed = [...scopedViews, "/$org/images/ignores"] as const;
+
 export const isScoped = (to: string): to is ScopedView =>
   scopedViews.some((view) => view === to);
 
@@ -32,20 +34,19 @@ export const projectSearch = (
  * The project the page is about, read from the address alone: the path's
  * on a project's pages, else ?project= on a scoped view and the pages
  * under it. Links to a scoped view pass it on, so the project follows
- * from page to page until ScopeChip's ✕ widens to every project.
+ * from page to page until ScopeChip's ✕ widens to every project. `here`
+ * is the page itself when ?project= narrows it, `view` the scoped view it
+ * belongs to.
  */
 export function useProjectScope() {
   const inPath = useParams({ strict: false }).project;
   const inSearch = useSearch({ strict: false });
-  const view = useMatches({
-    select: (ms) => {
-      const id = ms.at(-1)?.routeId ?? "";
-      return scopedViews.find((v) => id.startsWith(`/_app${v}`));
-    },
-  });
+  const id = useMatches({ select: (ms) => ms.at(-1)?.routeId ?? "" });
+  const view = scopedViews.find((v) => id.startsWith(`/_app${v}`));
+  const here = narrowed.find((v) => id.replace(/\/$/, "") === `/_app${v}`);
   const project = inPath ?? (view && projectSearch(inSearch).project);
   if (!project) return;
-  return { project, view };
+  return { project, view, here };
 }
 
 /**
@@ -57,7 +58,7 @@ export function ScopeChip() {
   const org = useOrg();
   const scope = useProjectScope();
   if (!scope) return null;
-  const { project, view } = scope;
+  const { project, view, here } = scope;
   return (
     <span className="mr-1 hidden min-h-[28px] items-center rounded-ctl border border-edge lg:flex">
       <Link
@@ -69,10 +70,10 @@ export function ScopeChip() {
         <span className="max-w-[160px] truncate">{project}</span>
       </Link>
       <Link
-        to={view ?? "/$org"}
+        to={here ?? view ?? "/$org"}
         params={{ org }}
         search={(s) => ({
-          ...s,
+          ...(here ? s : {}),
           project: undefined,
           environment: undefined,
           service: undefined,
@@ -95,7 +96,7 @@ export function ProjectPicker({
   to,
   project,
 }: {
-  to: ScopedView | "/$org/images/ignores";
+  to: (typeof narrowed)[number];
   project: string | undefined;
 }) {
   const navigate = useNavigate();

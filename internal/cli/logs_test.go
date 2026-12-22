@@ -35,6 +35,11 @@ func TestLogsFilter(t *testing.T) {
 	if code, _, stderr := exec(t, append([]string{"logs", "--build", "--grep", "x"}, target...)...); code != int(output.ExitUsage) || !strings.Contains(stderr, "grep") {
 		t.Errorf("logs --build --grep: exit %d\n%s", code, stderr)
 	}
+	for _, with := range []string{"--build", "--follow"} {
+		if code, _, stderr := exec(t, append([]string{"logs", with, "--until", "2026-12-01T10:00:00Z"}, target...)...); code != int(output.ExitUsage) || !strings.Contains(stderr, "--until") {
+			t.Errorf("logs %s --until: exit %d\n%s", with, code, stderr)
+		}
+	}
 }
 
 // `dock logs -f` goes on to the release a deploy makes live, as the

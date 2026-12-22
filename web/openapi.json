@@ -23097,7 +23097,7 @@
             "type": "integer"
           },
           "latency": {
-            "description": "Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last; absent when not measured",
+            "description": "Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last. Counted on the most requested paths, so they can add up to less than requests; absent when not measured",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -68557,12 +68557,12 @@
             }
           },
           {
-            "description": "Only lines before this time (RFC 3339); ends the stream there",
+            "description": "Only lines before this time (RFC 3339), applied after tail; not with follow",
             "explode": false,
             "in": "query",
             "name": "until",
             "schema": {
-              "description": "Only lines before this time (RFC 3339); ends the stream there",
+              "description": "Only lines before this time (RFC 3339), applied after tail; not with follow",
               "format": "date-time",
               "type": "string"
             }

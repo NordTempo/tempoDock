@@ -1,6 +1,6 @@
-import { remembered } from "../../data/remembered";
+import { remembered } from "../../data/remembered.ts";
 import type { StatsRange, TrafficRange } from "../../data/types";
-import type { Span } from "./signals";
+import { type Span, touched } from "./signals.ts";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -68,23 +68,30 @@ export const monitorSearch = ({
 export const pickedSpan = ({ from, to }: MonitorSearch): Span | undefined =>
   from !== undefined && to !== undefined ? [from, to] : undefined;
 
-/** The range in view: the address's, else the remembered one. */
-export const rangeOf = (search: MonitorSearch) =>
-  search.range ?? monitorRange.get();
+/**
+ * The range in view: the address's, else the remembered one, or the
+ * shortest that reaches back to a picked stretch older than that (a link
+ * opened days later).
+ */
+export function rangeOf(search: MonitorSearch, now = Date.now()) {
+  const range = search.range ?? monitorRange.get();
+  const reaches = (r: MonitorRange) =>
+    search.from === undefined ||
+    search.from >= now - plans[r].ms * (1 + 1 / 24);
+  if (reaches(range)) return range;
+  return monitorRanges.find(reaches) ?? "30d";
+}
+
+/** A range as a service can show it: without a domain, 7 days at most. */
+export const shownRange = (range: MonitorRange, web: boolean) =>
+  range === "30d" && !web ? "7d" : range;
 
 /**
- * When the view starts and ends, aligned to `step` (the range's own
- * unless given) so asking twice in a row asks the same: the picked
- * stretch, else the range up to now.
+ * When the view starts and ends: the picked stretch, else the range up to
+ * now, aligned to its step so asking twice in a row asks the same.
  */
-export function wholeSpan(
-  search: MonitorSearch,
-  step: number = plans[rangeOf(search)].step,
-): Span {
+export function viewSpan(search: MonitorSearch): Span {
+  const { ms, step } = plans[rangeOf(search)];
   const now = Date.now();
-  const [from, to] = pickedSpan(search) ?? [
-    now - plans[rangeOf(search)].ms,
-    now,
-  ];
-  return [Math.floor(from / step) * step, Math.ceil(to / step) * step];
+  return pickedSpan(search) ?? touched([now - ms, now], step);
 }

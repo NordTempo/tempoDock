@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_app/$org/errors")({
     project: text(s.project),
     environment: text(s.environment),
     service: text(s.service),
-    all: s.all === true || s.all === "1" || undefined,
+    all: s.all === true || s.all === 1 || undefined,
   }),
   search: { middlewares: [retainSearchParams(["project"])] },
   loaderDeps: ({ search }) => search,

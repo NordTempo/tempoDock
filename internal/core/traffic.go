@@ -306,6 +306,9 @@ func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, q Tr
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
+	if !q.Since.IsZero() && !q.Until.IsZero() && !q.Since.Before(q.Until) {
+		return apitypes.ServiceTraffic{}, invalid("since %s is not before until %s", q.Since.Format(time.RFC3339), q.Until.Format(time.RFC3339))
+	}
 	from, until := since, int64(math.MaxInt64)
 	if !q.Since.IsZero() {
 		from = max(since, q.Since.Unix())

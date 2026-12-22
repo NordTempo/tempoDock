@@ -62,10 +62,11 @@ function Images() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { images: all, database_built } = useImages(!search.everywhere);
-  const images = (all ?? []).filter(
-    (i) =>
-      !search.project || i.used_by?.some((u) => u.project === search.project),
-  );
+  const images = (all ?? []).flatMap((i) => {
+    if (!search.project) return [i];
+    const used_by = i.used_by?.filter((u) => u.project === search.project);
+    return used_by?.length ? [{ ...i, used_by }] : [];
+  });
   const [shown, setShown] = useState(CAP);
   const counts = {
     all: images.length,

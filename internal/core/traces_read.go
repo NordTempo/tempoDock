@@ -64,12 +64,12 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 		return apitypes.TraceList{}, invalid("a list shows at most %d traces", analytics.MaxTraces)
 	}
 	to := now()
+	if !f.Until.IsZero() {
+		to = f.Until
+	}
 	from := to.Add(-span)
 	if !f.Since.IsZero() {
 		from = f.Since
-	}
-	if !f.Until.IsZero() {
-		to = f.Until
 	}
 	if !from.Before(to) {
 		return apitypes.TraceList{}, invalid("since %s is not before until %s", from.Format(time.RFC3339), to.Format(time.RFC3339))

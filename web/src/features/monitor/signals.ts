@@ -41,6 +41,50 @@ export function served(points: TrafficPoint[], [from, to]: Span): Served {
   return sum;
 }
 
+/** The whole steps a stretch touches. */
+export const touched = ([from, to]: Span, step: number): Span => [
+  Math.floor(from / step) * step,
+  Math.ceil(to / step) * step,
+];
+
+const minute = 60_000;
+const hour = 60 * minute;
+
+/**
+ * A service's traffic up to `now` as one series: by the minute from
+ * `fine` on, by the hour before it. `over` adds up a stretch and says how
+ * many minutes that covers: the steps wholly in it, so the hour a release
+ * went live in counts for neither side, or those it touches when it is
+ * shorter than one.
+ */
+export function trafficSeries(
+  hours: TrafficPoint[],
+  minutes: TrafficPoint[],
+  fine: number,
+  now: number,
+) {
+  const points = [
+    ...hours.filter((p) => Date.parse(p.time) < fine),
+    ...minutes.filter((p) => Date.parse(p.time) >= fine),
+  ];
+  const step = (t: number) => (t < fine ? hour : minute);
+  return {
+    over: (span: Span): Served & { minutes: number } => {
+      const [from, to] = span;
+      const whole: Span = [
+        Math.ceil(from / step(from)) * step(from),
+        to >= now ? to : Math.floor(to / step(to)) * step(to),
+      ];
+      const [start, end] =
+        whole[0] < whole[1] ? whole : touched(span, step(from));
+      return {
+        ...served(points, [start, end]),
+        minutes: (Math.min(end, now) - start) / minute,
+      };
+    },
+  };
+}
+
 /** The share of requests answered 5xx, in percent; undefined without any. */
 export const failedShare = (s: Served) =>
   s.requests ? (s.server / s.requests) * 100 : undefined;
@@ -81,7 +125,6 @@ export const releaseAt = (releases: Release[], [, to]: Span) =>
 
 const FAILING = 1;
 const ENOUGH = 20;
-const hour = 3_600_000;
 
 /**
  * The release a service fails since: over 1% of requests answered 5xx
