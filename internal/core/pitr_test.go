@@ -977,7 +977,7 @@ func TestPITRSecretsStayWithDock(t *testing.T) {
 	}
 	at := time.Now()
 	plan := pitr.Plan{Base: store.Backup{SnapshotID: "base0000snap", WalStart: "000000010000000000000003", WalSegmentBytes: walarchive.DefaultSegmentBytes, ConsistentAt: &at}, Archive: cfg, Target: at}
-	if _, err := h.c.recoverJob(h.ctx, ss, tpl, plan, 99, "vol", map[string]string{"POSTGRES_USER": "postgres", "POSTGRES_PASSWORD": "pw"}); err != nil {
+	if _, err := h.c.pitr.Recover(h.ctx, ss.public(), plan, "postgres", "pw", 99); err != nil {
 		t.Fatal(err)
 	}
 	jobs := h.rt.Jobs()

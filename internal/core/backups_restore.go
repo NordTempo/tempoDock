@@ -119,7 +119,7 @@ func (h restoreHost) Postgres(ctx context.Context, svc scope.Service) (restic.So
 	return h.c.postgresSource(ctx, privateScope(svc))
 }
 
-func (h restoreHost) Archive(ctx context.Context, svc scope.Service, name string) error {
+func (h restoreHost) Archive(ctx context.Context, svc scope.Service, name string) (archived bool, err error) {
 	return h.c.archiveAs(ctx, privateScope(svc), name)
 }
 
@@ -136,16 +136,18 @@ func (h restoreHost) Audit(ctx context.Context, action string, svc scope.Service
 }
 
 // archiveAs renames ss to name and archives it. One that is deploying is
-// only renamed.
-func (c *Core) archiveAs(ctx context.Context, ss svcScope, name string) error {
+// only renamed, not archived.
+func (c *Core) archiveAs(ctx context.Context, ss svcScope, name string) (archived bool, err error) {
 	var done []archivedService
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		archived = true
 		if err := q.RenameService(ctx, store.RenameServiceParams{Name: name, ID: ss.svc.ID}); err != nil {
 			return err
 		}
 		as, ok, err := archiveTx(ctx, q, ss)
 		if CodeOf(err) == apitypes.CodeDeployInProgress {
 			c.log.Warn("a failed restore's target is deploying and stays unarchived", "service", ss.String())
+			archived = false
 			return nil
 		}
 		if ok {
@@ -156,5 +158,5 @@ func (c *Core) archiveAs(ctx context.Context, ss svcScope, name string) error {
 	if err == nil && len(done) > 0 {
 		c.finishArchive(ctx, done)
 	}
-	return err
+	return archived, err
 }

@@ -1050,7 +1050,7 @@ WHERE status = 'running' AND operation = 'restore' AND restored_to IS NOT NULL A
 // Restores into a new service still marked running. Read once at
 // start-up, before FailRunningBackups fails them: a restart cut them
 // short, and their targets are archived like any failed restore's
-// (finishCutRestores). A scan of the running rows, as the two below.
+// (restore.Service.FinishCut). A scan of the running rows, as the two below.
 func (q *Queries) ListRunningRestoresInto(ctx context.Context) ([]Backup, error) {
 	rows, err := q.db.QueryContext(ctx, listRunningRestoresInto)
 	if err != nil {

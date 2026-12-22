@@ -86,7 +86,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 			}
 		}()
 		return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "restore backup "+short(from.SnapshotID), fill, nil)
-	})
+	}, nil)
 	out, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: out, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }

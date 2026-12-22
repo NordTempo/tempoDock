@@ -98,7 +98,7 @@ UPDATE backups SET pruned = 1 WHERE id = +?;
 -- Restores into a new service still marked running. Read once at
 -- start-up, before FailRunningBackups fails them: a restart cut them
 -- short, and their targets are archived like any failed restore's
--- (finishCutRestores). A scan of the running rows, as the two below.
+-- (restore.Service.FinishCut). A scan of the running rows, as the two below.
 SELECT * FROM backups
 WHERE status = 'running' AND operation = 'restore' AND restored_to IS NOT NULL AND restored_to <> service_id;
 

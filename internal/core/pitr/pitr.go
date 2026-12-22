@@ -1,9 +1,9 @@
 // Package pitr is point-in-time restore for Postgres template databases
-// (ADR 0093): which databases archive and
-// the locks that keep turning it on and off in order (State), the
-// Postgres settings a database archives with, and which base backups
-// and WAL files a window keeps. A Service runs the archivers and the base
-// backups; core authorizes, restarts the databases and restores them.
+// (ADR 0093): which databases archive and the locks that keep turning it
+// on and off in order (State), the Postgres settings a database archives
+// with, and which base backups and WAL files a window keeps. A Service runs
+// the archivers, the base backups and the job that restores to a time; core
+// authorizes and restarts the databases.
 package pitr
 
 import (
