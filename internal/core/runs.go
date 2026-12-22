@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -210,7 +211,7 @@ func (r *Run) jobName() string {
 }
 
 func (c *Core) snapshotBeforeRun(ctx context.Context, a Actor, ss svcScope, cmd string) (*int64, error) {
-	snap, err := c.SnapshotBefore(ctx, a, ss, apitypes.SnapshotBeforeRun, "before `dock run`: "+cleanLine(cmd, runSnapshotNote))
+	snap, err := c.SnapshotBefore(ctx, a, ss, apitypes.SnapshotBeforeRun, "before `dock run`: "+oneline.Clean(cmd, runSnapshotNote))
 	if err != nil {
 		code := CodeOf(err)
 		if code == apitypes.CodeInternal {

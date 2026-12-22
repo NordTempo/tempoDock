@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -106,7 +107,7 @@ func (ep *envPlan) planJobs(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 }
 
 func jobText(schedule, tz, command string, timeout int, overlap apitypes.JobOverlap, concurrency int, enabled bool) string {
-	s := schedule + " " + tz + ": " + cleanLine(command, 80)
+	s := schedule + " " + tz + ": " + oneline.Clean(command, 80)
 	var extra []string
 	if timeout != apitypes.DefaultRunTimeoutSeconds {
 		extra = append(extra, fmt.Sprintf("timeout %ds", timeout))

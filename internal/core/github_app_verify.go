@@ -10,6 +10,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -90,7 +91,7 @@ func (c *Core) CompleteGitHubInstall(ctx context.Context, installationID int64, 
 	f.verifier = oauth2.GenerateVerifier()
 	f.redirect = cmp.Or(c.publicURL(), origin) + GitHubUserCallbackPath
 	verify := c.git.app.startFlow(f)
-	cfg := c.git.github.userOAuth(app.ClientID, "", f.redirect)
+	cfg := c.git.github.UserOAuth(app.ClientID, "", f.redirect)
 	return GitHubInstallStep{Redirect: cfg.AuthCodeURL(verify, oauth2.S256ChallengeOption(f.verifier))}, nil
 }
 
@@ -99,14 +100,14 @@ func (c *Core) recordOrgInstall(ctx context.Context, f githubFlow, app store.Git
 	if err != nil {
 		return GitHubInstallStep{}, err
 	}
-	inst, err := c.git.github.installation(ctx, jwt, id)
+	inst, err := c.git.github.Installation(ctx, jwt, id)
 	if err != nil {
 		return GitHubInstallStep{}, err
 	}
 	if err := c.recordOrgInstallation(ctx, f.actor, app, inst); err != nil {
 		return GitHubInstallStep{}, err
 	}
-	account := cleanLine(inst.Account.Login, 39)
+	account := oneline.Clean(inst.Account.Login, 39)
 	return GitHubInstallStep{Message: fmt.Sprintf("The GitHub App %s can read %s's repositories, and org %s can now deploy from them: `dock git connect %s/<repo>`.", app.Slug, account, f.org.Slug, account)}, nil
 }
 
@@ -144,13 +145,13 @@ func (c *Core) verifyInstaller(ctx context.Context, code, state, binding string)
 	if err != nil {
 		return f, fmt.Errorf("open the GitHub App's client secret: %w", err)
 	}
-	cfg := c.git.github.userOAuth(app.ClientID, string(secret), f.redirect)
-	tok, err := cfg.Exchange(context.WithValue(ctx, oauth2.HTTPClient, c.git.github.client), code, oauth2.VerifierOption(f.verifier))
+	cfg := c.git.github.UserOAuth(app.ClientID, string(secret), f.redirect)
+	tok, err := c.git.github.UserToken(ctx, cfg, code, f.verifier)
 	if err != nil {
 		c.log.Warn("github: user code exchange", "err", err)
 		return f, invalid("GitHub didn't accept the App's sign-in code; start again with `dock github install`. If it keeps failing, an operator checks the App's client secret (`dock github app secret`) and that its callback URL is %s", f.redirect)
 	}
-	ids, err := c.git.github.userInstallations(ctx, tok.AccessToken)
+	ids, err := c.git.github.UserInstallations(ctx, tok.AccessToken)
 	if err != nil {
 		return f, err
 	}
@@ -161,7 +162,7 @@ func (c *Core) verifyInstaller(ctx context.Context, code, state, binding string)
 }
 
 func (c *Core) coversInstallation(ctx context.Context, f githubFlow, userToken string) error {
-	mine, err := c.git.github.userInstallationRepoCount(ctx, userToken, f.installation)
+	mine, err := c.git.github.UserInstallationRepoCount(ctx, userToken, f.installation)
 	if err != nil {
 		return err
 	}
@@ -169,7 +170,7 @@ func (c *Core) coversInstallation(ctx context.Context, f githubFlow, userToken s
 	if err != nil {
 		return err
 	}
-	all, err := c.git.github.installationRepoCount(ctx, token)
+	all, err := c.git.github.InstallationRepoCount(ctx, token)
 	if err != nil {
 		return err
 	}
@@ -188,11 +189,11 @@ func (c *Core) confirmStep(ctx context.Context, f githubFlow, id int64) (GitHubI
 	if err != nil {
 		return GitHubInstallStep{}, err
 	}
-	inst, err := c.git.github.installation(ctx, jwt, id)
+	inst, err := c.git.github.Installation(ctx, jwt, id)
 	if err != nil {
 		return GitHubInstallStep{}, err
 	}
-	f.kind, f.installation, f.account = flowConfirm, id, cleanLine(inst.Account.Login, 39)
+	f.kind, f.installation, f.account = flowConfirm, id, oneline.Clean(inst.Account.Login, 39)
 	state := c.git.app.startFlow(f)
 	return GitHubInstallStep{Confirm: &GitHubInstallConfirm{State: state, Org: f.org.Slug, Account: f.account}}, nil
 }
@@ -221,14 +222,14 @@ func (c *Core) claimInstallation(ctx context.Context, f githubFlow, id int64) (s
 	if err != nil {
 		return "", err
 	}
-	inst, err := c.git.github.installation(ctx, jwt, id)
+	inst, err := c.git.github.Installation(ctx, jwt, id)
 	if err != nil {
 		return "", err
 	}
 	if err := c.assignInstallation(ctx, f.actor, app, inst, f.org, false); err != nil {
 		return "", err
 	}
-	account := cleanLine(inst.Account.Login, 39)
+	account := oneline.Clean(inst.Account.Login, 39)
 	return fmt.Sprintf("The GitHub App %s can read %s's repositories, and org %s can now deploy from them: `dock git connect %s/<repo>`.", app.Slug, account, f.org.Slug, account), nil
 }
 
@@ -252,18 +253,18 @@ func (c *Core) SetGitHubAppClientSecret(ctx context.Context, a Actor, slug strin
 	if err != nil {
 		return err
 	}
-	clientID, err := c.git.github.appClientID(ctx, jwt)
+	clientID, err := c.git.github.AppClientID(ctx, jwt)
 	if err != nil {
 		return err
 	}
-	if err := c.git.github.checkClient(ctx, clientID, secret); err != nil {
+	if err := c.git.github.CheckClient(ctx, clientID, secret); err != nil {
 		return err
 	}
 	sealed, err := c.box.Seal([]byte(secret), appClientSecretAAD(app.HookID))
 	if err != nil {
 		return err
 	}
-	n, err := c.store.SetGitHubAppClient(ctx, store.SetGitHubAppClientParams{ClientID: cleanLine(clientID, 100), ClientSecret: sealed, ID: app.ID})
+	n, err := c.store.SetGitHubAppClient(ctx, store.SetGitHubAppClientParams{ClientID: oneline.Clean(clientID, 100), ClientSecret: sealed, ID: app.ID})
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -228,7 +229,7 @@ func (c *Core) skipPush(ctx context.Context, ss *svcScope, conn store.GitConnect
 	if err := c.store.PruneGitSkips(ctx, conn.ID); err != nil {
 		return "", err
 	}
-	msg := fmt.Sprintf("push %s: skipped, %s", shortSHA(commit.SHA), why)
+	msg := fmt.Sprintf("push %s: skipped, %s", repohost.ShortSHA(commit.SHA), why)
 	c.gitEventIn(ss, conn.ID, msg)
 	return msg, nil
 }

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -50,7 +52,6 @@ import (
 // App, which account the installation is on.
 
 const (
-	githubWeb = "https://github.com"
 	// GitHubFlowTTL is how long a manifest or install link stays usable,
 	// and the API's install binding cookie lasts; GitHub's manifest codes
 	// also expire after an hour.
@@ -233,11 +234,11 @@ func (c *Core) appJWT(app store.GithubApp) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("open the private key of the GitHub App %s: %w", app.Slug, err)
 	}
-	key, err := parseAppKey(pemBytes)
+	key, err := repohost.ParseAppKey(pemBytes)
 	if err != nil {
 		return "", err
 	}
-	return appJWT(app.AppID, key, time.Now())
+	return repohost.AppJWT(app.AppID, key, time.Now())
 }
 
 func (c *Core) installationToken(ctx context.Context, appID, id int64) (string, error) {
@@ -268,7 +269,7 @@ func (c *Core) appInstallationToken(ctx context.Context, app store.GithubApp, id
 		c.githubAppFailed(ctx, app, err)
 		return "", err
 	}
-	token, expires, err := c.git.github.accessToken(ctx, jwt, id)
+	token, expires, err := c.git.github.AccessToken(ctx, jwt, id)
 	if err != nil {
 
 		if CodeOf(err) != apitypes.CodeNotFound {
@@ -301,12 +302,12 @@ type assignedInstallation struct {
 
 func (c *Core) appStatus(ctx context.Context, app store.GithubApp, org string, assigned map[int64]assignedInstallation, conns map[int64]int, all, ask bool) apitypes.GitHubAppStatus {
 	out := apitypes.GitHubAppStatus{App: toGitHubApp(app, org), WebhookURL: c.hookURL(app.HookID), Installations: []apitypes.GitHubInstallation{}}
-	var listed []githubInstallation
+	var listed []repohost.Installation
 	var err error
 	if ask && (all || len(assigned) > 0) {
 		var jwt string
 		if jwt, err = c.appJWT(app); err == nil {
-			listed, err = c.git.github.installations(ctx, jwt)
+			listed, err = c.git.github.Installations(ctx, jwt)
 		}
 		if err != nil {
 			out.InstallationsError = c.errorLine(err)
@@ -487,9 +488,9 @@ func (c *Core) GitHubManifest(state, origin string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	action := githubWeb + "/settings/apps/new"
+	action := repohost.GitHubWeb + "/settings/apps/new"
 	if f.owner != "" {
-		action = githubWeb + "/organizations/" + f.owner + "/settings/apps/new"
+		action = repohost.GitHubWeb + "/organizations/" + f.owner + "/settings/apps/new"
 	}
 	return action + "?state=" + url.QueryEscape(state), b, nil
 }
@@ -510,11 +511,11 @@ func (c *Core) CompleteGitHubApp(ctx context.Context, code, state string) (apity
 	if !manifestCodeRe.MatchString(code) {
 		return apitypes.GitHubApp{}, invalid("GitHub's redirect has no valid code; start again with `dock github app create`")
 	}
-	created, err := c.git.github.convertManifest(ctx, code)
+	created, err := c.git.github.ConvertManifest(ctx, code)
 	if err != nil {
 		return apitypes.GitHubApp{}, err
 	}
-	if _, err := parseAppKey([]byte(created.PEM)); err != nil {
+	if _, err := repohost.ParseAppKey([]byte(created.PEM)); err != nil {
 		return apitypes.GitHubApp{}, err
 	}
 	key, err := c.box.Seal([]byte(created.PEM), appKeyAAD(f.hookID))
@@ -541,9 +542,9 @@ func (c *Core) CompleteGitHubApp(ctx context.Context, code, state string) (apity
 			return err
 		}
 		row, err = q.CreateGitHubApp(ctx, store.CreateGitHubAppParams{
-			OrgID: orgID, AppID: created.ID, HookID: f.hookID, Slug: cleanLine(created.Slug, 100), Name: cleanLine(created.Name, 100),
-			Owner: cleanLine(created.Owner.Login, 39), OwnerID: created.Owner.ID, HtmlUrl: cleanLine(created.HTMLURL, 200),
-			PrivateKey: key, WebhookSecret: secret, ClientID: cleanLine(created.ClientID, 100), ClientSecret: clientSecret,
+			OrgID: orgID, AppID: created.ID, HookID: f.hookID, Slug: oneline.Clean(created.Slug, 100), Name: oneline.Clean(created.Name, 100),
+			Owner: oneline.Clean(created.Owner.Login, 39), OwnerID: created.Owner.ID, HtmlUrl: oneline.Clean(created.HTMLURL, 200),
+			PrivateKey: key, WebhookSecret: secret, ClientID: oneline.Clean(created.ClientID, 100), ClientSecret: clientSecret,
 			CreatedBy: f.actor.Name, CreatedAt: now(),
 		})
 		return err
@@ -553,7 +554,7 @@ func (c *Core) CompleteGitHubApp(ctx context.Context, code, state string) (apity
 		return apitypes.GitHubApp{}, conflict("Dock already has the GitHub App %s", created.Slug)
 	case CodeOf(err) == apitypes.CodeConflict:
 
-		return apitypes.GitHubApp{}, conflict("%s. GitHub made the App %s anyway: delete it in its settings on GitHub (%s)", strings.TrimSuffix(c.errorLine(err), "."), cleanLine(created.Slug, 100), cleanLine(created.HTMLURL, 200))
+		return apitypes.GitHubApp{}, conflict("%s. GitHub made the App %s anyway: delete it in its settings on GitHub (%s)", strings.TrimSuffix(c.errorLine(err), "."), oneline.Clean(created.Slug, 100), oneline.Clean(created.HTMLURL, 200))
 	}
 	if err != nil {
 		return apitypes.GitHubApp{}, err
@@ -717,12 +718,12 @@ func (c *Core) installOrg(ctx context.Context, a Actor, slug string) (store.Org,
 	return org, err
 }
 
-func (c *Core) recordOrgInstallation(ctx context.Context, a Actor, app store.GithubApp, inst githubInstallation) error {
+func (c *Core) recordOrgInstallation(ctx context.Context, a Actor, app store.GithubApp, inst repohost.Installation) error {
 	org := appOrg(app)
 	if org == 0 {
 		return fmt.Errorf("recordOrgInstallation: %s is the platform's App", app.Slug)
 	}
-	account := cleanLine(inst.Account.Login, 39)
+	account := oneline.Clean(inst.Account.Login, 39)
 	if inst.Account.ID != app.OwnerID {
 		return errf(apitypes.CodeForbidden, "the GitHub App %s is installed on %s, which doesn't own it, so Dock doesn't deploy from it; install it on %s, the account that owns it", app.Slug, account, app.Owner)
 	}
@@ -758,10 +759,10 @@ func (c *Core) AssignGitHubInstallation(ctx context.Context, a Actor, id int64, 
 	return c.assignInstallation(ctx, a, app, inst, org, true)
 }
 
-func (c *Core) platformInstallation(ctx context.Context, id int64, slug string) (store.GithubApp, githubInstallation, error) {
+func (c *Core) platformInstallation(ctx context.Context, id int64, slug string) (store.GithubApp, repohost.Installation, error) {
 	apps, err := c.orgApps(ctx, 0)
 	if err != nil {
-		return store.GithubApp{}, githubInstallation{}, err
+		return store.GithubApp{}, repohost.Installation{}, err
 	}
 	for _, app := range apps {
 		if slug != "" && app.Slug != slug {
@@ -769,25 +770,25 @@ func (c *Core) platformInstallation(ctx context.Context, id int64, slug string) 
 		}
 		jwt, err := c.appJWT(app)
 		if err != nil {
-			return app, githubInstallation{}, err
+			return app, repohost.Installation{}, err
 		}
-		inst, err := c.git.github.installation(ctx, jwt, id)
+		inst, err := c.git.github.Installation(ctx, jwt, id)
 		if CodeOf(err) == apitypes.CodeNotFound {
 			continue
 		}
 		return app, inst, err
 	}
 	if slug != "" {
-		return store.GithubApp{}, githubInstallation{}, notFound("the platform has no GitHub App %q with installation %d; see `dock github status`", slug, id)
+		return store.GithubApp{}, repohost.Installation{}, notFound("the platform has no GitHub App %q with installation %d; see `dock github status`", slug, id)
 	}
-	return store.GithubApp{}, githubInstallation{}, notFound("no GitHub App of the platform has installation %d; see `dock github status`", id)
+	return store.GithubApp{}, repohost.Installation{}, notFound("no GitHub App of the platform has installation %d; see `dock github status`", id)
 }
 
-func (c *Core) assignInstallation(ctx context.Context, a Actor, app store.GithubApp, inst githubInstallation, org store.Org, move bool) error {
+func (c *Core) assignInstallation(ctx context.Context, a Actor, app store.GithubApp, inst repohost.Installation, org store.Org, move bool) error {
 	if app.OrgID != nil {
 		return fmt.Errorf("assignInstallation: %s is an org's App", app.Slug)
 	}
-	account := cleanLine(inst.Account.Login, 39)
+	account := oneline.Clean(inst.Account.Login, 39)
 	var err error
 	if move {
 		err = c.store.SetGitHubInstallation(ctx, store.SetGitHubInstallationParams{
@@ -924,7 +925,7 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 		if err != nil {
 			return out, err
 		}
-		repos, more, err := c.git.github.installationRepos(ctx, token, maxGitHubRepos-len(out.Repos))
+		repos, more, err := c.git.github.InstallationRepos(ctx, token, maxGitHubRepos-len(out.Repos))
 		if err != nil {
 			return out, err
 		}
@@ -945,7 +946,7 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 		return out, err
 	}
 	for i, r := range out.Repos {
-		out.Repos[i].UsedBy = usedBy(used, githubRepo{ID: r.ID, FullName: r.FullName}, nil)
+		out.Repos[i].UsedBy = usedBy(used, repohost.Repo{ID: r.ID, FullName: r.FullName}, nil)
 	}
 	slices.SortFunc(out.Repos, func(x, y apitypes.GitHubRepo) int {
 		switch {
@@ -966,28 +967,28 @@ type appInstall struct {
 	app, id int64
 }
 
-func (c *Core) appRepo(ctx context.Context, org store.Org, repo string) (appInstall, githubRepo, error) {
+func (c *Core) appRepo(ctx context.Context, org store.Org, repo string) (appInstall, repohost.Repo, error) {
 	apps, err := c.orgApps(ctx, org.ID)
 	if err != nil {
-		return appInstall{}, githubRepo{}, err
+		return appInstall{}, repohost.Repo{}, err
 	}
 	owner, _, _ := strings.Cut(repo, "/")
 	var refused error
 	for _, app := range apps {
 		jwt, err := c.appJWT(app)
 		if err != nil {
-			return appInstall{}, githubRepo{}, err
+			return appInstall{}, repohost.Repo{}, err
 		}
-		inst, err := c.git.github.repoInstallation(ctx, jwt, repo)
+		inst, err := c.git.github.RepoInstallation(ctx, jwt, repo)
 		if CodeOf(err) == apitypes.CodeNotFound {
 			continue
 		}
 		if err != nil {
-			return appInstall{}, githubRepo{}, err
+			return appInstall{}, repohost.Repo{}, err
 		}
 		assigned, err := c.store.GetGitHubInstallation(ctx, inst.ID)
 		if err != nil && !store.IsNotFound(err) {
-			return appInstall{}, githubRepo{}, err
+			return appInstall{}, repohost.Repo{}, err
 		}
 		if err != nil || assigned.OrgID != org.ID {
 			if refused == nil {
@@ -998,25 +999,25 @@ func (c *Core) appRepo(ctx context.Context, org store.Org, repo string) (appInst
 		at := appInstall{app: app.ID, id: inst.ID}
 		token, err := c.installationToken(ctx, at.app, at.id)
 		if err != nil {
-			return appInstall{}, githubRepo{}, err
+			return appInstall{}, repohost.Repo{}, err
 		}
-		r, err := c.git.github.repo(ctx, token, repo)
+		r, err := c.git.github.Repo(ctx, token, repo)
 		if err != nil {
-			return appInstall{}, githubRepo{}, err
+			return appInstall{}, repohost.Repo{}, err
 		}
 		if r.ID == 0 || !repoRe.MatchString(r.FullName) {
-			return appInstall{}, githubRepo{}, fmt.Errorf("GitHub described %s without an ID or name", repo)
+			return appInstall{}, repohost.Repo{}, fmt.Errorf("GitHub described %s without an ID or name", repo)
 		}
 		return at, r, nil
 	}
 	if refused != nil {
-		return appInstall{}, githubRepo{}, refused
+		return appInstall{}, repohost.Repo{}, refused
 	}
-	return appInstall{}, githubRepo{}, notFound("no GitHub App org %s may use is installed on %s; an admin of org %s installs one on %s's account (Settings > GitHub, or `dock github install`), or connect with --mode webhook", org.Slug, repo, org.Slug, owner)
+	return appInstall{}, repohost.Repo{}, notFound("no GitHub App org %s may use is installed on %s; an admin of org %s installs one on %s's account (Settings > GitHub, or `dock github install`), or connect with --mode webhook", org.Slug, repo, org.Slug, owner)
 }
 
-func (c *Core) notOrgsInstallation(app store.GithubApp, inst githubInstallation, org store.Org, repo string) error {
-	account := cleanLine(inst.Account.Login, 39)
+func (c *Core) notOrgsInstallation(app store.GithubApp, inst repohost.Installation, org store.Org, repo string) error {
+	account := oneline.Clean(inst.Account.Login, 39)
 	if app.OrgID != nil {
 		if inst.Account.ID != app.OwnerID {
 			return errf(apitypes.CodeForbidden, "the GitHub App %s reads %s through an installation on %s, which doesn't own the App, so Dock doesn't deploy from it", app.Slug, repo, account)
@@ -1027,18 +1028,18 @@ func (c *Core) notOrgsInstallation(app store.GithubApp, inst githubInstallation,
 		app.Slug, repo, account, org.Slug, inst.ID, org.Slug)
 }
 
-func (c *Core) gitCred(ctx context.Context, ss svcScope, conn store.GitConnection) (githubCred, error) {
+func (c *Core) gitCred(ctx context.Context, ss svcScope, conn store.GitConnection) (repohost.Cred, error) {
 	if conn.InstallationID == 0 {
 		token, err := c.gitToken(conn)
-		return githubCred{token: token}, err
+		return repohost.Cred{Token: token}, err
 	}
 	inst, err := c.store.GetGitHubInstallation(ctx, conn.InstallationID)
 	if err != nil && !store.IsNotFound(err) {
-		return githubCred{}, err
+		return repohost.Cred{}, err
 	}
 	if err != nil || inst.OrgID != ss.project.OrgID {
-		return githubCred{}, errf(apitypes.CodeForbidden, "the GitHub App installation that reads %s is no longer assigned to this org; see Settings > GitHub (`dock github installations`), or reconnect with `dock git connect %s --mode webhook`", conn.Repo, conn.Repo)
+		return repohost.Cred{}, errf(apitypes.CodeForbidden, "the GitHub App installation that reads %s is no longer assigned to this org; see Settings > GitHub (`dock github installations`), or reconnect with `dock git connect %s --mode webhook`", conn.Repo, conn.Repo)
 	}
 	token, err := c.installationToken(ctx, inst.AppID, conn.InstallationID)
-	return githubCred{token: token, kind: credInstall}, err
+	return repohost.Cred{Token: token, Kind: repohost.CredInstall}, err
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -153,7 +154,7 @@ func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun)
 			how = fmt.Sprintf("exited with code %d", *row.ExitCode)
 		}
 		svc := serviceKey(ss.project.Name, ss.env.Name, ss.svc.Name)
-		msg := fmt.Sprintf("Run %d (`%s`) %s.", row.ID, cleanLine(job.Command, 120), how)
+		msg := fmt.Sprintf("Run %d (`%s`) %s.", row.ID, oneline.Clean(job.Command, 120), how)
 		if row.Cause != "" {
 			msg += " Likely cause: " + row.Cause + "."
 		}
@@ -243,7 +244,7 @@ func (c *Core) SetJob(ctx context.Context, a Actor, ref ServiceRef, name string,
 	if err != nil {
 		return apitypes.Job{}, err
 	}
-	c.audit(ctx, a, "job.set", &ss.project, &ss.env, ss.String()+"/"+name, fmt.Sprintf("set job %s: `%s` at %s (%s)", name, cleanLine(req.Command, runAuditCommand), row.Schedule, row.Timezone))
+	c.audit(ctx, a, "job.set", &ss.project, &ss.env, ss.String()+"/"+name, fmt.Sprintf("set job %s: `%s` at %s (%s)", name, oneline.Clean(req.Command, runAuditCommand), row.Schedule, row.Timezone))
 	c.kickJobs()
 	return c.publishJob(ctx, ss, row)
 }

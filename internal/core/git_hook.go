@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -263,7 +265,7 @@ func (c *Core) gitAppWebhook(ctx context.Context, app store.GithubApp, d GitDeli
 		composed = append(composed, "(Compose) not queued: "+c.errorLine(err))
 	}
 	if len(conns) == 0 && len(composed) == 0 {
-		return "ignored: no service deploys " + cleanLine(p.Repository.FullName, 140), nil
+		return "ignored: no service deploys " + oneline.Clean(p.Repository.FullName, 140), nil
 	}
 	msgs := make([]string, 0, len(conns)+len(composed))
 	msgs = append(msgs, composed...)
@@ -298,8 +300,8 @@ func (c *Core) adoptAppConnections(ctx context.Context, repoID, installationID i
 
 func (c *Core) gitAppInstallation(ctx context.Context, app store.GithubApp, body []byte) (string, error) {
 	var e struct {
-		Action       string             `json:"action"`
-		Installation githubInstallation `json:"installation"`
+		Action       string                `json:"action"`
+		Installation repohost.Installation `json:"installation"`
 		Sender       struct {
 			Login string `json:"login"`
 		} `json:"sender"`
@@ -318,7 +320,7 @@ func (c *Core) gitAppInstallation(ctx context.Context, app store.GithubApp, body
 		}
 		return fmt.Sprintf("installation %d: recorded for the App's organization", id), nil
 	case e.Action != "deleted":
-		return fmt.Sprintf("installation %d: %s", id, cleanLine(e.Action, 40)), nil
+		return fmt.Sprintf("installation %d: %s", id, oneline.Clean(e.Action, 40)), nil
 	}
 	if _, err := c.store.DeleteAppGitHubInstallation(ctx, store.DeleteAppGitHubInstallationParams{InstallationID: id, AppID: app.ID}); err != nil {
 		return "", err
@@ -332,7 +334,7 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
 		msg := fmt.Sprintf("push %s: ignored, it was pushed %s, longer ago than deliveries are remembered; push again to deploy it",
-			shortSHA(p.After), at.UTC().Format(time.DateOnly))
+			repohost.ShortSHA(p.After), at.UTC().Format(time.DateOnly))
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
 	}
@@ -342,12 +344,12 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		return ignored, nil
 	}
 	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", shortSHA(commit.SHA), r.Number)
+		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", repohost.ShortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
 	}
 	if r, err := c.store.GetActiveRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
-		msg := fmt.Sprintf("push %s: ignored, already live in release %d", shortSHA(commit.SHA), r.Number)
+		msg := fmt.Sprintf("push %s: ignored, already live in release %d", repohost.ShortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
 	}
@@ -360,9 +362,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 	}); err != nil {
 		return "", err
 	}
-	msg := fmt.Sprintf("push %s: queued", shortSHA(commit.SHA))
+	msg := fmt.Sprintf("push %s: queued", repohost.ShortSHA(commit.SHA))
 	if conn.PendingSha != "" && conn.PendingSha != commit.SHA {
-		msg += fmt.Sprintf(", replacing %s", shortSHA(conn.PendingSha))
+		msg += fmt.Sprintf(", replacing %s", repohost.ShortSHA(conn.PendingSha))
 	}
 	c.gitEventIn(ss, conn.ID, msg)
 	c.kickGit(conn.ServiceID, true)
@@ -388,23 +390,23 @@ func validSignature(secret, body []byte, header string) bool {
 func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, string) {
 
 	if conn.RepoID == 0 && !strings.EqualFold(p.Repository.FullName, conn.Repo) {
-		return apitypes.Commit{}, fmt.Sprintf("ignored: push to %s, connected to %s", cleanLine(p.Repository.FullName, 140), conn.Repo)
+		return apitypes.Commit{}, fmt.Sprintf("ignored: push to %s, connected to %s", oneline.Clean(p.Repository.FullName, 140), conn.Repo)
 	}
 	if p.Ref != "refs/heads/"+conn.Branch {
-		return apitypes.Commit{}, fmt.Sprintf("ignored: push to %s, deploying %s", cleanLine(p.Ref, 255), conn.Branch)
+		return apitypes.Commit{}, fmt.Sprintf("ignored: push to %s, deploying %s", oneline.Clean(p.Ref, 255), conn.Branch)
 	}
 	if p.Deleted || strings.Trim(p.After, "0") == "" {
 		return apitypes.Commit{}, "ignored: branch " + conn.Branch + " was deleted"
 	}
-	if !shaRe.MatchString(p.After) {
+	if !repohost.ValidSHA(p.After) {
 		return apitypes.Commit{}, "ignored: push has no valid commit SHA"
 	}
 	commit := apitypes.Commit{SHA: p.After}
 	if h := p.HeadCommit; h != nil && h.ID == p.After {
-		commit.Message = firstLine(h.Message)
-		commit.Author = cleanLine(h.Author.Username, 100)
+		commit.Message = oneline.First(h.Message)
+		commit.Author = oneline.Clean(h.Author.Username, 100)
 		if commit.Author == "" {
-			commit.Author = cleanLine(h.Author.Name, 100)
+			commit.Author = oneline.Clean(h.Author.Name, 100)
 		}
 	}
 	return commit, ""
@@ -433,7 +435,7 @@ func (c *Core) hostWebhook(ctx context.Context, conn store.GitConnection, d GitD
 	case d.Event == "Merge Request Hook", d.Event == "pull_request":
 		return "ignored: previews are built from GitHub pull requests only; send push events", nil
 	default:
-		return fmt.Sprintf("ignored: %q events don't deploy; send push events", cleanLine(d.Event, 60)), nil
+		return fmt.Sprintf("ignored: %q events don't deploy; send push events", oneline.Clean(d.Event, 60)), nil
 	}
 	if d.ID == "" {
 		h := sha256.Sum256(d.Body)

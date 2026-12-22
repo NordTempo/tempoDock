@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
@@ -161,7 +162,7 @@ func (c *Core) CreateSnapshot(ctx context.Context, a Actor, ref ServiceRef, req 
 	if err != nil {
 		return apitypes.Snapshot{}, err
 	}
-	note := cleanLine(req.Note, 200)
+	note := oneline.Clean(req.Note, 200)
 	row, vols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotManual, note, 0)
 	if err != nil {
 		return apitypes.Snapshot{}, err
