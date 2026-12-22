@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
@@ -386,6 +388,43 @@ func TestServerShellStartsOff(t *testing.T) {
 	audit, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "server.update", Limit: 1, Platform: true})
 	if len(audit) != 1 || !strings.Contains(audit[0].Summary, "lets operators open a root shell") {
 		t.Fatalf("audit = %+v", audit)
+	}
+}
+
+// Changes of one server made at the same time all stay: a shell turned off
+// beside an update or a drain stays off.
+func TestServerUpdatesKeepEachOther(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", true, true, 8})
+	update := func(req apitypes.UpdateServerRequest) error {
+		_, err := p.c.UpdateServer(p.ctx, testSystem, "lab", req)
+		return err
+	}
+	on := apitypes.UpdateServerRequest{Shell: new(true), AcceptsProduction: new(true), AcceptsNonProduction: new(true), DisabledForPlacement: new(false)}
+	off := apitypes.UpdateServerRequest{Shell: new(false), AcceptsProduction: new(false)}
+	for i := range 20 {
+		if err := update(on); err != nil {
+			t.Fatal(err)
+		}
+		drains := i%2 == 1
+		var g errgroup.Group
+		g.Go(func() error { return update(off) })
+		g.Go(func() error {
+			if !drains {
+				return update(apitypes.UpdateServerRequest{AcceptsNonProduction: new(false)})
+			}
+			_, err := p.c.DrainServer(p.ctx, testSystem, "lab", apitypes.DrainServerRequest{})
+			return err
+		})
+		if err := g.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if drains {
+			p.waitDrain("lab")
+		}
+		srv, err := p.store.GetServer(p.ctx, p.ids["lab"])
+		if err != nil || srv.Shell || srv.AcceptsProduction || srv.AcceptsNonProduction != drains || srv.DisabledForPlacement != drains {
+			t.Fatalf("round %d (drain %v): shell %v, production %v, non-production %v, disabled %v, %v", i, drains, srv.Shell, srv.AcceptsProduction, srv.AcceptsNonProduction, srv.DisabledForPlacement, err)
+		}
 	}
 }
 

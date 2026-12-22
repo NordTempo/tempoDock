@@ -87,11 +87,11 @@ func (c *Core) DrainServer(ctx context.Context, a Actor, name string, req apityp
 				return err
 			}
 		}
-
-		p := store.UpdateServerPlacementParams{
-			AcceptsProduction: srv.AcceptsProduction, AcceptsNonProduction: srv.AcceptsNonProduction,
-			DisabledForPlacement: srv.DisabledForPlacement, ID: srv.ID,
+		current, err := q.GetServer(ctx, srv.ID)
+		if err != nil {
+			return err
 		}
+		p := serverPlacement(current)
 		switch req.Kind {
 		case apitypes.KindProduction:
 			p.AcceptsProduction = false
