@@ -353,7 +353,8 @@ func (p *Panel[D]) decidable(ctx context.Context, db *Database[D], id int64, ver
 // req.Confirm to be the database's ConfirmName. Rows that no longer match
 // what the author saw fail the whole changeset: it ends as conflict, with
 // the rows listed, and nothing is written. Audited as data.commit (with
-// the SQL as detail) and, for someone else's, data.approve.
+// the SQL as detail) and, for someone else's, data.approve, also when the
+// changeset ended (expired by a restore) while it was being written.
 func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int64, req apitypes.DataCommitRequest) (apitypes.DataChangeset, error) {
 	cs, err := p.loadChangeset(ctx, db, id)
 	if err != nil {
@@ -421,10 +422,7 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 	}
 
 	ctx = context.WithoutCancel(ctx)
-	decided, err := p.host.DecideChangeset(ctx, d)
-	if err != nil {
-		return apitypes.DataChangeset{}, fmt.Errorf("record the decision on changeset %d: %w", id, err)
-	}
+	decided, undecided := p.host.DecideChangeset(ctx, d)
 	what := summarizeChanges(changes)
 	if keyed {
 		what = summarizeKeyChanges(cs.KeyChanges)
@@ -441,6 +439,16 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 	})
 	if !own && outcome == apitypes.OutcomeOK {
 		p.audit(ctx, a, db, apitypes.AuditDataApprove, fmt.Sprintf("approved changeset %d by %s", id, cs.Author), nil)
+	}
+	if errors.Is(undecided, ErrNotFound) {
+		wrote := "nothing was written"
+		if outcome == apitypes.OutcomeOK {
+			wrote = "its changes were written to " + db.Name
+		}
+		return apitypes.DataChangeset{}, conflict("changeset %d ended while it was being committed; %s", id, wrote)
+	}
+	if undecided != nil {
+		return apitypes.DataChangeset{}, fmt.Errorf("record the decision on changeset %d: %w", id, undecided)
 	}
 	return p.changesetFor(tg, decided), nil
 }

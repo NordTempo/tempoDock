@@ -183,6 +183,8 @@ type fakeEngine struct {
 	tables  []apitypes.DataTable
 	fresh   []apitypes.DataTable
 	rereads int
+	// onCommit runs during a Commit.
+	onCommit func()
 }
 
 func (e *fakeEngine) Setup(_ context.Context, _ data.Target, _, reader, _ data.Credentials) (data.ServerInfo, error) {
@@ -213,6 +215,9 @@ func (e *fakeEngine) Render(context.Context, data.Target, []apitypes.DataChange)
 }
 
 func (e *fakeEngine) Commit(_ context.Context, _ data.Target, _ data.Call, changes []apitypes.DataChange) (data.CommitResult, error) {
+	if e.onCommit != nil {
+		e.onCommit()
+	}
 	return data.CommitResult{SQL: "BEGIN; UPDATE ...; COMMIT;", RowsAffected: make([]int64, len(changes))}, nil
 }
 
@@ -344,6 +349,33 @@ func TestPanelChangesets(t *testing.T) {
 	}
 	if _, err := p.SavedQueries(ctx, agent, testDB(agentPerm)); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("token without a user listed saved queries: %v", err)
+	}
+}
+
+// A restore can expire a changeset while it is being written: the write is
+// audited all the same, and the error says it went through.
+func TestCommitOfAnExpiredChangesetIsAudited(t *testing.T) {
+	p, h, eng := newTestPanel(t)
+	ctx := t.Context()
+	if _, err := p.Setup(ctx, admin, testDB(adminPerm)); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := p.CreateChangeset(ctx, agent, testDB(agentPerm), apitypes.DataChangesetRequest{Changes: []apitypes.DataChange{
+		{Op: apitypes.DataChangeUpdate, Table: "public.t", Key: map[string]string{"id": "1"}, New: map[string]*string{"v": new("x")}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.onCommit = func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.changesets[cs.ID-1].Status = apitypes.ChangesetExpired
+	}
+	if _, err := p.Commit(ctx, admin, testDB(adminPerm), cs.ID, apitypes.DataCommitRequest{}); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "were written to orders") {
+		t.Fatalf("commit of a changeset that expired meanwhile: %v", err)
+	}
+	if got := h.actions(); got != "data.setup,data.propose,data.commit,data.approve" {
+		t.Fatalf("audited %s", got)
 	}
 }
 

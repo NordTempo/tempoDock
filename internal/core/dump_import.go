@@ -170,14 +170,17 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplat
 		default:
 		}
 	}
-	if eerr := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID); eerr != nil {
-		c.log.Error("expire the changes proposed before an import", "service", ss.svc.ID, "err", eerr)
+	expired := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID)
+	if expired != nil {
+		expired = fmt.Errorf("the changes proposed against the data before the import are still open: reject them, don't approve them: %w", expired)
 	}
 	switch {
 	case lost:
-		return safety.ID, fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID)
+		return safety.ID, errors.Join(fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID), expired)
 	case err != nil:
-		return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
+		return safety.ID, errors.Join(fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID), expired)
+	case expired != nil:
+		return safety.ID, fmt.Errorf("the dump was imported, but %w", expired)
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil

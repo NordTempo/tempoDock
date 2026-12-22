@@ -206,6 +206,9 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		if planned.State == apitypes.RecoveryLost {
 			res.Detail = "its backups were not in this repository (a server's local one went with the server): it starts on empty volumes"
 		}
+		if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
+			return fail("expire the changes proposed against the data that was lost: %v", err)
+		}
 	}
 	var log string
 	var row store.Backup
@@ -224,10 +227,6 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			return fail("record the restore: %v", err)
 		}
 		ended = func(err error) { c.finishRecoveryRestore(ctx, ss, row, log, err) }
-		if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
-			ended(err)
-			return fail("expire the changes proposed against the data it replaces: %v", err)
-		}
 
 		if restore.FillsVolumes(planned.Kind) {
 			if err := c.volumes.LockForRestore(ctx, ss.public(), volumelocks.Restore{What: "the recovery", Watch: "`sudo dock admin recover --report`"}); err != nil {
