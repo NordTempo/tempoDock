@@ -14,11 +14,15 @@ import { ago } from "../../../../../ui/format.ts";
 import { Failure, Muted, Row, Section, s } from "../../../../../ui/kit.tsx";
 import { color, type Tone, toneColor } from "../../../../../ui/theme.ts";
 
-const releaseTone: Partial<Record<Release["status"], Tone>> = {
-  active: "ok",
-  failed: "fail",
-  superseded: "off",
-  canceled: "off",
+const releaseStates: Record<Release["status"], { tone: Tone; word: string }> = {
+  queued: { tone: "warn", word: "queued" },
+  building: { tone: "warn", word: "building" },
+  starting: { tone: "warn", word: "starting" },
+  health_checking: { tone: "warn", word: "health checking" },
+  active: { tone: "ok", word: "active" },
+  failed: { tone: "fail", word: "failed" },
+  superseded: { tone: "off", word: "replaced" },
+  canceled: { tone: "off", word: "canceled" },
 };
 
 export default function ServiceScreen() {
@@ -104,8 +108,8 @@ function Releases({
       {latest.map((r) => (
         <Row
           key={r.id}
-          tone={releaseTone[r.status] ?? "warn"}
-          title={`${r.number} ${r.status.replace("_", " ")}`}
+          tone={releaseStates[r.status].tone}
+          title={`${r.number} ${releaseStates[r.status].word}`}
           sub={releaseWhat(r)}
           right={ago(r.created_at)}
         />
