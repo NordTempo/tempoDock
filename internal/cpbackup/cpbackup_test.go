@@ -105,6 +105,39 @@ func (cp *controlPlane) archive(t *testing.T, registry bool) []byte {
 	return buf.Bytes()
 }
 
+// A restore killed with its database open leaves a -wal, which must not
+// reach the next restore's.
+func TestRestoreAfterOneThatWasCutOff(t *testing.T) {
+	cp := newControlPlane(t)
+	archive := cp.archive(t, false)
+	if _, err := cp.st.DB.Exec("UPDATE projects SET name = 'from the cut-off run'"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, suffix := range []string{"", "-wal"} {
+		b, err := os.ReadFile(filepath.Join(cp.dir, DBFile+suffix))
+		if err != nil || len(b) == 0 {
+			t.Fatalf("%s%s: %d bytes, %v", DBFile, suffix, len(b), err)
+		}
+		write(t, filepath.Join(dir, restoringDB+suffix), string(b))
+	}
+	if _, err := Restore(context.Background(), bytes.NewReader(archive), Target{DataDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(context.Background(), filepath.Join(dir, DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	var project string
+	if err := st.DB.QueryRow("SELECT name FROM projects").Scan(&project); err != nil || project != "shop" {
+		t.Errorf("restored database: project %q, %v", project, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, restoringDB+"*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 // A backup restores on another server with the same identity: database,
 // secrets key, link key (so nodes keep trusting it) and build logs, and
 // nothing transient. Everything restored is owner-only.

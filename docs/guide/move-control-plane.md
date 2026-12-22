@@ -92,6 +92,34 @@ Tailscale address with the old port, if the old control plane took any.
    Then delete `/var/lib/dock-retired-*` on the old server and every copy
    of the archive: they hold every secret.
 
+## Onto a node
+
+A node can take over the control plane it belongs to, with its apps
+running: when it is the server that stays, or one server is left. Do the
+steps above with these differences:
+
+- Step 1 needs nothing: Docker and Dock are there. The node must be on the
+  old control plane's release or a newer one.
+- Step 4 is `install.sh --restore ARCHIVE` on the node. It checks that
+  the backup knows the node, stops `dock node`, and starts the control plane in its
+  place. The node keeps its name, settings, address, ingress and
+  environments; its containers aren't touched. `NODE_LISTEN` is only
+  needed when the old control plane took nodes on one address, not on
+  every interface.
+- The old server waits to join either way: `--old-server-becomes-node` is
+  implied. Join it again (step 6), or, with its environments moved away
+  first (`dock server drain`), remove it: `dock server remove <name>`.
+  While it waits, it doesn't forward requests for the environments that
+  moved off it, so point DNS that still names it at the new server first.
+
+The archive is first restored in a temporary directory on the node,
+which needs room for it twice: one that can't be restored is refused
+with the node running. If the restore fails after that, install.sh
+starts the node again as it was: fix the cause and run it again. Ctrl-C
+waits for the step at hand once the node has stopped; over SSH, run it
+in tmux. Once the control plane is restored, a run that stops is
+finished with `install.sh` without `--restore`.
+
 ## The new server replaces the old one
 
 As above, with these differences:

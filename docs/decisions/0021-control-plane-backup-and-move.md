@@ -181,3 +181,31 @@ old releases work from the first minute. The flag then archives only the
 (empty) storage dir. The old server's registry must not run on the same
 bucket once the new one does: a move retires it, and
 `--old-server-becomes-node` removes its container.
+
+## Amendment (2026-12-22): onto a node
+
+A restore refused a server that was already a node, so the control plane
+could only move to an empty server. With two servers and one to keep, that
+meant a third one in between. `install.sh --restore` on a node of the
+archive's control plane now turns that node into the control plane's
+server:
+
+- The node is recognised by its key: `dock admin restore` looks its
+  fingerprint up in the restored database, so it can't take another
+  server's place by name. A node the backup doesn't know is refused.
+- install.sh asks for it (`--onto-node`); a leftover `node.toml` alone
+  changes nothing.
+- `--check` does the whole restore in a temporary directory before the node
+  stops. The database takes its name last, when it is prepared for this
+  server: until then the server is the node, and install.sh puts its config
+  and daemon back when a run fails.
+- `AfterRestore` detaches the old local server (as with
+  `--old-server-becomes-node`, which is implied) and makes the node's row
+  the local one. Environments, placements and settings stay on that row;
+  its ingress comes from its config file from then on.
+- Its containers carry the install's label already, so the first reconcile
+  adopts them. Nothing restarts.
+- The node's config keeps the keys about the machine. Its analytics and
+  trace spools stay and the archive's are left out: the stores read each
+  server's spool by a cursor of its own.
+- `node.toml` and the node's key go after the database is in place.

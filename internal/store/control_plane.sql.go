@@ -10,6 +10,24 @@ import (
 	"time"
 )
 
+const adoptNodeAsLocal = `-- name: AdoptNodeAsLocal :execrows
+UPDATE servers SET local = 1, key_fingerprint = NULL, next_key_fingerprint = NULL,
+    ingress = 'direct', public_ips = '[]', tunnel_hostname = '', plain_http = 0, disconnect_reason = ''
+WHERE id = +? AND local = 0
+`
+
+// Makes a joined node the local server, when the control plane was
+// restored on it: it keeps its environments and settings, and its ingress
+// comes from its config file from now on. Detach the old local server
+// first (DetachLocalServer).
+func (q *Queries) AdoptNodeAsLocal(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, adoptNodeAsLocal, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const detachLocalServer = `-- name: DetachLocalServer :one
 UPDATE servers SET local = 0, key_fingerprint = NULL, next_key_fingerprint = NULL, revoked_at = ?
 WHERE local = 1

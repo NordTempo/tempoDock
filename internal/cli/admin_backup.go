@@ -22,6 +22,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -229,7 +230,8 @@ func fixDBOwner(db string) {
 // runs on a fresh server (ADR 0021).
 func newAdminRestoreCmd() *cobra.Command {
 	configPath := config.DefaultPath
-	var printConfig, oldServerNode, recovery bool
+	var printConfig, check bool
+	var o restoreOptions
 	cmd := &cobra.Command{
 		Use:   "restore <archive>",
 		Short: "Restore the control plane from `dock admin backup` onto this server (root)",
@@ -248,6 +250,13 @@ the old server are expected here now (redeploy them; restore databases from
 their backups). With --old-server-becomes-node the old server keeps its apps
 and joins this control plane as a node under its name: run
 ` + "`dock server add <name>`" + ` and install.sh --node there.
+
+--onto-node is for a node of the archive's control plane: it becomes the
+control plane's own server, its apps keep running, untouched, and the old
+server waits to join as with --old-server-becomes-node.
+
+--check does the whole restore in a temporary directory and removes it
+again: it fails where the restore would, and changes nothing.
 
 --recovery is for a server that replaces a lost one (install.sh
 --restore-from-bucket): the control plane starts in recovery mode, where
@@ -274,16 +283,21 @@ one. ` + "`dock admin recover`" + ` shows what will be restored and ends the mod
 			if err != nil {
 				return err
 			}
-			if recovery && oldServerNode {
-				return usageError("--recovery is for a server that replaces a lost one", "Leave out --old-server-becomes-node, or --recovery when the old server still runs its apps.")
+			if o.recovery && (o.ontoNode || o.oldServerNode) {
+				return usageError("--recovery is for a server that replaces a lost one", "Leave out --onto-node and --old-server-becomes-node, or --recovery when the old server still runs its apps.")
 			}
-			return adminRestore(cmd.Context(), cmd.ErrOrStderr(), in, cfg, oldServerNode, recovery)
+			if check {
+				return checkRestore(cmd.Context(), cmd.ErrOrStderr(), in, cfg, o)
+			}
+			return adminRestore(cmd.Context(), cmd.ErrOrStderr(), in, cfg, o)
 		},
 	}
 	cmd.Flags().StringVar(&configPath, "config", configPath, "path to this server's daemon config file")
 	cmd.Flags().BoolVar(&printConfig, "print-config", false, "print the archive's config.toml and exit")
-	cmd.Flags().BoolVar(&oldServerNode, "old-server-becomes-node", false, "the old server keeps its apps and joins as a node")
-	cmd.Flags().BoolVar(&recovery, "recovery", false, "the old server is lost: start in recovery mode (dock admin recover)")
+	cmd.Flags().BoolVar(&check, "check", false, "try the restore in a temporary directory, changing nothing")
+	cmd.Flags().BoolVar(&o.ontoNode, "onto-node", false, "this server is a node of the archive's control plane and becomes its server")
+	cmd.Flags().BoolVar(&o.oldServerNode, "old-server-becomes-node", false, "the old server keeps its apps and joins as a node")
+	cmd.Flags().BoolVar(&o.recovery, "recovery", false, "the old server is lost: start in recovery mode (dock admin recover)")
 	return cmd
 }
 
@@ -298,11 +312,98 @@ func openArchiveArg(stdin io.Reader, name string) (io.Reader, func(), error) {
 	return f, func() { _ = f.Close() }, nil
 }
 
-// adminRestore unpacks an archive into cfg's data dir (and registry
-// storage), prepares the database for this server and, as root, gives the
-// files to the users the daemon and the registry run as. With recovery
-// the control plane starts in recovery mode (ADR 0098).
-func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg config.Config, oldServerNode, recovery bool) error {
+type restoreOptions struct {
+	ontoNode, oldServerNode, recovery bool
+}
+
+// checkRestore restores into a temporary directory beside the data and
+// removes it again.
+func checkRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg config.Config, o restoreOptions) error {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	const prefix = ".restore-check-"
+	stale, _ := filepath.Glob(filepath.Join(cfg.DataDir, prefix+"*"))
+	for _, dir := range stale {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	dir, err := os.MkdirTemp(cfg.DataDir, prefix)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	r, err := restoreInto(ctx, in, cpbackup.Target{DataDir: dir}, cfg, o)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(stderr, "%s can be restored here.\n", r.from)
+	return nil
+}
+
+// restoredArchive is what restoreInto put in place: the archive's manifest
+// and description, and the old server that waits to join ("" when replaced).
+type restoredArchive struct {
+	manifest  cpbackup.Manifest
+	from, old string
+}
+
+// restoreInto unpacks an archive into t and prepares its database for this
+// server, which is a node when o.ontoNode. As root it gives the files to
+// the users the daemon and the registry run as. The database takes its
+// name last.
+func restoreInto(ctx context.Context, in io.Reader, t cpbackup.Target, cfg config.Config, o restoreOptions) (restoredArchive, error) {
+	var res restoredArchive
+	var nodeKey string
+	if o.ontoNode {
+		if _, err := os.Stat(cfg.NodeStatePath()); err != nil {
+			return res, fmt.Errorf("this server never joined a control plane as a node: %w", err)
+		}
+		key, err := remote.KeyFingerprint(cfg.NodeKeyPath())
+		if err != nil {
+			return res, err
+		}
+		nodeKey, t.KeepSpools = key, true
+	}
+	t.Prepare = func(ctx context.Context, m cpbackup.Manifest, db string) error {
+		res.from = fmt.Sprintf("a backup of %s taken %s (dock %s)", m.Hostname, m.CreatedAt.Format(time.RFC3339), m.Version)
+		st, err := store.Open(ctx, db)
+		if err != nil {
+			return err
+		}
+		res.old, err = core.AfterRestore(ctx, st, core.Restored{From: res.from, OldServerBecomesNode: o.oldServerNode, NodeKey: nodeKey})
+		if err := errors.Join(err, st.Close()); err != nil {
+			return err
+		}
+		if o.recovery {
+			if err := cpbackup.MarkRecovering(t.DataDir, res.from); err != nil {
+				return fmt.Errorf("enter recovery mode: %w", err)
+			}
+		}
+		if os.Geteuid() == 0 {
+			if err := chownTree(t.DataDir, "dock"); err != nil {
+				return err
+			}
+			if m.Registry && t.RegistryDir != "" {
+				if err := chownTree(t.RegistryDir, "dock-registry"); err != nil {
+					return err
+				}
+			}
+		}
+		syscall.Sync() // the keys are on disk before the database counts
+		return nil
+	}
+	var err error
+	res.manifest, err = cpbackup.Restore(ctx, in, t)
+	syscall.Sync()
+	return res, err
+}
+
+// adminRestore restores an archive into cfg's data dir and registry
+// storage. With o.recovery the control plane starts in recovery mode (ADR
+// 0098); with o.ontoNode the node's identity goes once it is in place.
+func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg config.Config, o restoreOptions) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
@@ -318,45 +419,26 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 	if cfg.Registry.Enabled {
 		t.RegistryDir = cfg.Registry.StorageDir
 	}
-	m, err := cpbackup.Restore(ctx, in, t)
+	r, err := restoreInto(ctx, in, t, cfg, o)
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, cfg.DBPath())
-	if err != nil {
-		return err
-	}
-	from := fmt.Sprintf("a backup of %s taken %s (dock %s)", m.Hostname, m.CreatedAt.Format(time.RFC3339), m.Version)
-	old, err := core.AfterRestore(ctx, st, from, oldServerNode)
-	if cerr := st.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if recovery {
-		if err := cpbackup.MarkRecovering(cfg.DataDir, from); err != nil {
-			return fmt.Errorf("the control plane is restored, but entering recovery mode failed: %w", err)
-		}
-	}
-	if os.Geteuid() == 0 {
-		if err := chownTree(cfg.DataDir, "dock"); err != nil {
-			return err
-		}
-		if m.Registry && t.RegistryDir != "" {
-			if err := chownTree(t.RegistryDir, "dock-registry"); err != nil {
-				return err
+	if o.ontoNode {
+		for _, name := range []string{remote.StateFile, remote.NodeKeyFile, remote.NodeKeyFile + ".next"} {
+			if err := os.Remove(filepath.Join(cfg.DataDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("the control plane is restored, but the node's identity is still there: %w", err)
 			}
 		}
 	}
-	_, _ = fmt.Fprintf(stderr, "Restored %s into %s.\n", from, cfg.DataDir)
+	m, old := r.manifest, r.old
+	_, _ = fmt.Fprintf(stderr, "Restored %s into %s.\n", r.from, cfg.DataDir)
 	if m.LinkKey != "" {
 		_, _ = fmt.Fprintf(stderr, "Link key %s: nodes keep trusting this control plane. Point each at its new address: sudo dock node set-control-plane <host:port>\n", m.LinkKey)
 	}
 	if m.Registry && t.RegistryDir == "" {
 		_, _ = fmt.Fprintln(stderr, "The archive has the registry's storage, but this server runs no registry ([registry] enabled); it was left out.")
 	}
-	if recovery {
+	if o.recovery {
 		_, _ = fmt.Fprintln(stderr, "Recovery mode: the apps and their volumes are not back yet, and scheduled backups wait. Once dock runs: sudo dock admin recover")
 	}
 	if old != "" {

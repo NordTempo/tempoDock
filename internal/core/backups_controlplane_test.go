@@ -201,7 +201,7 @@ func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
 	}
 	h.c.Close()
 
-	name, err := AfterRestore(h.ctx, h.store, "a test backup", true)
+	name, err := AfterRestore(h.ctx, h.store, Restored{From: "a test backup", OldServerBecomesNode: true})
 	if err != nil || name != old.Name {
 		t.Fatalf("AfterRestore = %q, %v; want %q", name, err, old.Name)
 	}
@@ -226,6 +226,50 @@ func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
 	}
 }
 
+// Restored on one of its own nodes: the node becomes the local server with
+// its environments and settings, and the old one waits to join again.
+func TestAfterRestoreOnANode(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"vps", true, false, 4})
+	old, err := p.store.GetServer(p.ctx, p.c.localID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vps := p.ids["vps"]
+	const key = "sha256:4e0de"
+	if _, err := p.store.DB.Exec("UPDATE servers SET key_fingerprint = ?, base_domain = 'apps.example.com', ingress = 'cloudflare_tunnel', public_ips = '[\"203.0.113.9\"]', tunnel_hostname = 'x.cfargotunnel.com', plain_http = 1 WHERE id = ?", key, vps); err != nil {
+		t.Fatal(err)
+	}
+	p.c.Close()
+
+	if _, err := AfterRestore(p.ctx, p.store, Restored{From: "a test backup", NodeKey: "sha256:other"}); err == nil {
+		t.Fatal("a node the backup doesn't know was accepted")
+	}
+	if srv, err := p.store.GetLocalServer(p.ctx); err != nil || srv.ID != old.ID {
+		t.Fatalf("a refused restore changed the local server: %+v, %v", srv, err)
+	}
+	name, err := AfterRestore(p.ctx, p.store, Restored{From: "a test backup", NodeKey: key})
+	if err != nil || name != old.Name {
+		t.Fatalf("AfterRestore = %q, %v; want %q", name, err, old.Name)
+	}
+	p.c = p.start()
+	if p.c.localID != vps || p.c.localName() != "vps" {
+		t.Fatalf("local server = %d %s, want vps", p.c.localID, p.c.localName())
+	}
+	srv, err := p.store.GetServer(p.ctx, vps)
+	if err != nil || srv.KeyFingerprint != nil || srv.BaseDomain != "apps.example.com" || !srv.AcceptsProduction || srv.AcceptsNonProduction {
+		t.Errorf("the node's row = %+v, %v", srv, err)
+	}
+	if ing := p.c.ingressOf(srv); ing.mode != apitypes.IngressDirect || ing.tunnel == "x.cfargotunnel.com" {
+		t.Errorf("ingress = %+v, want the config file's", ing)
+	}
+	if got, err := p.c.GetServer(p.ctx, testSystem, old.Name); err != nil || got.Server.Status != apitypes.ServerRevoked || got.Server.Local {
+		t.Errorf("old server = %+v, %v", got.Server, err)
+	}
+	if err := p.c.RemoveServer(p.ctx, testSystem, old.Name); err != nil {
+		t.Errorf("remove the old, empty server: %v", err)
+	}
+}
+
 // Restored in the old server's place, the local server stays as it was.
 func TestAfterRestoreReplaces(t *testing.T) {
 	h := newHarness(t)
@@ -234,7 +278,7 @@ func TestAfterRestoreReplaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.c.Close()
-	if name, err := AfterRestore(h.ctx, h.store, "a test backup", false); err != nil || name != "" {
+	if name, err := AfterRestore(h.ctx, h.store, Restored{From: "a test backup"}); err != nil || name != "" {
 		t.Fatalf("AfterRestore = %q, %v", name, err)
 	}
 	h.c = h.start()

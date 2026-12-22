@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,107 @@ func TestAdminBackupAndRestore(t *testing.T) {
 	var action string
 	if err := st.DB.QueryRow("SELECT action FROM audit_events ORDER BY id DESC LIMIT 1").Scan(&action); err != nil || action != "control_plane.restore" {
 		t.Errorf("restore audit: %q, %v", action, err)
+	}
+}
+
+// On a node of the archive's control plane, a restore makes that node the
+// control plane's server: its own spool stays and its node identity goes.
+// A node the archive doesn't know is refused, with no database left.
+func TestAdminRestoreOnANode(t *testing.T) {
+	setup(t)
+	dir, cfg := controlPlaneDir(t)
+	nodeDir := filepath.Join(t.TempDir(), "data")
+	const spool = "analytics/spool/0000000001.seg"
+	for d, body := range map[string]string{dir: "the old server's", nodeDir: "the node's"} {
+		if err := os.MkdirAll(filepath.Join(d, filepath.Dir(spool)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, spool), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, err := remote.LoadOrCreateIdentity(filepath.Join(nodeDir, remote.NodeKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nodeDir, remote.StateFile), []byte("server = 'vps'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nodeCfg := writeConfig(t, nodeDir, "")
+	backup := func(name string) string {
+		out := filepath.Join(t.TempDir(), name)
+		if code, _, stderr := exec(t, "admin", "backup", "--config", cfg, "-o", out); code != 0 {
+			t.Fatalf("backup: exit %d: %s", code, stderr)
+		}
+		return out
+	}
+	sql := func(dir, q string, args ...any) {
+		st, err := store.Open(context.Background(), filepath.Join(dir, "dock.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		if _, err := st.DB.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sql(dir, "INSERT INTO servers (name, local) VALUES ('cp', 1)")
+	unknown := backup("unknown.tar.gz")
+	sql(dir, "INSERT INTO servers (name, local, key_fingerprint) VALUES ('vps', 0, ?)", id.Fingerprint())
+	known := backup("known.tar.gz")
+
+	names := func() []string {
+		entries, err := os.ReadDir(nodeDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(entries))
+		for i, e := range entries {
+			out[i] = e.Name()
+		}
+		return out
+	}
+	before := names()
+	restore := []string{"admin", "restore", "--onto-node", "--config", nodeCfg}
+	if code, _, stderr := exec(t, append(restore, "--check", unknown)...); code == 0 || !strings.Contains(stderr, "not one the backup knows") {
+		t.Fatalf("check without this node: exit %d: %s", code, stderr)
+	}
+	if code, _, stderr := exec(t, append(restore, "--check", known)...); code != 0 {
+		t.Fatalf("check: exit %d: %s", code, stderr)
+	}
+	if after := names(); !slices.Equal(after, before) {
+		t.Errorf("--check changed the data dir: %v, was %v", after, before)
+	}
+	if code, _, stderr := exec(t, append(restore, unknown)...); code == 0 || !strings.Contains(stderr, "not one the backup knows") {
+		t.Fatalf("restore without this node: exit %d: %s", code, stderr)
+	}
+	for _, name := range names() {
+		if strings.HasPrefix(name, "dock.db") {
+			t.Errorf("a refused restore left %s", name)
+		}
+	}
+	if code, _, _ := exec(t, append(restore, "--recovery", known)...); code != int(output.ExitUsage) {
+		t.Errorf("--recovery on a node: exit %d", code)
+	}
+	code, _, stderr := exec(t, append(restore, known)...)
+	if code != 0 || !strings.Contains(stderr, "Server cp keeps its apps") {
+		t.Fatalf("restore on the node: exit %d: %s", code, stderr)
+	}
+	if b, err := os.ReadFile(filepath.Join(nodeDir, spool)); err != nil || string(b) != "the node's" {
+		t.Errorf("the node's spool = %q, %v", b, err)
+	}
+	for _, f := range []string{remote.StateFile, remote.NodeKeyFile} {
+		if _, err := os.Stat(filepath.Join(nodeDir, f)); err == nil {
+			t.Errorf("%s is still there", f)
+		}
+	}
+	st, err := store.Open(context.Background(), filepath.Join(nodeDir, "dock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if srv, err := st.GetLocalServer(context.Background()); err != nil || srv.Name != "vps" {
+		t.Errorf("local server = %q, %v; want vps", srv.Name, err)
 	}
 }
 

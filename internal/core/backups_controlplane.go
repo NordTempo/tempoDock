@@ -205,28 +205,54 @@ func (c *Core) controlPlaneBackups(ctx context.Context) (apitypes.ControlPlaneBa
 	return out, nil
 }
 
+// Restored is how a control plane was restored on this server (`dock admin
+// restore`), for AfterRestore.
+type Restored struct {
+	// From describes the archive, for the audit log.
+	From string
+	// OldServerBecomesNode: the old server keeps its environments and
+	// waits to join again as a node under its name.
+	OldServerBecomesNode bool
+	// NodeKey is the key fingerprint this server had as a node of this
+	// control plane; "" for a fresh server. Its server becomes the local
+	// one with the environments on it, and the old server becomes a node.
+	NodeKey string
+}
+
 // AfterRestore prepares a database just restored on a new server (`dock
 // admin restore`, ADR 0021), before its first start. The control plane
 // backup that was running when the archive was taken never finished
-// here, so it is dropped. With oldServerBecomesNode, the old server stops
-// being the local one: it keeps its environments and waits to join again
-// as a node under its name (`dock server add <name>`), and the next start
-// registers this server as the local one. It returns that old server's
-// name ("" otherwise). from describes the archive for the audit log.
-func AfterRestore(ctx context.Context, st *store.Store, from string, oldServerBecomesNode bool) (string, error) {
+// here, so it is dropped. Unless this server takes the old one's place,
+// the old server stops being the local one: `dock server add <name>`
+// joins it again, and this server is the node it was, or registers at the
+// next start. It returns that old server's name ("" when replaced).
+func AfterRestore(ctx context.Context, st *store.Store, r Restored) (string, error) {
 	var old string
 	err := st.Tx(ctx, func(q *store.Queries) error {
 		if err := q.ForgetRunningControlPlaneBackup(ctx); err != nil {
 			return err
 		}
-		summary := "restored the control plane from " + from + "; this server took the old one's place"
-		if oldServerBecomesNode {
+		summary := "restored the control plane from " + r.From + "; this server took the old one's place"
+		if r.OldServerBecomesNode || r.NodeKey != "" {
 			srv, err := q.DetachLocalServer(ctx, new(now()))
 			if err != nil {
 				return fmt.Errorf("detach the old server: %w", err)
 			}
 			old = srv.Name
-			summary = "restored the control plane from " + from + "; server " + old + " waits to join as a node"
+			summary = "restored the control plane from " + r.From + "; server " + old + " waits to join as a node"
+		}
+		if r.NodeKey != "" {
+			node, err := q.GetServerByFingerprint(ctx, r.NodeKey)
+			if store.IsNotFound(err) {
+				return errors.New("this server is a node, but not one the backup knows; take a new backup of the control plane it belongs to, or remove Dock here first (install.sh --uninstall)")
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := q.AdoptNodeAsLocal(ctx, node.ID); err != nil {
+				return fmt.Errorf("make node %s the control plane's server: %w", node.Name, err)
+			}
+			summary += "; node " + node.Name + " runs it"
 		}
 		_, err := q.AddAuditEvent(ctx, store.AddAuditEventParams{
 			Actor: System.Name, ActorKind: System.Kind, Action: "control_plane.restore", Target: "control plane",

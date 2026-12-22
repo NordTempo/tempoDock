@@ -24,6 +24,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -372,6 +373,20 @@ type Target struct {
 	DataDir string
 	// RegistryDir gets the registry's storage; "" skips it.
 	RegistryDir string
+	// KeepSpools leaves out the old server's spools: DataDir was a
+	// node's, whose own hold events the stores have yet to fetch.
+	KeepSpools bool
+	// Prepare, when set, gets the unpacked database's path before it takes
+	// its name: until it succeeds DataDir holds no control plane.
+	Prepare func(ctx context.Context, m Manifest, db string) error
+}
+
+// spools are the data dir's events of the server itself, which the
+// analytics and trace stores fetch by a cursor of their own per server.
+var spools = []string{"analytics/spool", "analytics/replay", "traces/spool", "traces/metrics"}
+
+func inSpool(rel string) bool {
+	return slices.ContainsFunc(spools, func(dir string) bool { return rel == dir || strings.HasPrefix(rel, dir+"/") })
 }
 
 const restoringDB = DBFile + ".restoring"
@@ -379,9 +394,32 @@ const restoringDB = DBFile + ".restoring"
 // Restore unpacks an archive into t and returns its manifest. Only
 // regular files and directories under the archive's known prefixes are
 // accepted, never paths leaving their target; files are written 0600 and
-// directories 0700. The database is checked (quick_check) before it takes
-// its name.
+// directories 0700. The database is checked (quick_check) and prepared
+// before it takes its name, and goes again when that fails, so a failed
+// restore can be repeated.
 func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
+	if err := removeRestoring(t.DataDir); err != nil {
+		return Manifest{}, err
+	}
+	m, err := restore(ctx, r, t)
+	if err != nil {
+		_ = removeRestoring(t.DataDir)
+	}
+	return m, err
+}
+
+// removeRestoring removes what a restore that was cut off left of its
+// database: SQLite would replay its -wal onto the next one.
+func removeRestoring(dataDir string) error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := os.Remove(filepath.Join(dataDir, restoringDB+suffix)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 	if _, err := os.Stat(filepath.Join(t.DataDir, DBFile)); err == nil {
 		return Manifest{}, fmt.Errorf("%s already holds a control plane database; restore onto a fresh server, or move %s away first", t.DataDir, t.DataDir)
 	}
@@ -421,6 +459,9 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 		if !filepath.IsLocal(rel) {
 			return m, fmt.Errorf("refusing %q in the backup: the path leaves its directory", hdr.Name)
 		}
+		if t.KeepSpools && root == t.DataDir && inSpool(rel) {
+			continue
+		}
 		switch {
 		case root == t.DataDir && rel == DBFile:
 			rel, haveDB = restoringDB, true
@@ -451,6 +492,14 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 	}
 	if info.InstallID != m.InstallID {
 		return m, errors.New("the database in the backup doesn't match its manifest; take a new backup")
+	}
+	if t.Prepare != nil {
+		if err := t.Prepare(ctx, m, restoring); err != nil {
+			return m, err
+		}
+	}
+	if fi, err := os.Stat(restoring + "-wal"); err == nil && fi.Size() > 0 {
+		return m, errors.New("the restored database is still open; run the restore again")
 	}
 	return m, os.Rename(restoring, filepath.Join(t.DataDir, DBFile))
 }
@@ -500,6 +549,9 @@ func RestoreDB(ctx context.Context, r io.Reader, dataDir string) error {
 			continue
 		}
 		restoring := filepath.Join(dataDir, restoringDB)
+		if err := removeRestoring(dataDir); err != nil {
+			return err
+		}
 		if err := writeFile(restoring, tr); err != nil {
 			return err
 		}
