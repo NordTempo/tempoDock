@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
-import { useProjectScope } from "../../shell/scope";
+import { projectSearch } from "../../shell/scope";
 import { ago } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Menu, menuItem } from "../../ui/kit";
@@ -363,7 +363,7 @@ function IssueRow({
   withService: boolean;
 }) {
   const org = useOrg();
-  const scope = useProjectScope()?.project;
+  const { project } = projectSearch(useSearch({ strict: false }));
   const day = lastDay(i);
   const where = `${i.project}/${i.service}`;
   const state = i.spike ? "spiking" : i.state;
@@ -378,7 +378,7 @@ function IssueRow({
       <Link
         to="/$org/errors/$id"
         params={{ org, id: String(i.id) }}
-        search={{ project: scope }}
+        search={{ project }}
         className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left text-fg no-underline hover:bg-hover`}
       >
         <span className={`text-xs max-sm:hidden ${tone}`}>

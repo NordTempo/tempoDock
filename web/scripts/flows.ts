@@ -68,11 +68,12 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.click(button("Deploy it"));
     await page.fill(field("Image"), "nginx:1.28");
     await page.click(button("Deploy image"));
-    await page.sees("running");
     await until("nginx:1.28 is live", async () => {
       const release = (await releases(path))[0];
       return release?.image_ref === "nginx:1.28" && release.status === "active";
     });
+    await page.click(button("Close"));
+    await page.sees({ role: "image", name: "running" });
   },
 
   async rollback(page) {
@@ -145,7 +146,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await until("cache is stopped", stopped);
     await page.click(button(/^Start/));
     await until("cache runs again", async () => !(await stopped()));
-    await page.sees("running");
+    await page.sees({ role: "image", name: "running" });
   },
 
   async "run-command"(page) {

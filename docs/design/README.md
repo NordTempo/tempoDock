@@ -124,13 +124,14 @@ it on its own, from when it also shipped as a standalone server.
   in one list), Inbox with its count, Settings (the organization's) and
   the account (account, Help, Log out). Below 1024px a top bar stands in
   for it, with the views in a menu. The console has a menu of its own.
-- **The project follows you.** On a project's pages its name sits under
-  Projects in the menu, and Errors, Analytics, Images and Activity open
-  narrowed to it (`?project=`). Its name goes back to the project, ✕ widens
-  to every project. The address alone says which project it is, so a link
-  opens what you see. Below 1024px each view has the same choice as a
-  select. A view that can't be narrowed (Status pages, Inbox, Settings)
-  never shows the project (`web/src/shell/scope.tsx`).
+  It is the same on every page and always about the whole organization;
+  Errors, Analytics, Images and Activity have a project filter of their
+  own (`?project=`, `ProjectPicker` in `web/src/shell/scope.tsx`).
+- **The path bar.** Everything inside a project has one bar along the top
+  (`ui/PathBar.tsx`): `project / service / environment`, each part a switch
+  that keeps the page and Monitor's time, then the pages there, then the
+  actions. A service's pages used less sit under More (`serviceBar` in
+  `features/service/tabs.ts`). Under 1320px the pages get their own row.
 - **Help.** `?` (the key, or Help in the account menu) opens a panel at the
   right edge, beside the page, on the topic for where you are: one line
   on what it is, the things to do there with their `dock` commands, what
@@ -143,12 +144,8 @@ it on its own, from when it also shipped as a standalone server.
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
-  one order: operate, run, connect, then archive or delete in red. A
-  project has no tabs: its `···` holds Activity, Compare, Settings and
-  Lock, and New adds a service or an environment. A service has tabs (`ui/TabStrip.tsx`) on their own line,
-  with Settings always last. The
-  environment switch keeps the tab, and Monitor's view and
-  time.
+  one order: operate, run, connect, then archive or delete in red. In a
+  project the header is the path bar. Settings is the last page in it.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;
   nothing you need sits off the right edge. Key hints are hidden and a

@@ -31,7 +31,6 @@ import { serviceState, type Tone } from "../ui/status";
 import { openConfirm } from "./confirmHost";
 import { useCurrentContext, useOrg } from "./location";
 import { useShellMode } from "./Sidebar";
-import { isScoped, useProjectScope } from "./scope";
 
 export type Command = {
   id: string;
@@ -71,7 +70,6 @@ export function useCommands({
   // The console has no organization, so no projects (ADR 0062).
   const projects = useProjectTreeIf(useShellMode() !== "console");
   const here = useCurrentContext();
-  const scope = useProjectScope()?.project;
   const org = useOrg();
   const navigate = useNavigate();
   const logout = useLogout();
@@ -454,12 +452,7 @@ export function useCommands({
       cli,
       weight: 0,
       keywords: to === "/$org/activity" ? "audit log history who changed" : "",
-      run: () =>
-        navigate({
-          to,
-          params: { org },
-          search: isScoped(to) ? { project: scope } : {},
-        }),
+      run: () => navigate({ to, params: { org }, search: {} }),
     });
   }
   const admin = session?.scope === "admin";

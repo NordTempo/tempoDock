@@ -60,7 +60,7 @@ reasons behind it, see the [docs index](../../README.md#docs).
 | [Logs and errors](watching.md) | Logs, log drains, errors |
 | [Alerts](alerts.md) | Alerts, channels, the Inbox, outside heartbeats |
 | [Analytics](analytics.md) | Visitors, pages, events, sessions, without a script of your own |
-| [Tracing](tracing.md) | Apps' traces and metrics with no setup: OpenTelemetry SDKs send to Dock, `dock traces`, `dock metrics` and the Monitor tab read them |
+| [Tracing](tracing.md) | Apps' traces and metrics with no setup: OpenTelemetry SDKs send to Dock, `dock traces`, `dock metrics` and a service's Traces page read them |
 | [Image vulnerabilities](images.md) | Scans of the images your services run |
 | [Status pages](status-pages.md) | A public page of your services' status and 90 days of uptime, from Dock's uptime checks and checks of sites outside Dock |
 

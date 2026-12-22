@@ -2,8 +2,8 @@ import type { ServiceView } from "../../data/types";
 
 /**
  * Monitor's views of a service, in order: label, route and G-sequence
- * key. They share the charts and the time range above them. The switch,
- * the palette ("Errors · web production") and the ? help read this list.
+ * key. They share the charts and the time range above them. The service's
+ * bar, the palette ("Errors · web production") and the ? help read this list.
  */
 export const monitorViews = [
   {
