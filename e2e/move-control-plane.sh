@@ -9,7 +9,8 @@
 #
 #   e2e/vm/up.sh 2 && source /tmp/<slot>/env && e2e/move-control-plane.sh
 #
-# Checks: a failed restore leaves the node able to try again, the node's
+# Checks: a bad archive is refused before the node stops, a restore that
+# fails later puts the node back, the node's
 # database and app keep their containers and answer throughout, the old API
 # token works at the new address, the node is the control plane's server, the
 # other node follows, deploys and backups work, and the old server comes
@@ -84,14 +85,27 @@ docker cp -q "$OLD:$ARCHIVE" "$TMP/move.tar.gz" && docker cp -q "$TMP/move.tar.g
 
 head -c 200000 "$TMP/move.tar.gz" >"$TMP/cut.tar.gz"
 docker cp -q "$TMP/cut.tar.gz" "$NEW:/root/cut.tar.gz"
-if install_on "$NEW" -e LISTEN="$NEW_IP:7070" "$NEW" /root/dock/deploy/install.sh --restore /root/cut.tar.gz >"$TMP/cut.log" 2>&1; then
-	fail "a cut-short archive was restored"
-else
-	pass "a cut-short archive is refused"
-fi
-check "the node's identity survives the failure" docker exec "$NEW" test -f /var/lib/dock/node.toml
+restore_on_node() { install_on "$NEW" -e LISTEN="$NEW_IP:7070" -e NODE_LISTEN="$NEW_IP:7443" "$NEW" /root/dock/deploy/install.sh --restore "$1"; }
+node_pid() { docker exec "$NEW" systemctl show -p MainPID --value dock-node; }
+node_conf() { docker exec "$NEW" sha256sum /etc/dock/config.toml; }
+is_the_node() {
+	docker exec "$NEW" bash -c 'systemctl is-active -q dock-node && systemctl is-enabled -q dock-node && test -f /var/lib/dock/node.toml &&
+		test ! -e /etc/systemd/system/dock.service && test ! -e /etc/dock/config.node.toml && test ! -e /var/lib/dock/dock.db'
+}
+pid=$(node_pid) conf=$(node_conf)
+if restore_on_node /root/cut.tar.gz >"$TMP/cut.log" 2>&1; then fail "a cut-short archive was restored"; else pass "a cut-short archive is refused"; fi
+check "the node never stopped" test "$(node_pid)" = "$pid"
+check "it is still the node" is_the_node
 
-install_on "$NEW" -e LISTEN="$NEW_IP:7070" -e NODE_LISTEN="$NEW_IP:7443" "$NEW" /root/dock/deploy/install.sh --restore "$ARCHIVE" >"$TMP/install.log" 2>&1 ||
+# In the way of the database only once the node has stopped.
+docker exec "$NEW" mkdir -p /var/lib/dock/dock.db.restoring/x
+if restore_on_node "$ARCHIVE" >"$TMP/late.log" 2>&1; then fail "a blocked restore went through"; else pass "a restore that fails with the node stopped is reported"; fi
+check "the node was stopped for it" test "$(node_pid)" != "$pid"
+check "the node is back" is_the_node
+check "with its config" test "$(node_conf)" = "$conf"
+docker exec "$NEW" rm -r /var/lib/dock/dock.db.restoring
+
+restore_on_node "$ARCHIVE" >"$TMP/install.log" 2>&1 ||
 	{ tail -40 "$TMP/install.log" >&2; docker exec "$NEW" journalctl -u dock --no-pager -n 40 >&2; stop "install.sh --restore failed on $NEW"; }
 pass "install.sh --restore ran on $NEW"
 export DOCK_URL=http://$NEW_IP:7070 API=http://$NEW_IP:7070/api/v1
@@ -99,7 +113,7 @@ wait_for 60 curl -fsS -o /dev/null "$API/health" 2>/dev/null || stop "$NEW never
 check "the old API token works at the new address" test "$(api_status GET "/projects/$P")" = 200
 check "$NEW runs the control plane" test "$(server "$NEW" local)" = true
 check "$OLD waits to join" test "$(server "$OLD" status)" = revoked
-check "the node daemon is gone from $NEW" docker exec "$NEW" bash -c '! systemctl is-active -q dock-node && test ! -e /etc/systemd/system/dock-node.service && test ! -e /var/lib/dock/node.toml'
+check "the node daemon is gone from $NEW" docker exec "$NEW" bash -c '! systemctl is-active -q dock-node && test ! -e /etc/systemd/system/dock-node.service && test ! -e /var/lib/dock/node.toml && test ! -e /etc/dock/config.node.toml'
 
 docker exec "$OTHER" dock node set-control-plane "$NEW_IP:7443" >/dev/null || fail "set-control-plane on $OTHER"
 check "$OTHER follows" wait_for 60 server_is "$OTHER" online

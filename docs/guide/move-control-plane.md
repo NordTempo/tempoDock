@@ -100,8 +100,8 @@ steps above with these differences:
 
 - Step 1 needs nothing: Docker and Dock are there. The node must be on the
   old control plane's release or a newer one.
-- Step 4 is `install.sh --restore ARCHIVE` on the node. It sees the node
-  the backup knows, stops `dock node`, and starts the control plane in its
+- Step 4 is `install.sh --restore ARCHIVE` on the node. It checks that
+  the backup knows the node, stops `dock node`, and starts the control plane in its
   place. The node keeps its name, settings, address, ingress and
   environments; its containers aren't touched. `NODE_LISTEN` is only
   needed when the old control plane took nodes on one address, not on
@@ -112,8 +112,12 @@ steps above with these differences:
   While it waits, it doesn't forward requests for the environments that
   moved off it, so point DNS that still names it at the new server first.
 
-A run that fails before dock starts leaves the node's identity in place:
-fix the cause and run it again, or go back with `install.sh --node`.
+The archive is first restored in a temporary directory on the node, which
+needs room for it twice: one that can't be restored is refused with the
+node running. If the restore fails after that, install.sh starts the node
+again as it was: fix the cause and run it again. Once the control plane is
+restored, a run that stops is finished with `install.sh` without
+`--restore`.
 
 ## The new server replaces the old one
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,16 +153,40 @@ func TestAdminRestoreOnANode(t *testing.T) {
 	sql(dir, "INSERT INTO servers (name, local, key_fingerprint) VALUES ('vps', 0, ?)", id.Fingerprint())
 	known := backup("known.tar.gz")
 
-	if code, _, stderr := exec(t, "admin", "restore", "--config", nodeCfg, unknown); code == 0 || !strings.Contains(stderr, "not one the backup knows") {
+	names := func() []string {
+		entries, err := os.ReadDir(nodeDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(entries))
+		for i, e := range entries {
+			out[i] = e.Name()
+		}
+		return out
+	}
+	before := names()
+	restore := []string{"admin", "restore", "--onto-node", "--config", nodeCfg}
+	if code, _, stderr := exec(t, append(restore, "--check", unknown)...); code == 0 || !strings.Contains(stderr, "not one the backup knows") {
+		t.Fatalf("check without this node: exit %d: %s", code, stderr)
+	}
+	if code, _, stderr := exec(t, append(restore, "--check", known)...); code != 0 {
+		t.Fatalf("check: exit %d: %s", code, stderr)
+	}
+	if after := names(); !slices.Equal(after, before) {
+		t.Errorf("--check changed the data dir: %v, was %v", after, before)
+	}
+	if code, _, stderr := exec(t, append(restore, unknown)...); code == 0 || !strings.Contains(stderr, "not one the backup knows") {
 		t.Fatalf("restore without this node: exit %d: %s", code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(nodeDir, "dock.db")); err == nil {
-		t.Error("a refused restore left its database")
+	for _, name := range names() {
+		if strings.HasPrefix(name, "dock.db") {
+			t.Errorf("a refused restore left %s", name)
+		}
 	}
-	if code, _, _ := exec(t, "admin", "restore", "--recovery", "--config", nodeCfg, known); code != int(output.ExitUsage) {
+	if code, _, _ := exec(t, append(restore, "--recovery", known)...); code != int(output.ExitUsage) {
 		t.Errorf("--recovery on a node: exit %d", code)
 	}
-	code, _, stderr := exec(t, "admin", "restore", "--config", nodeCfg, known)
+	code, _, stderr := exec(t, append(restore, known)...)
 	if code != 0 || !strings.Contains(stderr, "Server cp keeps its apps") {
 		t.Fatalf("restore on the node: exit %d: %s", code, stderr)
 	}

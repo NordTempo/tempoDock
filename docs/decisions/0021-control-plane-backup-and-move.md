@@ -192,8 +192,13 @@ server:
 
 - The node is recognised by its key: `dock admin restore` looks its
   fingerprint up in the restored database, so it can't take another
-  server's place by name. A node the backup doesn't know is refused, and
-  the database goes again, so a retry finds a clean data dir.
+  server's place by name. A node the backup doesn't know is refused.
+- install.sh asks for it (`--onto-node`); a leftover `node.toml` alone
+  changes nothing.
+- `--check` does the whole restore in a temporary directory before the node
+  stops. The database takes its name last, when it is prepared for this
+  server: until then the server is the node, and install.sh puts its config
+  and daemon back when a run fails.
 - `AfterRestore` detaches the old local server (as with
   `--old-server-becomes-node`, which is implied) and makes the node's row
   the local one. Environments, placements and settings stay on that row;
@@ -203,5 +208,4 @@ server:
 - The node's config keeps the keys about the machine. Its analytics and
   trace spools stay and the archive's are left out: the stores read each
   server's spool by a cursor of its own.
-- `node.toml` and the node's key go last, after the database is in place.
-  Until then a run can be repeated.
+- `node.toml` and the node's key go after the database is in place.

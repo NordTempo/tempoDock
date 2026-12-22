@@ -376,6 +376,9 @@ type Target struct {
 	// KeepSpools leaves out the old server's spools: DataDir was a
 	// node's, whose own hold events the stores have yet to fetch.
 	KeepSpools bool
+	// Prepare, when set, gets the unpacked database's path before it takes
+	// its name: until it succeeds DataDir holds no control plane.
+	Prepare func(ctx context.Context, m Manifest, db string) error
 }
 
 // spools are the data dir's events of the server itself, which the
@@ -391,9 +394,20 @@ const restoringDB = DBFile + ".restoring"
 // Restore unpacks an archive into t and returns its manifest. Only
 // regular files and directories under the archive's known prefixes are
 // accepted, never paths leaving their target; files are written 0600 and
-// directories 0700. The database is checked (quick_check) before it takes
-// its name.
+// directories 0700. The database is checked (quick_check) and prepared
+// before it takes its name, and goes again when that fails, so a failed
+// restore can be repeated.
 func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
+	m, err := restore(ctx, r, t)
+	if err != nil {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			_ = os.Remove(filepath.Join(t.DataDir, restoringDB+suffix))
+		}
+	}
+	return m, err
+}
+
+func restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 	if _, err := os.Stat(filepath.Join(t.DataDir, DBFile)); err == nil {
 		return Manifest{}, fmt.Errorf("%s already holds a control plane database; restore onto a fresh server, or move %s away first", t.DataDir, t.DataDir)
 	}
@@ -466,6 +480,14 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 	}
 	if info.InstallID != m.InstallID {
 		return m, errors.New("the database in the backup doesn't match its manifest; take a new backup")
+	}
+	if t.Prepare != nil {
+		if err := t.Prepare(ctx, m, restoring); err != nil {
+			return m, err
+		}
+	}
+	if fi, err := os.Stat(restoring + "-wal"); err == nil && fi.Size() > 0 {
+		return m, errors.New("the restored database is still open; run the restore again")
 	}
 	return m, os.Rename(restoring, filepath.Join(t.DataDir, DBFile))
 }

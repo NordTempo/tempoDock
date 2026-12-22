@@ -236,7 +236,7 @@ func TestAfterRestoreOnANode(t *testing.T) {
 	}
 	vps := p.ids["vps"]
 	const key = "sha256:4e0de"
-	if _, err := p.store.DB.Exec("UPDATE servers SET key_fingerprint = ?, base_domain = 'apps.example.com' WHERE id = ?", key, vps); err != nil {
+	if _, err := p.store.DB.Exec("UPDATE servers SET key_fingerprint = ?, base_domain = 'apps.example.com', ingress = 'cloudflare_tunnel', public_ips = '[\"203.0.113.9\"]', tunnel_hostname = 'x.cfargotunnel.com', plain_http = 1 WHERE id = ?", key, vps); err != nil {
 		t.Fatal(err)
 	}
 	p.c.Close()
@@ -258,6 +258,9 @@ func TestAfterRestoreOnANode(t *testing.T) {
 	srv, err := p.store.GetServer(p.ctx, vps)
 	if err != nil || srv.KeyFingerprint != nil || srv.BaseDomain != "apps.example.com" || !srv.AcceptsProduction || srv.AcceptsNonProduction {
 		t.Errorf("the node's row = %+v, %v", srv, err)
+	}
+	if ing := p.c.ingressOf(srv); ing.mode != apitypes.IngressDirect || ing.tunnel == "x.cfargotunnel.com" {
+		t.Errorf("ingress = %+v, want the config file's", ing)
 	}
 	if got, err := p.c.GetServer(p.ctx, testSystem, old.Name); err != nil || got.Server.Status != apitypes.ServerRevoked || got.Server.Local {
 		t.Errorf("old server = %+v, %v", got.Server, err)

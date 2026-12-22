@@ -163,6 +163,10 @@ FIRST_SIGNED=v0.56.0
 CONF=/etc/dock/config.toml
 # Written by `dock node join`; its presence means this node has joined.
 NODE_STATE=/var/lib/dock/node.toml
+# A node's config while the control plane is restored onto it (--restore):
+# there only until the restore is through.
+NODE_CONF=/etc/dock/config.node.toml
+DB=/var/lib/dock/dock.db
 TUNNEL_ENV=/etc/dock/cloudflared.env
 # Written by `dock admin backup --move`: this control plane moved away.
 MOVED=/var/lib/dock/MOVED
@@ -219,7 +223,30 @@ fetched=""
 # What the install downloads before it changes anything (Caddy, cloudflared).
 prefetched=""
 cleanup() { rm -rf ${fetched:+"$fetched"} ${prefetched:+"$prefetched"} ${staged:+"$staged"} ${download_dir:+"$download_dir"} ${caddy_dir:+"$caddy_dir"} ${old_config:+"$old_config"} ${merged:+"$merged"} ${bootstrap_err:+"$bootstrap_err"}; }
-trap cleanup EXIT
+trap 'node_back; cleanup' EXIT
+
+# node_back puts a node back as it was when the control plane's restore onto
+# it stopped halfway: its config, its unit and its daemon. Once the restored
+# database is in place there is nothing to put back.
+node_back() {
+  [[ -f "$NODE_CONF" && ! -f "$DB" && -f /etc/systemd/system/dock-node.service ]] || return 0
+  warn "the control plane was not restored; this server goes on as the node it was" || true
+  systemctl disable --now dock.service 2> /dev/null || true
+  rm -f /etc/systemd/system/dock.service
+  systemctl daemon-reload || true
+  # The restore ran as root; the node daemon runs as dock.
+  chown -R dock:dock /var/lib/dock || true
+  mv "$NODE_CONF" "$CONF" || true
+  systemctl restart dock-node.service || warn "dock-node didn't start; see: journalctl -u dock-node" || true
+}
+
+# node_done removes what is left of the node once the control plane is
+# restored on it.
+node_done() {
+  systemctl disable --now dock-node.service 2> /dev/null || true
+  rm -f /etc/systemd/system/dock-node.service "$NODE_CONF"
+  systemctl daemon-reload
+}
 
 # github CURL-ARGS... runs curl against GitHub, https only (redirects
 # included), with GITHUB_TOKEN if set. The token goes to curl as a config on
@@ -974,14 +1001,22 @@ main() {
   # a control plane that moved away (`dock admin backup --move` left its
   # marker): it may become a node of the new one, keeping its apps.
   # Another is a node that gets the control plane it belongs to restored
-  # on it (--restore): its apps keep running. By $NODE_STATE, which the
-  # restore removes last, so a failed run can go again.
+  # on it (--restore): its apps keep running. A run of that which was cut
+  # off (a reboot) left $NODE_CONF: with the database it is the control
+  # plane, else still the node.
   onto_node=false
-  if [[ -n "$restore" && "$from_bucket" == false && "$node_mode" == false && -f "$NODE_STATE" ]]; then
-    onto_node=true
-    old_server_node=true
+  if [[ -f "$NODE_CONF" && -f "$DB" ]]; then
+    [[ -z "$restore" ]] \
+      || die "the control plane is restored here already; run install.sh without --restore to finish the install"
+    node_done
   elif [[ -f /etc/systemd/system/dock-node.service ]]; then
-    node_mode=true
+    node_back
+    if [[ -n "$restore" && "$from_bucket" == false && "$node_mode" == false && -f "$NODE_STATE" ]]; then
+      onto_node=true
+      old_server_node=true
+    else
+      node_mode=true
+    fi
   fi
   convert=false
   if [[ "$node_mode" == true && -f /etc/systemd/system/dock.service ]]; then
@@ -994,8 +1029,8 @@ main() {
   if [[ -n "$restore" ]]; then
     [[ "$node_mode" == false ]] || die "--restore installs a control plane; leave out --node and NODE_JOIN_TOKEN"
     [[ "$from_bucket" == true || -r "$restore" ]] || die "can't read $restore"
-    [[ ! -f /var/lib/dock/dock.db ]] \
-      || die "this server already has a control plane database (/var/lib/dock/dock.db); --restore and --restore-from-bucket are for a fresh server"
+    [[ ! -f "$DB" ]] \
+      || die "this server already has a control plane database ($DB); --restore and --restore-from-bucket are for a fresh server"
   elif [[ "$old_server_node" == true ]]; then
     die "--old-server-becomes-node goes with --restore"
   fi
@@ -1312,14 +1347,16 @@ CONF
 
   # A node keeps its own settings when it becomes the control plane.
   if [[ "$onto_node" == true && -f "$CONF" ]]; then
-    for k in "${MACHINE_KEYS[@]}" :base_domain caddy:disable_tls; do
+    for k in "${MACHINE_KEYS[@]}" :base_domain caddy:disable_tls caddy:tunnel_port; do
       case "$k" in
+        :listen) [[ -z "${LISTEN:-}" ]] || continue ;;
         :public_ip) [[ -z "${PUBLIC_IP:-}" ]] || continue ;;
         :base_domain) [[ -z "${BASE_DOMAIN+x}" ]] || continue ;;
         caddy:disable_tls) [[ -z "${DISABLE_TLS:-}" ]] || continue ;;
         ingress:*) [[ -z "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || continue ;;
       esac
       v="$(toml_get_raw "$CONF" "${k%%:*}" "${k#*:}")"
+      [[ "$v" != "["* || "$v" == *"]" ]] || die "${k#*:} in $CONF is written over several lines; put it on one line, then run this again"
       [[ -z "$v" ]] || toml_set "$staged" "${k%%:*}" "${k#*:}" "$v"
     done
   fi
@@ -1333,6 +1370,11 @@ CONF
     old_config="$(mktemp)"
     /usr/local/bin/dock admin restore --print-config "$restore" > "$old_config" \
       || die "$restore is not a backup this dock can restore (see above)"
+    if [[ "$onto_node" == true ]]; then
+      say "==> check the backup"
+      /usr/local/bin/dock admin restore --check --onto-node --config "$CONF" "$restore" \
+        || die "the backup can't be restored on this node (see above), which goes on as it was"
+    fi
     if [[ -s "$old_config" ]]; then
       keys=("${MACHINE_KEYS[@]}")
       # From the bucket, the old allow list stays: the recovery's restore
@@ -1347,6 +1389,10 @@ CONF
       [[ "$old_server_node" == false && -z "${DISABLE_TLS:-}" ]] || keys+=(caddy:disable_tls)
       merged="$(mktemp /etc/dock/.config.toml.XXXXXX)"
       cat "$old_config" > "$merged"
+      if [[ "$onto_node" == true ]]; then
+        toml_unset "$merged" caddy tunnel_port # the old server's
+        keys+=(caddy:tunnel_port)
+      fi
       for k in "${keys[@]}"; do
         v="$(toml_get_raw "$staged" "${k%%:*}" "${k#*:}")"
         [[ -z "$v" ]] || toml_set "$merged" "${k%%:*}" "${k#*:}" "$v"
@@ -1419,6 +1465,14 @@ CONF
 
   /usr/local/bin/dock admin caddy-config --config "$staged" > /etc/dock/caddy.json.new \
     || die "the config above was not accepted; nothing in $CONF was changed"
+  if [[ "$onto_node" == true ]]; then
+    say "==> stop the node"
+    # Its apps, Caddy and tunnel keep running; dock takes them over below.
+    # From here to the restored database a failure puts it back (node_back).
+    cp -p "$CONF" "$NODE_CONF.new"
+    mv "$NODE_CONF.new" "$NODE_CONF"
+    systemctl stop dock-node.service
+  fi
   if ! cmp -s "$staged" "$CONF"; then
     chmod 0640 "$staged"
     chgrp dock "$staged"
@@ -1449,13 +1503,6 @@ CONF
     retired="/var/lib/dock-retired-$(date +%Y%m%d-%H%M%S)"
     install -d -m 0700 "$retired"
     find /var/lib/dock -mindepth 1 -maxdepth 1 ! -name railpack -exec mv -t "$retired" {} +
-  fi
-
-  if [[ "$onto_node" == true ]]; then
-    say "==> stop the node"
-    # Its apps, Caddy and tunnel keep running; dock takes them over below.
-    systemctl disable --now dock-node.service 2>/dev/null || true
-    rm -f /etc/systemd/system/dock-node.service
   fi
 
   say "==> systemd"
@@ -1555,11 +1602,13 @@ CONF
       [[ "$(toml_get "$CONF" registry enabled)" != true ]] || registry_storage >/dev/null
       restore_args=(admin restore --config "$CONF")
       [[ "$old_server_node" == false ]] || restore_args+=(--old-server-becomes-node)
+      [[ "$onto_node" == false ]] || restore_args+=(--onto-node)
       # Apps and their volumes are gone too: the daemon starts in recovery
       # mode and waits for `dock admin recover` (ADR 0098).
       [[ "$from_bucket" == false ]] || restore_args+=(--recovery)
       /usr/local/bin/dock "${restore_args[@]}" "$restore" \
         || die "the restore failed and dock was not started; fix the cause and run the same command again"
+      [[ "$onto_node" == false ]] || node_done
       if [[ -s "$old_config" ]]; then
         install -m 0640 -o root -g dock "$old_config" /etc/dock/config.from-backup.toml
       fi
