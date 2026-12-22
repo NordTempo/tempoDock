@@ -6,6 +6,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -89,7 +90,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 		fmt.Sprintf("restoring snapshot %s into new service %s", from.SnapshotID[:8], name))
 	if t.Backup == apitypes.BackupRedis {
 
-		if err := c.lockForRestore(ctx, r.to, volumeRestore{what: "the restore of backup " + from.SnapshotID[:8], watch: "`dock backup list`"}); err != nil {
+		if err := c.volumes.LockForRestore(ctx, r.to.public(), volumelocks.Restore{What: "the restore of backup " + from.SnapshotID[:8], Watch: "`dock backup list`"}); err != nil {
 			r.finish(c.ctx, err)
 		} else {
 			c.goCounted("restoring a backup into a new service", func() { r.fillVolume(c.ctx, a) })
@@ -225,7 +226,7 @@ func (r *restore) pgRestore(ctx context.Context) error {
 func (r *restore) fillVolume(ctx context.Context, a Actor) {
 	c := r.c
 	err := caughtErr(c.log, "restoring a backup into a new service", func() error { return r.fill(ctx) })
-	c.unlockVolumes(r.to.svc.ID)
+	c.volumes.Unlock(r.to.svc.ID)
 	if err != nil {
 		r.finish(ctx, err)
 		return

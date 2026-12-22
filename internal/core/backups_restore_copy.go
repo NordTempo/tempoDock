@@ -57,7 +57,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	c.audit(ctx, a, "service.create", &ss.project, &ss.env, to.String(),
 		fmt.Sprintf("created service as a copy of %s, for the restore of backup %s", ss.svc.Name, short))
 
-	if err := c.lockForRestore(ctx, to, backupRestore(from.SnapshotID)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, to.public(), backupRestore(from.SnapshotID)); err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
@@ -66,7 +66,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 		Repository: from.Repository, SnapshotID: from.SnapshotID, RestoredTo: &to.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.unlockVolumes(to.svc.ID)
+		c.volumes.Unlock(to.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
@@ -80,7 +80,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 			return err
 		})
 
-		c.unlockVolumes(to.svc.ID)
+		c.volumes.Unlock(to.svc.ID)
 		if err != nil {
 			c.finishVolumeCopy(ctx, ss, to, row, log, fmt.Errorf("%w; %s was never started", err, name))
 			return

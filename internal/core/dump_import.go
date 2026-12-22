@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/dbimport"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -205,11 +206,11 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		c.failSafety(context.WithoutCancel(ctx), safety, "the service's volumes changed, so nothing was imported")
 		return 0, err
 	}
-	if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the import of " + name, watch: "the import"}); err != nil {
+	if err := c.volumes.LockForRestore(ctx, ss.public(), volumelocks.Restore{What: "the import of " + name, Watch: "the import"}); err != nil {
 		c.failSafety(context.WithoutCancel(ctx), safety, "something else writes the volumes, so nothing was imported")
 		return 0, err
 	}
-	defer c.unlockVolumes(ss.svc.ID)
+	defer c.volumes.Unlock(ss.svc.ID)
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
 		c.failSafety(context.WithoutCancel(ctx), safety, "the service couldn't be read")

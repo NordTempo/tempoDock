@@ -328,7 +328,7 @@ func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release f
 			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", s.ss)
 		}
 		ends = append(ends, func() { c.claims.Release(id) })
-		unhold, ok := c.holdStartSoon(ctx, id)
+		unhold, ok := c.volumes.HoldStartSoon(ctx, id)
 		if !ok {
 			release()
 			return nil, busy("%s is being deployed or started again; move the environment once that finishes", s.ss)

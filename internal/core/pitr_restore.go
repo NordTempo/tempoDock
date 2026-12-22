@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
@@ -212,7 +213,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
-	if err := c.lockForRestore(ctx, to, timeRestore(plan.target)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, to.public(), timeRestore(plan.target)); err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
@@ -221,7 +222,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.base.WalGeneration, RestoreToTime: &plan.target,
 	})
 	if err != nil {
-		c.unlockVolumes(to.svc.ID)
+		c.volumes.Unlock(to.svc.ID)
 		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
@@ -238,7 +239,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 			}
 			return err
 		})
-		c.unlockVolumes(to.svc.ID)
+		c.volumes.Unlock(to.svc.ID)
 		if err != nil {
 			c.finishToTime(ctx, ss, to.svc.Name, row, log, err)
 			return
@@ -257,8 +258,8 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbtemp
 	return apitypes.RestoreResult{Service: svc, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
-func timeRestore(t time.Time) volumeRestore {
-	return volumeRestore{what: "the restore to " + t.UTC().Format(time.RFC3339), watch: "`dock backup list`"}
+func timeRestore(t time.Time) volumelocks.Restore {
+	return volumelocks.Restore{What: "the restore to " + t.UTC().Format(time.RFC3339), Watch: "`dock backup list`"}
 }
 
 func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbtemplates.Template, plan pitrPlan, rowID int64, vol string, keep map[string]string) (string, error) {
@@ -306,12 +307,12 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	if err != nil {
 		return fail("nothing was restored", err)
 	}
-	if err := c.lockForRestore(ctx, ss, timeRestore(plan.target)); err != nil {
+	if err := c.volumes.LockForRestore(ctx, ss.public(), timeRestore(plan.target)); err != nil {
 		return fail("something else writes the volumes, so nothing was restored", err)
 	}
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		return fail("the service couldn't be read", err)
 	}
 	ss.svc = svc
@@ -320,7 +321,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		CreatedBy: a.Name, StartedAt: now(), WalGeneration: plan.base.WalGeneration, RestoreToTime: &plan.target,
 	})
 	if err != nil {
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		return fail("nothing was restored", err)
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
@@ -340,7 +341,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 		if ctx.Err() == nil {
 			c.pruneSnapshots(ctx, ss, 0)
 		}
-		c.unlockVolumes(ss.svc.ID)
+		c.volumes.Unlock(ss.svc.ID)
 		c.finishToTime(ctx, ss, ss.svc.Name, row, log, err)
 		if err == nil {
 			c.pitrAfterActive(ctx, ss, false, true)

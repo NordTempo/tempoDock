@@ -21,6 +21,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/repoconfig"
@@ -543,7 +545,7 @@ func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec rele
 	if err := c.canDeploy(ss.env); err != nil {
 		return store.Release{}, err
 	}
-	if err := c.restoreWriting(ss, "deploy"); err != nil {
+	if err := c.volumes.RestoreWriting(ss.public(), "deploy"); err != nil {
 		return store.Release{}, err
 	}
 
@@ -636,7 +638,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, deployInProgress(ss, r)
 	}
 
-	if err := c.restoreWriting(ss, "deploy"); err != nil {
+	if err := c.volumes.RestoreWriting(ss.public(), "deploy"); err != nil {
 		return ss, rel, err
 	}
 
@@ -837,6 +839,19 @@ func deployInProgress(ss svcScope, r store.Release) error {
 		Code: apitypes.CodeDeployInProgress, Release: r.Number,
 		Msg: fmt.Sprintf("release %d of %s is already deploying (%s); wait for it to finish", r.Number, ss, r.Status),
 	}
+}
+
+// volumesHost is core as the volume locks' volumelocks.Host.
+type volumesHost struct{ c *Core }
+
+var _ volumelocks.Host = volumesHost{}
+
+func (h volumesHost) NotMoving(ctx context.Context, e scope.Env, what string) error {
+	return h.c.notMoving(ctx, envScope{project: e.Project, env: e.Env}, what)
+}
+
+func (h volumesHost) DeployInProgress(s scope.Service, r store.Release) error {
+	return deployInProgress(svcScope{envScope{s.Project, s.Env}, s.Svc}, r)
 }
 
 // DeployImage deploys a prebuilt image (default: the service's image

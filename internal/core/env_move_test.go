@@ -360,12 +360,12 @@ func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = p.c.lockForRestore(p.ctx, ss, snapshotRestore(1))
+	err = p.c.volumes.LockForRestore(p.ctx, ss.public(), snapshotRestore(1))
 	if err == nil {
-		p.c.unlockVolumes(ss.svc.ID)
+		p.c.volumes.Unlock(ss.svc.ID)
 	}
 	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "is moving") {
-		t.Fatalf("lockForRestore during a move = %v", err)
+		t.Fatalf("LockForRestore during a move = %v", err)
 	}
 }
 
@@ -1154,7 +1154,7 @@ func TestMoveHoldsItsServicesClaims(t *testing.T) {
 		t.Fatal("a move that ended still claims its services")
 	}
 	p.c.claims.Release(id)
-	unhold, ok := p.c.tryHoldStart(id)
+	unhold, ok := p.c.volumes.TryHoldStart(id)
 	if !ok {
 		t.Fatal("a move that ended still holds its services' start")
 	}
@@ -1207,7 +1207,7 @@ func TestStopWaitsForAMove(t *testing.T) {
 func TestStopAfterAMoveStopsTheServiceWhereItIsNow(t *testing.T) {
 	p, lab, db, _, _ := movePool(t)
 	id := p.serviceID(db)
-	unhold, ok := p.c.holdStart(p.ctx, id) // recovery starting db
+	unhold, ok := p.c.volumes.HoldStart(p.ctx, id) // recovery starting db
 	if !ok {
 		t.Fatal("no hold")
 	}

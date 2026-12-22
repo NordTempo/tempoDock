@@ -72,7 +72,7 @@ func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
 	p, _, db, _, _ := movePool(t)
 	waits := p.startWaits()
 	id := p.serviceID(db)
-	release, ok := p.c.holdStart(p.ctx, id)
+	release, ok := p.c.volumes.HoldStart(p.ctx, id)
 	if !ok {
 		t.Fatal("hold db's start")
 	}

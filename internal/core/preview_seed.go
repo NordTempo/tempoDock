@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -106,10 +107,10 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 	}
 	defer c.claims.Release(from.svc.ID)
 
-	if err := c.lockForRestore(ctx, to, volumeRestore{what: fmt.Sprintf("the seed from snapshot %d", snap.ID), watch: "`dock env previews`"}); err != nil {
+	if err := c.volumes.LockForRestore(ctx, to.public(), volumelocks.Restore{What: fmt.Sprintf("the seed from snapshot %d", snap.ID), Watch: "`dock env previews`"}); err != nil {
 		return "", err
 	}
-	defer c.unlockVolumes(to.svc.ID)
+	defer c.volumes.Unlock(to.svc.ID)
 	for _, m := range mounts {
 		if err := rt.EnsureVolume(ctx, m.Volume, c.labels(to, 0)); err != nil {
 			return "", fmt.Errorf("create volume: %w", c.nodeErr(dst.env.ServerID, err))

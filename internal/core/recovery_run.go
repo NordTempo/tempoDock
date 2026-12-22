@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -222,7 +223,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		r = &restore{c: c, from: ss, to: ss, t: t, snapshot: planned.Snapshot, row: row}
 
 		if !isTemplate || t.Backup == apitypes.BackupRedis {
-			if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the recovery", watch: "`sudo dock admin recover --report`"}); err != nil {
+			if err := c.volumes.LockForRestore(ctx, ss.public(), volumelocks.Restore{What: "the recovery", Watch: "`sudo dock admin recover --report`"}); err != nil {
 				c.finishRecoveryRestore(ctx, r, err)
 				return fail("%v", err)
 			}
@@ -231,7 +232,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			} else {
 				r.log, err = recoverVolumes(c, ctx, ss, planned.Snapshot, row.ID)
 			}
-			c.unlockVolumes(ss.svc.ID)
+			c.volumes.Unlock(ss.svc.ID)
 			if err != nil {
 				c.finishRecoveryRestore(ctx, r, err)
 				return fail("restoring backup %s failed, so it was not started: %v", short(planned.Snapshot), err)
