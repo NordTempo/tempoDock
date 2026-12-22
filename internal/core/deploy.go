@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -1092,7 +1093,7 @@ func (c *Core) buildLogPath(releaseID int64) string {
 	return filepath.Join(c.cfg.DataDir, "builds", strconv.FormatInt(releaseID, 10)+".log")
 }
 
-func (c *Core) newBuildLog(ss svcScope, rel store.Release, red *redactor) (*logWriter, error) {
+func (c *Core) newBuildLog(ss svcScope, rel store.Release, red *redact.Redactor) (*logWriter, error) {
 	f, err := os.OpenFile(c.buildLogPath(rel.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err

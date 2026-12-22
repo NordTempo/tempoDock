@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -126,7 +127,7 @@ func TestSpansOfGoneReleasesAreMaskedWhole(t *testing.T) {
 	reader := Actor{Name: "reader", Kind: "token", Scope: apitypes.ScopeRead, OrgID: 1}
 	ref := ServiceRef{"shop", "production", "web"}
 	tr, err := h.c.GetTrace(h.ctx, reader, ref, trace.String(), time.Time{})
-	if err != nil || len(tr.Spans) != 2 || tr.Spans[1].Name != "call" || tr.Spans[1].Attrs["http.request.body"] != "key="+secretMask {
+	if err != nil || len(tr.Spans) != 2 || tr.Spans[1].Name != "call" || tr.Spans[1].Attrs["http.request.body"] != "key="+redact.Mask {
 		t.Fatalf("while the release is there, a reader's trace = %+v, %v", tr.Spans, err)
 	}
 	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "old"); err != nil {
@@ -142,7 +143,7 @@ func TestSpansOfGoneReleasesAreMaskedWhole(t *testing.T) {
 		if err != nil || len(tr.Spans) != 2 {
 			t.Fatalf("once the release is gone, %s's trace = %+v, %v", a.Name, tr.Spans, err)
 		}
-		if got := tr.Spans[1]; got.Name != secretMask || got.Attrs["http.request.body"] != secretMask || len(got.Events) != 1 || got.Events[0].Attrs["exception.message"] != secretMask {
+		if got := tr.Spans[1]; got.Name != redact.Mask || got.Attrs["http.request.body"] != redact.Mask || len(got.Events) != 1 || got.Events[0].Attrs["exception.message"] != redact.Mask {
 			t.Errorf("once the release is gone, %s reads its span as %+v, want its text masked whole", a.Name, got)
 		}
 		if got := tr.Spans[0]; got.Name != "GET /" {
@@ -215,11 +216,11 @@ func TestTraceMaskingWithManyValues(t *testing.T) {
 	m := traceMask{r: newRedactor(map[string]string{"BIG": big.String(), "API_KEY": traceSecret})}
 	text := strings.Repeat("x", 1000) + " key=" + traceSecret
 	for range 400 {
-		if got := m.mask(text); got != strings.Repeat("x", 1000)+" key="+secretMask {
+		if got := m.mask(text); got != strings.Repeat("x", 1000)+" key="+redact.Mask {
 			t.Fatalf("masked %q", got)
 		}
 	}
-	if got := m.mask(strings.Repeat("00000001", 4000)); got != strings.Repeat(secretMask, 4000) {
+	if got := m.mask(strings.Repeat("00000001", 4000)); got != strings.Repeat(redact.Mask, 4000) {
 		t.Errorf("a string of 4,000 values = %d bytes, want each masked", len(got))
 	}
 }

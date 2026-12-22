@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -296,7 +297,7 @@ func TestPreDeployOutputInTheReleaseIsMasked(t *testing.T) {
 	}
 	log, _ := io.ReadAll(rc)
 	_ = rc.Close()
-	if strings.Contains(string(log), "s3cr3t") || !strings.Contains(string(log), secretMask) {
+	if strings.Contains(string(log), "s3cr3t") || !strings.Contains(string(log), redact.Mask) {
 		t.Fatalf("the viewer's build log isn't masked: %s", log)
 	}
 	if _, err := h.c.BuildLog(h.ctx, watcher, web, rel.Number); CodeOf(err) != apitypes.CodeForbidden {
@@ -313,7 +314,7 @@ func TestPreDeployOutputInTheReleaseIsMasked(t *testing.T) {
 			if strings.Contains(e.Message, "s3cr3t") {
 				t.Errorf("%s read DATABASE_URL from release %d's events: %q", a.Name, rel.Number, e.Message)
 			}
-			shown = shown || strings.Contains(e.Message, "error: dial "+secretMask+": connection refused")
+			shown = shown || strings.Contains(e.Message, "error: dial "+redact.Mask+": connection refused")
 		}
 		if !shown {
 			t.Errorf("%s should see the command's last lines, masked: %+v", a.Name, full.Events)

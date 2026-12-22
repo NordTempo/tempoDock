@@ -8,10 +8,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/iotest"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -226,54 +226,10 @@ func TestBuildLogEventsMaskSecrets(t *testing.T) {
 	}
 }
 
-// A secret split across reads of the underlying file is still masked, as
-// is one at the very end; text between secrets comes through unchanged.
-func TestRedactReaderAcrossReads(t *testing.T) {
-	red := newRedactor(map[string]string{"A": "s3cr3t-value", "B": "s3cr3t-value-longer", "PORT": "8080123", "C": "tiny"})
-	in := "start s3cr3t-value mid s3cr3t-value-longer x\ntiny 8080123 s3cr3t-value"
-	want := "start ***** mid ***** x\ntiny 8080123 *****"
-	for name, src := range map[string]io.Reader{
-		"one byte": iotest.OneByteReader(strings.NewReader(in)),
-		"halves":   iotest.HalfReader(strings.NewReader(in)),
-		"whole":    strings.NewReader(in),
-	} {
-		got, err := io.ReadAll(red.reader(io.NopCloser(src)))
-		if err != nil || string(got) != want {
-			t.Errorf("%s: %q, %v", name, got, err)
-		}
-	}
-	if err := iotest.TestReader(red.reader(io.NopCloser(strings.NewReader(in))), []byte(want)); err != nil {
-		t.Error(err)
-	}
-}
-
-// A live writer masks a secret written a byte at a time or split across
-// writes, and holds back only a tail that could start one: a prompt
-// shows as soon as it is written.
-func TestRedactWriter(t *testing.T) {
-	red := newRedactor(map[string]string{"A": "s3cr3t-value", "B": "s3cr3t-value-longer", "C": "tiny"})
-	in := "start s3cr3t-value mid s3cr3t-value-longer x\ntiny s3cr3t-value"
-	want := "start ***** mid ***** x\ntiny *****"
-	for name, chunk := range map[string]int{"one byte": 1, "sevens": 7, "whole": len(in)} {
-		var out strings.Builder
-		w, flush := red.writer(&out)
-		for i := 0; i < len(in); i += chunk {
-			if _, err := w.Write([]byte(in[i:min(len(in), i+chunk)])); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := flush(); err != nil || out.String() != want {
-			t.Errorf("%s: %q, %v", name, out.String(), err)
-		}
-	}
-	var out strings.Builder
-	w, _ := red.writer(&out)
-	_, _ = w.Write([]byte("$ "))
-	if out.String() != "$ " {
-		t.Errorf("prompt held back: %q", out.String())
-	}
-	_, _ = w.Write([]byte("echo s3cr"))
-	if out.String() != "$ echo " {
-		t.Errorf("held %q, want only the secret's start back", out.String())
+// The values the platform sets are no secrets, whatever their length.
+func TestPlatformVariablesAreNotMasked(t *testing.T) {
+	red := newRedactor(map[string]string{"TOKEN": "s3cr3t-value", "PORT": "8080123", "DOCK_SERVICE": "storefront"})
+	if got, _ := red.Line("storefront on 8080123 with s3cr3t-value"); got != "storefront on 8080123 with "+redact.Mask {
+		t.Errorf("line = %q", got)
 	}
 }

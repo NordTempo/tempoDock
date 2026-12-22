@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -85,7 +86,7 @@ func TestLogErrorsBecomeIssues(t *testing.T) {
 	for _, i := range list.Issues {
 		byTitle[i.Title] = i
 	}
-	charge := byTitle["charge 9 failed with "+secretMask]
+	charge := byTitle["charge 9 failed with "+redact.Mask]
 	panicked := byTitle["panic: runtime error: index out of range [3] with length 2"]
 	if charge.Count != 2 || charge.Source != apitypes.ErrorFromLogs || charge.State != apitypes.ErrorNew || charge.FirstRelease != 1 || charge.Service != "web" {
 		t.Fatalf("charge issue = %+v (issues %+v)", charge, list.Issues)

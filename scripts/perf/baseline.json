@@ -259,37 +259,37 @@
       "bytes_op": 138313,
       "allocs_op": 2131
     },
-    "core.BenchmarkNewRedactor/values=20": {
+    "core/redact.BenchmarkNew/values=20": {
       "ns_op": 13100.6,
       "bytes_op": 21955,
       "allocs_op": 30
     },
-    "core.BenchmarkNewRedactor/values=20020": {
+    "core/redact.BenchmarkNew/values=20020": {
       "ns_op": 13295030.9,
       "bytes_op": 16325049,
       "allocs_op": 75
     },
-    "core.BenchmarkRedactBuildLog": {
+    "core/redact.BenchmarkBuildLog": {
       "ns_op": 1310557,
       "bytes_op": 82591,
       "allocs_op": 6
     },
-    "core.BenchmarkRedactLine": {
+    "core/redact.BenchmarkLine": {
       "ns_op": 169.2,
       "bytes_op": 1,
       "allocs_op": 0
     },
-    "core.BenchmarkRedactLineValues/values=1020": {
+    "core/redact.BenchmarkLineValues/values=1020": {
       "ns_op": 309.1,
       "bytes_op": 1,
       "allocs_op": 0
     },
-    "core.BenchmarkRedactLineValues/values=20": {
+    "core/redact.BenchmarkLineValues/values=20": {
       "ns_op": 118.4,
       "bytes_op": 1,
       "allocs_op": 0
     },
-    "core.BenchmarkRedactLineValues/values=20020": {
+    "core/redact.BenchmarkLineValues/values=20020": {
       "ns_op": 309,
       "bytes_op": 1,
       "allocs_op": 0

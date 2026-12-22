@@ -18,6 +18,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -682,7 +683,7 @@ func TestLogDrainMasksOnEveryPath(t *testing.T) {
 	h.rt.AddLogs(h.ctr(web, 2), "new sk_live_new, old sk_live_old")
 	eventually(t, "release 2's line", func() bool { return len(k.texts()) == 4 })
 
-	want := []string{"added " + secretMask, "restarted " + secretMask, "resynced " + secretMask, "new " + secretMask + ", old sk_live_old"}
+	want := []string{"added " + redact.Mask, "restarted " + redact.Mask, "resynced " + redact.Mask, "new " + redact.Mask + ", old sk_live_old"}
 	if got := k.texts(); !slices.Equal(got, want) {
 		t.Fatalf("drained %q, want %q", got, want)
 	}

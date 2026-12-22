@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -196,7 +197,7 @@ func TestDiagnosisNamesTheFailedTrace(t *testing.T) {
 	}
 	// A reader who can't reveal secret values gets the trace's route masked.
 	reader := Actor{Name: "reader", Kind: "token", Scope: apitypes.ScopeRead, OrgID: 1}
-	if d, err := h.c.GetDiagnosis(h.ctx, reader, ref, got.Diagnosis.ID); err != nil || d.Trace == nil || d.Trace.Name != "GET /health/"+secretMask {
+	if d, err := h.c.GetDiagnosis(h.ctx, reader, ref, got.Diagnosis.ID); err != nil || d.Trace == nil || d.Trace.Name != "GET /health/"+redact.Mask {
 		t.Errorf("a reader's diagnosis trace = %+v, %v", d.Trace, err)
 	}
 }
