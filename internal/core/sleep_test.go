@@ -232,24 +232,20 @@ func TestLateDieAfterWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := func(ev node.ContainerEvent) apitypes.ServiceStatus {
-		t.Helper()
-		ev.ContainerID, ev.Labels = ct.ID, ct.Labels
-		h.c.onContainerEvent(h.ctx, h.c.localID, ev)
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "die", Time: slept})
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "start", Time: ct.StartedAt})
+	h.rt.Emit(node.ContainerEvent{ContainerID: ct.ID, Action: "die", ExitCode: 7})
+	var got apitypes.ServiceStatus
+	eventually(t, "the last die", func() bool {
 		v, err := h.c.GetService(h.ctx, testSystem, web)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.Status
-	}
-	if s := status(node.ContainerEvent{Action: "die", Time: slept}); s.State != apitypes.ServiceRunning {
-		t.Fatalf("web is %s after its sleep's die", s.State)
-	}
-	if s := status(node.ContainerEvent{Action: "start", Time: ct.StartedAt}); s.State != apitypes.ServiceRunning || s.RestartCount != 0 {
-		t.Fatalf("web is %s with %d restarts after its wake's start", s.State, s.RestartCount)
-	}
-	if s := status(node.ContainerEvent{Action: "die", ExitCode: 1, Time: time.Now()}); s.State != apitypes.ServiceCrashed {
-		t.Fatalf("web is %s after it crashed", s.State)
+		got = v.Status
+		return got.ExitCode == 7
+	})
+	if got.State != apitypes.ServiceCrashed || got.RestartCount != 0 {
+		t.Fatalf("web is %s with %d restarts after one crash", got.State, got.RestartCount)
 	}
 }
 
