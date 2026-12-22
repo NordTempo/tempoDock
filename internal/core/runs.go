@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -415,7 +416,7 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 		// session keeps no output to judge.
 		// Everyone who reads the service sees it (ListRuns), so it is
 		// masked for all, like a log line.
-		cause, _ = newRedactor(r.cfg.Env).Line(runCause(r.row.Command, r.cfg, *exit, output))
+		cause, _ = newRedactor(r.cfg.Env).Line(diagnosis.RunCause(r.row.Command, r.cfg, *exit, output))
 	}
 	if err := c.store.FinishServiceRun(ctx, store.FinishServiceRunParams{
 		Status: string(status), ExitCode: code, Error: msg, Output: output, Cause: cause, FinishedAt: &at, ID: r.row.ID,

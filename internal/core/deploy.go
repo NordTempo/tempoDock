@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
@@ -419,14 +420,14 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 	}
 	if login.Username == "" {
 		id, err := d.rt.Pull(ctx, ref, d.log)
-		if err != nil && host != "" && pullRefused(err.Error()) {
+		if err != nil && host != "" && diagnosis.PullRefused(err.Error()) {
 			err = fmt.Errorf("%w; if the image is private, an admin adds credentials for its registry with `dock registry login %s`", err, host)
 		}
 		return id, err
 	}
 	_, _ = fmt.Fprintf(d.log, "Signing in to %s as %s\n", host, login.Username)
 	id, err := d.rt.Pull(ctx, ref, d.log, login)
-	if err != nil && pullRefused(err.Error()) {
+	if err != nil && diagnosis.PullRefused(err.Error()) {
 		err = fmt.Errorf("%w; check the credentials for %s, or replace them with `dock registry login %s`", err, host, host)
 	}
 	return id, err
@@ -509,7 +510,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		}
 		if req.Push != nil {
 			if why := registryupkeep.BucketTrouble(c.reg.Bucket()); why != "" {
-				return "", step(apitypes.CodeBuildFailed, "build failed: %w (%s%s)", c.nodeErr(builder.ID, err), registryStorageSays, why)
+				return "", step(apitypes.CodeBuildFailed, "build failed: %w (%s%s)", c.nodeErr(builder.ID, err), diagnosis.RegistryStorageSays, why)
 			}
 		}
 		return "", step(apitypes.CodeBuildFailed, "build failed: %w", c.nodeErr(builder.ID, err))

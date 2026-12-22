@@ -224,7 +224,7 @@
       "bytes_op": 254500,
       "allocs_op": 3141
     },
-    "core.BenchmarkDiagnoseRules": {
+    "core/diagnosis.BenchmarkDiagnoseRules": {
       "ns_op": 14543,
       "bytes_op": 2145,
       "allocs_op": 38

@@ -327,8 +327,6 @@ func (c *Core) InstallRegistryStorage(ctx context.Context, a Actor, req apitypes
 
 const storedTimeout = 5 * time.Second
 
-const registryStorageSays = "the registry's storage: "
-
 // RegistryBucketChanged raises, updates or resolves the platform alert
 // for the registry's bucket when the storage gateway's view of it
 // changes (ADR 0084). No timer checks it; the gateway calls this on its

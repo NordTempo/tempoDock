@@ -3,10 +3,10 @@ package core
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
 )
 
 // Deadlines for the deploy steps that wait on something outside the
@@ -27,7 +27,7 @@ var (
 
 // stalledPhase is a deploy step that ran out of its deadline: the
 // release fails with code, and its diagnosis says which step and for how
-// long (rulePhaseTimeout).
+// long (internal/core/diagnosis).
 type stalledPhase struct {
 	// what is the step as a phrase: "pulling the image".
 	what  string
@@ -37,9 +37,17 @@ type stalledPhase struct {
 	hint string
 }
 
+// forDiagnosis is the step as the diagnosis rules read it, nil for none.
+func (s *stalledPhase) forDiagnosis() *diagnosis.Stalled {
+	if s == nil {
+		return nil
+	}
+	return &diagnosis.Stalled{What: s.what, Limit: s.limit, Hint: s.hint}
+}
+
 // error is the release's error for the stalled step.
 func (s *stalledPhase) error() error {
-	msg := fmt.Sprintf("%s didn't finish in %s", s.what, humanDuration(s.limit))
+	msg := s.forDiagnosis().String()
 	if s.hint != "" {
 		msg += "; " + s.hint
 	}
@@ -75,23 +83,4 @@ func (d *deployment) registry(ctx context.Context) (release func(), err error) {
 			return err
 		})
 	return release, err
-}
-
-// humanDuration is "10 minutes", "1 hour", "45s".
-func humanDuration(d time.Duration) string {
-	unit, n := "", 0
-	switch {
-	case d >= time.Hour && d%time.Hour == 0:
-		unit, n = "hour", int(d/time.Hour)
-	case d >= time.Minute && d%time.Minute == 0:
-		unit, n = "minute", int(d/time.Minute)
-	case d < time.Second:
-		return d.String()
-	default:
-		return d.Round(time.Second).String()
-	}
-	if n == 1 {
-		return "1 " + unit
-	}
-	return fmt.Sprintf("%d %ss", n, unit)
 }

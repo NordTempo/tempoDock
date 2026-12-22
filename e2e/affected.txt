@@ -25,7 +25,7 @@ cmd/dock-probe/*                    features/health
 internal/node/probe/*               features/health
 internal/core/health.go             features/health
 internal/core/sleep.go              release/sleep
-internal/core/diagnose*.go          release/diagnose
+internal/core/diagnos*              release/diagnose
 
 # Several servers
 internal/node/remote/*              features/move features/nodedown run/daemon
