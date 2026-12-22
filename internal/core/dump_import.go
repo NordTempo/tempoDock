@@ -372,9 +372,10 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbtemplates.Template
 		return err
 	})
 	var out tail
+	env := d.Env(target)
 	res, err := rt.RunJob(jctx, node.JobSpec{
 		Name:  ss.public().DockerName(fmt.Sprintf("import_%d", now().UnixNano())),
-		Image: t.Image, Labels: c.labels(ss, 0), Env: d.Env(target), Script: d.Script(), Network: network, Mounts: mounts,
+		Image: t.Image, Labels: c.labels(ss, 0), Env: env, Script: d.Script(), Network: network, Mounts: mounts,
 		Resources: node.Resources{MemoryBytes: jobrun.MemoryMB << 20, NanoCPUs: 1e9},
 		Stream:    &node.JobStream{Stdin: pr, Stdout: &out, Stderr: &out},
 	})
@@ -395,7 +396,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbtemplates.Template
 	case err != nil:
 		return c.nodeErr(ss.env.ServerID, err)
 	case res.ExitCode != 0:
-		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, jobrun.WithOutput(cmp.Or(out.String(), res.Output)))
+		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, jobrun.WithOutput(maskJob(env, cmp.Or(out.String(), res.Output))))
 	case werr != nil:
 		return werr
 	}

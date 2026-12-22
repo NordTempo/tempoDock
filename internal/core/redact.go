@@ -116,12 +116,23 @@ type redactor struct {
 	prefixes func() *matcher
 }
 
+// newRedactor masks the values of a service's variables, not those the
+// platform sets (validKey).
 func newRedactor(env map[string]string) *redactor {
-	var secrets []string
+	values := make([]string, 0, len(env))
 	for k, v := range env {
-		if validKey(k) != nil {
-			continue
+		if validKey(k) == nil {
+			values = append(values, v)
 		}
+	}
+	return maskValues(values)
+}
+
+// maskValues masks each line of values that is long enough to be a
+// secret; nil when none is.
+func maskValues(values []string) *redactor {
+	var secrets []string
+	for _, v := range values {
 		for line := range strings.Lines(v) {
 			if line = strings.TrimRight(line, "\r\n"); len(line) >= minSecretLen {
 				secrets = append(secrets, line)

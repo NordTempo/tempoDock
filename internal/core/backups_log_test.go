@@ -6,7 +6,57 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/s3"
+	"github.com/NordTempo/tempoDock/internal/walarchive"
 )
+
+// Every secret a job is given is masked in what it printed, those in Dock's
+// own variables too.
+func TestMaskJobMasksEverySecret(t *testing.T) {
+	s3Repo := restic.Repo{URL: "s3:https://s3.example/b", AccessKeyID: "id", SecretAccessKey: "s3-secret", Password: "repo-password"}
+	remote := func(kind apitypes.StorageKind) restic.Repo {
+		return restic.Remote{Kind: kind, Address: "nas:22", Password: "remote-password", PrivateKey: "remote-key"}.Repo("remote-repo-password")
+	}
+	sftp, webdav := remote(apitypes.StorageSFTP), remote(apitypes.StorageWebDAV)
+	db := func(kind apitypes.BackupKind) map[string]string {
+		return restic.RestoreEnv("", restic.Source{Kind: kind, Password: "db-password"}, restic.Repo{})
+	}
+	for _, job := range []struct {
+		env     map[string]string
+		secrets []string
+	}{
+		{restic.CopyEnv(sftp, s3Repo), []string{"RESTIC_PASSWORD", "RESTIC_FROM_PASSWORD", "AWS_SECRET_ACCESS_KEY", "RCLONE_CONFIG_DOCKFROM_PASS", "RCLONE_CONFIG_DOCKFROM_KEY_PEM"}},
+		{sftp.Env(), []string{"RESTIC_PASSWORD", "RCLONE_CONFIG_DOCK_PASS", "RCLONE_CONFIG_DOCK_KEY_PEM"}},
+		{webdav.Env(), []string{"RESTIC_PASSWORD", "RCLONE_CONFIG_DOCK_PASS"}},
+		{walarchive.Config{Bucket: s3.Bucket{SecretAccessKey: "s3-secret"}, Key: []byte("wal-key")}.Env(nil), []string{"DOCK_WAL_SECRET_ACCESS_KEY", "DOCK_WAL_KEY"}},
+		{db(apitypes.BackupPostgres), []string{"PGPASSWORD"}},
+		{db(apitypes.BackupRedis), []string{"REDISCLI_AUTH"}},
+		{db(apitypes.BackupMySQL), []string{"MYSQL_PWD"}},
+		{db(apitypes.BackupMongoDB), []string{restic.MongoPassword}},
+		{db(apitypes.BackupClickHouse), []string{"CLICKHOUSE_PASSWORD"}},
+		{db(apitypes.BackupLibSQL), []string{restic.LibSQLToken}},
+	} {
+		for _, k := range job.secrets {
+			v := job.env[k]
+			if v == "" {
+				t.Errorf("the job was given no %s", k)
+			} else if got := maskJob(map[string]string{k: v}, "login "+v+" failed"); got != "login "+secretMask+" failed" {
+				t.Errorf("%s isn't masked: %q", k, got)
+			}
+		}
+	}
+}
+
+// A secret cut in half by the end tail keeps isn't shown: what is left of it
+// can't be masked.
+func TestTailDropsACutLine(t *testing.T) {
+	var out tail
+	_, _ = out.Write([]byte("password hunter2hunter2\n" + strings.Repeat("x", 4078) + "\nrefused"))
+	if got := out.String(); strings.Contains(got, "hunter2") || !strings.HasSuffix(got, "\nrefused") {
+		t.Fatalf("tail = %.40q...", got)
+	}
+}
 
 // A finished run keeps its job's output for View log, with the
 // repository's and database's secrets masked, for deploy access only and
@@ -20,7 +70,7 @@ func TestBackupLog(t *testing.T) {
 			return node.JobResult{}, nil // restic install
 		}
 		if fail {
-			out := "connecting as " + spec.Env["PGPASSWORD"] + "\nrepository password " + spec.Env["RESTIC_PASSWORD"] + "\nFatal: unable to open repository\n"
+			out := "connecting as " + spec.Env["PGPASSWORD"] + "\nrepository password " + spec.Env["RESTIC_PASSWORD"] + "\nFatal: unable to open repository with " + spec.Env["RESTIC_PASSWORD"] + "\n"
 			return node.JobResult{ExitCode: 1, Output: out}, nil
 		}
 		return node.JobResult{Output: resticOutput("eeee5555eeee", 10, "eeee5555eeee")}, nil
@@ -34,8 +84,12 @@ func TestBackupLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	pw := h.revealed(db)["POSTGRES_PASSWORD"]
-	if !strings.Contains(log.Output, "Fatal: unable to open repository") || strings.Contains(log.Output, pw) || strings.Count(log.Output, secretMask) != 2 {
+	if !strings.Contains(log.Output, "Fatal: unable to open repository") || strings.Contains(log.Output, pw) || strings.Count(log.Output, secretMask) != 3 {
 		t.Fatalf("log = %q; want the output with both secrets masked", log.Output)
+	}
+	// Read access is enough to see the run's error.
+	if !strings.HasSuffix(failed.Error, "unable to open repository with "+secretMask) {
+		t.Fatalf("error = %q; want its secret masked", failed.Error)
 	}
 	if _, err := h.c.BackupLog(h.ctx, h.user("viewer@x", apitypes.ScopeRead), db, failed.ID); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("a reader reading a log: %v", err)

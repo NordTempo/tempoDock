@@ -417,21 +417,33 @@ func (c *Core) BackupLog(ctx context.Context, a Actor, ref ServiceRef, id int64)
 	return apitypes.BackupLog{ID: id, Output: out}, nil
 }
 
-func jobLog(env map[string]string, out string) string {
+// jobSecrets are the variables of a backup, restore or copy job whose
+// values maskJob masks, Dock's own (DOCK_*) too.
+var jobSecrets = slices.Concat([]string{
+	"RESTIC_PASSWORD", "RESTIC_FROM_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken,
+}, walarchive.Secrets, restic.RemoteSecrets)
+
+// maskJob masks the jobSecrets of a job that ran with env in out, what it
+// printed.
+func maskJob(env map[string]string, out string) string {
 	if out == "" {
 		return ""
 	}
-	secrets := map[string]string{}
-	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", restic.MongoPassword, "CLICKHOUSE_PASSWORD", restic.LibSQLToken}, slices.Concat(walarchive.Secrets, restic.RemoteSecrets)...) {
-		if v := env[k]; v != "" {
-			secrets[k] = v
-		}
+	secrets := make([]string, 0, len(jobSecrets))
+	for _, k := range jobSecrets {
+		secrets = append(secrets, env[k])
 	}
-	if r := newRedactor(secrets); r != nil {
+	if r := maskValues(secrets); r != nil {
 		b, _ := r.appendMasked(nil, []byte(out), true)
 		out = string(b)
 	}
-	return runTail(out)
+	return out
+}
+
+// jobLog is the log to keep of a job that ran with env and printed out: its
+// secrets masked, and only the end of a long one.
+func jobLog(env map[string]string, out string) string {
+	return runTail(maskJob(env, out))
 }
 
 func (c *Core) keepBackupLog(ctx context.Context, serviceID, backupID int64, log string) {
@@ -687,7 +699,7 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 	}
 	res, err = restic.ParseBackup(out)
 	if err != nil {
-		return res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(out))
+		return res, log, fmt.Errorf("%w%s", err, jobrun.WithOutput(log))
 	}
 	return res, log, nil
 }

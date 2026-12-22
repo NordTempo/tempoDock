@@ -522,6 +522,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	c.jobrun = jobrun.New(jobrun.Deps{
 		Store: c.store, Host: jobrunHost{c}, Install: c.install,
 		ResticImage: c.cfg.Backup.ResticImage, RcloneImage: c.cfg.Backup.RcloneImage,
+		Mask: maskJob,
 	})
 	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{
