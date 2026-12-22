@@ -379,10 +379,18 @@
     1
    ],
    "flags": {
+    "check": {
+     "type": "bool",
+     "bare": "true"
+    },
     "config": {
      "type": "string"
     },
     "old-server-becomes-node": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "onto-node": {
      "type": "bool",
      "bare": "true"
     },

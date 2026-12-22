@@ -83,7 +83,7 @@ docker exec "$OLD" dock admin backup --move -o "$ARCHIVE" >"$TMP/backup.log" 2>&
 docker exec "$OLD" systemctl disable dock >/dev/null 2>&1
 docker cp -q "$OLD:$ARCHIVE" "$TMP/move.tar.gz" && docker cp -q "$TMP/move.tar.gz" "$NEW:$ARCHIVE" || stop "the archive did not copy"
 
-head -c 200000 "$TMP/move.tar.gz" >"$TMP/cut.tar.gz"
+head -c $(($(stat -c %s "$TMP/move.tar.gz") / 2)) "$TMP/move.tar.gz" >"$TMP/cut.tar.gz"
 docker cp -q "$TMP/cut.tar.gz" "$NEW:/root/cut.tar.gz"
 restore_on_node() { install_on "$NEW" -e LISTEN="$NEW_IP:7070" -e NODE_LISTEN="$NEW_IP:7443" "$NEW" /root/dock/deploy/install.sh --restore "$1"; }
 node_pid() { docker exec "$NEW" systemctl show -p MainPID --value dock-node; }
