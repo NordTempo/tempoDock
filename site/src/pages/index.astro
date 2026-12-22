@@ -18,7 +18,7 @@ import { earlyAccessHref, install, site } from "../site";
 
 // Measured, from docs/performance.md. Update them with the budgets.
 const idle = [
-  ["29 MB", "memory"],
+  ["29 MB", "memory, the daemon"],
   ["0%", "CPU"],
   ["11 ms", "to start the CLI"],
 ] as const;
@@ -26,25 +26,21 @@ const idle = [
 
 <Page
   title="Tempo Dock: you push, Dock does the rest"
-  description="The whole deploy platform in one binary, on servers you own: deploys, databases, tracing, analytics, status pages and agents. It idles at 29 MB."
+  description="The whole deploy platform in one binary, on servers you own: deploys, databases, tracing, analytics, status pages and agents. The daemon idles at 29 MB."
 >
   <Nav />
-  <header class="page py-12 lg:pt-24 lg:pb-22">
-    <h1 class="display">You push at 14:02.<br /><span class="text-meta">Dock does the rest.</span></h1>
-    <div class="mt-7 grid items-center gap-6 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-10">
-      <p class="prose-line max-w-[480px]">The whole deploy platform in one binary, on servers you own. This is one day with it.</p>
-      <Command command={install.server} class="min-w-0" />
-    </div>
-  </header>
   <main>
+    <header class="page py-12 lg:pt-24 lg:pb-22">
+      <h1 class="display">You push at 14:02.<br /><span class="text-meta">Dock does the rest.</span></h1>
+      <div class="mt-7 grid items-center gap-6 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-10">
+        <p class="prose-line max-w-[480px]">The whole deploy platform in one binary, on servers you own. This is one day with it.</p>
+        <Command command={install.server} class="min-w-0" />
+      </div>
+    </header>
     <div id="day" class="page">
       <Moment time="14:02" title="You push.">
-        <Terminal
-          lines={[
-            { tone: "cmd", text: "$ git push origin main" },
-            { tone: "meta", text: "release 42: queued → building → starting → health checking" },
-          ]}
-        />
+        <Terminal lines={[{ tone: "cmd", text: "$ git push origin main" }]} />
+        <p class="prose-line">Dock builds release 42, starts it and checks its health.</p>
       </Moment>
       <Incident />
       <Moment time="15:30" title="People show up." rail="analytics">
@@ -75,8 +71,8 @@ const idle = [
         <Terminal
           lines={[
             { tone: "cmd", text: "$ dock backup list -s db" },
-            { tone: "ok", text: "repository check  passed 3d ago" },
-            { tone: "ok", text: "restore drill     passed 3d ago: 42 tables in 18 s" },
+            { tone: "ok", text: "repository check  passed 6m ago" },
+            { tone: "ok", text: "restore drill     passed 4m ago: 42 tables in 18 s" },
           ]}
         />
       </Moment>

@@ -13,6 +13,7 @@ const causes = [
   {
     id: "variable",
     label: "A missing variable",
+    took: "41.2s",
     cause: "PAYMENTS_URL isn't set",
     fix: `dock env set PAYMENTS_URL=... ${service}`,
     run: `dock env set PAYMENTS_URL=https://pay.acme.example ${service}`,
@@ -23,6 +24,7 @@ const causes = [
   {
     id: "port",
     label: "The wrong port",
+    took: "1m24s",
     cause: "The app listens on :3000, Dock checks :8080",
     fix: `dock service update --port 3000 ${service}`,
     run: `dock service update --port 3000 ${service}`,
@@ -33,6 +35,7 @@ const causes = [
   {
     id: "memory",
     label: "Out of memory",
+    took: "47.8s",
     cause: "Killed for using more than its 512 MB memory limit",
     fix: `dock service update --memory 1024 ${service}`,
     run: `dock service update --memory 1024 ${service}`,
@@ -43,11 +46,11 @@ const causes = [
 ] as const;
 type Cause = (typeof causes)[number];
 
-const diagnosis = ({ cause, fix }: Cause): Line[] => [
+const diagnosis = ({ cause, fix, took }: Cause): Line[] => [
   { tone: "cmd", text: `$ dock diagnose -r 42 ${service}` },
   {
     tone: "meta",
-    text: "Release 42 of shop/production/web failed in health checking, after 6.4s.",
+    text: `Release 42 of shop/production/web failed in health checking, after ${took}.`,
   },
   { tone: "bad", text: `likely cause  ${cause}` },
   { tone: "ok", text: `fix           ${fix}` },
@@ -56,7 +59,7 @@ const request = ({ run, reason, action }: Cause): Line[] => [
   { tone: "cmd", text: `$ ${run} \\\n    --reason "${reason}"` },
   {
     tone: "warn",
-    text: `error: environment shop/production is locked: ${action} waits for an admin's approval as access request #12.`,
+    text: `error: environment shop/production is locked: ${action} waits for an admin's approval as access request #12. ...`,
   },
 ];
 
@@ -121,7 +124,7 @@ const releases = [
             <p class="mt-1 text-body">"{reason}"</p>
           </div>
         ))}
-        <p class="mt-1 text-sm text-meta">asked 2 minutes ago · expires in 23 hours</p>
+        <p class="mt-1 text-sm text-body">asked 2 minutes ago · expires in 23 hours</p>
       </div>
       <div class="flex gap-2 text-sm font-[550]" aria-hidden="true">
         <span class="border border-edge px-3.5 py-2">Reject</span>
@@ -134,6 +137,10 @@ const releases = [
 <Moment time="14:08" title="r43 is serving." rail="deploys">
   <p class="prose-line">You deploy the same commit again. Six minutes, no downtime, and every release is one you can go back to.</p>
   <table class="w-full text-left text-[15px]">
+    <thead class="sr-only">
+      <tr><th>Release</th><th>Status</th><th>What happened</th></tr>
+    </thead>
+    <tbody>
     {releases.map(({ name, status, tone, what }) => (
       <tr class="border-b border-line">
         <td class="py-3 pr-4 font-mono">{name}</td>
@@ -141,6 +148,7 @@ const releases = [
         <td class="py-3 text-sub">{what}</td>
       </tr>
     ))}
+    </tbody>
   </table>
 </Moment>
 
