@@ -108,6 +108,11 @@ while IFS= read -r f; do
 		site=true
 		;;
 	web/dist/*) go=true ;;
+	# The skill `dock skill` prints; the web unit tests parse its commands.
+	internal/cli/SKILL.md)
+		go=true
+		web=true
+		;;
 	# Generated from web/src; the web job's pnpm check fails when stale.
 	docs/feature-map.md) web=true ;;
 	# TestEveryTimerIsListed (scripts/ci/checks) checks its timer table.

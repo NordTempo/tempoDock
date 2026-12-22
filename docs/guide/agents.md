@@ -245,38 +245,29 @@ After an exit 6, the reason is in the error's `message` and the release's
 `error`. Build output: `dock logs --build`; app output of the failed release:
 `dock logs --release <number>`.
 
-## Instructions for the agent
+## Teach it the CLI
 
-Paste into the repo's `CLAUDE.md` (or `AGENTS.md`), adjusted to your names:
+An agent that can't use the [MCP endpoint](mcp.md) learns the CLI from a
+skill, a short `SKILL.md` that comes with it: the everyday commands, how to
+name a target, what to do on each exit code and what to leave alone. In the
+repository:
+
+```sh
+dock skill install                         # .claude/skills/dock/SKILL.md, for Claude Code
+dock skill install --dir .agents/skills    # Codex and others
+dock skill install --dir ~/.claude/skills  # all your projects
+```
+
+Commit the file to share it, and run the command again after updating the
+CLI. `dock skill` prints it, for an agent that takes instructions some
+other way. It holds nothing of yours: the token stays in the secret store
+([step 2](#2-give-it-to-the-agent)), and what to deploy goes in the
+repository's `CLAUDE.md` or `AGENTS.md`:
 
 ```md
-## Deploying (Tempo Dock)
-
-This repo deploys with the `dock` CLI. `DOCK_URL` and `DOCK_TOKEN` are set.
-The token can deploy `shop/staging` only.
-
-- Always pass `--json`. Parse stdout. Errors are one JSON object on stderr:
-  `{"error": {"code", "exitCode", "message", "hint"}}`.
-- Deploy: `dock deploy --project shop --environment staging --service web --json`.
-  It waits until the release is live or failed.
-- Branch on the exit code:
-  - 0: deployed. Verify it (below).
-  - 5 with code `deploy_in_progress`: run `dock release wait --json` (it
-    follows the running release until it is done), then deploy again.
-  - 6: build or health check failed. Nothing changed; the previous release
-    still serves. Do not roll back. Read `dock logs --build` and
-    `dock logs --release <number>`, fix, deploy again.
-  - 7: server unreachable. Retry with backoff, then stop and report.
-  - 2, 3, 4, 8 or 1: stop and report the error and its `hint`. Don't work
-    around it.
-- Verify after 0: `curl -fsS https://web-shop-staging.apps.example.com/healthz`
-  and look for errors in `dock logs --since 2m --json`.
-- If verification fails: `dock rollback <number of the previously active release> --json`,
-  then report what happened.
-- Variables: `dock env set KEY=value --json` stages a change; the next deploy
-  takes it live. Secret values are write-only for you; never try to print them.
-- Never ask for an admin token, use SSH or Docker on the server, or deploy
-  to production.
+This repo deploys to Tempo Dock with the `dock` CLI, as `web` in
+`shop/staging`. After a deploy, check https://web-shop-staging.apps.example.com/healthz;
+if it fails, roll back and report. Never deploy to production.
 ```
 
 ## CI

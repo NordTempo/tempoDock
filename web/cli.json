@@ -7828,6 +7828,26 @@
     }
    }
   },
+  "skill": {
+   "args": [
+    0
+   ]
+  },
+  "skill install": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "dir": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock skill install",
+    "dock skill install --dir ~/.claude/skills   # every project of yours",
+    "dock skill install --dir .agents/skills     # Codex and others"
+   ]
+  },
   "sso": {
    "args": [
     0,

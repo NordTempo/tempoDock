@@ -33,6 +33,9 @@ Claude Code fills in `${DOCK_TOKEN}` from the environment, so the file can
 be committed. `dock mcp --show-token` prints the context's own token
 instead; that is your login, so don't hand it to an agent.
 
+Where MCP isn't allowed, `dock skill install` teaches the agent the CLI
+instead ([Teach it the CLI](agents.md#teach-it-the-cli)).
+
 | Tools | |
 |---|---|
 | Look | `whoami`, `list_projects`, `project_overview`, `export_project`, `service_status`, `service_stats`, `list_releases`, `release_details`, `diagnose`, `logs`, `list_servers`, `host_checks` (a server's host security findings; operators and platform viewers), `list_alerts` (the org's; `platform` for operators), `status_pages`, `list_errors`, `traces` (a service's traces, slowest since a release; with `trace`, one trace's spans), `metrics` (a service's app metrics: its charts' latest, lowest and highest; with `name`, one metric split by an attribute), `list_vulnerabilities` (what is vulnerable in live images and the fix), `list_registry_credentials` (admin; hosts and usernames only), `audit_log` |

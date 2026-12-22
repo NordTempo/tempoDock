@@ -92,7 +92,7 @@ type Result struct {
 func main() {
 	var (
 		pattern  = flag.String("cases", "", "run cases whose name matches this regexp")
-		mode     = flag.String("mode", "mcp", "mcp, cli, both, or manual (another agent answers task files; README)")
+		mode     = flag.String("mode", "mcp", "mcp, cli, skill (the CLI with `dock skill install`'s skill), both (mcp and cli), or manual (another agent answers task files; README)")
 		model    = flag.String("model", "claude-sonnet-5-5", "the model the agent runs on")
 		parallel = flag.Int("parallel", 4, "cases at once (each one daemon and one claude)")
 		runs     = flag.Int("runs", 1, "runs of each case")
@@ -120,12 +120,12 @@ func main() {
 	if *mode == "both" {
 		modes = []Mode{ModeMCP, ModeCLI}
 	}
-	bin := *dockBin
-	if bin == "" {
-		var err error
-		if bin, err = buildDock(); err != nil {
-			fatal(err)
-		}
+	bin, err := filepath.Abs(*dockBin) // agents run it from a directory of their own
+	if *dockBin == "" {
+		bin, err = buildDock()
+	}
+	if err != nil {
+		fatal(err)
 	}
 	if *tools {
 		if err := printTools(bin, *outDir); err != nil {
@@ -414,7 +414,7 @@ func (r report) print() {
 	}
 	fmt.Println("| mode | pass | tool calls / task | tokens in / task | tokens out / task |")
 	fmt.Println("|---|---|---|---|---|")
-	for _, m := range []Mode{ModeMCP, ModeCLI, ModeManual} {
+	for _, m := range []Mode{ModeMCP, ModeCLI, ModeSkill, ModeManual} {
 		rs := byMode[m]
 		if len(rs) == 0 {
 			continue

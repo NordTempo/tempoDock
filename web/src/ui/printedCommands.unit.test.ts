@@ -7,9 +7,9 @@ import ts from "typescript";
 
 // Every `dock` command Dock shows people parses against the real command
 // tree (web/cli.json, which `dock cli-spec` writes and make check keeps
-// current): the docs and README, the guide pages the daemon serves, the
-// help topics, the UI's hints and copied commands, and the commands' own
-// examples. A command people copy exists, with flags it knows, the
+// current): the docs and README, the agent skill `dock skill` prints, the
+// guide pages the daemon serves, the help topics, the UI's hints and copied
+// commands, and the commands' own examples. A command people copy exists, with flags it knows, the
 // arguments and required flags it needs, and values its enums and typed
 // flags accept. In examples, <x>, ${...}, $VAR, {x} and ALL_CAPS stand
 // for a value that is there, "..." for any words, a|b offers
@@ -471,6 +471,7 @@ const markdownFiles = () => [
   "SECURITY.md",
   "CONTRIBUTING.md",
   "contrib/github-action/README.md",
+  "internal/cli/SKILL.md",
   ...globSync("docs/**/*.md", { cwd: repo }).filter(
     (f) => !f.startsWith("docs/decisions/") && f !== "docs/roadmap.md",
   ),

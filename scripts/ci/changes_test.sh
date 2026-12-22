@@ -36,6 +36,7 @@ docs/decisions/0001-one-binary.md go=false web=false site=false mobile=false dev
 docs/feature-map.md go=false web=true site=false mobile=false dev=false
 docs/performance.md go=true web=true site=false mobile=false dev=false
 docs/cli.md go=false web=true site=false mobile=false dev=false
+internal/cli/SKILL.md go=true web=true site=false mobile=false dev=false
 README.md go=false web=true site=false mobile=false dev=false
 docs/roadmap.md go=false web=false site=false mobile=false dev=false
 site/src/pages/index.astro go=false web=false site=true mobile=false dev=false
