@@ -99,9 +99,8 @@ type VariableEdit = {
   apply?: boolean;
 };
 
-function setVariables({ env, service, ...edit }: VariableEdit) {
-  rememberTyped(env, service, edit.set);
-  return body(
+async function setVariables({ env, service, ...edit }: VariableEdit) {
+  const saved = await body(
     api.PATCH(
       "/api/v1/projects/{project}/environments/{environment}/variables",
       {
@@ -110,6 +109,8 @@ function setVariables({ env, service, ...edit }: VariableEdit) {
       },
     ),
   );
+  rememberTyped(env, service, edit.set);
+  return saved;
 }
 
 /**
