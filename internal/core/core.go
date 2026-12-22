@@ -36,6 +36,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/backupsched"
+	"github.com/NordTempo/tempoDock/internal/core/builders"
 	"github.com/NordTempo/tempoDock/internal/core/certificates"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
@@ -290,9 +291,7 @@ type Core struct {
 
 	deploys deployRuns
 
-	builds buildSlots
-
-	configuring serverHolds
+	builders *builders.Service
 
 	uptime      *uptime.Service
 	pages       *status.Service
@@ -462,7 +461,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		}
 	}
 	c.panel = newDataPanel(c)
-	c.builds.changed = c.queueChanged
 	if o.CutoverDrain > 0 {
 		c.drain = o.CutoverDrain
 	}
@@ -522,6 +520,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	c.builders = builders.New(builders.Deps{
+		Store: c.store, Log: c.log, Host: buildersHost{c}, Registry: c.reg != nil, File: c.cfg.BuildKit, Ctx: c.ctx, Go: c.goCounted,
+	})
 	c.regUpkeep = registryupkeep.New(registryupkeep.Deps{
 		Store: c.store, Log: c.log, Reg: c.reg, Host: upkeepHost{c}, Alerts: c.alerting,
 		Install: c.install, KeepReleases: c.keepReleases(), Ctx: c.ctx, Go: c.goCounted,
@@ -607,7 +608,7 @@ func (c *Core) registerLocalServer(ctx context.Context) error {
 		})
 	}
 	if err == nil {
-		srv, err = c.adoptLocalBuildCaps(ctx, srv)
+		srv, err = c.builders.AdoptLocalCaps(ctx, srv)
 	}
 	if err != nil {
 		return fmt.Errorf("register local server: %w", err)
@@ -752,8 +753,8 @@ func (c *Core) Start(ctx context.Context) error {
 
 	c.scans.Start(ctx)
 
-	c.configureBuilder(ctx, c.localID)
-	c.warmBuilder(ctx, c.localID)
+	c.builders.Configure(ctx, c.localID)
+	c.builders.Warm(ctx, c.localID)
 	c.checkLocalFirewall(ctx)
 
 	c.email.Start()

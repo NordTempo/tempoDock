@@ -356,8 +356,8 @@ func (c *Core) reconnected(ctx context.Context, serverID int64) {
 	c.followServer(ctx, serverID)
 	c.kickJobs()
 	c.scans.Kick() // a builder, or a live CI image to pin, may be back (ADR 0074)
-	c.configureBuilder(ctx, serverID)
-	c.warmBuilder(ctx, serverID)
+	c.builders.Configure(ctx, serverID)
+	c.builders.Warm(ctx, serverID)
 	c.resumeMoves(ctx, false)
 	c.resumeServerDrains(ctx)
 }

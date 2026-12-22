@@ -717,7 +717,7 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	if _, err := c.runtimeFor(srv.ID); err != nil {
 		return store.Release{}, err
 	}
-	if _, _, err := c.builderFor(ctx, srv, ss.envScope); err != nil {
+	if _, _, err := c.builders.Pick(ctx, srv, ss.envScope.public()); err != nil {
 		return store.Release{}, err
 	}
 	done, err := c.beginUpload(ss)

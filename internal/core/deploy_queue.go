@@ -49,12 +49,12 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	if err != nil {
 		return apitypes.DeployQueue{}, err
 	}
-	places := c.builds.places()
+	places := c.builders.Slots.Places()
 
 	item := func(r store.ListDeployQueueRow, since bool) apitypes.QueueItem {
 		at := r.CreatedAt
 		if p, ok := places[r.ID]; ok && since {
-			at = p.since
+			at = p.Since
 		}
 		if !console && (r.OrgID != a.OrgID || !a.canSee(r.OrgID, r.ProjectID, r.EnvironmentID)) {
 			return apitypes.QueueItem{Hidden: true, QueuedAt: r.CreatedAt, Since: at}
@@ -74,19 +74,19 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 
 	used := map[int64]bool{}
 	for _, p := range places {
-		used[p.server] = true
+		used[p.Server] = true
 	}
 	byID := map[int64]*apitypes.QueueBuilder{}
 	var order []store.Server
 	for _, s := range servers {
-		if c.canBuild(s) || used[s.ID] {
+		if c.builders.CanBuild(s) || used[s.ID] {
 			order = append(order, s)
 		}
 	}
 	slices.SortFunc(order, func(x, y store.Server) int { return cmp.Compare(x.ID, y.ID) })
 	out := apitypes.DeployQueue{Builders: []apitypes.QueueBuilder{}, Deploying: []apitypes.QueueItem{}}
 	for i, s := range order {
-		b := apitypes.QueueBuilder{Label: "Builder " + strconv.Itoa(i+1), Builds: buildKinds(s), Parallel: c.parallelBuilds(s),
+		b := apitypes.QueueBuilder{Label: "Builder " + strconv.Itoa(i+1), Builds: buildKinds(s), Parallel: c.builders.Parallel(s),
 			Running: []apitypes.QueueItem{}, Waiting: []apitypes.QueueItem{}}
 		if console {
 			b.Name = s.Name
@@ -104,12 +104,12 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	lines := map[int64][]waiter{}
 	for _, r := range rows {
 		p, at := places[r.ID]
-		b := byID[p.server]
+		b := byID[p.Server]
 		switch {
-		case at && b != nil && p.holding:
+		case at && b != nil && p.Holding:
 			b.Running = append(b.Running, item(r, true))
 		case at && b != nil:
-			lines[p.server] = append(lines[p.server], waiter{p.position, item(r, true)})
+			lines[p.Server] = append(lines[p.Server], waiter{p.Position, item(r, true)})
 		case console || r.OrgID == a.OrgID && a.canSee(r.OrgID, r.ProjectID, r.EnvironmentID):
 			out.Deploying = append(out.Deploying, item(r, false))
 		}
