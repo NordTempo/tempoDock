@@ -159,18 +159,25 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbtemplat
 	if _, err := c.takeClaimed(context.WithoutCancel(ctx), ss, safety, vols, nil); err != nil {
 		return 0, fmt.Errorf("the snapshot before the import failed, so nothing was imported: %w", err)
 	}
-	if err := c.loadDump(ctx, ss, t, d, target, nil); err != nil {
-		if errors.Is(err, errOutcomeLost) {
-			return safety.ID, fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID)
-		}
+	err = c.loadDump(ctx, ss, t, d, target, nil)
+	lost := errors.Is(err, errOutcomeLost)
+	if err != nil && !lost {
 		switch d.Format {
 		case dbimport.PostgresSQL, dbimport.PostgresCustom:
 			return safety.ID, fmt.Errorf("%w; nothing changed (Postgres imports in one transaction)", err)
 		case dbimport.LibSQLSQL:
 			return safety.ID, fmt.Errorf("%w; nothing changed (libSQL imports in one transaction)", err)
 		default:
-			return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
 		}
+	}
+	if eerr := c.expireProposals(context.WithoutCancel(ctx), ss.svc.ID); eerr != nil {
+		c.log.Error("expire the changes proposed before an import", "service", ss.svc.ID, "err", eerr)
+	}
+	switch {
+	case lost:
+		return safety.ID, fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID)
+	case err != nil:
+		return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil

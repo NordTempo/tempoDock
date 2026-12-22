@@ -618,6 +618,9 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	if _, err := c.takeClaimed(ctx, ss, safety, safetyVols, nil); err != nil {
 		return errors.Join(fmt.Errorf("snapshot the data it replaces, so nothing was restored: %w", err), start())
 	}
+	if err := c.expireProposals(ctx, ss.svc.ID); err != nil {
+		return errors.Join(fmt.Errorf("expire the changes proposed against the data it replaces, so nothing was restored: %w", err), start())
+	}
 	if err := fill(ctx); err != nil {
 		if back := c.copySnapshot(ctx, ss, safety, mounts); back != nil {
 			return fmt.Errorf("%s: %w; and putting the data back from snapshot %d failed too (%w), so %s stays stopped: restore snapshot %d in place again", what, err, safety.ID, back, ss.svc.Name, safety.ID)
