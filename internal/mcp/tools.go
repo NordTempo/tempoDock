@@ -413,10 +413,14 @@ func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 				}
 			}
 			lines, err := h.logLines(ctx, c.Actor, ref, q, n)
-			if err != nil {
+			if err != nil && len(lines) == 0 {
 				return mcpkit.Reply{}, err
 			}
-			return mcpkit.Reply{Summary: fmt.Sprintf("%d log lines of %s.", len(lines), ref), Data: map[string][]string{"lines": lines}}, nil
+			summary := fmt.Sprintf("%d log lines of %s.", len(lines), ref)
+			if err != nil {
+				summary += fmt.Sprintf(" Reading them then failed: %s", h.logsCut(err))
+			}
+			return mcpkit.Reply{Summary: summary, Data: map[string][]string{"lines": lines}}, nil
 		})
 
 	h.addConfigTools(s)

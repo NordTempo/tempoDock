@@ -121,6 +121,19 @@ func (r *Runtime) enforceLocked(service string, limits node.LogLimits, now time.
 	return out
 }
 
+// FailLogs makes a container's logs, by name, fail with err after the
+// lines it has.
+func (r *Runtime) FailLogs(name string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, c := range r.containers {
+		if c.Name == name {
+			r.logs[id] = append(r.logs[id], node.LogLine{Err: err})
+		}
+	}
+	r.notifyLocked()
+}
+
 // ArchivedLogs implements node.Containers.
 func (r *Runtime) ArchivedLogs(_ context.Context, q node.LogArchiveQuery) (<-chan node.LogLine, error) {
 	r.mu.Lock()

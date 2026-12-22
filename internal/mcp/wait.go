@@ -182,18 +182,22 @@ func (h *handler) releaseDetails(ctx context.Context, a core.Actor, ref core.Ser
 	}
 	logs := &failureLogs{}
 
-	if out, err := h.logLines(ctx, a, ref, core.LogQuery{Release: number, Tail: lines}, lines); err == nil {
-		logs.Container = out
-	} else if core.CodeOf(err) != apitypes.CodeNotFound {
-		return v, err
+	logs.Container, err = h.logLines(ctx, a, ref, core.LogQuery{Release: number, Tail: lines}, lines)
+	if err != nil && core.CodeOf(err) != apitypes.CodeNotFound {
+		logs.Incomplete = h.logsCut(err)
 	}
 	if logs.Build, err = h.buildTail(ctx, a, ref, number, lines); err != nil {
 		return v, err
 	}
-	if len(logs.Container)+len(logs.Build) > 0 {
+	if len(logs.Container)+len(logs.Build) > 0 || logs.Incomplete != "" {
 		v.Logs = logs
 	}
 	return v, nil
+}
+
+func (h *handler) logsCut(err error) string {
+	h.log.Warn("mcp: logs cut off", "err", err)
+	return errorText(err)
 }
 
 func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRef, q core.LogQuery, limit int) ([]string, error) {

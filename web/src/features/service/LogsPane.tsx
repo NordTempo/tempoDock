@@ -320,12 +320,13 @@ export function LogsPane({
     ) : !live && !filter.build ? (
       <div className="text-mut">Release {release}, kept history</div>
     ) : null;
+  const unread = !filter.build && stream.lines.length === 0;
   const empty = stream.error ? (
-    service.stopped_at && release === active && !filter.build ? (
+    service.stopped_at && release === active && unread ? (
       <div className="text-mut">
         Stopped: no container runs. Start it to see its output.
       </div>
-    ) : deploying && release === deploying.number && !filter.build ? (
+    ) : deploying && release === deploying.number && unread ? (
       <div className="text-mut">Waiting for the container to start.</div>
     ) : (
       <div className="text-fail">{stream.error}</div>

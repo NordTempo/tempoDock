@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,7 +151,23 @@ func TestRemoteServerLogHistory(t *testing.T) {
 	if got, err := p.readLogs(readerActor, web, LogQuery{Release: 2}); err != nil || !slices.Equal(got, []string{"ready with *****"}) {
 		t.Fatalf("archived lines = %v, %v", got, err)
 	}
-	p.setOffline("homelab", true)
+
+	// A read cut off after the environment moved blames the server that
+	// has the archive.
+	lab.FailLogs(p.ctr(web, 3), remote.ErrOffline)
+	p.deploy(web, "app:4")
+	waitOps(t, lab, "remove "+p.ctr(web, 3))
+	if err := p.store.SetEnvironmentServer(p.ctx, store.SetEnvironmentServerParams{ServerID: p.ids["cp"], ID: p.envID("staging")}); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := p.c.ServiceLogs(p.ctx, testSystem, web, LogQuery{Release: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = stream(p.ctx, func() { p.setOffline("homelab", true) }, func(...apitypes.LogLine) error { return nil })
+	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "the server is offline") {
+		t.Fatalf("logs cut off = %v", err)
+	}
 	if _, err := p.readLogs(testSystem, web, LogQuery{Release: 2}); CodeOf(err) != apitypes.CodeServerOffline {
 		t.Fatalf("logs on an offline server: %v", err)
 	}
