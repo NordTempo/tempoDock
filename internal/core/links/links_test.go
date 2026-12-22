@@ -1,0 +1,32 @@
+package links
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLinkTargets(t *testing.T) {
+	f := finder{
+		hosts:  map[string]string{"db": "db", "cache": "cache", "api": "api", "api.shop.example": "api"},
+		shared: map[string]string{"A": "${{shared.B}}", "B": "${{shared.A}} ${{db.URL}}"},
+	}
+	for _, tt := range []struct{ key, value, want string }{
+		{"URL", "postgres://app:p%40ss@db:5432/app?sslmode=disable", "db"},
+		{"URL", "jdbc:postgresql://db/app", "db"},
+		{"URL", "HTTPS://API.shop.example", "api"},
+		{"URL", "http://${{api.DOCK_PRIVATE_DOMAIN}}:${{api.PORT}}", "api"},
+		{"BROKERS", "db:9092, cache:9092", "db cache"},
+		{"REDIS", "cache:6379", "cache"},
+		{"DB_HOST", "db", "db"},
+		{"DATABASE", "db", ""},
+		{"GHOST", "db", ""},
+		{"URL", "https://db.example.com", ""},
+		{"URL", "https://example.com/db:5432", ""},
+		{"LOOP", "${{shared.A}}", "db"},
+		{"ORG", "${{org.DSN}}", ""},
+	} {
+		if got := strings.Join(f.targets(tt.key, tt.value), " "); got != tt.want {
+			t.Errorf("%s=%s points at %q, want %q", tt.key, tt.value, got, tt.want)
+		}
+	}
+}

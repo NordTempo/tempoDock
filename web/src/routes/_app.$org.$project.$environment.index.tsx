@@ -27,7 +27,11 @@ export const Route = createFileRoute("/_app/$org/$project/$environment/")({
     }
   },
   loader: async ({ context: { queryClient }, params }) => {
-    const overview = await loadProject(queryClient, params.project);
+    const overview = await loadProject(
+      queryClient,
+      params.project,
+      params.environment,
+    );
     const known = overview.environments.some(
       (e) => e.environment.name === params.environment,
     );

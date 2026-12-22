@@ -1,0 +1,113 @@
+// Package links reads which services of an environment point at which from
+// their variables' values.
+package links
+
+import (
+	"cmp"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+)
+
+// Reference matches a ${{scope.KEY}} reference in a value: the scope (a
+// service's name, Shared or the organization's) and the key.
+var Reference = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+
+// Shared is the scope of the environment's shared variables.
+const Shared = "shared"
+
+// Variable is a live variable. Service is empty for a shared one.
+type Variable struct{ Service, Key, Value string }
+
+// Find says which services point at which: a reference to one (also one
+// behind a shared variable), or an address whose host is one. hosts maps
+// every service's name and domains to its name. A link from shared
+// variables has no From. It names variables and never tells a value.
+func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
+	f := finder{hosts: hosts, shared: map[string]string{}}
+	for _, v := range vars {
+		if v.Service == "" {
+			f.shared[v.Key] = v.Value
+		}
+	}
+	type pair struct{ from, to string }
+	keys := map[pair][]string{}
+	for _, v := range vars {
+		for _, to := range f.targets(v.Key, v.Value) {
+			if p := (pair{v.Service, to}); to != v.Service {
+				keys[p] = append(keys[p], v.Key)
+			}
+		}
+	}
+	out := make([]apitypes.ServiceLink, 0, len(keys))
+	for p, ks := range keys {
+		slices.Sort(ks)
+		out = append(out, apitypes.ServiceLink{From: p.from, To: p.to, Variables: ks})
+	}
+	slices.SortFunc(out, func(a, b apitypes.ServiceLink) int {
+		return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
+	})
+	return out
+}
+
+// finder finds the services a variable's value points at.
+type finder struct {
+	// hosts maps a service's name and its domains to its name.
+	hosts  map[string]string
+	shared map[string]string
+}
+
+// targets lists the services value points at, each once.
+func (f finder) targets(key, value string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(host string) {
+		if name, ok := f.hosts[host]; ok && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	var visit func(key, value string)
+	visit = func(key, value string) {
+		for _, m := range Reference.FindAllStringSubmatch(value, -1) {
+			switch scope, k := m[1], m[2]; {
+			case scope != Shared:
+				add(scope)
+			case !seen[k]:
+				seen[k] = true
+				visit(k, f.shared[k])
+			}
+		}
+		// A reference inside an address leaves a mark no host has.
+		for part := range strings.SplitSeq(Reference.ReplaceAllString(value, "$"), ",") {
+			add(addressHost(key, part))
+		}
+	}
+	visit(key, value)
+	return out
+}
+
+var (
+	portRe    = regexp.MustCompile(`:\d+$`)
+	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
+)
+
+// addressHost is the host of a URL or host:port, or of a bare name when
+// the variable's own name says it holds one (DB_HOST=db); else "".
+func addressHost(key, value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	_, rest, isURL := strings.Cut(value, "://")
+	if !isURL {
+		rest = value
+	}
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	rest = rest[strings.LastIndex(rest, "@")+1:]
+	host := portRe.ReplaceAllString(rest, "")
+	if !isURL && host == rest && !hostKeyRe.MatchString(key) {
+		return ""
+	}
+	return host
+}

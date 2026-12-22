@@ -25,6 +25,7 @@ var valueReaders = map[string]string{
 	"Core.orgRefsAllowed":   "reads which organization variables a value references already; returns a refusal naming keys",
 	"Core.orgVariableUses":  "reads which organization variables values reference; returns keys and places",
 	"Core.usedBy":           "reads which services reference a database; returns their names",
+	"Core.ServiceLinks":     "reads which services' names, domains and references are in values; returns the names of services and variables",
 	"Core.dbUsers":          "reads which services reference a database; returns their names",
 	"Core.templateLiterals": "carries a database's own credentials to its restored copy, sealed again; returns them to restore code only",
 	"Core.clonedValue":      "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",

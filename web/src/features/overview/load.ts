@@ -9,9 +9,16 @@ import type { ProjectOverview } from "../../data/types";
  * Loads what ProjectView reads: the overview and the project's activity,
  * plus the staged changes of environments that have some (their problems
  * say which releases applying creates). The palette loads release history
- * for rollbacks itself, once opened. Answers the overview.
+ * for rollbacks itself, once opened. The map's links load with the
+ * environment the page opens on, so it doesn't push the services down
+ * later; someone who can't read them gets the page without. Answers the
+ * overview.
  */
-export async function loadProject(queryClient: QueryClient, project: string) {
+export async function loadProject(
+  queryClient: QueryClient,
+  project: string,
+  opens?: string,
+) {
   const [overview] = await Promise.all([
     queryClient.ensureQueryData(queries.overview(project)),
     queryClient.ensureQueryData(queries.audit({ project })),
@@ -25,6 +32,11 @@ export async function loadProject(queryClient: QueryClient, project: string) {
         ),
       ),
   );
+  const environment = opens ?? defaultEnvironment(overview);
+  if (environment)
+    await queryClient.prefetchQuery(
+      queries.serviceLinks({ project, environment }),
+    );
   return overview;
 }
 

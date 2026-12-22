@@ -12,11 +12,13 @@ import { Activity } from "./Live";
 import { defaultEnvironment } from "./load";
 import { Problems } from "./Problems";
 import { ProjectHeader, type ProjectTab } from "./ProjectHeader";
+import { ServiceMap } from "./ServiceMap";
 
 /**
  * A live project's page, for one environment at a time (the address's,
  * else defaultEnvironment): the shared header, then the Services tab
- * (deploys in flight, what needs a look, the services) or the Activity
+ * (deploys in flight, what needs a look, how the services connect, the
+ * services) or the Activity
  * tab. Settings is its own route under the same header.
  */
 export function ProjectView({
@@ -93,6 +95,7 @@ export function ProjectView({
               </div>
             )}
             <Problems project={project} environment={env.environment.name} />
+            <ServiceMap env={env} />
             <EnvironmentTable env={env} />
           </>
         )}

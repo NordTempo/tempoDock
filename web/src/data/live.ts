@@ -213,6 +213,9 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         release.status === "failed"
       )
         queryClient.invalidateQueries({ queryKey: keys.git(ref) });
+      // A deploy takes the service's staged variables live.
+      if (release.status === "active")
+        queryClient.invalidateQueries({ queryKey: keys.serviceLinks(ref) });
       invalidatePreviews(queryClient, ref);
       return;
     }
