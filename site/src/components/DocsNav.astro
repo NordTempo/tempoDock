@@ -1,9 +1,10 @@
 ---
 import { loadDocs } from "../docs";
+import { rails } from "../tones";
 
 /**
- * The docs' pages by section, with the open one marked. The open page's
- * section is unfolded; the others fold to their name and page count.
+ * The docs' pages by task, with the open one marked. The open page's
+ * task is unfolded; the others fold to their name and page count.
  */
 interface Props {
   current: string;
@@ -21,7 +22,7 @@ const { groups } = await loadDocs();
         {group.name}
         <span class="font-normal text-dim group-open:hidden">{group.guides.length}</span>
       </summary>
-      <div class="mt-1 mb-2 border-l border-line">
+      <div class:list={["mt-1 mb-2 border-l", rails[group.rail]]}>
         {group.guides.map((guide) => (
           <a
             href={guide.href}

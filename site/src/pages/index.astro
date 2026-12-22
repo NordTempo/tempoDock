@@ -1,29 +1,109 @@
 ---
-import Chapters from "../components/Chapters.astro";
-import Closing from "../components/Closing.astro";
-import DocsIndex from "../components/DocsIndex.astro";
-import Features from "../components/Features.astro";
-import FirstDeploy from "../components/FirstDeploy.astro";
+import globe from "../assets/globe.webp";
+import Button from "../components/Button.astro";
+import Command from "../components/Command.astro";
+import DataPanel from "../components/DataPanel.astro";
 import Footer from "../components/Footer.astro";
-import Hero from "../components/Hero.astro";
+import Incident from "../components/Incident.astro";
+import Moment from "../components/Moment.astro";
 import Nav from "../components/Nav.astro";
-import Numbers from "../components/Numbers.astro";
+import OtherDays from "../components/OtherDays.astro";
+import StatusMini from "../components/StatusMini.astro";
+import Terminal from "../components/Terminal.astro";
+import Waterfall from "../components/Waterfall.astro";
 import Page from "../layouts/Page.astro";
+import { earlyAccessHref, install, site } from "../site";
+
+/** The home page: one day on a server that runs Dock, and how to start yours. */
+
+// Measured, from docs/performance.md. Update them with the budgets.
+const idle = [
+  ["29 MB", "memory, the daemon"],
+  ["0%", "CPU"],
+  ["11 ms", "to start the CLI"],
+] as const;
 ---
 
 <Page
-  title="Tempo Dock: the whole platform, one binary"
-  description="Deploys, databases, tracing, status pages and agents on servers you own. A self-hosted platform that idles at 29 MB."
+  title="Tempo Dock: you push, Dock does the rest"
+  description="The whole deploy platform in one binary, on servers you own: deploys, databases, tracing, analytics, status pages and agents. The daemon idles at 29 MB."
 >
   <Nav />
   <main>
-    <Hero />
-    <FirstDeploy />
-    <Chapters />
-    <Features />
-    <Numbers />
-    <DocsIndex />
-    <Closing />
+    <header class="page py-12 lg:pt-24 lg:pb-22">
+      <h1 class="display">You push at 14:02.<br /><span class="text-meta">Dock does the rest.</span></h1>
+      <div class="mt-7 grid items-center gap-6 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-10">
+        <p class="prose-line max-w-[480px]">The whole deploy platform in one binary, on servers you own. This is one day with it.</p>
+        <Command command={install.server} class="min-w-0" />
+      </div>
+    </header>
+    <div id="day" class="page">
+      <Moment time="14:02" title="You push.">
+        <Terminal lines={[{ tone: "cmd", text: "$ git push origin main" }]} />
+        <p class="prose-line">Dock builds release 42, starts it and checks its health.</p>
+      </Moment>
+      <Incident />
+      <Moment time="15:30" title="People show up." rail="analytics">
+        <p class="prose-line">Cookieless analytics on your own server: visits, funnels, replays, vitals.</p>
+        <img
+          src={globe.src}
+          width={globe.width}
+          height={globe.height}
+          loading="lazy"
+          alt="Dock's analytics: visitors on a globe, with the cities they come from"
+          class="aspect-square w-full border border-line object-cover object-[40%] sm:aspect-auto sm:h-auto"
+        />
+      </Moment>
+      <Moment time="15:41" title="Checkout is slow. It isn't you." rail="traces">
+        <p class="prose-line">OpenTelemetry traces from the edge to the database, and out to Stripe.</p>
+        <Waterfall />
+      </Moment>
+      <Moment time="15:44" title="You say so first." rail="status">
+        <p class="prose-line">A status page on your hostname, fed by Dock's own checks.</p>
+        <StatusMini />
+      </Moment>
+      <Moment time="16:20" title="Someone needs the pro plan." rail="data">
+        <p class="prose-line">Fix the row in the browser. Read the SQL, then commit.</p>
+        <DataPanel />
+      </Moment>
+      <Moment time="03:00" title="Dock tests your backup." rail="deploys">
+        <p class="prose-line">Once a week it restores the newest one, to prove it can.</p>
+        <Terminal
+          lines={[
+            { tone: "cmd", text: "$ dock backup list -s db" },
+            { tone: "ok", text: "repository check  passed 6m ago" },
+            { tone: "ok", text: "restore drill     passed 4m ago: 42 tables in 18 s" },
+          ]}
+        />
+      </Moment>
+      <Moment time="04:00" title="Nothing happens.">
+        <p class="prose-line">Idle means idle. Previews are asleep too.</p>
+        <dl class="flex flex-wrap gap-x-16 gap-y-5">
+          {idle.map(([value, what]) => (
+            <div class="flex flex-col-reverse">
+              <dt class="mt-1 text-sub">{what}</dt>
+              <dd class="text-[clamp(48px,7vw,96px)] leading-none font-[650] tracking-[-0.05em]">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Moment>
+    </div>
+    <OtherDays />
+    <section id="install" class="page grid items-end gap-6 pt-22 pb-18 lg:grid-cols-2 lg:gap-12 lg:pt-[150px] lg:pb-[130px]">
+      <h2 class="display text-[clamp(48px,6.6vw,100px)]">Your day<br />starts here.</h2>
+      <div class="grid min-w-0 gap-3 *:min-w-0">
+        <p class="text-sub">On your server:</p>
+        <Command command={install.server} />
+        <p class="mt-2 text-sub">On your laptop (macOS, Linux, WSL), either one:</p>
+        <Command command={install.cli} />
+        <Command command={install.brew} />
+        <div class="mt-3 flex flex-wrap gap-3">
+          <Button href="/docs/install">Read the install guide</Button>
+          <Button href={site.demoUrl} variant="secondary">Try the demo</Button>
+        </div>
+        <p class="mt-2 text-sub">Moving a team in? <a href={earlyAccessHref} class="text-white underline decoration-dim underline-offset-4 hover:decoration-white">{site.earlyAccessEmail}</a></p>
+      </div>
+    </section>
   </main>
   <Footer />
 </Page>

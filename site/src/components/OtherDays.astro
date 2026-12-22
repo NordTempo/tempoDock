@@ -1,0 +1,39 @@
+---
+import type { SvgComponent } from "astro/types";
+
+/** What the day didn't need: the rest of the features, and the marks of some of the app templates. */
+const features = [
+  ["Preview per pull request", "previews"],
+  ["Automatic TLS", "tls"],
+  ["DNS providers", "generated-domains"],
+  ["Point-in-time restore", "restore"],
+  ["Cron jobs", "jobs"],
+  ["Image scanning", "images"],
+  ["SBOMs", "releases"],
+  ["SSO", "sso"],
+  ["Passkeys", "two-factor"],
+  ["Audit log", "organizations#activity"],
+  ["Config as code", "config-as-code"],
+  ["Compose import", "config-as-code"],
+  ["Many servers", "servers"],
+  ["Moves without downtime", "environments"],
+  ["160+ app templates", "templates"],
+] as const;
+const marks = Object.values(
+  import.meta.glob<{ default: SvgComponent }>("../marks/*.svg", {
+    eager: true,
+  }),
+);
+---
+
+<section class="page pt-18 lg:pt-30">
+  <h2 class="heading">For all the other days.</h2>
+  <p class="mt-9 mb-14 text-[clamp(20px,2.3vw,30px)] leading-[1.55] tracking-[-0.015em]">
+    {features.map(([name, guide], n) => (
+      <><span class="whitespace-nowrap"><a href={`/docs/${guide}`} class="decoration-dim underline-offset-4 hover:underline">{name}</a>{n < features.length - 1 && <span class="mx-3 text-dim" aria-hidden="true">/</span>}</span>{" "}</>
+    ))}
+  </p>
+  <div class="grid grid-cols-6 gap-y-8 text-sub lg:grid-cols-12">
+    {marks.map(({ default: Mark }) => <Mark width={28} height={28} fill="currentColor" />)}
+  </div>
+</section>

@@ -10,10 +10,10 @@
   line-height: 1.6;
 
   h1 {
-    @apply mb-4 text-[34px] leading-[1.1] font-[650] tracking-[-0.035em] text-white;
+    @apply mb-5 text-[34px] leading-[1.05] font-[650] tracking-[-0.045em] text-balance text-white sm:text-[46px];
   }
   h2 {
-    @apply mt-10 mb-3 border-t border-line pt-6 text-[21px] font-semibold tracking-[-0.02em] text-white;
+    @apply mt-10 mb-3 border-t border-line pt-6 text-2xl font-[650] tracking-[-0.03em] text-white;
   }
   h3 {
     @apply mt-8 mb-2 text-[17px] font-semibold text-white;
@@ -47,7 +47,7 @@
     @apply font-semibold text-white;
   }
   :not(pre) > code {
-    @apply bg-neutral-900 px-1 py-px font-mono text-[0.86em] text-white;
+    @apply bg-neutral-900 px-1 py-px font-mono text-[0.86em] wrap-anywhere text-white;
   }
 
   /* Flags stay two hyphens: the mono font would join them into a dash. */

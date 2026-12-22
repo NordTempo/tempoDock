@@ -4,10 +4,10 @@ import Button from "./Button.astro";
 import Logo from "./Logo.astro";
 
 /**
- * The header: the docs and the demo (from sm up; the hero links it on
- * phones), then the home page's sections, except on docs pages. Its slot
- * goes at the right, before GitHub: the docs put their search there and
- * leave GitHub to the footer on phones.
+ * The header. Its slot goes at the right, before GitHub: the docs put
+ * their search there. Phones keep the docs and Install, or the slot
+ * in its place on docs pages, where tablets drop the other links too;
+ * the footer has the rest.
  */
 interface Props {
   /** The part of the site the page belongs to, shown as the open link. */
@@ -15,25 +15,21 @@ interface Props {
 }
 
 const { current } = Astro.props;
-const links = [
-  ["Deploys", "/#ship"],
-  ["Data", "/#data"],
-  ["Agents", "/#agents"],
-  ["Features", "/#features"],
-  ["Performance", "/#performance"],
-] as const;
+const wide = [
+  "hidden hover:text-white",
+  current === "docs" ? "lg:inline" : "sm:inline",
+];
 ---
 
-<nav class="mx-auto flex max-w-[1200px] items-center gap-5 px-6 pt-7 sm:gap-8 md:px-14">
-  <a href="/" class="sm:mr-3"><Logo /></a>
-  <a href="/docs" class:list={["text-[15px] hover:text-white", current === "docs" ? "text-white" : "text-neutral-400"]}>Docs</a>
-  <a href={site.demoUrl} class="hidden text-[15px] text-neutral-400 hover:text-white sm:inline">Demo</a>
-  {current !== "docs" && links.map(([label, href]) => (
-    <a href={href} class="hidden text-[15px] text-neutral-400 hover:text-white lg:inline">{label}</a>
-  ))}
+<nav class="page flex items-center gap-3 pt-6 text-[15px] whitespace-nowrap text-body sm:gap-7" aria-label="Site">
+  <a href="/" class="text-white sm:mr-3"><Logo /></a>
+  <a href="/#day" class:list={wide}>The day</a>
+  <a href="/docs" class:list={["hover:text-white", current === "docs" && "text-white"]}>Docs</a>
+  <a href={site.demoUrl} class:list={wide}>Demo</a>
   <span class="flex-1"></span>
   <slot />
+  <a href={site.repoUrl} class:list={wide}>GitHub</a>
   <span class:list={[current === "docs" && "hidden sm:block"]}>
-    <Button href={site.repoUrl} size="sm">GitHub →</Button>
+    <Button href="/#install" size="sm">Install</Button>
   </span>
 </nav>
