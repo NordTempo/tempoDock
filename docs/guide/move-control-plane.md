@@ -112,12 +112,13 @@ steps above with these differences:
   While it waits, it doesn't forward requests for the environments that
   moved off it, so point DNS that still names it at the new server first.
 
-The archive is first restored in a temporary directory on the node, which
-needs room for it twice: one that can't be restored is refused with the
-node running. If the restore fails after that, install.sh starts the node
-again as it was: fix the cause and run it again. Once the control plane is
-restored, a run that stops is finished with `install.sh` without
-`--restore`.
+The archive is first restored in a temporary directory on the node,
+which needs room for it twice: one that can't be restored is refused
+with the node running. If the restore fails after that, install.sh
+starts the node again as it was: fix the cause and run it again. Ctrl-C
+waits for the step at hand once the node has stopped; over SSH, run it
+in tmux. Once the control plane is restored, a run that stops is
+finished with `install.sh` without `--restore`.
 
 ## The new server replaces the old one
 

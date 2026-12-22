@@ -398,13 +398,25 @@ const restoringDB = DBFile + ".restoring"
 // before it takes its name, and goes again when that fails, so a failed
 // restore can be repeated.
 func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
+	if err := removeRestoring(t.DataDir); err != nil {
+		return Manifest{}, err
+	}
 	m, err := restore(ctx, r, t)
 	if err != nil {
-		for _, suffix := range []string{"", "-wal", "-shm"} {
-			_ = os.Remove(filepath.Join(t.DataDir, restoringDB+suffix))
-		}
+		_ = removeRestoring(t.DataDir)
 	}
 	return m, err
+}
+
+// removeRestoring removes what a restore that was cut off left of its
+// database: SQLite would replay its -wal onto the next one.
+func removeRestoring(dataDir string) error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := os.Remove(filepath.Join(dataDir, restoringDB+suffix)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
@@ -537,6 +549,9 @@ func RestoreDB(ctx context.Context, r io.Reader, dataDir string) error {
 			continue
 		}
 		restoring := filepath.Join(dataDir, restoringDB)
+		if err := removeRestoring(dataDir); err != nil {
+			return err
+		}
 		if err := writeFile(restoring, tr); err != nil {
 			return err
 		}

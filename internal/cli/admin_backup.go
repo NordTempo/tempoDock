@@ -322,7 +322,14 @@ func checkRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(cfg.DataDir, ".restore-check-")
+	const prefix = ".restore-check-"
+	stale, _ := filepath.Glob(filepath.Join(cfg.DataDir, prefix+"*"))
+	for _, dir := range stale {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	dir, err := os.MkdirTemp(cfg.DataDir, prefix)
 	if err != nil {
 		return err
 	}
@@ -374,19 +381,22 @@ func restoreInto(ctx context.Context, in io.Reader, t cpbackup.Target, cfg confi
 				return fmt.Errorf("enter recovery mode: %w", err)
 			}
 		}
-		if os.Geteuid() != 0 {
-			return nil
+		if os.Geteuid() == 0 {
+			if err := chownTree(t.DataDir, "dock"); err != nil {
+				return err
+			}
+			if m.Registry && t.RegistryDir != "" {
+				if err := chownTree(t.RegistryDir, "dock-registry"); err != nil {
+					return err
+				}
+			}
 		}
-		if err := chownTree(t.DataDir, "dock"); err != nil {
-			return err
-		}
-		if m.Registry && t.RegistryDir != "" {
-			return chownTree(t.RegistryDir, "dock-registry")
-		}
+		syscall.Sync() // the keys are on disk before the database counts
 		return nil
 	}
 	var err error
 	res.manifest, err = cpbackup.Restore(ctx, in, t)
+	syscall.Sync()
 	return res, err
 }
 

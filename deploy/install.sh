@@ -223,13 +223,15 @@ fetched=""
 # What the install downloads before it changes anything (Caddy, cloudflared).
 prefetched=""
 cleanup() { rm -rf ${fetched:+"$fetched"} ${prefetched:+"$prefetched"} ${staged:+"$staged"} ${download_dir:+"$download_dir"} ${caddy_dir:+"$caddy_dir"} ${old_config:+"$old_config"} ${merged:+"$merged"} ${bootstrap_err:+"$bootstrap_err"}; }
-trap 'node_back; cleanup' EXIT
+# Whether this run stopped the node to restore the control plane onto it.
+node_stopped=false
+trap '[[ "$node_stopped" == false ]] || node_back; cleanup' EXIT
 
 # node_back puts a node back as it was when the control plane's restore onto
 # it stopped halfway: its config, its unit and its daemon. Once the restored
 # database is in place there is nothing to put back.
 node_back() {
-  [[ -f "$NODE_CONF" && ! -f "$DB" && -f /etc/systemd/system/dock-node.service ]] || return 0
+  [[ -f "$NODE_CONF" && ! -f "$DB" ]] || return 0
   warn "the control plane was not restored; this server goes on as the node it was" || true
   systemctl disable --now dock.service 2> /dev/null || true
   rm -f /etc/systemd/system/dock.service
@@ -778,6 +780,7 @@ uninstall() {
     rm -f "/etc/systemd/system/$unit"
   done
   systemctl daemon-reload
+  rm -f "$NODE_CONF"
   rm -f /usr/local/bin/dock /usr/local/bin/caddy /usr/local/bin/caddy.new /usr/local/bin/cloudflared /etc/sysctl.d/90-dock.conf
   if [[ "$purge" == true ]]; then
     rm -rf /etc/dock /var/lib/dock /var/lib/dock-caddy /var/lib/dock-upstreams /var/lib/dock-registry /var/lib/dock-update
@@ -1005,6 +1008,8 @@ main() {
   # off (a reboot) left $NODE_CONF: with the database it is the control
   # plane, else still the node.
   onto_node=false
+  # A restore may outlive its install.sh: it holds the data dir's lock.
+  [[ ! -f "$NODE_CONF" ]] || flock /var/lib/dock true
   if [[ -f "$NODE_CONF" && -f "$DB" ]]; then
     [[ -z "$restore" ]] \
       || die "the control plane is restored here already; run install.sh without --restore to finish the install"
@@ -1469,8 +1474,13 @@ CONF
     say "==> stop the node"
     # Its apps, Caddy and tunnel keep running; dock takes them over below.
     # From here to the restored database a failure puts it back (node_back).
+    # A signal would run that beside a restore still at work, so a Ctrl-C or
+    # a lost connection waits for the step at hand.
+    trap '' HUP INT TERM PIPE
     cp -p "$CONF" "$NODE_CONF.new"
+    sync
     mv "$NODE_CONF.new" "$NODE_CONF"
+    node_stopped=true
     systemctl stop dock-node.service
   fi
   if ! cmp -s "$staged" "$CONF"; then
