@@ -1,4 +1,4 @@
-import type { Alert, ServiceOverview } from "../api/schema.ts";
+import type { Alert, Release, ServiceOverview } from "../api/schema.ts";
 import type { Bucket } from "../inbox/rank.ts";
 import type { Tone } from "./theme.ts";
 
@@ -74,3 +74,28 @@ export function serviceState(o: Facts): { tone: Tone; line: string } {
   if (!active) return { tone: "off", line: "not deployed" };
   return { tone: "ok", line: `release ${active}` };
 }
+
+type ReleaseState = { tone: Tone; word: string };
+
+const releaseStates: Record<Release["status"], ReleaseState> = {
+  queued: { tone: "warn", word: "queued" },
+  building: { tone: "warn", word: "building" },
+  starting: { tone: "warn", word: "starting" },
+  health_checking: { tone: "warn", word: "health checking" },
+  active: { tone: "ok", word: "active" },
+  failed: { tone: "fail", word: "failed" },
+  superseded: { tone: "off", word: "replaced" },
+  canceled: { tone: "off", word: "canceled" },
+};
+
+const isKnown = (status: string): status is Release["status"] =>
+  Object.hasOwn(releaseStates, status);
+
+/**
+ * A release's dot and word, as the web says it. A status from a server
+ * newer than the app reads as the server names it.
+ */
+export const releaseState = (status: string): ReleaseState =>
+  isKnown(status)
+    ? releaseStates[status]
+    : { tone: "warn", word: status.replaceAll("_", " ") };
