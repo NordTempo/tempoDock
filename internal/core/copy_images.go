@@ -20,6 +20,10 @@ type copyStep struct {
 	imageRef, imageID string
 	prev              *copyStep
 
+	// ownCommand starts the release with its service's start command, not
+	// the one in the copied release's dock.toml.
+	ownCommand bool
+
 	done     chan struct{}
 	ok       bool
 	canceled bool

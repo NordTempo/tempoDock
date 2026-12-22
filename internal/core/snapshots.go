@@ -675,10 +675,14 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbtem
 	if err := c.notMoving(ctx, ss.envScope, "restore a snapshot"); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
+	built, err := c.builtImage(ctx, ss, name)
+	if err != nil {
+		return apitypes.SnapshotRestoreResult{}, err
+	}
 	if err := c.claimWhere(ctx, ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})
+	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, keep: keep, from: &ss.svc, built: built})
 	if err != nil {
 		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
@@ -707,7 +711,7 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbtem
 			c.finishSnapshotRestore(c.ctx, ss, row, name, err)
 			return
 		}
-		if err := c.deployTemplate(c.ctx, a, to, func(ok bool) {
+		if err := c.deployTemplate(c.ctx, a, to, built, func(ok bool) {
 			var err error
 			if !ok {
 				err = fmt.Errorf("%s failed to start with the snapshot's data; see its release", name)
@@ -723,24 +727,37 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbtem
 }
 
 func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbtemplates.Template) (map[string]string, error) {
-	vars, err := c.store.ListVariables(ctx, ss.env.ID)
+	keep, err := c.ownValues(ctx, ss)
 	if err != nil {
 		return nil, err
 	}
 	gen, renamed := t.Vars(ss.svc.Name, ""), t.Vars(ss.svc.Name+"-x", "")
-	keep := map[string]string{}
+	maps.DeleteFunc(keep, func(key, _ string) bool {
+		g, ok := gen[key]
+		return !ok || strings.Contains(g, "${{") || g != renamed[key]
+	})
+	return keep, nil
+}
+
+// ownValues returns the live values of ss's own variables, references
+// unresolved.
+func (c *Core) ownValues(ctx context.Context, ss svcScope) (map[string]string, error) {
+	vars, err := c.store.ListVariables(ctx, ss.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]string{}
 	for _, v := range vars {
-		g, ok := gen[v.Key]
-		if v.ServiceID == nil || *v.ServiceID != ss.svc.ID || !ok || strings.Contains(g, "${{") || g != renamed[v.Key] || v.Value == nil {
+		if v.ServiceID == nil || *v.ServiceID != ss.svc.ID || v.Value == nil {
 			continue
 		}
 		val, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
 		if err != nil {
 			return nil, err
 		}
-		keep[v.Key] = *val
+		own[v.Key] = *val
 	}
-	return keep, nil
+	return own, nil
 }
 
 func (c *Core) fillFromSnapshot(ctx context.Context, to svcScope, snap store.VolumeSnapshot) error {

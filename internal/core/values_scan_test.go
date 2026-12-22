@@ -27,7 +27,7 @@ var valueReaders = map[string]string{
 	"Core.usedBy":           "reads which services reference a database; returns their names",
 	"Core.ServiceLinks":     "reads which services' names, domains and references are in values; returns the names of services and variables",
 	"Core.dbUsers":          "reads which services reference a database; returns their names",
-	"Core.templateLiterals": "carries a database's own credentials to its restored copy, sealed again; returns them to restore code only",
+	"Core.ownValues":        "carries a database's own credentials and variables to its restored copy in the same environment, sealed again; returns them to restore code only",
 	"Core.clonedValue":      "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",
 	"Core.SwitchReferences": "rewrites references from one service to another; returns the keys it changed",
 	"Core.ExportProject":    "writes values that are nothing but references, and the keys of the rest",

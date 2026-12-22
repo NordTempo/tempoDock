@@ -11,7 +11,12 @@ either:
   panel works on it), then **Use db-restored**: every `${{db.KEY}}`
   reference in the environment's variables becomes `${{db-restored.KEY}}`
   and the services using it redeploy. Switching back is the same action
-  the other way, and `db` stays until you archive it.
+  the other way, and `db` stays until you archive it. The new service
+  runs the image, start command and memory limit `db` has, with the
+  variables you added to `db`, so a database on your own build of
+  Postgres restores onto that build. A Redis or Valkey backup restores
+  with the template's start command, which reads the files the restore
+  writes; set yours again on the new service.
 - **Any other service** restores a backup or a snapshot **in place**,
   after a safety snapshot (see [Snapshots](databases.md#snapshots)): nothing refers
   to it by name. The service stops, the safety snapshot keeps what its

@@ -33,28 +33,64 @@ type templateOptions struct {
 
 	done func(ok bool)
 
-	image string
-
 	keep map[string]string
 
-	marksFrom int64
+	// from is the service a restore copies: its image, start command,
+	// memory limit, own variables and sensitive marks.
+	from *store.Service
+
+	// built, when from runs an image Dock built, deploys that image.
+	built *copyStep
+
+	// templateCmd keeps the template's start command: a Redis backup is
+	// restored to the files that command reads.
+	templateCmd bool
+}
+
+// builtImage is the image of ss's active release for its copy name to
+// run, nil when ss runs an image by name or has no active release.
+func (c *Core) builtImage(ctx context.Context, ss svcScope, name string) (*copyStep, error) {
+	if ss.svc.Image != "" {
+		return nil, nil
+	}
+	if _, err := c.store.GetActiveRelease(ctx, ss.svc.ID); store.IsNotFound(err) {
+		return nil, nil
+	}
+	return c.copyImage(ctx, ss, name)
 }
 
 func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, name string, t dbtemplates.Template, opts templateOptions) (svcScope, error) {
 	var ss svcScope
-	image := opts.image
-	if image == "" {
-		image = c.templateImage(ctx, c.store.Queries, t)
+	image, command, memory := "", t.Cmd, int64(t.MemoryMB)
+	vars := map[string]string{}
+	if src := opts.from; src != nil {
+		image, memory = src.Image, src.MemoryMb
+		if !opts.templateCmd && (image != "" || opts.built != nil) {
+			command = src.StartCommand
+		}
+		var err error
+		if vars, err = c.ownValues(ctx, svcScope{es, *src}); err != nil {
+			return ss, err
+		}
 	}
+	runs := image
+	if opts.built != nil {
+		runs, opts.built.ownCommand = opts.built.imageRef, opts.templateCmd
+	} else if image == "" {
+		image = c.templateImage(ctx, c.store.Queries, t)
+		runs = image
+	}
+	maps.Copy(vars, t.Vars(name, newPassword()))
+	maps.Copy(vars, opts.keep)
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		s, err := q.CreateService(ctx, store.CreateServiceParams{
-			EnvironmentID: es.env.ID, Name: name, Image: image, StartCommand: t.Cmd, MemoryMb: int64(t.MemoryMB),
+			EnvironmentID: es.env.ID, Name: name, Image: image, StartCommand: command, MemoryMb: memory,
 			SecurityHeaders: true, // as every new service (ADR 0107)
 		})
 		if store.IsUnique(err) {
 
 			if held, gerr := q.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: es.env.ID, Name: name}); gerr == nil && held.ArchivedAt != nil {
-				if opts.marksFrom != 0 {
+				if opts.from != nil {
 					return conflict("service %q in %s is archived and still holds that name; restore under another name with `--as <name>`", name, es)
 				}
 				return conflict("service %q in %s is archived and still holds that name; pick another name", name, es)
@@ -79,8 +115,8 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 		}); err != nil {
 			return err
 		}
-		if opts.marksFrom != 0 {
-			copied := store.CopySensitiveMarksParams{ToService: s.ID, FromService: opts.marksFrom}
+		if opts.from != nil {
+			copied := store.CopySensitiveMarksParams{ToService: s.ID, FromService: opts.from.ID}
 			if err := q.CopySensitiveMarks(ctx, copied); err != nil {
 				return err
 			}
@@ -88,8 +124,6 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 				return err
 			}
 		}
-		vars := t.Vars(name, newPassword())
-		maps.Copy(vars, opts.keep)
 		for _, k := range slices.Sorted(maps.Keys(vars)) {
 			if err := c.stageSet(ctx, q, es.env.ID, &s.ID, k, vars[k]); err != nil {
 				return err
@@ -101,15 +135,19 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 		return ss, err
 	}
 	c.audit(ctx, a, "service.create", &es.project, &es.env, ss.String(),
-		fmt.Sprintf("created service from the %s template (%s), with a volume and generated credentials", t.Name, image))
+		fmt.Sprintf("created service from the %s template (%s), with a volume and generated credentials", t.Name, runs))
 	if opts.noDeploy {
 		return ss, nil
 	}
-	return ss, c.deployTemplate(ctx, a, ss, opts.done)
+	return ss, c.deployTemplate(ctx, a, ss, nil, opts.done)
 }
 
-func (c *Core) deployTemplate(ctx context.Context, a Actor, ss svcScope, done func(ok bool)) error {
-	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceImage, done: done})
+func (c *Core) deployTemplate(ctx context.Context, a Actor, ss svcScope, built *copyStep, done func(ok bool)) error {
+	spec := releaseSpec{source: apitypes.SourceImage, done: done}
+	if built != nil {
+		spec = releaseSpec{source: apitypes.SourcePromote, copied: built, applyStaged: true, done: done}
+	}
+	rel, err := c.startRelease(ctx, a, ss, spec)
 	if err != nil {
 		return errf(CodeOf(err), "created %s, but couldn't deploy it: %v. Deploy it once that's fixed: dock deploy -s %s", ss.svc.Name, err, ss.svc.Name)
 	}
