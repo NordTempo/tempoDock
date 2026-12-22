@@ -28,6 +28,9 @@ INSERT INTO email_outbox (kind, org_id, ref, to_addr, subject, nonce, body, stat
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
+-- name: GetEmail :one
+SELECT * FROM email_outbox WHERE id = ?;
+
 -- CountQueuedEmail is how many mails wait to be sent, in all and for one
 -- org (org_id).
 -- name: CountQueuedEmail :one

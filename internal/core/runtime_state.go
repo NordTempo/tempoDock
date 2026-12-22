@@ -231,7 +231,12 @@ func (c *Core) onContainerEvent(ctx context.Context, serverID int64, ev node.Con
 	}
 
 	change := func(fn func(*apitypes.ServiceStatus)) {
-		for !c.changeStatusSince(ss, since, fn) {
+		current := func(s *apitypes.ServiceStatus) {
+			if !ofEarlierRun(ev, *s) {
+				fn(s)
+			}
+		}
+		for !c.changeStatusSince(ss, since, current) {
 			since = c.statusClock()
 			if rel, ss, ok = c.eventTarget(ctx, serverID, ev); !ok || !followsRelease(rel, ss) {
 				return
@@ -315,6 +320,13 @@ func (c *Core) eventTarget(ctx context.Context, serverID int64, ev node.Containe
 // (sleep.go), which set the status themselves.
 func followsRelease(rel store.Release, ss svcScope) bool {
 	return rel.Status == string(apitypes.ReleaseActive) && ss.svc.StoppedAt == nil && ss.env.AsleepAt == nil
+}
+
+// ofEarlierRun reports whether ev happened before the run s describes
+// started. A container keeps its ID when it sleeps and wakes, so the die
+// of its sleep can arrive once it runs again.
+func ofEarlierRun(ev node.ContainerEvent, s apitypes.ServiceStatus) bool {
+	return s.StartedAt != nil && !ev.Time.IsZero() && ev.Time.Before(*s.StartedAt)
 }
 
 func started(s *apitypes.ServiceStatus, ev node.ContainerEvent) {

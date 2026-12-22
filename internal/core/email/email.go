@@ -70,6 +70,8 @@ type Service struct {
 
 	recent []time.Time
 
+	pubMu sync.Mutex
+
 	guard *egress.Guard
 	dial  mail.Dialer
 }
@@ -270,7 +272,7 @@ func (s *Service) Test(ctx context.Context, sentBy, to string) (out apitypes.Ema
 		Kind: string(apitypes.EmailTestKind), ToAddr: addr.Address, Subject: content.Subject, Nonce: newNonce(),
 		Status: string(status), NextAt: n, Error: out.Error, CreatedAt: n, DoneAt: &n,
 	}); err == nil {
-		s.publish(ctx, row)
+		s.publish(ctx, row.ID)
 	} else {
 		s.d.Log.Error("email: record a test", "err", err)
 	}

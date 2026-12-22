@@ -93,7 +93,7 @@ func (s *Service) Queue(ctx context.Context, q *store.Queries, m Outgoing) (stor
 
 // Queued announces a mail Queue added and wakes the sender.
 func (s *Service) Queued(ctx context.Context, row store.EmailOutbox) {
-	s.publish(ctx, row)
+	s.publish(ctx, row.ID)
 	s.kickSender()
 }
 
@@ -279,7 +279,7 @@ func (s *Service) outcome(ctx context.Context, r store.EmailOutbox, err error) {
 		}
 		return
 	}
-	s.publish(ctx, row)
+	s.publish(ctx, row.ID)
 }
 
 func (s *Service) done(ctx context.Context, r store.EmailOutbox, status apitypes.EmailState, msg string) {
@@ -303,10 +303,23 @@ func (s *Service) done(ctx context.Context, r store.EmailOutbox, status apitypes
 			}
 		}
 	}
-	s.publish(ctx, row)
+	s.publish(ctx, row.ID)
 }
 
-func (s *Service) publish(ctx context.Context, r store.EmailOutbox) {
+// publish announces mail id as the outbox has it now. Subscribers keep the
+// last state they get, and the request that queued a mail and the sender
+// announce it in either order: read under pubMu, no event is older than
+// the one before it.
+func (s *Service) publish(ctx context.Context, id int64) {
+	s.pubMu.Lock()
+	defer s.pubMu.Unlock()
+	r, err := s.d.Store.GetEmail(ctx, id)
+	if err != nil {
+		if !store.IsNotFound(err) {
+			s.d.Log.Error("email: announce a mail", "id", id, "err", err)
+		}
+		return
+	}
 	var org string
 	if r.OrgID != nil {
 		if o, err := s.d.Store.GetOrg(ctx, *r.OrgID); err == nil {

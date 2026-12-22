@@ -185,8 +185,8 @@ func TestWakeForRequest(t *testing.T) {
 	if err := w.Wake(h.ctx, key, "GET /orders/:id"); err != nil {
 		t.Fatal(err)
 	}
-	if h.state(web) != apitypes.ServiceRunning || h.wakeKey(host) != "" {
-		t.Fatalf("after the request: web %s, wake key %q", h.state(web), h.wakeKey(host))
+	if s, k := h.state(web), h.wakeKey(host); s != apitypes.ServiceRunning || k != "" {
+		t.Fatalf("after the request: web %s, wake key %q", s, k)
 	}
 	v, err := h.c.GetEnvironment(h.ctx, testSystem, staging)
 	if err != nil || v.Sleep == nil || v.Sleep.WokeBy != "GET /orders/:id" {
@@ -212,6 +212,45 @@ func TestWakeForRequest(t *testing.T) {
 		t.Errorf("%d goroutines left by 200 held requests", n)
 	}
 	h.c.endOp(id, op, true, nil)
+}
+
+// The die of a container's sleep, handled only once it woke, says nothing
+// about the run it woke to: its service neither shows as crashed nor
+// counts a restart. A die of that run does.
+func TestLateDieAfterWake(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	staging := EnvRef{"shop", "staging"}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	slept := time.Now()
+	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	ct, err := h.rt.Inspect(h.ctx, h.containerID(web, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(ev node.ContainerEvent) apitypes.ServiceStatus {
+		t.Helper()
+		ev.ContainerID, ev.Labels = ct.ID, ct.Labels
+		h.c.onContainerEvent(h.ctx, h.c.localID, ev)
+		v, err := h.c.GetService(h.ctx, testSystem, web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Status
+	}
+	if s := status(node.ContainerEvent{Action: "die", Time: slept}); s.State != apitypes.ServiceRunning {
+		t.Fatalf("web is %s after its sleep's die", s.State)
+	}
+	if s := status(node.ContainerEvent{Action: "start", Time: ct.StartedAt}); s.State != apitypes.ServiceRunning || s.RestartCount != 0 {
+		t.Fatalf("web is %s with %d restarts after its wake's start", s.State, s.RestartCount)
+	}
+	if s := status(node.ContainerEvent{Action: "die", ExitCode: 1, Time: time.Now()}); s.State != apitypes.ServiceCrashed {
+		t.Fatalf("web is %s after it crashed", s.State)
+	}
 }
 
 // Sleeping takes the environment from its users: deploy scope, refused to
