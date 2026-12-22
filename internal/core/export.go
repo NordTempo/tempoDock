@@ -50,6 +50,10 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	if err != nil {
 		return out, err
 	}
+	logins, err := c.store.ListProjectLogins(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
 	jobs, err := c.store.ListProjectAPIJobs(ctx, p.ID)
 	if err != nil {
 		return out, err
@@ -112,6 +116,11 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			se.Domains = append(se.Domains, apitypes.DomainExport{Hostname: d.Hostname, RedirectTo: d.RedirectTo, Generated: d.Generated})
 		}
 	}
+	for _, id := range logins {
+		if se := bySvc[id]; se != nil {
+			se.Access = apitypes.AccessLogin
+		}
+	}
 	for _, g := range gits {
 		if se := bySvc[g.ServiceID]; se != nil {
 			repo, provider, host := gitAddress(g.Provider, g.HostUrl, g.Repo)
@@ -140,15 +149,6 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			continue
 		}
 		ee := apitypes.EnvironmentExport{Name: e.Name, Kind: apitypes.EnvironmentKind(e.Kind), SharedVariables: shared[e.ID], SharedValues: sharedValues[e.ID]}
-		protected, err := c.store.ListEnvironmentAccess(ctx, e.ID)
-		if err != nil {
-			return out, err
-		}
-		for _, r := range protected {
-			if se := bySvc[r.ServiceID]; se != nil && r.Mode == string(apitypes.AccessLogin) {
-				se.Access = apitypes.AccessLogin
-			}
-		}
 		drains, err := c.store.ListLogDrains(ctx, e.ID)
 		if err != nil {
 			return out, err

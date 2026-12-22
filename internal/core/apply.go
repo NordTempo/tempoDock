@@ -509,6 +509,7 @@ type envPlan struct {
 	blind bool
 
 	create    []apitypes.ServiceExport
+	logins    []string
 	settings  map[string]*apitypes.ServiceSettings
 	unarchive []string
 	archive   []string
@@ -688,6 +689,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		}
 		if fs.Access != "" {
 			line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeAdd, Name: "access", New: string(fs.Access)}))
+			ep.logins = append(ep.logins, name)
 		}
 		ep.create = append(ep.create, fs)
 		ep.staged++
@@ -730,9 +732,16 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 			ep.staged++
 		}
 		if fs.Access != "" && fs.Access != ls.access {
-			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeUpdate, Name: "access",
-				Old: string(cmp.Or(ls.access, apitypes.AccessPublic)), New: string(fs.Access),
-				Note: fmt.Sprintf("who can open a service applies at once and isn't staged; change it with `dock access %s -s %s -e %s`", fs.Access, name, le.row.Name)}))
+			ch := svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeUpdate, Name: "access",
+				Old: string(cmp.Or(ls.access, apitypes.AccessPublic)), New: string(fs.Access)})
+			if ls.row.Staged == "create" {
+				line(&ep.changes, ch)
+				ep.logins = append(ep.logins, name)
+				ep.staged++
+			} else {
+				ch.Note = fmt.Sprintf("who can open a service applies at once and isn't staged; change it with `dock access %s -s %s -e %s`", fs.Access, name, le.row.Name)
+				line(&ep.manual, ch)
+			}
 		}
 		if tmpl == nil && (fs.Database != apitypes.DatabaseSetting(ls.row.Database) || fs.DatabaseURLVariable != ls.row.DatabaseUrlVariable) {
 			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanDatabase, Action: apitypes.ChangeUpdate, Name: "database",
@@ -1151,15 +1160,15 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 		if err != nil {
 			return err
 		}
-		if fs.Access == apitypes.AccessLogin {
-			if err := c.loginSupported(es.env.ServerID); err != nil {
-				return invalid("%s starts behind a Dock login, and %v", fs.Name, err)
-			}
-			if err := c.setLogin(ctx, q, s.ID, ep.by); err != nil {
-				return err
-			}
-		}
 		byName[fs.Name] = s
+	}
+	for _, name := range ep.logins {
+		if err := c.loginSupported(es.env.ServerID); err != nil {
+			return invalid("%s starts behind a Dock login, and %v", name, err)
+		}
+		if err := c.setLogin(ctx, q, byName[name].ID, ep.by); err != nil {
+			return err
+		}
 	}
 	for _, name := range ep.unarchive {
 		if err := q.SetServiceStaged(ctx, store.SetServiceStagedParams{Staged: "", ID: byName[name].ID}); err != nil {
@@ -1354,8 +1363,15 @@ func firstDeployOrder(svcs []store.Service, deps map[string][]string) []store.Se
 	return out
 }
 
-func stagedSummary(s store.Service) string {
-	return serviceSummary(apitypes.ServiceExport{Template: apitypes.Template(s.Template)}, settingsOf(s))
+func stagedSummary(s store.Service, access apitypes.AccessMode) string {
+	sum := serviceSummary(apitypes.ServiceExport{Template: apitypes.Template(s.Template)}, settingsOf(s))
+	switch access {
+	case apitypes.AccessLogin:
+		sum += ", behind a Dock login"
+	case apitypes.AccessPassword:
+		sum += ", behind a password"
+	}
+	return sum
 }
 
 func stoppedText(stopped bool) string {

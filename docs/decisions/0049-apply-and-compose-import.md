@@ -213,6 +213,7 @@ the service, in the transaction that stages it, so its first route
 already asks for the login. App templates with `private = true`
 ([0083](0083-app-templates.md)) use the same key.
 
-Access isn't staged, so on a service that exists it is compared and the
-plan names the command. `password` is refused: the file would hold a
+A service still staged gets it from the next file too. Access isn't
+staged, so on one that has been deployed it is compared and the plan
+names the command. `password` is refused: the file would hold a
 secret. An export writes `login` and leaves a password out.

@@ -208,6 +208,8 @@ func (t Template) check() error {
 			return fmt.Errorf("service %s: a template can't set git or stopped", s.Name)
 		case len(s.Variables) > 0:
 			return fmt.Errorf("service %s: secrets are inputs (kind secret) or generated, not variables", s.Name)
+		case s.Access != "" && s.Access != apitypes.AccessLogin:
+			return fmt.Errorf("service %s: access is %q; a template can only say \"login\"", s.Name, s.Access)
 		case badExecForm(s.StartCommand):
 			return fmt.Errorf(`service %s: a start command starting with [ is in exec form, a JSON array of strings like ["worker"]; start a shell command with something else (test -f, not [ -f)`, s.Name)
 		}

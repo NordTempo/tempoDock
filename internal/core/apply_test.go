@@ -91,13 +91,31 @@ func TestApplyAccess(t *testing.T) {
 	if a, err := h.c.ServiceAccess(h.ctx, testSystem, admin); err != nil || a.Mode != apitypes.AccessLogin {
 		t.Fatalf("staged service's access: %+v %v", a, err)
 	}
+	stagedAs := func(want string) {
+		t.Helper()
+		ch, err := h.c.GetChanges(h.ctx, testSystem, admin.Env(), false)
+		if err != nil || len(ch.Services) != 1 || ch.Services[0].Summary != want {
+			t.Errorf("staged = %+v %v, want %q", ch.Services, err, want)
+		}
+	}
+	stagedAs("image admin:1, behind a Dock login")
 	// Discarding the staged service takes its login along.
 	if _, err := h.c.DiscardChanges(h.ctx, testSystem, admin.Env(), apitypes.DiscardChangesRequest{}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: login, Deploy: true}); err != nil {
+	// A service staged open gets its login from the next file, before its
+	// first deploy.
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file("")}); err != nil {
 		t.Fatal(err)
+	}
+	stagedAs("image admin:1")
+	res, err = h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: login, Deploy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(res.Plan.Changes); !slices.Contains(got, "production admin setting update access") || len(res.Plan.Manual) != 0 {
+		t.Errorf("changes = %v, manual = %v", got, res.Plan.Manual)
 	}
 	h.wait(admin, 1)
 	if r := h.routeOf("admin.example.com"); r.Access == nil || len(r.Access.Key) == 0 {
