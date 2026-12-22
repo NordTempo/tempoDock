@@ -330,7 +330,7 @@ func (s *Service) run(ctx context.Context, t Target, row store.BackupCheck) *sto
 	if t.Repository == "" {
 		where = "local on " + server
 	}
-	err := s.job(ctx, t, row.ID)
+	err := s.job(ctx, t)
 	if ctx.Err() != nil {
 		return &row
 	}
@@ -358,7 +358,7 @@ func (s *Service) run(ctx context.Context, t Target, row store.BackupCheck) *sto
 	return &row
 }
 
-func (s *Service) job(ctx context.Context, t Target, id int64) error {
+func (s *Service) job(ctx context.Context, t Target) error {
 	rt := s.d.Host.Runtime(t.ServerID)
 	if rt == nil {
 		return errors.New("the server went offline")
@@ -375,7 +375,7 @@ func (s *Service) job(ctx context.Context, t Target, id int64) error {
 		return errors.New("the backups moved to other storage meanwhile")
 	}
 	_, err = s.d.Jobs.Restic(ctx, t.ServerID, rt, repo, node.JobSpec{
-		Name: fmt.Sprintf("dock_backup_check_%d", id), Image: s.d.ResticImage,
+		Name: fmt.Sprintf("dock_backup_check_%d", now().UnixNano()), Image: s.d.ResticImage,
 		Labels: node.Labels{ControlPlane: s.d.Install}, Script: restic.VerifyScript, Env: repo.Env(),
 	})
 	return err
