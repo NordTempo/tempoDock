@@ -170,7 +170,7 @@ func (c *Core) MoveEnvironment(ctx context.Context, a Actor, ref EnvRef, req api
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
-	return c.beginMove(ctx, es, to, moveOpts{maxHold: hold, by: a.Name, actor: a})
+	return c.beginMove(ctx, es, to, moveOpts{maxHold: hold, overMemory: req.OverMemory, by: a.Name, actor: a})
 }
 
 func maxHold(s int) (int, error) {
@@ -184,10 +184,11 @@ func maxHold(s int) (int, error) {
 }
 
 type moveOpts struct {
-	maxHold int
-	drainID *int64
-	by      string
-	actor   Actor
+	maxHold    int
+	overMemory bool
+	drainID    *int64
+	by         string
+	actor      Actor
 }
 
 // beginMove checks a move of es to server to and starts it: the
@@ -216,7 +217,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
-	if _, err := c.checkMove(ctx, es, from, to, src, dst, svcs); err != nil {
+	if _, err := c.checkMove(ctx, es, from, to, src, dst, svcs, o.overMemory); err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
 
@@ -489,7 +490,7 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
 }
 
-func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService) (int64, error) {
+func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService, overMemory bool) (int64, error) {
 	var needMB int64
 	var vols []node.Mount
 	for _, s := range svcs {
@@ -506,16 +507,9 @@ func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server
 			return 0, invalid("%s's image %s was built on a server without the platform registry, so server %s can't get it; deploy %s with the registry set up, then move", s.ss, s.rel.ImageRef, to.Name, s.ss.svc.Name)
 		}
 	}
-	loads, err := c.store.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
-	if err != nil {
-		return 0, err
-	}
-	for _, l := range loads {
-		if l.Server.ID != to.ID || l.Server.MemoryBytes == 0 {
-			continue
-		}
-		if free := l.Server.MemoryBytes>>20 - l.ReservedMb; needMB > free {
-			return 0, conflict("server %s has %d MB of memory free and %s's services reserve %d MB; free memory there, or pick another server", to.Name, max(free, 0), es, needMB)
+	if !overMemory {
+		if err := c.checkMoveMemory(ctx, es, to, needMB); err != nil {
+			return 0, err
 		}
 	}
 	if n, err := c.store.CountEnvironmentCloudflareRecords(ctx, es.env.ID); err != nil {

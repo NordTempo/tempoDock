@@ -3867,6 +3867,10 @@
     "max-hold": {
      "type": "int"
     },
+    "over-memory": {
+     "type": "bool",
+     "bare": "true"
+    },
     "project": {
      "short": "p",
      "type": "string"
@@ -4272,6 +4276,10 @@
     },
     "max-hold": {
      "type": "int"
+    },
+    "over-memory": {
+     "type": "bool",
+     "bare": "true"
     },
     "project": {
      "short": "p",

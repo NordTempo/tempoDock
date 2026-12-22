@@ -20,6 +20,7 @@ func registerMoves(s *Server, a huma.API) {
 		Description: "Checks everything first and refuses with the reason: the target accepts the environment's kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. " +
 			"Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. " +
 			"A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. " +
+			"over_memory skips the memory check, which counts the services' limits rather than their use. " +
 			"Operators only, and the environment's lock applies.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath
