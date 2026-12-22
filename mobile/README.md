@@ -6,8 +6,8 @@ Expo.
 
 ```sh
 pnpm install
-pnpm start    # scan the QR code with Expo Go on your phone
-pnpm web      # or run it in a browser
+pnpm web      # run it in a browser
+pnpm start    # or on a phone with a `development` build (below): scan the QR code
 pnpm check    # types, Biome, unit tests, Expo's dependency check
 ```
 
@@ -29,17 +29,20 @@ pnpm dlx eas-cli@28 build --profile simulator --platform ios             # does 
 
 | Profile | What | Installs |
 |---|---|---|
-| `development` | A dev client: the app's native side, loading JavaScript from `pnpm expo start --dev-client` | By link, on registered phones |
+| `development` | A dev client: the app's native side, loading JavaScript from `pnpm start`. Expo Go can't run the app: it lacks the widgets | By link, on registered phones |
 | `simulator` | The release app for the iOS Simulator or an Android emulator | By hand |
 | `preview` | The release app | By link: registered iPhones, an APK on Android |
-| `production` | The store build; EAS raises the build number | TestFlight and Play's internal track |
+| `production` | The store build; EAS raises the build number | TestFlight; on Play's internal track as a draft, rolled out in the Play Console |
 
 `pnpm testflight` needs a paid Apple Developer membership. The first run
 asks for the Apple sign-in, then makes the certificates, the app
-(`com.nordtempo.dock`), its App Group (`group.com.nordtempo.dock`) and the
-push key: say yes to each. Testers in App Store Connect get the build in
-the TestFlight app, without a review.
+(`com.nordtempo.dock`), its App Group (`group.com.nordtempo.dock`), the
+push key and an App Store Connect key for the upload: say yes to each.
+App Store Connect admins get the build in the TestFlight app without a
+review; add other team members to its internal group there. People
+outside the team need Apple's beta review first.
 
 `version` in `app.json` is what people see; EAS keeps the build numbers.
-Pushes on Android also need a Firebase project's `google-services.json`
-and its FCM V1 key in EAS.
+Pushes on Android also need a Firebase project: its
+`google-services.json`, named in `app.json` as
+`android.googleServicesFile`, and its FCM V1 key in EAS.
