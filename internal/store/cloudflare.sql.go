@@ -1134,12 +1134,13 @@ func (q *Queries) ListServiceCloudflareRecords(ctx context.Context, serviceID in
 }
 
 const listStatusPageRecords = `-- name: ListStatusPageRecords :many
-SELECT hostname, status_page_id FROM cloudflare_records WHERE status_page_id IS NOT NULL AND want = 'present'
+SELECT hostname, status_page_id, server_id FROM cloudflare_records WHERE status_page_id IS NOT NULL AND want = 'present'
 `
 
 type ListStatusPageRecordsRow struct {
 	Hostname     string
 	StatusPageID *int64
+	ServerID     *int64
 }
 
 // The addresses Dock routes through the control plane's tunnel for
@@ -1153,7 +1154,7 @@ func (q *Queries) ListStatusPageRecords(ctx context.Context) ([]ListStatusPageRe
 	var items []ListStatusPageRecordsRow
 	for rows.Next() {
 		var i ListStatusPageRecordsRow
-		if err := rows.Scan(&i.Hostname, &i.StatusPageID); err != nil {
+		if err := rows.Scan(&i.Hostname, &i.StatusPageID, &i.ServerID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

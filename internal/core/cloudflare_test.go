@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // cfPool is labPool with a fake Cloudflare holding zones and a connection
@@ -614,6 +615,51 @@ func TestStatusPagesThroughTunnel(t *testing.T) {
 	})
 	if r := p.record(after.Address); r.Status != apitypes.DNSReady {
 		t.Fatalf("the page's own record went with its hostname: %+v", r)
+	}
+}
+
+// TestStatusPageRecordsFollowTheControlPlane has a page's record still go
+// to the server the control plane ran on before (dock admin restore
+// --onto-node), or to one removed since: it is sent to this one's tunnel.
+func TestStatusPageRecordsFollowTheControlPlane(t *testing.T) {
+	p, _ := cfPool(t, "tempo.run")
+	local, err := p.store.GetLocalServer(p.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, local.Name, apitypes.UpdateServerRequest{BaseDomain: new("apps.tempo.run")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.c.SetServerTunnel(p.ctx, testSystem, local.Name, apitypes.ServerTunnelRequest{Action: "create"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return p.c.managedTunnel(local.ID) != "" })
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, local.Name, apitypes.UpdateServerRequest{Tunnel: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := p.c.CreateStatusPage(p.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := p.record(page.Address)
+	if want.Status != apitypes.DNSReady || want.Server != local.Name {
+		t.Fatalf("record = %+v", want)
+	}
+
+	homelab := p.ids["homelab"]
+	for name, server := range map[string]*int64{"another server": &homelab, "a removed server": nil} {
+		row, err := p.store.GetCloudflareRecord(p.ctx, page.Address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.store.SaveStatusPageRecord(p.ctx, store.SaveStatusPageRecordParams{Hostname: row.Hostname, StatusPageID: row.StatusPageID,
+			ServerID: server, ConnectionID: row.ConnectionID, ZoneID: row.ZoneID, UpdatedAt: now()}); err != nil {
+			t.Fatal(err)
+		}
+		p.c.syncStatusRecords()
+		if r := p.record(page.Address); r.Status != apitypes.DNSReady || r.Server != local.Name || r.Tunnel != want.Tunnel {
+			t.Errorf("record to %s = %+v; want %+v", name, r, want)
+		}
 	}
 }
 
