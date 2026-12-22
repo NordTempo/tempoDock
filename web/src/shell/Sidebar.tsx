@@ -151,7 +151,7 @@ function useOrgLink(to: OrgPage) {
   return {
     to,
     params: { org },
-    search: {},
+    search: { project: undefined },
     activeOptions: { exact: to === "/$org", includeSearch: false },
     ...(to === "/$org" && inProjects && { "aria-current": "page" as const }),
   };
@@ -254,7 +254,11 @@ function ViewsMenu() {
             className={menuItem}
             onClick={() => {
               close();
-              navigate({ to, params: { org }, search: {} });
+              navigate({
+                to,
+                params: { org },
+                search: { project: undefined },
+              });
             }}
           >
             {label}

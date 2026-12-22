@@ -452,7 +452,8 @@ export function useCommands({
       cli,
       weight: 0,
       keywords: to === "/$org/activity" ? "audit log history who changed" : "",
-      run: () => navigate({ to, params: { org }, search: {} }),
+      run: () =>
+        navigate({ to, params: { org }, search: { project: undefined } }),
     });
   }
   const admin = session?.scope === "admin";

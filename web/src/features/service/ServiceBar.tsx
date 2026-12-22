@@ -149,7 +149,9 @@ function MorePages({
   const current = places.find((place) => place.to === here.to);
   return (
     <Menu
-      label={current ? `${current.label}, more pages` : "More pages"}
+      label={[current?.label, "More pages", uptime?.says]
+        .filter(Boolean)
+        .join(", ")}
       className="flex flex-none"
       button={
         <span
@@ -223,6 +225,7 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <Link
           to="/$org/$project/$environment"
           params={{ org, project: ref.project, environment: ref.environment }}
+          activeOptions={{ exact: true }}
           title={`Open ${ref.project}`}
           className="max-w-[20ch] truncate hover:underline"
         >
@@ -242,9 +245,12 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             <span className="dot" />
           </span>
         )}
-        <h1 className="flex min-w-0 font-semibold">
+        <h1 className="sr-only">{ref.service}</h1>
+        <span className="flex min-w-0 font-semibold">
           {services.length < 2 ? (
-            <span className="max-w-[26ch] truncate px-1.5">{ref.service}</span>
+            <span aria-hidden className="max-w-[26ch] truncate px-1.5">
+              {ref.service}
+            </span>
           ) : (
             <Crumb label={`Service: ${ref.service}`} text={ref.service}>
               {(close) =>
@@ -276,7 +282,7 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               }
             </Crumb>
           )}
-        </h1>
+        </span>
         {!fine && <StateText state={state} className="mr-1.5 text-xs" />}
         {view.service.staged === "archive" && (
           <span className="mr-1.5 text-xs text-warn">archive staged</span>

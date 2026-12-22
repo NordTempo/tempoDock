@@ -788,7 +788,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           )}
         </MoreMenu>
       </div>
-      <div className="order-2 ml-auto pb-2 empty:hidden">
+      <div className="order-2 flex basis-full justify-end pb-2 empty:hidden">
         <ApplyControl env={envPath(ref)} service={ref.service} />
       </div>
       {(blocked || problem) && (

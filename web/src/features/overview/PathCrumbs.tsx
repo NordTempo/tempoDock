@@ -4,7 +4,7 @@ import { useProjects } from "../../data/queries";
 import type { Environment } from "../../data/types";
 import { ToneDot } from "../../shell/context";
 import { useOrg } from "../../shell/location";
-import { LockMark, menuItem } from "../../ui/kit";
+import { LockMark, lockHolds, menuItem } from "../../ui/kit";
 import { Crumb } from "../../ui/PathBar";
 import type { Tone } from "../../ui/status";
 
@@ -77,7 +77,13 @@ export function EnvironmentSwitch({
     );
   return (
     <Crumb
-      label={`Environment: ${picked}${elsewhere.length > 0 ? ", another needs a look" : ""}`}
+      label={[
+        `Environment: ${picked}`,
+        here?.lock && lockHolds(here.lock) && "locked",
+        elsewhere.length > 0 && "another needs a look",
+      ]
+        .filter(Boolean)
+        .join(", ")}
       text={picked}
       after={
         <>

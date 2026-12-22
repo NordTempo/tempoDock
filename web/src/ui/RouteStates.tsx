@@ -117,7 +117,7 @@ const Stub = ({ w, h = "h-[10px]" }: { w: string; h?: string }) => (
 function shapeOf(path: string): {
   title?: string;
   /** The names a PathBar shows, inside a project. */
-  names?: string[];
+  names?: [string, ...string[]];
   service?: {
     org: string;
     project: string;
@@ -154,33 +154,51 @@ const pendingPages = [...serviceTabs, ...monitorViews].filter(({ label }) =>
  */
 export function PagePending() {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const [org = ""] = path.split("/").filter(Boolean);
   const { title, names, service } = shapeOf(path);
   return (
     <div aria-busy="true" className="flex flex-1 flex-col">
       {names ? (
         <PathBar
           path={names.map((name, i) => (
-            <Fragment key={name}>
+            <Fragment key={`${i} ${name}`}>
               {i > 0 && <Slash />}
               <span className="px-1.5 first:pl-0">{name}</span>
             </Fragment>
           ))}
           label={service ? "Service" : "Project"}
           tabs={
-            service &&
-            pendingPages.map(({ to, label }) => (
-              <Link
-                key={to}
-                to={to}
-                params={service}
-                activeOptions={{
-                  exact: label === "Overview",
-                  includeSearch: false,
-                }}
-              >
-                {label}
-              </Link>
-            ))
+            !service ? (
+              <>
+                <Link
+                  to="/$org/$project"
+                  params={{ org, project: names[0] }}
+                  activeOptions={{ exact: names.length < 2 }}
+                >
+                  Services
+                </Link>
+                <Link
+                  to="/$org/$project/settings"
+                  params={{ org, project: names[0] }}
+                >
+                  Settings
+                </Link>
+              </>
+            ) : (
+              pendingPages.map(({ to, label }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  params={service}
+                  activeOptions={{
+                    exact: label === "Overview" || label === "Logs",
+                    includeSearch: false,
+                  }}
+                >
+                  {label}
+                </Link>
+              ))
+            )
           }
         />
       ) : (

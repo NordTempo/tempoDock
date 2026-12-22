@@ -204,35 +204,33 @@ export function ErrorsPicker({
   if (facets.length === 0 && !filter.project) return null;
   return (
     <span className="flex flex-wrap items-center gap-1 text-xs">
-      <span className={filter.project ? "contents lg:hidden" : "contents"}>
-        <Segment
-          label="Project"
-          text={filter.project ?? "All projects"}
-          on={!!filter.project}
-          items={[
-            {
-              key: "",
-              text: "All projects",
-              facets: inEnv,
-              on: !filter.project,
-              next: { ...filter, project: undefined, service: undefined },
-            },
-            ...projects.map((p) => ({
-              key: p,
-              text: p,
-              facets: inEnv.filter((f) => f.project === p),
-              on: filter.project === p,
-              next: { ...filter, project: p, service: undefined },
-            })),
-          ]}
-          onPick={onFilter}
-        />
-        {filter.project && (
-          <span aria-hidden className="text-faint">
-            /
-          </span>
-        )}
-      </span>
+      <Segment
+        label="Project"
+        text={filter.project ?? "All projects"}
+        on={!!filter.project}
+        items={[
+          {
+            key: "",
+            text: "All projects",
+            facets: inEnv,
+            on: !filter.project,
+            next: { ...filter, project: undefined, service: undefined },
+          },
+          ...projects.map((p) => ({
+            key: p,
+            text: p,
+            facets: inEnv.filter((f) => f.project === p),
+            on: filter.project === p,
+            next: { ...filter, project: p, service: undefined },
+          })),
+        ]}
+        onPick={onFilter}
+      />
+      {filter.project && (
+        <span aria-hidden className="text-faint">
+          /
+        </span>
+      )}
       {filter.project && (
         <Segment
           label="Service"
