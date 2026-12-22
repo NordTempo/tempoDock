@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -422,7 +423,7 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	type waking struct {
 		ss  svcScope
 		rel store.Release
-		cfg releaseConfig
+		cfg relconfig.Config
 	}
 	var levels [2][]waking
 	for _, r := range rows {
@@ -481,7 +482,7 @@ func (c *Core) endOpState(envID int64) {
 	s.mu.Unlock()
 }
 
-func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release, cfg releaseConfig) error {
+func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release, cfg relconfig.Config) error {
 	if err := rt.Resume(ctx, rel.ContainerID); err != nil {
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
@@ -492,7 +493,7 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 		err = fmt.Errorf("its container came back on port %d instead of %d; redeploy it", ct.HostPort, rel.HostPort)
 	}
 	if err == nil {
-		err = rt.HealthCheck(ctx, ct, healthCheckOf(cfg))
+		err = rt.HealthCheck(ctx, ct, cfg.HealthCheck(healthGrace))
 	}
 	if err != nil {
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})

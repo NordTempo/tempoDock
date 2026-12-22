@@ -1219,9 +1219,9 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 		return fmt.Errorf("start %s on the target: %w", s.ss.svc.Name, c.nodeErr(m.ToServerID, err))
 	}
 	c.setMoveService(ctx, es, m, s, "started", ctr.ID, s.row.CopiedBytes, "")
-	hc := healthCheckOf(cfg)
+	hc := cfg.HealthCheck(healthGrace)
 	if err := dst.HealthCheck(ctx, ctr, hc); err != nil {
-		err = fmt.Errorf("%s failed its health check on the target (%s, timeout %s): %w", s.ss.svc.Name, healthWhat(cfg, hc), hc.Timeout, err)
+		err = fmt.Errorf("%s failed its health check on the target (%s, timeout %s): %w", s.ss.svc.Name, cfg.HealthWhat(hc), hc.Timeout, err)
 		c.setMoveService(ctx, es, m, s, "failed", ctr.ID, s.row.CopiedBytes, err.Error())
 		return err
 	}

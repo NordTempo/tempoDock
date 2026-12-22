@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -663,7 +664,7 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 func TestErrorIssuesHealthPath(t *testing.T) {
 	h := newHarness(t)
 	svc := h.serviceID(h.service("web", apitypes.CreateServiceRequest{}))
-	cfg, err := h.c.sealConfig(releaseConfig{HealthCheckPath: "/health"}, svc, 2)
+	cfg, err := h.c.sealConfig(relconfig.Config{HealthCheckPath: "/health"}, svc, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,13 +10,14 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
 // Each rule on the output and facts of a real failure of its kind; the
 // cases that must not match keep the rules from guessing.
 func TestDiagnoseRules(t *testing.T) {
-	web := releaseConfig{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512,
+	web := relconfig.Config{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512,
 		Env: map[string]string{"PORT": "8080", "NODE_ENV": "production"}}
 	health := func(msg string, lines ...string) diagInput {
 		return diagInput{service: "web", environment: "production", step: apitypes.ReleaseHealthChecking, code: apitypes.CodeHealthCheckFailed,
@@ -28,7 +29,7 @@ func TestDiagnoseRules(t *testing.T) {
 			err: "pre-deploy command exited", cfg: web, pre: &apitypes.DiagnosisPreDeploy{Command: "npm run migrate", ExitCode: &code, Tail: diagLines(lines)}}
 	}
 	withLast := func(in diagInput, env map[string]string) diagInput {
-		in.last = &releaseConfig{Env: env}
+		in.last = &relconfig.Config{Env: env}
 		return in
 	}
 	for _, tc := range []struct {
@@ -306,7 +307,7 @@ func TestUnhealthyDiagnosis(t *testing.T) {
 // rules say so instead of "the port answered". A path that answered 5xx
 // exists, so changing the health check path is no fix.
 func TestDiagnoseExitedAndServerErrors(t *testing.T) {
-	web := releaseConfig{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60}
+	web := relconfig.Config{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60}
 	health := func(msg string) *diagInput {
 		return &diagInput{step: apitypes.ReleaseHealthChecking, code: apitypes.CodeHealthCheckFailed, err: msg, cfg: web, health: node.ParseHealthFailure(msg)}
 	}

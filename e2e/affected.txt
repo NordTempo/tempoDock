@@ -8,6 +8,7 @@
 internal/core/deploy*.go            run/zerodowntime run/failures run/daemon
 internal/core/predeploy.go          features/predeploy
 internal/core/releases.go           run/zerodowntime
+internal/core/relconfig/*           run/zerodowntime
 internal/core/routes.go             run/zerodowntime features/stopstart
 internal/core/service_stop.go       features/stopstart features/stopnode
 internal/core/recovery_*.go         run/daemon

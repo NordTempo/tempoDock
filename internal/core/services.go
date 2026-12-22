@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -54,14 +55,14 @@ func validateSettings(s apitypes.ServiceSettings, registry string, pulls *egress
 		return invalid("health check path must start with /")
 	case s.HealthCheckTimeoutSeconds < 0 || s.MemoryMB < 0 || s.CPUs < 0 || s.PreDeployTimeoutSeconds < 0:
 		return invalid("timeouts and limits can't be negative")
-	case s.HealthCheckIntervalSeconds < -1 || s.HealthCheckIntervalSeconds > maxLivenessSeconds:
-		return invalid("health check interval must be between 0 and %d seconds (0 means %d), or -1 to turn the ongoing check off", maxLivenessSeconds, defaultLivenessInterval)
-	case s.HealthCheckProbeTimeoutSeconds < 0 || s.HealthCheckProbeTimeoutSeconds > maxProbeTimeoutSeconds:
-		return invalid("health check probe timeout must be between 0 and %d seconds (0 means %d)", maxProbeTimeoutSeconds, defaultProbeTimeout)
-	case s.HealthCheckRetries < 0 || s.HealthCheckRetries > maxLivenessRetries:
-		return invalid("health check retries must be between 0 and %d (0 means %d)", maxLivenessRetries, defaultLivenessRetries)
-	case s.HealthCheckStartPeriodSeconds < 0 || s.HealthCheckStartPeriodSeconds > maxLivenessSeconds:
-		return invalid("health check start period must be between 0 and %d seconds (0 means the health check timeout)", maxLivenessSeconds)
+	case s.HealthCheckIntervalSeconds < -1 || s.HealthCheckIntervalSeconds > relconfig.MaxLivenessSeconds:
+		return invalid("health check interval must be between 0 and %d seconds (0 means %d), or -1 to turn the ongoing check off", relconfig.MaxLivenessSeconds, relconfig.DefaultLivenessInterval)
+	case s.HealthCheckProbeTimeoutSeconds < 0 || s.HealthCheckProbeTimeoutSeconds > relconfig.MaxProbeTimeoutSeconds:
+		return invalid("health check probe timeout must be between 0 and %d seconds (0 means %d)", relconfig.MaxProbeTimeoutSeconds, relconfig.DefaultProbeTimeout)
+	case s.HealthCheckRetries < 0 || s.HealthCheckRetries > relconfig.MaxLivenessRetries:
+		return invalid("health check retries must be between 0 and %d (0 means %d)", relconfig.MaxLivenessRetries, relconfig.DefaultLivenessRetries)
+	case s.HealthCheckStartPeriodSeconds < 0 || s.HealthCheckStartPeriodSeconds > relconfig.MaxLivenessSeconds:
+		return invalid("health check start period must be between 0 and %d seconds (0 means the health check timeout)", relconfig.MaxLivenessSeconds)
 	case s.PreDeployTimeoutSeconds > int(maxPreDeployTimeout/time.Second):
 		return invalid("pre-deploy timeout can be at most %d seconds (%s)", int(maxPreDeployTimeout/time.Second), maxPreDeployTimeout)
 	case s.PreDeployCommand != "" && strings.TrimSpace(s.PreDeployCommand) == "":

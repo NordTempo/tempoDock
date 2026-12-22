@@ -1,0 +1,58 @@
+{
+  "env": {
+    "s3": "s4"
+  },
+  "cmd": "s5",
+  "port": 6,
+  "published": true,
+  "health_check_path": "s8",
+  "health_check_timeout_seconds": 9,
+  "health_check_interval_seconds": 10,
+  "health_check_probe_timeout_seconds": 11,
+  "health_check_retries": 12,
+  "health_check_start_period_seconds": 13,
+  "memory_mb": 14,
+  "health_port": 15,
+  "health_kind": "s16",
+  "cpus": 17.5,
+  "mounts": [
+    {
+      "volume": "s20",
+      "docker_name": "s21",
+      "path": "s22"
+    }
+  ],
+  "aliases": [
+    "s24"
+  ],
+  "pre_deploy": "s25",
+  "pre_deploy_timeout_seconds": 26,
+  "pre_deploy_snapshot": true,
+  "security_headers": true,
+  "repo": {
+    "start_command": "s31",
+    "port": 32,
+    "health_check_path": "s33",
+    "health_check_timeout_seconds": 34,
+    "health_check_interval_seconds": 35,
+    "health_check_probe_timeout_seconds": 36,
+    "health_check_retries": 37,
+    "health_check_start_period_seconds": 38,
+    "pre_deploy_command": "s39",
+    "pre_deploy_timeout_seconds": 40,
+    "pre_deploy_snapshot": true,
+    "security_headers": true,
+    "jobs_from_file": true,
+    "jobs": [
+      {
+        "name": "s48",
+        "schedule": "s49",
+        "timezone": "s50",
+        "command": "s51",
+        "timeout_seconds": 52,
+        "overlap": "s53",
+        "concurrency": 54
+      }
+    ]
+  }
+}

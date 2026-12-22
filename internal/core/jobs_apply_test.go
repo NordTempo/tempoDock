@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 )
 
 // jobsFile is a project file of shop/production with service web and the
@@ -25,7 +26,7 @@ func TestApplyJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.c.applyRepoJobs(h.ctx, ss, []repoJob{{Name: "repo", Schedule: "@daily", Command: "bin/repo"}}); err != nil {
+	if _, err := h.c.applyRepoJobs(h.ctx, ss, []relconfig.Job{{Name: "repo", Schedule: "@daily", Command: "bin/repo"}}); err != nil {
 		t.Fatal(err)
 	}
 	apply := func(file string, prune bool) apitypes.ApplyPlan {

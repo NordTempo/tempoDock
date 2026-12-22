@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
@@ -122,7 +123,7 @@ func (c *Core) addArchiving(spec *node.ContainerSpec, ss svcScope) {
 		return
 	}
 	if spec.Health == nil {
-		spec.Health = liveness(releaseConfig{HealthPort: t.Port, HealthKind: t.Health})
+		spec.Health = relconfig.Config{HealthPort: t.Port, HealthKind: t.Health}.Liveness()
 	}
 }
 

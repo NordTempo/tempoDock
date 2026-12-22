@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -24,7 +25,7 @@ func BenchmarkDiagnoseRules(b *testing.B) {
 	msg := "health check timed out after 1m0s: connect to 127.0.0.1:20001: connection closed, is the app listening on the container port?"
 	in := diagInput{service: "web", environment: "production", step: apitypes.ReleaseHealthChecking, code: apitypes.CodeHealthCheckFailed,
 		err: msg, health: node.ParseHealthFailure(msg), container: lines,
-		cfg: releaseConfig{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512, Env: env}}
+		cfg: relconfig.Config{Port: 8080, Published: true, HealthCheckPath: "/health", HealthCheckTimeout: 60, MemoryMB: 512, Env: env}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if r := diagnose(&in); r.cause.Rule != "port_mismatch" {

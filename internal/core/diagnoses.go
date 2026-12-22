@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -260,7 +261,7 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 	return &apitypes.DiagnosisRef{ID: id, Kind: kind, Rule: b.Cause.Rule, Summary: b.Cause.Summary}
 }
 
-func healthOf(cfg releaseConfig, f node.HealthFailure) *apitypes.DiagnosisHealth {
+func healthOf(cfg relconfig.Config, f node.HealthFailure) *apitypes.DiagnosisHealth {
 	h := &apitypes.DiagnosisHealth{TimeoutSeconds: cfg.HealthCheckTimeout, Result: string(f.Kind), Status: f.Status}
 	switch {
 	case cfg.HealthCheckPath != "" && cfg.Published:
@@ -288,7 +289,7 @@ func (c *Core) lastGoodRelease(ctx context.Context, serviceID, number int64) (*s
 	return nil, nil
 }
 
-func releaseChanges(from store.Release, fromCfg releaseConfig, to store.Release, toCfg releaseConfig) *apitypes.DiagnosisChanges {
+func releaseChanges(from store.Release, fromCfg relconfig.Config, to store.Release, toCfg relconfig.Config) *apitypes.DiagnosisChanges {
 	out := &apitypes.DiagnosisChanges{
 		Variables: apitypes.DiagnosisVariables{Added: []string{}, Removed: []string{}, Changed: []string{}},
 		Settings:  []apitypes.DiagnosisSetting{},
@@ -339,7 +340,7 @@ func imageName(r store.Release) string {
 	return r.ImageRef + " (" + id + ")"
 }
 
-func mountsText(ms []configMount) string {
+func mountsText(ms []relconfig.Mount) string {
 	if len(ms) == 0 {
 		return "none"
 	}

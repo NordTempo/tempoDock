@@ -21,208 +21,17 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
-	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/repoconfig"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 const defaultPort = 8080
 
-// The ongoing health check's defaults and bounds (ADR 0043), in seconds
-// (retries in probes). A service setting of 0 means the default; an
-// interval of -1 (livenessOff) turns the check off. The start period's
-// default is the deploy's health check timeout.
-const (
-	defaultLivenessInterval = 30
-	defaultProbeTimeout     = 5
-	defaultLivenessRetries  = 3
-	livenessOff             = -1
-	maxLivenessSeconds      = 3600
-	maxProbeTimeoutSeconds  = 300
-	maxLivenessRetries      = 100
-)
-
-type releaseConfig struct {
-	Env map[string]string `json:"env"`
-	Cmd string            `json:"cmd,omitempty"`
-
-	Port               int    `json:"port"`
-	Published          bool   `json:"published"`
-	HealthCheckPath    string `json:"health_check_path,omitempty"`
-	HealthCheckTimeout int    `json:"health_check_timeout_seconds"`
-	// The ongoing health check (ADR 0043), resolved: seconds, and an
-	// interval of -1 for off. Configs sealed before it have zeros, which
-	// liveness reads as the defaults.
-	HealthCheckInterval     int `json:"health_check_interval_seconds,omitempty"`
-	HealthCheckProbeTimeout int `json:"health_check_probe_timeout_seconds,omitempty"`
-	HealthCheckRetries      int `json:"health_check_retries,omitempty"`
-	HealthCheckStartPeriod  int `json:"health_check_start_period_seconds,omitempty"`
-	MemoryMB                int `json:"memory_mb"`
-
-	HealthPort int `json:"health_port,omitempty"`
-
-	HealthKind node.HealthKind `json:"health_kind,omitempty"`
-	CPUs       float64         `json:"cpus"`
-	Mounts     []configMount   `json:"mounts"`
-	Aliases    []string        `json:"aliases"`
-	// PreDeploy is the pre-deploy command (ADR 0045), run before the
-	// release starts; PreDeployTimeout bounds it in seconds.
-	PreDeploy        string `json:"pre_deploy,omitempty"`
-	PreDeployTimeout int    `json:"pre_deploy_timeout_seconds,omitempty"`
-	// PreDeploySnapshot snapshots the environment's stateful services
-	// before the pre-deploy command (ADR 0047).
-	PreDeploySnapshot bool `json:"pre_deploy_snapshot,omitempty"`
-	// SecurityHeaders has the proxy add security headers to the
-	// release's responses (ADR 0107); the release row has a copy for
-	// routing (ListRoutableDomains).
-	SecurityHeaders bool `json:"security_headers,omitempty"`
-
-	Repo *repoDeploy `json:"repo,omitempty"`
-}
-
-// repoDeploy is the deploy section of dock.toml (ADR 0007). Set fields
-// win over the service's DB settings.
-type repoDeploy struct {
-	StartCommand              string `json:"start_command,omitempty"`
-	Port                      int    `json:"port,omitempty"`
-	HealthCheckPath           string `json:"health_check_path,omitempty"`
-	HealthCheckTimeoutSeconds int    `json:"health_check_timeout_seconds,omitempty"`
-
-	HealthCheckIntervalSeconds     int    `json:"health_check_interval_seconds,omitempty"`
-	HealthCheckProbeTimeoutSeconds int    `json:"health_check_probe_timeout_seconds,omitempty"`
-	HealthCheckRetries             int    `json:"health_check_retries,omitempty"`
-	HealthCheckStartPeriodSeconds  int    `json:"health_check_start_period_seconds,omitempty"`
-	PreDeployCommand               string `json:"pre_deploy_command,omitempty"`
-	PreDeployTimeoutSeconds        int    `json:"pre_deploy_timeout_seconds,omitempty"`
-
-	PreDeploySnapshot *bool `json:"pre_deploy_snapshot,omitempty"`
-
-	SecurityHeaders *bool `json:"security_headers,omitempty"`
-	// JobsFromFile says the source had a dock.toml, so Jobs are the
-	// service's file jobs (ADR 0054), none removing them.
-	JobsFromFile bool      `json:"jobs_from_file,omitempty"`
-	Jobs         []repoJob `json:"jobs,omitempty"`
-}
-
-type repoJob struct {
-	Name           string `json:"name"`
-	Schedule       string `json:"schedule"`
-	Timezone       string `json:"timezone,omitempty"`
-	Command        string `json:"command"`
-	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
-	Overlap        string `json:"overlap,omitempty"`
-	Concurrency    int    `json:"concurrency,omitempty"`
-}
-
-func repoDeployOf(rc *repoconfig.Config) *repoDeploy {
-	if rc == nil {
-		return nil
-	}
-	jobs := make([]repoJob, 0, len(rc.Jobs))
-	for _, j := range rc.Jobs {
-		jobs = append(jobs, repoJob{
-			Name: j.Name, Schedule: j.Schedule, Timezone: j.Timezone, Command: j.Command,
-			TimeoutSeconds: int(j.Timeout / time.Second), Overlap: j.Overlap, Concurrency: j.Concurrency,
-		})
-	}
-	return &repoDeploy{
-		JobsFromFile: true, Jobs: jobs,
-		StartCommand: rc.Deploy.StartCommand, Port: rc.Deploy.Port, HealthCheckPath: rc.Deploy.HealthCheckPath,
-		HealthCheckTimeoutSeconds:      int(rc.Deploy.HealthCheckTimeout / time.Second),
-		HealthCheckIntervalSeconds:     intervalSeconds(rc.Deploy.HealthCheckInterval),
-		HealthCheckProbeTimeoutSeconds: int(rc.Deploy.HealthCheckProbeTimeout / time.Second),
-		HealthCheckRetries:             rc.Deploy.HealthCheckRetries,
-		HealthCheckStartPeriodSeconds:  int(rc.Deploy.HealthCheckStartPeriod / time.Second),
-		PreDeployCommand:               rc.Deploy.PreDeployCommand,
-		PreDeployTimeoutSeconds:        int(rc.Deploy.PreDeployTimeout / time.Second),
-		PreDeploySnapshot:              rc.Deploy.PreDeploySnapshot,
-		SecurityHeaders:                rc.Deploy.SecurityHeaders,
-	}
-}
-
-func intervalSeconds(d time.Duration) int {
-	if d == repoconfig.IntervalOff {
-		return livenessOff
-	}
-	return int(d / time.Second)
-}
-
-func (r *repoDeploy) apply(s *store.Service) {
-	if r == nil {
-		return
-	}
-	if r.StartCommand != "" {
-		s.StartCommand = r.StartCommand
-	}
-	if r.Port != 0 {
-		s.Port = int64(r.Port)
-	}
-	if r.HealthCheckPath != "" {
-		s.HealthCheckPath = r.HealthCheckPath
-	}
-	if r.HealthCheckTimeoutSeconds != 0 {
-		s.HealthCheckTimeoutSeconds = int64(r.HealthCheckTimeoutSeconds)
-	}
-	if r.HealthCheckIntervalSeconds != 0 {
-		s.HealthCheckIntervalSeconds = int64(r.HealthCheckIntervalSeconds)
-	}
-	if r.HealthCheckProbeTimeoutSeconds != 0 {
-		s.HealthCheckProbeTimeoutSeconds = int64(r.HealthCheckProbeTimeoutSeconds)
-	}
-	if r.HealthCheckRetries != 0 {
-		s.HealthCheckRetries = int64(r.HealthCheckRetries)
-	}
-	if r.HealthCheckStartPeriodSeconds != 0 {
-		s.HealthCheckStartPeriodSeconds = int64(r.HealthCheckStartPeriodSeconds)
-	}
-	if r.PreDeployCommand != "" {
-		s.PreDeployCommand = r.PreDeployCommand
-	}
-	if r.PreDeployTimeoutSeconds != 0 {
-		s.PreDeployTimeoutSeconds = int64(r.PreDeployTimeoutSeconds)
-	}
-	if r.PreDeploySnapshot != nil {
-		s.PreDeploySnapshot = *r.PreDeploySnapshot
-	}
-	if r.SecurityHeaders != nil {
-		s.SecurityHeaders = *r.SecurityHeaders
-	}
-}
-
-func (r *repoDeploy) fields() []string {
-	if r == nil {
-		return []string{}
-	}
-	var out []string
-	for name, set := range map[string]bool{
-		"start_command": r.StartCommand != "", "port": r.Port != 0,
-		"health_check_path": r.HealthCheckPath != "", "health_check_timeout_seconds": r.HealthCheckTimeoutSeconds != 0,
-		"health_check_interval_seconds":      r.HealthCheckIntervalSeconds != 0,
-		"health_check_probe_timeout_seconds": r.HealthCheckProbeTimeoutSeconds != 0,
-		"health_check_retries":               r.HealthCheckRetries != 0,
-		"health_check_start_period_seconds":  r.HealthCheckStartPeriodSeconds != 0,
-		"pre_deploy_command":                 r.PreDeployCommand != "", "pre_deploy_timeout_seconds": r.PreDeployTimeoutSeconds != 0,
-		"pre_deploy_snapshot": r.PreDeploySnapshot != nil,
-		"security_headers":    r.SecurityHeaders != nil,
-	} {
-		if set {
-			out = append(out, name)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-type configMount struct {
-	Volume     string `json:"volume"`
-	DockerName string `json:"docker_name"`
-	Path       string `json:"path"`
-}
-
-func (c *Core) sealConfig(cfg releaseConfig, serviceID, number int64) ([]byte, error) {
+func (c *Core) sealConfig(cfg relconfig.Config, serviceID, number int64) ([]byte, error) {
 	b, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, err
@@ -230,8 +39,8 @@ func (c *Core) sealConfig(cfg releaseConfig, serviceID, number int64) ([]byte, e
 	return c.box.Seal(b, releaseAAD(serviceID, number))
 }
 
-func (c *Core) openConfig(r store.Release) (releaseConfig, error) {
-	var cfg releaseConfig
+func (c *Core) openConfig(r store.Release) (relconfig.Config, error) {
+	var cfg relconfig.Config
 	b, err := c.box.Open(r.Config, releaseAAD(r.ServiceID, r.Number))
 	if err != nil {
 		return cfg, err
@@ -239,32 +48,32 @@ func (c *Core) openConfig(r store.Release) (releaseConfig, error) {
 	return cfg, json.Unmarshal(b, &cfg)
 }
 
-func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *repoDeploy) (releaseConfig, error) {
+func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *relconfig.Repo) (relconfig.Config, error) {
 	svcs, err := q.ListServices(ctx, ss.env.ID)
 	if err != nil {
-		return releaseConfig{}, err
+		return relconfig.Config{}, err
 	}
 	var target store.Service
 	for i := range svcs {
 		if svcs[i].ID == ss.svc.ID {
-			repo.apply(&svcs[i])
+			repo.Apply(&svcs[i])
 			target = svcs[i]
 		}
 	}
 	ev, err := loadEnvVars(ctx, q, ss.envScope, svcs, nil)
 	if err != nil {
-		return releaseConfig{}, err
+		return relconfig.Config{}, err
 	}
 	r, err := c.envResolver(ev, target.ID, false)
 	if err != nil {
-		return releaseConfig{}, err
+		return relconfig.Config{}, err
 	}
 	targetDomains, err := q.ListDomainsByService(ctx, target.ID)
 	if err != nil {
-		return releaseConfig{}, err
+		return relconfig.Config{}, err
 	}
 
-	cfg := releaseConfig{
+	cfg := relconfig.Config{
 		Env:                map[string]string{},
 		Cmd:                target.StartCommand,
 		Port:               servicePort(target),
@@ -274,12 +83,12 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 		HealthCheckTimeout: int(target.HealthCheckTimeoutSeconds),
 		MemoryMB:           int(target.MemoryMb),
 		CPUs:               target.Cpus,
-		Mounts:             []configMount{},
+		Mounts:             []relconfig.Mount{},
 		Aliases:            []string{target.Name},
 
-		HealthCheckInterval:     cmp.Or(int(target.HealthCheckIntervalSeconds), defaultLivenessInterval),
-		HealthCheckProbeTimeout: cmp.Or(int(target.HealthCheckProbeTimeoutSeconds), defaultProbeTimeout),
-		HealthCheckRetries:      cmp.Or(int(target.HealthCheckRetries), defaultLivenessRetries),
+		HealthCheckInterval:     cmp.Or(int(target.HealthCheckIntervalSeconds), relconfig.DefaultLivenessInterval),
+		HealthCheckProbeTimeout: cmp.Or(int(target.HealthCheckProbeTimeoutSeconds), relconfig.DefaultProbeTimeout),
+		HealthCheckRetries:      cmp.Or(int(target.HealthCheckRetries), relconfig.DefaultLivenessRetries),
 		HealthCheckStartPeriod:  int(target.HealthCheckStartPeriodSeconds),
 		PreDeploy:               target.PreDeployCommand,
 		PreDeployTimeout:        int(target.PreDeployTimeoutSeconds),
@@ -304,17 +113,17 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	for _, k := range slices.Sorted(maps.Keys(r.vars[target.Name])) {
 		v, err := r.value(target.Name, k)
 		if err != nil {
-			return releaseConfig{}, err
+			return relconfig.Config{}, err
 		}
 		cfg.Env[k] = v
 	}
 	vols, err := q.ListVolumes(ctx, target.ID)
 	if err != nil {
-		return releaseConfig{}, err
+		return relconfig.Config{}, err
 	}
 	for _, v := range vols {
 		if !v.Pending {
-			cfg.Mounts = append(cfg.Mounts, configMount{Volume: v.Name, DockerName: v.DockerName, Path: v.MountPath})
+			cfg.Mounts = append(cfg.Mounts, relconfig.Mount{Volume: v.Name, DockerName: v.DockerName, Path: v.MountPath})
 		}
 	}
 	return cfg, nil
@@ -706,7 +515,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	}
 	params := store.CreateReleaseParams{ServiceID: ss.svc.ID, Number: number, Source: string(spec.source), CreatedBy: a.Name}
 	before := settingsOf(ss.svc)
-	var repo *repoDeploy
+	var repo *relconfig.Repo
 	commit := spec.commit
 	switch spec.source {
 	case apitypes.SourceImage:
@@ -726,7 +535,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		}
 	case apitypes.SourceUpload:
 		params.ImageRef = ss.public().BuildTag(number)
-		repo = repoDeployOf(spec.repo)
+		repo = relconfig.RepoOf(spec.repo)
 
 		if ss.svc, err = setServiceImage(ctx, q, ss.svc, ""); err != nil {
 			return ss, rel, err
@@ -764,7 +573,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	if params.Carried, err = ch.encode(); err != nil {
 		return ss, rel, err
 	}
-	var cfg releaseConfig
+	var cfg relconfig.Config
 	if spec.from != nil {
 		commit = commitOf(*spec.from)
 		params.FromRelease = spec.from.Number
@@ -1280,7 +1089,7 @@ func (c *Core) toReleaseWith(ctx context.Context, ss svcScope, r store.Release, 
 		Port: cfg.Port, Published: cfg.Published, StartCommand: cfg.Cmd, HealthCheckPath: cfg.HealthCheckPath,
 		PreDeployCommand: cfg.PreDeploy, PreDeploySnapshot: cfg.PreDeploySnapshot, SecurityHeaders: cfg.SecurityHeaders,
 		MemoryMB: cfg.MemoryMB, CPUs: cfg.CPUs, VariableKeys: slices.Sorted(maps.Keys(cfg.Env)),
-		Mounts: make([]apitypes.VolumeMount, 0, len(cfg.Mounts)), FromRepoFile: cfg.Repo.fields(),
+		Mounts: make([]apitypes.VolumeMount, 0, len(cfg.Mounts)), FromRepoFile: cfg.Repo.Fields(),
 	}
 	for _, m := range cfg.Mounts {
 		out.Config.Mounts = append(out.Config.Mounts, apitypes.VolumeMount{Volume: m.Volume, Path: m.Path})

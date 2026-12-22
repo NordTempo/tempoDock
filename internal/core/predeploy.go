@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -139,7 +140,7 @@ func (d *deployment) snapshotBeforePreDeploy(ctx context.Context) error {
 // network and without volumes: the pre-deploy command (ADR 0045) and the
 // commands of `dock run` (ADR 0048) and scheduled jobs (ADR 0049). It carries the
 // release's labels; as a job it is never taken for one of its containers.
-func (c *Core) releaseJob(ss svcScope, rel store.Release, cfg releaseConfig, name, cmd string) node.JobSpec {
+func (c *Core) releaseJob(ss svcScope, rel store.Release, cfg relconfig.Config, name, cmd string) node.JobSpec {
 	image := rel.ImageRef
 	if rel.ImageID != "" {
 		image = rel.ImageID
