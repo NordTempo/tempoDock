@@ -156,7 +156,7 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 		}
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		s.d.Host.Audit(ctx, "backup.succeeded", svc,
-			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, humanBytes(res.Bytes), restic.Label(row.Repository)))
+			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, HumanBytes(res.Bytes), restic.Label(row.Repository)))
 	}
 	if err := s.d.Store.FinishBackup(ctx, fin); err != nil {
 		s.d.Log.Error("record backup", "backup", row.ID, "err", err)
@@ -346,7 +346,8 @@ func SnapshotIDs(rows []store.Backup) []string {
 	return out
 }
 
-func humanBytes(n int64) string {
+// HumanBytes is n as a person reads it, such as 1.5 GB.
+func HumanBytes(n int64) string {
 	const unit = 1024
 	if n < unit {
 		return fmt.Sprintf("%d B", n)

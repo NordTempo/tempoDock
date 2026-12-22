@@ -39,6 +39,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/certificates"
 	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
+	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
@@ -240,6 +241,7 @@ type Core struct {
 	backupSched  *backupsched.Service
 	backupRun    *backuprun.Service
 	restores     *restore.Service
+	drills       *drill.Service
 	backupMove   *backupmove.Service
 	retention    *retention
 
@@ -535,6 +537,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		Store: c.store, Log: c.log, Host: restoreHost{c}, Alerts: c.alerting, Claims: c.claims, Locks: c.volumes, Jobs: c.jobrun, Runs: c.backupRun,
 		Install: c.install, ResticImage: c.cfg.Backup.ResticImage, System: System.Name, Ctx: c.ctx, Go: c.goCounted,
 		Caught: func(what string, fn func() error) error { return caughtErr(c.log, what, fn) },
+	})
+	c.drills = drill.New(drill.Deps{
+		Store: c.store, Log: c.log, Host: drillHost{c}, Alerts: c.alerting, Claims: c.claims, Started: c.backups.started, System: System.Name,
 	})
 	c.vulns = vulns.New(vulns.Deps{Store: c.store, Log: c.log, Alerts: c.alerting})
 	c.scans = scans.New(scans.Deps{

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
@@ -104,14 +105,14 @@ func (h *harness) drillNow(db ServiceRef, force bool) apitypes.BackupCheck {
 		h.t.Fatal(err)
 	}
 	set.Verify = true
-	if _, err := h.c.drillPass(h.ctx, set, force); err != nil {
+	if _, err := h.c.drills.Pass(h.ctx, set, force); err != nil {
 		h.t.Fatal(err)
 	}
 	ss, err := h.c.loadService(h.ctx, 1, db)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	d, err := h.c.latestDrill(h.ctx, ss)
+	d, err := h.c.drills.Latest(h.ctx, ss.public())
 	if err != nil || d == nil {
 		h.t.Fatalf("latest drill = %v, %v", d, err)
 	}
@@ -174,7 +175,7 @@ func TestDrillFailureAlertsUntilOnePasses(t *testing.T) {
 	if d.Status != apitypes.BackupFailed || !strings.HasSuffix(d.Error, "restoring the snapshot failed: pg_restore: error: could not read from input file") {
 		t.Fatalf("drill = %+v", d)
 	}
-	if !h.alertOpen(drillKey(ss)) {
+	if !h.alertOpen(drill.AlertKey(ss.public())) {
 		t.Error("a failed drill opened no alert")
 	}
 	h.noDrillService(db)
@@ -183,7 +184,7 @@ func TestDrillFailureAlertsUntilOnePasses(t *testing.T) {
 	if d := h.drillNow(db, true); d.Status != apitypes.BackupSucceeded {
 		t.Fatalf("drill = %+v", d)
 	}
-	if h.alertOpen(drillKey(ss)) {
+	if h.alertOpen(drill.AlertKey(ss.public())) {
 		t.Error("the alert stayed open after a drill that passed")
 	}
 }
@@ -212,7 +213,7 @@ func TestDrillSkipsLargeSnapshotOnSchedule(t *testing.T) {
 	// Skipped counts as done: the next is due in a week, not now.
 	set, _ := h.c.backupSettings(h.ctx)
 	set.Verify = true
-	if next, err := h.c.drillPass(h.ctx, set, false); err != nil || !next.After(now().Add(5*24*time.Hour)) {
+	if next, err := h.c.drills.Pass(h.ctx, set, false); err != nil || !next.After(now().Add(5*24*time.Hour)) {
 		t.Fatalf("next drill due %v, %v", next, err)
 	}
 
@@ -225,38 +226,8 @@ func TestDrillSkipsLargeSnapshotOnSchedule(t *testing.T) {
 		t.Fatalf("drill by hand = %+v, %v", run, err)
 	}
 	eventually(t, "the drill by hand to finish", func() bool {
-		d, _ := h.c.latestDrill(h.ctx, ss)
+		d, _ := h.c.drills.Latest(h.ctx, ss.public())
 		return d != nil && d.ID == run.ID && d.Status == apitypes.BackupSucceeded
 	})
 	h.noDrillService(db)
-}
-
-// A table that holds a service's or a release's ID and isn't in
-// drillDeletes would keep a removed drill service's rows, or fail its
-// removal on the foreign key.
-func TestDrillDeletesCoverForeignKeys(t *testing.T) {
-	h := newHarness(t)
-	deleted := map[string]bool{}
-	for _, d := range drillDeletes {
-		deleted[d.table] = true
-	}
-	rows, err := h.c.store.DB.QueryContext(h.ctx, `SELECT m.name, f."from", f."table", f.on_delete
-		FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table'`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var table, col, parent, onDelete string
-		if err := rows.Scan(&table, &col, &parent, &onDelete); err != nil {
-			t.Fatal(err)
-		}
-		unlinked := table == "backups" && col == "restored_to" // deleteDrillRows' UPDATE
-		if (parent == "services" || parent == "releases") && !deleted[table] && !unlinked && onDelete != "CASCADE" && onDelete != "SET NULL" {
-			t.Errorf("%s.%s references %s: add %s to drillDeletes", table, col, parent, table)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
 }

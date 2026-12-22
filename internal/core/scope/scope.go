@@ -39,6 +39,11 @@ type Service struct {
 // String is the service as people write it: project/environment/service.
 func (s Service) String() string { return s.Project.Name + "/" + s.Env.Name + "/" + s.Svc.Name }
 
+// Flags name the service to the dock CLI.
+func (s Service) Flags() string {
+	return "-p " + s.Project.Name + " -e " + s.Env.Name + " -s " + s.Svc.Name
+}
+
 // Network is the Docker network of the service's environment.
 func (s Service) Network() string { return Env{s.Project, s.Env}.Network() }
 

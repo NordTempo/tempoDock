@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -48,7 +49,7 @@ func TestIntegrationMongoDB(t *testing.T) {
 	// collections through Dock's own users.
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(500 * time.Millisecond) {
 		s, err := c.DataSchema(ctx, testSystem, db, "")
-		if err == nil && userTables(s) == 2 {
+		if err == nil && drill.UserTables(s) == 2 {
 			break
 		}
 		if time.Now().After(deadline) {
