@@ -234,19 +234,22 @@ func (c *Core) statusHostnameView(ctx context.Context, p store.StatusPage, base 
 }
 
 // syncStatusRecords gives every status page address under the control
-// plane's base domain (statusPages.hosts: pages' own, old names', custom
-// hostnames there) a Cloudflare record to its tunnel, while it is a
-// tunnel server whose tunnel Dock runs, as generated hostnames get
-// theirs (GenerateDomain, routeGeneratedDomains). With no wildcard
-// record, nothing else sends them there. Records of pages' addresses
+// plane's base domain (statusPages.hosts: pages' own, old names',
+// custom hostnames there) a Cloudflare record to its tunnel, while it
+// is a tunnel server whose tunnel Dock runs, as generated hostnames
+// get theirs (GenerateDomain, routeGeneratedDomains). With no
+// wildcard record, nothing else sends them there. A record to another
+// server's tunnel, where the control plane ran before, is sent here,
+// a custom hostname's in any zone too. Records of pages' addresses
 // (isStatusAddress) no page has any more are deleted; a custom
 // hostname's record is added and deleted with it (setStatusHostname),
-// and may be saved before the hosts map has it. Otherwise records stay
-// as they are, as for a server sent back to its public IP (ADR 0036).
-// Called when the pages' addresses change, on start and when the
-// control plane switches; one query when nothing is missing. Passes run
-// one at a time, under c.ctx: a call while one runs has the runner do
-// another, which reads the hosts map as it is then, and returns.
+// and may be saved before the hosts map has it. Otherwise records
+// stay as they are, as for a server sent back to its public IP (ADR
+// 0036). Called when the pages' addresses change, on start and when
+// the control plane switches; one query when nothing is missing.
+// Passes run one at a time, under c.ctx: a call while one runs has
+// the runner do another, which reads the hosts map as it is then, and
+// returns.
 func (c *Core) syncStatusRecords() {
 	s := &c.statusPages
 	s.rerun.Store(true)
@@ -288,7 +291,17 @@ func (c *Core) syncStatusRecordsPass(ctx context.Context) {
 	have := make(map[string]bool, len(rows))
 	for _, r := range rows {
 		have[r.Hostname] = true
-		if _, ok := hosts[r.Hostname]; ok || !isStatusAddress(r.Hostname, ing.baseDomain) {
+		page, ok := hosts[r.Hostname]
+		if ok && (r.ServerID == nil || *r.ServerID != srv.ID) {
+			n, err := c.store.SyncStatusPageRecord(ctx, store.SyncStatusPageRecordParams{Hostname: r.Hostname, PageID: page.id, ServerID: &srv.ID,
+				ConnectionID: r.ConnectionID, ZoneID: r.ZoneID, UpdatedAt: t, Custom: !isStatusAddress(r.Hostname, ing.baseDomain)})
+			if err != nil {
+				c.log.Error("status pages: send a record in Cloudflare to this server", "hostname", r.Hostname, "err", err)
+				return
+			}
+			kick = kick || n > 0
+		}
+		if ok || !isStatusAddress(r.Hostname, ing.baseDomain) {
 			continue
 		}
 		if err := c.store.SetStatusHostRecordAbsent(ctx, store.SetStatusHostRecordAbsentParams{UpdatedAt: t, Hostname: r.Hostname, StatusPageID: r.StatusPageID}); err != nil {

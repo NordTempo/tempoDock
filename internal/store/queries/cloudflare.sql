@@ -178,7 +178,7 @@ SELECT * FROM cloudflare_records WHERE hostname = +? AND status_page_id = +? AND
 -- name: ListStatusPageRecords :many
 -- The addresses Dock routes through the control plane's tunnel for
 -- status pages, for syncStatusRecords.
-SELECT hostname, status_page_id FROM cloudflare_records WHERE status_page_id IS NOT NULL AND want = 'present';
+SELECT hostname, status_page_id, server_id, connection_id, zone_id FROM cloudflare_records WHERE status_page_id IS NOT NULL AND want = 'present';
 
 -- name: GetCloudflareRecord :one
 SELECT * FROM cloudflare_records WHERE hostname = +?;

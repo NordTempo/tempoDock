@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // cfPool is labPool with a fake Cloudflare holding zones and a connection
@@ -614,6 +615,73 @@ func TestStatusPagesThroughTunnel(t *testing.T) {
 	})
 	if r := p.record(after.Address); r.Status != apitypes.DNSReady {
 		t.Fatalf("the page's own record went with its hostname: %+v", r)
+	}
+}
+
+// TestStatusPageRecordsFollowTheControlPlane has a page's records, its own
+// address's and a custom hostname's in another zone, still go to the server
+// the control plane ran on before (dock admin restore --onto-node), then to
+// one removed since: they are sent to this one's tunnel.
+func TestStatusPageRecordsFollowTheControlPlane(t *testing.T) {
+	p, cf := cfPool(t, "tempo.run", "tempo.dev")
+	local, err := p.store.GetLocalServer(p.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	homelab := p.ids["homelab"]
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, local.Name, apitypes.UpdateServerRequest{BaseDomain: new("apps.tempo.run")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, server := range []string{local.Name, "homelab"} {
+		if _, err := p.c.SetServerTunnel(p.ctx, testSystem, server, apitypes.ServerTunnelRequest{Action: "create"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool { return p.c.managedTunnel(local.ID) != "" && p.c.managedTunnel(homelab) != "" })
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, local.Name, apitypes.UpdateServerRequest{Tunnel: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	const custom = "status.tempo.dev"
+	page, err := p.c.CreateStatusPage(p.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.c.UpdateStatusPage(p.ctx, testSystem, "main", apitypes.UpdateStatusPageRequest{Hostname: new(custom)}); err != nil {
+		t.Fatal(err)
+	}
+	hosts := []string{page.Address, custom}
+	goesTo := func(host string, server int64) bool {
+		rs := cf.Named(host)
+		return len(rs) == 1 && rs[0].Content == p.c.managedTunnel(server)
+	}
+	save := func(host string, server *int64) {
+		row, err := p.store.GetCloudflareRecord(p.ctx, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.store.SaveStatusPageRecord(p.ctx, store.SaveStatusPageRecordParams{Hostname: host, StatusPageID: row.StatusPageID,
+			ServerID: server, ConnectionID: row.ConnectionID, ZoneID: row.ZoneID, UpdatedAt: now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, removed := range []bool{false, true} {
+		for _, host := range hosts {
+			save(host, &homelab)
+		}
+		p.c.kickCloudflare()
+		for _, host := range hosts {
+			waitFor(t, func() bool { return goesTo(host, homelab) })
+			p.record(host)
+			if removed {
+				save(host, nil)
+			}
+		}
+		p.c.syncStatusRecords()
+		for _, host := range hosts {
+			if r := p.record(host); r.Status != apitypes.DNSReady || r.Server != local.Name || !goesTo(host, local.ID) {
+				t.Errorf("server removed %v: record of %s = %+v, in Cloudflare %+v", removed, host, r, cf.Named(host))
+			}
+		}
 	}
 }
 
