@@ -251,7 +251,7 @@ func TestImagePruneSortsReleases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := p.c.imagePrune(p.ctx, srv)
+	req, err := p.c.images.Request(p.ctx, srv)
 	if err != nil {
 		t.Fatal(err)
 	}

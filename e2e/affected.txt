@@ -18,6 +18,7 @@ internal/node/firewall/*            run/zerodowntime features/move
 internal/node/docker/*              run/zerodowntime run/failures run/pg features/run
 internal/node/build/*               run/apps run/failures
 internal/core/builders*             run/apps run/failures
+internal/core/images/*              run/apps features/move
 internal/registry/*                 run/apps features/move
 internal/core/runs.go               features/run
 internal/core/jobs*.go              features/run

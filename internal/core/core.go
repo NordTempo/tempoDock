@@ -43,6 +43,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
@@ -292,6 +293,7 @@ type Core struct {
 	deploys deployRuns
 
 	builders *builders.Service
+	images   *images.Service
 
 	uptime      *uptime.Service
 	pages       *status.Service
@@ -520,12 +522,20 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	registryHost := ""
+	if c.reg != nil {
+		registryHost = c.reg.Host()
+	}
+	c.images = images.New(images.Deps{
+		Store: c.store, Log: c.log, Host: imagesHost{c}, Config: &c.cfg, Registry: registryHost,
+		Pulls: &c.pulls, LookupIP: c.lookupIP, Ctx: c.ctx, Go: c.goCounted, Safely: c.safely,
+	})
 	c.builders = builders.New(builders.Deps{
 		Store: c.store, Log: c.log, Host: buildersHost{c}, Registry: c.reg != nil, File: c.cfg.BuildKit, Ctx: c.ctx, Go: c.goCounted,
 	})
 	c.regUpkeep = registryupkeep.New(registryupkeep.Deps{
 		Store: c.store, Log: c.log, Reg: c.reg, Host: upkeepHost{c}, Alerts: c.alerting,
-		Install: c.install, KeepReleases: c.keepReleases(), Ctx: c.ctx, Go: c.goCounted,
+		Install: c.install, KeepReleases: c.images.KeepReleases(), Ctx: c.ctx, Go: c.goCounted,
 	})
 	c.volumes = volumelocks.New(c.store, volumesHost{c})
 	c.jobrun = jobrun.New(jobrun.Deps{

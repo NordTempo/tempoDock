@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
@@ -382,7 +383,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req, err := p.c.imagePrune(p.ctx, server)
+		req, err := p.c.images.Request(p.ctx, server)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -458,7 +459,7 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 	}
 	a, w := info.Services[0], info.Services[1] // by name: api, web
 	if !a.Archived || a.Kept != 0 || w.Archived || w.Kept != 2 || w.Newest != second.Number || w.Active != second.Number ||
-		!strings.HasPrefix(w.Repository, buildTagPrefix) {
+		!strings.HasPrefix(w.Repository, images.TagPrefix) {
 		t.Fatalf("services = %+v", info.Services)
 	}
 

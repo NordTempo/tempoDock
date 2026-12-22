@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -246,7 +247,7 @@ func (c *Core) holdImage(ctx context.Context, le *LockedError, ss svcScope, imag
 	if image == "" {
 		return invalid("no image given and service %s has no image setting", ss)
 	}
-	if err := validateImageRef(image, c.registryHost(), &c.pulls); err != nil {
+	if err := images.ValidateRef(image, c.images.Registry(), &c.pulls); err != nil {
 		return err
 	}
 	image, digest, pinned := strings.Cut(image, "@")
@@ -287,7 +288,7 @@ func (c *Core) imageDigest(ctx context.Context, ss svcScope, image string) (stri
 	defer cancel()
 	digest, err := rt.RemoteDigest(lctx, image, opts)
 	if err == nil {
-		err = validateImageRef(image+"@"+digest, "", &c.pulls)
+		err = images.ValidateRef(image+"@"+digest, "", &c.pulls)
 	}
 	if err != nil {
 		return "", conflict("%s waits for approval as the exact image %s names now, and its registry didn't say which that is (%v); nothing was asked. "+

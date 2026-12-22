@@ -334,3 +334,19 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 	c.forgetDeleted(d)
 	return nil
 }
+
+func (d deletion) leaveImages(ctx context.Context, q *store.Queries) error {
+	for _, e := range d.envs {
+		if err := q.LeaveEnvironmentImages(ctx, e.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func switchServer(ctx context.Context, q *store.Queries, envID, to int64) error {
+	if err := q.LeaveEnvironmentImages(ctx, envID); err != nil {
+		return err
+	}
+	return q.SetEnvironmentServer(ctx, store.SetEnvironmentServerParams{ServerID: to, ID: envID})
+}

@@ -104,7 +104,7 @@ var backticked = regexp.MustCompile("`([^`]+)`")
 // listedFiles returns the Go files named in the Where column of the
 // table's rows: a path from the repository root, or a bare file name in
 // the directory of the path before it in the cell
-// (`internal/core/retention.go`, `prune.go`).
+// (`internal/core/deploy.go`, `runs.go`).
 func listedFiles(doc string) map[string]bool {
 	files := map[string]bool{}
 	for line := range strings.Lines(doc) {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -565,10 +566,7 @@ func cmpOr(v, def int64) int64 {
 }
 
 func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Runtime) (bool, error) {
-	if rel.ImageDigest != "" && c.reg != nil {
-		return true, nil
-	}
-	if !strings.HasPrefix(rel.ImageRef, buildTagPrefix) {
+	if rel.ImageDigest != "" && c.reg != nil || !strings.HasPrefix(rel.ImageRef, images.TagPrefix) {
 		return true, nil
 	}
 	return rt.HasImage(ctx, rel.ImageRef)
@@ -865,14 +863,14 @@ func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release,
 	}
 	from := ref
 	if rel.ImageDigest != "" && c.reg != nil {
-		from = c.registryRef(ref, rel.ImageDigest)
+		from = c.images.RegistryRef(ref, rel.ImageDigest)
 		if ok, err := rt.HasImage(ctx, from); err != nil || ok {
 			return c.nodeErr(srv.ID, err)
 		}
 	}
 	var opts node.PullOptions
-	if repo, ok := c.inRegistry(from); ok {
-		if !pullAllowed(ss, repo) {
+	if repo, ok := c.images.InRegistry(from); ok {
+		if !images.PullAllowed(ss.project.ID, repo) {
 			return fmt.Errorf("image %s of %s belongs to another project", from, ss)
 		}
 		release, err := c.regUpkeep.Use(ctx)

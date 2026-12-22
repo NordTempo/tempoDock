@@ -11,7 +11,7 @@ import (
 
 // coreRootFiles is how many non-test Go files internal/core holds beside
 // its feature packages. It only goes down.
-const coreRootFiles = 182
+const coreRootFiles = 180
 
 // TestCoreGrowsInFeaturePackages fails when a Go file is added to
 // internal/core itself, and asks for the count to be lowered when one
@@ -46,7 +46,7 @@ const maxFileLines = 1500
 var bigFiles = map[string]int{
 	"internal/node/fake/fake.go":                1816,
 	"internal/apitypes/apitypes.go":             1804,
-	"internal/core/env_move.go":                 1722,
+	"internal/core/env_move.go":                 1720,
 	"internal/cli/analytics.go":                 1733,
 	"internal/analytics/fakestore/fakestore.go": 1641,
 	"internal/node/runtime.go":                  1544,

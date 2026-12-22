@@ -1,4 +1,4 @@
-package core
+package images
 
 import (
 	"context"
@@ -11,94 +11,134 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/registry"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Pruning a server's disk (ADR 0035, amendment 2): all of what nothing
-// needs, or one target at a time (apitypes.PruneTarget). The safe targets
-// run by themselves once a disk passes [retention] prune_disk_percent
-// (maybePrune) and after archives (pruneArchived); the others only when
-// someone asks, since each costs something later.
+const (
+	// pruneEvery is how often at most a full disk is pruned by itself.
+	pruneEvery   = time.Hour
+	pruneTimeout = 10 * time.Minute
+)
 
-// PruneServer frees a server's disk now: the given targets, or without
-// any the safe ones. Running apps, the rollback images the registry
-// doesn't have and volumes are never touched. It runs to the end even if
-// the caller goes away. A prune that partly failed answers with what it
-// freed and the error in the result. Refused while the server is being
-// pruned. Operators only.
-func (c *Core) PruneServer(ctx context.Context, a Actor, name string, targets []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
-	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
-		return apitypes.ServerPruneResult{}, err
-	}
+// CheckTargets refuses a prune target that doesn't exist.
+func CheckTargets(targets []apitypes.PruneTarget) error {
 	for _, t := range targets {
 		if !slices.Contains(apitypes.PruneTargets, t) {
-			return apitypes.ServerPruneResult{}, invalid("there is no prune target %q; pick from %s", t, joinTargets(apitypes.PruneTargets))
+			return datapanel.Errorf(apitypes.CodeValidation, "there is no prune target %q; pick from %s", t, joinTargets(apitypes.PruneTargets))
 		}
 	}
-	srv, err := c.loadServer(ctx, name)
-	if err != nil {
-		return apitypes.ServerPruneResult{}, err
-	}
-	if !c.claimPrune(srv.ID) {
-		return apitypes.ServerPruneResult{}, conflict("server %s is being pruned already; wait for it to finish", srv.Name)
+	return nil
+}
+
+// Prune frees a server's disk now: the given targets, or without any the
+// safe ones. It runs to the end even if the caller goes away, and is
+// refused while the server is being pruned. A prune that partly failed
+// answers with what it freed and the error in the result.
+func (s *Service) Prune(ctx context.Context, srv store.Server, targets []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
+	if !s.claim(srv.ID) {
+		return apitypes.ServerPruneResult{}, datapanel.Errorf(apitypes.CodeConflict, "server %s is being pruned already; wait for it to finish", srv.Name)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pruneTimeout)
 	defer cancel()
-	var out apitypes.ServerPruneResult
-	func() {
+	out, err := func() (out apitypes.ServerPruneResult, err error) {
 		done := false
-		defer func() { c.releasePrune(srv.ID, done) }()
-		out, err = c.pruneServer(ctx, srv, targets)
-
+		defer func() { s.release(srv.ID, done) }()
+		out, err = s.prune(ctx, srv, targets)
 		done = err == nil
+		return out, err
 	}()
-
-	c.refreshDisk(srv)
+	s.d.Host.RefreshDisk(srv)
 	if err != nil && freedBytes(out) == 0 && out.ImagesRemoved == 0 {
 		return apitypes.ServerPruneResult{}, err
 	}
-	parts := make([]string, 0, len(out.Freed))
-	for _, f := range out.Freed {
-		parts = append(parts, fmt.Sprintf("%s %s", f.Target, humanBytes(f.Bytes)))
-	}
-	summary := fmt.Sprintf("pruned server %s: %s", srv.Name, strings.Join(parts, ", "))
 	if err != nil {
 		out.Error = err.Error()
-		summary += fmt.Sprintf("; %v", err)
 	}
-	c.audit(ctx, a.platform(), "server.prune", nil, nil, "server "+srv.Name, summary)
 	return out, nil
 }
 
-func (c *Core) claimPrune(serverID int64) bool {
-	r := c.retention
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.pruning[serverID] {
+// PruneFull prunes a server whose disk is full in the background, the safe
+// targets only and at most once per pruneEvery.
+func (s *Service) PruneFull(srv store.Server, now time.Time) {
+	s.mu.Lock()
+	due := !s.pruning[srv.ID] && now.Sub(s.pruned[srv.ID]) >= pruneEvery
+	if due {
+		s.pruning[srv.ID] = true
+	}
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	s.d.Go("pruning a full disk", func() {
+		defer s.release(srv.ID, true)
+		started := time.Now()
+		res, err := s.prune(s.d.Ctx, srv, nil)
+		if err != nil {
+			s.d.Log.Warn("prune a full disk", "server", srv.Name, "err", err)
+		}
+		s.d.Log.Info("pruned a full disk", "server", srv.Name, "images", res.ImagesRemoved, "image_bytes", res.ImageBytes,
+			"cache_bytes", res.CacheBytes, "freed", freedBytes(res), "took", time.Since(started).Round(time.Millisecond))
+	})
+}
+
+// PruneArchived removes the images archived services leave on servers, in
+// the background once stopped (when not nil) is done.
+func (s *Service) PruneArchived(servers []int64, stopped *sync.WaitGroup) {
+	if len(servers) == 0 {
+		return
+	}
+	s.d.Go("pruning archived services' images", func() {
+		if stopped != nil {
+			stopped.Wait()
+		}
+		for _, id := range slices.Compact(slices.Sorted(slices.Values(servers))) {
+			s.d.Safely("pruning an archived service's server", func() { s.pruneArchivedOn(id) })
+		}
+	})
+}
+
+func (s *Service) pruneArchivedOn(id int64) {
+	srv, err := s.d.Store.GetServer(s.d.Ctx, id)
+	if err != nil || !s.claim(id) {
+		return
+	}
+	defer s.release(id, false)
+	res, err := s.prune(s.d.Ctx, srv, []apitypes.PruneTarget{apitypes.PruneImages})
+	if err != nil {
+		s.d.Log.Warn("prune archived services' images", "server", srv.Name, "err", err)
+	} else if res.ImagesRemoved > 0 {
+		s.d.Log.Info("pruned archived services' images", "server", srv.Name, "images", res.ImagesRemoved, "bytes", res.ImageBytes)
+	}
+}
+
+func (s *Service) claim(serverID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pruning[serverID] {
 		return false
 	}
-	r.pruning[serverID] = true
+	s.pruning[serverID] = true
 	return true
 }
 
-func (c *Core) releasePrune(serverID int64, done bool) {
-	r := c.retention
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.pruning[serverID] = false
+func (s *Service) release(serverID int64, done bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruning[serverID] = false
 	if done {
-		r.pruned[serverID] = time.Now()
+		s.pruned[serverID] = time.Now()
 	}
 }
 
 func joinTargets(ts []apitypes.PruneTarget) string {
-	s := make([]string, len(ts))
+	names := make([]string, len(ts))
 	for i, t := range ts {
-		s[i] = string(t)
+		names[i] = string(t)
 	}
-	return strings.Join(s, ", ")
+	return strings.Join(names, ", ")
 }
 
 func freedBytes(r apitypes.ServerPruneResult) int64 {
@@ -145,18 +185,18 @@ func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.Pru
 	return out
 }
 
-func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
+func (s *Service) prune(ctx context.Context, srv store.Server, asked []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
 	out := apitypes.ServerPruneResult{Server: srv.Name, Freed: []apitypes.PruneFreed{}}
-	rt := c.connected(srv.ID)
+	rt := s.d.Host.Connected(srv.ID)
 	if rt == nil {
-		return out, errf(apitypes.CodeServerOffline, "server %s is offline; prune it once it is back", srv.Name)
+		return out, datapanel.Errorf(apitypes.CodeServerOffline, "server %s is offline; prune it once it is back", srv.Name)
 	}
 	targets := pruneTargets(srv, asked)
 	started := time.Now()
 	var req node.PruneImagesRequest
 	if slices.ContainsFunc(targets, func(t apitypes.PruneTarget) bool { return t == apitypes.PruneImages || t == apitypes.PruneRollbacks }) {
 		var err error
-		if req, err = c.imagePrune(ctx, srv); err != nil {
+		if req, err = s.Request(ctx, srv); err != nil {
 			return out, err
 		}
 	}
@@ -171,7 +211,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 			if res, err = rt.PruneImages(ctx, r); err != nil {
 				break
 			}
-			err = c.forgetLeftImages(ctx, srv.ID, rt, started)
+			err = s.forgetLeft(ctx, srv.ID, rt, started)
 		case apitypes.PruneRollbacks:
 			if len(req.Rollbacks) == 0 {
 				break
@@ -180,7 +220,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 			r.OnlyRollbacks, r.Tool = true, ""
 			res, err = rt.PruneImages(ctx, r)
 		case apitypes.PruneCache:
-			keep := c.buildCacheKeep()
+			keep := s.BuildCacheKeep()
 			if !srv.Builder {
 				keep = 0
 			}
@@ -188,10 +228,10 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 		case apitypes.PruneAllCache:
 			res, err = rt.PruneBuildCache(ctx, 0)
 		case apitypes.PruneScanner, apitypes.PruneScanDB:
-			res, err = c.scans.Prune(ctx, srv, rt, t == apitypes.PruneScanDB || !scans.Any(srv))
+			res, err = s.d.Host.PruneScanner(ctx, srv, rt, t == apitypes.PruneScanDB || !scans.Any(srv))
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("prune %s: %w", t, c.nodeErr(srv.ID, err)))
+			errs = append(errs, fmt.Errorf("prune %s: %w", t, s.d.Host.NodeErr(srv.ID, err)))
 		}
 		out.Freed = append(out.Freed, apitypes.PruneFreed{Target: t, Removed: res.Removed, Bytes: res.ReclaimedBytes})
 		switch t {
@@ -206,20 +246,26 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 	return out, errors.Join(errs...)
 }
 
-func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImagesRequest, error) {
-	rows, err := c.store.ListServerReleaseImages(ctx, srv.ID)
+// BuildCacheKeep is how many bytes of build cache a builder keeps when it is
+// pruned.
+func (s *Service) BuildCacheKeep() int64 { return int64(s.d.Config.Retention.BuildCacheKeepMB) << 20 }
+
+// Request is what a prune of srv may remove and must keep: the images of its
+// releases, sorted by whether a rollback needs them.
+func (s *Service) Request(ctx context.Context, srv store.Server) (node.PruneImagesRequest, error) {
+	rows, err := s.d.Store.ListServerReleaseImages(ctx, srv.ID)
 	if err != nil {
 		return node.PruneImagesRequest{}, fmt.Errorf("list release images: %w", err)
 	}
-	req := node.PruneImagesRequest{Pinned: c.pinnedImages(srv), Protect: c.cfg.Retention.KeepImages, Tool: c.cfg.Backup.ResticImage}
-	if c.reg != nil {
-		req.Repos = []string{c.reg.Host() + "/" + buildTagPrefix}
+	req := node.PruneImagesRequest{Pinned: s.pinned(srv), Protect: s.d.Config.Retention.KeepImages, Tool: s.d.Config.Backup.ResticImage}
+	if s.d.Registry != "" {
+		req.Repos = []string{s.d.Registry + "/" + TagPrefix}
 	}
 	bySvc := map[int64][]store.ListServerReleaseImagesRow{}
 	for _, r := range rows {
 		bySvc[r.ServiceID] = append(bySvc[r.ServiceID], r)
 	}
-	keepN := int64(c.keepReleases())
+	keepN := int64(s.KeepReleases())
 	keep, hard, candidates, all := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, rels := range bySvc {
 		for _, r := range rels {
@@ -249,7 +295,7 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 				keep[r.ImageID], hard[r.ImageID] = true, true
 			case inWindow:
 				keep[r.ImageID] = true
-				if c.reg != nil && r.ImageDigest != "" {
+				if s.d.Registry != "" && r.ImageDigest != "" {
 					candidates[r.ImageID] = true
 				} else {
 					hard[r.ImageID] = true
@@ -257,14 +303,14 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 			}
 		}
 	}
-	left, err := c.store.ListLeftImages(ctx, srv.ID)
+	left, err := s.d.Store.ListLeftImages(ctx, srv.ID)
 	if err != nil {
 		return node.PruneImagesRequest{}, fmt.Errorf("list images left by deleted and moved environments: %w", err)
 	}
 	for _, id := range left {
 		all[id] = true
 	}
-	arriving, err := c.store.ListArrivingImages(ctx, srv.ID)
+	arriving, err := s.d.Store.ListArrivingImages(ctx, srv.ID)
 	if err != nil {
 		return node.PruneImagesRequest{}, fmt.Errorf("list images of environments moving here: %w", err)
 	}
@@ -290,17 +336,8 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 	return req, nil
 }
 
-func (d deletion) leaveImages(ctx context.Context, q *store.Queries) error {
-	for _, e := range d.envs {
-		if err := q.LeaveEnvironmentImages(ctx, e.ID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (c *Core) forgetLeftImages(ctx context.Context, serverID int64, rt node.Runtime, before time.Time) error {
-	ids, err := c.store.ListLeftImages(ctx, serverID)
+func (s *Service) forgetLeft(ctx context.Context, serverID int64, rt node.Runtime, before time.Time) error {
+	ids, err := s.d.Store.ListLeftImages(ctx, serverID)
 	if err != nil {
 		return err
 	}
@@ -310,55 +347,17 @@ func (c *Core) forgetLeftImages(ctx context.Context, serverID int64, rt node.Run
 		} else if there {
 			continue
 		}
-		if err := c.store.ForgetLeftImage(ctx, store.ForgetLeftImageParams{ServerID: serverID, ImageID: id, Before: before.Unix()}); err != nil {
+		if err := s.d.Store.ForgetLeftImage(ctx, store.ForgetLeftImageParams{ServerID: serverID, ImageID: id, Before: before.Unix()}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func switchServer(ctx context.Context, q *store.Queries, envID, to int64) error {
-	if err := q.LeaveEnvironmentImages(ctx, envID); err != nil {
-		return err
-	}
-	return q.SetEnvironmentServer(ctx, store.SetEnvironmentServerParams{ServerID: to, ID: envID})
-}
-
-func (c *Core) pinnedImages(srv store.Server) []string {
-	pins := []string{c.cfg.Scan.SyftImage, c.cfg.Scan.GrypeImage, c.cfg.Backup.ResticImage, c.cfg.Backup.RcloneImage, registry.Image, node.AnalyticsBaseImage}
-	if srv.ID == c.localID {
-		pins = append(pins, c.cfg.BuildKit.Image, c.cfg.Ingress.CloudflaredImage)
+func (s *Service) pinned(srv store.Server) []string {
+	pins := []string{s.d.Config.Scan.SyftImage, s.d.Config.Scan.GrypeImage, s.d.Config.Backup.ResticImage, s.d.Config.Backup.RcloneImage, registry.Image, node.AnalyticsBaseImage}
+	if srv.Local {
+		pins = append(pins, s.d.Config.BuildKit.Image, s.d.Config.Ingress.CloudflaredImage)
 	}
 	return slices.DeleteFunc(pins, func(p string) bool { return p == "" })
-}
-
-func (c *Core) pruneArchived(servers []int64, stopped *sync.WaitGroup) {
-	if len(servers) == 0 {
-		return
-	}
-	c.wg.Add(1)
-	c.goCaught("pruning archived services' images", func() {
-		defer c.wg.Done()
-		if stopped != nil {
-			stopped.Wait()
-		}
-		for _, id := range slices.Compact(slices.Sorted(slices.Values(servers))) {
-
-			c.safely("pruning an archived service's server", func() { c.pruneArchivedOn(id) })
-		}
-	})
-}
-
-func (c *Core) pruneArchivedOn(id int64) {
-	srv, err := c.store.GetServer(c.ctx, id)
-	if err != nil || !c.claimPrune(id) {
-		return
-	}
-	defer c.releasePrune(id, false)
-	res, err := c.pruneServer(c.ctx, srv, []apitypes.PruneTarget{apitypes.PruneImages})
-	if err != nil {
-		c.log.Warn("prune archived services' images", "server", srv.Name, "err", err)
-	} else if res.ImagesRemoved > 0 {
-		c.log.Info("pruned archived services' images", "server", srv.Name, "images", res.ImagesRemoved, "bytes", res.ImageBytes)
-	}
 }

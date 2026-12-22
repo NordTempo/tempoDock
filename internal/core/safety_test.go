@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -171,29 +169,6 @@ func TestStartClearsTempFiles(t *testing.T) {
 	}
 }
 
-func TestImageRefValidation(t *testing.T) {
-	for ref, ok := range map[string]bool{
-		"nginx": true, "nginx:1.27": true, "library/nginx": true, "ghcr.io/acme/app:v1": true,
-		"registry.example.com:5000/app": true, "docker.io/traefik/whoami@sha256:" + strings.Repeat("ab", 32): true, "8.8.8.8/app": true,
-		// Not a reference at all: refused before a release is made. No
-		// image is fine.
-		"bad image!!": false, "nginx:": false, "ghcr.io/Acme/App": false, "": true,
-		"localhost/app": false, "localhost:5000/app": false, "registry.localhost/app": false,
-		"127.0.0.1:5000/app": false, "10.1.2.3/app": false, "192.168.1.5:5000/app": false, "172.16.0.1/app": false,
-		"169.254.169.254/app": false, "[::1]:5000/app": false, "[fd00::1]/app": false, "0.0.0.0/app": false,
-		// Tailscale addresses, and the platform registry under any address.
-		"100.100.1.2:5000/app": false, "100.64.0.1/app": false, "100.128.0.1/app": true,
-		"registry.example.org/dock/p1_e2_s3@sha256:abc": false, "Registry.Example.Org/x": false,
-		// The operator's allow_private lets pulls reach the LAN too.
-		"192.168.50.2:5000/app": true, "[fd00::ec2:254]/app": false,
-	} {
-		g := &egress.Guard{Private: true, Allow: []netip.Prefix{netip.MustParsePrefix("192.168.50.0/24")}}
-		if err := validateImageRef(ref, "registry.example.org", g); (err == nil) != ok {
-			t.Errorf("validateImageRef(%q) err = %v, want ok %v", ref, err, ok)
-		}
-	}
-}
-
 // TestPullChecksRegistryAddress checks that an image deploy resolves its
 // registry's name before the pull and refuses one that points at this
 // server, cloud metadata or the LAN, or that doesn't resolve.
@@ -243,19 +218,6 @@ func TestStrayContainersAreOneDriftEntry(t *testing.T) {
 	d := h.drift()
 	if len(d) != 1 || !strings.Contains(d[0].Summary, "15 containers are not part of any active release") || !strings.Contains(d[0].Summary, "and 5 more") {
 		t.Fatalf("drift: %+v", d)
-	}
-}
-
-// Pull tokens are only minted for the deploying project's repositories.
-func TestPullAllowed(t *testing.T) {
-	ss := svcScope{envScope{store.Project{ID: 12}, store.Environment{ID: 3}}, store.Service{ID: 4}}
-	for repo, ok := range map[string]bool{
-		"dock/p12_e3_s4": true, "dock/p12_e9_s7": true, // its own, a clone's source
-		"dock/p1_e3_s4": false, "dock/p123_e3_s4": false, "dock/p12": false, "other/p12_e3_s4": false,
-	} {
-		if pullAllowed(ss, repo) != ok {
-			t.Errorf("pullAllowed(%q) = %v", repo, !ok)
-		}
 	}
 }
 

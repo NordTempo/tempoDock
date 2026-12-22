@@ -20,6 +20,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
@@ -526,7 +527,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if params.ImageRef == "" {
 			return ss, rel, invalid("no image given and service %s has no image setting", ss)
 		}
-		if err := validateImageRef(params.ImageRef, c.registryHost(), &c.pulls); err != nil {
+		if err := images.ValidateRef(params.ImageRef, c.images.Registry(), &c.pulls); err != nil {
 			return ss, rel, err
 		}
 

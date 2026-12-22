@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/builders"
 	"github.com/NordTempo/tempoDock/internal/core/diagnosis"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
@@ -362,7 +363,7 @@ func (d *deployment) image(ctx context.Context) (string, error) {
 	}
 	from := ref
 	if d.rel.ImageDigest != "" && d.c.reg != nil {
-		if from = d.c.registryRef(ref, d.rel.ImageDigest); !ok && from != ref {
+		if from = d.c.images.RegistryRef(ref, d.rel.ImageDigest); !ok && from != ref {
 			if ok, err = d.rt.HasImage(ctx, from); err != nil {
 				return "", err
 			}
@@ -400,8 +401,8 @@ func (d *deployment) pull(ctx context.Context, ref string) (id string, err error
 }
 
 func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
-	if repo, ok := d.c.inRegistry(ref); ok {
-		if !pullAllowed(d.ss, repo) {
+	if repo, ok := d.c.images.InRegistry(ref); ok {
+		if !images.PullAllowed(d.ss.project.ID, repo) {
 			return "", fmt.Errorf("image %s belongs to another project; deploy it in that project, or push it to a registry of your own and deploy it with --image", ref)
 		}
 		release, err := d.registry(ctx)
@@ -412,7 +413,7 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 		return d.rt.Pull(ctx, ref, d.log, node.PullOptions{Token: d.c.reg.Token("server "+d.server.Name, repo, false)})
 	}
 
-	if _, ok := buildTagProject(ref); ok {
+	if _, ok := images.TagProject(ref); ok {
 		return "", fmt.Errorf("image %s was built on a server and is no longer there, and without the platform registry there is no other copy; deploy the service again to build it", ref)
 	}
 	login, host, err := d.c.registryLogin(ctx, d.ss.project.OrgID, ref)
@@ -491,7 +492,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	}
 	var repo string
 	if c.reg != nil {
-		repo = repoOf(ref, c.reg.Host())
+		repo = images.RepoOf(ref, c.reg.Host())
 		req.Push = &node.PushTarget{Ref: c.reg.Host() + "/" + ref, Token: c.reg.Token("server "+builder.Name, repo, true)}
 		defer c.reg.PushStarted()()
 	}
@@ -542,7 +543,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	if builder.ID == d.server.ID {
 		return id, nil
 	}
-	from := c.registryRef(ref, digest)
+	from := c.images.RegistryRef(ref, digest)
 	d.event(ctx, "Pulling "+from)
 	if id, err = d.pull(ctx, from); err != nil {
 		return "", step(apitypes.CodeBuildFailed, "pull %s: %w", from, err)
@@ -636,7 +637,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 		}
 	}
 
-	c.removeOldImages(ctx, d.ss)
+	c.images.RemoveOld(ctx, d.ss.public())
 	c.regUpkeep.MaybePrune()
 	return nil
 }

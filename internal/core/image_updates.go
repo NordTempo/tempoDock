@@ -96,7 +96,7 @@ func (c *Core) SetAutoUpdate(ctx context.Context, a Actor, ref ServiceRef, req a
 			return apitypes.Service{}, invalid("%s has no live release; deploy an image by tag first, then turn image updates on", ss)
 		case err != nil:
 			return apitypes.Service{}, err
-		case c.dockNamed(r.ImageRef):
+		case c.images.DockNamed(r.ImageRef):
 			return apitypes.Service{}, invalid("Dock builds %s's image, so there is no tag to follow; deploying it again builds on the newest base image", ss)
 		case scans.ImageTag(r.ImageRef) == "":
 			return apitypes.Service{}, invalid("%s's live image %s names no tag to follow; deploy it by tag (like postgres:17-alpine), then turn image updates on", ss, r.ImageRef)

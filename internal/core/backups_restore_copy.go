@@ -94,7 +94,7 @@ func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*copySt
 		return nil, err
 	}
 
-	if c.dockNamed(active.ImageRef) && (active.ImageDigest == "" || c.reg == nil) {
+	if c.images.DockNamed(active.ImageRef) && (active.ImageDigest == "" || c.reg == nil) {
 		ok, err := rt.HasImage(ctx, active.ImageRef)
 		if err != nil {
 			return nil, c.nodeErr(ss.env.ServerID, err)
