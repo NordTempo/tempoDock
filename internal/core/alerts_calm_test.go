@@ -135,7 +135,7 @@ func TestResolveByHandSkipsSettling(t *testing.T) {
 	h := newHarness(t)
 	h.settling()
 	now := time.Now()
-	sig := alerts.Signal{Key: "uptime:99", Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "https://shop.test is down"}
+	sig := alerts.Signal{Key: "server:99", Kind: apitypes.AlertServerOffline, Severity: apitypes.SeverityCritical, Title: "Server edge is offline", Server: "edge"}
 	h.c.alerting.Raise(h.ctx, sig, now)
 	got, err := h.c.ResolveAlert(h.ctx, testSystem, h.openAlert(sig.Key, true).ID)
 	if err != nil || got.ResolvedAt == nil {

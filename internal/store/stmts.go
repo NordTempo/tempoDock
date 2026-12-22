@@ -1,9 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 )
 
@@ -12,6 +15,10 @@ type stmts struct {
 
 	mu sync.RWMutex
 	m  map[string]*sql.Stmt
+
+	spare []*sql.Stmt
+
+	preparing chan struct{}
 
 	warming map[string]bool
 
@@ -24,7 +31,7 @@ type stmts struct {
 var errStmtsClosed = errors.New("sql: database is closed")
 
 func newStmts(db *sql.DB) *stmts {
-	s := &stmts{db: db, m: map[string]*sql.Stmt{}, warming: map[string]bool{}}
+	s := &stmts{db: db, m: map[string]*sql.Stmt{}, warming: map[string]bool{}, preparing: make(chan struct{}, poolSize)}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	return s
 }
@@ -50,7 +57,19 @@ func (s *stmts) warm(query string) {
 	})
 }
 
+// get returns the query's statement, preparing it on first use. No more
+// callers prepare at once than there are connections, and the ones that
+// waited look again first, so a query has at most poolSize-1 spares.
 func (s *stmts) get(ctx context.Context, query string) (*sql.Stmt, error) {
+	if st := s.cached(query); st != nil {
+		return st, nil
+	}
+	select {
+	case s.preparing <- struct{}{}:
+		defer func() { <-s.preparing }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	if st := s.cached(query); st != nil {
 		return st, nil
 	}
@@ -58,21 +77,29 @@ func (s *stmts) get(ctx context.Context, query string) (*sql.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.keep(query, st)
+}
+
+// keep makes st the query's statement, or returns the one another
+// goroutine prepared meanwhile. st is then left open until Close: closing
+// it takes the lock of its connection, which a transaction waiting for the
+// write lock can hold for up to busy_timeout.
+func (s *stmts) keep(query string, st *sql.Stmt) (*sql.Stmt, error) {
 	s.mu.Lock()
 	prev, closed := s.m[query], s.closed
-	if prev == nil && !closed {
+	switch {
+	case closed:
+	case prev != nil:
+		s.spare = append(s.spare, st)
+	default:
 		s.m[query] = st
 	}
 	s.mu.Unlock()
-	switch {
-	case closed:
+	if closed {
 		_ = st.Close()
 		return nil, errStmtsClosed
-	case prev != nil:
-		_ = st.Close()
-		return prev, nil
 	}
-	return st, nil
+	return cmp.Or(prev, st), nil
 }
 
 // ExecContext implements DBTX.
@@ -116,8 +143,8 @@ func (s *stmts) PrepareContext(ctx context.Context, query string) (*sql.Stmt, er
 func (s *stmts) Close() error {
 	s.mu.Lock()
 	s.closed = true
-	all := s.m
-	s.m = map[string]*sql.Stmt{}
+	all := slices.AppendSeq(s.spare, maps.Values(s.m))
+	s.m, s.spare = map[string]*sql.Stmt{}, nil
 	s.mu.Unlock()
 	s.stop()
 	s.warms.Wait()
