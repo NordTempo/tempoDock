@@ -295,6 +295,21 @@ func TestLogsStreamAndCancel(t *testing.T) {
 		t.Fatal("the node kept streaming after cancel")
 	}
 
+	// One that fails on the node partway says so in its last line.
+	lines, err = h.client.Logs(context.Background(), ct.ID, node.LogOptions{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rt.logs <- node.LogLine{Time: time.Now(), Stream: "stdout", Text: "last"}
+	if l := recv(t, lines); l.Text != "last" || l.Err != nil {
+		t.Fatalf("got %+v", l)
+	}
+	h.rt.logs <- node.LogLine{Err: errors.New("disk read failed")}
+	if l := recv(t, lines); l.Err == nil || !strings.Contains(l.Err.Error(), "disk read failed") {
+		t.Fatalf("got %+v, want the node's error", l)
+	}
+	waitClosed(t, lines)
+
 	// Errors before the stream opens are returned directly.
 	if _, err := h.client.Logs(context.Background(), "nope", node.LogOptions{}); !errors.Is(err, node.ErrNotFound) {
 		t.Fatalf("logs of unknown container = %v", err)
@@ -448,6 +463,9 @@ func TestDropMidCallAndReconnect(t *testing.T) {
 	// In-flight calls fail as offline, streams end, the node side is canceled.
 	if err := <-hcErr; !errors.Is(err, ErrOffline) {
 		t.Fatalf("health check during drop = %v, want ErrOffline", err)
+	}
+	if l := recv(t, lines); !errors.Is(l.Err, ErrOffline) {
+		t.Fatalf("the logs ended with %+v, want ErrOffline", l)
 	}
 	waitClosed(t, lines)
 	<-h.rt.logsEnded

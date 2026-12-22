@@ -345,6 +345,10 @@ func (c *Core) saveContainerLogs(ctx context.Context, ss svcScope, releaseID int
 	defer func() { _ = f.Close() }()
 	enc := json.NewEncoder(f)
 	for l := range lines {
+		if l.Err != nil {
+			c.log.Warn("save container logs", "release", releaseID, "err", l.Err)
+			return
+		}
 		_ = enc.Encode(apitypes.LogLine{Time: l.Time, Stream: l.Stream, Text: l.Text})
 	}
 }
@@ -408,30 +412,30 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 		return nil, notFound("release %d of %s never started a container; see its build log", rel.Number, ss)
 	}
 	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.LogLine) error) error {
-		lines, err := c.openLogs(ctx, ss, rel, live, q)
+		lines, serverID, err := c.openLogs(ctx, ss, rel, live, q)
 		if err != nil {
 			return err
 		}
 		ready()
-		return sendLogs(lines, red, q, send)
+		return c.nodeErr(serverID, sendLogs(lines, red, q, send))
 	})), nil
 }
 
-func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, live bool, q LogQuery) (<-chan node.LogLine, error) {
-	docker := func() (<-chan node.LogLine, error) {
+func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, live bool, q LogQuery) (<-chan node.LogLine, int64, error) {
+	docker := func() (<-chan node.LogLine, int64, error) {
 		if rel.ContainerID == "" {
-			return nil, node.ErrNotFound
+			return nil, 0, node.ErrNotFound
 		}
 		lines, err := c.runtime(ss.env.ServerID).Logs(ctx, rel.ContainerID, node.LogOptions{Follow: q.Follow, Tail: q.Tail, Since: q.Since})
-		return lines, c.nodeErr(ss.env.ServerID, err)
+		return lines, ss.env.ServerID, c.nodeErr(ss.env.ServerID, err)
 	}
 	if live {
-		lines, err := docker()
+		lines, serverID, err := docker()
 		switch {
 		case !errors.Is(err, node.ErrNotFound):
-			return lines, err
+			return lines, serverID, err
 		case rel.LogsServerID == nil:
-			return nil, notFound("the container of release %d of %s is gone", rel.Number, ss)
+			return nil, 0, notFound("the container of release %d of %s is gone", rel.Number, ss)
 		}
 
 	}
@@ -441,17 +445,17 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 			Service: strconv.FormatInt(ss.svc.ID, 10), Release: strconv.FormatInt(rel.ID, 10), Tail: q.Tail, Since: q.Since,
 		})
 		if !errors.Is(err, node.ErrNotFound) {
-			return lines, c.nodeErr(serverID, err)
+			return lines, serverID, c.nodeErr(serverID, err)
 		}
 	}
 	if !live {
-		if lines, err := docker(); !errors.Is(err, node.ErrNotFound) {
-			return lines, err
+		if lines, serverID, err := docker(); !errors.Is(err, node.ErrNotFound) {
+			return lines, serverID, err
 		}
 	}
 	saved, err := readSavedLogs(c.containerLogPath(rel.ID))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if saved != nil && rel.Status == string(apitypes.ReleaseFailed) {
 		saved = slices.DeleteFunc(saved, func(l apitypes.LogLine) bool { return l.Time.Before(q.Since) })
@@ -463,21 +467,26 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 			ch <- node.LogLine{Time: l.Time, Stream: l.Stream, Text: l.Text}
 		}
 		close(ch)
-		return ch, nil
+		return ch, 0, nil
 	}
 	switch {
 	case rel.ContainerID == "":
-		return nil, notFound("release %d of %s never started a container; see its build log", rel.Number, ss)
+		return nil, 0, notFound("release %d of %s never started a container; see its build log", rel.Number, ss)
 	case rel.LogsServerID != nil:
-		return nil, notFound("the logs of release %d of %s are no longer kept; [logs] keep_days and keep_mb_per_service bound them", rel.Number, ss)
+		return nil, 0, notFound("the logs of release %d of %s are no longer kept; [logs] keep_days and keep_mb_per_service bound them", rel.Number, ss)
 	}
-	return nil, notFound("the container of release %d of %s is gone and its logs weren't kept", rel.Number, ss)
+	return nil, 0, notFound("the container of release %d of %s is gone and its logs weren't kept", rel.Number, ss)
 }
 
 func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
 	batch := make([]apitypes.LogLine, 0, logSendBatch)
 	ended := false
+	var failed error
 	add := func(l node.LogLine) {
+		if l.Err != nil {
+			failed = l.Err
+			return
+		}
 		if ended = ended || !q.Until.IsZero() && !l.Time.Before(q.Until); ended {
 			return
 		}
@@ -505,6 +514,9 @@ func sendLogs(lines <-chan node.LogLine, red *redact.Redactor, q LogQuery, send 
 			if err := send(batch...); err != nil {
 				return err
 			}
+		}
+		if failed != nil && !ended {
+			return failed
 		}
 		if !open || ended {
 			return nil

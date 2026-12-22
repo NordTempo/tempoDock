@@ -444,18 +444,28 @@ func TestDeployTimeoutAndFailure(t *testing.T) {
 	}()
 	waitFor(t, func() bool { return slices.Contains(f.rt.Running(), "dock_p1_e3_s1_r2") })
 	f.rt.AddLogs("dock_p1_e3_s1_r2", "panic: DATABASE_URL is not set")
+	f.rt.FailLogs("dock_p1_e3_s1_r2", errors.New("read /var/lib/docker: input/output error"))
 	f.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
 	hold()
 	res = split(t, <-done)
 	var failed struct {
 		release
-		Logs struct{ Container []string }
+		Logs struct {
+			Container  []string
+			Incomplete string
+		}
 	}
 	res.decode(t, &failed)
 	rel = failed.release
 	if res.isError || rel.Status != "failed" || rel.Error == "" || !strings.Contains(res.summary, "don't roll back") ||
 		len(failed.Logs.Container) != 1 || !strings.HasSuffix(failed.Logs.Container[0], " panic: DATABASE_URL is not set") {
 		t.Errorf("failed deploy = %q %s", res.summary, res.json)
+	}
+	if failed.Logs.Incomplete != "internal error; see the daemon log" {
+		t.Errorf("logs that broke off = %+v", failed.Logs)
+	}
+	if logs := call(t, s, "logs", map[string]any{"service": "web", "release": rel.Number}); logs.isError || !strings.Contains(logs.summary, "1 log lines") || !strings.Contains(logs.summary, "Reading them then failed: internal error") {
+		t.Errorf("logs = %q", logs.summary)
 	}
 	det := call(t, s, "release_details", map[string]any{"service": "web"})
 	var got release

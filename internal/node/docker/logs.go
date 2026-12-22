@@ -66,11 +66,11 @@ func (r *Runtime) streamLogs(ctx context.Context, id string, opts node.LogOption
 		} else {
 			_, err = stdcopy.StdCopy(stdout, stderr, rc)
 		}
-		if err != nil {
-			return
-		}
 		if stdout.flush() == nil {
 			_ = stderr.flush()
+		}
+		if err != nil && ctx.Err() == nil {
+			_ = emit(node.LogLine{Err: fmt.Errorf("logs for container %s: %w", id, err)})
 		}
 	}()
 	return ch, nil

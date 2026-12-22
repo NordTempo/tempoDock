@@ -1,6 +1,7 @@
 package logarchive
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -156,6 +157,28 @@ func TestReadDuringAppend(t *testing.T) {
 	}
 	if got := read(t, root, q); !slices.Equal(got, want) {
 		t.Fatalf("after the appends: %d lines, want %d", len(got), len(want))
+	}
+}
+
+// A file the disk fails to read (here a directory in its place) ends with
+// the error, not as if its output were complete.
+func TestReadDiskError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "1", "2"+ext), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tail := range []int{0, maxRing + 1} {
+		ch, err := Read(context.Background(), root, node.LogArchiveQuery{Service: "1", Release: "2", Tail: tail})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []node.LogLine
+		for l := range ch {
+			got = append(got, l)
+		}
+		if len(got) != 1 || got[0].Err == nil {
+			t.Errorf("tail %d read %+v, want only the error", tail, got)
+		}
 	}
 }
 

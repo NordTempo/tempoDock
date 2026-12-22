@@ -33,6 +33,8 @@ type failureLogs struct {
 	Container []string `json:"container,omitempty"`
 
 	Build []string `json:"build,omitempty"`
+	// Incomplete says why the container's lines aren't all here.
+	Incomplete string `json:"incomplete,omitempty"`
 }
 
 func viewRelease(r apitypes.Release) releaseView {

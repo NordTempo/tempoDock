@@ -380,7 +380,8 @@ const lineBuffer = 256
 // those at or after q.Since, and of them the last q.Tail (all for 0). A
 // tail keeps only that many lines in memory while it reads. The channel
 // closes after the last line, on a damaged end of the file (the lines
-// before it are sent), or when ctx ends. No archive is node.ErrNotFound.
+// before it are sent), or when ctx ends. A file the disk fails to read ends
+// with LogLine.Err. No archive is node.ErrNotFound.
 func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node.LogLine, error) {
 	p, err := path(root, q.Service, q.Release)
 	if err != nil {
@@ -405,26 +406,32 @@ func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node
 				return false
 			}
 		}
-		if q.Tail > maxRing {
-
-			all := node.LogArchiveQuery{Since: q.Since}
-			skip := -q.Tail
-			_ = scan(f, all, func(node.LogLine) bool { skip++; return ctx.Err() == nil })
-			if _, err := f.Seek(0, io.SeekStart); err != nil {
-				return
-			}
-			_ = scan(f, all, func(l node.LogLine) bool {
-				if skip > 0 {
-					skip--
-					return true
-				}
-				return emit(l)
-			})
-			return
+		if err := readArchive(ctx, f, q, emit); err != nil {
+			emit(node.LogLine{Err: err})
 		}
-		_ = scan(f, q, emit)
 	}()
 	return ch, nil
+}
+
+func readArchive(ctx context.Context, f *os.File, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
+	if q.Tail <= maxRing {
+		return scan(f, q, emit)
+	}
+	all := node.LogArchiveQuery{Since: q.Since}
+	skip := -q.Tail
+	if err := scan(f, all, func(node.LogLine) bool { skip++; return ctx.Err() == nil }); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return scan(f, all, func(l node.LogLine) bool {
+		if skip > 0 {
+			skip--
+			return true
+		}
+		return emit(l)
+	})
 }
 
 const maxRing = 4096
@@ -432,10 +439,7 @@ const maxRing = 4096
 func scan(r io.Reader, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
 	gz, err := gzip.NewReader(bufio.NewReaderSize(r, 64<<10))
 	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		return err
+		return diskErr(err)
 	}
 	sc := bufio.NewScanner(gz)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
@@ -465,7 +469,14 @@ func scan(r io.Reader, q node.LogArchiveQuery, emit func(node.LogLine) bool) err
 			return nil
 		}
 	}
-	return sc.Err()
+	return diskErr(sc.Err())
+}
+
+func diskErr(err error) error {
+	if disk, ok := errors.AsType[*fs.PathError](err); ok {
+		return disk
+	}
+	return nil
 }
 
 func wholeLines(data []byte, atEOF bool) (int, []byte, error) {

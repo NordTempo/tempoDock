@@ -330,15 +330,15 @@ func (c *Client) HealthCheck(ctx context.Context, ct node.Container, hc node.Hea
 	return err
 }
 
-// Logs implements node.Containers. The channel also closes when the
-// connection drops; the caller can't tell that from the end of the logs.
+// Logs implements node.Containers. A connection that drops is a stream
+// that failed: its last line's Err wraps ErrOffline.
 func (c *Client) Logs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
 	s, err := c.session(ctx)
 	if err != nil {
 		return nil, err
 	}
 	req := logsRequest{ID: id, Follow: opts.Follow, Tail: opts.Tail, Since: opts.Since}
-	return streamOn(ctx, s, opLogs, req, wireLogLine.node)
+	return streamLogs(ctx, s, opLogs, req)
 }
 
 // LogsProtocol is the first protocol whose nodes keep a removed
@@ -369,7 +369,7 @@ func (c *Client) ArchivedLogs(ctx context.Context, q node.LogArchiveQuery) (<-ch
 		return nil, err
 	}
 	req := archivedLogsRequest{Service: q.Service, Release: q.Release, Tail: q.Tail, Since: q.Since}
-	return streamOn(ctx, s, opArchivedLogs, req, wireLogLine.node)
+	return streamLogs(ctx, s, opArchivedLogs, req)
 }
 
 // PruneLogs implements node.Containers.
@@ -396,7 +396,7 @@ func (c *Client) Events(ctx context.Context) (<-chan node.ContainerEvent, error)
 			if err != nil {
 				return
 			}
-			if ch, err := streamOn(ctx, s, opEvents, empty{}, wireEvent.node); err == nil {
+			if ch, err := streamOn(ctx, s, opEvents, empty{}, wireEvent.node, nil); err == nil {
 
 				if gap && !send(ctx, out, node.ContainerEvent{Action: ActionResync, Time: time.Now()}) {
 					return
@@ -694,7 +694,11 @@ func callWithLogs[R any](ctx context.Context, c *Client, op string, timeout time
 	return r, err
 }
 
-func streamOn[W, T any](ctx context.Context, s *session, op string, args any, conv func(W) T) (<-chan T, error) {
+func streamLogs(ctx context.Context, s *session, op string, args any) (<-chan node.LogLine, error) {
+	return streamOn(ctx, s, op, args, wireLogLine.node, func(err error) node.LogLine { return node.LogLine{Err: err} })
+}
+
+func streamOn[W, T any](ctx context.Context, s *session, op string, args any, conv func(W) T, failed func(error) T) (<-chan T, error) {
 	body, err := open(ctx, s, op, args, nil)
 	if err != nil {
 		return nil, err
@@ -702,7 +706,7 @@ func streamOn[W, T any](ctx context.Context, s *session, op string, args any, co
 	ch := make(chan T)
 	go func() {
 		defer close(ch)
-		_ = read(ctx, s, body, nil, func(raw json.RawMessage) error {
+		err := read(ctx, s, body, nil, func(raw json.RawMessage) error {
 			var w W
 			if err := json.Unmarshal(raw, &w); err != nil {
 				return err
@@ -712,6 +716,9 @@ func streamOn[W, T any](ctx context.Context, s *session, op string, args any, co
 			}
 			return nil
 		}, nil)
+		if err != nil && failed != nil && ctx.Err() == nil {
+			send(ctx, ch, failed(err))
+		}
 	}()
 	return ch, nil
 }
@@ -899,7 +906,7 @@ func (c *Client) TailSpool(ctx context.Context, spool node.Spool, after uint64) 
 	if err != nil {
 		return nil, err
 	}
-	return streamOn(ctx, s, opTailSpool, tailSpoolRequest{After: after, Spool: string(spool)}, wireSpoolBatch.node)
+	return streamOn(ctx, s, opTailSpool, tailSpoolRequest{After: after, Spool: string(spool)}, wireSpoolBatch.node, nil)
 }
 
 // AckSpool implements node.Analytics.

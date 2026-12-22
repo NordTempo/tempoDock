@@ -68,6 +68,9 @@ func readContainer(ctx context.Context, rt node.Runtime, id string, memoryMB int
 		return out
 	}
 	for l := range lines {
+		if l.Err != nil {
+			break
+		}
 		out.lines = append(out.lines, diagnosis.LogLine(l))
 	}
 	if n := len(out.lines); n > diagnosis.ContainerLines {

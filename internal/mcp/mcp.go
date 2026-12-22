@@ -16,6 +16,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -36,6 +37,7 @@ type Options struct {
 
 type handler struct {
 	core *core.Core
+	log  *slog.Logger
 
 	srv *mcpkit.Server[core.Actor]
 }
@@ -49,7 +51,7 @@ type orgKey struct{}
 // login` token of a user in several orgs names one in the URL:
 // /api/v1/mcp?org=<slug>.
 func Handler(c *core.Core, opts Options) http.Handler {
-	h := &handler{core: c}
+	h := &handler{core: c, log: cmp.Or(opts.Logger, slog.Default())}
 	srv := mcpkit.New(mcpkit.Options[core.Actor]{
 		Name: "tempo-dock", Title: "Tempo Dock", Version: version.Version,
 		Instructions: instructions,
