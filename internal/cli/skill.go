@@ -17,6 +17,9 @@ import (
 //go:embed SKILL.md
 var skillMarkdown string
 
+// skillPath is the skill's file in an agent's skills directory.
+var skillPath = filepath.Join("dock", "SKILL.md")
+
 // skillView is `dock skill`'s output.
 type skillView struct {
 	Markdown string `json:"markdown"`
@@ -58,9 +61,10 @@ or this machine's ` + "`dock login`" + `.`,
   dock skill install --dir .agents/skills     # Codex and others`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			path := filepath.Join(dir, "dock", "SKILL.md")
-			if err := writeSkill(path); err != nil {
-				return &output.Error{Exit: output.ExitUsage, Err: err, Hint: "Pass --dir a directory you can write to."}
+			path := filepath.Join(dir, skillPath)
+			if err := writeSkill(dir); err != nil {
+				return &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("can't write %s: %v", path, err), Err: err,
+					Hint: "Pass --dir a directory you can write to, where dock isn't a link to somewhere else."}
 			}
 			return g.io.Print(skillInstalled{Path: path}, func() error {
 				g.io.Successf("Wrote %s", path)
@@ -73,9 +77,25 @@ or this machine's ` + "`dock login`" + `.`,
 	return cmd
 }
 
-func writeSkill(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+// writeSkill replaces the skill in dir whole, and never writes outside dir
+// through a link a checkout brought along.
+func writeSkill(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(skillMarkdown), 0o644)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
+		return err
+	}
+	tmp := skillPath + ".tmp"
+	_ = root.Remove(tmp)
+	defer func() { _ = root.Remove(tmp) }()
+	if err := root.WriteFile(tmp, []byte(skillMarkdown), 0o644); err != nil {
+		return err
+	}
+	return root.Rename(tmp, skillPath)
 }

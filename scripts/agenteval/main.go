@@ -120,12 +120,12 @@ func main() {
 	if *mode == "both" {
 		modes = []Mode{ModeMCP, ModeCLI}
 	}
-	bin := *dockBin
-	if bin == "" {
-		var err error
-		if bin, err = buildDock(); err != nil {
-			fatal(err)
-		}
+	bin, err := filepath.Abs(*dockBin) // agents run it from a directory of their own
+	if *dockBin == "" {
+		bin, err = buildDock()
+	}
+	if err != nil {
+		fatal(err)
 	}
 	if *tools {
 		if err := printTools(bin, *outDir); err != nil {

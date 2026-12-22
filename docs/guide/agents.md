@@ -260,7 +260,8 @@ dock skill install --dir ~/.claude/skills  # all your projects
 
 Commit the file to share it, and run the command again after updating the
 CLI. `dock skill` prints it, for an agent that takes instructions some
-other way. It holds no server, token or names of yours; put those in the
+other way. It holds nothing of yours: the token stays in the secret store
+([step 2](#2-give-it-to-the-agent)), and what to deploy goes in the
 repository's `CLAUDE.md` or `AGENTS.md`:
 
 ```md

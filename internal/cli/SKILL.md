@@ -17,17 +17,17 @@ dock environment list -p shop --json
 dock service list -p shop -e staging --json # services with their image and state
 ```
 
-Name the target with flags on every command: `-p PROJECT -e ENVIRONMENT
--s SERVICE` (the long form is `--environment`, not `--env`). Only a
-directory set up with `dock link` can leave them out. **The commands below
-leave out these flags and `--json`; add both.**
+Name the target with flags: `-p PROJECT -e ENVIRONMENT -s SERVICE` (the
+long form is `--environment`, not `--env`). Only a directory set up with
+`dock link` can do without. **The commands below leave out these flags and
+`--json`; add both**, except a flag the comment says isn't taken.
 
 ## Ship
 
 ```sh
 dock deploy                                 # this directory's source
 dock deploy --image ghcr.io/acme/web:1.4    # an image instead; creates the service if it's new
-dock service create web --port 3000 --health-check-path /healthz # first, for a new one that needs settings
+dock service create web --port 3000 --health-check-path /healthz # first, for a new one that needs settings (no -s)
 dock status                                 # its state, releases and domains
 dock releases                               # newest first; the serving one is "active"
 dock rollback                               # to the last good release, or: dock rollback 12
@@ -39,9 +39,9 @@ dock release cancel                         # a deploy still running
 
 That `service create` deploys nothing. Commands that deploy return once the
 release is live (its health check passed) or failed, and print it: no need
-to poll or check again. Until it is live, the old release serves. To ship
-what another environment runs, deploy its release's `image_ref` as it is
-(`image_id` can't be pulled).
+to poll. Until it is live, the old release serves. To ship what another
+environment runs, deploy its release's `image_ref` as it is (`image_id`
+can't be pulled).
 
 ## Find out what's wrong
 
@@ -100,11 +100,13 @@ Errors are JSON on stderr: `{"error": {"code", "message", "hint"}}`. Follow
 | 3 | Not allowed, or not logged in. Stop and report `message` and `hint`; don't look for another credential or way around |
 | 4 | No such name. List what exists; don't create it to make this pass |
 | 5 `deploy_in_progress` | `dock release wait`, then retry |
-| 5 `environment_locked` | An admin was asked to approve it. `dock request wait <id> --timeout 2m`, again while it exits 5; approved, it runs by itself. Don't retry the change. Pass `--deploy` when staging, so one request covers both |
+| 5 `environment_locked` | An admin was asked to approve it. `dock request wait <id> --timeout 2m`, again while it exits 5; approved, it runs by itself: exit 0 means it started, so follow a deploy with `dock release wait`. Don't retry the change. Pass `--deploy` when staging, so one request covers both |
 | 6 | Build or health check failed; the old release still serves, so don't roll back. `dock diagnose`, fix, deploy again |
 | 7 | Server unreachable. Retry a few times, then report |
 | 10 | Someone canceled the deploy. Ask before deploying again |
 
+- `dock run` exits with the command's own code: without an error JSON, the
+  command ran, so read its output instead of this table.
 - `confirmation required`: pass `-y` (production data: `--confirm ENVIRONMENT`)
   only if the user asked for exactly that.
 - `--reason "why"` on a change tells the approving admin and costs nothing.

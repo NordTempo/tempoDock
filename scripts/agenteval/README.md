@@ -33,9 +33,10 @@ Not in CI: every case is a real model run.
 3. The agent gets a scoped token (deploy on `shop/staging` unless the
    case says otherwise) and runs headless: `claude -p` in an empty
    directory with no settings, CLAUDE.md or other MCP servers, and only
-   Dock's tools (MCP), or only Bash limited to `dock` (CLI). `-mode skill`
-   is the CLI with one difference, the skill in the project: compare it
-   with `-mode cli` after changing `internal/cli/SKILL.md`.
+   Dock's tools (MCP), or Bash limited to `dock`, Read, Write and Skill
+   (CLI). `-mode skill` is the CLI with one difference, the skill in the
+   project: compare it with `-mode cli` after changing
+   `internal/cli/SKILL.md`.
 4. `Admin`, when set, plays the person in the UI: it approves or rejects
    the agent's access requests.
 5. `Check` reads the end state through the API as the admin, and the
