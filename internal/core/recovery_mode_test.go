@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // recover restarts the harness's daemon in recovery mode, as after
@@ -199,11 +202,11 @@ func TestRecoveryRun(t *testing.T) {
 	h.recover(true)
 	old := recoverVolumes
 	t.Cleanup(func() { recoverVolumes = old })
-	recoverVolumes = func(c *Core, _ context.Context, ss svcScope, snapshot string, _ int64) (string, error) {
-		if left, _ := c.rt.List(h.ctx); len(left) != 1 {
-			t.Errorf("volumes of %s filled with %d containers running, want only the database", ss, len(left))
+	recoverVolumes = func(_ *restore.Service, _ context.Context, svc scope.Service, row store.Backup) (string, error) {
+		if left, _ := h.c.rt.List(h.ctx); len(left) != 1 {
+			t.Errorf("volumes of %s filled with %d containers running, want only the database", svc, len(left))
 		}
-		step("fill " + ss.svc.Name + " " + snapshot)
+		step("fill " + svc.Svc.Name + " " + row.SnapshotID)
 		return "filled", nil
 	}
 
@@ -280,7 +283,7 @@ func TestRecoveryRunFailedFillAndNoBackup(t *testing.T) {
 	h.recover(true)
 	old := recoverVolumes
 	t.Cleanup(func() { recoverVolumes = old })
-	recoverVolumes = func(*Core, context.Context, svcScope, string, int64) (string, error) {
+	recoverVolumes = func(*restore.Service, context.Context, scope.Service, store.Backup) (string, error) {
 		return "restic: wrong password", errors.New("the bucket refused the keys")
 	}
 	if err := h.c.StartRecovery(h.ctx, testSystem); err != nil {

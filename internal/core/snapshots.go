@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -762,12 +763,12 @@ func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		if !row.InPlace {
-			kept = c.restoreTargetFailed(ctx, ss, row.ToServiceID, restoreInto{id: row.ID, snapshot: true}, err)
+			kept = c.restores.Failed(ctx, ss.public(), row.ToServiceID, restore.Into{ID: row.ID, Snapshot: true}, err)
 		}
 	} else {
-		c.restoreSucceeded(ctx, ss)
+		c.restores.Succeeded(ctx, ss.public())
 		if !row.InPlace {
-			c.dataAccessAfterRestore(ctx, row.ToServiceID)
+			restoreHost{c}.DataAccess(ctx, row.ToServiceID)
 		}
 	}
 
@@ -939,7 +940,7 @@ func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
 		}
 		if !r.InPlace {
 
-			c.restoreCut(r.ServiceID, r.ToServiceID, restoreInto{id: r.ID, snapshot: true})
+			c.restores.Cut(r.ServiceID, r.ToServiceID, restore.Into{ID: r.ID, Snapshot: true})
 		}
 	}
 	return nil

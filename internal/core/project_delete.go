@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -475,7 +476,7 @@ func keptBackupNotes(rows []store.ListProjectKeptBackupsRow) []string {
 			stay = "stays"
 		}
 		notes = append(notes, fmt.Sprintf("%s %s in %s, tagged %s (manual ones with -manual added): restic with the repository password lists them (`restic snapshots --tag %s`) and removes them (`restic forget --prune ID...`)",
-			count(int(n), "backup"), stay, repoWords(repo), strings.Join(tags, ", "), strings.Join(find, " --tag ")))
+			count(int(n), "backup"), stay, restore.RepoWords(repo), strings.Join(tags, ", "), strings.Join(find, " --tag ")))
 	}
 	return notes
 }

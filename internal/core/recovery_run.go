@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -29,10 +30,9 @@ type recoveryRun struct {
 }
 
 // recoverVolumes fills a service's applied volumes from a volume backup's
-// snapshot before the service first starts, and returns the job's log:
-// ADR 0095's fillFromBackup. A variable so a test can stand in for the
-// restic job.
-var recoverVolumes = (*Core).fillFromBackup
+// snapshot before the service first starts, and returns the job's log. A
+// variable so a test can stand in for the restic job.
+var recoverVolumes = (*restore.Service).Fill
 
 // StartRecovery runs the recovery plan in the background. RecoveryReport
 // shows how it goes. One run at a time.
@@ -196,7 +196,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		}
 	}
 	restores := planned != nil && planned.State == apitypes.RecoveryRestore
-	t, isTemplate := dbtemplates.Of(ss.svc)
+	_, isTemplate := dbtemplates.Of(ss.svc)
 
 	res.Outcome = apitypes.RecoveryStarted
 	if planned != nil {
@@ -206,13 +206,15 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			res.Detail = "its backups were not in this repository (a server's local one went with the server): it starts on empty volumes"
 		}
 	}
-	var r *restore
+	var log string
+	var row store.Backup
+	ended := func(error) {}
 	if restores {
 		res.Snapshot, res.BackedUpAt = planned.Snapshot, planned.BackedUpAt
 		if !c.claims.Claim(ss.svc.ID) {
 			return fail("a backup or restore of it is already running; run the recovery again once it finished")
 		}
-		row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
+		row, err = c.store.CreateBackup(ctx, store.CreateBackupParams{
 			ServiceID: ss.svc.ID, Operation: "restore", Kind: string(planned.Kind), Trigger: "manual",
 			Repository: repository, SnapshotID: planned.Snapshot, RestoredTo: &ss.svc.ID, CreatedBy: a.Name, StartedAt: now(),
 		})
@@ -220,21 +222,17 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			c.claims.Release(ss.svc.ID)
 			return fail("record the restore: %v", err)
 		}
-		r = &restore{c: c, from: ss, to: ss, t: t, snapshot: planned.Snapshot, row: row}
+		ended = func(err error) { c.finishRecoveryRestore(ctx, ss, row, log, err) }
 
-		if !isTemplate || t.Backup == apitypes.BackupRedis {
+		if restore.FillsVolumes(planned.Kind) {
 			if err := c.volumes.LockForRestore(ctx, ss.public(), volumelocks.Restore{What: "the recovery", Watch: "`sudo dock admin recover --report`"}); err != nil {
-				c.finishRecoveryRestore(ctx, r, err)
+				ended(err)
 				return fail("%v", err)
 			}
-			if isTemplate {
-				err = r.fill(ctx)
-			} else {
-				r.log, err = recoverVolumes(c, ctx, ss, planned.Snapshot, row.ID)
-			}
+			log, err = recoverVolumes(c.restores, ctx, ss.public(), row)
 			c.volumes.Unlock(ss.svc.ID)
 			if err != nil {
-				c.finishRecoveryRestore(ctx, r, err)
+				ended(err)
 				return fail("restoring backup %s failed, so it was not started: %v", short(planned.Snapshot), err)
 			}
 		}
@@ -246,9 +244,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	done := make(chan bool, 1)
 	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, done: func(ok bool) { done <- ok }})
 	if err != nil {
-		if r != nil {
-			c.finishRecoveryRestore(ctx, r, err)
-		}
+		ended(err)
 		return fail("it couldn't be started: %v", err)
 	}
 	c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Recovering %s after the server was lost: release %d copies release %d", ss.svc.Name, rel.Number, active.Number))
@@ -261,29 +257,25 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	if !ok {
 		if queued := c.rebuildLost(ctx, ss, active, rel); queued != "" {
 
-			if r != nil {
-				c.finishRecoveryRestore(ctx, r, nil)
-			}
+			ended(nil)
 			res.Outcome, res.Detail = apitypes.RecoveryRebuilding, queued
 			return res
 		}
 		err := fmt.Errorf("release %d failed to start; `dock releases` shows why (an image that went with the server's registry needs a new deploy)", rel.Number)
-		if r != nil {
-			c.finishRecoveryRestore(ctx, r, err)
-		}
+		ended(err)
 		return fail("%v", err)
 	}
-	if r == nil {
+	if !restores {
 		return res
 	}
 
-	if isTemplate && t.Backup != apitypes.BackupRedis {
-		if err = r.load(ctx); err != nil {
-			c.finishRecoveryRestore(ctx, r, err)
+	if !restore.FillsVolumes(planned.Kind) {
+		if log, err = c.restores.Load(ctx, ss.svc.ID, row); err != nil {
+			ended(err)
 			return fail("it runs, but loading backup %s failed: %v. The load stopped there, so it may hold part of the backup; `dock backup restore` loads a backup into a new service", short(planned.Snapshot), err)
 		}
 	}
-	c.finishRecoveryRestore(ctx, r, nil)
+	ended(nil)
 	res.Outcome, res.Detail = apitypes.RecoveryRestored, ""
 	return res
 }
@@ -303,22 +295,22 @@ func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.R
 		rel.Number, shortSHA(got.Commit.SHA), conn.Repo)
 }
 
-func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error) {
-	c.claims.Release(r.from.svc.ID)
-	c.panel.Forget(r.from.svc.ID)
+func (c *Core) finishRecoveryRestore(ctx context.Context, ss svcScope, row store.Backup, log string, err error) {
+	c.claims.Release(ss.svc.ID)
+	c.panel.Forget(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
 	}
-	c.backupRun.KeepLog(ctx, r.from.svc.ID, r.row.ID, r.log)
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: new(now()), ID: r.row.ID}
+	c.backupRun.KeepLog(ctx, ss.svc.ID, row.ID, log)
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		c.audit(ctx, System, "backup.restore_failed", &r.from.project, &r.from.env, r.from.String(), fmt.Sprintf("recovery: restoring backup %s failed: %v", short(r.snapshot), err))
+		c.audit(ctx, System, "backup.restore_failed", &ss.project, &ss.env, ss.String(), fmt.Sprintf("recovery: restoring backup %s failed: %v", short(row.SnapshotID), err))
 	} else {
-		c.audit(ctx, System, "backup.restored", &r.from.project, &r.from.env, r.from.String(), fmt.Sprintf("recovery: restored backup %s into %s", short(r.snapshot), r.from.svc.Name))
+		c.audit(ctx, System, "backup.restored", &ss.project, &ss.env, ss.String(), fmt.Sprintf("recovery: restored backup %s into %s", short(row.SnapshotID), ss.svc.Name))
 	}
 	if ferr := c.store.FinishBackup(ctx, fin); ferr != nil {
-		c.log.Error("record restore", "restore", r.row.ID, "err", ferr)
+		c.log.Error("record restore", "restore", row.ID, "err", ferr)
 	}
 }
 

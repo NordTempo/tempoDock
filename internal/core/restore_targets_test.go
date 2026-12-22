@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -89,7 +90,7 @@ func TestFailedRestoreFreesItsName(t *testing.T) {
 
 	// Whoever reads "failed" finds the target archived under its other
 	// name, refused as what references switch to, and an alert open.
-	kept := ServiceRef{db.Project, db.Environment, failedTargetName("db-restored", restoreInto{id: res.Restore.ID})}
+	kept := ServiceRef{db.Project, db.Environment, restore.Into{ID: res.Restore.ID}.FailedName("db-restored")}
 	if kept.Service != "db-restored-failed-"+itoa(res.Restore.ID) {
 		t.Fatalf("the failed target's name = %s", kept.Service)
 	}
@@ -233,7 +234,7 @@ func TestFailedDrillTargetIsLeftToItsDrill(t *testing.T) {
 	dev := h.user("dev@x", apitypes.ScopeAdmin)
 	var res apitypes.RestoreResult
 	h.untilFree(func() (err error) {
-		res, err = h.c.RestoreBackup(h.ctx, dev, db, apitypes.RestoreBackupRequest{Snapshot: "dddd4444dddd4444", As: "db" + drillSuffix})
+		res, err = h.c.RestoreBackup(h.ctx, dev, db, apitypes.RestoreBackupRequest{Snapshot: "dddd4444dddd4444", As: "db" + restore.DrillSuffix})
 		return err
 	})
 	if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupFailed {
