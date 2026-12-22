@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -301,7 +303,7 @@ func (c *Core) gitAppPullRequest(ctx context.Context, body []byte) (string, erro
 		return "", err
 	}
 	if !slices.Contains(previewActions, p.Action) {
-		return fmt.Sprintf("ignored: pull request %s", cleanLine(p.Action, 40)), nil
+		return fmt.Sprintf("ignored: pull request %s", oneline.Clean(p.Action, 40)), nil
 	}
 	if err := c.adoptAppConnections(ctx, p.Repository.ID, p.Installation.ID); err != nil {
 		return "", err
@@ -319,10 +321,10 @@ func (c *Core) gitHookPullRequest(ctx context.Context, conn store.GitConnection,
 		return "", err
 	}
 	if !slices.Contains(previewActions, p.Action) {
-		return fmt.Sprintf("ignored: pull request %s", cleanLine(p.Action, 40)), nil
+		return fmt.Sprintf("ignored: pull request %s", oneline.Clean(p.Action, 40)), nil
 	}
 	if !strings.EqualFold(p.Repository.FullName, conn.Repo) {
-		return fmt.Sprintf("ignored: pull request in %s, connected to %s", cleanLine(p.Repository.FullName, 140), conn.Repo), nil
+		return fmt.Sprintf("ignored: pull request in %s, connected to %s", oneline.Clean(p.Repository.FullName, 140), conn.Repo), nil
 	}
 	ok, err := c.previewHook(ctx, conn, p.Number)
 	if err != nil || !ok {
@@ -355,7 +357,7 @@ func (c *Core) previewHook(ctx context.Context, conn store.GitConnection, number
 
 func (c *Core) previewDeliveries(ctx context.Context, conns []store.GitConnection, p pullRequestPayload) (string, error) {
 	if len(conns) == 0 {
-		return "ignored: no project previews pull requests of " + cleanLine(p.Repository.FullName, 140), nil
+		return "ignored: no project previews pull requests of " + oneline.Clean(p.Repository.FullName, 140), nil
 	}
 	seen := map[int64]bool{}
 	var msgs []string
@@ -441,7 +443,7 @@ func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, e
 		return pr + ": ignored, previews are off for " + repo, nil
 	}
 	if baseID == 0 {
-		return fmt.Sprintf("%s: ignored, it merges into %s and the services previewing %s deploy %s", pr, cleanLine(ev.PullRequest.Base.Ref, 100), repo,
+		return fmt.Sprintf("%s: ignored, it merges into %s and the services previewing %s deploy %s", pr, oneline.Clean(ev.PullRequest.Base.Ref, 100), repo,
 			strings.Join(slices.Compact(slices.Sorted(slices.Values(branches))), ", ")), nil
 	}
 	base, err := c.store.GetEnvironment(ctx, baseID)
@@ -468,12 +470,12 @@ func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, e
 		return pr + ": ignored, previews are off for " + repo, nil
 	}
 	sha := ev.PullRequest.Head.SHA
-	if !shaRe.MatchString(sha) {
+	if !repohost.ValidSHA(sha) {
 		return pr + ": ignored, no valid head commit", nil
 	}
 	head := previewHead{
-		title: cleanLine(ev.PullRequest.Title, 200), author: loginOf(ev.PullRequest.User.Login), url: pullURL(repo, ev.Number),
-		branch: cleanLine(ev.PullRequest.Head.Ref, 255), sha: sha, fork: ev.fork(), updated: ev.PullRequest.UpdatedAt,
+		title: oneline.Clean(ev.PullRequest.Title, 200), author: loginOf(ev.PullRequest.User.Login), url: pullURL(repo, ev.Number),
+		branch: oneline.Clean(ev.PullRequest.Head.Ref, 255), sha: sha, fork: ev.fork(), updated: ev.PullRequest.UpdatedAt,
 	}
 	if head.fork {
 		head.branch = fmt.Sprintf("pull/%d/head", ev.Number)
@@ -566,7 +568,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		if pv, err = q.CreatePreview(ctx, store.CreatePreviewParams{
 			ProjectID: p.ID, EnvironmentID: e.ID, BaseEnvironmentID: base.env.ID, Repo: repo, Number: number, Title: head.title, Author: head.author, HtmlUrl: head.url,
 			HeadBranch: head.branch, HeadSha: head.sha, Fork: head.fork, PrUpdatedAt: head.updated,
-			LastEvent: "created for " + shortSHA(head.sha), CreatedAt: t, UpdatedAt: t,
+			LastEvent: "created for " + repohost.ShortSHA(head.sha), CreatedAt: t, UpdatedAt: t,
 		}); err != nil {
 			return err
 		}
@@ -603,7 +605,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		return "", err
 	}
 	c.reloadSleep(ctx)
-	summary := fmt.Sprintf("preview of %s#%d (%s) at %s: %s", repo, number, head.title, shortSHA(head.sha), cloneSummary(base, apitypes.CloneResult{
+	summary := fmt.Sprintf("preview of %s#%d (%s) at %s: %s", repo, number, head.title, repohost.ShortSHA(head.sha), cloneSummary(base, apitypes.CloneResult{
 		Environment: apitypes.Environment{Kind: apitypes.EnvironmentKind(dst.env.Kind)}, Services: clone.Services, Variables: clone.Variables, Volumes: clone.Volumes,
 		Generated: clone.Generated, Skipped: clone.Skipped, SourceKind: apitypes.EnvironmentKind(base.env.Kind),
 	}))
@@ -624,7 +626,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		})
 		c.startPreviewData(a, base, dst, pv, plans, rest, conns)
 		c.refreshPreview(pv.ID)
-		return fmt.Sprintf("%s: preview %s created for %s", pr, name, shortSHA(head.sha)), nil
+		return fmt.Sprintf("%s: preview %s created for %s", pr, name, repohost.ShortSHA(head.sha)), nil
 	}
 	if len(copied) > 0 {
 		if _, err := c.copyImages(ctx, a, base, dst, copied); err != nil {
@@ -635,7 +637,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		c.kickGit(conn.ServiceID, true)
 	}
 	c.refreshPreview(pv.ID)
-	return fmt.Sprintf("%s: preview %s created for %s", pr, name, shortSHA(head.sha)), nil
+	return fmt.Sprintf("%s: preview %s created for %s", pr, name, repohost.ShortSHA(head.sha)), nil
 }
 
 func (c *Core) previewName(ctx context.Context, p store.Project, number int64) (string, error) {
@@ -723,7 +725,7 @@ func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store
 		return "", err
 	}
 	if pv.HeadSha == head.sha {
-		return fmt.Sprintf("%s: preview %s already has %s", pr, es.env.Name, shortSHA(head.sha)), nil
+		return fmt.Sprintf("%s: preview %s already has %s", pr, es.env.Name, repohost.ShortSHA(head.sha)), nil
 	}
 	conns, err := c.store.ListEnvGitConnections(ctx, es.env.ID)
 	if err != nil {
@@ -735,13 +737,13 @@ func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store
 		}); err != nil {
 			return "", err
 		}
-		c.gitEvent(conn.ID, fmt.Sprintf("pull request #%d %s: queued", pv.Number, shortSHA(head.sha)))
+		c.gitEvent(conn.ID, fmt.Sprintf("pull request #%d %s: queued", pv.Number, repohost.ShortSHA(head.sha)))
 		c.kickGit(conn.ServiceID, true)
 	}
-	c.setPreviewEvent(pv.ID, "updated to "+shortSHA(head.sha))
-	c.audit(ctx, a, "preview.update", &es.project, &es.env, es.String(), fmt.Sprintf("preview of %s#%d now at %s", pv.Repo, pv.Number, shortSHA(head.sha)))
+	c.setPreviewEvent(pv.ID, "updated to "+repohost.ShortSHA(head.sha))
+	c.audit(ctx, a, "preview.update", &es.project, &es.env, es.String(), fmt.Sprintf("preview of %s#%d now at %s", pv.Repo, pv.Number, repohost.ShortSHA(head.sha)))
 	c.refreshPreview(pv.ID)
-	return fmt.Sprintf("%s: preview %s updated to %s", pr, es.env.Name, shortSHA(head.sha)), nil
+	return fmt.Sprintf("%s: preview %s updated to %s", pr, es.env.Name, repohost.ShortSHA(head.sha)), nil
 }
 
 func (c *Core) closePreview(ctx context.Context, a Actor, es envScope, pv store.Preview, updated time.Time, why string) (bool, error) {
@@ -948,7 +950,7 @@ func (c *Core) resumePreviews(ctx context.Context) error {
 }
 
 func (c *Core) setPreviewEvent(id int64, msg string) {
-	if err := c.store.SetPreviewEvent(c.ctx, store.SetPreviewEventParams{LastEvent: cleanLine(msg, 500), UpdatedAt: now(), ID: id}); err != nil {
+	if err := c.store.SetPreviewEvent(c.ctx, store.SetPreviewEventParams{LastEvent: oneline.Clean(msg, 500), UpdatedAt: now(), ID: id}); err != nil {
 		c.log.Error("record preview event", "err", err)
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -41,7 +43,12 @@ const gitHookPath = "/hooks/github/"
 // a name that doesn't say GitHub.
 const hostHookPath = "/hooks/git/"
 
-const gitRetryDelay = 10 * time.Second
+const (
+	gitRetryDelay = 10 * time.Second
+
+	// gitFetchTimeout bounds reading a commit's archive.
+	gitFetchTimeout = 10 * time.Minute
+)
 
 type gitState struct {
 	mu      sync.Mutex
@@ -52,7 +59,7 @@ type gitState struct {
 	limit    *httpkit.Limiter
 	appLimit *httpkit.Limiter
 	badLimit *httpkit.Limiter
-	github   githubClient
+	github   repohost.GitHub
 	app      githubAppState
 	// hosts guards hostClient, which reads GitLab and Gitea hosts.
 	hosts      egress.Guard
@@ -69,7 +76,7 @@ type gitWorker struct {
 	cancel context.CancelFunc
 }
 
-func newGitState(api string) gitState {
+func newGitState() gitState {
 	return gitState{
 		workers:    map[int64]*gitWorker{},
 		statusTail: map[int64]chan struct{}{},
@@ -77,7 +84,6 @@ func newGitState(api string) gitState {
 		limit:    httpkit.NewLimiter(30, 2*time.Second),
 		appLimit: httpkit.NewLimiter(120, 500*time.Millisecond),
 		badLimit: httpkit.NewLimiter(10, 6*time.Second),
-		github:   newGitHubClient(api),
 		app:      newGitHubAppState(),
 	}
 }
@@ -86,7 +92,6 @@ var (
 	repoRe   = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`)
 	branchRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 	dirRe    = regexp.MustCompile(`^[A-Za-z0-9._ @+-]+(/[A-Za-z0-9._ @+-]+)*$`)
-	shaRe    = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 func validGitTarget(repo, branch, dir string) (string, string, string, error) {
@@ -231,7 +236,7 @@ func (c *Core) GitConnect(ctx context.Context, a Actor, ref ServiceRef, req apit
 
 type appRepoTarget struct {
 	installationID int64
-	repo           githubRepo
+	repo           repohost.Repo
 
 	branch string
 }
@@ -547,7 +552,7 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
-	commit, err := c.hostOf(conn).commit(ctx, conn.Repo, at, cred)
+	commit, err := c.hostOf(conn).Commit(ctx, conn.Repo, at, cred)
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
@@ -560,8 +565,8 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	if err := c.store.DeleteGitSkip(ctx, store.DeleteGitSkipParams{ConnectionID: conn.ID, Sha: commit.SHA}); err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
-	c.gitEvent(conn.ID, fmt.Sprintf("deploy %s by %s: queued", shortSHA(commit.SHA), a.Name))
-	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", shortSHA(commit.SHA), commit.Message, conn.Repo))
+	c.gitEvent(conn.ID, fmt.Sprintf("deploy %s by %s: queued", repohost.ShortSHA(commit.SHA), a.Name))
+	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", repohost.ShortSHA(commit.SHA), commit.Message, conn.Repo))
 	c.kickGit(ss.svc.ID, true)
 	return apitypes.GitDeployResult{Commit: commit}, nil
 }
@@ -583,7 +588,7 @@ func (c *Core) gitEventIn(ss *svcScope, connID int64, msg string) {
 	c.git.eventMu.Lock()
 	defer c.git.eventMu.Unlock()
 	t := now()
-	conn, err := c.store.SetGitLastEvent(c.ctx, store.SetGitLastEventParams{LastEvent: cleanLine(msg, 500), LastEventAt: &t, ID: connID})
+	conn, err := c.store.SetGitLastEvent(c.ctx, store.SetGitLastEventParams{LastEvent: oneline.Clean(msg, 500), LastEventAt: &t, ID: connID})
 	if err != nil {
 		c.log.Error("record git event", "err", err)
 		return
@@ -599,8 +604,6 @@ func (c *Core) gitEventIn(ss *svcScope, connID int64, msg string) {
 	gc := c.toGitConnection(conn)
 	c.publish(*ss, apitypes.Event{Type: apitypes.EventGit, Git: &gc})
 }
-
-func shortSHA(sha string) string { return sha[:min(7, len(sha))] }
 
 func commitOf(r store.Release) *apitypes.Commit {
 	if r.CommitSha == "" {
@@ -697,14 +700,14 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return gitDone
 	}
 	if ss.svc.ArchivedAt != nil {
-		return finish(fmt.Sprintf("push %s: not deployed, the service is archived", shortSHA(sha)))
+		return finish(fmt.Sprintf("push %s: not deployed, the service is archived", repohost.ShortSHA(sha)))
 	}
 	if _, err := c.store.GetInFlightRelease(ctx, serviceID); err == nil {
 		return gitDone
 	}
 	if !conn.PendingForce {
 		if active, err := c.store.GetActiveRelease(ctx, serviceID); err == nil && active.CommitSha == sha {
-			return finish(fmt.Sprintf("push %s: already live in release %d", shortSHA(sha), active.Number))
+			return finish(fmt.Sprintf("push %s: already live in release %d", repohost.ShortSHA(sha), active.Number))
 		}
 	}
 	// A push waits for an approver only in an environment locked for
@@ -719,17 +722,17 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		if conn.PostStatus {
 			c.postGitStatus(ss, conn, store.Release{}, "pending", fmt.Sprintf("Waiting for approval in Dock (access request #%d)", id))
 		}
-		return finish(fmt.Sprintf("push %s: %s is locked; waits for approval as access request #%d", shortSHA(sha), ss.envScope, id))
+		return finish(fmt.Sprintf("push %s: %s is locked; waits for approval as access request #%d", repohost.ShortSHA(sha), ss.envScope, id))
 	}
 	cred, err := c.gitCred(ctx, ss, conn)
 	if err != nil {
 		if ctx.Err() != nil {
 			return gitDone
 		}
-		return finish(fmt.Sprintf("push %s: not deployed: %s", shortSHA(sha), c.errorLine(err)))
+		return finish(fmt.Sprintf("push %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
 	}
 
-	fctx, cancel := context.WithTimeout(ctx, githubFetchTimeout)
+	fctx, cancel := context.WithTimeout(ctx, gitFetchTimeout)
 	defer cancel()
 	c.git.mu.Lock()
 	w.sha, w.cancel = sha, cancel
@@ -751,7 +754,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return gitAgain
 	}
 	actor := Actor{Kind: "system", Name: conn.PendingBy, Scope: apitypes.ScopeDeploy}
-	open := func() (io.ReadCloser, error) { return c.hostOf(conn).tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
+	open := func() (io.ReadCloser, error) { return c.hostOf(conn).Tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
 
 	rel, err := caught(c.log, "deploying a push", func() (store.Release, error) {
 		return c.deploySource(fctx, actor, ss, open, int64(c.cfg.MaxUploadMB)<<20, commit)
@@ -763,7 +766,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 			c.log.Error("clear queued push", "service", serviceID, "err", err)
 		}
 		c.audit(ctx, actor, "release.deploy", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("release %d from %s %s (%s@%s)", rel.Number, shortSHA(sha), commit.Message, conn.Repo, conn.Branch))
+			fmt.Sprintf("release %d from %s %s (%s@%s)", rel.Number, repohost.ShortSHA(sha), commit.Message, conn.Repo, conn.Branch))
 		return gitDone
 	case ctx.Err() != nil:
 		return gitDone
@@ -778,7 +781,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	if conn.PostStatus {
 		c.postGitStatus(ss, conn, store.Release{}, "error", c.errorLine(err))
 	}
-	return finish(fmt.Sprintf("push %s: not deployed: %s", shortSHA(sha), c.errorLine(err)))
+	return finish(fmt.Sprintf("push %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
 }
 
 func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {
@@ -805,7 +808,7 @@ func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {
 		return
 	}
 	if n == 1 {
-		c.gitEvent(conn.ID, fmt.Sprintf("push %s: release %d", shortSHA(rel.CommitSha), rel.Number))
+		c.gitEvent(conn.ID, fmt.Sprintf("push %s: release %d", repohost.ShortSHA(rel.CommitSha), rel.Number))
 	}
 }
 
@@ -860,7 +863,7 @@ func (c *Core) postGitStatus(ss svcScope, conn store.GitConnection, rel store.Re
 	if sha == "" {
 		sha = conn.PendingSha
 	}
-	st := githubStatus{State: state, Description: desc, Context: "dock/" + ss.String()}
+	st := repohost.Status{State: state, Description: desc, Context: "dock/" + ss.String()}
 
 	if ui := c.uiURL(); ui != "" && rel.Number != 0 {
 		if org, err := c.store.GetOrg(c.ctx, ss.project.OrgID); err == nil {
@@ -890,14 +893,14 @@ func (c *Core) postGitStatus(ss svcScope, conn store.GitConnection, rel store.Re
 				return
 			}
 		}
-		ctx, cancel := context.WithTimeout(c.ctx, githubCallTimeout)
+		ctx, cancel := context.WithTimeout(c.ctx, repohost.CallTimeout)
 		defer cancel()
 		cred, err := c.gitCred(ctx, ss, conn)
 		if err == nil {
-			err = c.hostOf(conn).status(ctx, conn.Repo, sha, cred, st)
+			err = c.hostOf(conn).Status(ctx, conn.Repo, sha, cred, st)
 		}
 		if err != nil {
-			c.log.Warn("post commit status", "service", ss.String(), "commit", shortSHA(sha), "err", err)
+			c.log.Warn("post commit status", "service", ss.String(), "commit", repohost.ShortSHA(sha), "err", err)
 		}
 	})
 }

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -103,7 +104,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		}})
 	})
 	mux.HandleFunc("POST /repos/acme/shop/statuses/{sha}", func(w http.ResponseWriter, r *http.Request) {
-		var st githubStatus
+		var st repohost.Status
 		_ = json.NewDecoder(r.Body).Decode(&st)
 		g.mu.Lock()
 		slow := g.slowPending
@@ -709,44 +710,6 @@ func TestGitHookRoute(t *testing.T) {
 	}
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "hooks.example.com"}); CodeOf(err) != apitypes.CodeHostnameTaken {
 		t.Fatalf("add webhook host as a domain: %v", err)
-	}
-}
-
-func TestRerootTar(t *testing.T) {
-	var src bytes.Buffer
-	tw := tar.NewWriter(&src)
-	for _, name := range []string{"o-r-1/", "o-r-1/a/", "o-r-1/a/x", "o-r-1/ab/y", "o-r-1/z"} {
-		typ := byte(tar.TypeReg)
-		if strings.HasSuffix(name, "/") {
-			typ = tar.TypeDir
-		}
-		_ = tw.WriteHeader(&tar.Header{Name: name, Typeflag: typ, Mode: 0o644})
-	}
-	_ = tw.WriteHeader(&tar.Header{Name: "o-r-1/a/l", Typeflag: tar.TypeLink, Linkname: "o-r-1/a/x"})
-	_ = tw.Close()
-	names := func(dir string) ([]string, error) {
-		var out bytes.Buffer
-		if err := rerootTar(tar.NewReader(bytes.NewReader(src.Bytes())), &out, dir); err != nil {
-			return nil, err
-		}
-		var got []string
-		tr := tar.NewReader(&out)
-		for {
-			h, err := tr.Next()
-			if err != nil {
-				return got, nil
-			}
-			got = append(got, h.Name+">"+h.Linkname)
-		}
-	}
-	if got, _ := names(""); !slices.Equal(got, []string{"a/>", "a/x>", "ab/y>", "z>", "a/l>a/x"}) {
-		t.Fatalf("root: %q", got)
-	}
-	if got, _ := names("a"); !slices.Equal(got, []string{"x>", "l>x"}) {
-		t.Fatalf("dir a: %q", got)
-	}
-	if _, err := names("nope"); CodeOf(err) != apitypes.CodeValidation {
-		t.Fatalf("missing dir: %v", err)
 	}
 }
 

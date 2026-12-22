@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/dbcopy"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -488,7 +489,7 @@ func (pc *previewCopy) stop(ctx context.Context) error {
 
 func (pc *previewCopy) step(ctx context.Context, msg string) {
 	c := pc.c
-	if err := c.store.SetPreviewDataMessage(ctx, store.SetPreviewDataMessageParams{Message: cleanLine(msg, 500), ServiceID: pc.to.svc.ID}); err != nil {
+	if err := c.store.SetPreviewDataMessage(ctx, store.SetPreviewDataMessageParams{Message: oneline.Clean(msg, 500), ServiceID: pc.to.svc.ID}); err != nil {
 		c.log.Error("record a preview copy's step", "service", pc.to.String(), "err", err)
 	}
 	c.setPreviewEvent(pc.pv.ID, pc.to.svc.Name+": "+msg)
@@ -508,7 +509,7 @@ func (pc *previewCopy) finish(ctx context.Context, err error) {
 		status, msg = apitypes.PreviewDataStartedEmpty, "started empty: "+c.errorLine(err)
 	}
 	if ferr := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{
-		Status: string(status), Message: cleanLine(msg, 500), Bytes: pc.stats.Bytes,
+		Status: string(status), Message: oneline.Clean(msg, 500), Bytes: pc.stats.Bytes,
 		MaskedTables: int64(pc.stats.Tables), MaskedColumns: int64(pc.stats.Columns), FinishedAt: new(now()), ServiceID: pc.to.svc.ID,
 	}); ferr != nil {
 		c.log.Error("record a preview copy", "service", pc.to.String(), "err", ferr)
@@ -762,7 +763,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 		if _, err := c.emptyPreviewDB(ctx, ss); err != nil {
 			msg += "; emptying it failed (" + c.errorLine(err) + ")"
 		}
-		if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: cleanLine(msg, 500), FinishedAt: new(now()), ServiceID: r.ServiceID}); err != nil {
+		if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: oneline.Clean(msg, 500), FinishedAt: new(now()), ServiceID: r.ServiceID}); err != nil {
 			return err
 		}
 		c.setPreviewEvent(r.PreviewID, ss.svc.Name+": "+msg)

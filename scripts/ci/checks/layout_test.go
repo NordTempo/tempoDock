@@ -11,7 +11,7 @@ import (
 
 // coreRootFiles is how many non-test Go files internal/core holds beside
 // its feature packages. It only goes down.
-const coreRootFiles = 187
+const coreRootFiles = 184
 
 // TestCoreGrowsInFeaturePackages fails when a Go file is added to
 // internal/core itself, and asks for the count to be lowered when one

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -94,7 +95,7 @@ func newFakeForge(t *testing.T) *fakeForge {
 	})
 	mux.HandleFunc("GET /api/v1/repos/acme/shop/archive/{file}", func(w http.ResponseWriter, r *http.Request) { archive(w, "shop/") })
 	mux.HandleFunc("POST /api/v1/repos/acme/shop/statuses/{sha}", func(w http.ResponseWriter, r *http.Request) {
-		var st githubStatus
+		var st repohost.Status
 		_ = json.NewDecoder(r.Body).Decode(&st)
 		status(r, st.State+" "+st.Context)
 	})
@@ -199,23 +200,6 @@ func TestGitHostDeliveryPerConnection(t *testing.T) {
 		msg, err := h.c.GitWebhook(h.ctx, d)
 		if want := i < 2; err != nil || (msg == "push aaaaaaa: queued") != want {
 			t.Fatalf("delivery %d: %q, %v", i, msg, err)
-		}
-	}
-}
-
-// A redirect keeps the token only on the scheme and host it was meant for.
-func TestKeepAuthOnOrigin(t *testing.T) {
-	first, _ := http.NewRequest(http.MethodGet, "https://git.example.com/api/v4/x", nil)
-	for target, keep := range map[string]bool{
-		"https://git.example.com/other":       true,
-		"http://git.example.com/other":        false,
-		"https://cdn.git.example.com/archive": false,
-		"https://storage.example.net/archive": false,
-	} {
-		req, _ := http.NewRequest(http.MethodGet, target, nil)
-		req.Header.Set("Authorization", "Bearer t")
-		if err := keepAuthOnOrigin(req, []*http.Request{first}); err != nil || (req.Header.Get("Authorization") != "") != keep {
-			t.Errorf("%s: auth %q, %v", target, req.Header.Get("Authorization"), err)
 		}
 	}
 }

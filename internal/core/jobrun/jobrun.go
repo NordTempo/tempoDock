@@ -15,8 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -148,7 +148,7 @@ func (r *Runner) network() string {
 
 // Output is the line of a job's output worth showing: its error, cut
 // to fit.
-func Output(out string) string { return cleanLine(restic.ErrorText(out), 2048) }
+func Output(out string) string { return oneline.Clean(restic.ErrorText(out), 2048) }
 
 // WithOutput is Output after a colon, to end a sentence with; empty when
 // the job said nothing worth showing.
@@ -157,20 +157,6 @@ func WithOutput(out string) string {
 		return ": " + text
 	}
 	return ""
-}
-
-func cleanLine(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > limit {
-		return string(r[:limit-1]) + "…"
-	}
-	return s
 }
 
 const (

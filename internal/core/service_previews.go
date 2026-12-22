@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,7 +77,7 @@ func (c *Core) previewTouches(ctx context.Context, base envScope, matched []stor
 	if err != nil {
 		return "", true
 	}
-	files, ok := c.git.github.changedFiles(ctx, matched[0].Repo, ev.PullRequest.Base.Ref, ev.PullRequest.Head.SHA, cred)
+	files, ok := c.git.github.ChangedFiles(ctx, matched[0].Repo, ev.PullRequest.Base.Ref, ev.PullRequest.Head.SHA, cred)
 	if !ok {
 		return "", true
 	}
@@ -89,31 +88,6 @@ func (c *Core) previewTouches(ctx context.Context, base envScope, matched []stor
 		}
 	}
 	return strings.Join(watched, " or "), false
-}
-
-const maxCompareFiles = 300
-
-func (g githubClient) changedFiles(ctx context.Context, repo, baseRef, head string, cred githubCred) ([]string, bool) {
-	var out struct {
-		Files *[]struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		} `json:"files"`
-	}
-	if err := g.call(ctx, http.MethodGet, "/repos/"+repo+"/compare/"+escapePath(baseRef)+"..."+head, cred, "the changes of "+shortSHA(head)+" in "+repo, &out); err != nil {
-		return nil, false
-	}
-	if out.Files == nil || len(*out.Files) >= maxCompareFiles {
-		return nil, false
-	}
-	var files []string
-	for _, f := range *out.Files {
-		files = append(files, f.Filename)
-		if f.PreviousFilename != "" {
-			files = append(files, f.PreviousFilename)
-		}
-	}
-	return files, true
 }
 
 // GetPreviews returns a project's previews: the services with preview

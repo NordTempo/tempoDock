@@ -47,6 +47,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
@@ -431,7 +432,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		drains:          newServerDrainState(),
 		drain:           DefaultCutoverDrain,
 		data:            o.DataEngines,
-		git:             newGitState(o.GitHubAPI),
+		git:             newGitState(),
 		previews:        newPreviewState(),
 		cf:              newCFState(o.CloudflareAPI),
 		wild:            newWildState(),
@@ -453,7 +454,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	}
 	c.pulls.What, c.pulls.Private, c.pulls.Allow = "image pulls", true, o.Config.Network.AllowPrivate
 	c.git.hosts.What, c.git.hosts.Private, c.git.hosts.Allow = "git hosts", true, o.Config.Network.AllowPrivate
-	c.git.hostClient = newHostClient(&c.git.hosts)
+	c.git.github = repohost.NewGitHub(c.repoDeps(), o.GitHubAPI)
+	c.git.hostClient = repohost.HTTPClient(&c.git.hosts)
 	if c.lookupIP == nil {
 		c.lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)

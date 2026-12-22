@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -98,7 +99,7 @@ func (c *Core) shownCommand(rel store.Release, cmd string, limit int) string {
 	if masked, ok := red.Line(cmd); ok {
 		cmd = masked
 	}
-	return cleanLine(cmd, limit)
+	return oneline.Clean(cmd, limit)
 }
 
 // newRedactor masks the values of a service's variables, not those the

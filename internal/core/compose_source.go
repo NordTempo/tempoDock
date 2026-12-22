@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -188,7 +190,7 @@ func (c *Core) syncCompose(ctx context.Context, es envScope, row store.ComposeSo
 	}
 	out.Source = toComposeSource(es, stored)
 	c.audit(ctx, c.composeActor(es, row, by), "compose.sync", &es.project, &es.env, es.String(),
-		fmt.Sprintf("Compose file at %s: %s", shortSHA(commit.SHA), summary))
+		fmt.Sprintf("Compose file at %s: %s", repohost.ShortSHA(commit.SHA), summary))
 	return out
 }
 
@@ -198,19 +200,19 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 		reads = nil
 	}
 	fail := func(commit apitypes.Commit, err error) (apitypes.Commit, []string, apitypes.ComposeOutcome, string) {
-		return commit, reads, apitypes.ComposeFailed, cleanLine(c.errorLine(err), 300)
+		return commit, reads, apitypes.ComposeFailed, oneline.Clean(c.errorLine(err), 300)
 	}
 	cred, err := c.installationCred(ctx, es.project.OrgID, row.InstallationID, row.Repo)
 	if err != nil {
 		return fail(apitypes.Commit{}, err)
 	}
-	commit, err := c.git.github.commit(ctx, row.Repo, ref, cred)
+	commit, err := c.git.github.Commit(ctx, row.Repo, ref, cred)
 	if err != nil {
 		return fail(apitypes.Commit{}, err)
 	}
-	b, err := c.git.github.file(ctx, row.Repo, commit.SHA, row.Path, cred, maxComposeSize)
+	b, err := c.git.github.File(ctx, row.Repo, commit.SHA, row.Path, cred, maxComposeSize)
 	if CodeOf(err) == apitypes.CodeNotFound {
-		return fail(commit, notFound("%s isn't in %s at %s; follow its new path with `dock compose follow %s --path PATH`", row.Path, row.Repo, shortSHA(commit.SHA), row.Repo))
+		return fail(commit, notFound("%s isn't in %s at %s; follow its new path with `dock compose follow %s --path PATH`", row.Path, row.Repo, repohost.ShortSHA(commit.SHA), row.Repo))
 	}
 	if err != nil {
 		return fail(commit, err)
@@ -229,7 +231,7 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 		}
 
 		reads = append(reads, full)
-		f, err := c.git.github.file(ctx, row.Repo, commit.SHA, full, cred, maxComposeSize)
+		f, err := c.git.github.File(ctx, row.Repo, commit.SHA, full, cred, maxComposeSize)
 		if CodeOf(err) == apitypes.CodeNotFound {
 			return nil
 		}
@@ -256,7 +258,7 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 	}
 	out.Warnings = conv.Warnings
 	for _, name := range conv.MissingFiles {
-		out.Warnings = append(out.Warnings, apitypes.ComposeWarning{Key: name, Message: fmt.Sprintf("%s isn't in the repository at %s; its variables are left out", path.Join(dir, name), shortSHA(commit.SHA))})
+		out.Warnings = append(out.Warnings, apitypes.ComposeWarning{Key: name, Message: fmt.Sprintf("%s isn't in the repository at %s; its variables are left out", path.Join(dir, name), repohost.ShortSHA(commit.SHA))})
 	}
 
 	actor := c.composeActor(es, row, by)
@@ -287,10 +289,10 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 	}
 	applied, err := c.ApplyChanges(ctx, actor, EnvRef{es.project.Name, es.env.Name})
 	if err != nil {
-		return commit, reads, apitypes.ComposeStaged, summary + "; applying failed: " + cleanLine(c.errorLine(err), 200)
+		return commit, reads, apitypes.ComposeStaged, summary + "; applying failed: " + oneline.Clean(c.errorLine(err), 200)
 	}
 	if len(applied.Failed) > 0 {
-		summary += "; still staged: " + cleanLine(strings.Join(applied.Failed, "; "), 200)
+		summary += "; still staged: " + oneline.Clean(strings.Join(applied.Failed, "; "), 200)
 	}
 	if len(applied.Skipped) > 0 {
 		summary += "; " + strings.Join(applied.Skipped, ", ") + " picks it up with its next release (one was deploying)"
@@ -363,25 +365,25 @@ func (c *Core) composeActor(es envScope, row store.ComposeSource, by string) Act
 	return Actor{Kind: "system", Name: by, Scope: scope, ProjectID: es.project.ID, EnvironmentID: es.env.ID}.InOrg(es.project.OrgID)
 }
 
-func (c *Core) installationCred(ctx context.Context, org, id int64, repo string) (githubCred, error) {
+func (c *Core) installationCred(ctx context.Context, org, id int64, repo string) (repohost.Cred, error) {
 	inst, err := c.store.GetGitHubInstallation(ctx, id)
 	if err != nil && !store.IsNotFound(err) {
-		return githubCred{}, err
+		return repohost.Cred{}, err
 	}
 	if err != nil || inst.OrgID != org {
-		return githubCred{}, errf(apitypes.CodeForbidden, "the GitHub App installation that reads %s is no longer assigned to this org; see Settings > GitHub (`dock github installations`), then follow the file again", repo)
+		return repohost.Cred{}, errf(apitypes.CodeForbidden, "the GitHub App installation that reads %s is no longer assigned to this org; see Settings > GitHub (`dock github installations`), then follow the file again", repo)
 	}
 	token, err := c.installationToken(ctx, inst.AppID, id)
-	return githubCred{token: token, kind: credInstall}, err
+	return repohost.Cred{Token: token, Kind: repohost.CredInstall}, err
 }
 
-func (c *Core) findComposeFile(ctx context.Context, cred githubCred, repo, branch, p string) (string, error) {
+func (c *Core) findComposeFile(ctx context.Context, cred repohost.Cred, repo, branch, p string) (string, error) {
 	try := []string{p}
 	if p == "" {
 		try = composeDefaultPaths
 	}
 	for _, name := range try {
-		isDir, err := c.git.github.isDir(ctx, cred.token, repo, branch, name)
+		isDir, err := c.git.github.IsDir(ctx, cred.Token, repo, branch, name)
 		if err != nil {
 			return "", err
 		}
@@ -391,7 +393,7 @@ func (c *Core) findComposeFile(ctx context.Context, cred githubCred, repo, branc
 			}
 			return "", invalid("%s is a directory on %s of %s; pass the Compose file's path, e.g. %s/compose.yaml", name, branch, repo, name)
 		}
-		_, err = c.git.github.file(ctx, repo, branch, name, cred, maxComposeSize)
+		_, err = c.git.github.File(ctx, repo, branch, name, cred, maxComposeSize)
 		if err == nil {
 			return name, nil
 		}
@@ -428,7 +430,7 @@ func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string,
 	}
 
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
-		return []string{fmt.Sprintf("(Compose) push %s: ignored, it was pushed %s, longer ago than deliveries are remembered; push again to sync it", shortSHA(p.After), at.UTC().Format(time.DateOnly))}, nil
+		return []string{fmt.Sprintf("(Compose) push %s: ignored, it was pushed %s, longer ago than deliveries are remembered; push again to sync it", repohost.ShortSHA(p.After), at.UTC().Format(time.DateOnly))}, nil
 	}
 	var msgs []string
 	for _, row := range rows {
@@ -450,11 +452,11 @@ func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string,
 				return msgs, err
 			}
 			if n == 0 {
-				msg += "push " + shortSHA(sha) + ": ignored, what it follows changed meanwhile"
+				msg += "push " + repohost.ShortSHA(sha) + ": ignored, what it follows changed meanwhile"
 				break
 			}
 			c.kickComposeSync(row.ID)
-			msg += "push " + shortSHA(sha) + ": queued"
+			msg += "push " + repohost.ShortSHA(sha) + ": queued"
 		}
 		msgs = append(msgs, msg)
 	}
@@ -463,12 +465,12 @@ func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string,
 
 func composePushDecision(row store.ComposeSource, p pushPayload) (string, string) {
 	if p.Ref != "refs/heads/"+row.Branch {
-		return "", fmt.Sprintf("ignored: push to %s, following %s", cleanLine(p.Ref, 255), row.Branch)
+		return "", fmt.Sprintf("ignored: push to %s, following %s", oneline.Clean(p.Ref, 255), row.Branch)
 	}
 	if p.Deleted || strings.Trim(p.After, "0") == "" {
 		return "", "ignored: branch " + row.Branch + " was deleted"
 	}
-	if !shaRe.MatchString(p.After) {
+	if !repohost.ValidSHA(p.After) {
 		return "", "ignored: push has no valid commit SHA"
 	}
 	files := []string{row.Path, path.Join(path.Dir(row.Path), ".env")}
@@ -476,7 +478,7 @@ func composePushDecision(row store.ComposeSource, p pushPayload) (string, string
 		files = append(files, strings.Split(row.Reads, "\n")...)
 	}
 	if !touchesFile(p.Commits, files) {
-		return "", fmt.Sprintf("push %s: ignored, %s didn't change", shortSHA(p.After), row.Path)
+		return "", fmt.Sprintf("push %s: ignored, %s didn't change", repohost.ShortSHA(p.After), row.Path)
 	}
 	return p.After, ""
 }

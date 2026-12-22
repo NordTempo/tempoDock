@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 )
 
 // prComments is the fake GitHub's pull request comments.
@@ -29,9 +30,9 @@ func (g *fakeGitHub) withComments() *prComments {
 	g.mux.HandleFunc("GET /repos/acme/shop/issues/{n}/comments", func(w http.ResponseWriter, r *http.Request) {
 		pc.mu.Lock()
 		defer pc.mu.Unlock()
-		list := []githubComment{}
+		list := []repohost.Comment{}
 		for id, b := range pc.bodies {
-			list = append(list, githubComment{ID: id, Body: b})
+			list = append(list, repohost.Comment{ID: id, Body: b})
 		}
 		_ = json.NewEncoder(w).Encode(list)
 	})
@@ -44,7 +45,7 @@ func (g *fakeGitHub) withComments() *prComments {
 		pc.bodies[id] = in.Body
 		pc.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(githubComment{ID: id, Body: in.Body})
+		_ = json.NewEncoder(w).Encode(repohost.Comment{ID: id, Body: in.Body})
 	})
 	g.mux.HandleFunc("PATCH /repos/acme/shop/issues/comments/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -58,7 +59,7 @@ func (g *fakeGitHub) withComments() *prComments {
 		}
 		pc.edited++
 		pc.bodies[id] = in.Body
-		_ = json.NewEncoder(w).Encode(githubComment{ID: id, Body: in.Body})
+		_ = json.NewEncoder(w).Encode(repohost.Comment{ID: id, Body: in.Body})
 	})
 	return pc
 }

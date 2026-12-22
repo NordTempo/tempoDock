@@ -3,13 +3,11 @@ package core
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -21,48 +19,6 @@ import (
 // blocks or fails a preview: failures are recorded as its last event.
 
 const previewStatusContext = "dock/preview"
-
-type githubComment struct {
-	ID   int64  `json:"id"`
-	Body string `json:"body"`
-}
-
-func (g githubClient) sendJSON(ctx context.Context, method, path string, cred githubCred, what string, body, v any) error {
-	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
-	defer cancel()
-	resp, err := g.do(ctx, method, path, cred, what, body)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if v == nil {
-		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, maxGitHubJSON))
-		return err
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxGitHubJSON)).Decode(v); err != nil {
-		return fmt.Errorf("read GitHub's answer for %s: %w", what, err)
-	}
-	return nil
-}
-
-func (g githubClient) comments(ctx context.Context, repo string, number int64, cred githubCred) ([]githubComment, error) {
-	var out []githubComment
-	err := g.sendJSON(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100", repo, number), cred,
-		fmt.Sprintf("pull request #%d in %s", number, repo), nil, &out)
-	return out, err
-}
-
-func (g githubClient) createComment(ctx context.Context, repo string, number int64, cred githubCred, body string) (int64, error) {
-	var out githubComment
-	err := g.sendJSON(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, number), cred,
-		fmt.Sprintf("pull request #%d in %s", number, repo), map[string]string{"body": body}, &out)
-	return out.ID, err
-}
-
-func (g githubClient) editComment(ctx context.Context, repo string, id int64, cred githubCred, body string) error {
-	return g.sendJSON(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", repo, id), cred,
-		fmt.Sprintf("comment %d in %s", id, repo), map[string]string{"body": body}, nil)
-}
 
 func (c *Core) refreshPreview(id int64) {
 	c.previews.refreshMu.Lock()
@@ -157,8 +113,8 @@ func (c *Core) syncPreview(id int64) {
 		changed := c.previews.posted[id] != key
 		c.previews.refreshMu.Unlock()
 		if changed {
-			st := githubStatus{State: state, Description: desc, Context: previewStatusContext, TargetURL: target}
-			if err := c.git.github.status(ctx, conn.Repo, pv.HeadSha, cred, st); err != nil {
+			st := repohost.Status{State: state, Description: desc, Context: previewStatusContext, TargetURL: target}
+			if err := c.git.github.Status(ctx, conn.Repo, pv.HeadSha, cred, st); err != nil {
 				c.log.Warn("post preview status", "preview", out.Environment, "err", err)
 			} else {
 				c.previews.refreshMu.Lock()
@@ -174,17 +130,17 @@ func (c *Core) syncPreview(id int64) {
 	}
 }
 
-func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo string, cred githubCred, body string) error {
+func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo string, cred repohost.Cred, body string) error {
 	id := pv.CommentID
 	if id != 0 {
-		err := c.git.github.editComment(ctx, repo, id, cred, body)
+		err := c.git.github.EditComment(ctx, repo, id, cred, body)
 		if CodeOf(err) != apitypes.CodeNotFound {
 			return err
 		}
 		id = 0
 	}
 	marker := c.previewMarker(pv.ProjectID)
-	list, err := c.git.github.comments(ctx, repo, pv.Number, cred)
+	list, err := c.git.github.Comments(ctx, repo, pv.Number, cred)
 	if err != nil {
 		return err
 	}
@@ -195,9 +151,9 @@ func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo s
 		}
 	}
 	if id != 0 {
-		err = c.git.github.editComment(ctx, repo, id, cred, body)
+		err = c.git.github.EditComment(ctx, repo, id, cred, body)
 	} else {
-		id, err = c.git.github.createComment(ctx, repo, pv.Number, cred, body)
+		id, err = c.git.github.CreateComment(ctx, repo, pv.Number, cred, body)
 	}
 	if err != nil {
 		return err
@@ -222,7 +178,7 @@ func (c *Core) previewComment(p store.Project, pv apitypes.Preview, link string,
 	if pv.Status == apitypes.PreviewClosed {
 		b.WriteString("\n\nThe pull request closed, so the preview environment was archived: its containers, volumes, variables and addresses are gone.\n")
 	} else {
-		fmt.Fprintf(&b, " at `%s`\n\n", shortSHA(pv.Commit))
+		fmt.Fprintf(&b, " at `%s`\n\n", repohost.ShortSHA(pv.Commit))
 		if len(pv.URLs) == 0 {
 			b.WriteString("No address yet: the base environment's services have no domains, or the server has no base domain.\n")
 		} else {
@@ -289,14 +245,14 @@ func (c *Core) postPreviewStatus(base envScope, conn store.GitConnection, sha, s
 	c.wg.Add(1)
 	c.goCaught("posting a preview's status", func() {
 		defer c.wg.Done()
-		ctx, cancel := context.WithTimeout(c.ctx, githubCallTimeout)
+		ctx, cancel := context.WithTimeout(c.ctx, repohost.CallTimeout)
 		defer cancel()
 		cred, err := c.gitCred(ctx, svcScope{envScope: base}, conn)
 		if err == nil {
-			err = c.git.github.status(ctx, conn.Repo, sha, cred, githubStatus{State: state, Description: desc, Context: previewStatusContext, TargetURL: target})
+			err = c.git.github.Status(ctx, conn.Repo, sha, cred, repohost.Status{State: state, Description: desc, Context: previewStatusContext, TargetURL: target})
 		}
 		if err != nil {
-			c.log.Warn("post preview status", "project", base.project.Name, "commit", shortSHA(sha), "err", err)
+			c.log.Warn("post preview status", "project", base.project.Name, "commit", repohost.ShortSHA(sha), "err", err)
 		}
 	})
 }
@@ -305,7 +261,7 @@ type previewTell struct {
 	pv   store.Preview
 	env  string
 	repo string
-	cred githubCred
+	cred repohost.Cred
 }
 
 func (c *Core) previewsToTell(ctx context.Context, d deletion) []previewTell {
@@ -336,9 +292,9 @@ func (c *Core) tellPreviewsDeleted(p store.Project, tells []previewTell) {
 	c.goCounted("telling pull requests their previews are gone", func() {
 		ctx := c.ctx
 		for _, t := range tells {
-			st := githubStatus{State: "success", Context: previewStatusContext,
+			st := repohost.Status{State: "success", Context: previewStatusContext,
 				Description: fmt.Sprintf("Preview %s was deleted with project %s", t.env, p.Name)}
-			if err := c.git.github.status(ctx, t.repo, t.pv.HeadSha, t.cred, st); err != nil && ctx.Err() == nil {
+			if err := c.git.github.Status(ctx, t.repo, t.pv.HeadSha, t.cred, st); err != nil && ctx.Err() == nil {
 				c.log.Warn("post a deleted preview's status", "preview", t.env, "err", err)
 			}
 			if t.pv.CommentID == 0 {
@@ -346,7 +302,7 @@ func (c *Core) tellPreviewsDeleted(p store.Project, tells []previewTell) {
 			}
 			body := fmt.Sprintf("**Tempo Dock preview** `%s` in %s: **deleted**\n\nThe project was deleted in Tempo Dock: this preview environment and everything in it are gone.\n\n%s\n",
 				t.env, p.Name, c.previewMarker(p.ID))
-			if err := c.git.github.editComment(ctx, t.repo, t.pv.CommentID, t.cred, body); err != nil && ctx.Err() == nil {
+			if err := c.git.github.EditComment(ctx, t.repo, t.pv.CommentID, t.cred, body); err != nil && ctx.Err() == nil {
 				c.log.Warn("comment on a deleted preview's pull request", "preview", t.env, "err", err)
 			}
 		}

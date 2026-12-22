@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/dbimport"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -52,7 +53,7 @@ func (c *Core) ImportDump(ctx context.Context, a Actor, ref ServiceRef, name str
 }
 
 func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string, body io.Reader) (apitypes.DumpImport, error) {
-	name = cleanLine(filepath.Base(name), 200)
+	name = oneline.Clean(filepath.Base(name), 200)
 	if name == "" || name == "." {
 		name = "the dump"
 	}

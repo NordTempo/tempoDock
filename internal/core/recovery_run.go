@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -292,7 +293,7 @@ func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.R
 		return ""
 	}
 	return fmt.Sprintf("release %d failed to start (an image that was only in the lost server's registry is gone), so commit %s of %s is being built again; `dock releases` shows it",
-		rel.Number, shortSHA(got.Commit.SHA), conn.Repo)
+		rel.Number, repohost.ShortSHA(got.Commit.SHA), conn.Repo)
 }
 
 func (c *Core) finishRecoveryRestore(ctx context.Context, ss svcScope, row store.Backup, log string, err error) {
