@@ -162,6 +162,7 @@ func TestParseRefuses(t *testing.T) {
 		"secrets are inputs":    "[[services]]\nname = \"app\"\nimage = \"a\"\nvariables = [\"K\"]\n",
 		"the kinds are":         "[[services]]\nname = \"app\"\nimage = \"a\"\ngenerate = { K = \"words\" }\n",
 		"domains come from":     "[[services]]\nname = \"app\"\nimage = \"a\"\ndomains = [{ hostname = \"a.b\" }]\n",
+		"can only say":          "[[services]]\nname = \"app\"\nimage = \"a\"\naccess = \"password\"\n",
 		"needs an image":        "[[services]]\nname = \"app\"\n",
 		"private needs domain":  "private = true\n[[services]]\nname = \"app\"\nimage = \"a\"\n",
 		"is in exec form":       "[[services]]\nname = \"app\"\nimage = \"a\"\nstart_command = \"[ -f x ] || y\"\n",

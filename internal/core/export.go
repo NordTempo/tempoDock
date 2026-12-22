@@ -50,6 +50,10 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	if err != nil {
 		return out, err
 	}
+	logins, err := c.store.ListProjectLogins(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
 	jobs, err := c.store.ListProjectAPIJobs(ctx, p.ID)
 	if err != nil {
 		return out, err
@@ -110,6 +114,11 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	for _, d := range domains {
 		if se := bySvc[d.ServiceID]; se != nil {
 			se.Domains = append(se.Domains, apitypes.DomainExport{Hostname: d.Hostname, RedirectTo: d.RedirectTo, Generated: d.Generated})
+		}
+	}
+	for _, id := range logins {
+		if se := bySvc[id]; se != nil {
+			se.Access = apitypes.AccessLogin
 		}
 	}
 	for _, g := range gits {

@@ -13429,6 +13429,8 @@ export interface components {
             warning?: string;
         };
         ServiceExport: {
+            /** @enum {string} */
+            access?: "login";
             build_command?: string;
             /** Format: double */
             cpus?: number;

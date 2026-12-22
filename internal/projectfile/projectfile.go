@@ -99,6 +99,9 @@ func Check(f apitypes.ProjectExport) error {
 			if err := checkVariables(where, s.Variables, s.Values); err != nil {
 				return err
 			}
+			if s.Access != "" && s.Access != apitypes.AccessLogin {
+				return fmt.Errorf("access of %s is %q; a project file can only say \"login\", set anything else with `dock access`", where, s.Access)
+			}
 			for _, d := range s.DependsOn {
 				if d == s.Name || !svcs[d] {
 					return fmt.Errorf("%s depends_on %q, which isn't another service of environment %s", where, d, e.Name)

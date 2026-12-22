@@ -38,6 +38,73 @@ func (q *Queries) GetServiceAccess(ctx context.Context, serviceID int64) (Servic
 	return i, err
 }
 
+const listEnvironmentAccess = `-- name: ListEnvironmentAccess :many
+SELECT service_access.service_id, service_access.mode FROM service_access
+JOIN services ON services.id = service_access.service_id
+WHERE services.environment_id = +?
+`
+
+type ListEnvironmentAccessRow struct {
+	ServiceID int64
+	Mode      string
+}
+
+// An environment's protected services, for a project file's plan and
+// its staged changes.
+func (q *Queries) ListEnvironmentAccess(ctx context.Context, environmentID int64) ([]ListEnvironmentAccessRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentAccess, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEnvironmentAccessRow
+	for rows.Next() {
+		var i ListEnvironmentAccessRow
+		if err := rows.Scan(&i.ServiceID, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectLogins = `-- name: ListProjectLogins :many
+SELECT service_access.service_id FROM service_access
+JOIN services ON services.id = service_access.service_id
+JOIN environments ON environments.id = services.environment_id
+WHERE environments.project_id = +? AND service_access.mode = 'login'
+`
+
+// A project's services behind a Dock login, for its export.
+func (q *Queries) ListProjectLogins(ctx context.Context, projectID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectLogins, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var service_id int64
+		if err := rows.Scan(&service_id); err != nil {
+			return nil, err
+		}
+		items = append(items, service_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setServiceAccess = `-- name: SetServiceAccess :exec
 INSERT INTO service_access (service_id, mode, username, password_hash, key, updated_by, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)

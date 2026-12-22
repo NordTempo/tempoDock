@@ -54,6 +54,7 @@ project = "shop"
 | `template` | service | `postgres`, `pgvector`, `mysql`, `mariadb`, `redis`, `valkey`, `mongodb`, `clickhouse` or `libsql`. Its settings, volume and credentials come from the template; a setting in the file overrides the template's |
 | `image`, `port`, `start_command`, `dockerfile_path`, `build_command`, `memory_mb`, `cpus`, `health_check_path`, `health_check_timeout_seconds`, `health_check_interval_seconds`, `health_check_probe_timeout_seconds`, `health_check_retries`, `health_check_start_period_seconds`, `pre_deploy_command`, `pre_deploy_timeout_seconds`, `pre_deploy_snapshot` | service | The service's settings, as `dock service update` names them. Left out means not set |
 | `security_headers` | service | `false` turns off [security headers](guide/access.md#security-headers). Left out, a new service gets them and an existing one keeps its setting; an export writes it only when off |
+| `access` | service | `"login"` starts a new service [behind a Dock login](guide/access.md#access), from its first request on. On a service that has been deployed it is compared, and changed with `dock access`. Left out, a new service is open to everyone and an existing one keeps what it has. A password is a secret, so a file can't set one, and an export leaves it out |
 | `database`, `database_url_variable` | service | Data panel settings; compared, but changed with `dock db settings` |
 | `variables` | service | Names of the service's variables whose values are set separately (secrets) |
 | `values` | service | Variables with their value in the file: literals and references |
@@ -66,7 +67,7 @@ project = "shop"
 | `log_drains` | environment | `{ name, kind, target }`: where its logs go, without the URL's credentials. Compared; a missing drain is added with `dock logs drain add`, since its URL holds the secret |
 | `registry_credentials` | top | Private registry hosts the project's images pull from with an organization credential. Only the host: the plan says which the organization lacks, and an admin adds them with `dock registry login` |
 
-Uptime checks, previews, alert channels, access settings
+Uptime checks, previews, alert channels, access passwords
 and analytics sites are not part of a project file.
 
 Parsing is strict (`internal/projectfile`): an unknown key, a key in both `variables` and

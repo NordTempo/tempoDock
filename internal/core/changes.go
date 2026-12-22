@@ -669,12 +669,22 @@ func (c *Core) stagedChanges(ctx context.Context, q *store.Queries, es envScope,
 			staged[v.ServiceID] = append(staged[v.ServiceID], v)
 		}
 	}
+	modes := map[int64]apitypes.AccessMode{}
+	if slices.ContainsFunc(svcs, func(s store.Service) bool { return s.Staged == "create" }) {
+		protected, err := q.ListEnvironmentAccess(ctx, es.env.ID)
+		if err != nil {
+			return out, nil, nil, err
+		}
+		for _, r := range protected {
+			modes[r.ServiceID] = apitypes.AccessMode(r.Mode)
+		}
+	}
 	svcNames := map[int64]string{}
 	for _, s := range svcs {
 		svcNames[s.ID] = s.Name
 		switch s.Staged {
 		case "create":
-			out.Services = append(out.Services, apitypes.ServiceStaging{Service: s.Name, Action: apitypes.ChangeAdd, Summary: stagedSummary(s)})
+			out.Services = append(out.Services, apitypes.ServiceStaging{Service: s.Name, Action: apitypes.ChangeAdd, Summary: stagedSummary(s, modes[s.ID])})
 		case "archive":
 			out.Services = append(out.Services, apitypes.ServiceStaging{Service: s.Name, Action: apitypes.ChangeRemove})
 		}

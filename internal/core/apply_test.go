@@ -71,6 +71,83 @@ func TestApplyExportRoundTrip(t *testing.T) {
 	}
 }
 
+// A file's login is on the service it creates before its domain has a
+// route, survives an export, and is only compared on a service that exists.
+func TestApplyAccess(t *testing.T) {
+	h := newHarness(t)
+	file := func(access string) string {
+		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n[[environments.services]]\nname = \"admin\"\nimage = \"admin:1\"\nport = 3000\n" +
+			access + "domains = [{ hostname = \"admin.example.com\" }]\n"
+	}
+	login := file("access = \"login\"\n")
+	admin := ServiceRef{"shop", "production", "admin"}
+	res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: login})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(res.Plan.Changes); !slices.Contains(got, "production admin setting add access") {
+		t.Errorf("changes = %v", got)
+	}
+	if a, err := h.c.ServiceAccess(h.ctx, testSystem, admin); err != nil || a.Mode != apitypes.AccessLogin {
+		t.Fatalf("staged service's access: %+v %v", a, err)
+	}
+	stagedAs := func(want string) {
+		t.Helper()
+		ch, err := h.c.GetChanges(h.ctx, testSystem, admin.Env(), false)
+		if err != nil || len(ch.Services) != 1 || ch.Services[0].Summary != want {
+			t.Errorf("staged = %+v %v, want %q", ch.Services, err, want)
+		}
+	}
+	stagedAs("image admin:1, behind a Dock login")
+	// Discarding the staged service takes its login along.
+	if _, err := h.c.DiscardChanges(h.ctx, testSystem, admin.Env(), apitypes.DiscardChangesRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A service staged open gets its login from the next file, before its
+	// first deploy.
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file("")}); err != nil {
+		t.Fatal(err)
+	}
+	stagedAs("image admin:1")
+	res, err = h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: login, Deploy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(res.Plan.Changes); !slices.Contains(got, "production admin setting update access") || len(res.Plan.Manual) != 0 {
+		t.Errorf("changes = %v, manual = %v", got, res.Plan.Manual)
+	}
+	h.wait(admin, 1)
+	if r := h.routeOf("admin.example.com"); r.Access == nil || len(r.Access.Key) == 0 {
+		t.Fatalf("first route: %+v", r.Access)
+	}
+	if ex, _ := h.exportTOML("shop"); ex.Environments[0].Services[0].Access != apitypes.AccessLogin {
+		t.Errorf("export = %+v", ex.Environments[0].Services[0])
+	}
+	manual := func(file string) []string {
+		t.Helper()
+		plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lines(plan.Manual)
+	}
+	for _, f := range []string{login, file("")} {
+		if got := manual(f); len(got) != 0 {
+			t.Errorf("manual = %v, want none", got)
+		}
+	}
+	if _, err := h.c.SetServiceAccess(h.ctx, testSystem, admin, apitypes.SetAccessRequest{Mode: apitypes.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	if got := manual(login); !slices.Equal(got, []string{"production admin setting update access"}) {
+		t.Errorf("manual = %v", got)
+	}
+	if _, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file("access = \"password\"\n")}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("a password in a file: %v", err)
+	}
+}
+
 // A service's pre-deploy command and timeout are in its export, and a file
 // that changes them stages the change.
 func TestApplyPreDeployCommand(t *testing.T) {
