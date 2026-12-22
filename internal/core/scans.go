@@ -22,8 +22,8 @@ func (h scansHost) Runtime(serverID int64) node.Runtime   { return h.c.connected
 func (h scansHost) DiskFull(serverID int64) bool          { return h.c.diskFull(serverID) }
 func (h scansHost) CanBuild(s store.Server) bool          { return h.c.builders.CanBuild(s) }
 func (h scansHost) Registry() bool                        { return h.c.reg != nil }
-func (h scansHost) RegistryRef(ref, digest string) string { return h.c.registryRef(ref, digest) }
-func (h scansHost) DockNamed(ref string) bool             { return h.c.dockNamed(ref) }
+func (h scansHost) RegistryRef(ref, digest string) string { return h.c.images.RegistryRef(ref, digest) }
+func (h scansHost) DockNamed(ref string) bool             { return h.c.images.DockNamed(ref) }
 func (h scansHost) NodeErr(serverID int64, err error) error {
 	return h.c.nodeErr(serverID, err)
 }
@@ -34,7 +34,7 @@ func (h scansHost) PullOptions(ctx context.Context, orgID int64, ref string, srv
 }
 
 func (h scansHost) HoldRegistry(ctx context.Context, ref string) (release func(), err error) {
-	if _, ok := h.c.inRegistry(ref); !ok {
+	if _, ok := h.c.images.InRegistry(ref); !ok {
 		return func() {}, nil
 	}
 	return h.c.regUpkeep.Use(ctx)
@@ -128,7 +128,7 @@ func (c *Core) templateImage(ctx context.Context, q *store.Queries, t dbtemplate
 // an org: a token for the platform registry, else the org's credential
 // for ref's registry (ADR 0051), else none.
 func (c *Core) pullOptionsFor(ctx context.Context, orgID int64, ref string, srv store.Server) (node.PullOptions, error) {
-	if repo, ok := c.inRegistry(ref); ok {
+	if repo, ok := c.images.InRegistry(ref); ok {
 		return node.PullOptions{Token: c.reg.Token("server "+srv.Name, repo, false)}, nil
 	}
 	login, _, err := c.registryLogin(ctx, orgID, ref)

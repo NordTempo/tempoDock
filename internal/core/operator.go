@@ -118,7 +118,7 @@ func (c *Core) orgUsage(ctx context.Context) (map[int64]apitypes.OrgUsage, error
 	if err != nil {
 		return nil, err
 	}
-	images, err := c.store.ListRegistryServices(ctx, int64(c.keepReleases()))
+	images, err := c.store.ListRegistryServices(ctx, int64(c.images.KeepReleases()))
 	if err != nil {
 		return nil, err
 	}

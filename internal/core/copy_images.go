@@ -150,10 +150,10 @@ func (c *Core) copyImageSteps(ctx context.Context, a Actor, src, dst envScope, n
 func (c *Core) copiedImage(from store.Release, sameServer bool) (ref, id string, ok bool) {
 	switch {
 	case from.ImageDigest != "" && c.reg != nil:
-		return c.registryRef(from.ImageRef, from.ImageDigest), "", true
+		return c.images.RegistryRef(from.ImageRef, from.ImageDigest), "", true
 	case sameServer:
 		return from.ImageRef, from.ImageID, true
-	case !c.dockNamed(from.ImageRef):
+	case !c.images.DockNamed(from.ImageRef):
 		return from.ImageRef, "", true
 	}
 	return "", "", false

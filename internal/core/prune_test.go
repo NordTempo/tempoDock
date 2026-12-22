@@ -15,7 +15,7 @@ func (h *harness) prunable(serverID int64) node.PruneImagesRequest {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	req, err := h.c.imagePrune(h.ctx, srv)
+	req, err := h.c.images.Request(h.ctx, srv)
 	if err != nil {
 		h.t.Fatal(err)
 	}

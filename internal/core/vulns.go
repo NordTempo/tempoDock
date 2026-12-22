@@ -186,14 +186,14 @@ func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string 
 }
 
 func (c *Core) followedTag(ref string) string {
-	if c.dockNamed(ref) {
+	if c.images.DockNamed(ref) {
 		return ""
 	}
 	return scans.ImageTag(ref)
 }
 
 func (c *Core) imageName(ref string, use apitypes.ImageUse) string {
-	if c.dockNamed(ref) {
+	if c.images.DockNamed(ref) {
 		return fmt.Sprintf("%s/%s r%d", use.Project, use.Service, use.Release)
 	}
 	return ref
@@ -420,7 +420,7 @@ func (c *Core) addReleaseScan(ctx context.Context, ss svcScope, r store.Release)
 		return nil
 	}
 
-	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.ownImage(ss.project.ID, r.ImageRef) || r.ImageID == "") {
+	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.images.Own(ss.project.ID, r.ImageRef) || r.ImageID == "") {
 		return invalid("release %d's image can only be scanned while it is live, since Dock didn't record its digest; roll back to it, or scan the live release", r.Number)
 	}
 	img, _ := c.scans.ImageOf(ctx, store.ListUnscannedReleasesRow{

@@ -17,7 +17,7 @@ import (
 // so they add no timer of their own: the tick runs a retention pass at
 // most once per retentionEvery, and starts a server's prune when its
 // sample shows Docker's disk past [retention] prune_disk_percent, at most
-// once per pruneEvery per server.
+// once an hour per server (images.PruneFull).
 //
 // A pass trims, in batches of short transactions:
 //   - release history (build log, saved container output, progress
@@ -34,30 +34,25 @@ import (
 //     of services that no longer exist (pruneLogs, ADR 0046).
 //
 // Statistics prune themselves on the tick (stats.go), and release images
-// out of the rollback window go after each deploy (images.go). What a
-// server's prune removes is in prune.go.
+// out of the rollback window go after each deploy (images.RemoveOld).
 
 const (
 	retentionEvery = time.Hour
-
-	pruneEvery = time.Hour
 
 	retentionBatch   = 200
 	retentionBatches = 10
 )
 
 type retention struct {
-	mu      sync.Mutex
-	last    time.Time
-	pruned  map[int64]time.Time
-	pruning map[int64]bool
+	mu   sync.Mutex
+	last time.Time
 	// full are the servers whose last sample showed Docker's disk past
 	// [retention] prune_disk_percent: no new preview goes there (ADR 0056).
 	full map[int64]bool
 }
 
 func newRetention() *retention {
-	return &retention{pruned: map[int64]time.Time{}, pruning: map[int64]bool{}, full: map[int64]bool{}}
+	return &retention{full: map[int64]bool{}}
 }
 
 func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store.Server, hosts map[int64]apitypes.ServerUsage) {
@@ -73,7 +68,7 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 			c.retention.full[srv.ID] = full
 			c.retention.mu.Unlock()
 			if full {
-				c.maybePrune(srv, now)
+				c.images.PruneFull(srv, now)
 			}
 		}
 	}
@@ -103,34 +98,6 @@ func (c *Core) diskFull(serverID int64) bool {
 	defer c.retention.mu.Unlock()
 	return c.retention.full[serverID]
 }
-
-func (c *Core) maybePrune(srv store.Server, now time.Time) {
-	r := c.retention
-	r.mu.Lock()
-	due := !r.pruning[srv.ID] && now.Sub(r.pruned[srv.ID]) >= pruneEvery
-	if due {
-		r.pruning[srv.ID] = true
-	}
-	r.mu.Unlock()
-	if !due {
-		return
-	}
-	c.wg.Add(1)
-	c.goCaught("pruning a full disk", func() {
-		defer c.wg.Done()
-
-		defer c.releasePrune(srv.ID, true)
-		started := time.Now()
-		res, err := c.pruneServer(c.ctx, srv, nil)
-		if err != nil {
-			c.log.Warn("prune a full disk", "server", srv.Name, "err", err)
-		}
-		c.log.Info("pruned a full disk", "server", srv.Name, "images", res.ImagesRemoved, "image_bytes", res.ImageBytes,
-			"cache_bytes", res.CacheBytes, "freed", freedBytes(res), "took", time.Since(started).Round(time.Millisecond))
-	})
-}
-
-func (c *Core) buildCacheKeep() int64 { return int64(c.cfg.Retention.BuildCacheKeepMB) << 20 }
 
 type retained struct {
 	releases, audit int
@@ -193,7 +160,7 @@ func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 
 func (c *Core) trimReleaseHistory(ctx context.Context, now time.Time) (int, error) {
 	cutoff := now.Add(-days(c.cfg.Retention.BuildLogDays)).UTC()
-	keep := int64(c.keepReleases())
+	keep := int64(c.images.KeepReleases())
 	n := 0
 	for range retentionBatches {
 		ids, err := c.store.ListExpiredReleaseHistory(ctx, store.ListExpiredReleaseHistoryParams{Cutoff: cutoff, Keep: keep, MaxRows: retentionBatch})

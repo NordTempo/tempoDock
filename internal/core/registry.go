@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -78,7 +79,7 @@ func (c *Core) registryInfo(ctx context.Context) (apitypes.Registry, error) {
 	if c.reg == nil {
 		return apitypes.Registry{Services: []apitypes.RegistryService{}}, nil
 	}
-	rows, err := c.store.ListRegistryServices(ctx, int64(c.keepReleases()))
+	rows, err := c.store.ListRegistryServices(ctx, int64(c.images.KeepReleases()))
 	if err != nil {
 		return apitypes.Registry{}, err
 	}
@@ -98,13 +99,13 @@ func (c *Core) registryInfo(ctx context.Context) (apitypes.Registry, error) {
 		Host:         c.reg.Host(),
 		StoredBytes:  stored,
 		Bucket:       bucket,
-		KeepReleases: c.keepReleases(),
+		KeepReleases: c.images.KeepReleases(),
 		Services:     make([]apitypes.RegistryService, len(rows)),
 	}
 	for i, r := range rows {
 		out.Services[i] = apitypes.RegistryService{
 			Project: r.Project, Environment: r.Environment, Service: r.Service,
-			Repository: fmt.Sprintf("%s%d_e%d_s%d", buildTagPrefix, r.ProjectID, r.EnvironmentID, r.ServiceID),
+			Repository: fmt.Sprintf("%s%d_e%d_s%d", images.TagPrefix, r.ProjectID, r.EnvironmentID, r.ServiceID),
 			Archived:   r.ArchivedAt != nil,
 			Kept:       int(r.Kept),
 			Newest:     r.Newest,

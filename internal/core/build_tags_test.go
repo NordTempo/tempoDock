@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 )
 
 // Without the platform registry a built image has only its build tag,
@@ -39,7 +40,7 @@ func TestBuildTagIsNeverPulledByName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(first.ImageRef, buildTagPrefix) {
+	if !strings.HasPrefix(first.ImageRef, images.TagPrefix) {
 		t.Fatalf("release 1's image = %q, want a build tag", first.ImageRef)
 	}
 	// The image leaves the server: pruned, or the server was replaced.
@@ -92,28 +93,5 @@ func TestBuildTagsAreNotImageNames(t *testing.T) {
 	}
 	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.CreateServiceRequest{Name: "api", Image: "dock/p1_e1_s1:1"}); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("a service with a build tag as its image: %v", err)
-	}
-}
-
-// An image is the platform's own for a release of the project its name
-// holds, and for no other: a name written into another project's release
-// doesn't make the image that project's to remove or to read.
-func TestOwnImageIsItsProjects(t *testing.T) {
-	h := newHarness(t)
-	for _, tc := range []struct {
-		project int64
-		ref     string
-		own     bool
-	}{
-		{1, "dock/p1_e1_s1:1", true},
-		{1, "dock/p1_e2_s9:4", true}, // another environment of the project: where a clone's images come from
-		{2, "dock/p1_e1_s1:1", false},
-		{1, "dock/p11_e1_s1:1", false},
-		{1, "nginx:1.27", false},
-		{1, "ghcr.io/dock/p1_e1_s1:1", false},
-	} {
-		if got := h.c.ownImage(tc.project, tc.ref); got != tc.own {
-			t.Errorf("ownImage(%d, %q) = %v, want %v", tc.project, tc.ref, got, tc.own)
-		}
 	}
 }

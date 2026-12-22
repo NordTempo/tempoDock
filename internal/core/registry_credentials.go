@@ -9,6 +9,7 @@ import (
 	"github.com/distribution/reference"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -24,13 +25,11 @@ const (
 	maxRegistryPassword = 16 << 10
 )
 
-const dockerHub = "docker.io"
-
 func normalizeRegistryHost(host string) string {
 	host = strings.ToLower(host)
 	switch host {
 	case "index.docker.io", "registry-1.docker.io":
-		return dockerHub
+		return images.DockerHub
 	}
 	return host
 }
@@ -89,7 +88,7 @@ func (c *Core) SetRegistryCredential(ctx context.Context, a Actor, host string, 
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "setting registry credentials"); err != nil {
 		return apitypes.RegistryCredential{}, err
 	}
-	host, err := parseRegistryHost(host, c.registryHost())
+	host, err := parseRegistryHost(host, c.images.Registry())
 	if err != nil {
 		return apitypes.RegistryCredential{}, err
 	}
@@ -143,7 +142,7 @@ func (c *Core) registryLogin(ctx context.Context, orgID int64, ref string) (node
 	if host == "" {
 		return node.PullOptions{}, "", nil
 	}
-	if err := c.checkRegistry(ctx, ref, host); err != nil {
+	if err := c.images.CheckRegistry(ctx, ref, host); err != nil {
 		return node.PullOptions{}, host, err
 	}
 	row, err := c.store.GetRegistryCredential(ctx, store.GetRegistryCredentialParams{OrgID: orgID, Host: host})

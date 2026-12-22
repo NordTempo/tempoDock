@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -128,7 +129,7 @@ func (c *Core) readDisk(ctx context.Context, srv store.Server) (apitypes.ServerD
 	if rt == nil {
 		return apitypes.ServerDisk{}, nil, errf(apitypes.CodeServerOffline, "server %s is offline; its disk can be read once it is back", srv.Name)
 	}
-	req, err := c.imagePrune(ctx, srv)
+	req, err := c.images.Request(ctx, srv)
 	if err != nil {
 		return apitypes.ServerDisk{}, nil, err
 	}
@@ -228,7 +229,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	var cacheFree int64
 	if cacheBytes > 0 {
 		detail := fmt.Sprintf("a prune keeps %d MB", c.cfg.Retention.BuildCacheKeepMB)
-		cacheFree = max(cacheBytes-c.buildCacheKeep(), 0)
+		cacheFree = max(cacheBytes-c.images.BuildCacheKeep(), 0)
 		if !srv.Builder {
 			cacheFree, detail = cacheBytes, "from when it built images; a prune removes it all"
 		}
@@ -283,4 +284,50 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	return out
 }
 
-const pruneTimeout = 10 * time.Minute
+// PruneServer frees a server's disk now: the given targets, or without
+// any the safe ones. Running apps, the rollback images the registry
+// doesn't have and volumes are never touched. It runs to the end even if
+// the caller goes away. A prune that partly failed answers with what it
+// freed and the error in the result. Refused while the server is being
+// pruned. Operators only.
+func (c *Core) PruneServer(ctx context.Context, a Actor, name string, targets []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return apitypes.ServerPruneResult{}, err
+	}
+	if err := images.CheckTargets(targets); err != nil {
+		return apitypes.ServerPruneResult{}, err
+	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return apitypes.ServerPruneResult{}, err
+	}
+	out, err := c.images.Prune(ctx, srv, targets)
+	if err != nil {
+		return apitypes.ServerPruneResult{}, err
+	}
+	parts := make([]string, 0, len(out.Freed))
+	for _, f := range out.Freed {
+		parts = append(parts, fmt.Sprintf("%s %s", f.Target, humanBytes(f.Bytes)))
+	}
+	summary := fmt.Sprintf("pruned server %s: %s", srv.Name, strings.Join(parts, ", "))
+	if out.Error != "" {
+		summary += "; " + out.Error
+	}
+	c.audit(context.WithoutCancel(ctx), a.platform(), "server.prune", nil, nil, "server "+srv.Name, summary)
+	return out, nil
+}
+
+// imagesHost is core as images.Host.
+type imagesHost struct{ c *Core }
+
+var _ images.Host = imagesHost{}
+
+func (h imagesHost) Connected(serverID int64) node.Runtime { return h.c.connected(serverID) }
+func (h imagesHost) NodeErr(serverID int64, err error) error {
+	return h.c.nodeErr(serverID, err)
+}
+func (h imagesHost) RefreshDisk(srv store.Server) { h.c.refreshDisk(srv) }
+
+func (h imagesHost) PruneScanner(ctx context.Context, srv store.Server, rt node.Runtime, db bool) (node.PruneResult, error) {
+	return h.c.scans.Prune(ctx, srv, rt, db)
+}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -45,7 +46,7 @@ func pendingSettings(s store.Service) (*apitypes.ServiceSettings, error) {
 }
 
 func validateSettings(s apitypes.ServiceSettings, registry string, pulls *egress.Guard) error {
-	if err := validateImageRef(s.Image, registry, pulls); err != nil {
+	if err := images.ValidateRef(s.Image, registry, pulls); err != nil {
 		return err
 	}
 	switch {
@@ -207,7 +208,7 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 		// On unless the request turns them off (ADR 0107).
 		SecurityHeaders: req.SecurityHeaders == nil || *req.SecurityHeaders,
 	}
-	if err := validateSettings(set, c.registryHost(), &c.pulls); err != nil {
+	if err := validateSettings(set, c.images.Registry(), &c.pulls); err != nil {
 		return apitypes.Service{}, err
 	}
 	s, err := c.store.CreateService(ctx, store.CreateServiceParams{
@@ -276,7 +277,7 @@ func (c *Core) UpdateService(ctx context.Context, a Actor, ref ServiceRef, req a
 	patch(&next.PreDeployTimeoutSeconds, req.PreDeployTimeoutSeconds)
 	patch(&next.PreDeploySnapshot, req.PreDeploySnapshot)
 	patch(&next.SecurityHeaders, req.SecurityHeaders)
-	if err := validateSettings(next, c.registryHost(), &c.pulls); err != nil {
+	if err := validateSettings(next, c.images.Registry(), &c.pulls); err != nil {
 		return apitypes.ChangeResult{}, err
 	}
 	var staged *string
@@ -468,7 +469,7 @@ func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes
 			online = append(online, id)
 		}
 	}
-	c.pruneArchived(online, stopped)
+	c.images.PruneArchived(online, stopped)
 	return notes, stopped
 }
 
