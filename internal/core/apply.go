@@ -1366,6 +1366,7 @@ func firstDeployOrder(svcs []store.Service, deps map[string][]string) []store.Se
 func stagedSummary(s store.Service, access apitypes.AccessMode) string {
 	sum := serviceSummary(apitypes.ServiceExport{Template: apitypes.Template(s.Template)}, settingsOf(s))
 	switch access {
+	case apitypes.AccessPublic:
 	case apitypes.AccessLogin:
 		sum += ", behind a Dock login"
 	case apitypes.AccessPassword:
