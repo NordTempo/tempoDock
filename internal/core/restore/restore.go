@@ -49,7 +49,7 @@ type Host interface {
 	Env(ctx context.Context, svc scope.Service) (map[string]string, error)
 	Postgres(ctx context.Context, svc scope.Service) (restic.Source, error)
 	// Archive renames svc to name and archives it, unless it is deploying.
-	Archive(ctx context.Context, svc scope.Service, name string) error
+	Archive(ctx context.Context, svc scope.Service, name string) (archived bool, err error)
 	// DataAccess sets up the data browser's logins in a restored database,
 	// and Forget drops what it kept of a service.
 	DataAccess(ctx context.Context, serviceID int64)
@@ -355,7 +355,7 @@ func (r *Run) finish(log string, err error, what, restored string) {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		summary := fmt.Sprintf("%s failed: %v", what, err)
 		if r.to.Svc.ID != r.from.Svc.ID {
-			summary += keptText(r.to.Svc.Name, s.Failed(ctx, r.from, r.to.Svc.ID, Into{ID: r.Row.ID}, err))
+			summary += s.Failed(ctx, r.from, r.to.Svc.ID, Into{ID: r.Row.ID}, err)
 		}
 		s.d.Host.Audit(ctx, "backup.restore_failed", r.from, summary)
 	} else {

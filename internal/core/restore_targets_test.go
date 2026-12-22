@@ -68,6 +68,32 @@ func TestSwitchReferencesRefusesARunningRestore(t *testing.T) {
 	}
 }
 
+// A failed restore's target that someone deploys meanwhile is renamed, not
+// archived, and the alert says so.
+func TestFailedRestoreIntoADeployingServiceIsRenamed(t *testing.T) {
+	h := newHarness(t)
+	db := h.service("db", apitypes.CreateServiceRequest{})
+	to := h.service("db-restored", apitypes.CreateServiceRequest{})
+	t.Cleanup(h.rt.HoldHealthChecks())
+	rel, err := h.c.DeployImage(h.ctx, testSystem, to, apitypes.DeployImageRequest{Image: "app:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(to, rel.Number, apitypes.ReleaseHealthChecking)
+	scopeOf := func(ref ServiceRef) svcScope {
+		ss, err := h.c.serviceFor(h.ctx, testSystem, ref, apitypes.ScopeRead, "reading it")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ss
+	}
+	kept := h.c.restores.Failed(h.ctx, scopeOf(db).public(), scopeOf(to).svc.ID, restore.Into{ID: 7}, errors.New("release 1 is deploying"))
+	open := restoreAlerts(h)
+	if len(open) != 1 || !strings.Contains(open[0].Message, "now named db-restored-failed-7") || strings.Contains(open[0].Message+kept, "archived") {
+		t.Errorf("alerts = %+v, kept = %q; want both to say it was renamed, not archived", open, kept)
+	}
+}
+
 func TestFailedRestoreFreesItsName(t *testing.T) {
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)

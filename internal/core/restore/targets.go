@@ -98,8 +98,8 @@ func (s *Service) Holds(ctx context.Context, svc scope.Service) error {
 }
 
 // Failed archives toID, the target restore r of from didn't fill, under
-// its FailedName and raises an alert on from. It returns the name the
-// target has now.
+// its FailedName and raises an alert on from. It says what became of the
+// target, to end a sentence with: empty when it is as it was.
 func (s *Service) Failed(ctx context.Context, from scope.Service, toID int64, r Into, cause error) string {
 	to, err := s.d.Host.Service(ctx, toID)
 	if err != nil {
@@ -110,16 +110,21 @@ func (s *Service) Failed(ctx context.Context, from scope.Service, toID int64, r 
 	// removes it for good and raises its own alert.
 	if !r.Snapshot && to.Svc.Name == from.Svc.Name+DrillSuffix {
 		if run, err := s.d.Store.GetDrillRestore(ctx, store.GetDrillRestoreParams{ServiceID: from.Svc.ID, RestoredTo: &toID}); err == nil && run.CreatedBy == s.d.System {
-			return to.Svc.Name
+			return ""
 		}
 	}
 	name := r.FailedName(to.Svc.Name)
-	if err := s.d.Host.Archive(ctx, to, name); err != nil {
+	state, kept := "", ""
+	switch archived, err := s.d.Host.Archive(ctx, to, name); {
+	case err != nil:
 		s.d.Log.Error("archive a failed restore's target", "service", to.String(), "err", err)
-		name = to.Svc.Name
+	case archived:
+		state, kept = " and is archived as "+name, "; it is archived as "+name+" for a look, and its name is free to restore again"
+	default:
+		state, kept = " and is now named "+name, "; it is deploying, so it is now named "+name+", and its old name is free to restore again"
 	}
-	s.d.Alerts.Signal(ctx, failedAlert(from, r, to.Svc.Name, name, cause.Error()))
-	return name
+	s.d.Alerts.Signal(ctx, failedAlert(from, r, to.Svc.Name, state, cause.Error()))
+	return kept
 }
 
 // Succeeded resolves the alert Failed raised on from.
@@ -162,36 +167,29 @@ func (s *Service) FinishCut(ctx context.Context) {
 			continue
 		}
 		kept := s.Failed(ctx, from, cr.to, cr.r, cause)
-		if kept == "" || kept == to.Name {
+		if kept == "" {
 			continue
 		}
 		action := "backup.restore_failed"
 		if cr.r.Snapshot {
 			action = "snapshot.restore_failed"
 		}
-		s.d.Host.Audit(ctx, action, from, fmt.Sprintf("%s into %s was cut short by a daemon restart%s", upperFirst(cr.r.String()), to.Name, keptText(to.Name, kept)))
+		s.d.Host.Audit(ctx, action, from, fmt.Sprintf("%s into %s was cut short by a daemon restart%s", upperFirst(cr.r.String()), to.Name, kept))
 	}
-}
-
-func keptText(was, kept string) string {
-	if kept == "" || kept == was {
-		return ""
-	}
-	return fmt.Sprintf("; it is archived as %s for a look, and its name is free to restore again", kept)
 }
 
 func alertKey(from scope.Service) string {
 	return "restore:service:" + strconv.FormatInt(from.Svc.ID, 10)
 }
 
-func failedAlert(from scope.Service, r Into, was, kept, reason string) alerts.Signal {
+func failedAlert(from scope.Service, r Into, was, state, reason string) alerts.Signal {
 	p, e, s := from.Project.Name, from.Env.Name, from.Svc.Name
 	out := alerts.Signal{
 		Key: alertKey(from), ServiceID: from.Svc.ID, ProjectID: from.Project.ID,
 		Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title: "Restore of " + from.String() + " failed",
-		Message: fmt.Sprintf("%s into %s failed: %s. %s doesn't hold the data and is archived as %s; restore again.",
-			upperFirst(r.String()), was, strings.TrimRight(strings.TrimSpace(reason), ".:; "), was, kept),
+		Message: fmt.Sprintf("%s into %s failed: %s. %s doesn't hold the data%s; restore again.",
+			upperFirst(r.String()), was, strings.TrimRight(strings.TrimSpace(reason), ".:; "), was, state),
 		Command: "dock volume snapshot list " + from.Flags(),
 		Project: p, Environment: e, Service: s,
 	}

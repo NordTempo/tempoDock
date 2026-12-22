@@ -777,10 +777,7 @@ func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store
 	}
 	snapID := deref(row.SnapshotID)
 	if err != nil {
-		msg := fmt.Sprintf("restoring snapshot %d into %s failed: %v", snapID, to, err)
-		if !row.InPlace {
-			msg += fmt.Sprintf("; it is archived as %s for a look, and its name is free to restore again", kept)
-		}
+		msg := fmt.Sprintf("restoring snapshot %d into %s failed: %v%s", snapID, to, err, kept)
 		c.audit(ctx, System, "snapshot.restore_failed", &ss.project, &ss.env, ss.String(), msg)
 	} else if row.InPlace {
 		c.audit(ctx, System, "snapshot.restored", &ss.project, &ss.env, ss.String(),
