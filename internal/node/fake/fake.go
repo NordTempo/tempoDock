@@ -466,45 +466,6 @@ func (r *Runtime) Subscribers() int {
 	return len(r.subs)
 }
 
-// Emit sends a container event to all Events subscribers and applies it to
-// the container's state (die → exited, start → running, oom → OOMKilled,
-// health_status → Health).
-func (r *Runtime) Emit(ev node.ContainerEvent) {
-	r.mu.Lock()
-	if c, ok := r.containers[ev.ContainerID]; ok {
-		ev.Labels = c.Labels
-		switch ev.Action {
-		case "die":
-			c.State, c.ExitCode = node.StateExited, ev.ExitCode
-		case "start":
-			c.State = node.StateRunning
-		case "restart":
-			c.State = node.StateRunning
-			c.RestartCount++
-		case "oom":
-			c.OOMKilled = true
-		case "health_status":
-			c.Health = ev.Health
-		}
-		r.runningLocked()
-	}
-	r.notifyLocked()
-	r.sendLocked(ev)
-	r.mu.Unlock()
-}
-
-func (r *Runtime) sendLocked(ev node.ContainerEvent) {
-	if ev.Time.IsZero() {
-		ev.Time = time.Now()
-	}
-	for _, ch := range r.subs {
-		select {
-		case ch <- ev:
-		default:
-		}
-	}
-}
-
 func (r *Runtime) op(format string, args ...any) {
 	r.ops = append(r.ops, fmt.Sprintf(format, args...))
 }

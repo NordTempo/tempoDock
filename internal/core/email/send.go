@@ -309,8 +309,10 @@ func (s *Service) done(ctx context.Context, r store.EmailOutbox, status apitypes
 // publish announces mail id as the outbox has it now. Subscribers keep the
 // last state they get, and the request that queued a mail and the sender
 // announce it in either order: read under pubMu, no event is older than
-// the one before it.
+// the one before it. The mail is queued or sent by then, so it is announced
+// even if ctx is canceled.
 func (s *Service) publish(ctx context.Context, id int64) {
+	ctx = context.WithoutCancel(ctx)
 	s.pubMu.Lock()
 	defer s.pubMu.Unlock()
 	r, err := s.d.Store.GetEmail(ctx, id)
