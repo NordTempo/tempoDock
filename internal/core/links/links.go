@@ -59,7 +59,8 @@ type finder struct {
 	shared map[string]string
 }
 
-// targets lists the services value points at, each once.
+// targets lists the services value points at, each once. A shared value is
+// read as part of the value that asks for it, as a release gets it.
 func (f finder) targets(key, value string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -68,28 +69,31 @@ func (f finder) targets(key, value string) []string {
 			out = append(out, name)
 		}
 	}
-	var visit func(key, value string)
-	visit = func(key, value string) {
-		for _, m := range Reference.FindAllStringSubmatch(value, -1) {
+	var fill func(value string) string
+	fill = func(value string) string {
+		return Reference.ReplaceAllStringFunc(value, func(ref string) string {
+			m := Reference.FindStringSubmatch(ref)
 			switch scope, k := m[1], m[2]; {
 			case scope != Shared:
 				add(scope)
 			case !seen[k]:
 				seen[k] = true
-				visit(k, f.shared[k])
+				return fill(f.shared[k])
 			}
-		}
-		// A reference inside an address leaves a mark no host has.
-		for part := range strings.SplitSeq(Reference.ReplaceAllString(value, "$"), ",") {
-			add(addressHost(key, part))
-		}
+			return unread
+		})
 	}
-	visit(key, value)
+	for part := range strings.SplitSeq(fill(value), ",") {
+		add(addressHost(key, part))
+	}
 	return out
 }
 
+// unread stands for a reference's value inside an address. No host has it.
+const unread = "$"
+
 var (
-	portRe    = regexp.MustCompile(`:\d+$`)
+	portRe    = regexp.MustCompile(`:(\d+|\$)$`)
 	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
 )
 

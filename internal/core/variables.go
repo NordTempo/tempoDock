@@ -81,8 +81,8 @@ func (c *Core) ListVariables(ctx context.Context, a Actor, ref EnvRef, service s
 	return out, nil
 }
 
-// ServiceLinks says which live services of an environment point at which,
-// read from the live variables (links.Find). It names services and
+// ServiceLinks says which services of an environment point at which, read
+// from the live variables (links.Find). It names services and
 // variables and never tells a value. Scope: read, as listing variables.
 func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitypes.ServiceLink, error) {
 	es, err := c.envFor(ctx, a, ref, apitypes.ScopeRead, "listing variables")

@@ -50,12 +50,15 @@ A project's page draws its services with a line from each one to the
 services its live variables point at: a reference (also one behind
 `${{shared.KEY}}`), or an address whose host is a service's name or one of
 its domains (`redis://cache:6379`, `DB_HOST=db`,
-`https://api.example.com`). Point at a service to see which variables.
-What a shared variable points at is a line of text, since every service
-gets it. No values are shown.
+`https://api.example.com`). Point at a service to see which variables. On
+a phone, or with very many services, the page lists what uses what as
+text, without the variables. What shared variables point at is a line of
+text too, since any service may use them or set its own instead. No
+values are shown.
 
-No line means no variable says so, not that two services aren't
-connected: an address in the code or in a file is out of Dock's sight.
+No line doesn't mean two services aren't connected. Dock can't see an
+address in the code or in a file, and it doesn't guess about a bare name
+in a variable whose own name doesn't say it's a host (`DATABASE=db`).
 
 ### Organization variables
 

@@ -3871,7 +3871,7 @@ export interface paths {
         };
         /**
          * List links between services
-         * @description Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. A service that isn't listed may still be connected to another in a way no variable says.
+         * @description Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. It is a best guess: services that aren't listed may still be connected.
          */
         get: operations["list-service-links"];
         put?: never;
@@ -13478,7 +13478,7 @@ export interface components {
             repo: string;
         };
         ServiceLink: {
-            /** @description The service that has the variables; left out when they are shared, which every service has */
+            /** @description The service that has the variables; left out when they are shared, which a service gets unless it sets its own */
             from?: string;
             to: string;
             variables: string[] | null;

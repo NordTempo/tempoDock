@@ -279,7 +279,7 @@ func registerProjects(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "list-service-links", Method: http.MethodGet, Path: envPathT + "/links",
-		Summary: "List links between services", Description: "Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. A service that isn't listed may still be connected to another in a way no variable says.",
+		Summary: "List links between services", Description: "Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. It is a best guess: services that aren't listed may still be connected.",
 		Tags: tags,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { ApiError } from "../../api/client";
 import { queries, serviceRef } from "../../data/queries";
 import type {
   EnvironmentView,
@@ -13,6 +14,9 @@ import { serviceState, type Tone, toneText } from "../../ui/status";
 import { layoutServices, type MapPoint } from "./mapLayout";
 
 const none: ServiceLink[] = [];
+
+/** Services and lines a map can hold and still be read, and laid out at once. */
+const mapHolds = 250;
 
 const rowHeight = 34;
 const nameHeight = 28;
@@ -37,33 +41,44 @@ const names = (links: readonly ServiceLink[]) =>
 /**
  * How the environment's services connect, as their variables say: a line
  * per service pointing at another, which it lights up when pointed at.
- * On a phone, a line of text per service, after the services. Nothing shows while no variable
- * points at a service, or to someone who can't list variables.
+ * On a phone, or with more than a map can hold, a line of text per
+ * service; on a phone it comes after the services. Nothing shows while
+ * no variable points at a service, or to someone who can't list variables.
  */
 export function ServiceMap({ env }: { env: EnvironmentView }) {
   const { environment, services } = env;
-  const { data: links = none } = useQuery(
+  const { data: links = none, error } = useQuery(
     queries.serviceLinks({
       project: environment.project,
       environment: environment.name,
     }),
   );
   const own = useMemo(() => links.filter((l) => l.from), [links]);
-  if (links.length === 0) return null;
+  if (links.length === 0)
+    return error && !(error instanceof ApiError && error.status === 403) ? (
+      <p className="text-xs text-mut max-sm:order-last">
+        Couldn't load what uses what: {error.message}
+      </p>
+    ) : null;
   const shared = links.filter((l) => !l.from);
+  const drawn = services.length + own.length <= mapHolds;
   const sharedText =
-    shared.length > 0 ? `Every service gets ${names(shared)}.` : "";
+    shared.length > 0 ? `Shared variables point at ${names(shared)}.` : "";
   return (
     <section aria-label="What uses what" className="max-sm:order-last">
       {own.length > 0 && (
         <>
-          <Lines services={services} links={own} shared={sharedText} />
-          <Uses services={services} links={own} />
+          {drawn && (
+            <Lines services={services} links={own} shared={sharedText} />
+          )}
+          <div className={drawn ? "sm:hidden" : ""}>
+            <Uses services={services} links={own} />
+          </div>
         </>
       )}
       {sharedText && (
         <p
-          className={`text-xs text-mut ${own.length > 0 ? "mt-2 sm:hidden" : ""}`}
+          className={`text-xs text-mut ${own.length > 0 ? "mt-2" : ""} ${own.length > 0 && drawn ? "sm:hidden" : ""}`}
         >
           {sharedText}
         </p>
@@ -83,7 +98,9 @@ function Lines({
   shared: string;
 }) {
   const org = useOrg();
-  const [lit, setLit] = useState<string>();
+  const [pointed, setPointed] = useState<string>();
+  const [focused, setFocused] = useState<string>();
+  const lit = pointed ?? focused;
   const { places, lines, rows } = useMemo(
     () =>
       layoutServices(
@@ -172,10 +189,10 @@ function Lines({
                 to="/$org/$project/$environment/$service"
                 params={{ org, ...serviceRef(s.service) }}
                 title={state.label}
-                onPointerEnter={() => setLit(name)}
-                onPointerLeave={() => setLit(undefined)}
-                onFocus={() => setLit(name)}
-                onBlur={() => setLit(undefined)}
+                onPointerEnter={() => setPointed(name)}
+                onPointerLeave={() => setPointed(undefined)}
+                onFocus={() => setFocused(name)}
+                onBlur={() => setFocused(undefined)}
                 className={`absolute flex items-center gap-2 hover:underline ${mapTone[state.tone]} ${dim(name === lit || beside.has(name))}`}
                 style={{
                   left: x(at),
@@ -192,14 +209,22 @@ function Lines({
           })}
         </div>
       </div>
-      <p className="mt-2 h-5 truncate text-xs text-mut">
-        {lit ? `${lit} ${said(lit)}` : shared}
-      </p>
+      {/* Each text has the same place, which is as tall as the longest. */}
+      <div className="mt-2 grid min-h-5 text-xs text-mut">
+        {[undefined, ...places.keys()].map((name) => (
+          <p
+            key={name ?? ""}
+            className={`[grid-area:1/1] ${name === lit ? "" : "invisible"}`}
+          >
+            {name ? `${name} ${said(name)}` : shared}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
 
-/** The same on a phone, where the map doesn't fit: who uses what. */
+/** The same as text, where a map doesn't fit: who uses what. */
 function Uses({
   services,
   links,
@@ -214,7 +239,7 @@ function Uses({
     }))
     .filter((s) => s.to.length > 0);
   return (
-    <div className="sm:hidden">
+    <>
       <h2 className="mb-2 font-medium">What uses what</h2>
       <ul className="flex flex-col gap-1.5">
         {uses.map(({ name, to }) => (
@@ -223,6 +248,6 @@ function Uses({
           </li>
         ))}
       </ul>
-    </div>
+    </>
   );
 }

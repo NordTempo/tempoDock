@@ -47,7 +47,10 @@ func TestServiceLinksReadLiveVariables(t *testing.T) {
 	if _, err := h.c.ArchiveService(h.ctx, testSystem, ServiceRef{env.Project, env.Environment, "api"}); err != nil {
 		t.Fatal(err)
 	}
-	if links, _ = h.c.ServiceLinks(h.ctx, reader, env); strings.Contains(linkLines(links), "api") {
+	if links, err = h.c.ServiceLinks(h.ctx, reader, env); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(linkLines(links), "api") {
 		t.Errorf("an archived service is still linked:\n%s", linkLines(links))
 	}
 }

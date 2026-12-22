@@ -8,7 +8,7 @@ import (
 func TestLinkTargets(t *testing.T) {
 	f := finder{
 		hosts:  map[string]string{"db": "db", "cache": "cache", "api": "api", "api.shop.example": "api"},
-		shared: map[string]string{"A": "${{shared.B}}", "B": "${{shared.A}} ${{db.URL}}"},
+		shared: map[string]string{"A": "${{shared.B}}", "B": "${{shared.A}} ${{db.URL}}", "TARGET": "db", "PORT": "6379"},
 	}
 	for _, tt := range []struct{ key, value, want string }{
 		{"URL", "postgres://app:p%40ss@db:5432/app?sslmode=disable", "db"},
@@ -24,6 +24,11 @@ func TestLinkTargets(t *testing.T) {
 		{"URL", "https://example.com/db:5432", ""},
 		{"LOOP", "${{shared.A}}", "db"},
 		{"ORG", "${{org.DSN}}", ""},
+		{"DB_HOST", "${{shared.TARGET}}", "db"},
+		{"URL", "http://${{shared.TARGET}}:8080", "db"},
+		{"REDIS", "redis://cache:${{shared.PORT}}", "cache"},
+		{"REDIS", "redis://cache:${{org.PORT}}", "cache"},
+		{"URL", "https://cache${{org.SUFFIX}}:443", ""},
 	} {
 		if got := strings.Join(f.targets(tt.key, tt.value), " "); got != tt.want {
 			t.Errorf("%s=%s points at %q, want %q", tt.key, tt.value, got, tt.want)

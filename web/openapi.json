@@ -18126,7 +18126,7 @@
         "additionalProperties": false,
         "properties": {
           "from": {
-            "description": "The service that has the variables; left out when they are shared, which every service has",
+            "description": "The service that has the variables; left out when they are shared, which a service gets unless it sets its own",
             "type": "string"
           },
           "to": {
@@ -55340,7 +55340,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/links": {
       "get": {
-        "description": "Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. A service that isn't listed may still be connected to another in a way no variable says.",
+        "description": "Which services of the environment point at which, read from their live variables: a `${{service.KEY}}` reference, or an address that is another service's name or domain. Names only, never values. It is a best guess: services that aren't listed may still be connected.",
         "operationId": "list-service-links",
         "parameters": [
           {
