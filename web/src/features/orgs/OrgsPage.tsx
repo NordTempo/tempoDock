@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { currentOrg, setOrg } from "../../api/client";
 import { useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
@@ -153,9 +153,9 @@ export function OrgsPage({ selected }: { selected?: string }) {
                       key={o.slug}
                       data-selected={o.slug === current?.slug}
                       onClick={() => pick(o.slug)}
-                      className="cursor-pointer hover:bg-hover data-[selected=true]:bg-sel"
+                      className="cursor-pointer hover:bg-hover data-[selected=true]:bg-sel [&>td]:align-top"
                     >
-                      <td className="py-2 max-sm:wrap-anywhere max-sm:whitespace-normal">
+                      <td className="py-2 wrap-anywhere whitespace-normal">
                         <Link
                           to="/console/orgs"
                           search={{ org: o.slug }}
@@ -168,7 +168,6 @@ export function OrgsPage({ selected }: { selected?: string }) {
                           <StateText state={statusState[o.status]} />
                         )}
                         <span className="block text-xs text-mut">
-                          {(o.admins ?? []).join(", ") || "no admin"} ·{" "}
                           {plural(o.members, "member")}
                         </span>
                       </td>
@@ -182,7 +181,9 @@ export function OrgsPage({ selected }: { selected?: string }) {
                         />
                         {cores(o.usage.cpu_percent)}
                         {up !== null && up >= FAST && (
-                          <span className="ml-1 text-xs text-warn">+{up}%</span>
+                          <span className="ml-1 text-xs text-warn max-sm:block">
+                            +{up}%
+                          </span>
                         )}
                       </td>
                       <td className="py-2 text-right tabular-nums">
@@ -230,6 +231,16 @@ function Bar({ share, hot }: { share: number; hot?: boolean }) {
   );
 }
 
+/** An email that breaks before its @ when it doesn't fit on one line. */
+function Email({ address }: { address: string }) {
+  return address.split(/(?=@)/).map((part, i) => (
+    <Fragment key={part}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 type Opened = "rename" | "members" | "join" | "stop" | "suspend" | "delete";
 
 function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
@@ -241,7 +252,7 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
     <aside
       id="org-details"
       aria-label={`Organization ${o.slug}`}
-      className="flex scroll-mb-4 flex-col gap-4 border-t border-line pt-2"
+      className="flex scroll-mb-4 flex-col gap-4 border-t border-line pt-2 wrap-anywhere"
     >
       <div>
         <div className="flex flex-wrap items-center gap-2">
@@ -280,7 +291,12 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
         </div>
         <p className="text-xs text-mut">
           {o.name} · created {day(o.created_at)}
-          {o.owner && <> by {o.owner}</>}
+          {o.owner && (
+            <>
+              {" "}
+              by <Email address={o.owner} />
+            </>
+          )}
           {o.suspended_at && (
             <>
               {" "}
@@ -292,7 +308,13 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs [&_dt]:text-mut">
         <dt>Admins</dt>
         <dd>
-          {(o.admins ?? []).join(", ") || (
+          {o.admins?.length ? (
+            o.admins.map((email) => (
+              <span key={email} className="block pl-2 -indent-2">
+                <Email address={email} />
+              </span>
+            ))
+          ) : (
             <span className="text-warn">none</span>
           )}
         </dd>
@@ -562,12 +584,11 @@ function Members({ org, onClose }: DialogProps) {
               {members.data?.map((m) => (
                 <tr key={m.id}>
                   <td className="w-full py-1.5 wrap-anywhere whitespace-normal">
-                    {m.name || m.email}
+                    {m.name || <Email address={m.email} />}
                     <span className="block text-xs text-mut">
-                      {m.email}
-                      {m.expires_at && (
-                        <> · operator, until {day(m.expires_at)}</>
-                      )}
+                      {m.name && <Email address={m.email} />}
+                      {m.name && m.expires_at && " · "}
+                      {m.expires_at && <>operator, until {day(m.expires_at)}</>}
                     </span>
                   </td>
                   <td className="py-1.5">
@@ -605,7 +626,7 @@ function Members({ org, onClose }: DialogProps) {
               {invites.data?.map((i) => (
                 <tr key={`invite-${i.id}`}>
                   <td className="py-1.5 wrap-anywhere whitespace-normal text-mut">
-                    {i.email}
+                    <Email address={i.email} />
                     <span className="block text-xs">
                       {i.expired ? (
                         <StateText state={{ tone: "mut", label: "expired" }} />
