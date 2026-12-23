@@ -13,6 +13,7 @@ import {
 import {
   below,
   hasFindings,
+  ImageName,
   Kev,
   notScanned,
   rescan,
@@ -186,13 +187,13 @@ function Images() {
                   : "Every image is scanned."}
           </p>
         ) : (
-          <Panel>
+          <Panel className="@container">
             <table className="tabular-nums">
-              <thead className="max-sm:hidden">
+              <thead className="@max-[720px]:hidden">
                 <tr>
                   <th>Image</th>
-                  <th>Used by</th>
-                  <th>Base</th>
+                  <th className="@max-[960px]:hidden">Used by</th>
+                  <th className="@max-[960px]:hidden">Base</th>
                   <th className="text-right">Critical</th>
                   <th className="text-right">High</th>
                   <th className="text-right">Other</th>
@@ -244,7 +245,7 @@ function Count({
 }) {
   return (
     <td
-      className={`text-right font-mono max-sm:hidden ${n === 0 ? "text-faint" : tone}`}
+      className={`text-right font-mono @max-[720px]:hidden ${n === 0 ? "text-faint" : tone}`}
     >
       {kev && (
         <span className="mr-1.5">
@@ -259,35 +260,32 @@ function Count({
 function Row({ item }: { item: ImageListItem }) {
   const org = useOrg();
   const { scan } = item;
-  const [ref = "", digest] = item.image.split("@sha256:");
-  const name = (
-    <span className="font-mono break-all" title={item.image}>
-      {ref}
-      {digest && <span className="text-mut">@{digest.slice(0, 7)}</span>}
-    </span>
-  );
+  const name = <ImageName image={item.image} />;
   const why =
     scan?.state === "failed" || scan?.state === "unsupported"
       ? `not scanned: ${notScanned(scan)}`
       : notScanned(scan);
   return (
     <tr className={scan ? "row-link" : ""}>
-      <td className="whitespace-normal sm:max-w-[360px]">
+      <td className="w-full max-w-0 whitespace-normal @min-[960px]:w-3/5">
         {scan ? (
           <Link
             to="/$org/images/$id"
             params={{ org, id: String(scan.id) }}
-            className="row-main hover:underline"
+            className="row-main block hover:underline"
           >
             {name}
           </Link>
         ) : (
           name
         )}
-        <span className="mt-0.5 flex flex-col gap-0.5 text-xs text-mut sm:hidden">
-          <span>
-            <UsedBy uses={item.used_by ?? []} />
-          </span>
+        <span className="mt-0.5 block text-xs text-mut @min-[960px]:hidden">
+          <UsedBy uses={item.used_by ?? []} />
+          {scan?.distro && (
+            <span className="@max-[720px]:hidden"> · {scan.distro}</span>
+          )}
+        </span>
+        <span className="mt-0.5 flex flex-col gap-0.5 text-xs text-mut @min-[720px]:hidden">
           {hasFindings(scan) ? (
             <>
               <span>
@@ -303,10 +301,10 @@ function Row({ item }: { item: ImageListItem }) {
           )}
         </span>
       </td>
-      <td className="max-sm:hidden">
+      <td className="w-2/5 max-w-0 whitespace-normal @max-[960px]:hidden">
         <UsedBy uses={item.used_by ?? []} />
       </td>
-      <td className="font-mono text-sec max-sm:hidden">
+      <td className="font-mono text-sec @max-[960px]:hidden">
         {scan?.distro || <span className="text-faint">·</span>}
       </td>
       {hasFindings(scan) ? (
@@ -314,10 +312,10 @@ function Row({ item }: { item: ImageListItem }) {
           <Count n={scan.critical} tone="text-fail" kev={scan.kev > 0} />
           <Count n={scan.high} tone="text-warn" />
           <Count n={below(scan)} />
-          <td className="max-sm:hidden">
+          <td className="@max-[720px]:hidden">
             <UpdateCell item={item} />
           </td>
-          <td className="text-mut max-sm:hidden" title={scan.scanned_at}>
+          <td className="text-mut @max-[720px]:hidden" title={scan.scanned_at}>
             {since(scan.scanned_at)}
             {rescan(scan) && (
               <span className="text-faint"> · {rescan(scan)}</span>
@@ -325,7 +323,7 @@ function Row({ item }: { item: ImageListItem }) {
           </td>
         </>
       ) : (
-        <td colSpan={5} className="text-faint max-sm:hidden">
+        <td colSpan={5} className="text-faint @max-[720px]:hidden">
           {why}
         </td>
       )}

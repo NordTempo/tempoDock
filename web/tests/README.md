@@ -30,3 +30,11 @@ shorter than two seconds shows nothing, a longer one shows the strip under
 the top bar (covering none of its controls, the page bar below it), and
 the stream coming back or Reconnect clears it. The title says
 `PASS: not live` or the failed assertion.
+
+# Images table
+
+Open `/tests/images.html` under `pnpm dev` at 320, 390, 768, 1024, 1280,
+1400 and 1920px; no backend. It runs the real Images page over a fetch
+fixture with a long image name and an image twelve services use: a short
+name stays on one line and no column is cut off. The title says
+`PASS: images table` or the failed assertion.

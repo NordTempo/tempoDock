@@ -121,14 +121,41 @@ export function notScanned(scan: ImageScan | undefined) {
 }
 
 /**
+ * An image's name in a list: it wraps after a "/", ":" or "@", with
+ * digests and commit hashes shortened and the full name on hover, in a
+ * row's main link too. Its cell needs a width of its own (w-full max-w-0 whitespace-normal).
+ */
+export function ImageName({ image }: { image: string }) {
+  const [ref = "", digest] = image.split("@sha256:");
+  const short = ref.replace(/[0-9a-f]{40,}/g, (h) => `${h.slice(0, 7)}…`);
+  return (
+    <span className="relative z-1 font-mono break-words" title={image}>
+      {short.split(/(?<=[/:])/).map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+      {digest && (
+        <>
+          <wbr />
+          <span className="text-mut">@{digest.slice(0, 7)}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
  * Where an image runs, short: "web · production", one entry per service
  * with its environments ("api · production, staging"). The project leads
- * when the image runs in more than one.
+ * when the image runs in more than one. With `most`, only that many uses
+ * are named.
  */
-export function usedByText(uses: readonly ImageUse[]) {
+export function usedByText(uses: readonly ImageUse[], most = uses.length) {
   const projects = new Set(uses.map((u) => u.project));
   const groups = new Map<string, string[]>();
-  for (const u of uses) {
+  for (const u of uses.slice(0, most)) {
     const name = projects.size > 1 ? `${u.project}/${u.service}` : u.service;
     const envs = groups.get(name) ?? [];
     if (!envs.includes(u.environment)) envs.push(u.environment);
@@ -137,19 +164,17 @@ export function usedByText(uses: readonly ImageUse[]) {
   return [...groups].map(([name, envs]) => `${name} · ${envs.join(", ")}`);
 }
 
-/** usedByText, one entry after another. */
+const USES = 2;
+
+/** The first uses of an image and how many more; its own page lists them all. */
 export function UsedBy({ uses }: { uses: readonly ImageUse[] }) {
-  const entries = usedByText(uses);
-  if (entries.length === 0) return <span className="text-faint">·</span>;
+  if (uses.length === 0) return <span className="text-faint">·</span>;
+  const more = uses.length - USES;
   return (
-    <>
-      {entries.map((text, i) => (
-        <Fragment key={text}>
-          {i > 0 && <span className="text-faint">; </span>}
-          {text}
-        </Fragment>
-      ))}
-    </>
+    <span className="break-words">
+      {usedByText(uses, USES).join("; ")}
+      {more > 0 && <span className="text-mut"> and {more} more</span>}
+    </span>
   );
 }
 
