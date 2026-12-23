@@ -113,6 +113,9 @@ user ID or a URL): drop that attribute from the metric.
   `authorization` headers, `token` URL parameters) are masked before they
   are stored. Anyone who can't see your variables' values also gets those
   values masked, as in logs.
+- Of a request your app sends to another site, the address up to its
+  path: no query string, fragment, user name or password, also where an
+  error message repeats the address.
 - Spans of services outside a token's project or environment are hidden
   from it.
 

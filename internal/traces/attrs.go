@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,6 +33,13 @@ var longValues = map[string]bool{
 
 var urlValues = map[string]bool{
 	"url.full": true, "http.url": true, "url.original": true, "url.query": true, "http.target": true,
+}
+
+var queryParts = map[string]bool{"url.query": true, "url.fragment": true}
+
+var errorTexts = map[string]bool{
+	"exception.message": true, "exception.stacktrace": true, "otel.status_description": true,
+	"error.message": true, "error.cause_chain": true, "http.error_message": true,
 }
 
 var sensitiveWords = map[string]bool{
@@ -125,6 +133,153 @@ func maskQuery(s string) string {
 	return out
 }
 
+// bareURL is a URL or path without its user info, query and fragment:
+// all that is kept of where an outgoing request went.
+func bareURL(s string) string {
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	scheme, rest, ok := strings.Cut(s, "//")
+	if !ok || scheme != "" && !strings.HasSuffix(scheme, ":") {
+		return s
+	}
+	host, path := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		host, path = rest[:i], rest[i:]
+	}
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
+		return scheme + "//" + host[at+1:] + path
+	}
+	return s
+}
+
+// bareText is text without the query strings, fragments and user info of
+// the URLs in it, and without the query strings of paths: HTTP clients
+// write what they asked for into names and errors ("Max retries exceeded
+// with url: /v1/search?q=shoes"). A source file's URL, as a stack's
+// file:///app/main.js?v=1:10:5, stays whole.
+func bareText(s string) string {
+	if !strings.Contains(s, "?") && !strings.Contains(s, urlStart) && !strings.Contains(s, urlStartEscaped) {
+		return s
+	}
+	var b strings.Builder
+	for s != "" {
+		end := strings.IndexAny(s, " \t\r\n\"`<>")
+		if end < 0 {
+			end = len(s)
+		}
+		bareWord(&b, s[:end])
+		if end < len(s) {
+			b.WriteByte(s[end])
+			end++
+		}
+		s = s[end:]
+	}
+	return b.String()
+}
+
+const (
+	urlStart = "//"
+	// urlStartEscaped is urlStart in JSON that escapes slashes.
+	urlStartEscaped = `\/\/`
+)
+
+func bareWord(b *strings.Builder, w string) {
+	url := indexURL(w)
+	if url > 0 && strings.HasPrefix(w[url:], "///") && w[url-1] == ':' && !strings.HasSuffix(w[:url], "http:") && !strings.HasSuffix(w[:url], "https:") {
+		b.WriteString(w)
+		return
+	}
+	end := len(w)
+	if i := strings.IndexByte(w, '?'); i >= 0 && (strings.Contains(w[:i], "/") || strings.Contains(w[i:], "=")) {
+		end = i
+	}
+	if url >= 0 && url < end {
+		if i := strings.IndexByte(w[url:end], '#'); i >= 0 {
+			end = url + i
+		}
+	}
+	query := w[end:]
+	w = w[:end]
+	for {
+		i := strings.IndexByte(w, '/')
+		if i < 0 {
+			break
+		}
+		n := i + 1
+		switch {
+		case strings.HasPrefix(w[i:], urlStart):
+			n = i + len(w[i:]) - len(strings.TrimLeft(w[i:], "/"))
+		case i > 0 && strings.HasPrefix(w[i-1:], urlStartEscaped):
+			n = i - 1 + len(urlStartEscaped)
+		default:
+			b.WriteString(w[:n])
+			w = w[n:]
+			continue
+		}
+		b.WriteString(w[:n])
+		w = w[n:]
+		host := w
+		if end := strings.IndexAny(w, `/\`); end >= 0 {
+			host = w[:end]
+		}
+		w = w[strings.LastIndexByte(host, '@')+1:]
+	}
+	b.WriteString(w)
+	b.WriteString(query[len(strings.TrimRight(query, "'),.;:]}")):])
+}
+
+func indexURL(s string) int {
+	i, j := strings.Index(s, urlStart), strings.Index(s, urlStartEscaped)
+	if i < 0 || j >= 0 && j < i {
+		return j
+	}
+	return i
+}
+
+// bareRequest cuts every URL of an outgoing HTTP request, wherever its
+// client put it, to its scheme, host and path. Other client spans, a
+// database's, stay as they are.
+func bareRequest(sp *rawSpan) {
+	if !slices.ContainsFunc(sp.attrs, func(a attr) bool {
+		return a.key == "http.request.method" || a.key == "http.method" || urlValues[a.key]
+	}) {
+		return
+	}
+	sp.name = bareText(sp.name)
+	sp.statusMessage = bareText(sp.statusMessage)
+	sp.attrs = bareAttrs(sp.attrs)
+	for i := range sp.events {
+		sp.events[i].name = bareText(sp.events[i].name)
+		sp.events[i].attrs = bareAttrs(sp.events[i].attrs)
+	}
+}
+
+func bareAttrs(attrs []attr) []attr {
+	attrs = slices.DeleteFunc(attrs, func(a attr) bool { return queryParts[a.key] })
+	for i := range attrs {
+		a := &attrs[i]
+		if a.val.kind == valueString && urlValues[a.key] {
+			a.val.s = bareURL(a.val.s)
+			continue
+		}
+		bareValue(&a.val)
+	}
+	return attrs
+}
+
+func bareValue(v *value) {
+	if v.kind == valueString {
+		v.s = bareText(v.s)
+	}
+	for i := range v.list {
+		bareValue(&v.list[i])
+	}
+	for i := range v.kv {
+		bareValue(&v.kv[i].val)
+	}
+}
+
 func maskParams(q string) string {
 	params := strings.Split(q, "&")
 	changed := false
@@ -161,6 +316,10 @@ func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	if sp.traceID == ([16]byte{}) || sp.spanID == 0 || sp.start == 0 {
 		return analytics.Span{}, false
 	}
+	fingerprint := exceptionFingerprint(sp)
+	if sp.kind == int(analytics.SpanClient) {
+		bareRequest(sp)
+	}
 	out := analytics.Span{
 		Org: c.Org, Project: c.Project, Env: c.Env, Service: c.Service, Release: c.Release,
 		Trace: analytics.TraceID(sp.traceID), ID: analytics.SpanID(sp.spanID), Parent: analytics.SpanID(sp.parentID),
@@ -193,7 +352,7 @@ func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	}
 	out.Attrs = appendAttrs(nil, sp.attrs, maxAttrs, maxAttrsJSON)
 	out.Events = appendEvents(nil, sp)
-	out.ErrorFP = exceptionFingerprint(sp)
+	out.ErrorFP = fingerprint
 	return out, true
 }
 
@@ -289,6 +448,9 @@ func appendAttrValue(b []byte, a attr) []byte {
 	v := a.val
 	if v.kind == valueString && urlValues[a.key] {
 		v.s = maskQuery(v.s)
+	}
+	if v.kind == valueString && errorTexts[a.key] {
+		v.s = bareText(v.s)
 	}
 	return appendValue(b, v, limit, 0)
 }
