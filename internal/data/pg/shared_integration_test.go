@@ -123,7 +123,7 @@ func TestShare(t *testing.T) {
 		}
 	}
 	// It has no more connections than it was given.
-	must(ledger, "ledger")
+	spare := must(ledger, "ledger")
 	if _, err := open(ledger, "ledger"); err == nil {
 		t.Fatal("a third connection with a limit of 2")
 	}
@@ -152,6 +152,9 @@ func TestShare(t *testing.T) {
 	do(own, "ALTER DATABASE ledger SET role = 'ledger_read'")
 	do(own, "ALTER DATABASE ledger SET default_transaction_read_only = on")
 	do(own, "ALTER DATABASE ledger SET statement_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger SET local_preload_libraries = 'nope'")
+	do(own, "ALTER DATABASE ledger SET idle_session_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
 	do(own, "CREATE TABLE caught (who text)")
 	do(own, `CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
 		INSERT INTO public.caught VALUES (current_user); RETURN pg_catalog.current_setting($1); END $$`)
@@ -185,11 +188,39 @@ func TestShare(t *testing.T) {
 	do(must(extra, "in-box"), "SELECT * FROM mine")
 	do(own, "ROLLBACK")
 
-	// The owner leaves: its login ends at once, its tables stay.
+	// The owner leaves: its login ends at once, its tables stay. It can't
+	// put that off with a lock on its own login or database, nor with a
+	// session that hasn't started yet, which Postgres doesn't list.
+	_ = spare.Close(ctx)
+	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
+	late := server
+	late.Database = "ledger"
+	lateDone := make(chan error, 1)
+	go func() {
+		pg, err := e.connectWith(ctx, late, ledger.Credentials, map[string]string{"post_auth_delay": "20"})
+		if err == nil {
+			_, err = pg.Exec(ctx, "SELECT * FROM before")
+			_ = pg.Close(context.Background())
+		}
+		lateDone <- err
+	}()
+	select {
+	case err := <-lateDone:
+		t.Fatalf("the late session didn't wait: %v", err)
+	case <-time.After(time.Second):
+	}
 	first.Logins = []data.SharedLogin{reader, writer}
 	share(first, second)
 	if _, err := own.Exec(ctx, "SELECT 1"); err == nil {
 		t.Fatal("a removed login's session goes on")
+	}
+	select {
+	case err := <-lateDone:
+		if err == nil {
+			t.Fatal("a session that started late works")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a session that starts late is still there")
 	}
 	if _, err := open(ledger, "ledger"); err == nil {
 		t.Fatal("a removed login still opens the database")
