@@ -1,15 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
-  Link,
   Outlet,
   retainSearchParams,
   useMatches,
   useNavigate,
 } from "@tanstack/react-router";
 import { queries, servicePath, useService } from "../data/queries";
-import { errorsQuery } from "../features/errors/data";
-import { seenIn } from "../features/errors/parts";
 import {
   monitorRange,
   monitorRanges,
@@ -23,19 +19,16 @@ import {
 import { SignalLanes } from "../features/monitor/SignalLanes";
 import type { Span } from "../features/monitor/signals";
 import { timeText, useSignals } from "../features/monitor/useSignals";
-import { viewsFor } from "../features/monitor/views";
 import { RangeSwitch } from "../features/stats/parts";
-import { useOrg } from "../shell/location";
 import { ErrorBlock } from "../ui/ErrorBlock";
 import { useResizeObserver } from "../ui/hooks";
 import { Page } from "../ui/kit";
 
-// A service's Monitor tab: its signals on one time axis with a line where
-// each release went live, and under them what explains a bump: Logs (the
-// index), Requests, Traces, Errors or Resources, each its own route. The
-// range and the stretch picked on the charts are in the address
-// (?range=24h&from=…&to=…), hold for every view, and stay from one
-// service to the next.
+// What a service's Logs (the index), Requests, Traces, Errors and Resources
+// pages share: its signals on one time axis with a line where each release
+// went live, over what explains a bump. The range and the stretch picked on
+// the charts are in the address (?range=24h&from=…&to=…), hold for every
+// one of them, and stay from one service to the next.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/monitor",
 )({
@@ -53,10 +46,7 @@ export const Route = createFileRoute(
   component: Monitor,
 });
 
-const count = new Intl.NumberFormat("en-US");
-
 function Monitor() {
-  const org = useOrg();
   const ref = servicePath(Route.useParams());
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -66,7 +56,6 @@ function Monitor() {
   const range = shownRange(rangeOf(search), web);
   const picked = pickedSpan(search);
   const { signals, error, retry } = useSignals(ref, range);
-  const errors = useQuery({ ...errorsQuery(ref), enabled: web }).data;
   const logs = at === "/_app/$org/$project/$environment/$service/monitor/";
   const resources = at?.endsWith("/monitor/resources");
   const bar = useResizeObserver<HTMLDivElement>((el) =>
@@ -90,11 +79,6 @@ function Monitor() {
       }),
       resetScroll: false,
     });
-  const issues = errors?.issues ?? [];
-  const counts: Partial<Record<string, number>> = {
-    Errors: errors && issues.filter((i) => seenIn(i, picked)).length,
-  };
-
   return (
     <>
       <div
@@ -154,34 +138,6 @@ function Monitor() {
             ) : (
               <div className={web ? "h-[211px]" : "h-[127px]"} />
             ))}
-        </div>
-        <div className="border-b border-line">
-          <div className="mx-auto w-full max-w-page px-4 sm:px-7">
-            <nav aria-label="Monitor" className="seg views">
-              {viewsFor(view).map((v) => (
-                <Link
-                  key={v.to}
-                  to={v.to}
-                  params={{ org, ...ref }}
-                  activeOptions={{
-                    exact: v.label === "Logs",
-                    includeSearch: false,
-                  }}
-                  title={`${v.label} (${v.key.toUpperCase()})`}
-                >
-                  {v.label}
-                  {counts[v.label] !== undefined && (
-                    <span className="ml-1.5 text-mut tabular-nums">
-                      {count.format(counts[v.label] ?? 0)}
-                    </span>
-                  )}
-                  {v.label === "Resources" && view.uptime?.state === "down" && (
-                    <span className="ml-1.5 text-warn">▲ down</span>
-                  )}
-                </Link>
-              ))}
-            </nav>
-          </div>
         </div>
       </div>
       {logs ? (

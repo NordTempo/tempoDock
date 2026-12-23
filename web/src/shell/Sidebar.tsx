@@ -4,7 +4,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useLogout } from "../data/mutations";
 import { useOrgs, useSeesPlatform, useSession } from "../data/queries";
 import type { Org } from "../data/types";
@@ -28,7 +28,6 @@ import { Menu, menuItem } from "../ui/kit";
 import { modKey } from "./keys";
 import { useOrg } from "./location";
 import { usePalette } from "./palette";
-import { isScoped, ScopeRow, useProjectScope } from "./scope";
 
 /**
  * Which menu a page gets: the organization's (every page of it, its
@@ -107,9 +106,9 @@ const useInProjects = () =>
   });
 
 /**
- * The organization's menu: the switcher, its views (under Projects the
- * one the page is about, ScopeRow), and at the foot what deploys, search,
- * the Inbox, Settings and the account.
+ * The organization's menu, the same on every page: the switcher, its
+ * views, and at the foot what deploys, search, the Inbox, Settings and the
+ * account. What is inside a project is in the page's PathBar.
  */
 function OrgNav() {
   const openPalette = usePalette();
@@ -119,13 +118,10 @@ function OrgNav() {
         <OrgSwitcher />
       </div>
       {orgViews.map(([to, label, icon]) => (
-        <Fragment key={to}>
-          <NavLink to={to} icon={icon}>
-            <span className="flex-1">{label}</span>
-            {to === "/$org/errors" && <ErrorCount />}
-          </NavLink>
-          {to === "/$org" && <ScopeRow />}
-        </Fragment>
+        <NavLink key={to} to={to} icon={icon}>
+          <span className="flex-1">{label}</span>
+          {to === "/$org/errors" && <ErrorCount />}
+        </NavLink>
       ))}
       <div className="min-h-4 flex-1" />
       <DeployCount row />
@@ -148,15 +144,14 @@ function OrgNav() {
 
 type OrgPage = (typeof orgViews)[number][0] | "/$org/inbox" | "/$org/settings";
 
-/** What a link to one of the organization's pages needs: the project follows along. */
+/** What a link to one of the organization's pages needs. */
 function useOrgLink(to: OrgPage) {
   const org = useOrg();
   const inProjects = useInProjects();
-  const project = useProjectScope()?.project;
   return {
     to,
     params: { org },
-    search: isScoped(to) ? { project } : {},
+    search: { project: undefined },
     activeOptions: { exact: to === "/$org", includeSearch: false },
     ...(to === "/$org" && inProjects && { "aria-current": "page" as const }),
   };
@@ -235,7 +230,6 @@ function ViewsMenu() {
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const inProjects = useInProjects();
-  const project = useProjectScope()?.project;
   const view = path.split("/")[2];
   const here = orgViews.find(([to]) =>
     to === "/$org" ? inProjects : view === to.split("/")[2],
@@ -263,7 +257,7 @@ function ViewsMenu() {
               navigate({
                 to,
                 params: { org },
-                search: isScoped(to) ? { project } : {},
+                search: { project: undefined },
               });
             }}
           >

@@ -11,10 +11,11 @@ import {
 } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { liveStatus, reconnectLive } from "../data/liveStatus";
+import { monitorViews } from "../features/monitor/views";
 import { serviceTabs } from "../features/service/tabs";
 import { ErrorBlock } from "./ErrorBlock";
 import { useMountEffect } from "./hooks";
-import { TabStrip } from "./TabStrip";
+import { PathBar, Slash } from "./PathBar";
 
 const orgPages: Record<string, string> = {
   activity: "Activity",
@@ -113,14 +114,10 @@ const Stub = ({ w, h = "h-[10px]" }: { w: string; h?: string }) => (
   <span aria-hidden className={`block rounded-tag bg-dash ${h} ${w}`} />
 );
 
-const projectPages: Record<string, string> = {
-  compare: "Compare",
-  settings: "Settings",
-};
-
 function shapeOf(path: string): {
-  parent?: string;
   title?: string;
+  /** The names a PathBar shows, inside a project. */
+  names?: [string, ...string[]];
   service?: {
     org: string;
     project: string;
@@ -135,82 +132,91 @@ function shapeOf(path: string): {
   if (second === "settings" && third)
     return { title: settingsTitles[third] ?? area };
   if (area) return !third ? { title: area } : {};
-  if (!third) return { title: second };
-  const page = projectPages[third];
-  if (page) return { parent: second, title: page };
-  if (!fourth) return { parent: second, title: third };
+  if (!third) return { names: [second] };
+  if (third === "compare" || third === "settings") return { names: [second] };
+  if (!fourth) return { names: [second, third] };
   return {
-    parent: second,
-    title: fourth,
+    names: [second, fourth, third],
     service: { org, project: second, environment: third, service: fourth },
   };
 }
 
-const pendingTabs = serviceTabs.filter((t) => t.label !== "Data");
+const pendingPages = [...serviceTabs, ...monitorViews].filter(({ label }) =>
+  ["Overview", "Logs", "Variables", "Settings"].includes(label),
+);
 
 /**
  * A page's frame while it loads, still (no shimmer), shaped by its
- * address so nothing jumps when it arrives: PageBar's two lines with the
- * names the address gives, a service's tab row under it, then a table's
- * rows and a plain "Loading…". The shell's loading frame (ShellPending)
- * and a slow page inside the shell (RoutePending) both show it.
+ * address so nothing jumps when it arrives: its title, or inside a project
+ * its PathBar, with the names the address gives, then a table's rows and a
+ * plain "Loading…". The shell's loading frame (ShellPending) and a slow
+ * page inside the shell (RoutePending) both show it.
  */
 export function PagePending() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const { parent, title, service } = shapeOf(path);
+  const [org = ""] = path.split("/").filter(Boolean);
+  const { title, names, service } = shapeOf(path);
   return (
     <div aria-busy="true" className="flex flex-1 flex-col">
-      <div className="sticky top-(--shell-top) z-10 bg-page">
-        <div className="flex min-h-[64px]">
-          <div className="mx-auto flex w-full max-w-page flex-wrap items-center gap-x-2.5 px-4 py-2.5 sm:px-7">
-            <div className="flex min-w-0 flex-col">
-              <span className="flex h-[18px] items-center text-xs text-mut">
-                {parent}
-              </span>
-              <div className="flex flex-wrap items-center gap-x-2.5">
-                {title ? (
-                  <span className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
-                    {title}
-                  </span>
-                ) : (
-                  <span className="flex h-7 items-center">
-                    <Stub w="w-48" h="h-[16px]" />
-                  </span>
-                )}
-                {service && (
-                  <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl">
-                    {service.environment}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-        {service && (
-          <TabStrip label="Service">
-            {pendingTabs.map((t, i) => (
-              <Fragment key={t.label}>
-                {i > 0 && pendingTabs[i - 1]?.group !== t.group && (
-                  <span
-                    aria-hidden
-                    className="mx-1.5 my-1 w-px flex-none bg-edge"
-                  />
-                )}
+      {names ? (
+        <PathBar
+          path={names.map((name, i) => (
+            <Fragment key={`${i} ${name}`}>
+              {i > 0 && <Slash />}
+              <span className="px-1.5 first:pl-0">{name}</span>
+            </Fragment>
+          ))}
+          label={service ? "Service" : "Project"}
+          tabs={
+            !service ? (
+              <>
                 <Link
-                  to={t.to}
+                  to="/$org/$project"
+                  params={{ org, project: names[0] }}
+                  activeOptions={{ exact: names.length < 2 }}
+                >
+                  Services
+                </Link>
+                <Link
+                  to="/$org/$project/settings"
+                  params={{ org, project: names[0] }}
+                >
+                  Settings
+                </Link>
+              </>
+            ) : (
+              pendingPages.map(({ to, label }) => (
+                <Link
+                  key={to}
+                  to={to}
                   params={service}
                   activeOptions={{
-                    exact: t.label === "Overview",
+                    exact: label === "Overview" || label === "Logs",
                     includeSearch: false,
                   }}
                 >
-                  {t.label}
+                  {label}
                 </Link>
-              </Fragment>
-            ))}
-          </TabStrip>
-        )}
-      </div>
+              ))
+            )
+          }
+        />
+      ) : (
+        <div className="sticky top-(--shell-top) z-10 flex min-h-[64px] bg-page">
+          <div className="mx-auto flex w-full max-w-page flex-col px-4 py-2.5 sm:px-7">
+            <span aria-hidden className="h-[18px]" />
+            {title ? (
+              <span className="text-2xl leading-7 font-semibold tracking-[-0.01em]">
+                {title}
+              </span>
+            ) : (
+              <span className="flex h-7 items-center">
+                <Stub w="w-48" h="h-[16px]" />
+              </span>
+            )}
+          </div>
+        </div>
+      )}
       <div className="mx-auto flex w-full max-w-page flex-col gap-3 px-4 pt-6 sm:px-7">
         <p role="status" className="text-xs text-mut">
           Loading…

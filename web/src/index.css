@@ -854,15 +854,7 @@
     color: var(--color-fg);
   }
 
-  /* A tab's views (Monitor's Logs and Requests):
-     the body size and colour, so they read as places, not as fine print. */
-  .seg.views {
-    font-size: var(--text-xs);
-    /* The first view's text lines up with the page's left edge. */
-    margin-left: -9px;
-  }
-
-  /* Monitor's charts and views stay in view over the logs, which scroll
+  /* Monitor's charts stay in view over the logs, which scroll
      under them to the newest line, where the window has the height. */
   @media (min-width: 768px) and (min-height: 700px) {
     .monitor-stuck {
@@ -873,15 +865,6 @@
     :root:has(.monitor-stuck) {
       --monitor-stuck: var(--monitor-height, 0px);
     }
-  }
-
-  .seg.views > * {
-    margin-block: 0;
-    color: var(--color-sec);
-  }
-
-  .seg.views > *:hover {
-    color: var(--color-fg);
   }
 
   .seg > [aria-pressed="true"],

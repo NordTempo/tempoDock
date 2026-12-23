@@ -63,6 +63,10 @@ export const errorsQuery = (f: ErrorFilter) =>
 export const useErrors = (f: ErrorFilter) =>
   useSuspenseQuery(errorsQuery(f)).data;
 
+/** How many issues are open on a service; undefined until known, or unless `on`. */
+export const useErrorCount = (f: ErrorFilter, on: boolean) =>
+  useQuery({ ...errorsQuery(f), enabled: on }).data?.issues?.length;
+
 /** How many open issues changed since you last looked, for the nav. */
 export const useErrorChanges = () =>
   useQuery({

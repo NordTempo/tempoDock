@@ -1,8 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useRollback } from "../../data/mutations";
-import { domainNeedsAttention } from "../../data/problems";
 import {
   envPath,
   findService,
@@ -32,7 +31,6 @@ import {
   MoreItem,
   MoreMenu,
   MoreSeparator,
-  PageBar,
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
@@ -43,21 +41,17 @@ import {
   isCrashLooping,
   isUnhealthy,
   oomPhrase,
-  serviceState,
   stepPhrase,
 } from "../../ui/status";
-import { TabStrip } from "../../ui/TabStrip";
 import { ConnectHint } from "../connect/ConnectHint";
 import { openDeploy } from "../deploy/start";
 import { treeURL, useGitSource } from "../git/api";
-import { viewsFor } from "../monitor/views";
 import { sleepCli, useWakeEnvironment } from "../overview/EnvironmentSleep";
 import { DeployBlocked } from "../servers/parts";
 import { ApplyControl } from "../variables/ApplyBox";
 import { ArchiveConfirm } from "./ArchiveConfirm";
 import { CancelDeploy } from "./CancelDeploy";
 import { useRestartService, useStartService, useStopService } from "./data";
-import { EnvSwitch } from "./EnvSwitch";
 import { Chevron, FactLabel, factRow } from "./facts";
 import { RollbackConfirm } from "./ReleasesTable";
 import {
@@ -68,176 +62,7 @@ import {
   shortImage,
 } from "./releases";
 import { UptimeFact, VisitorsFact } from "./Signals";
-import { type ServiceTab, tabsFor } from "./tabs";
 import { CpuUsage, MemoryUsage } from "./Usage";
-
-/**
- * A service's header bar: project / service, the environment switch, its
- * state and, on the Overview tab, Stop or Start, Restart, Roll back and
- * Deploy.
- */
-export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const org = useOrg();
-  const view = useService(ref);
-  const state = serviceState(view);
-  const serving = view.service.active_release;
-  return (
-    <PageBar
-      parent={
-        <Link
-          to="/$org/$project"
-          params={{ org, project: ref.project }}
-          className="inline-flex min-h-[24px] items-center hover:text-fg"
-        >
-          {ref.project}
-        </Link>
-      }
-      title={ref.service}
-      after={
-        <>
-          <EnvSwitch
-            project={ref.project}
-            environment={ref.environment}
-            service={ref.service}
-          />
-          <span className="text-xs">
-            <StateText state={state} />
-            {serving && !view.deploying && !view.service.stopped_at && (
-              <span className="font-mono text-faint"> · r{serving}</span>
-            )}
-            {view.service.staged === "archive" && (
-              <span className="text-mut"> · archive staged</span>
-            )}
-            {view.service.from_template && (
-              <span className="text-faint">
-                {" "}
-                · from the {view.service.from_template.name} template r
-                {view.service.from_template.revision}
-              </span>
-            )}
-          </span>
-          <SourceLine serviceRef={ref} />
-        </>
-      }
-      actions={<Actions serviceRef={ref} />}
-    />
-  );
-}
-
-function SourceLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const conn = useGitSource(ref).data?.connection;
-  if (!conn) return null;
-  return (
-    <a
-      href={treeURL(conn)}
-      target="_blank"
-      rel="noreferrer"
-      title="The repository: Settings › Source"
-      className="hidden truncate font-mono text-faint text-xs no-underline hover:text-sec md:inline"
-    >
-      {conn.repo} · {conn.branch}
-      {conn.dir && ` · ${conn.dir}`}
-    </a>
-  );
-}
-
-/**
- * The service's sections under its header bar, with the staged dot where
- * changes wait to be applied and ▲ where something needs a look. G then
- * a letter switches tabs.
- */
-export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const org = useOrg();
-  const view = useService(ref);
-  const changes = useChanges(ref);
-  const navigate = useNavigate();
-  const shown = tabsFor(view, useWhyNot("admin", ref) === undefined);
-  useShortcuts([
-    ...shown.map((tab) => ({
-      key: tab.key,
-      label: tab.label.toLowerCase(),
-      run: () => navigate({ to: tab.to, params: { org, ...ref } }),
-    })),
-    {
-      key: "s",
-      label: "settings",
-      run: () =>
-        navigate({
-          to: "/$org/$project/$environment/$service/settings",
-          params: { org, ...ref },
-        }),
-    },
-    ...viewsFor(view).map((v) => ({
-      key: v.key,
-      label: v.label.toLowerCase(),
-      run: () => navigate({ to: v.to, params: { org, ...ref } }),
-    })),
-  ]);
-  const mine = (c: { service?: string }) =>
-    !c.service || c.service === ref.service;
-  const staged: Partial<Record<ServiceTab["label"], boolean>> = {
-    Variables: changes.variables.some(mine),
-    Settings:
-      changes.settings.some(mine) ||
-      changes.volumes.some((v) => v.service === ref.service) ||
-      changes.domains.some((d) => d.service === ref.service),
-  };
-  const warnings: Partial<
-    Record<ServiceTab["label"], { word: string; says: string }>
-  > = {
-    ...(view.domains.some(domainNeedsAttention) && {
-      Settings: {
-        word: "domain",
-        says: "a domain needs attention: waiting for DNS or failing",
-      },
-    }),
-    ...(view.uptime?.state === "down" && {
-      Monitor: { word: "down", says: "an uptime check is down" },
-    }),
-  };
-  return (
-    <TabStrip label="Service">
-      {shown.map((tab, i) => (
-        <Fragment key={tab.to}>
-          {i > 0 && shown[i - 1]?.group !== tab.group && (
-            <span aria-hidden className="mx-1.5 my-1 w-px flex-none bg-edge" />
-          )}
-          <Link
-            to={tab.to}
-            params={{ org, ...ref }}
-            activeOptions={{
-              exact: tab.label === "Overview",
-              includeSearch: false,
-            }}
-            title={`${tab.label} (${tab.key.toUpperCase()})`}
-          >
-            {tab.label}
-            {staged[tab.label] && (
-              <span
-                className="ml-1.5 text-warn"
-                role="img"
-                aria-label=", changes waiting to apply"
-                title="Changes waiting to apply"
-              >
-                <span className="dot" />
-              </span>
-            )}
-            {warnings[tab.label] && (
-              <span
-                className="ml-1.5 text-xs text-warn"
-                role="img"
-                aria-label={`, ${warnings[tab.label]?.says}`}
-                title={warnings[tab.label]?.says}
-              >
-                ▲ {warnings[tab.label]?.word}
-              </span>
-            )}
-          </Link>
-        </Fragment>
-      ))}
-    </TabStrip>
-  );
-}
 
 /**
  * The Overview's facts, two columns of rows: each says one thing about
@@ -251,6 +76,7 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const view = useService(ref);
   const { environment } = useEnvironment(ref);
   const { service } = view;
+  const repo = useGitSource(ref).data?.connection;
   const image = imageSetting(service, useReleases(ref));
   const running = view.active_release
     ? imageLabel(view.active_release)
@@ -346,6 +172,32 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <code className="truncate font-mono" title={service.start_command}>
             {service.start_command}
           </code>
+          <Chevron />
+        </Link>
+      )}
+      {repo && (
+        <a
+          href={treeURL(repo)}
+          target="_blank"
+          rel="noreferrer"
+          title="Open the repository"
+          className={factRow}
+        >
+          <FactLabel>Repository</FactLabel>
+          <span className="truncate font-mono">
+            {repo.repo} · {repo.branch}
+            {repo.dir && ` · ${repo.dir}`}
+          </span>
+          <Chevron />
+        </a>
+      )}
+      {service.from_template && (
+        <Link to={settings} params={params} hash="source" className={factRow}>
+          <FactLabel>Template</FactLabel>
+          <span className="truncate">
+            {service.from_template.name}{" "}
+            <span className="text-mut">r{service.from_template.revision}</span>
+          </span>
           <Chevron />
         </Link>
       )}
@@ -566,16 +418,19 @@ function BackupsFact({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
+const actionRow = "ml-auto flex flex-wrap items-center gap-2 py-2";
+const actionNote = "order-2 basis-full pb-2 text-right text-xs";
+
 /**
  * The header's actions (ADR 0099): Restart (Start while stopped) and
  * Deploy, with keys and CLI equivalents, then one "···" menu with every
  * other action in a fixed order: roll back and stop, run a command and
  * connect, then archive in red (admins). Stop, roll back and archive ask
  * first, and restart does in production. While changes wait to apply,
- * the header's Apply is the primary. Stop and Start have no key (S opens
- * Settings, see ServiceTabs). One line says why actions wait.
+ * Apply, on a line under them, is the primary. Stop and Start have no key (S opens
+ * Settings, see ServiceBar). A line under the bar says why actions wait.
  */
-function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
+export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const navigate = useNavigate();
   const isAdmin = useIsAdmin();
@@ -722,42 +577,42 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   // saying why and what would allow it (ADR 0080).
   if (denied) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        {wakeButton}
-        <span className="max-w-[26rem] text-right text-xs text-mut">
-          {denied}
-        </span>
-        {!stopped && service.active_release && (
-          <Act cli={`dock restart ${flags}`} disabled title={denied}>
-            Restart <kbd>R</kbd>
-          </Act>
-        )}
-        <Act cli={`dock deploy ${flags}`} disabled title={denied}>
-          Deploy <kbd>D</kbd>
-        </Act>
-        {connectDialog}
-        <MoreMenu>
-          {(close) => (
-            <>
-              <MoreItem close={close} onClick={runCommand}>
-                Run a command
-              </MoreItem>
-              {connectable && (
-                <MoreItem close={close} onClick={() => setConnecting(true)}>
-                  Connect from your machine
-                </MoreItem>
-              )}
-              <MoreItem
-                close={close}
-                cli={statusCli}
-                onClick={() => copyCli(statusCli)}
-              >
-                Copy CLI command
-              </MoreItem>
-            </>
+      <>
+        <div className={actionRow}>
+          {wakeButton}
+          {!stopped && service.active_release && (
+            <Act cli={`dock restart ${flags}`} disabled title={denied}>
+              Restart <kbd>R</kbd>
+            </Act>
           )}
-        </MoreMenu>
-      </div>
+          <Act cli={`dock deploy ${flags}`} disabled title={denied}>
+            Deploy <kbd>D</kbd>
+          </Act>
+          {connectDialog}
+          <MoreMenu>
+            {(close) => (
+              <>
+                <MoreItem close={close} onClick={runCommand}>
+                  Run a command
+                </MoreItem>
+                {connectable && (
+                  <MoreItem close={close} onClick={() => setConnecting(true)}>
+                    Connect from your machine
+                  </MoreItem>
+                )}
+                <MoreItem
+                  close={close}
+                  cli={statusCli}
+                  onClick={() => copyCli(statusCli)}
+                >
+                  Copy CLI command
+                </MoreItem>
+              </>
+            )}
+          </MoreMenu>
+        </div>
+        <p className={`${actionNote} text-mut`}>{denied}</p>
+      </>
     );
   }
 
@@ -824,128 +679,124 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     ) : null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {asking}
-      <ApplyControl env={envPath(ref)} service={ref.service} />
-      {wakeButton}
-      {stopped ? (
-        <Act
-          primary={!waiting}
-          cli={`dock service start ${ref.service} -e ${ref.environment}`}
-          disabled={!canStart}
-          title={busy ?? "Start a copy of the active release"}
-          onClick={() => start.mutate(ref)}
-        >
-          Start
-        </Act>
-      ) : (
-        service.active_release && (
+    <>
+      <div className={actionRow}>
+        {asking}
+        {wakeButton}
+        {stopped ? (
           <Act
-            cli={`dock restart ${flags}`}
-            disabled={!canRestart}
+            primary={!waiting}
+            cli={`dock service start ${ref.service} -e ${ref.environment}`}
+            disabled={!canStart}
             title={busy ?? "Start a copy of the active release"}
-            onClick={askRestart}
+            onClick={() => start.mutate(ref)}
           >
-            Restart <kbd>R</kbd>
+            Start
           </Act>
-        )
-      )}
-      {deploying && (
-        <CancelDeploy serviceRef={ref} number={deploying.number} shortcut />
-      )}
-      <Act
-        primary={!waiting && !stopped}
-        cli={`dock deploy [dir | --image ${service.image || "<image>"}] ${flags}`}
-        disabled={!canDeploy}
-        title={
-          blocked ??
-          (waiting
-            ? "Apply is the next step; a deploy also takes the changes waiting to apply live"
-            : "A folder, an image or the GitHub branch; or drop a folder here")
-        }
-        onClick={onDeploy}
-      >
-        Deploy <kbd>D</kbd>
-      </Act>
-      {connectDialog}
-      <MoreMenu>
-        {(close) => (
-          <>
-            {target && (
-              <MoreItem
-                close={close}
-                keyHint="B"
-                disabled={!canRollback}
-                cli={
-                  busy ??
-                  `dock rollback ${target.number} ${flags}: r${target.number} is the last release that served and differs from the one serving now`
-                }
-                onClick={() => setConfirming("rollback")}
-              >
-                Roll back to r{target.number}
-              </MoreItem>
-            )}
-            {!stopped && service.active_release && (
-              <MoreItem
-                close={close}
-                disabled={!canStop}
-                cli={
-                  busy ??
-                  `dock service stop ${ref.service} -e ${ref.environment}: removes its container; domains answer 503`
-                }
-                onClick={() => setConfirming("stop")}
-              >
-                Stop
-              </MoreItem>
-            )}
-            {(target || (!stopped && service.active_release)) && (
-              <MoreSeparator />
-            )}
-            <MoreItem close={close} onClick={runCommand}>
-              Run a command
-            </MoreItem>
-            {connectable && (
-              <MoreItem close={close} onClick={() => setConnecting(true)}>
-                Connect from your machine
-              </MoreItem>
-            )}
-            <MoreItem
-              close={close}
-              cli={statusCli}
-              onClick={() => copyCli(statusCli)}
+        ) : (
+          service.active_release && (
+            <Act
+              cli={`dock restart ${flags}`}
+              disabled={!canRestart}
+              title={busy ?? "Start a copy of the active release"}
+              onClick={askRestart}
             >
-              Copy CLI command
-            </MoreItem>
-            {isAdmin && (
-              <>
-                <MoreSeparator />
+              Restart <kbd>R</kbd>
+            </Act>
+          )
+        )}
+        {deploying && (
+          <CancelDeploy serviceRef={ref} number={deploying.number} shortcut />
+        )}
+        <Act
+          primary={!waiting && !stopped}
+          cli={`dock deploy [dir | --image ${service.image || "<image>"}] ${flags}`}
+          disabled={!canDeploy}
+          title={
+            blocked ??
+            (waiting
+              ? "Apply is the next step; a deploy also takes the changes waiting to apply live"
+              : "A folder, an image or the GitHub branch; or drop a folder here")
+          }
+          onClick={onDeploy}
+        >
+          Deploy <kbd>D</kbd>
+        </Act>
+        {connectDialog}
+        <MoreMenu>
+          {(close) => (
+            <>
+              {target && (
                 <MoreItem
                   close={close}
-                  danger
-                  cli={`dock service archive ${ref.service} -e ${ref.environment}`}
-                  onClick={() => setConfirming("archive")}
+                  keyHint="B"
+                  disabled={!canRollback}
+                  cli={
+                    busy ??
+                    `dock rollback ${target.number} ${flags}: r${target.number} is the last release that served and differs from the one serving now`
+                  }
+                  onClick={() => setConfirming("rollback")}
                 >
-                  Archive {ref.service}…
+                  Roll back to r{target.number}
                 </MoreItem>
-              </>
-            )}
-          </>
-        )}
-      </MoreMenu>
-      {(blocked || deploying || problem) && (
-        <span className="self-center text-xs">
-          {blocked ? (
-            <DeployBlocked env={ref} reason={blocked} />
-          ) : (
-            deploying && (
-              <span className="text-faint">
-                Waiting for r{deploying.number} to finish
-              </span>
-            )
-          )}{" "}
+              )}
+              {!stopped && service.active_release && (
+                <MoreItem
+                  close={close}
+                  disabled={!canStop}
+                  cli={
+                    busy ??
+                    `dock service stop ${ref.service} -e ${ref.environment}: removes its container; domains answer 503`
+                  }
+                  onClick={() => setConfirming("stop")}
+                >
+                  Stop
+                </MoreItem>
+              )}
+              {(target || (!stopped && service.active_release)) && (
+                <MoreSeparator />
+              )}
+              <MoreItem close={close} onClick={runCommand}>
+                Run a command
+              </MoreItem>
+              {connectable && (
+                <MoreItem close={close} onClick={() => setConnecting(true)}>
+                  Connect from your machine
+                </MoreItem>
+              )}
+              <MoreItem
+                close={close}
+                cli={statusCli}
+                onClick={() => copyCli(statusCli)}
+              >
+                Copy CLI command
+              </MoreItem>
+              {isAdmin && (
+                <>
+                  <MoreSeparator />
+                  <MoreItem
+                    close={close}
+                    danger
+                    cli={`dock service archive ${ref.service} -e ${ref.environment}`}
+                    onClick={() => setConfirming("archive")}
+                  >
+                    Archive {ref.service}…
+                  </MoreItem>
+                </>
+              )}
+            </>
+          )}
+        </MoreMenu>
+      </div>
+      <div className="order-2 flex basis-full justify-end pb-2 empty:hidden">
+        <ApplyControl env={envPath(ref)} service={ref.service} />
+      </div>
+      {(blocked || problem) && (
+        <p className={actionNote}>
+          {blocked && <DeployBlocked env={ref} reason={blocked} />}{" "}
           <ErrorText error={problem} />
-        </span>
+        </p>
       )}
-    </div>
+    </>
   );
 }

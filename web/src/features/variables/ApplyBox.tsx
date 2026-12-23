@@ -164,9 +164,9 @@ export function ApplyBox(props: Parameters<typeof useStaged>[0]) {
 }
 
 /**
- * The service header's control while changes wait to apply: the count,
+ * The service bar's control while changes wait to apply: the count,
  * which opens the review drawer (A), and Apply (⌘↵), the view's primary.
- * It sits in the header's action row, so nothing below it moves. Apply
+ * It sits on a line of its own under the bar's actions. Apply
  * takes the whole environment's changes: where that reaches beyond this
  * service, stops one for a few seconds or archives one, it opens the
  * review first, which says so; Apply there runs it.

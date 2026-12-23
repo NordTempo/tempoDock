@@ -15,12 +15,12 @@ import {
   openDeploy,
   useDropTarget,
 } from "../features/deploy/start";
-import { ServiceBar, ServiceTabs } from "../features/service/ServiceHeader";
+import { ServiceBar } from "../features/service/ServiceBar";
 import { RoutePending } from "../shell/Shell";
 import { useResizeObserver } from "../ui/hooks";
 import { Page } from "../ui/kit";
 
-// Service layout: header bar and tabs stay put while tabs swap below.
+// Service layout: its bar stays put while its pages swap below.
 // Addressed by name, like the API: /shop/production/api.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service",
@@ -66,7 +66,6 @@ function ServiceLayout() {
     <>
       <div ref={header} className="z-10 bg-page md:sticky md:top-(--shell-top)">
         <ServiceBar serviceRef={ref} />
-        <ServiceTabs serviceRef={ref} />
       </div>
       {ownLayout ? (
         <Outlet />

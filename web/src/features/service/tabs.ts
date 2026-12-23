@@ -4,14 +4,14 @@ import { type MonitorView, monitorViews, viewsFor } from "../monitor/views";
 
 /**
  * A service's tabs: label, route, G-sequence key and group (watching it,
- * working with it, its record; the strip draws a line between groups).
+ * working with it, its record).
  * Settings is always the last tab, at every level (project, service), so
  * "to change something, open its Settings" has one place to look. Tabs
  * every service has come first in each group, so they keep their place
- * from one service to the next. The tab strip, the palette's "Logs · web
- * production" commands and the ? help all read this list, so a new tab
- * shows up everywhere. Kept out of ServiceHeader so the shell chunk
- * doesn't pull the header in.
+ * from one service to the next. The service's bar (serviceBar), the
+ * palette's "Logs · web production" commands and the ? help all read this
+ * list, so a new tab shows up everywhere. Kept out of ServiceBar so the
+ * shell chunk doesn't pull the bar in.
  */
 export const serviceTabs = [
   {
@@ -90,6 +90,33 @@ export const tabsFor = (
         return true;
     }
   });
+
+const inBar = new Set<ServicePlace["label"]>([
+  "Overview",
+  "Logs",
+  "Requests",
+  "Errors",
+  "Data",
+  "Variables",
+  "Settings",
+]);
+
+/**
+ * The service's pages as its bar shows them, Monitor's views in Monitor's
+ * place: `tabs` in the row, `more` in the menu after it.
+ */
+export function serviceBar(
+  view: Pick<ServiceView, "service" | "domains">,
+  canShell: boolean,
+): { tabs: ServicePlace[]; more: ServicePlace[] } {
+  const places = tabsFor(view, canShell).flatMap((tab): ServicePlace[] =>
+    tab.label === "Monitor" ? viewsFor(view) : [tab],
+  );
+  return {
+    tabs: places.filter((place) => inBar.has(place.label)),
+    more: places.filter((place) => !inBar.has(place.label)),
+  };
+}
 
 /**
  * A place on a service that can be kept from one service to the next: a
