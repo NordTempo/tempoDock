@@ -4,7 +4,7 @@
 //
 //	scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--dry-run]
 //	scripts/release/cut --version vX.Y.Z --sha SHA --notes FILE [--dry-run]
-//	scripts/release/cut --nightly [--sha SHA] [--dry-run]
+//	scripts/release/cut --nightly [--every 1h] [--sha SHA] [--dry-run]
 //
 // The first run fetches every tag (other sessions release too), picks the
 // commit (main's newest whose ci run on main passed, by
@@ -49,6 +49,7 @@ import (
 type options struct {
 	version, sha, notes string
 	dryRun, nightly     bool
+	every               time.Duration // least time between nightlies
 }
 
 type cutter struct {
@@ -78,13 +79,14 @@ func main() {
 	flag.StringVar(&o.notes, "notes", "", "the release notes, rewritten from the draft; without it the run stops after the draft")
 	flag.BoolVar(&o.dryRun, "dry-run", false, "check everything and change nothing on GitHub")
 	flag.BoolVar(&o.nightly, "nightly", false, "publish main's newest green commit as a nightly pre-release")
+	flag.DurationVar(&o.every, "every", 0, "with --nightly: publish nothing this soon after the last nightly")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--notes FILE] [--dry-run]")
-		fmt.Fprintln(os.Stderr, "       scripts/release/cut --nightly [--sha SHA] [--dry-run]")
+		fmt.Fprintln(os.Stderr, "       scripts/release/cut --nightly [--every 1h] [--sha SHA] [--dry-run]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 0 || o.nightly && (o.version != "" || o.notes != "") {
+	if flag.NArg() > 0 || o.nightly && (o.version != "" || o.notes != "") || !o.nightly && o.every != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}

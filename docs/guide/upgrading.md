@@ -42,11 +42,11 @@ Everything is audited as platform events (`dock audit --platform`).
 
 ## The nightly channel
 
-Every 4 hours, when main changed, its newest build that passed its checks
-is published as a pre-release, `vX.Y.Z-nightly.YYYYMMDD` (`.2`, `.3` for
-more that day), signed like any release. A
-control plane on the nightly channel is offered those too, so you can
-try changes on your own servers before they are released to everyone:
+When main changed, its newest build that passed its checks is published
+as a pre-release, at most one an hour: `vX.Y.Z-nightly.YYYYMMDD` (`.2`,
+`.3` for more that day), signed like any release. A control plane on the
+nightly channel is offered those too, so you can try changes on your own
+servers before they are released to everyone:
 
 ```sh
 dock update channel nightly   # offer nightlies as well as releases
@@ -55,9 +55,9 @@ dock update channel stable    # releases only again
 ```
 
 Nothing updates by itself. Back on stable, the control plane keeps the
-nightly it runs until a newer release is out. Only the newest 42 nightlies
-(a busy week) are kept. New installs, `dock self-update --latest` and the Homebrew tap
-only ever take releases.
+nightly it runs until a newer release is out. Only the newest 70 nightlies
+are kept, about a week of them, less when main is busy. New installs,
+`dock self-update --latest` and the Homebrew tap only ever take releases.
 
 Coming from v0.14 or v0.23? Read
 [Upgrading from 0.14 or 0.23](../upgrading/0.14-and-0.23-to-latest.md)

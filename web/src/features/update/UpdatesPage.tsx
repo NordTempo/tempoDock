@@ -132,7 +132,7 @@ const CHANNELS = [
   {
     channel: "nightly",
     label: "Nightly",
-    note: "Main's builds too, every 4 hours when it changed. Nothing installs by itself.",
+    note: "Main's builds too, up to one an hour when it changed. Nothing installs by itself.",
   },
 ] as const satisfies readonly {
   channel: Channel;

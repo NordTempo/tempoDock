@@ -8013,7 +8013,7 @@ export interface paths {
         get?: never;
         /**
          * Choose which releases updates offer
-         * @description stable offers releases only; nightly offers pre-releases too, main's builds every 4 hours when it changed, to try changes before they are released. Answers as get-update does. Operators only.
+         * @description stable offers releases only; nightly offers pre-releases too, main's builds, up to one an hour when it changed, to try changes before they are released. Answers as get-update does. Operators only.
          */
         put: operations["set-update-channel"];
         post?: never;
