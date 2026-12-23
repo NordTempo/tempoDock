@@ -1,12 +1,14 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 func (h *harness) sharedDB(name, env string) ServiceRef {
@@ -71,6 +73,10 @@ func TestSharedDatabaseIsAProjectOfItsOwn(t *testing.T) {
 			_, err := h.c.CloneEnvironment(h.ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "dev"})
 			return err
 		},
+		"another name": func() error {
+			_, err := h.c.RenameProject(h.ctx, testSystem, "main", apitypes.RenameProjectRequest{Name: "core"})
+			return err
+		},
 		"sleep": func() error {
 			_, err := h.c.SetEnvironmentSleep(h.ctx, testSystem, EnvRef{"main", "staging"}, apitypes.SetSleepRequest{AfterMinutes: 30})
 			return err
@@ -83,6 +89,55 @@ func TestSharedDatabaseIsAProjectOfItsOwn(t *testing.T) {
 		if call() == nil {
 			t.Errorf("%s is allowed", name)
 		}
+	}
+
+	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := h.c.ListProjects(h.ctx, testSystem, true); err != nil || !slices.ContainsFunc(all, func(p apitypes.Project) bool { return p.Name == "main" }) {
+		t.Errorf("an archived shared database is listed nowhere: %+v, %v", all, err)
+	}
+}
+
+// A create that was cut short after its environment is finished by the
+// next one.
+func TestSharedDatabaseCreatedAgain(t *testing.T) {
+	h := newHarness(t)
+	p, err := h.c.store.CreateDatabaseProject(h.ctx, store.CreateDatabaseProjectParams{OrgID: testSystem.OrgID, Name: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.store.Tx(h.ctx, func(q *store.Queries) error {
+		_, err := h.c.createEnv(h.ctx, q, p, newEnv{name: "production", kind: apitypes.KindProduction})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.sharedDB("main", "")
+}
+
+// A restore that misses some databases fails, names them, and keeps the
+// service that has the others.
+func TestSharedDatabaseRestoredInPart(t *testing.T) {
+	h := newHarness(t)
+	db := h.sharedDB("main", "")
+	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+		if strings.Contains(spec.Name, "_restore") {
+			return node.JobResult{Output: "pg_restore: error: no function\n" + restic.NotRestored + " docs my-app\n"}, nil
+		}
+		return node.JobResult{Output: resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
+	})
+	run := h.runBackup(db)
+	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: run.Snapshot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := h.waitRun(db, res.Restore.ID); done.Status != apitypes.BackupFailed || !strings.Contains(done.Error, "docs, my-app") {
+		t.Errorf("restore: %+v", done)
+	}
+	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, ServiceRef{"main", "production", "main-restored"})
+	if err != nil || ss.svc.ArchivedAt != nil {
+		t.Errorf("the restored service is gone: %v", err)
 	}
 }
 

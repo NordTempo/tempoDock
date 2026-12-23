@@ -10,6 +10,7 @@ package restore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -338,7 +339,8 @@ func (r *Run) toTime() (what, restored string) {
 }
 
 // finish records how the run ended: what names it, and restored says it
-// worked. A new service that didn't get the data is archived.
+// worked. A new service that didn't get the data is archived; one that got
+// some of its databases stays.
 func (r *Run) finish(log string, err error, what, restored string) {
 	s, ctx := r.s, r.s.d.Ctx
 	s.d.Claims.Release(r.from.Svc.ID)
@@ -354,7 +356,10 @@ func (r *Run) finish(log string, err error, what, restored string) {
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		summary := fmt.Sprintf("%s failed: %v", what, err)
-		if r.to.Svc.ID != r.from.Svc.ID {
+		_, partial := errors.AsType[*PartialError](err)
+		if partial {
+			s.d.Host.DataAccess(ctx, r.to.Svc.ID)
+		} else if r.to.Svc.ID != r.from.Svc.ID {
 			summary += s.Failed(ctx, r.from, r.to.Svc.ID, Into{ID: r.Row.ID}, err)
 		}
 		s.d.Host.Audit(ctx, "backup.restore_failed", r.from, summary)

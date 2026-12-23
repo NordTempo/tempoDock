@@ -3,6 +3,7 @@ package restore
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
@@ -19,8 +20,26 @@ func FillsVolumes(kind apitypes.BackupKind) bool {
 	return kind == apitypes.BackupVolume || kind == apitypes.BackupRedis
 }
 
+// PartialError is Load's when a shared database came back without some of
+// the databases in it, which it names.
+type PartialError struct{ Missing string }
+
+func (e *PartialError) Error() string {
+	return e.Missing + " could not be restored; the log says why, and the other databases are there"
+}
+
+func partly(log string) error {
+	_, missing, found := strings.Cut(log, restic.NotRestored)
+	if !found {
+		return nil
+	}
+	missing, _, _ = strings.Cut(missing, "\n")
+	return &PartialError{Missing: strings.Join(strings.Fields(missing), ", ")}
+}
+
 // Load loads the dump restore row names into the running database
 // serviceID, with the login it was created with, and returns the job's log.
+// Its error is a PartialError when only some of it loaded.
 func (s *Service) Load(ctx context.Context, serviceID int64, row store.Backup) (log string, err error) {
 	to, err := s.d.Host.Service(ctx, serviceID)
 	if err != nil {
@@ -32,7 +51,10 @@ func (s *Service) Load(ctx context.Context, serviceID int64, row store.Backup) (
 		if err != nil {
 			return "", err
 		}
-		return s.job(ctx, to, row, target, nil)
+		if log, err = s.job(ctx, to, row, target, nil); err == nil {
+			err = partly(log)
+		}
+		return log, err
 	}
 	env, err := s.d.Host.Env(ctx, to)
 	if err != nil {

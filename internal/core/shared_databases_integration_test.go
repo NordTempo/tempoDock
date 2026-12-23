@@ -5,15 +5,16 @@ package core
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// A shared Postgres's backup holds each database with its owner, and
-// restoring it runs none of what a project put in its own as the server's
-// superuser.
+// A shared Postgres's backup holds each database with its owner. Restoring
+// it runs none of what a project put in its own as the server's superuser,
+// and one that can't be restored leaves the others be.
 func TestIntegrationSharedPostgresBackup(t *testing.T) {
 	t.Parallel()
 	c := dockerHarness(t)
@@ -38,6 +39,14 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 		psql(db, "postgres", p, "CREATE EXTENSION vector")
 		psql(db, "postgres", "postgres", fmt.Sprintf(`ALTER ROLE "%s_1" IN DATABASE "%s" SET ROLE "%s_owner"`, p, p, p))
 	}
+	psql(db, "postgres", "postgres", "CREATE ROLE byhand LOGIN")
+	psql(db, "postgres", "postgres", "CREATE DATABASE byhand OWNER byhand")
+	psql(db, "byhand", "byhand", "CREATE TABLE things (n int); INSERT INTO things VALUES (7)")
+	psql(db, "postgres", "postgres", "CREATE DATABASE broken OWNER byhand")
+	psql(db, "byhand", "broken", `CREATE FUNCTION least_of() RETURNS int LANGUAGE sql AS 'SELECT 1';
+		CREATE FUNCTION fits(i int) RETURNS boolean LANGUAGE plpgsql AS 'BEGIN RETURN i >= least_of(); END';
+		CREATE TABLE t (i int CHECK (fits(i)));
+		INSERT INTO t VALUES (1)`)
 	psql(db, "docs_1", "docs", `CREATE EXTENSION citext; CREATE TABLE notes (id serial PRIMARY KEY, body citext, at vector(2));
 		INSERT INTO notes (body, at) VALUES ('Hello', '[1,2]')`)
 	psql(db, "my-app_1", "my-app", `CREATE FUNCTION trap(i int) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -60,7 +69,7 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.HasPrefix(r.Error, "broken could not be restored") {
 		t.Fatalf("restore: %+v", r)
 	}
 
@@ -71,8 +80,14 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 	if out := psql(restored, "postgres", "docs", "SELECT tableowner FROM pg_tables WHERE tablename = 'notes'"); out != "docs_owner" {
 		t.Errorf("notes belongs to %q", out)
 	}
+	if out := psql(restored, "byhand", "byhand", "SELECT n FROM things"); out != "7" {
+		t.Errorf("restored to the owner made by hand: %q", out)
+	}
 	if out := psql(restored, "postgres", "my-app", "SELECT count(*) FROM baited"); out != "2" {
 		t.Errorf("restored rows: %q", out)
+	}
+	if out := psql(restored, "postgres", "postgres", "SELECT string_agg(rolname, ',') FROM pg_roles WHERE rolname LIKE 'dock_restore%'"); out != "" {
+		t.Errorf("logins left by the restore: %q", out)
 	}
 	if out := psql(restored, "postgres", "postgres", "SELECT string_agg(rolname, ',') FROM pg_roles WHERE rolsuper"); out != "postgres" {
 		t.Errorf("superusers after the restore: %q", out)

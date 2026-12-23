@@ -144,7 +144,8 @@ func (c *Core) serviceFor(ctx context.Context, a Actor, ref ServiceRef, need api
 }
 
 // ListProjects returns the projects the actor can see; archived ones only
-// with archived. Shared databases are in ListDatabases instead.
+// with archived. Shared databases are in ListDatabases instead, until they
+// are archived.
 func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apitypes.Project, error) {
 	if err := a.require(apitypes.ScopeRead, "listing projects"); err != nil {
 		return nil, err
@@ -155,7 +156,10 @@ func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apit
 	}
 	out := []apitypes.Project{}
 	for _, p := range rows {
-		if p.Kind != string(apitypes.ProjectDatabase) && a.seesProject(p.ID) && (archived || p.ArchivedAt == nil) {
+		if p.ArchivedAt == nil && p.Kind == string(apitypes.ProjectDatabase) {
+			continue
+		}
+		if a.seesProject(p.ID) && (archived || p.ArchivedAt == nil) {
 			out = append(out, toProject(p))
 		}
 	}
@@ -660,6 +664,9 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 		}
 		if p.Name == req.Name {
 			return nil
+		}
+		if err := notShared(p, "rename"); err != nil {
+			return err
 		}
 		if p, err = q.RenameProject(ctx, store.RenameProjectParams{Name: req.Name, ID: p.ID}); err != nil {
 			return err

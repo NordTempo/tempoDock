@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -285,13 +286,20 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 		if err != nil {
 			return err
 		}
-		e, err := c.createEnv(ctx, q, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
+		e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: p.ID, Name: req.Environment})
+		switch {
+		case store.IsNotFound(err):
+			e, err = c.createEnv(ctx, q, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
+		case err == nil:
+			// One without its service is left from a create that was cut short.
+			_, held := q.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: e.ID, Name: p.Name})
+			if !store.IsNotFound(held) {
+				return cmp.Or(held, conflict("the shared database %s already has one for %s", req.Name, req.Environment))
+			}
+		}
 		es = envScope{p, e}
 		return err
 	})
-	if store.IsUnique(err) {
-		return apitypes.Service{}, conflict("the shared database %s already has one for %s", req.Name, req.Environment)
-	}
 	if err != nil {
 		return apitypes.Service{}, err
 	}

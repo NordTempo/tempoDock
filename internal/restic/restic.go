@@ -264,42 +264,64 @@ const pgUnpack = `{
 // each of its databases, so one can be restored without the others:
 //
 //	/roles.sql         pg_dumpall --roles-only --no-role-passwords
+//	/owners            <database>|<the role that owns it>, a line each
 //	/<database>.dump   pg_dump -Fc
 const (
-	pgAllDir   = "/tmp/dock-pg"
-	pgAllRoles = "roles.sql"
+	pgAllDir    = "/tmp/dock-pg"
+	pgAllRoles  = "roles.sql"
+	pgAllOwners = "owners"
 )
 
 const pgAllDump = `D=` + pgAllDir + `
-trap 'rm -rf "$D" "$D.names"' EXIT
+trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
-psql -XAtq -c 'SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1' > "$D.names"
-while IFS= read -r db; do
+psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1' > "$D/` + pgAllOwners + `"
+while IFS='|' read -r db owner; do
   case "$db" in
   -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
   esac
-  pg_dump -Fc -f "$D/$db.dump" -d "$db" </dev/null
-done < "$D.names"
+  pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null || { echo "dock: the database \"$db\" couldn't be dumped" >&2; exit 1; }
+done < "$D/` + pgAllOwners + `"
 cd "$D"
 `
 
-// pgLoad defines load FILE DATABASE OWNER, which fills an empty database
-// from a dump as a login that is only its owner's: a check or an index in
+// NotRestored starts the line that ends a restore's log when some of a
+// shared Postgres's databases didn't load: their names follow. The others
+// did.
+const NotRestored = "dock: databases that were not restored:"
+
+// pgLoad defines load FILE DATABASE OWNER ROLE, which makes a database and
+// fills it from a dump. A superuser's own is filled as it is. Any other is
+// filled by ROLE, a login that is only its owner's: a check or an index in
 // the dump runs a project's own functions, which must not run as the
 // server's superuser.
 const pgLoad = `load() {
+  super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
+SELECT rolsuper FROM pg_roles WHERE rolname = :'owner';
+SQL
+)"
+  case "$super" in
+  t)
+    psql -Xq -v ON_ERROR_STOP=1 -v db="$2" >/dev/null <<'SQL'
+SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
+SQL
+    pg_restore --no-owner --no-acl --exit-on-error -d "$2" "$1"
+    return ;;
+  f) ;;
+  *) echo "dock: the role \"$3\", which owns \"$2\", isn't there" >&2; return 1 ;;
+  esac
   P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
-  psql -Xq -v ON_ERROR_STOP=1 -v owner="$3" -v pw="$P" >/dev/null <<'SQL'
-DROP ROLE IF EXISTS dock_restore;
-CREATE ROLE dock_restore LOGIN PASSWORD :'pw' IN ROLE :"owner";
+  psql -Xq -v ON_ERROR_STOP=1 -v db="$2" -v owner="$3" -v role="$4" -v pw="$P" >/dev/null <<'SQL'
+CREATE DATABASE :"db" OWNER :"owner";
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
 SQL
   psql -Xq -v ON_ERROR_STOP=1 -d "$2" >/dev/null <<'SQL'
 SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
 SQL
   pg_restore -l "$1" | grep -v ' COMMENT - EXTENSION ' > "$1.toc"
-  PGUSER=dock_restore PGPASSWORD="$P" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
-  psql -Xq -c 'DROP ROLE dock_restore' >/dev/null
+  PGUSER="$4" PGPASSWORD="$P" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
 }
 `
 
@@ -308,24 +330,22 @@ trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
 psql -X -q -f "$D/` + pgAllRoles + `" 2>&1 >/dev/null | { grep -v "already exists" || true; } >&2
-for f in "$D"/*.dump; do
-  db="$(basename "$f" .dump)"
-  if [ -z "$(psql -XAtq -v db="$db" <<'SQL'
-SELECT 1 FROM pg_roles WHERE rolname = :'db' || '_owner'
+n=0 loaded=0 failed=
+while IFS='|' read -r db owner; do
+  n=$((n + 1))
+  set +e
+  (set -e; load "$D/$db.dump" "$db" "$owner" "dock_restore_$n") </dev/null
+  code=$?
+  set -e
+  psql -Xq -v role="dock_restore_$n" >/dev/null <<'SQL'
+SELECT format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
-)" ]; then
-    psql -Xq -v ON_ERROR_STOP=1 -v db="$db" >/dev/null <<'SQL'
-SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
-SQL
-    pg_restore --no-owner --no-acl --exit-on-error -d "$db" "$f"
-    continue
-  fi
-  psql -Xq -v ON_ERROR_STOP=1 -v db="$db" -v owner="${db}_owner" >/dev/null <<'SQL'
-CREATE DATABASE :"db" OWNER :"owner";
-REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
-SQL
-  load "$f" "$db" "${db}_owner"
-done
+  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
+done < "$D/` + pgAllOwners + `"
+if [ -n "$failed" ]; then
+  echo "` + NotRestored + `$failed" >&2
+  [ "$loaded" -gt 0 ]
+fi
 `
 
 const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
