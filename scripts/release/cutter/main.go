@@ -58,7 +58,7 @@ type cutter struct {
 	git  func(args ...string) (string, error)
 	gh   func(args ...string) (string, error)
 
-	ciPassed func(sha string) (string, error)
+	ciPassed func(sha string) (string, error) // errNotPassed when ci hasn't passed for sha
 	sleep    func(time.Duration)
 	failures int
 }
@@ -124,7 +124,11 @@ func main() {
 		cmd.Env = append(os.Environ(), "GITHUB_REPOSITORY="+c.repo)
 		out, err := cmd.CombinedOutput()
 
-		line, _, _ := strings.Cut(strings.TrimPrefix(string(out), "::error::"), "\n")
+		verdict, notPassed := strings.CutPrefix(string(out), "::error::")
+		if err != nil && notPassed {
+			err = errNotPassed
+		}
+		line, _, _ := strings.Cut(verdict, "\n")
 		line, _, _ = strings.Cut(line, ". ")
 		return line, err
 	}
@@ -340,6 +344,13 @@ func remoteTags(refs string) map[string]string {
 	return tags
 }
 
+var (
+	// errNotPassed is a commit whose ci is running, failed or never ran.
+	errNotPassed = errors.New("ci has not passed")
+	// errNoneGreen is pickSHA finding no commit whose ci passed.
+	errNoneGreen = errors.New("no commit on main has passed ci")
+)
+
 func (c *cutter) pickSHA(o options, last version) (string, error) {
 	if o.sha != "" {
 		sha, err := c.git("rev-parse", "--verify", o.sha+"^{commit}")
@@ -369,9 +380,12 @@ func (c *cutter) pickSHA(o options, last version) (string, error) {
 			c.ok("%s", report)
 			return sha, nil
 		}
+		if !errors.Is(err, errNotPassed) {
+			return "", fmt.Errorf("looking up ci for %.9s: %s (%w)", sha, report, err)
+		}
 		c.printf("skipped %.9s: %s\n", sha, report)
 	}
-	return "", fmt.Errorf("no commit on main since %s (newest 30) has passed ci", last)
+	return "", fmt.Errorf("%w since %s (newest 30)", errNoneGreen, last)
 }
 
 func (c *cutter) assets(sha string, v version) ([]string, error) {

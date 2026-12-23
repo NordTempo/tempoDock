@@ -46,10 +46,11 @@ six, so retention went from 30 days to the newest 42 nightlies (a busy week). Ta
 ## Amendment 2026-12-23: every hour, when ci passes
 
 Saile asked for hourly builds. GitHub starts scheduled runs late and
-drops some: the ones set to every 4 hours came 4 to 8 hours apart. So ci
+drops some: the ones set to every 4 hours came 4 to 21 hours apart. So ci
 passing on main starts a run, and `cut --nightly --every 1h` publishes
-nothing within an hour of the last nightly. The timer, twice an hour,
-picks up what that held back. A run by hand has no limit.
+nothing within an hour of the last nightly. What that held back goes out
+at the next timer run, set to twice an hour, or the next time ci passes.
+A run by hand has no limit.
 
 A busy day can publish seventeen, so the newest 70 are kept, not 42. More
 would not do: servers already installed read only GitHub's newest 100

@@ -39,6 +39,7 @@ permissions:
 concurrency:
   group: nightly
   cancel-in-progress: false
+  queue: max
 
 jobs:
   nightly:

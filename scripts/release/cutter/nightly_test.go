@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -141,7 +142,14 @@ func TestNightlySpacesThemOut(t *testing.T) {
 	if got := s.remoteTag(t, secondTag); got != second {
 		t.Errorf("an hour after the last nightly: tag on %q, want %s\n%s", got, second, out.String())
 	}
+	// The newest nightly counts, not the first.
 	third := push()
+	if err := s.cutter(&out).nightly(options{every: time.Hour}, nightlyNow.Add(61*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.remoteTag(t, thirdTag); got != "" {
+		t.Errorf("a minute after the last nightly: tag on %q\n%s", got, out.String())
+	}
 	if err := s.cutter(&out).nightly(options{}, nightlyNow.Add(61*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +179,25 @@ func TestNightlyWithNothingSinceTheRelease(t *testing.T) {
 	}
 	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "nothing since v0.2.0") {
 		t.Errorf("published with nothing new: %v\n%s", s.ghCalls, out.String())
+	}
+}
+
+// Right after a release ci still runs on what follows it: no failure. A
+// lookup that fails is one.
+func TestNightlyWithNoGreenCommit(t *testing.T) {
+	s := newScratch(t)
+	var out bytes.Buffer
+	c := s.cutter(&out)
+	c.ciPassed = func(string) (string, error) { return "ci is still running", errNotPassed }
+	if err := c.nightly(options{}, nightlyNow); err != nil {
+		t.Fatal(err)
+	}
+	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "no commit on main has passed ci") {
+		t.Errorf("published without a green commit: %v\n%s", s.ghCalls, out.String())
+	}
+	c.ciPassed = func(string) (string, error) { return "HTTP 502", errors.New("exit status 1") }
+	if err := c.nightly(options{}, nightlyNow); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Errorf("a failed ci lookup: %v", err)
 	}
 }
 

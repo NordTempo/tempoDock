@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,8 +19,8 @@ const nightlyKeep = 70
 // nightly publishes main's newest commit that passed ci as a pre-release
 // on the nightly channel: vX.Y.Z-nightly.YYYYMMDD, where vX.Y.Z is the
 // version the next release would get. A commit a release or nightly
-// already has, or no commit since the last release, publishes nothing, and
-// neither does a run within o.every of the last nightly.
+// already has, or none since the last release that passed ci, publishes
+// nothing, and neither does a run within o.every of the last nightly.
 // It pushes the tag, which starts release.yml when pushed with a deploy
 // key, and starts release.yml itself when no run shows up; a nightly tag
 // release.yml never ran on gets its run. Every run but a dry run
@@ -62,6 +63,10 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		}
 	}
 	sha, err := c.pickSHA(o, last)
+	if errors.Is(err, errNoneGreen) {
+		c.ok("%v: no nightly", err)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
