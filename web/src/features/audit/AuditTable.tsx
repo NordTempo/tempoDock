@@ -555,7 +555,7 @@ export function AuditTable({
                   {when(e.created_at)}
                 </td>
                 <td>
-                  <Long className="max-w-[min(20vw,220px)] max-sm:max-w-[30vw]">
+                  <Long className="max-w-[clamp(160px,20vw,220px)]">
                     <Actor name={e.actor} kind={e.actor_kind} />
                   </Long>
                 </td>
@@ -623,7 +623,7 @@ export function AuditTable({
                     </button>
                   </td>
                   <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                    <Long className="max-w-[min(17vw,240px)]">
+                    <Long className="max-w-[clamp(160px,17vw,240px)]">
                       <Actor name={e.actor} kind={e.actor_kind} />
                     </Long>
                     <span className="block sm:hidden">
@@ -638,7 +638,9 @@ export function AuditTable({
                     <ActionText action={e.action} />
                   </td>
                   <td className="font-mono max-sm:hidden">
-                    <Long className="max-w-[min(26vw,380px)]">{e.target}</Long>
+                    <Long className="max-w-[clamp(160px,26vw,380px)]">
+                      {e.target}
+                    </Long>
                   </td>
                   <td className="whitespace-normal wrap-anywhere text-mut max-sm:hidden">
                     <span title={e.summary}>{shortDigests(e.summary)}</span>{" "}

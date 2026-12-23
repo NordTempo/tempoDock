@@ -671,7 +671,7 @@ function InviteRow({
         <span className="flex items-center gap-2.5">
           <Avatar />
           <span className="text-mut">
-            <Long className="max-w-[min(20vw,300px)]">{email}</Long>
+            <Long className="max-w-[clamp(220px,20vw,300px)]">{email}</Long>
             <span className="mt-0.5 block">
               <StateText
                 state={

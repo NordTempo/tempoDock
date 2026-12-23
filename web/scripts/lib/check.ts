@@ -192,14 +192,22 @@ export function misfits(): string[] {
       found.push(
         `the table [${name}] is ${by}px too wide: wrap its long text with <Long>, or put data-wide on a box meant to scroll`,
       );
-    const texts = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-      range.selectNodeContents(node);
-      const lines = [...range.getClientRects()].filter((r) => r.width > 1);
-      if (lines.length >= 3 && Math.max(...lines.map((r) => r.width)) < 48) {
+    for (const element of table.querySelectorAll("*")) {
+      const lines = new Map<number, number>();
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        range.selectNodeContents(node);
+        for (const { top, width } of range.getClientRects())
+          if (width > 1)
+            lines.set(
+              Math.round(top),
+              (lines.get(Math.round(top)) ?? 0) + width,
+            );
+      }
+      if (lines.size >= 3 && Math.max(...lines.values()) < 48) {
         found.push(
-          `"${node.textContent?.trim().slice(0, 40)}" in the table [${name}] is squeezed into ${lines.length} lines: give it room with <Long>`,
+          `"${element.textContent?.trim().slice(0, 40)}" in the table [${name}] is squeezed into ${lines.size} lines: give it room with <Long>`,
         );
         break;
       }

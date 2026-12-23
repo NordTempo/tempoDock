@@ -232,7 +232,6 @@ if (flags.ui === "built" && !existsSync(join(repo, "web/dist/index.html"))) {
   fail("--ui built needs web/dist: run make web first");
 }
 
-let page: Page | undefined;
 let throwawayDir = "";
 process.on("exit", () => {
   closeBrowsers();
@@ -287,17 +286,25 @@ function devdRecorded() {
 let instance: Instance;
 try {
   instance = await dock();
-  page = await Page.launch();
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));
 }
 const base = flags.ui === "dev" && instance.ui ? instance.ui : instance.api;
 const wait = Number(flags.wait);
-await page.size(viewports[0] ?? fail("no viewport"));
-await page.signIn(base, instance.email, instance.password);
+const firstViewport = viewports[0] ?? fail("no viewport");
+const page = await signedIn().catch((e) =>
+  fail(e instanceof Error ? e.message : String(e)),
+);
 
 if (flags.check) await check(page);
 else await shoot(page);
+
+async function signedIn() {
+  const page = await Page.launch();
+  await page.size(firstViewport);
+  await page.signIn(base, instance.email, instance.password);
+  return page;
+}
 
 /** Checks every route, a few at a time when there are many, and prints them in order. */
 async function check(first: Page) {
@@ -315,10 +322,10 @@ async function check(first: Page) {
   await Promise.all([
     work(first),
     ...Array.from({ length: others }, async () => {
-      const page = await Page.launch();
-      await page.size(viewports[0] ?? fail("no viewport"));
-      await page.signIn(base, instance.email, instance.password);
-      await work(page);
+      const page = await signedIn().catch((e) =>
+        log(`one browser fewer: ${e instanceof Error ? e.message : e}`),
+      );
+      if (page) await work(page);
     }),
   ]);
   const failed = results.filter((r) => r?.failed).length;
@@ -331,6 +338,7 @@ async function check(first: Page) {
 async function checkRoute(page: Page, route: string) {
   const lines = [`== ${route}`];
   try {
+    await page.size(firstViewport);
     await page.open(base + route, wait);
     const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
       "Accessibility.getFullAXTree",
@@ -339,11 +347,12 @@ async function checkRoute(page: Page, route: string) {
       page.cdp,
       '!!document.querySelector("[data-not-found]")',
     );
+    const misfit = await layout(page);
     const events: PageEvent[] = [
       ...page.events,
       ...(missing ? [{ kind: "notFound" as const }] : []),
       ...a11y(nodes),
-      ...(await layout(page)),
+      ...misfit,
     ];
     lines.push(...outline(nodes));
     const found = findings(events, new URL(base).origin);
@@ -362,12 +371,16 @@ async function checkRoute(page: Page, route: string) {
 }
 
 /**
- * What doesn't fit on the page now open, at each measured width. It gets a
- * moment to lay out again after a resize, and a second look before
- * something counts. Leaves the page at the first viewport's size.
+ * What doesn't fit on the page now open, at each measured width. It gets
+ * two frames to lay out again after a resize, and a second look before
+ * something counts. Leaves the page at the last width.
  */
 async function layout(page: Page): Promise<PageEvent[]> {
-  const measure = () => evaluate<string[]>(page.cdp, `(${misfits})()`);
+  const measure = () =>
+    evaluate<string[]>(
+      page.cdp,
+      `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(${misfits})`,
+    );
   const events: PageEvent[] = [];
   for (const v of measured) {
     await page.size(v);
@@ -377,7 +390,6 @@ async function layout(page: Page): Promise<PageEvent[]> {
     for (const what of await measure())
       events.push({ kind: "misfit", at: v.width, what });
   }
-  await page.size(viewports[0] ?? fail("no viewport"));
   return events;
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -70,6 +71,10 @@ func TestSeed(t *testing.T) {
 	var projects []apitypes.Project
 	if err := v.do(ctx, http.MethodGet, "/projects", nil, &projects); err != nil || len(projects) != 3 {
 		t.Fatalf("projects: %v %v", projects, err)
+	}
+	var orgs []apitypes.Org
+	if err := v.do(ctx, http.MethodGet, "/orgs", nil, &orgs); err != nil || slices.ContainsFunc(orgs, func(o apitypes.Org) bool { return o.Slug == stressOrg }) {
+		t.Fatalf("orgs: %v %v, want none of long names", orgs, err)
 	}
 	// View-only: nothing changes, and signing out still works.
 	if got := status(v.do(ctx, http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "mine"}, nil)); got != http.StatusForbidden {

@@ -78,7 +78,7 @@ export function DataAccessPage() {
                 {shown.map((g) => (
                   <tr key={g.grant.id}>
                     <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                      <Long className="max-w-[min(13vw,280px)]">
+                      <Long className="max-w-[clamp(160px,13vw,280px)]">
                         {g.holder_kind === "group" ? (
                           <Link
                             to="/$org/settings/groups"
@@ -129,7 +129,7 @@ export function DataAccessPage() {
                       )}
                     </td>
                     <td className="py-2 text-sec max-sm:hidden">
-                      <Long className="max-w-[11vw] min-[1400px]:max-w-[180px]">
+                      <Long className="max-w-[144px] min-[1400px]:max-w-[180px]">
                         {grantPlace(g.grant)}
                         {g.grant.expires_at && (
                           <span

@@ -228,7 +228,7 @@ function VariableRow({
   return (
     <tr>
       <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-        <Long className="max-w-[min(22vw,420px)]">{name}</Long>
+        <Long className="max-w-[clamp(160px,22vw,420px)]">{name}</Long>
         <span className="block font-sans text-2xs text-mut sm:hidden">
           {uses.length === 0 ? "not used" : `used by ${use}`} · updated{" "}
           {ago(updated)}

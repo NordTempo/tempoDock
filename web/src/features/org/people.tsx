@@ -38,7 +38,7 @@ export function PersonCell({
   return (
     <span className="flex items-center gap-2.5">
       <Avatar name={shown} />
-      <Long className="max-w-[min(20vw,300px)]">
+      <Long className="max-w-[clamp(220px,20vw,300px)]">
         <span className="font-medium">{shown}</span>
         {you && <span className="text-mut"> (you)</span>}
         {shown !== email && (

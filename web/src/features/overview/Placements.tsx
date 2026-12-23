@@ -66,7 +66,7 @@ export function Placements({ project }: { project: string }) {
                     )}
                   </td>
                   <td className="font-mono">
-                    <Long className="max-w-[min(30vw,420px)]">
+                    <Long className="max-w-[clamp(160px,30vw,420px)]">
                       {envs.join(", ") || (
                         <span className="font-sans text-mut">none</span>
                       )}

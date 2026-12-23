@@ -72,7 +72,7 @@ export function StatusPagesPage() {
                 {pages.map((p) => (
                   <tr key={p.slug} className="row-link">
                     <td className="py-2 max-sm:w-full max-sm:whitespace-normal sm:pr-7">
-                      <Long className="max-w-[min(30vw,520px)]">
+                      <Long className="max-w-[clamp(160px,30vw,520px)]">
                         <Link
                           to="/$org/status/$page"
                           params={{ org, page: p.slug }}

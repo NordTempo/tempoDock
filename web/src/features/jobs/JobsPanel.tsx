@@ -102,7 +102,7 @@ export function JobsPanel({
                     }}
                   >
                     <td className="max-sm:w-full max-sm:whitespace-normal">
-                      <Long className="max-w-[min(16vw,340px)]">
+                      <Long className="max-w-[clamp(160px,16vw,340px)]">
                         <button
                           type="button"
                           aria-expanded={open}
@@ -149,7 +149,7 @@ export function JobsPanel({
                         next && `${when(next)} in your time (${localZone()})`
                       }
                     >
-                      <Long className="max-w-[min(14vw,300px)]">
+                      <Long className="max-w-[clamp(160px,14vw,300px)]">
                         {j.enabled
                           ? next
                             ? `${zoned(new Date(next), j.timezone)} ${j.timezone}`

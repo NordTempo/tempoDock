@@ -88,9 +88,17 @@ function TokenRow({
   const expired =
     !!token.expires_at && Date.parse(token.expires_at) < Date.now();
   const dead = !!token.revoked_at || expired;
-  const limit =
-    token.project &&
-    `${token.project}${token.environment ? `/${token.environment}` : ""}`;
+  const limit = token.project && (
+    <>
+      {token.project}
+      {token.environment && (
+        <>
+          /<wbr />
+          {token.environment}
+        </>
+      )}
+    </>
+  );
   const used = token.last_used_at ? ago(token.last_used_at) : "never";
   const expires = token.revoked_at
     ? "revoked"
@@ -104,7 +112,7 @@ function TokenRow({
     <>
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
         <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-          <Long className="max-w-[min(13vw,280px)]">
+          <Long className="max-w-[clamp(160px,13vw,280px)]">
             <Link
               to={operator ? "/console/audit" : "/$org/activity"}
               params={{ org }}
@@ -151,13 +159,13 @@ function TokenRow({
           )}
         </td>
         <td className="py-2 font-mono max-sm:hidden">
-          <Long className="max-w-[min(10vw,240px)]">
+          <Long className="max-w-[clamp(144px,10vw,240px)]">
             {limit ?? <span className="font-sans text-mut">all projects</span>}
           </Long>
         </td>
         {!mine && (
           <td className="py-2 max-md:hidden">
-            <Long className="max-w-[min(13vw,240px)]">
+            <Long className="max-w-[clamp(160px,13vw,240px)]">
               <Actor
                 name={token.created_by}
                 kind={actorKind(token.created_by)}

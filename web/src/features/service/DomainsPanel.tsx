@@ -505,7 +505,7 @@ function DomainRow({
         className={`${fresh ? "[&>td]:bg-sel" : ""} ${waiting ? "[&>td]:border-b-transparent" : ""}`}
       >
         <td className="font-mono max-sm:w-full max-sm:break-all max-sm:whitespace-normal">
-          <Long className="max-w-[min(28vw,480px)]">
+          <Long className="max-w-[clamp(160px,28vw,480px)]">
             {d.status === "active" && !isWildcard(d.hostname) ? (
               <a
                 href={d.url}

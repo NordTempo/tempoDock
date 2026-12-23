@@ -116,13 +116,13 @@ function CredentialRow({
   return (
     <tr>
       <td className="py-2 font-mono">
-        <Long className="max-w-[min(20vw,380px)]">{host}</Long>
+        <Long className="max-w-[clamp(160px,20vw,380px)]">{host}</Long>
         <span className="block font-sans text-2xs text-mut sm:hidden">
           updated {ago(updated)}
         </span>
       </td>
       <td className="py-2 font-mono">
-        <Long className="max-w-[min(18vw,320px)]">{username}</Long>
+        <Long className="max-w-[clamp(160px,18vw,320px)]">{username}</Long>
       </td>
       <td className="py-2 text-faint max-sm:hidden" title={by}>
         {ago(updated)}
