@@ -1,5 +1,5 @@
-// Open /tests/orgs.html under Vite at 320, 390, 768, 1024, 1280, 1310,
-// 1400 and 1920px; no backend. The real Organizations page over a fetch
+// Open /tests/orgs.html under Vite at 320, 390, 640, 768, 1024, 1280,
+// 1310, 1400 and 1920px; no backend. The real Organizations page over a fetch
 // fixture: neither ten admins, long emails nor a long name may cut a
 // column off the list or push the details or People wider.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

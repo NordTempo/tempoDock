@@ -181,7 +181,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
                         />
                         {cores(o.usage.cpu_percent)}
                         {up !== null && up >= FAST && (
-                          <span className="ml-1 text-xs text-warn max-sm:block">
+                          <span className="ml-1 text-xs text-warn max-md:block">
                             +{up}%
                           </span>
                         )}
@@ -222,7 +222,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
 
 function Bar({ share, hot }: { share: number; hot?: boolean }) {
   return (
-    <span className="mr-2 inline-block h-1 w-14 max-sm:hidden overflow-hidden rounded-full bg-chip align-middle">
+    <span className="mr-2 inline-block h-1 w-14 max-md:hidden overflow-hidden rounded-full bg-chip align-middle">
       <span
         className={`block h-full rounded-full ${hot ? "bg-warn" : "bg-sec"}`}
         style={{ width: `${Math.max(2, Math.min(100, 100 * share))}%` }}
@@ -300,7 +300,13 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
           {o.suspended_at && (
             <>
               {" "}
-              · suspended {day(o.suspended_at)} by {o.suspended_by}
+              · suspended {day(o.suspended_at)}
+              {o.suspended_by && (
+                <>
+                  {" "}
+                  by <Email address={o.suspended_by} />
+                </>
+              )}
             </>
           )}
         </p>
