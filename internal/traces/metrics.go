@@ -387,7 +387,7 @@ func metricValue(a attr) string {
 	case v.kind == valueString && urlValues[a.key]:
 		return bareURL(v.s)
 	case v.kind == valueString:
-		return v.s
+		return bareText(v.s)
 	case v.kind == valueBool:
 		return strconv.FormatBool(v.b)
 	case v.kind == valueInt:

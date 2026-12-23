@@ -378,11 +378,21 @@ func TestBareText(t *testing.T) {
 		"url (https://bot:pw@api.example/v1?q=shoes).":                                                                               "url (https://api.example/v1).",
 		"['https://a.example/x','https://bot:pw@b.example']":                                                                         "['https://a.example/x','https://b.example']",
 		`{"url":"https:\/\/bot:pw@api.example\/v1?q=shoes"}`:                                                                         `{"url":"https:\/\/api.example\/v1"}`,
-		"at file:///app/main.js?v=1:10:5":                                                                                            "at file:///app/main.js?v=1:10:5",
+		"with url: /oauth?state=abc&to=https://app.example/cb (Caused by X)":                                                         "with url: /oauth (Caused by X)",
+		"GET api.example?q=shoes":         "GET api.example",
+		"at file:///app/main.js?v=1:10:5": "at file:///app/main.js?v=1:10:5",
 	} {
 		if got := bareText(text); got != want {
 			t.Errorf("%s\n got %s\nwant %s", text, got, want)
 		}
+	}
+	// An app sends what it likes: the time grows with the text, no faster.
+	start := time.Now()
+	for _, unit := range []string{"://", `:\/\/`, ":", "://@", "/?"} {
+		bareText(strings.Repeat(unit, DefaultMaxDecoded/len(unit)))
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("five texts of 4 MB took %s", d)
 	}
 }
 

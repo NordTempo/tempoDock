@@ -185,33 +185,39 @@ const (
 )
 
 func bareWord(b *strings.Builder, w string) {
-	start := indexURL(w)
-	cutAt := "?#"
-	if start < 0 {
-		start, cutAt = strings.IndexByte(w, '/'), "?"
-	}
-	if start < 0 || strings.HasPrefix(w[start:], ":///") {
+	url := indexURL(w)
+	if url >= 0 && strings.HasPrefix(w[url:], ":///") {
 		b.WriteString(w)
 		return
 	}
-	tail := ""
-	if i := strings.IndexAny(w[start:], cutAt); i >= 0 {
-		query := w[start+i:]
-		tail = query[len(strings.TrimRight(query, "'),.;:]}")):]
-		w = w[:start+i]
+	end := len(w)
+	if i := strings.IndexByte(w, '?'); i >= 0 && (strings.Contains(w[:i], "/") || strings.Contains(w[i:], "=")) {
+		end = i
 	}
+	if url >= 0 && url < end {
+		if i := strings.IndexByte(w[url:end], '#'); i >= 0 {
+			end = url + i
+		}
+	}
+	query := w[end:]
+	w = w[:end]
 	for {
-		i := indexURL(w)
+		i := strings.IndexByte(w, ':')
 		if i < 0 {
 			break
 		}
-		if strings.HasPrefix(w[i:], urlStart) {
-			i += len(urlStart)
-		} else {
-			i += len(urlStartEscaped)
+		isURL := false
+		n := i + 1
+		for _, start := range []string{urlStart, urlStartEscaped} {
+			if strings.HasPrefix(w[i:], start) {
+				isURL, n = true, i+len(start)
+			}
 		}
-		b.WriteString(w[:i])
-		w = w[i:]
+		b.WriteString(w[:n])
+		w = w[n:]
+		if !isURL {
+			continue
+		}
 		host := w
 		if end := strings.IndexAny(w, `/\`); end >= 0 {
 			host = w[:end]
@@ -219,7 +225,7 @@ func bareWord(b *strings.Builder, w string) {
 		w = w[strings.LastIndexByte(host, '@')+1:]
 	}
 	b.WriteString(w)
-	b.WriteString(tail)
+	b.WriteString(query[len(strings.TrimRight(query, "'),.;:]}")):])
 }
 
 func indexURL(s string) int {
