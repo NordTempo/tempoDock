@@ -39,6 +39,8 @@ const orgKeys = {
   variables: (reveal: boolean) => ["org", "variables", reveal],
   lockSettings: ["org", "lock-settings"],
   registryCredentials: ["org", "registry-credentials"],
+  environments: ["org", "environments"],
+  servers: ["org", "servers"],
 };
 
 export const orgQueries = {
@@ -79,6 +81,18 @@ export const orgQueries = {
     queryOptions({
       queryKey: orgKeys.registryCredentials,
       queryFn: () => list(api.GET("/api/v1/org/registry-credentials")),
+    }),
+  /** The environments its projects can have, and where each runs. */
+  environments: () =>
+    queryOptions({
+      queryKey: orgKeys.environments,
+      queryFn: () => list(api.GET("/api/v1/org/environments")),
+    }),
+  /** The servers its environments can run on; for its admins. */
+  servers: () =>
+    queryOptions({
+      queryKey: orgKeys.servers,
+      queryFn: () => list(api.GET("/api/v1/org/servers")),
     }),
   /**
    * The open invite a link names, signed in or out (ADR 0060). A dead
@@ -296,6 +310,33 @@ export const useSetRegistryCredential = () =>
         }),
       ),
     () => [orgKeys.registryCredentials, ["audit"]],
+  );
+
+/** Where an environment runs: any server, or the named ones. */
+export type RunsOn = { any_server: boolean; servers: string[] };
+
+/** Adds an environment to the organization, or changes where it runs. */
+export const useSetOrgEnvironment = () =>
+  useAction(
+    ({ name, any_server, servers }: RunsOn & { name: string }) =>
+      body(
+        api.PUT("/api/v1/org/environments/{name}", {
+          params: { path: { name } },
+          body: any_server ? { any_server } : { servers },
+        }),
+      ),
+    () => [orgKeys.environments, orgKeys.servers, ["audit"]],
+  );
+
+export const useRemoveOrgEnvironment = () =>
+  useAction(
+    (name: string) =>
+      done(
+        api.DELETE("/api/v1/org/environments/{name}", {
+          params: { path: { name } },
+        }),
+      ),
+    () => [orgKeys.environments, ["audit"]],
   );
 
 export const useDeleteRegistryCredential = () =>

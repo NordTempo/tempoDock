@@ -13,6 +13,7 @@ type Section = {
   to:
     | "/$org/settings/general"
     | "/$org/settings/variables"
+    | "/$org/settings/environments"
     | "/$org/settings/members"
     | "/$org/settings/groups"
     | "/$org/settings/roles"
@@ -41,6 +42,7 @@ export const settingsGroups: { label: string; sections: Section[] }[] = [
     sections: [
       { to: "/$org/settings/general", label: "General", admin: false },
       { to: "/$org/settings/variables", label: "Variables", admin: false },
+      { to: "/$org/settings/environments", label: "Environments", admin: true },
     ],
   },
   {

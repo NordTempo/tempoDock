@@ -921,6 +921,11 @@ export const topics: Record<TopicId, Topic> = {
         what: "Move an environment",
         cli: "dock env move staging --to web-2",
       },
+      {
+        what: "Choose the servers an environment runs on",
+        cli: "dock org environment set production --server web-2",
+        at: { o: "environments" },
+      },
       { what: "Empty a server", cli: "dock server drain web-1" },
       {
         what: "Check a server's host for security problems",

@@ -577,9 +577,13 @@ export const useIsAdmin = () => useSession()?.scope === "admin";
  * Whether the session is an admin of the whole org, not limited to a
  * project or environment: who may delete projects and environments.
  */
+export const isOrgAdmin = (session: Session) =>
+  session.scope === "admin" && !session.project && !session.environment;
+
+/** isOrgAdmin of the caller's session, for components. */
 export function useOrgAdmin() {
   const session = useSession();
-  return session?.scope === "admin" && !session.project && !session.environment;
+  return !!session && isOrgAdmin(session);
 }
 /** Platform operators run the console: servers, backups, accounts (ADR 0027). */
 export const useIsOperator = () => useSession()?.operator === true;

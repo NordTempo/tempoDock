@@ -93,6 +93,7 @@ export const orgPlaces = {
   groups: { to: "/$org/settings/groups", label: "Groups" },
   tokens: { to: "/$org/settings/tokens", label: "Tokens" },
   variables: { to: "/$org/settings/variables", label: "Variables" },
+  environments: { to: "/$org/settings/environments", label: "Environments" },
   github: { to: "/$org/settings/github", label: "GitHub" },
   cloudflare: { to: "/$org/settings/dns", label: "DNS" },
   registries: { to: "/$org/settings/registries", label: "Registries" },

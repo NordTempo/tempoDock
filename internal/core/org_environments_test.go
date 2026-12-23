@@ -199,6 +199,11 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 		t.Fatalf("admin sees %+v, want %+v", envs, want)
 	}
 
+	servers, err := p.c.ListOrgServers(p.ctx, admin)
+	if err != nil || !slices.Equal(servers, []apitypes.OrgServer{cp, lab}) {
+		t.Fatalf("admin may use %+v, %v; want %+v", servers, err, []apitypes.OrgServer{cp, lab})
+	}
+
 	p.project("blog")
 	blog, err := p.store.GetProjectByName(p.ctx, store.GetProjectByNameParams{OrgID: testSystem.OrgID, Name: "blog"})
 	if err != nil {
@@ -214,9 +219,39 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 	if err != nil || len(envs) != 3 || slices.ContainsFunc(envs, func(e apitypes.OrgEnvironment) bool { return e.Servers != nil }) {
 		t.Fatalf("a deployer sees %+v, %v", envs, err)
 	}
+	if _, err := p.c.ListOrgServers(p.ctx, deployer); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("a deployer listed servers: %v", err)
+	}
 	if _, err := p.c.SetOrgEnvironment(p.ctx, deployer, "staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("a deployer changed an environment: %v", err)
 	}
+}
+
+// A server that was revoked, or stopped accepting the environment, doesn't
+// stop its list from changing.
+func TestChangeEnvironmentWithClosedServers(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"web1", true, true, 8}, poolServer{"web2", true, true, 8})
+	p.runsOn("production", "web1", "web2")
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "web1", apitypes.UpdateServerRequest{AcceptsProduction: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	p.runsOn("production", "web1", "web2", p.c.localName())
+
+	if _, err := p.c.RevokeServer(p.ctx, testSystem, "web2"); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := p.c.ListOrgEnvironments(p.ctx, testSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range envs[0].Servers {
+		names = append(names, s.Name)
+	}
+	if want := []string{p.c.localName(), "web1"}; !slices.Equal(names, want) {
+		t.Fatalf("production lists %v, want %v without the revoked server", names, want)
+	}
+	p.runsOn("production", names...)
 }
 
 func TestSetAndRemoveOrgEnvironment(t *testing.T) {

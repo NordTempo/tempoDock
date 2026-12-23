@@ -335,10 +335,36 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 		out[i] = apitypes.OrgEnvironment{Name: r.Name, AnyServer: r.AnyServer, Projects: len(projects[r.Name])}
 	}
 	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
-	if a.requireUnlimited(apitypes.ScopeAdmin, "seeing the organization's servers") != nil && !a.seesServers() {
+	if a.mayListOrgServers() != nil {
 		return out, nil
 	}
 	return out, c.addEnvironmentServers(ctx, a.OrgID, out, used)
+}
+
+func (a Actor) mayListOrgServers() error {
+	if a.seesServers() {
+		return nil
+	}
+	return a.requireUnlimited(apitypes.ScopeAdmin, "seeing the organization's servers")
+}
+
+// ListOrgServers returns the servers the org's environments may run on.
+// The org's unlimited admins and platform operators.
+func (c *Core) ListOrgServers(ctx context.Context, a Actor) ([]apitypes.OrgServer, error) {
+	if err := a.mayListOrgServers(); err != nil {
+		return nil, err
+	}
+	loads, err := c.orgServerLoads(ctx, c.store.Queries, a.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]apitypes.OrgServer, 0, len(loads))
+	for _, l := range loads {
+		if l.server.RevokedAt == nil {
+			out = append(out, apitypes.OrgServer{Name: l.server.Name, Online: l.online})
+		}
+	}
+	return out, nil
 }
 
 func environmentOrder(name string) int {
@@ -364,8 +390,11 @@ func (c *Core) addEnvironmentServers(ctx context.Context, orgID int64, envs []ap
 		e := &envs[i]
 		e.Servers = []apitypes.OrgServer{}
 		for _, l := range loads {
+			if l.server.RevokedAt != nil {
+				continue
+			}
 			listed := slices.Contains(named, store.OrgEnvironmentServer{OrgID: orgID, Name: e.Name, ServerID: l.server.ID})
-			if listed || e.AnyServer && !l.server.DisabledForPlacement && l.server.RevokedAt == nil && acceptsEnvironment(l.server, e.Name, used) {
+			if listed || e.AnyServer && !l.server.DisabledForPlacement && acceptsEnvironment(l.server, e.Name, used) {
 				e.Servers = append(e.Servers, apitypes.OrgServer{Name: l.server.Name, Online: l.online})
 			}
 		}
@@ -384,7 +413,9 @@ func acceptsEnvironment(srv store.Server, name string, used []store.ListOrgEnvir
 
 // SetOrgEnvironment defines an environment for the org, or changes which
 // servers new ones are created on: the named ones, or any server the org
-// may use. Existing environments stay where they are. Unlimited admins.
+// may use. Existing environments stay where they are, and a server already
+// named may stay so when it stops accepting the environment. Unlimited
+// admins.
 func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req apitypes.SetOrgEnvironmentRequest) (apitypes.OrgEnvironment, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing the organization's environments"); err != nil {
 		return apitypes.OrgEnvironment{}, err
@@ -404,6 +435,10 @@ func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req 
 		if err != nil {
 			return err
 		}
+		named, err := q.ListOrgEnvironmentServers(ctx, a.OrgID)
+		if err != nil {
+			return err
+		}
 		if err := q.UpsertOrgEnvironment(ctx, store.UpsertOrgEnvironmentParams{OrgID: a.OrgID, Name: name, AnyServer: req.AnyServer}); err != nil {
 			return err
 		}
@@ -416,7 +451,8 @@ func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req 
 				return notFound("this organization has no server %q to use; `dock org environment list` shows the ones it has", server)
 			}
 			srv := loads[i].server
-			if !acceptsEnvironment(srv, name, used) {
+			listed := slices.Contains(named, store.OrgEnvironmentServer{OrgID: a.OrgID, Name: name, ServerID: srv.ID})
+			if !listed && !acceptsEnvironment(srv, name, used) {
 				return invalid("server %s doesn't accept %s environments, which new %s ones are; a platform operator has to allow them on it", srv.Name, kindWords(defaultKind(name)), name)
 			}
 			if err := q.AddOrgEnvironmentServer(ctx, store.AddOrgEnvironmentServerParams{OrgID: a.OrgID, Name: name, ServerID: srv.ID}); err != nil {

@@ -599,6 +599,13 @@ const orgSettingSections = [
     words: "organization variables shared secrets",
   },
   {
+    to: "/$org/settings/environments",
+    label: "Environments",
+    admin: true,
+    cli: "dock org environment list",
+    words: "servers runs on production staging previews placement",
+  },
+  {
     to: "/$org/settings/members",
     label: "Members",
     admin: true,

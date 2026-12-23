@@ -48,7 +48,8 @@ servers that accept the kind and why each is out (offline or disabled).
 
 An organization can name the servers each of its environments runs on.
 Its admins see the servers it may use (their names, and whether they are
-online), and choose among them:
+online), and choose among them in the organization's settings, under
+Environments, or from the CLI:
 
 ```sh
 dock org environment list
@@ -66,7 +67,8 @@ that exist stay where they are. An environment on any server, and one the
 organization hasn't listed, is placed by its kind as above. A pin, and a
 server an operator names, come before the list.
 
-Every organization may use every server until an operator says which may:
+Every organization may use every server until an operator says which may,
+on the server's page under Organizations or from the CLI:
 
 ```sh
 dock server update tools-1 --allow-org tools          # only this one; repeat it for more

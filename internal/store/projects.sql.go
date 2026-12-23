@@ -699,7 +699,7 @@ SELECT
      JOIN releases r ON r.service_id = sv.id AND r.status = 'active'
      WHERE e.server_id = servers.id AND e.asleep_at IS NULL AND sv.archived_at IS NULL AND sv.stopped_at IS NULL) AS INTEGER) AS running_limits_mb,
     CAST((SELECT coalesce(group_concat(o.slug), '') FROM server_orgs so JOIN orgs o ON o.id = so.org_id
-     WHERE so.server_id = servers.id) AS TEXT) AS orgs
+     WHERE so.server_id = servers.id AND o.deleted_at IS NULL) AS TEXT) AS orgs
 FROM servers ORDER BY servers.id
 `
 

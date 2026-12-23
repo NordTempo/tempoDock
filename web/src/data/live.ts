@@ -707,6 +707,8 @@ function invalidateForAudit(
         root === "project" && (part === "overview" || part === "placements"),
     });
     invalidate(["builders"]);
+    invalidate(["org", "environments"]);
+    invalidate(["org", "servers"]);
     return;
   }
   if (audit.action.startsWith("job.")) return;
@@ -723,6 +725,8 @@ function invalidateForAudit(
     });
   if (kind === "user") invalidate(keys.users);
   if (kind === "org") invalidate(["console", "orgs"]);
+  if (audit.action === "org.slug" || audit.action === "org.delete")
+    invalidate(keys.servers);
   if (audit.action === "org.rename" || audit.action === "org.slug") {
     invalidate(keys.orgs);
     queryClient.invalidateQueries({ queryKey: ["org"], exact: true });
@@ -796,6 +800,12 @@ function invalidateForAudit(
     invalidate(keys.servers);
   if (kind === "environment" && audit.project)
     invalidate(keys.placements(audit.project));
+  if (audit.action.startsWith("org.environment_") || kind === "environment")
+    invalidate(["org", "environments"]);
+  if (kind === "server") {
+    invalidate(["org", "environments"]);
+    invalidate(["org", "servers"]);
+  }
   // The Security page lists every server (ADR 0109): a server that joined
   if (audit.action === "server.add" || audit.action === "server.join")
     invalidate(hostChecksKey);

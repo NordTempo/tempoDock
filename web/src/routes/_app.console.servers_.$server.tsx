@@ -32,6 +32,7 @@ import {
   ServerActions,
   type ServerAsk,
 } from "../features/servers/ServerActions";
+import { ServerOrgs, serverOrgsSummary } from "../features/servers/ServerOrgs";
 import { useServerSwitches } from "../features/servers/switches";
 import { TunnelSection } from "../features/servers/TunnelSection";
 import { LineChart } from "../features/stats/LineChart";
@@ -321,6 +322,17 @@ function ServerPage() {
             <ErrorText error={error} />
             <Placements detail={detail} />
           </Fold>
+          {server.id > 0 && (
+            <Fold
+              id="organizations"
+              label="Organizations"
+              summary={serverOrgsSummary(server)}
+              open={open.has("organizations")}
+              onToggle={() => toggle("organizations")}
+            >
+              <ServerOrgs key={server.id} server={server} />
+            </Fold>
+          )}
           <ContainersFold
             detail={detail}
             open={open.has("containers")}
