@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"net/url"
 	"strconv"
 	"strings"
@@ -46,6 +47,9 @@ const (
 	// NonceParam carries the nonce's hash (NonceHash) to Dock's /access
 	// page beside host and to.
 	NonceParam = "n"
+	// PathParam carries the path of a route with one (node.Route.Path) to
+	// Dock's /access page: the visitor signs in to the service behind it.
+	PathParam = "path"
 	// CookieName is the cookie that holds a visitor's session on a
 	// login-protected hostname.
 	CookieName = "dock_access"
@@ -151,6 +155,21 @@ func ValidNonce(s string) bool {
 func NonceHash(nonce string) string {
 	sum := sha256.Sum256([]byte(nonce))
 	return b64.EncodeToString(sum[:])
+}
+
+// PathCookie is the name a route with a path gives a cookie of its
+// sign-in, CookieName or a nonce's: name and a mark of key, so two
+// services with a login each can share a hostname without signing
+// visitors out of one another. A hostname's own route uses name itself.
+func PathCookie(name string, key []byte) string {
+	sum := sha256.Sum256(append([]byte("dock access cookie\n"), key...))
+	return name + "." + hex.EncodeToString(sum[:6])
+}
+
+// IsSessionCookie reports whether name is a cookie that may hold a
+// session: CookieName or its PathCookie.
+func IsSessionCookie(name string) bool {
+	return name == CookieName || strings.HasPrefix(name, CookieName+".")
 }
 
 // ValidNonceHash reports whether s has the shape of NonceHash's values.

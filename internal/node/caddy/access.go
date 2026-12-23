@@ -24,7 +24,8 @@ const accessCookie = access.CookieName
 //   - A valid session cookie: 204 with the visitor in access.UserHeader.
 //     Dock's uptime probes carry a one-minute one naming
 //     access.ProbeUser (access.ProbeCookie).
-//   - access.CallbackPath with a valid grant, in the browser it was made
+//   - access.CallbackPath (under the route's Path, when it has one) with
+//     a valid grant, in the browser it was made
 //     for and for the first time: sets the cookie and redirects to the
 //     page the visitor asked for.
 //   - Otherwise a browser page load is redirected to Dock's /access page
@@ -48,29 +49,29 @@ func AccessHandler() http.Handler {
 		}
 		host, now := hostOnly(r.Host), time.Now()
 		if r.Header.Get(accessProbeHeader) != "" {
-			if c, err := r.Cookie(accessCookie); err == nil {
-				if user, ok := access.Verify(key, c.Value, access.Session, host, now); ok && user == access.ProbeUser {
-					w.Header().Set(access.UserHeader, user)
-					w.WriteHeader(http.StatusNoContent)
-					return
-				}
-			}
-			http.Error(w, "This address asks for a password.", http.StatusUnauthorized)
-			return
-		}
-		if uri.Path == access.CallbackPath {
-			signIn(w, r, spent, key, host, uri.Query(), now)
-			return
-		}
-		if c, err := r.Cookie(accessCookie); err == nil {
-			if user, ok := access.Verify(key, c.Value, access.Session, host, now); ok {
+			if user, ok := sessionUser(r, key, host, now); ok && user == access.ProbeUser {
 				w.Header().Set(access.UserHeader, user)
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+			http.Error(w, "This address asks for a password.", http.StatusUnauthorized)
+			return
+		}
+		path := r.Header.Get(accessPathHeader)
+		if uri.Path == path+access.CallbackPath {
+			signIn(w, r, spent, key, host, uri.Query(), now)
+			return
+		}
+		if user, ok := sessionUser(r, key, host, now); ok {
+			w.Header().Set(access.UserHeader, user)
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 		if pageLoad(r) {
-			q := url.Values{"host": {host}, "to": {uri.RequestURI()}, access.NonceParam: {access.NonceHash(browserNonce(w, r))}}
+			q := url.Values{"host": {host}, "to": {uri.RequestURI()}, access.NonceParam: {access.NonceHash(browserNonce(w, r, key))}}
+			if path != "" {
+				q.Set(access.PathParam, path)
+			}
 			redirectTo(w, r.Header.Get(accessLoginHeader)+"?"+q.Encode())
 			return
 		}
@@ -78,17 +79,39 @@ func AccessHandler() http.Handler {
 	})
 }
 
-func secure(r *http.Request) bool { return r.Header.Get("X-Forwarded-Proto") == "https" }
-
-func nonceCookie(r *http.Request) string {
-	if secure(r) {
-		return access.SecureNonceCookie
+// sessionUser is who the first of the request's session cookies that key
+// signed for host names. On a hostname whose paths go to several services
+// a browser sends one of each.
+func sessionUser(r *http.Request, key []byte, host string, now time.Time) (string, bool) {
+	for _, c := range r.Cookies() {
+		if !access.IsSessionCookie(c.Name) {
+			continue
+		}
+		if user, ok := access.Verify(key, c.Value, access.Session, host, now); ok {
+			return user, true
+		}
 	}
-	return access.NonceCookie
+	return "", false
 }
 
-func browserNonce(w http.ResponseWriter, r *http.Request) string {
-	name, nonce := nonceCookie(r), ""
+func secure(r *http.Request) bool { return r.Header.Get("X-Forwarded-Proto") == "https" }
+
+func nonceCookie(r *http.Request, key []byte) string {
+	if secure(r) {
+		return cookieOf(r, access.SecureNonceCookie, key)
+	}
+	return cookieOf(r, access.NonceCookie, key)
+}
+
+func cookieOf(r *http.Request, name string, key []byte) string {
+	if r.Header.Get(accessPathHeader) == "" {
+		return name
+	}
+	return access.PathCookie(name, key)
+}
+
+func browserNonce(w http.ResponseWriter, r *http.Request, key []byte) string {
+	name, nonce := nonceCookie(r, key), ""
 	if c, err := r.Cookie(name); err == nil && access.ValidNonce(c.Value) {
 		nonce = c.Value
 	} else {
@@ -103,11 +126,9 @@ func browserNonce(w http.ResponseWriter, r *http.Request) string {
 
 func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []byte, host string, q url.Values, now time.Time) {
 
-	if c, err := r.Cookie(accessCookie); err == nil {
-		if user, ok := access.Verify(key, c.Value, access.Session, host, now); ok && user != access.ProbeUser {
-			redirectTo(w, access.LocalPath(q.Get("to")))
-			return
-		}
+	if user, ok := sessionUser(r, key, host, now); ok && user != access.ProbeUser {
+		redirectTo(w, access.LocalPath(q.Get("to")))
+		return
 	}
 	token := q.Get("grant")
 	grant, ok := access.VerifyBound(key, token, host, now)
@@ -115,7 +136,7 @@ func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []by
 		http.Error(w, "This sign-in link has expired or is not for this address. Open the address again to sign in.", http.StatusForbidden)
 		return
 	}
-	name := nonceCookie(r)
+	name := nonceCookie(r, key)
 	if c, err := r.Cookie(name); err != nil || !grant.Holds(c.Value) {
 		http.Error(w, "This sign-in link was made for another browser or was already used. Open the address again to sign in.", http.StatusForbidden)
 		return
@@ -129,7 +150,7 @@ func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []by
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: accessCookie, Value: access.Sign(key, access.Session, host, grant.User, now.Add(access.SessionTTL)),
+		Name: cookieOf(r, accessCookie, key), Value: access.Sign(key, access.Session, host, grant.User, now.Add(access.SessionTTL)),
 		Path: "/", MaxAge: int(access.SessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: secure(r),
 	})

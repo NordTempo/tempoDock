@@ -43,16 +43,16 @@ func TestWireRoundTrip(t *testing.T) {
 	check(t, node.LogLine{Time: at, Stream: "stderr", Text: "boom"}, toWireLogLine, wireLogLine.node, "Err")
 	check(t, node.ContainerEvent{ContainerID: "abc", Labels: labels, Action: "health_status", ExitCode: 1, Health: node.HealthUnhealthy, Time: at, Request: "GET /", Role: node.RoleSidecar},
 		toWireEvent, wireEvent.node)
-	check(t, node.Route{Hostnames: []string{"a.example.com"}, Upstream: "127.0.0.1:1", RedirectTo: "b.example.com", PathPrefix: "/p/", Traffic: true, TunnelOnly: true, Stopped: "web", Hold: true, Wake: "7", QuietProbes: true, Trace: "dtr1.x", Key: "s7", SecurityHeaders: true, Crawlers: bots.Rules{"ai-training": bots.Block},
+	check(t, node.Route{Hostnames: []string{"a.example.com"}, Upstream: "127.0.0.1:1", RedirectTo: "b.example.com", PathPrefix: "/p/", Path: "/api", StripPath: true, Traffic: true, TunnelOnly: true, Stopped: "web", Hold: true, Wake: "7", QuietProbes: true, Trace: "dtr1.x", Key: "s7", SecurityHeaders: true, Crawlers: bots.Rules{"ai-training": bots.Block},
 		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"a.example.com"}, Tag: "3.40.981", Script: true, Downloads: []string{"/install.sh"}}},
-		Access:    &node.Access{Username: "u", PasswordHash: "$2a$06$x", Key: []byte{1}, LoginURL: "https://dock.example.com/access"}},
+		Access:    &node.Access{Username: "u", PasswordHash: "$2a$06$x", Key: []byte{1}, LoginURL: "https://dock.example.com/access", Realm: "web"}},
 		func(r node.Route) []wireRoute { return toWireRoutes([]node.Route{r}) },
 		func(w []wireRoute) node.Route { return fromWireRoutes(w)[0] },
 		"ClientIPHeader") // only on the control plane's own server (ADR 0029)
 	check(t, node.DomainCheck{ExpectedIPs: []string{"1.2.3.4"}, ResolvedIPs: []string{"5.6.7.8"}, DNSOK: true, CertificateOK: true, Error: "x"},
 		toWireDomainCheck, wireDomainCheck.node)
 	check(t, node.HostTraffic{
-		Host: "a.example.com", Requests: 1, Status: [4]uint64{2, 3, 4, 5}, Bytes: 6, Duration: 7 * time.Millisecond,
+		Host: "a.example.com", Key: "s7", Requests: 1, Status: [4]uint64{2, 3, 4, 5}, Bytes: 6, Duration: 7 * time.Millisecond,
 		Paths: []node.PathCount{{Method: "GET", Path: "/", Requests: 8, Errors: 1, Latency: [10]uint64{2: 7, 9: 1}}},
 		Bots:  []node.BotCount{{ID: "gptbot", Requests: 9, Bytes: 10, Refused: 2, Slowed: 3}}, Documents: 11,
 	}, func(h node.HostTraffic) []wireHostTraffic { return toWireTraffic([]node.HostTraffic{h}) },

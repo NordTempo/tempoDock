@@ -664,6 +664,10 @@ type wireRoute struct {
 	Upstream   string   `json:"upstream,omitempty"`
 	RedirectTo string   `json:"redirect_to,omitempty"`
 	PathPrefix string   `json:"path_prefix,omitempty"`
+	// Path and StripPath are new in protocol 47 (PathProtocol); an older
+	// node isn't sent a route that has them.
+	Path      string `json:"path,omitempty"`
+	StripPath bool   `json:"strip_path,omitempty"`
 
 	Access *wireAccess `json:"access,omitempty"`
 
@@ -711,15 +715,16 @@ type wireAccess struct {
 	LoginURL     string `json:"login_url,omitempty"`
 
 	ProbeKey []byte `json:"probe_key,omitempty"`
+	Realm    string `json:"realm,omitempty"`
 }
 
 func toWireRoutes(rs []node.Route) []wireRoute {
 	out := make([]wireRoute, len(rs))
 	for i, r := range rs {
-		out[i] = wireRoute{Hostnames: r.Hostnames, Upstream: r.Upstream, RedirectTo: r.RedirectTo, PathPrefix: r.PathPrefix, Traffic: r.Traffic, TunnelOnly: r.TunnelOnly, Stopped: r.Stopped, Hold: r.Hold,
+		out[i] = wireRoute{Hostnames: r.Hostnames, Upstream: r.Upstream, RedirectTo: r.RedirectTo, PathPrefix: r.PathPrefix, Path: r.Path, StripPath: r.StripPath, Traffic: r.Traffic, TunnelOnly: r.TunnelOnly, Stopped: r.Stopped, Hold: r.Hold,
 			Wake: r.Wake, QuietProbes: r.QuietProbes, Trace: r.Trace, Key: r.Key, SecurityHeaders: r.SecurityHeaders, Crawlers: r.Crawlers}
 		if a := r.Access; a != nil {
-			out[i].Access = &wireAccess{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey}
+			out[i].Access = &wireAccess{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey, Realm: a.Realm}
 		}
 		for _, a := range r.Analytics {
 			out[i].Analytics = append(out[i].Analytics, wireAnalyticsHosts(a))
@@ -750,10 +755,10 @@ func fromWireCertificates(ws []wireCertificate) []node.Certificate {
 func fromWireRoutes(ws []wireRoute) []node.Route {
 	out := make([]node.Route, len(ws))
 	for i, w := range ws {
-		out[i] = node.Route{Hostnames: w.Hostnames, Upstream: w.Upstream, RedirectTo: w.RedirectTo, PathPrefix: w.PathPrefix, Traffic: w.Traffic, TunnelOnly: w.TunnelOnly, Stopped: w.Stopped, Hold: w.Hold,
+		out[i] = node.Route{Hostnames: w.Hostnames, Upstream: w.Upstream, RedirectTo: w.RedirectTo, PathPrefix: w.PathPrefix, Path: w.Path, StripPath: w.StripPath, Traffic: w.Traffic, TunnelOnly: w.TunnelOnly, Stopped: w.Stopped, Hold: w.Hold,
 			Wake: w.Wake, QuietProbes: w.QuietProbes, Trace: w.Trace, Key: w.Key, SecurityHeaders: w.SecurityHeaders, Crawlers: w.Crawlers}
 		if a := w.Access; a != nil {
-			out[i].Access = &node.Access{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey}
+			out[i].Access = &node.Access{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey, Realm: a.Realm}
 		}
 		for _, a := range w.Analytics {
 			out[i].Analytics = append(out[i].Analytics, node.AnalyticsHosts(a))
@@ -779,7 +784,10 @@ func (w wireDomainCheck) node() node.DomainCheck {
 }
 
 type wireHostTraffic struct {
-	Host       string                `json:"host"`
+	Host string `json:"host"`
+	// Key is new with routes by path (PathProtocol); older nodes serve
+	// none.
+	Key        string                `json:"key,omitempty"`
 	Requests   uint64                `json:"requests"`
 	Status     [4]uint64             `json:"status"`
 	Bytes      uint64                `json:"bytes"`
@@ -817,7 +825,7 @@ func toWireTraffic(hs []node.HostTraffic) []wireHostTraffic {
 	out := make([]wireHostTraffic, len(hs))
 	for i, h := range hs {
 		out[i] = wireHostTraffic{
-			Host: h.Host, Requests: h.Requests, Status: h.Status, Bytes: h.Bytes, Documents: h.Documents,
+			Host: h.Host, Key: h.Key, Requests: h.Requests, Status: h.Status, Bytes: h.Bytes, Documents: h.Documents,
 			DurationMS: h.Duration.Milliseconds(), Paths: make([]wirePathCount, len(h.Paths)),
 		}
 		for j, p := range h.Paths {
@@ -834,7 +842,7 @@ func fromWireTraffic(ws []wireHostTraffic) []node.HostTraffic {
 	out := make([]node.HostTraffic, len(ws))
 	for i, w := range ws {
 		out[i] = node.HostTraffic{
-			Host: w.Host, Requests: w.Requests, Status: w.Status, Bytes: w.Bytes, Documents: w.Documents,
+			Host: w.Host, Key: w.Key, Requests: w.Requests, Status: w.Status, Bytes: w.Bytes, Documents: w.Documents,
 			Duration: time.Duration(w.DurationMS) * time.Millisecond, Paths: make([]node.PathCount, len(w.Paths)),
 		}
 		for j, p := range w.Paths {

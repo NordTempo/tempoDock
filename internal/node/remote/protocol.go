@@ -120,8 +120,9 @@ const (
 	// server, Dock's or not (ADR 2026-12-16-server-containers,
 	// AllContainersProtocol). 46 adds control-container and foreign-logs:
 	// start, stop, restart, remove and read the logs of containers Dock
-	// doesn't manage (ControlContainerProtocol).
-	Protocol = 46
+	// doesn't manage (ControlContainerProtocol). 47 adds the routes' path
+	// and the service a path's traffic counts for (PathProtocol).
+	Protocol = 47
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1

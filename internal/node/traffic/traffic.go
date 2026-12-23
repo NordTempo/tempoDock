@@ -42,11 +42,12 @@ const (
 	maxLine = 64 << 10
 )
 
-// Counter adds up access log lines per hostname. It is safe for concurrent
+// Counter adds up access log lines per hostname, those of a route with a
+// path apart (node.HostTraffic.Key). It is safe for concurrent
 // use.
 type Counter struct {
 	mu    sync.Mutex
-	hosts map[string]*hostCount
+	hosts map[hostKey]*hostCount
 	// bots remembers which user agents are bots' (ADR 0116).
 	bots bots.Cache
 
@@ -56,6 +57,10 @@ type Counter struct {
 	download atomic.Pointer[func(Download)]
 	page     atomic.Pointer[func(Page)]
 }
+
+// hostKey is a hostname and the key of the route with a path that served
+// on it (node.Route.Path), "" for its own route.
+type hostKey struct{ host, key string }
 
 type hostCount struct {
 	node.HostTraffic
@@ -75,7 +80,7 @@ var _ node.Traffic = (*Counter)(nil)
 
 // NewCounter returns an empty Counter.
 func NewCounter() *Counter {
-	return &Counter{hosts: map[string]*hostCount{}}
+	return &Counter{hosts: map[hostKey]*hostCount{}}
 }
 
 type accessLine struct {
@@ -111,6 +116,9 @@ type accessLine struct {
 	// Caddy's log_append adds on analytics hostnames.
 	DL string `json:"dl"`
 	IP string `json:"ip"`
+	// Svc is the key of the route with a path that served the request
+	// (node.Route.Path), whose service it counts for.
+	Svc string `json:"svc"`
 }
 
 type crawl uint8
@@ -172,11 +180,12 @@ func (s *said) UnmarshalJSON(b []byte) error {
 // ingest makes its edge span from (ADR 0075). Route is the path as
 // traffic counts it, IDs as ":id".
 type Edge struct {
-	Host, Method, Route string
-	Status              int
-	End                 time.Time
-	Duration            time.Duration
-	TraceID, SpanID     string
+	// Key is the key of the route with a path that served it, or "".
+	Host, Key, Method, Route string
+	Status                   int
+	End                      time.Time
+	Duration                 time.Duration
+	TraceID, SpanID          string
 }
 
 // OnEdge sends each traced request's Edge to fn, on the reader's
@@ -235,7 +244,7 @@ func (c *Counter) Add(line []byte) {
 	key := pathKey{normalizeMethod(l.Request.Method), normalizePath(l.Request.URI)}
 	if fn := c.edge.Load(); fn != nil && l.TraceID != "" {
 		d := time.Duration(l.Duration * float64(time.Second))
-		(*fn)(Edge{Host: host, Method: key.method, Route: key.path, Status: l.Status,
+		(*fn)(Edge{Host: host, Key: l.Svc, Method: key.method, Route: key.path, Status: l.Status,
 			End: time.UnixMicro(int64(math.Round(l.TS * 1e6))), Duration: d, TraceID: l.TraceID, SpanID: l.SpanID})
 	}
 
@@ -258,13 +267,13 @@ func (c *Counter) Add(line []byte) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	h := c.hosts[host]
+	h := c.hosts[hostKey{host, l.Svc}]
 	if h == nil {
 		if len(c.hosts) >= maxHosts {
 			return
 		}
-		h = &hostCount{Host: strings.Clone(host), paths: map[pathKey]*pathCount{}}
-		c.hosts[h.Host] = h
+		h = &hostCount{Host: strings.Clone(host), Key: strings.Clone(l.Svc), paths: map[pathKey]*pathCount{}}
+		c.hosts[hostKey{h.Host, h.Key}] = h
 	}
 	h.Requests++
 	h.Status[class]++
@@ -332,7 +341,7 @@ func (h *hostCount) countPath(key pathKey) *pathCount {
 func (c *Counter) DrainTraffic(context.Context) ([]node.HostTraffic, error) {
 	c.mu.Lock()
 	hosts := c.hosts
-	c.hosts = make(map[string]*hostCount, len(hosts))
+	c.hosts = make(map[hostKey]*hostCount, len(hosts))
 	c.mu.Unlock()
 
 	out := make([]node.HostTraffic, 0, len(hosts))
@@ -354,7 +363,9 @@ func (c *Counter) DrainTraffic(context.Context) ([]node.HostTraffic, error) {
 		})
 		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b node.HostTraffic) int { return strings.Compare(a.Host, b.Host) })
+	slices.SortFunc(out, func(a, b node.HostTraffic) int {
+		return cmp.Or(strings.Compare(a.Host, b.Host), strings.Compare(a.Key, b.Key))
+	})
 	return out, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
@@ -145,8 +146,10 @@ type handler struct {
 
 	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
 
-	Rewrite        *rewrite          `json:"rewrite,omitempty"`
-	HandleResponse []responseHandler `json:"handle_response,omitempty"`
+	Rewrite *rewrite `json:"rewrite,omitempty"`
+	// StripPathPrefix is the rewrite handler's.
+	StripPathPrefix string            `json:"strip_path_prefix,omitempty"`
+	HandleResponse  []responseHandler `json:"handle_response,omitempty"`
 
 	Providers *authProviders `json:"providers,omitempty"`
 
@@ -225,10 +228,17 @@ type upstream struct {
 type headerOps struct {
 	Set    map[string][]string `json:"set,omitempty"`
 	Delete []string            `json:"delete,omitempty"`
+	// Replace are regular expression replacements in a header's values.
+	Replace map[string][]replacement `json:"replace,omitempty"`
 
 	Deferred bool `json:"deferred,omitempty"`
 
 	Require *responseMatcher `json:"require,omitempty"`
+}
+
+type replacement struct {
+	SearchRegexp string `json:"search_regexp"`
+	Replace      string `json:"replace"`
 }
 
 type responseMatcher struct {
@@ -318,6 +328,10 @@ body{display:flex;align-items:center;justify-content:center}
 </html>
 `
 
+// pathDownPage is served for a path whose service doesn't run
+// (node.Route.Path with Stopped); %s is the service's name.
+var pathDownPage = strings.Replace(stoppedPage, "%s is stopped.", "%s isn't running.", 1)
+
 // stoppedPage is served for the hostnames of a stopped service (ADR 0050);
 // %s is the service's name.
 const stoppedPage = `<!doctype html>
@@ -359,7 +373,8 @@ func BootstrapConfig(opts Options) ([]byte, error) {
 // (ADR 0090); they are left out where Caddy serves plain HTTP.
 //
 // Hostnames must be lower-case ASCII (punycode for IDNs) and unique across
-// routes.
+// routes, but for routes with a Path, which are unique with it. Those come
+// first, the longest path before the shorter ones.
 func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte, error) {
 	if err := opts.validate(); err != nil {
 		return nil, err
@@ -401,6 +416,8 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		}
 		routes = append(exact, wild...)
 	}
+	routes, shared := pathsFirst(routes)
+	passwords := passwordHosts(routes, shared)
 	for _, r := range routes {
 		public := !r.TunnelOnly || opts.tunnel()
 		h := handler{
@@ -428,12 +445,19 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			h = redirect(scheme + "://" + r.RedirectTo + portSuffix(scheme, port) + "{http.request.uri}")
 			ht = redirect("https://" + r.RedirectTo + "{http.request.uri}")
 		case r.Stopped != "":
-			h = stoppedResponse(r.Stopped)
+			page := stoppedPage
+			if r.Path != "" {
+				page = pathDownPage
+			}
+			h = stoppedResponse(page, r.Stopped)
 			ht = h
 		}
 		m := match{Host: r.Hostnames}
 		if r.PathPrefix != "" {
 			m.Path = []string{r.PathPrefix + "*"}
+		}
+		if r.Path != "" {
+			m.Path = []string{r.Path, r.Path + "/*"}
 		}
 
 		var headers, headersVia []handler
@@ -468,6 +492,9 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			if dl := downloadLog(r); dl != nil {
 				handle = append(handle, *dl)
 			}
+			if r.Path != "" {
+				handle = append(handle, handler{Handler: "log_append", Key: "svc", Value: r.Key})
+			}
 		}
 		if r.ClientIPHeader != "" && r.RedirectTo == "" {
 
@@ -480,7 +507,7 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		}
 		if r.Access != nil && r.RedirectTo == "" {
 			if r.Access.Login() {
-				handle = append(handle, loginAccess(opts.accessCheck, r.Access)...)
+				handle = append(handle, loginAccess(opts.accessCheck, r.Access, r.Path)...)
 			} else {
 				handle = append(handle, passwordAccess(opts.accessCheck, r.Access, headers)...)
 			}
@@ -504,7 +531,7 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		}
 		if r.QuietProbes && r.RedirectTo == "" {
 
-			q := route{Match: []match{{Host: r.Hostnames, Header: map[string][]string{"User-Agent": {uptimeAgent}}}}, Handle: []handler{{Handler: "vars", LogSkip: true}}}
+			q := route{Match: []match{{Host: r.Hostnames, Path: m.Path, Header: map[string][]string{"User-Agent": {uptimeAgent}}}}, Handle: []handler{{Handler: "vars", LogSkip: true}}}
 			if public {
 				main = append(main, q)
 			}
@@ -513,7 +540,20 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			}
 		}
 
-		if r.RedirectTo == "" && opts.AnalyticsAddr != "" {
+		if r.RedirectTo == "" && r.Stopped == "" && slices.ContainsFunc(r.Hostnames, func(h string) bool { return shared[h] }) {
+			handle = append(handle, dropSessions)
+			if r.Access.Login() && overlap(r.Hostnames, passwords) {
+				handle = append(handle, dropPassword)
+			}
+		}
+		if r.StripPath {
+			handle = append(handle,
+				handler{Handler: "headers", Request: &headerOps{Set: map[string][]string{"X-Forwarded-Prefix": {r.Path}}}},
+				handler{Handler: "rewrite", StripPathPrefix: r.Path})
+		}
+
+		// A path's pages send their events to its hostname's own route.
+		if r.RedirectTo == "" && r.Path == "" && opts.AnalyticsAddr != "" {
 			for _, an := range r.Analytics {
 				if isKeyed {
 					an.Tag = keyedTag(opts.UpstreamsDir, r.Key, an.Tag)
@@ -629,6 +669,68 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 	}
 	return json.Marshal(cfg)
 }
+
+// pathsFirst orders routes so the first that matches is the one that
+// serves: those with a Path, the longest first, then the rest. shared are
+// the hostnames that have a route with a Path, and the wildcards of one.
+func pathsFirst(routes []node.Route) (ordered []node.Route, shared map[string]bool) {
+	shared = map[string]bool{}
+	for _, r := range routes {
+		if r.Path != "" {
+			for _, h := range r.Hostnames {
+				shared[h] = true
+			}
+		}
+	}
+	if len(shared) == 0 {
+		return routes, shared
+	}
+	for _, r := range routes {
+		for _, h := range r.Hostnames {
+			if node.WildcardHost(h) && overlap([]string{h}, slices.Collect(maps.Keys(shared))) {
+				shared[h] = true
+			}
+		}
+	}
+	ordered = slices.Clone(routes)
+	slices.SortStableFunc(ordered, func(a, b node.Route) int { return cmp.Compare(len(b.Path), len(a.Path)) })
+	return ordered, shared
+}
+
+// passwordHosts are the shared hostnames with a route behind a password.
+func passwordHosts(routes []node.Route, shared map[string]bool) []string {
+	var out []string
+	for _, r := range routes {
+		if r.Access != nil && !r.Access.Login() {
+			out = append(out, slices.DeleteFunc(slices.Clone(r.Hostnames), func(h string) bool { return !shared[h] })...)
+		}
+	}
+	return out
+}
+
+// overlap reports whether a hostname is in both lists, or a wildcard in
+// one covers it in the other.
+func overlap(as, bs []string) bool {
+	return slices.ContainsFunc(as, func(a string) bool {
+		return slices.ContainsFunc(bs, func(b string) bool { return covers(a, b) || covers(b, a) })
+	})
+}
+
+// dropPassword keeps a password from the app of a route with a login on
+// the same hostname: a browser sends it along with every path under the
+// one that asked.
+var dropPassword = handler{Handler: "subroute", Routes: []route{{
+	Match:  []match{{Header: map[string][]string{"Authorization": {"Basic *"}}}},
+	Handle: []handler{{Handler: "headers", Request: &headerOps{Delete: []string{"Authorization"}}}},
+}}}
+
+// dropSessions keeps the session cookies of Dock logins from the apps of
+// a hostname several services share: one service's app would get what
+// opens another's.
+var dropSessions = handler{Handler: "headers", Request: &headerOps{Replace: map[string][]replacement{"Cookie": {
+	{SearchRegexp: `(^|;\s*)` + regexp.QuoteMeta(accessCookie) + `(\.[0-9a-f]+)?=[^;]*`},
+	{SearchRegexp: `^;\s*`},
+}}}}
 
 func connectionPolicies(certs []node.Certificate) []connectionPolicy {
 	ps := make([]connectionPolicy, 0, len(certs)+1)
@@ -835,6 +937,8 @@ func otlpRoute(addr string) route {
 const (
 	accessKeyHeader   = "X-Dock-Access-Key"
 	accessLoginHeader = "X-Dock-Access-Login"
+	// accessPathHeader is the route's Path.
+	accessPathHeader = "X-Dock-Access-Path"
 
 	accessProbeHeader = "X-Dock-Access-Probe"
 	forwardedMethod   = "X-Forwarded-Method"
@@ -888,7 +992,7 @@ func basicAuth(a *node.Access, headers []handler) []handler {
 			Accounts:  []account{{Username: a.Username, Password: a.PasswordHash}},
 			Hash:      hashAlg{Algorithm: "bcrypt"},
 			HashCache: &struct{}{},
-			Realm:     "restricted",
+			Realm:     cmp.Or(a.Realm, "restricted"),
 		}}},
 		{Handler: "headers", Request: &headerOps{Delete: []string{userHeaderAlias}, Set: map[string][]string{access.UserHeader: {"{http.auth.user.id}"}}}},
 	}
@@ -905,14 +1009,20 @@ func basicAuth(a *node.Access, headers []handler) []handler {
 	return slices.Concat([]handler{{Handler: "headers", Response: set}}, auth[:1], []handler{{Handler: "headers", Response: unset}}, auth[1:])
 }
 
-func loginAccess(check accessCheck, a *node.Access) []handler {
+func loginAccess(check accessCheck, a *node.Access, path string) []handler {
+	ask := &headerOps{Delete: []string{accessProbeHeader}, Set: map[string][]string{
+		accessKeyHeader:   {base64.RawURLEncoding.EncodeToString(a.Key)},
+		accessLoginHeader: {a.LoginURL},
+		forwardedMethod:   {"{http.request.method}"},
+		forwardedURI:      {"{http.request.uri}"},
+	}}
+	if path == "" {
+		ask.Delete = append(ask.Delete, accessPathHeader)
+	} else {
+		ask.Set[accessPathHeader] = []string{path}
+	}
 	return []handler{
-		{Handler: "headers", Request: &headerOps{Delete: []string{accessProbeHeader}, Set: map[string][]string{
-			accessKeyHeader:   {base64.RawURLEncoding.EncodeToString(a.Key)},
-			accessLoginHeader: {a.LoginURL},
-			forwardedMethod:   {"{http.request.method}"},
-			forwardedURI:      {"{http.request.uri}"},
-		}}},
+		{Handler: "headers", Request: ask},
 		{
 			Handler:   "reverse_proxy",
 			Upstreams: []upstream{{Dial: check.dial}},
@@ -920,7 +1030,7 @@ func loginAccess(check accessCheck, a *node.Access) []handler {
 			HandleResponse: []responseHandler{{
 				Match: responseMatch{StatusCode: []int{2}},
 				Routes: []route{{Handle: []handler{{Handler: "headers", Request: &headerOps{
-					Delete: []string{accessKeyHeader, accessLoginHeader, forwardedMethod, forwardedURI, userHeaderAlias},
+					Delete: []string{accessKeyHeader, accessLoginHeader, accessPathHeader, forwardedMethod, forwardedURI, userHeaderAlias},
 					Set:    map[string][]string{access.UserHeader: {"{http.reverse_proxy.header." + access.UserHeader + "}"}},
 				}}}}},
 			}},
@@ -998,12 +1108,12 @@ func markerRoute(marker string) route {
 	}}}
 }
 
-func stoppedResponse(service string) handler {
+func stoppedResponse(page, service string) handler {
 	return handler{
 		Handler:    "static_response",
 		StatusCode: 503,
 		Headers:    map[string][]string{"Content-Type": {"text/html; charset=utf-8"}, "Cache-Control": {"no-store"}},
-		Body:       fmt.Sprintf(stoppedPage, service),
+		Body:       fmt.Sprintf(page, service),
 	}
 }
 
@@ -1068,15 +1178,40 @@ func validateRoutes(opts Options, routes []node.Route) error {
 		if r.PathPrefix != "" && !validPathPrefix(r.PathPrefix) {
 			return fmt.Errorf("path prefix %q must look like /a/b/", r.PathPrefix)
 		}
+		if err := validatePath(r); err != nil {
+			return fmt.Errorf("route for %s: %w", r.Hostnames[0], err)
+		}
 		for _, h := range r.Hostnames {
 			if !validHostname(strings.TrimPrefix(h, "*.")) {
 				return fmt.Errorf("%q is not a valid hostname", h)
 			}
-			if seen[h] {
-				return fmt.Errorf("%s is used by more than one route", h)
+			if r.Path != "" && node.WildcardHost(h) {
+				return fmt.Errorf("route for %s%s: a wildcard hostname has no paths", h, r.Path)
 			}
-			seen[h] = true
+			if seen[h+r.Path] {
+				return fmt.Errorf("%s is used by more than one route", h+r.Path)
+			}
+			seen[h+r.Path] = true
 		}
+	}
+	return nil
+}
+
+func validatePath(r node.Route) error {
+	if r.Path == "" {
+		if r.StripPath {
+			return errors.New("only a route with a path can strip it")
+		}
+		return nil
+	}
+	if p, err := node.NormalizePath(r.Path); err != nil || p != r.Path {
+		return fmt.Errorf("path %q must look like /api or /api/v1", r.Path)
+	}
+	switch {
+	case r.RedirectTo != "" || r.PathPrefix != "":
+		return fmt.Errorf("path %s: a redirect or a path prefix takes none", r.Path)
+	case r.Key == "":
+		return fmt.Errorf("path %s needs a key, which its traffic is counted by", r.Path)
 	}
 	return nil
 }

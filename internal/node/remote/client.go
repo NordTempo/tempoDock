@@ -472,6 +472,11 @@ const UploadedCertProtocol = 40
 // node refuses the whole set.
 const WildcardDomainProtocol = 42
 
+// PathProtocol is the first node protocol whose routes take a path of a
+// hostname (node.Route.Path): an older node would serve such a route on
+// the whole hostname, so it isn't sent one.
+const PathProtocol = 47
+
 // ApplyRoutes implements node.Proxy. An older node gets no certificates:
 // it keeps issuing on demand, and a key never goes where it isn't used.
 // One before UploadedCertProtocol gets no uploaded ones: it would report
@@ -505,6 +510,11 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 		if s, err := c.session(ctx); err != nil || s.hello.Protocol < WildcardDomainProtocol {
 
 			routes = withoutWildcards(routes)
+		}
+	}
+	if slices.ContainsFunc(routes, func(r node.Route) bool { return r.Path != "" }) {
+		if s, err := c.session(ctx); err != nil || s.hello.Protocol < PathProtocol {
+			routes = slices.DeleteFunc(slices.Clone(routes), func(r node.Route) bool { return r.Path != "" })
 		}
 	}
 	if slices.ContainsFunc(routes, func(r node.Route) bool { return len(r.Analytics) > 0 }) {

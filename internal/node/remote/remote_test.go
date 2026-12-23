@@ -1423,3 +1423,31 @@ func TestRoutesCarryCertificates(t *testing.T) {
 		t.Fatalf("current node: %v, has %v", err, h.rt.Certificates())
 	}
 }
+
+// TestRoutesByPath: apply-routes hands a node the routes of a hostname's
+// paths; one before PathProtocol, which would serve them on the whole
+// hostname, gets the others only. A path's traffic comes back with its key.
+func TestRoutesByPath(t *testing.T) {
+	ctx := context.Background()
+	host := []string{"shop.example.com"}
+	web := node.Route{Hostnames: host, Upstream: "127.0.0.1:40001", Key: "s1"}
+	api := node.Route{Hostnames: host, Path: "/api", StripPath: true, Upstream: "127.0.0.1:40002", Key: "s2",
+		Access: &node.Access{Username: "team", PasswordHash: "$2a$04$x", Realm: "api"}}
+	routes := []node.Route{web, api}
+
+	h := newHarness(t)
+	if err := h.client.ApplyRoutes(ctx, routes, nil); err != nil || !equalJSON(h.rt.Routes(), routes) {
+		t.Fatalf("apply routes: %v, node has %+v", err, h.rt.Routes())
+	}
+	counted := []node.HostTraffic{{Host: "shop.example.com", Key: "s2", Requests: 2, Paths: []node.PathCount{}}}
+	if got := fromWireTraffic(toWireTraffic(counted)); !equalJSON(got, counted) {
+		t.Fatalf("traffic of a path = %+v, want %+v", got, counted)
+	}
+
+	h.stopNode()
+	h.startNode(func(n *Node) { n.protocol = PathProtocol - 1 })
+	waitFor(t, "the older node", func() bool { return h.hub.State(h.id).Hello.Protocol == PathProtocol-1 && h.client.Online() })
+	if err := h.client.ApplyRoutes(ctx, routes, nil); err != nil || !equalJSON(h.rt.Routes(), routes[:1]) {
+		t.Fatalf("older node: %v, has %+v", err, h.rt.Routes())
+	}
+}

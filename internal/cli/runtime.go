@@ -151,7 +151,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 
 		edge := &traces.Edge{In: in.traces}
 		lines.OnEdge(func(e traffic.Edge) {
-			if tok := proxy.TraceToken(e.Host); tok != "" {
+			if tok := proxy.TraceToken(e.Host, e.Key); tok != "" {
 				edge.Request(traces.EdgeRequest{Token: tok, Method: e.Method, Route: e.Route, Status: e.Status,
 					End: e.End, Duration: e.Duration, TraceID: e.TraceID, SpanID: e.SpanID})
 			}

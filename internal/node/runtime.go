@@ -691,75 +691,6 @@ type Stats interface {
 	ContainerStats(ctx context.Context, ids []string) ([]ContainerStats, error)
 }
 
-// Traffic counts the requests Caddy proxies to routes with Traffic set,
-// from its access log (ADR 0033). Counts are kept in memory per hostname
-// until the control plane drains them, once a minute.
-type Traffic interface {
-	// DrainTraffic returns what was counted per hostname since the last
-	// call, and starts over. Hostnames without requests are left out.
-	DrainTraffic(ctx context.Context) ([]HostTraffic, error)
-}
-
-// HostTraffic is what one hostname served between two drains.
-type HostTraffic struct {
-	Host     string
-	Requests uint64
-	// Status counts responses by class: 1xx and 2xx, 3xx, 4xx, 5xx.
-	Status [4]uint64
-	// Bytes is the response bytes sent.
-	Bytes uint64
-	// Duration is the time the requests took, summed.
-	Duration time.Duration
-	// Paths are the most requested method and path pairs, most first,
-	// with IDs in paths replaced by ":id".
-	Paths []PathCount
-	// Bots are the requests of each bot Dock recognises by its user
-	// agent (internal/analytics/bots, ADR 0116), most first.
-	Bots []BotCount
-	// Documents are the pages browsers loaded (ADR 0119): GETs answered
-	// 2xx that the browser fetched as a document, bots' left out. The
-	// analytics script's page loads are set against them.
-	Documents uint64
-}
-
-// BotCount is one bot's requests to a hostname and the bytes sent back;
-// ID is internal/analytics/bots' ID.
-type BotCount struct {
-	ID       string
-	Requests uint64
-	Bytes    uint64
-	// Refused and Slowed are the requests crawler rules answered 403 and
-	// 429 (ADR 0123), among Requests; Bytes are the other requests'.
-	Refused, Slowed uint64
-}
-
-// PathCount is how often one method and path was requested, how many of
-// those answered 5xx, and how long they took (ADR 0075): Latency counts
-// the requests under each of LatencyBounds, the last one those past them.
-type PathCount struct {
-	Method   string
-	Path     string
-	Requests uint64
-	Errors   uint64
-	Latency  [len(LatencyBounds) + 1]uint64
-}
-
-// LatencyBounds are the upper bounds of PathCount.Latency's buckets.
-var LatencyBounds = [...]time.Duration{
-	5 * time.Millisecond, 10 * time.Millisecond, 25 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond,
-	250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2500 * time.Millisecond,
-}
-
-// LatencyBucket is the PathCount.Latency bucket d falls in.
-func LatencyBucket(d time.Duration) int {
-	for i, b := range LatencyBounds {
-		if d < b {
-			return i
-		}
-	}
-	return len(LatencyBounds)
-}
-
 // HostStats is one sample of a server's resources.
 type HostStats struct {
 	// CPUBusy and CPUTotal are cumulative CPU time across all cores, in
@@ -1196,6 +1127,15 @@ type Route struct {
 	// "/hooks/github/"); other paths on the hostnames get the 404 page.
 	// The control plane's webhook route uses it (ADR 0018).
 	PathPrefix string
+	// Path, when set, is a path on the hostnames the route takes, with
+	// everything under it ("/api" also takes "/api/users", never "/apix"):
+	// another service than the rest of the hostname (NormalizePath). Of the
+	// routes with a Path the longest that fits wins, and all of them win
+	// over a hostname's route without one. Its hostnames are no wildcards.
+	Path string
+	// StripPath takes Path off the front of the URL the upstream gets,
+	// which then finds it in X-Forwarded-Prefix.
+	StripPath bool
 	// ClientIPHeader, when set, is a request header Caddy sets to the
 	// client's address as it determined it, replacing any the client
 	// sent. Dock's public address uses it (ADR 0029). Local server only.
@@ -1328,6 +1268,10 @@ type Access struct {
 	// sent to LoginURL (Dock's /access page) to get one.
 	Key      []byte
 	LoginURL string
+	// Realm names what the password opens to the browser, which keeps one
+	// password per hostname and realm; empty is the hostname's own. A
+	// route with a Path and a password of its own needs one.
+	Realm string
 }
 
 // Login reports whether the route needs a Dock login.
