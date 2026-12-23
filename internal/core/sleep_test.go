@@ -315,8 +315,9 @@ func (r inspectRuntime) Inspect(ctx context.Context, id string) (node.Container,
 }
 
 // What a wake reads of a container last never hides what is already known:
-// a container that can't be read keeps its service's status, an event that
-// comes in meanwhile counts, and a check that passes resolves its alert.
+// a container that can't be read keeps its service's status, an event or a
+// stop that comes in meanwhile counts, and only a check that passes since
+// resolves its alert.
 func TestWokenServiceKeepsWhatIsKnown(t *testing.T) {
 	h := newHarness(t)
 	_, web := h.sleepEnv()
@@ -350,16 +351,41 @@ func TestWokenServiceKeepsWhatIsKnown(t *testing.T) {
 		t.Errorf("status after an event during the inspect = %+v, want healthy", s)
 	}
 
-	h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+	stale := sync.OnceFunc(func() {
+		h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+		h.openAlert(key, true)
+		h.until("web to be restarted", func() bool { return h.restarts(h.ctr(web, 1)) == 1 })
+		h.healthSettled()
+	})
+	follow(func(ctx context.Context, cid string) (node.Container, error) {
+		ct, err := h.rt.Inspect(ctx, cid)
+		if cid == id {
+			stale()
+		}
+		return ct, err
+	})
 	h.openAlert(key, true)
-	h.until("web to be restarted", func() bool { return h.restarts(h.ctr(web, 1)) == 1 })
-	h.healthSettled()
+
 	follow(func(ctx context.Context, cid string) (node.Container, error) {
 		ct, err := h.rt.Inspect(ctx, cid)
 		ct.Health = node.HealthHealthy
 		return ct, err
 	})
 	h.openAlert(key, false)
+
+	stop := sync.OnceFunc(func() {
+		if _, err := h.c.StopService(h.ctx, testSystem, web); err != nil {
+			t.Error(err)
+		}
+	})
+	if s := follow(func(ctx context.Context, cid string) (node.Container, error) {
+		if cid == id {
+			stop()
+		}
+		return h.rt.Inspect(ctx, cid)
+	}); s.State != apitypes.ServiceStopped {
+		t.Errorf("status after a stop during the inspect = %+v, want stopped", s)
+	}
 }
 
 // An environment idle for its setting goes to sleep on the tick, unless

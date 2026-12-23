@@ -120,6 +120,33 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 	}
 }
 
+// Reading a server's containers again doesn't make a service that was healthy
+// for hours a freshly recovered one: its next failure is a first one.
+func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	h.deploy(web, "nginx:1")
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := h.ctrID(web, 1)
+	h.rt.SetHealth(id, node.HealthHealthy, "")
+	h.until("healthy", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
+	h.c.health.mu.Lock()
+	s := h.c.health.state(ss.svc.ID, id)
+	s.streak, s.healthyAt, s.last = 1, time.Now().Add(-5*time.Hour), time.Now().Add(-6*time.Hour)
+	h.c.health.mu.Unlock()
+
+	if err := h.c.reconcileServer(h.ctx, ss.env.ServerID, h.rt, false); err != nil {
+		t.Fatal(err)
+	}
+	h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+	if a := h.openAlert(healthAlertKey(ss.svc.ID), true); a.Severity != string(apitypes.SeverityWarning) {
+		t.Fatalf("alert = %+v, want a first failure's warning", a)
+	}
+}
+
 // A service with a deploy in flight isn't restarted: the deploy replaces
 // its container (for a stateful service, after stopping this one).
 func TestUnhealthyServiceDuringDeployIsLeftToTheDeploy(t *testing.T) {

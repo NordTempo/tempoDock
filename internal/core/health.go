@@ -74,6 +74,13 @@ func (w *healthWatch) restarts(serviceID int64, container string) int {
 	return 0
 }
 
+func (w *healthWatch) knownHealthy(serviceID int64, container string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	h := w.svc[serviceID]
+	return h != nil && h.container == container && !h.healthyAt.IsZero() && h.since.IsZero()
+}
+
 func (w *healthWatch) forget(serviceID int64) {
 	w.mu.Lock()
 	delete(w.svc, serviceID)
@@ -125,6 +132,17 @@ func (c *Core) onHealth(ss svcScope, containerID string, health string, now time
 		w.mu.Unlock()
 	}
 	return restarts
+}
+
+// catchUpHealth handles the health of ct, an active release's container, as
+// its event would have been: for when its events weren't followed. A service
+// known to be healthy stays healthy since then.
+func (c *Core) catchUpHealth(ss svcScope, ct node.Container) {
+	if ct.State != node.StateRunning || ct.Health == "" ||
+		ct.Health == node.HealthHealthy && c.health.knownHealthy(ss.svc.ID, ct.ID) {
+		return
+	}
+	c.onHealth(ss, ct.ID, ct.Health, time.Now())
 }
 
 func (c *Core) healthTick(ctx context.Context, now time.Time) {

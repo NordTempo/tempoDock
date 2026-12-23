@@ -477,7 +477,7 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 // followWoken takes over from a wake: each service shows as its container
 // is, and its health is handled, since container events don't count while an
 // environment sleeps or wakes (followsRelease). They count again by now, so
-// one that comes in while a container is read has it read again.
+// a service whose status changes meanwhile is read again.
 func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
 	rows, err := c.store.ListEnvironmentServiceReleases(ctx, envID)
 	if err != nil {
@@ -485,34 +485,39 @@ func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
 		return
 	}
 	for _, r := range rows {
-		ss, err := c.scopeOf(ctx, r.ServiceID)
-		if err != nil {
-			continue
-		}
-		rel, err := c.store.GetRelease(ctx, r.ReleaseID)
-		if err != nil {
-			continue
-		}
-		for {
-			since := c.statusClock()
-			s, known := c.wokenStatus(ctx, rt, ss, rel)
-			if !known || c.changeStatusSince(ss, since, func(cur *apitypes.ServiceStatus) { *cur = s }) {
-				break
-			}
+		for changed := true; changed; {
+			changed = c.followWokenService(ctx, rt, r.ServiceID)
 		}
 	}
 }
 
-func (c *Core) wokenStatus(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release) (s apitypes.ServiceStatus, known bool) {
-	ct, err := rt.Inspect(ctx, rel.ContainerID)
-	switch {
-	case err != nil && !errors.Is(err, node.ErrNotFound) && c.getStatus(ss.svc.ID).State == apitypes.ServiceRunning:
-		c.log.Warn("wake: inspect container", "service", ss.String(), "err", err)
-		return s, false
-	case err != nil || movedPort(rel, ct):
-		return apitypes.ServiceStatus{State: apitypes.ServiceNone}, true
+func (c *Core) followWokenService(ctx context.Context, rt node.Runtime, serviceID int64) (changed bool) {
+	since := c.statusClock()
+	ss, err := c.scopeOf(ctx, serviceID)
+	if err != nil {
+		return false
 	}
-	return c.adoptContainer(ss, rel, ct), true
+	rel, err := c.store.GetActiveRelease(ctx, serviceID)
+	if err != nil || !followsRelease(rel, ss) {
+		return false
+	}
+	ct, err := rt.Inspect(ctx, rel.ContainerID)
+	if err != nil && !errors.Is(err, node.ErrNotFound) && c.getStatus(serviceID).State != apitypes.ServiceAsleep {
+		c.log.Warn("wake: inspect container", "service", ss.String(), "err", err)
+		return false
+	}
+	serves := err == nil && !movedPort(rel, ct)
+	s := apitypes.ServiceStatus{State: apitypes.ServiceNone}
+	if serves {
+		s = c.containerStatus(ss, rel, ct)
+	}
+	if !c.changeStatusSince(ss, since, func(cur *apitypes.ServiceStatus) { *cur = s }) {
+		return true
+	}
+	if serves {
+		c.catchUpHealth(ss, ct)
+	}
+	return false
 }
 
 // movedPort reports whether ct came back on another host port than the one

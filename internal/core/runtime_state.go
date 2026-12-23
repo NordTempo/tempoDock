@@ -589,18 +589,12 @@ func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Releas
 	return c.restartRelease(ctx, ss, active)
 }
 
-// adoptContainer is a service's status as ct, its active release's
-// container, is now, with its health handled as an event of it would be: for
-// when its events weren't followed. The caller sets the status.
-func (c *Core) adoptContainer(ss svcScope, rel store.Release, ct node.Container) apitypes.ServiceStatus {
+func (c *Core) containerStatus(ss svcScope, rel store.Release, ct node.Container) apitypes.ServiceStatus {
 	s := statusOf(ct)
 	if s.OOMKilled {
 		s.MemoryLimitMB = c.memoryLimitMB(rel)
 	}
 	s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
-	if ct.State == node.StateRunning && ct.Health != "" {
-		c.onHealth(ss, ct.ID, ct.Health, time.Now())
-	}
 	return s
 }
 
@@ -645,7 +639,8 @@ func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runt
 			}
 			continue
 		}
-		c.setStatus(ss, c.adoptContainer(ss, r, ct))
+		c.setStatus(ss, c.containerStatus(ss, r, ct))
+		c.catchUpHealth(ss, ct)
 	}
 	if !report {
 		return nil
