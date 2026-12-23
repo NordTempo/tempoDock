@@ -35,8 +35,9 @@ const (
 	shellImage = "alpine:latest"
 )
 
-// testEnv is a Runtime plus a unique name prefix. Everything created under
-// the prefix is force-removed when the test ends.
+// testEnv is a Runtime plus a unique name prefix. Every container, network
+// and volume named with the prefix, or labelled with it as its
+// ControlPlane, is force-removed when the test ends.
 type testEnv struct {
 	*Runtime
 	t      *testing.T
@@ -59,20 +60,51 @@ func newEnv(t *testing.T) *testEnv {
 		}
 	}
 	t.Cleanup(func() {
-		ctx := context.Background()
-		f := client.Filters{}.Add("name", e.prefix)
-		list, _ := r.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
-		for _, c := range list.Items {
-			_, _ = r.cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		vols, _ := r.cli.VolumeList(ctx, client.VolumeListOptions{Filters: f})
-		for _, v := range vols.Items {
-			_, _ = r.cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{})
-		}
-		_, _ = r.cli.NetworkRemove(ctx, e.name("net"), client.NetworkRemoveOptions{})
+		e.removeAll()
 		_ = r.Close()
 	})
 	return e
+}
+
+// removeAll removes what the test made, and fails the test when a network
+// or volume stays behind.
+func (e *testEnv) removeAll() {
+	ctx := context.Background()
+	mine := []client.Filters{
+		client.Filters{}.Add("name", e.prefix),
+		client.Filters{}.Add("label", node.LabelControlPlane+"="+e.prefix),
+	}
+	for _, f := range mine {
+		list, err := e.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
+		if err != nil {
+			e.t.Errorf("list the test's containers: %v", err)
+		}
+		for _, c := range list.Items {
+			if _, err := e.cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !cerrdefs.IsNotFound(err) {
+				e.t.Logf("remove container %v: %v", c.Names, err)
+			}
+		}
+	}
+	for _, f := range mine {
+		nets, err := e.cli.NetworkList(ctx, client.NetworkListOptions{Filters: f})
+		if err != nil {
+			e.t.Errorf("list the test's networks: %v", err)
+		}
+		for _, n := range nets.Items {
+			if _, err := e.cli.NetworkRemove(ctx, n.ID, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+				e.t.Errorf("network %s is left behind: %v", n.Name, err)
+			}
+		}
+		vols, err := e.cli.VolumeList(ctx, client.VolumeListOptions{Filters: f})
+		if err != nil {
+			e.t.Errorf("list the test's volumes: %v", err)
+		}
+		for _, v := range vols.Items {
+			if _, err := e.cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+				e.t.Errorf("volume %s is left behind: %v", v.Name, err)
+			}
+		}
+	}
 }
 
 func (e *testEnv) name(s string) string { return e.prefix + "-" + s }
@@ -949,7 +981,6 @@ func TestPruneScanDatabase(t *testing.T) {
 	if err := e.EnsureVolume(ctx, vol, labels); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = e.cli.VolumeRemove(context.Background(), vol, client.VolumeRemoveOptions{Force: true}) })
 	fill := e.start(node.ContainerSpec{
 		Name: e.name("fill"), Image: shellImage, Mounts: []node.Mount{{Volume: vol, Path: "/db"}},
 		Cmd: "mkdir -p /db/6 /db/grype-db-download123 && head -c 2097152 /dev/zero > /db/grype-db-download123/vulnerability.db && head -c 1024 /dev/zero > /db/6/vulnerability.db && sleep 60",

@@ -91,15 +91,11 @@ func TestRemoveKeepsServedAnonymousVolumes(t *testing.T) {
 	e.prefix = "anon-" + e.prefix
 	ctx := ctxTimeout(t, 2*time.Minute)
 	img := volumeImage(t, e)
-	t.Cleanup(func() { // before newEnv's: kept volumes have no name prefix
+	t.Cleanup(func() { // before volumeImage's, which removes the image they use
 		f := client.Filters{}.Add("label", node.LabelProject+"="+e.prefix)
 		list, _ := e.cli.ContainerList(context.Background(), client.ContainerListOptions{All: true, Filters: f})
 		for _, c := range list.Items {
 			_, _ = e.cli.ContainerRemove(context.Background(), c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		vols, _ := e.cli.VolumeList(context.Background(), client.VolumeListOptions{Filters: f})
-		for _, v := range vols.Items {
-			_, _ = e.cli.VolumeRemove(context.Background(), v.Name, client.VolumeRemoveOptions{})
 		}
 	})
 
