@@ -125,9 +125,6 @@ func (c *Core) removeService(ctx context.Context, ds svcScope) error {
 			mine = append(mine, ct)
 		}
 	}
-	if err := c.awaitRemovals(ctx, mine); err != nil {
-		return err
-	}
 	if err := c.removeContainers(ctx, ds.env.ServerID, mine, node.RemoveOptions{}); err != nil {
 		return fmt.Errorf("remove the containers of %s: %w", ds, err)
 	}
