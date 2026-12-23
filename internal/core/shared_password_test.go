@@ -71,6 +71,16 @@ func TestNewDatabasePasswordReplacesTheOldOnceDeployed(t *testing.T) {
 	if got := h.engine.logins(h.id); got != "docs: owner owner" {
 		t.Errorf("logins during the deploy: %s", got)
 	}
+	if err := h.c.shared.Sync(h.ctx, h.id); err != nil {
+		t.Fatal(err)
+	}
+	h.engine.mu.Lock()
+	for _, l := range h.engine.plan[h.id][0].Logins {
+		if l.Password == "" {
+			t.Errorf("a server that lost login %s gets it back without its password", l.User)
+		}
+	}
+	h.engine.mu.Unlock()
 	conn := h.connection()
 	if conn.Login == first.Login || !conn.PasswordSetAt.After(first.CreatedAt) || !slices.Equal(conn.OldPassword, []string{"web"}) {
 		t.Errorf("the connection during the deploy: %+v", conn)
@@ -202,6 +212,12 @@ func TestOldDatabasePasswordOutlivesWhatRunsWithIt(t *testing.T) {
 	if got := h.engine.logins(h.id); got != "docs: owner owner" {
 		t.Errorf("logins while the old container stops: %s", got)
 	}
+	h.deploy(docs, "app:2")
+	h.waitStatus(docs, 4, apitypes.ReleaseActive)
+	h.c.endOldPasswords(h.ctx)
+	if got := h.engine.logins(h.id); got != "docs: owner owner" {
+		t.Errorf("logins while the old container stops, after another deploy: %s", got)
+	}
 	stopped()
 	eventually(t, "the old login to end", func() bool { return h.engine.logins(h.id) == "docs: owner" })
 	evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "database.end_password"})
@@ -224,19 +240,29 @@ func TestNewDatabasePasswordAfterACanceledDeploy(t *testing.T) {
 	if out := h.renew(docs); out.Made || !slices.Equal(out.Deploying, []string{"web"}) || len(out.Left) != 0 {
 		t.Errorf("asked again during the deploy: %+v", out)
 	}
-	login := h.connection().Login
 	if _, err := h.c.CancelRelease(h.ctx, testSystem, docs, 3); err != nil {
 		t.Fatal(err)
 	}
-	release()
 	if got := h.connection().OldPassword; !slices.Equal(got, []string{"web"}) {
 		t.Errorf("on the old password after the cancel: %q", got)
 	}
 	if out := h.renew(docs); out.Made || !slices.Equal(out.Deploying, []string{"web"}) {
 		t.Errorf("asked again: %+v", out)
 	}
-	h.waitStatus(docs, 4, apitypes.ReleaseActive)
-	h.runsAs(docs, 4, login)
+	h.waitStatus(docs, 4, apitypes.ReleaseHealthChecking)
+	if _, err := h.c.CancelRelease(h.ctx, testSystem, docs, 4); err != nil {
+		t.Fatal(err)
+	}
+	// Ending the old one now cuts it off, and the next new one is for it too.
+	if err := h.endOld(docs); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if out := h.renew(docs); !out.Made || !slices.Equal(out.Deploying, []string{"web"}) {
+		t.Errorf("asked after ending the old one: %+v", out)
+	}
+	h.waitStatus(docs, 5, apitypes.ReleaseActive)
+	h.runsAs(docs, 5, h.connection().Login)
 	eventually(t, "the old login to end", func() bool { return h.engine.logins(h.id) == "docs: owner" })
 }
 
@@ -267,5 +293,28 @@ func TestRollbackChangesOnlyReplacedLogins(t *testing.T) {
 	h.runsAs(docs, 7, h.connection().Login)
 	if got := h.runsWith(docs, 7)["BUCKET"]; got != "docs_backup" {
 		t.Errorf("a variable that looks like a login became %q", got)
+	}
+}
+
+// Archiving a stopped service with the environment's staged changes ends
+// the old password that only it had.
+func TestOldDatabasePasswordEndsWithItsLastService(t *testing.T) {
+	h := newSharedHarness(t)
+	docs := h.app("docs")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
+	if _, err := h.c.StopService(h.ctx, testSystem, docs); err != nil {
+		t.Fatal(err)
+	}
+	h.renew(docs)
+	file := "version = 1\nproject = \"docs\"\n[[environments]]\nname = \"production\"\n"
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "docs", apitypes.ApplyRequest{File: file, Prune: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.ApplyChanges(h.ctx, testSystem, docs.Env()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.engine.logins(h.id); got != "docs: owner" {
+		t.Errorf("logins once nothing has the old password: %s", got)
 	}
 }

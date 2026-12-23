@@ -141,25 +141,49 @@ func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Cred
 	return data.SharedUsage{Bytes: bytes, Open: open}, err
 }
 
-// DropShared implements data.Sharer.
+// dropTimeout is how long deleting a database may take.
+const dropTimeout = 5 * time.Minute
+
+// errHalfDropped is about a database whose deletion was cut short: all
+// that Postgres still does with it is to drop it.
+var errHalfDropped = errors.New("its deletion was cut short: delete it again")
+
+// inServer reports whether the server has a database, and errHalfDropped.
+func (s *shareServer) inServer(ctx context.Context, database string) (bool, error) {
+	limits, err := counts[int](ctx, s.pg, "SELECT datname::text, datconnlimit FROM pg_database")
+	limit, ok := limits[database]
+	if err == nil && ok && limit == -2 {
+		err = errHalfDropped
+	}
+	return ok, err
+}
+
+// DropShared implements data.Sharer. It goes on when ctx is canceled: a
+// drop that stops halfway breaks the database.
 func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
+	defer cancel()
 	server, err := e.shareServer(ctx, t, owner)
 	if err != nil {
 		return err
 	}
 	defer server.close()
-	have, err := names(ctx, server.pg, "SELECT datname::text FROM pg_database WHERE datname = $1", database)
-	if err != nil {
+	have, err := server.inServer(ctx, database)
+	half := errors.Is(err, errHalfDropped)
+	if err != nil && !half {
 		return err
 	}
 	if err := server.dropGrants(ctx, t, owner, database); err != nil {
 		return err
 	}
-	if len(have) > 0 {
-		for _, sql := range []string{"ALTER DATABASE " + ident(database) + " WITH IS_TEMPLATE false", "DROP DATABASE " + ident(database) + " WITH (FORCE)"} {
-			if err := server.force(ctx, sql); err != nil {
-				return err
-			}
+	if have && !half {
+		if err := server.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false"); err != nil {
+			return err
+		}
+	}
+	if have {
+		if err := server.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)"); err != nil {
+			return err
 		}
 	}
 	for _, role := range sharedRoles(database) {
@@ -325,11 +349,11 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 			return err
 		}
 	}
-	made, err := names(ctx, server.pg, "SELECT datname::text FROM pg_database WHERE datname = $1", d.Name)
+	made, err := server.inServer(ctx, d.Name)
 	if err != nil {
 		return err
 	}
-	if len(made) == 0 {
+	if !made {
 		if err := server.force(ctx, "CREATE DATABASE "+db+" OWNER "+ownerRole); err != nil {
 			return err
 		}
@@ -357,13 +381,13 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 		return err
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
-	if len(made) == 0 {
+	if !made {
 		for _, ext := range d.Extensions {
 			if _, err := pg.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(ext)+" SCHEMA public"); err != nil {
 				// Only a new database gets them: once a project can make
 				// things in one, no superuser runs their scripts there.
 				_ = pg.Close(context.Background())
-				return errors.Join(err, server.force(ctx, "DROP DATABASE "+db))
+				return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
 			}
 		}
 	}

@@ -263,8 +263,26 @@ func TestShare(t *testing.T) {
 	// and leaves the others.
 	do(last, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
 	share(data.SharedDatabase{Name: "ledger"}, second)
+	// One whose deletion was cut short holds up no other, and still goes.
+	broken := server
+	broken.Database = "postgres"
+	super, err := e.sharedConn(ctx, broken, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = super.Close(context.Background()) }()
+	do(super, "UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'ledger'")
+	second.Logins[0].Limit = 3
+	if err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{{Name: "ledger"}, second}); !errors.Is(err, errHalfDropped) {
+		t.Fatalf("share a server with a half deleted database: %v", err)
+	}
+	if err := super.QueryRow(ctx, "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'inbox_2'").Scan(&caught); err != nil || caught != 3 {
+		t.Fatalf("the other database's login may open %d connections, %v", caught, err)
+	}
+	gone, cancelGone := context.WithCancel(ctx)
+	cancelGone()
 	for range 2 {
-		if err := e.DropShared(ctx, server, serverOwner, "ledger"); err != nil {
+		if err := e.DropShared(gone, server, serverOwner, "ledger"); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -78,6 +78,9 @@ JOIN database_connections ON database_connections.id = replaced_database_logins.
 WHERE database_connections.environment_id = +?
 ORDER BY replaced_database_logins.id;
 
+-- name: GetReplacedDatabasePassword :one
+SELECT password FROM replaced_database_logins WHERE connection_id = +? AND login = +?;
+
 -- name: ForgetOldDatabaseLogin :execrows
 UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = sqlc.arg(login);
 

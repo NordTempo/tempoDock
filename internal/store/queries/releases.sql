@@ -16,8 +16,8 @@ SELECT * FROM releases WHERE service_id = +? AND number = +?;
 SELECT * FROM releases WHERE service_id = +? AND status = 'active';
 
 -- name: GetReplacedRelease :one
--- The release that served before a service's active one.
-SELECT * FROM releases WHERE service_id = +? AND status = 'superseded' ORDER BY number DESC LIMIT 1;
+-- The release that served before release number of a service.
+SELECT * FROM releases WHERE service_id = +? AND status = 'superseded' AND number < +? ORDER BY number DESC LIMIT 1;
 
 -- name: GetInFlightRelease :one
 SELECT * FROM releases

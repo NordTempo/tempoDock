@@ -143,6 +143,22 @@ func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatab
 	return result.RowsAffected()
 }
 
+const getReplacedDatabasePassword = `-- name: GetReplacedDatabasePassword :one
+SELECT password FROM replaced_database_logins WHERE connection_id = +? AND login = +?
+`
+
+type GetReplacedDatabasePasswordParams struct {
+	ConnectionID int64
+	Login        string
+}
+
+func (q *Queries) GetReplacedDatabasePassword(ctx context.Context, arg GetReplacedDatabasePasswordParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getReplacedDatabasePassword, arg.ConnectionID, arg.Login)
+	var password []byte
+	err := row.Scan(&password)
+	return password, err
+}
+
 const listConnectedProjects = `-- name: ListConnectedProjects :many
 SELECT shared_databases.service_id, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
 FROM projects

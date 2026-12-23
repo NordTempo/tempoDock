@@ -340,12 +340,17 @@ func (q *Queries) GetReleaseByNumber(ctx context.Context, arg GetReleaseByNumber
 }
 
 const getReplacedRelease = `-- name: GetReplacedRelease :one
-SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE service_id = +? AND status = 'superseded' ORDER BY number DESC LIMIT 1
+SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE service_id = +? AND status = 'superseded' AND number < +? ORDER BY number DESC LIMIT 1
 `
 
-// The release that served before a service's active one.
-func (q *Queries) GetReplacedRelease(ctx context.Context, serviceID int64) (Release, error) {
-	row := q.db.QueryRowContext(ctx, getReplacedRelease, serviceID)
+type GetReplacedReleaseParams struct {
+	ServiceID int64
+	Number    int64
+}
+
+// The release that served before release number of a service.
+func (q *Queries) GetReplacedRelease(ctx context.Context, arg GetReplacedReleaseParams) (Release, error) {
+	row := q.db.QueryRowContext(ctx, getReplacedRelease, arg.ServiceID, arg.Number)
 	var i Release
 	err := row.Scan(
 		&i.ID,

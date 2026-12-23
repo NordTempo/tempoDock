@@ -232,7 +232,11 @@ func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.Li
 			}
 			access, limit := data.SharedAccess(c.DatabaseConnection.Access), limits[c.DatabaseConnection.ID]
 			if old := c.DatabaseConnection.OldLogin; old != "" {
-				plan[i].Logins = append(plan[i].Logins, data.SharedLogin{User: old, Access: access, Limit: limit.old})
+				password, err := s.oldPassword(ctx, c.DatabaseConnection)
+				if err != nil {
+					return err
+				}
+				plan[i].Logins = append(plan[i].Logins, data.SharedLogin{User: old, Password: password, Access: access, Limit: limit.old})
 			}
 			plan[i].Logins = append(plan[i].Logins, data.SharedLogin{User: c.DatabaseConnection.Login, Password: password, Access: access, Limit: limit.now})
 		}
@@ -276,6 +280,20 @@ func (s *Service) password(c store.DatabaseConnection) (string, error) {
 		return "", fmt.Errorf("open the password of connection %s: %w", c.Name, err)
 	}
 	return string(b), nil
+}
+
+// oldPassword is the password of c's old login, "" while Renew makes the
+// login that replaces it.
+func (s *Service) oldPassword(ctx context.Context, c store.DatabaseConnection) (string, error) {
+	sealed, err := s.Store.GetReplacedDatabasePassword(ctx, store.GetReplacedDatabasePasswordParams{ConnectionID: c.ID, Login: c.OldLogin})
+	if store.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	c.Password = sealed
+	return s.password(c)
 }
 
 // Variables are the variables an environment's connections offer its

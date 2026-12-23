@@ -405,7 +405,18 @@ func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of
 	if made {
 		c.audit(ctx, a, "database.password", &es.project, &es.env, es.String(), "gave it a new password for the shared database "+name)
 	}
-	uses, err := c.runWith(ctx, es, conn.OldLogin)
+	// A service may have missed more than the latest.
+	replaced, err := c.store.ListReplacedDatabaseLogins(ctx, es.env.ID)
+	if err != nil {
+		return out, err
+	}
+	var before []string
+	for _, r := range replaced {
+		if r.DatabaseConnection.ID == conn.ID {
+			before = append(before, r.Login)
+		}
+	}
+	uses, err := c.runWith(ctx, es, before...)
 	if err != nil {
 		return out, err
 	}
@@ -469,8 +480,8 @@ type loginUse struct {
 }
 
 // runWith are the services of an environment that something runs of with
-// login in a variable.
-func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]loginUse, error) {
+// one of logins in a variable.
+func (c *Core) runWith(ctx context.Context, es envScope, logins ...string) ([]loginUse, error) {
 	has := func(rel store.Release, err error) (bool, error) {
 		if store.IsNotFound(err) {
 			return false, nil
@@ -479,9 +490,11 @@ func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]loginU
 			return false, err
 		}
 		cfg, err := c.openConfig(rel)
-		return slices.ContainsFunc(slices.Collect(maps.Values(cfg.Env)), func(v string) bool { return strings.Contains(v, login) }), err
+		return slices.ContainsFunc(slices.Collect(maps.Values(cfg.Env)), func(v string) bool {
+			return slices.ContainsFunc(logins, func(login string) bool { return strings.Contains(v, login) })
+		}), err
 	}
-	runs, err := c.store.ListRunningRunReleases(ctx, es.env.ID)
+	others, err := c.store.ListRunningRunReleases(ctx, es.env.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -510,14 +523,12 @@ func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]loginU
 		} else {
 			u.newest = live
 		}
-		if run := c.deploys.get(active.ID); run != nil && run.going() {
-			draining, err := has(c.store.GetReplacedRelease(ctx, s.ID))
-			if err != nil {
-				return nil, err
-			}
-			uses = uses || draining
+		// Read last: a release that takes over meanwhile is in one of them.
+		stopping, err := c.stoppingReleases(ctx)
+		if err != nil {
+			return nil, err
 		}
-		for _, rel := range runs {
+		for _, rel := range slices.Concat(others, stopping) {
 			if rel.ServiceID != s.ID || uses {
 				continue
 			}
@@ -527,6 +538,32 @@ func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]loginU
 		}
 		if uses {
 			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+// stoppingReleases are the releases that a later one of their service has
+// taken over from and whose containers may still be there.
+func (c *Core) stoppingReleases(ctx context.Context) ([]store.Release, error) {
+	var out []store.Release
+	for _, id := range c.deploys.going() {
+		rel, err := c.store.GetRelease(ctx, id)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if s := apitypes.ReleaseStatus(rel.Status); s != apitypes.ReleaseActive && s != apitypes.ReleaseSuperseded {
+			continue
+		}
+		before, err := c.store.GetReplacedRelease(ctx, store.GetReplacedReleaseParams{ServiceID: rel.ServiceID, Number: rel.Number})
+		if err != nil && !store.IsNotFound(err) {
+			return nil, err
+		}
+		if err == nil {
+			out = append(out, before)
 		}
 	}
 	return out, nil
