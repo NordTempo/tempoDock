@@ -152,6 +152,9 @@ dock domain add shop.example.com/blog -s site -p blog -e production
   removes the path from `blog` too.
 - Previews and project files leave it out.
 
+In the UI, **Add path** lists the services of other projects on the same
+server under their project's name.
+
 ## Rules
 
 - A hostname belongs to at most one service. Adding a taken one fails with
