@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -330,5 +331,40 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 	}
 	if conn := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger"}); conn.Access != apitypes.DatabaseOwner {
 		t.Errorf("access to a database nobody owns: %s", conn.Access)
+	}
+}
+
+// A copy of an environment gets none of its shared databases' logins, and
+// says which variables that leaves out.
+func TestCopiesStartWithoutTheSharedDatabase(t *testing.T) {
+	h, _, _, appHook := previewHarness(t)
+	h.opts.DataEngines = []data.Engine{&shareEngine{plan: map[int64][]data.SharedDatabase{}}}
+	h.restart()
+	h.define("copy")
+	h.sharedDB("main", "staging")
+	web := ServiceRef{"shop", "staging", "web"}
+	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "shop", Environment: "staging", Service: "web", Variable: "MAIN_URL"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.c.CloneEnvironment(h.ctx, testSystem, web.Env(), apitypes.CloneEnvironmentRequest{Name: "copy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const without = "1 shared database connection (web.MAIN_URL)"
+	if !slices.Contains(res.NotCopied, without) {
+		t.Errorf("not copied: %q", res.NotCopied)
+	}
+	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	pv, err := h.c.GetPreview(h.ctx, testSystem, EnvRef{"shop", "pr-7"})
+	if err != nil || !strings.HasSuffix(pv.Event, " without its "+without) {
+		t.Errorf("preview: %q, %v", pv.Event, err)
+	}
+	for _, env := range []string{"copy", "pr-7"} {
+		got := h.revealed(ServiceRef{"shop", env, "web"})
+		if _, ok := got["MAIN_URL"]; ok || got["API"] == "" {
+			t.Errorf("%s's variables: %v", env, got)
+		}
 	}
 }

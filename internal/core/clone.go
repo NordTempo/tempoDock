@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -112,7 +113,24 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	return out, nil
 }
 
-type clonedLeft struct{ domains, git, staged int }
+type clonedLeft struct {
+	domains, git, staged, shared int
+	// sharedVars reference a shared database the source is connected to.
+	sharedVars []apitypes.VariableRef
+}
+
+// withoutShared says which shared databases' variables a copy lacks: its
+// source's logins are the source's alone.
+func (l clonedLeft) withoutShared() string {
+	if l.shared == 0 {
+		return ""
+	}
+	s := count(l.shared, "shared database connection")
+	if len(l.sharedVars) > 0 {
+		s += " (" + joinNames(l.sharedVars) + ")"
+	}
+	return s
+}
 
 func (l clonedLeft) describe() []string {
 	var out []string
@@ -127,6 +145,9 @@ func (l clonedLeft) describe() []string {
 	count(l.domains, "domain", "domains")
 	count(l.git, "git connection", "git connections")
 	count(l.staged, "staged change", "staged changes")
+	if s := l.withoutShared(); s != "" {
+		out = append(out, s)
+	}
 	return append(out, "releases", "backups")
 }
 
@@ -151,6 +172,14 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 	gits, err := q.ListProjectGitConnections(ctx, src.project.ID)
 	if err != nil {
 		return left, err
+	}
+	connections, err := q.ListEnvironmentConnections(ctx, src.env.ID)
+	if err != nil {
+		return left, err
+	}
+	left.shared = len(connections)
+	for _, conn := range connections {
+		rules.shared = append(rules.shared, conn.DatabaseConnection.Name)
 	}
 
 	type clone struct {
@@ -214,6 +243,9 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		case cloneSkip:
 			out.Skipped = append(out.Skipped, name)
 			continue
+		case cloneShared:
+			left.sharedVars = append(left.sharedVars, name)
+			continue
 		case cloneGenerated:
 			out.Generated = append(out.Generated, name)
 		case cloneLiteral:
@@ -275,6 +307,7 @@ const (
 	cloneLiteral
 	cloneGenerated
 	cloneSkip
+	cloneShared
 )
 
 func (c *Core) clonedValue(src store.Variable, to secrets.AAD, gen map[string]string, copyLiteral bool, rules cloneRules) ([]byte, cloneHow, error) {
@@ -283,7 +316,10 @@ func (c *Core) clonedValue(src store.Variable, to secrets.AAD, gen map[string]st
 		return nil, cloneSkip, err
 	}
 	value, how := *plain, cloneCopied
-	orgRef := refersToOrg(value)
+	if refersTo(value, rules.shared...) {
+		return nil, cloneShared, nil
+	}
+	orgRef := refersTo(value, orgScope)
 	switch v, generated := gen[src.Key]; {
 	case orgRef && rules.noOrgRefs && generated:
 		value, how = v, cloneGenerated
@@ -309,11 +345,15 @@ type cloneRules struct {
 	orgRefsLiteral bool
 
 	noOrgRefs bool
+
+	// shared are the shared databases the source is connected to, by the
+	// names its variables reference them with.
+	shared []string
 }
 
-func refersToOrg(v string) bool {
+func refersTo(v string, scopes ...string) bool {
 	for _, m := range refRe.FindAllStringSubmatch(v, -1) {
-		if m[1] == orgScope {
+		if slices.Contains(scopes, m[1]) {
 			return true
 		}
 	}

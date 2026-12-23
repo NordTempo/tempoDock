@@ -132,12 +132,15 @@ dock db disconnect main -p stats
   it. So does archiving or deleting the project. The data stays; the next
   project connected to it owns it.
 - A shared database can't be archived or deleted while a project uses it.
+- A cloned environment, and a pull request's preview, starts without the
+  shared databases its source is connected to: the variables that use one
+  aren't copied, and Dock names them. Connect the clone itself.
 
 Its daily backup holds every database in the server, with who owns each,
-and restores into a new service or in place, as [any
-other](restore.md#restore). When one of them can't be read back, the
-restore names it and keeps the others. Restoring to a time is not
-available for it.
+and restores into a new service beside it, as [any
+other](restore.md#restore); the projects stay connected to the one they
+use. When one database can't be backed up or read back, Dock names it and
+keeps the others. Restoring to a time is not available for it.
 
 ## Snapshots
 
