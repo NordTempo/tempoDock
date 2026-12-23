@@ -172,14 +172,25 @@ func TestRegistryFullWaits(t *testing.T) {
 	releaseAll := sync.OnceFunc(func() { close(reg.release) })
 	t.Cleanup(releaseAll)
 	held := make(chan error, maxRegistryConns)
-	for range maxRegistryConns {
+	// Until a tunnel is open, a connection is closed after registryWait: the
+	// first one asks again until it has one, and the rest wait for theirs.
+	go func() {
+		err := get("/v2/shop/web/blobs/held")
+		for err != nil && reg.held.Load() == 0 && t.Context().Err() == nil {
+			err = get("/v2/shop/web/blobs/held")
+		}
+		held <- err
+	}()
+	waitFor(t, "a tunnel in use", func() bool { return reg.held.Load() == 1 })
+	for range maxRegistryConns - 1 {
 		go func() { held <- get("/v2/shop/web/blobs/held") }()
 	}
 	waitFor(t, "every tunnel in use", func() bool { return reg.held.Load() == maxRegistryConns })
+	accepted := h.registryAccepted.Load()
 
 	extra := make(chan error, 1)
 	go func() { extra <- get("/v2/shop/web/manifests/v1") }()
-	waitFor(t, "the extra connection accepted", func() bool { return h.registryAccepted.Load() == maxRegistryConns+1 })
+	waitFor(t, "the extra connection accepted", func() bool { return h.registryAccepted.Load() == accepted+1 })
 	select {
 	case err := <-extra:
 		t.Fatalf("served past maxRegistryConns: %v", err)
