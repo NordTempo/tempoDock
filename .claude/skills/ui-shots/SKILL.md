@@ -10,7 +10,7 @@ what people see in the UI carries them.
 
 ## Find the page
 
-`docs/feature-map.md` maps what people call a feature ("the Shell tab",
+`docs/feature-map.md` maps what people call a feature ("the Run tab",
 "Builders", "the queue panel") to its route, code and `dock` commands. Keep
 `$org`, `$project`, `$environment` and `$service` as written (they become
 the seed's); replace any other `$param` with a real value, or the route
@@ -19,7 +19,7 @@ fails as Not found.
 ## Check first, as text
 
 ```sh
-node web/scripts/shots.ts --check '/$org/$project/$environment/$service/shell'
+node web/scripts/shots.ts --check '/$org/$project/$environment/$service/run'
 ```
 
 Use `--check` while you work: about 1 KB per route (an outline of the
@@ -34,7 +34,7 @@ From the repo root (needs Go, `pnpm install` in web/, and a Chrome or
 Chromium: `CHROME`, an installed one, or Playwright's headless shell):
 
 ```sh
-node web/scripts/shots.ts '/$org/$project/$environment/$service/shell' '/console/builders'
+node web/scripts/shots.ts '/$org/$project/$environment/$service/run' '/console/builders'
 ```
 
 - Each route is shot at desktop and phone width into `.data/shots/`

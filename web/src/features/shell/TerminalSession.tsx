@@ -139,7 +139,9 @@ export function TerminalSession<T extends { ticket: string }>({
     try {
       tk = await getTicket.mutateAsync(undefined);
     } catch {
-      if (attempt.current === mine) setSession({ at: "idle" });
+      if (attempt.current !== mine) return;
+      flushSync(() => setSession({ at: "idle" }));
+      document.getElementById(connectId)?.focus();
       return;
     }
     if (attempt.current !== mine) return;

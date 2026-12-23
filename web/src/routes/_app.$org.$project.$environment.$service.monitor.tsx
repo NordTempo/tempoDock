@@ -31,6 +31,7 @@ import { useOrg } from "../shell/location";
 import { ErrorBlock } from "../ui/ErrorBlock";
 import { useResizeObserver } from "../ui/hooks";
 import { Page } from "../ui/kit";
+import { TabStrip } from "../ui/TabStrip";
 
 // A service's Monitor tab: its signals on one time axis with a line where
 // each release went live, and under them what explains a bump: Logs (the
@@ -150,30 +151,29 @@ function Monitor() {
             ) : (
               <div className={web ? "h-[211px]" : "h-[127px]"} />
             ))}
-          <nav aria-label="Monitor" className="tabs -mx-2.5 flex">
-            {viewsFor(view).map(({ label, to, key }) => (
-              <Link
-                key={to}
-                to={to}
-                params={{ org, ...ref }}
-                activeOptions={{
-                  exact: label === "Logs",
-                  includeSearch: false,
-                }}
-                title={`${label} (${key.toUpperCase()})`}
-              >
-                {label}
-                {label === "Errors" && (
-                  <ErrorCount
-                    count={issues?.filter((i) => seenIn(i, picked)).length}
-                  />
-                )}
-                {label === "Resources" && uptime && <Warning {...uptime} />}
-              </Link>
-            ))}
-          </nav>
         </div>
-        <div className="border-b border-line" />
+        <TabStrip label="Monitor">
+          {viewsFor(view).map(({ label, to, key }) => (
+            <Link
+              key={to}
+              to={to}
+              params={{ org, ...ref }}
+              activeOptions={{
+                exact: label === "Logs",
+                includeSearch: false,
+              }}
+              title={`${label} (${key.toUpperCase()})`}
+            >
+              {label}
+              {label === "Errors" && (
+                <ErrorCount
+                  count={issues?.filter((i) => seenIn(i, picked)).length}
+                />
+              )}
+              {label === "Resources" && uptime && <Warning {...uptime} />}
+            </Link>
+          ))}
+        </TabStrip>
       </div>
       {logs ? (
         <Outlet />

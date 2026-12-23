@@ -2,21 +2,26 @@ import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { servicePath, useService, useWhyNot } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
+import { useMountEffect } from "../../ui/hooks";
 import { TerminalSession } from "./TerminalSession";
 
 /**
  * A terminal in the container of the service's active release (ADR 0111),
  * through a ticket that checks admin and the lock. With `connect` it
- * connects by itself, for a button that asked for it. Unmounting closes it.
+ * connects by itself, for a button that asked for it. Unmounting closes it
+ * and calls `onClosed`, so the next one waits to be asked again.
  */
 export function ShellPanel({
   serviceRef: ref,
   connect,
+  onClosed,
 }: {
   serviceRef: ServiceRef;
   connect: boolean;
+  onClosed: () => void;
 }) {
   const { service } = useService(ref);
+  useMountEffect(() => onClosed);
   const denied = useWhyNot("admin", ref);
   const ticket = useAction(
     () =>

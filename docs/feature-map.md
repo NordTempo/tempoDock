@@ -11,7 +11,7 @@ findings and an outline; without --check, screenshots;
 then the feature folders it uses. --check fills in the seed's
 `$org`, `$project`, `$environment` and `$service`; give any other
 parameter a real value, as in
-`--check '/$org/$project/$environment/$service/history/3'`.
+`--check '/$org/$project/$environment/$service/releases/3'`.
 
 ## Pages
 
@@ -32,7 +32,7 @@ parameter a real value, as in
 | Releases | `/$org/$project/$environment/$service/releases` | service | Deploying | routes/_app.$org.$project.$environment.$service.releases.index.tsx, features/audit, features/git, features/service | `dock rollback -s {service} -e {env}`, `dock diagnose -s {service} -e {env}` |
 | releases › one | `/$org/$project/$environment/$service/releases/$number` | service | Deploying | routes/_app.$org.$project.$environment.$service.releases.$number.tsx, features/deploy, features/git, features/images, features/servers, features/service |  |
 | requests › visitors | `/$org/$project/$environment/$service/requests/visitors` | service | Services and settings | routes/_app.$org.$project.$environment.$service.requests.visitors.tsx, features/analytics |  |
-| Run | `/$org/$project/$environment/$service/run` | service | Jobs | routes/_app.$org.$project.$environment.$service.run.tsx, features/jobs, features/runs, features/shell | `dock run -s {service} -e {env} -- npm run migrate`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock runs -s {service} -e {env}` |
+| Run | `/$org/$project/$environment/$service/run` | service | Jobs | routes/_app.$org.$project.$environment.$service.run.tsx, features/jobs, features/runs, features/shell | `dock run -s {service} -e {env} -- npm run migrate`, `dock exec -s {service} -e {env}`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock runs -s {service} -e {env}` |
 | Settings | `/$org/$project/$environment/$service/settings` | service | Services and settings | routes/_app.$org.$project.$environment.$service.settings.tsx, features/analytics, features/backups, features/settings, features/uptime | `dock git connect acme/web -s {service} -e {env}`, `dock service update {service} --health-check-path /healthz -e {env}`, `dock volume add data /var/lib/app -s {service} -e {env}`, `dock service update {service} --cpus 0.5 --memory 512 -e {env}` |
 | Variables | `/$org/$project/$environment/$service/variables` | service | Variables | routes/_app.$org.$project.$environment.$service.variables.tsx, features/variables | `dock env set KEY=value -s {service} -e {env}` |
 | Compare | `/$org/$project/compare` | project | Deploying | routes/_app.$org.$project.compare.tsx, features/overview, features/servers, features/service |  |

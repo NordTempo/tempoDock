@@ -145,7 +145,7 @@ it on its own, from when it also shipped as a standalone server.
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
-  one order: operate, run, connect, then archive or delete in red. In a
+  one order: operate, connect, then archive or delete in red. In a
   project the header is the path bar. Settings is the last page in it.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;

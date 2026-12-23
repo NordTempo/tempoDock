@@ -1,6 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { useState } from "react";
+import {
+  createFileRoute,
+  retainSearchParams,
+  useLocation,
+} from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { servicePath, useWhyNot } from "../data/queries";
 import type { ServiceRef } from "../data/types";
@@ -15,15 +19,16 @@ import { Button, SectionHead } from "../ui/kit";
 
 // A service's Run tab: what runs in it besides the service. A shell in its
 // running container (ADR 0111) for admins, open while the address has
-// ?shell=true; one command box that runs a command once (ADR 0048) or adds
-// it as a scheduled job (ADR 0054), #run; then the jobs, and every run of
-// both newest first. xterm.js loads with the shell.
+// ?shell=true, which links to this page keep; one command box that runs a
+// command once (ADR 0048) or adds it as a scheduled job (ADR 0054), #run;
+// then the jobs, and every run of both newest first. xterm.js loads with
+// the shell.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/run",
 )({
-  validateSearch: (s: Record<string, unknown>): { shell?: boolean } => ({
-    shell: s.shell === true || s.shell === 1 || undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>): { shell?: boolean } =>
+    s.shell === true || s.shell === 1 ? { shell: true } : {},
+  search: { middlewares: [retainSearchParams(["shell"])] },
   loader: async ({ context: { queryClient }, params }) => {
     const ref = servicePath(params);
     const [jobs] = await Promise.all([
@@ -55,8 +60,10 @@ function RunPage({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const navigate = Route.useNavigate();
   const canShell = useWhyNot("admin", ref) === undefined;
   const [asked, setAsked] = useState(false);
+  const closed = useRef(false);
   const showShell = (open: boolean) => {
     setAsked(open);
+    closed.current = !open;
     navigate({ search: { shell: open || undefined }, resetScroll: false });
   };
   const jobs = useSuspenseQuery(jobQueries.list(ref)).data;
@@ -82,7 +89,11 @@ function RunPage({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           >
             Shell
           </SectionHead>
-          <ShellPanel serviceRef={ref} connect={asked} />
+          <ShellPanel
+            serviceRef={ref}
+            connect={asked}
+            onClosed={() => setAsked(false)}
+          />
         </section>
       )}
       <section id="run" aria-labelledby="run-head">
@@ -91,7 +102,14 @@ function RunPage({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           right={
             canShell &&
             !shell && (
-              <Button small onClick={() => showShell(true)}>
+              <Button
+                small
+                ref={(el) => {
+                  if (closed.current) el?.focus();
+                  closed.current = false;
+                }}
+                onClick={() => showShell(true)}
+              >
                 Open a shell <kbd>G X</kbd>
               </Button>
             )

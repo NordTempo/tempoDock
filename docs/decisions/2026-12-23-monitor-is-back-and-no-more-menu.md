@@ -26,4 +26,5 @@ under More and in Settings.
 - Requests and Errors are one press further away than they were; `G` then
   `T` or `E` still opens them from anywhere on the service.
 - The `···` menu lost Run a command, now that Run is a tab.
-- Closing the shell, or leaving Run, ends the session.
+- Closing the shell, or leaving Run, ends the session. Links to Run keep
+  it open while you are there.

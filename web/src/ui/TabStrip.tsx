@@ -2,9 +2,10 @@ import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useCallback } from "react";
 
 /**
- * A page's tabs under its PageBar: links in one row on a line, in the page
- * column. `label` names the strip. Where they don't all fit it scrolls
- * sideways, and the tab you're on is scrolled into view.
+ * A page's tabs under its PageBar, or the views under Monitor's charts:
+ * links in one row on a line, in the page column. `label` names the strip.
+ * Where they don't all fit it scrolls sideways, and the tab you're on is
+ * scrolled into view.
  */
 export function TabStrip({
   label,
