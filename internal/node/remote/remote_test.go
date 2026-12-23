@@ -25,7 +25,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/fake"
 )
 
-// testKeepAlive makes dead connections show up within a second.
+// testKeepAlive makes dead connections show up within a second. Only for
+// tests of those: a busy machine can stall a working connection as long.
 const testKeepAlive = 300 * time.Millisecond
 
 // testFacts is what the test node reports in hello.
@@ -509,7 +510,7 @@ func TestOffline(t *testing.T) {
 }
 
 func TestHalfOpenConnectionIsDetected(t *testing.T) {
-	h := newHarness(t)
+	h := newHarness(t, func(o *HubOptions) { o.KeepAlive = testKeepAlive })
 	// Packets stop flowing but nothing closes, like a NAT entry expiring.
 	h.proxy.freeze()
 	start := time.Now()
@@ -905,6 +906,8 @@ type harness struct {
 	connects    atomic.Int32
 	disconnects atomic.Int32
 	stopNode    func()
+
+	keepAlive time.Duration
 }
 
 func newHarness(t testing.TB, opts ...func(*HubOptions)) *harness {
@@ -915,17 +918,16 @@ func newHarness(t testing.TB, opts ...func(*HubOptions)) *harness {
 	}
 	h.proxy = newProxy(t, ln.Addr().String())
 	o := HubOptions{
-		Identity:  mustIdentity(t),
-		Store:     h.store,
-		Addrs:     func() []string { return []string{h.proxy.addr} },
-		OnStatus:  h.onStatus,
-		KeepAlive: testKeepAlive,
-		Logger:    slog.New(slog.NewTextHandler(h.hubLog, nil)),
+		Identity: mustIdentity(t),
+		Store:    h.store,
+		Addrs:    func() []string { return []string{h.proxy.addr} },
+		OnStatus: h.onStatus,
+		Logger:   slog.New(slog.NewTextHandler(h.hubLog, nil)),
 	}
 	for _, fn := range opts {
 		fn(&o)
 	}
-	h.hub = NewHub(o)
+	h.hub, h.keepAlive = NewHub(o), o.KeepAlive
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan struct{})
 	go func() { _ = h.hub.Serve(ctx, ln); close(served) }()
@@ -975,7 +977,7 @@ func (h *harness) startNode(opts ...func(*Node)) {
 	done := make(chan struct{})
 	n := &Node{
 		DataDir: h.dataDir, Runtime: h.rt, Facts: func(context.Context) (Facts, error) { return testFacts, nil },
-		KeepAlive: testKeepAlive, MinBackoff: 10 * time.Millisecond, MaxBackoff: 50 * time.Millisecond,
+		KeepAlive: h.keepAlive, MinBackoff: 10 * time.Millisecond, MaxBackoff: 50 * time.Millisecond,
 		Logger: slog.New(slog.NewTextHandler(h.nodeLog, nil)),
 	}
 	for _, fn := range opts {

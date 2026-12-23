@@ -286,8 +286,8 @@ func TestHealthCheckCrashFailsFast(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "container exited with code 1 during health check") {
 				t.Fatalf("err = %v", err)
 			}
-			if d := time.Since(began); d > 5*time.Second {
-				t.Errorf("took %s to notice the crash", d)
+			if d := time.Since(began); d > tc.hc.Timeout/2 {
+				t.Errorf("took %s to notice the crash, the check's timeout is %s", d, tc.hc.Timeout)
 			}
 		})
 	}
@@ -798,8 +798,8 @@ func TestPruneSparesPulledImages(t *testing.T) {
 // container uses, one it didn't make that other repositories name too,
 // nor one it didn't make and wasn't told about: a shared
 // host's other work keeps its images. Asked for rollbacks only, it
-// removes those and nothing else. Every other image on the host is kept,
-// so the test only touches its own.
+// removes those and nothing else. Every other image on the host is kept.
+// Tests that run at the same time make images too: Removed may count one.
 func TestPruneImages(t *testing.T) {
 	e := newEnv(t)
 	e.PruneGrace = time.Nanosecond
@@ -827,17 +827,19 @@ func TestPruneImages(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = e.cli.ImageRemove(context.Background(), shared, client.ImageRemoveOptions{Force: true}) })
 	rollback := e.importDangling(e.prefix+"-rollback", true)
-	list, err := e.cli.ImageList(ctx, client.ImageListOptions{All: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var keep []string
-	for _, img := range list.Items {
-		if !slices.Contains([]string{gone, tagged, used, theirs, released, shared}, img.ID) {
-			keep = append(keep, img.ID)
+	others := func() (keep []string) {
+		list, err := e.cli.ImageList(ctx, client.ImageListOptions{All: true})
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, img := range list.Items {
+			if !slices.Contains([]string{gone, tagged, used, theirs, released, shared}, img.ID) {
+				keep = append(keep, img.ID)
+			}
+		}
+		return keep
 	}
-	req := node.PruneImagesRequest{Keep: keep, Repos: []string{"127.0.0.1:5000/dock/p"}, Unneeded: []string{released, shared}, Rollbacks: []string{rollback}}
+	req := node.PruneImagesRequest{Keep: others(), Repos: []string{"127.0.0.1:5000/dock/p"}, Unneeded: []string{released, shared}, Rollbacks: []string{rollback}}
 
 	only := req
 	only.OnlyRollbacks = true
@@ -851,8 +853,8 @@ func TestPruneImages(t *testing.T) {
 		t.Errorf("a rollbacks-only prune removed another image: %v", err)
 	}
 
-	res, err := e.PruneImages(ctx, req)
-	if err != nil || res.Removed != 3 {
+	req.Keep = others()
+	if res, err := e.PruneImages(ctx, req); err != nil || res.Removed < 3 {
 		t.Fatalf("PruneImages = %+v, %v", res, err)
 	}
 	for name, id := range map[string]string{"dangling": gone, "tagged": tagged, "unneeded": released} {
