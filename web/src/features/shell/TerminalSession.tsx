@@ -17,12 +17,12 @@ type Session =
   | { at: "ended"; end: End | null; byYou: boolean };
 
 /**
- * A terminal connected to a shell over the console's WebSocket: the
- * container Shell tab and a server's root shell. Nothing connects until
- * Connect: it asks for a single-use ticket (`ticket`, a CSRF-guarded
- * call that checks who may), then opens `socket` with `protocol` and the
- * ticket as subprotocols; the socket carries runframe frames. xterm.js
- * loads with it. Unmounting closes the session.
+ * A terminal connected to a shell over the console's WebSocket: the shell
+ * on a service's Run and a server's root shell. Nothing connects until
+ * Connect, or at once with `connectNow`: it asks for a single-use ticket
+ * (`ticket`, a CSRF-guarded call that checks who may), then opens `socket`
+ * with `protocol` and the ticket as subprotocols; the socket carries
+ * runframe frames. xterm.js loads with it. Unmounting closes the session.
  */
 export function TerminalSession<T extends { ticket: string }>({
   ticket: getTicket,
@@ -33,7 +33,8 @@ export function TerminalSession<T extends { ticket: string }>({
   facts,
   idle,
   ends,
-  height = "h-[calc(100vh-var(--shell-top)-300px)]",
+  height,
+  connectNow,
 }: {
   ticket: UseMutationResult<T, Error, unknown>;
   /** The WebSocket's path, from the console's origin. */
@@ -48,8 +49,10 @@ export function TerminalSession<T extends { ticket: string }>({
   idle: ReactNode;
   /** When an open session ends, said below it while connected. */
   ends: string;
-  /** The terminal's height class; by default it leaves room for a service's tabs. */
-  height?: string;
+  /** The terminal's height class. */
+  height: string;
+  /** Connect without the press, when one just asked for the shell. */
+  connectNow?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<{ t: Terminal; fit: FitAddon } | null>(null);
@@ -97,7 +100,8 @@ export function TerminalSession<T extends { ticket: string }>({
         fit.fit();
         term.current = { t, fit };
         flushSync(() => setReady(true));
-        document.getElementById(connectId)?.focus();
+        if (connectNow && !reason) void connect();
+        else document.getElementById(connectId)?.focus();
         const seen = new ResizeObserver(() => fit.fit());
         seen.observe(box.current);
         const send = (data: ReturnType<typeof frame>) => {

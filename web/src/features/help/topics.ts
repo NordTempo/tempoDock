@@ -120,7 +120,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Roll back to the release before",
         cli: "dock rollback -s {service} -e {env}",
-        at: { s: "history" },
+        at: { s: "releases" },
       },
       {
         what: "Cancel a deploy before it goes live",
@@ -130,7 +130,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "See why a release failed",
         cli: "dock diagnose -s {service} -e {env}",
-        at: { s: "history" },
+        at: { s: "releases" },
       },
       {
         what: "Update the services from a newer docker-compose.yml",
@@ -359,7 +359,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Run a command once",
         cli: "dock run -s {service} -e {env} -- npm run migrate",
-        at: { s: "jobs" },
+        at: { s: "run" },
       },
       {
         what: "Open a shell in a new container",
@@ -373,7 +373,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Run one every night",
         cli: "dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report",
-        at: { s: "jobs" },
+        at: { s: "run" },
       },
       {
         what: "Run a job now",
@@ -382,7 +382,7 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "See past runs",
         cli: "dock runs -s {service} -e {env}",
-        at: { s: "jobs" },
+        at: { s: "run" },
       },
     ],
     watch: [

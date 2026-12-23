@@ -71,7 +71,7 @@ export function ReleasesTable({
     ...skipped.map((s) => ({ at: Date.parse(s.at), s })),
   ].sort((a, b) => b.at - a.at);
   const page = (r: Release) => ({
-    to: "/$org/$project/$environment/$service/history/$number" as const,
+    to: "/$org/$project/$environment/$service/releases/$number" as const,
     params: { org, ...ref, number: String(r.number) },
   });
   return (

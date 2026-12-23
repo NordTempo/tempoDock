@@ -1,18 +1,21 @@
-import { Link } from "@tanstack/react-router";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { servicePath, useService, useWhyNot } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
-import { useOrg } from "../../shell/location";
 import { TerminalSession } from "./TerminalSession";
 
 /**
- * The service's Shell tab (ADR 0111, mock A): a terminal in the container
- * of its active release, through a ticket that checks admin and the lock.
- * Leaving the tab closes it.
+ * A terminal in the container of the service's active release (ADR 0111),
+ * through a ticket that checks admin and the lock. With `connect` it
+ * connects by itself, for a button that asked for it. Unmounting closes it.
  */
-export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const org = useOrg();
+export function ShellPanel({
+  serviceRef: ref,
+  connect,
+}: {
+  serviceRef: ServiceRef;
+  connect: boolean;
+}) {
   const { service } = useService(ref);
   const denied = useWhyNot("admin", ref);
   const ticket = useAction(
@@ -59,17 +62,12 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       idle={
         <>
           A shell in the container that serves traffic now, so what you change
-          there is live. To run a command on the side, use{" "}
-          <Link
-            to="/$org/$project/$environment/$service/jobs"
-            params={{ org, ...ref }}
-          >
-            Jobs
-          </Link>
-          .
+          there is live.
         </>
       }
-      ends="Ends when you leave this tab or the container restarts."
+      ends="Ends when you leave this page or the container restarts."
+      height="h-[55vh]"
+      connectNow={connect}
     />
   );
 }

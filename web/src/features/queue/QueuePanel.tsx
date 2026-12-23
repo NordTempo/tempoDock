@@ -248,7 +248,7 @@ function Row({
           <span className="block wrap-anywhere">{name}</span>
         ) : (
           <Link
-            to="/$org/$project/$environment/$service/history/$number"
+            to="/$org/$project/$environment/$service/releases/$number"
             params={{ org, ...ref, number: String(it.release) }}
             onClick={closeQueue}
             className="block wrap-anywhere hover:underline"

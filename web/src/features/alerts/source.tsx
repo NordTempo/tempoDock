@@ -127,7 +127,7 @@ export function AlertLink({
       if (!svc) break;
       return number ? (
         <Link
-          to="/$org/$project/$environment/$service/history/$number"
+          to="/$org/$project/$environment/$service/releases/$number"
           params={{ ...svc, number }}
           {...props}
         >
@@ -150,7 +150,7 @@ export function AlertLink({
       if (a.target?.release)
         return (
           <Link
-            to="/$org/$project/$environment/$service/history/$number"
+            to="/$org/$project/$environment/$service/releases/$number"
             params={{ ...svc, number: String(a.target.release) }}
             hash="diagnosis"
             {...props}
@@ -195,7 +195,7 @@ export function AlertLink({
       if (!svc) break;
       return (
         <Link
-          to="/$org/$project/$environment/$service/jobs"
+          to="/$org/$project/$environment/$service/run"
           params={svc}
           {...props}
         >

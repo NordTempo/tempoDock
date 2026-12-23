@@ -43,7 +43,7 @@ compared by the files its commits list. When the host doesn't list them
 all (more commits than it sends, or a push of only an empty commit), it
 deploys.
 
-A skipped push is listed under the service's **History**, with which
+A skipped push is listed under the service's **Releases**, with which
 files it changed, and in `dock git status`; the latest delivery says
 `skipped` too. **Deploy** on one, or `dock git deploy --ref <sha>`,
 deploys it anyway. Watch paths are set under **Settings › Source** too,
@@ -161,7 +161,7 @@ to go on without.
 | A push to the branch | Queued, then deployed as a source release with the commit SHA, subject and author on it (`deploy abc1234 fix checkout`) |
 | A push while a deploy of the service runs | Waits for it; a newer push replaces it. A push never cancels a running deploy; you can ([Cancel a deploy](releases.md#cancel-a-deploy)) |
 | Other branches, tags, deleted branches | Ignored |
-| A push changing nothing the service watches (its `--dir`, or its `--watch` paths) | Skipped, listed in History and `dock git status` |
+| A push changing nothing the service watches (its `--dir`, or its `--watch` paths) | Skipped, listed on Releases and `dock git status` |
 | The commit already live | Ignored (`dock git deploy` deploys it anyway) |
 | A bad or missing signature, an unknown webhook | Refused (401, 404) |
 | A delivery ID seen in the last 7 days (a replay or a GitHub redelivery) | Answered, nothing deployed; use `dock git deploy` instead |

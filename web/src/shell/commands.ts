@@ -25,7 +25,7 @@ import { requestLock } from "../features/overview/lockRequest";
 import { projectSettingSections } from "../features/overview/sections";
 import { openQueue } from "../features/queue/open";
 import { rollbackTarget } from "../features/service/releases";
-import { tabsFor } from "../features/service/tabs";
+import { shellPlace, tabsFor } from "../features/service/tabs";
 import { serviceSettingSections } from "../features/settings/sections";
 import { serviceState, type Tone } from "../ui/status";
 import { openConfirm } from "./confirmHost";
@@ -328,9 +328,11 @@ export function useCommands({
           weight,
           run: open,
         });
+        const canShell = whyNot(session, "admin", params) === undefined;
         for (const tab of [
-          ...tabsFor(svc, whyNot(session, "admin", params) === undefined),
+          ...tabsFor(svc),
           ...viewsFor(svc),
+          ...(canShell ? [shellPlace] : []),
         ]) {
           if (tab.label === "Overview") continue;
           add({
@@ -384,8 +386,9 @@ export function useCommands({
             weight: weight - 1,
             run: () =>
               navigate({
-                to: "/$org/$project/$environment/$service/jobs",
+                to: "/$org/$project/$environment/$service/run",
                 params: { org, ...params },
+                hash: "run",
               }),
           });
         }

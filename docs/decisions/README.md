@@ -101,7 +101,7 @@ decided.
 | [0073](0073-public-status-pages.md) | Public status pages | accepted; amended by [0087](0087-unguessable-generated-hostnames.md) |
 | [0074](0074-image-vulnerability-scanning.md) | Image vulnerability scanning | accepted; amended by [0101](0101-features-on-and-off.md) |
 | [0075](0075-tracing-over-otlp.md) | Tracing over OTLP | accepted; amended by [0101](0101-features-on-and-off.md) |
-| [0076](0076-service-page-in-nine-tabs.md) | The service page in nine tabs, one save model, a failure said once | accepted; superseded in part by [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md); amended by [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
+| [0076](0076-service-page-in-nine-tabs.md) | The service page in nine tabs, one save model, a failure said once | accepted; superseded in part by [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md), [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md); amended by [0099](0099-one-obvious-place-for-each-feature.md), [2026-12-17-errors-only-on-the-errors-page](2026-12-17-errors-only-on-the-errors-page.md) |
 | [0077](0077-previews-belong-to-services.md) | Previews belong to services | accepted; amended by [0092](0092-preview-database-copies.md) |
 | [0078](0078-deleting-archived-projects.md) | Renaming and deleting archived projects | accepted |
 | [0079](0079-dock-sends-its-own-email.md) | Dock sends its own email | accepted |
@@ -136,7 +136,7 @@ decided.
 | [0108](0108-following-a-compose-file.md) | An environment follows a Compose file in its repository | accepted |
 | [0109](0109-host-security-checks.md) | Read-only security checks of each server's host | accepted |
 | [0110](0110-mongodb.md) | MongoDB as a first-class database | accepted |
-| [0111](0111-shells-in-running-containers.md) | Shells in running containers (`dock exec`) | accepted |
+| [0111](0111-shells-in-running-containers.md) | Shells in running containers (`dock exec`) | accepted; superseded in part by [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) |
 | [0112](0112-uploaded-certificates.md) | Uploaded certificates | accepted |
 | [0113](0113-builders-set-from-dock.md) | Builders set from Dock | accepted |
 | [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase | accepted |
@@ -187,12 +187,13 @@ decided.
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
-| [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) | A path bar inside projects | accepted; superseded in part by [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
+| [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) | A path bar inside projects | accepted; superseded in part by [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) | One Monitor tab | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) | One side menu | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) |
 | [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
+| [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) | Monitor is back, and no More menu | accepted |
 | [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md) | Projects as joined cards | accepted |
 | [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) | The project page lists its environments | accepted |
 

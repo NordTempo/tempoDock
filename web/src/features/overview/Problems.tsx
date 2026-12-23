@@ -220,7 +220,7 @@ function ProblemRow({ problem: p, more }: { problem: Trouble; more: number }) {
           time={since(p.release.created_at)}
           action={
             <Link
-              to="/$org/$project/$environment/$service/history/$number"
+              to="/$org/$project/$environment/$service/releases/$number"
               params={{ org, ...ref, number: String(p.release.number) }}
               className={actionClass}
             >

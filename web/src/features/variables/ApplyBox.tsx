@@ -517,7 +517,7 @@ function AppliedRelease({
   const org = useOrg();
   const link = (text: ReactNode, className = "") => (
     <Link
-      to="/$org/$project/$environment/$service/history/$number"
+      to="/$org/$project/$environment/$service/releases/$number"
       params={{
         org,
         project: r.project,

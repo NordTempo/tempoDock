@@ -30,9 +30,8 @@ const seg = (on: boolean) =>
   `cursor-pointer px-3 py-1 text-ctl font-medium has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 ${on ? "bg-sel text-fg" : "text-mut hover:text-fg"}`;
 
 /**
- * The top of a service's Jobs tab: one command box that runs a command
- * once (ADR 0048) or, switched to On a schedule, adds it as a job (ADR
- * 0054). A run opens in the runs list (onStarted); a new job joins the
+ * The command box on a service's Run tab: it runs a command once
+ * (ADR 0048) or, switched to On a schedule, adds it as a job (ADR 0054). A run opens in the runs list (onStarted); a new job joins the
  * jobs table.
  */
 export function Composer({
