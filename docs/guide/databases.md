@@ -135,7 +135,9 @@ dock db disconnect main -p stats
 
 Its daily backup holds every database in the server, with who owns each,
 and restores into a new service or in place, as [any
-other](restore.md#restore). Restoring to a time is not available for it.
+other](restore.md#restore). When one of them can't be read back, the
+restore names it and keeps the others. Restoring to a time is not
+available for it.
 
 ## Snapshots
 

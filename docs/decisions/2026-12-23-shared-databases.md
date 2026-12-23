@@ -21,14 +21,14 @@ that belongs to no single project.
 | Types | Postgres and pgvector |
 | Who creates one | Admins, and roles with the new permission `databases.manage` |
 | Connecting | A project's environment gets a login of its own (10 connections by default), to a new database or, when asked, to one another project has there |
-| The same tables | One project owns them and alone changes their structure. The others read, or change rows too. A database nobody owns goes to whoever connects to it next |
+| The same tables | One project owns them and alone changes their structure. The others read, or change rows too. A database nobody owns goes to whoever connects to it next. Connecting to one that has an owner takes the right to change variables in the owner's environment |
 | In the project | A connection is a scope of variables, as a service is: `${{main.DATABASE_URL}}`. No password is in a variable |
-| Isolation | Only a database's own logins may connect to it. Tables belong to a role nobody logs in as, so they outlive a login |
+| Isolation | Only a database's own logins may connect to it, whatever its owner granted. Dock's own sessions ignore the settings a project gave its database. Tables belong to a role nobody logs in as, so they outlive a login |
 | Network | The database's container joins each connected environment's network under the connection's name. Projects still don't reach each other |
 | Keeping it true | The store says who is connected; Dock makes the server match after each change, when the database deploys and at start, and tries again what fails |
 | Removing access | The login ends and its sessions are cut; the data stays |
 | Same server, same kind | Networks end at a server, and production data stays with production |
-| Backups | One snapshot with the server's roles and one dump per database, so one can be read back without the others. A dump is loaded by a temporary login that is no superuser, in the owner's role: what a project wrote into its database can't run as the server's superuser |
+| Backups | One snapshot with the server's roles and one dump per database, so one can be read back without the others. A dump is loaded by a temporary login that is no superuser, in the owner's role: what a project wrote into its database can't run as the server's superuser. A database that can't be loaded is named and keeps no other back |
 | Restore to a time | Refused: it would take every project back at once |
 
 ## Alternatives

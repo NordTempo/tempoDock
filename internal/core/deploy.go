@@ -828,6 +828,9 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ctr)})
 	c.adoptHealth(ctx, ss, ctr.ID)
+	if ss.project.Kind == string(apitypes.ProjectDatabase) {
+		c.shared.Replaced(ss.svc.ID)
+	}
 	if pitr.Archives(spec, ss.svc.ID) && c.pitr.Arrived(ss.svc.ID) {
 		c.pitr.Active(ctx, ss.public(), false, true)
 	}

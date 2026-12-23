@@ -209,6 +209,9 @@ func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req ap
 	if err != nil {
 		return none, err
 	}
+	if err := c.mayShareData(ctx, a, ss, req.Data); err != nil {
+		return none, err
+	}
 	conn, err := c.shared.Connect(ctx, ss.public(), es.public(), shareddb.Request{Data: req.Data, Access: req.Access, Limit: req.Limit, By: a.Name})
 	if err != nil {
 		return none, err
@@ -233,6 +236,24 @@ func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req ap
 		}
 	}
 	return none, conflict("%s was disconnected from %s meanwhile", es, name)
+}
+
+// mayShareData checks that the actor may let another project use the data
+// of the one that owns database, which is empty for a new one.
+func (c *Core) mayShareData(ctx context.Context, a Actor, ss svcScope, database string) error {
+	if database == "" {
+		return nil
+	}
+	conns, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	for _, o := range conns {
+		if o.Data == database && o.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
+			return a.checkEnv(apitypes.ScopeDeploy, "connecting a project to a shared database", o.Project, o.Environment)
+		}
+	}
+	return nil
 }
 
 // connectingService is the service a connection's variable goes to.
@@ -458,7 +479,7 @@ func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([
 	names, siblings := map[int64][]string{}, map[int64][]store.Service{}
 	var envs []int64
 	for _, r := range rows {
-		if r.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
+		if r.DatabaseConnection.Access == string(apitypes.DatabaseOwner) && a.checkEnv(apitypes.ScopeRead, "listing databases", r.Project, r.Environment) == nil {
 			owners[r.DatabaseConnection.DatabaseID] = r.Project.Name
 		}
 		if a.checkEnv(apitypes.ScopeRead, "listing variables", r.Project, r.Environment) != nil {
@@ -548,7 +569,7 @@ func createService(ctx context.Context, q *store.Queries, p store.CreateServiceP
 	if err != nil {
 		return store.Service{}, err
 	}
-	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return c.DatabaseConnection.Name == p.Name }) {
+	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return shareddb.Named(c.DatabaseConnection, p.Name) }) {
 		return store.Service{}, conflict("%s is the name of a connection to a shared database here; pick another", p.Name)
 	}
 	return q.CreateService(ctx, p)

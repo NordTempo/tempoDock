@@ -143,7 +143,7 @@ func TestConnectProjectsToASharedDatabase(t *testing.T) {
 	if got := h.engine.logins(h.id); got != "docs: owner, ledger: owner read" {
 		t.Errorf("logins: %s", got)
 	}
-	if got, want := h.joined(), []string{h.network(ledger) + "=main", h.network(docs) + "=main+main-docs"}; !slices.Equal(got, want) {
+	if got, want := h.joined(), []string{h.network(ledger) + "=main", h.network(docs) + "=main"}; !slices.Equal(got, want) {
 		t.Errorf("networks %q, want %q", got, want)
 	}
 	sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", "")
@@ -160,9 +160,58 @@ func TestConnectProjectsToASharedDatabase(t *testing.T) {
 	h.engine.mu.Unlock()
 	h.deploy(h.db, "postgres:17-alpine")
 	h.waitStatus(h.db, 2, apitypes.ReleaseActive)
-	eventually(t, "the new container in the projects' networks", func() bool {
+	back := func() bool {
 		return len(h.rt.NetworkJoins(h.containerID(h.db, 2))) == 2 && h.engine.logins(h.id) == "docs: owner, ledger: owner read"
-	})
+	}
+	eventually(t, "the new container in the projects' networks", back)
+
+	// So does one started again without a deploy, as after a restore.
+	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := h.c.store.GetActiveRelease(h.ctx, h.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := rel.ContainerID
+	if err := h.c.removeContainer(h.ctx, ss.env.ServerID, before, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.restartRelease(h.ctx, ss, rel); err != nil {
+		t.Fatal(err)
+	}
+	if h.containerID(h.db, 2) == before {
+		t.Fatal("the container is the same one")
+	}
+	eventually(t, "the container started again in the projects' networks", back)
+}
+
+// Another project's data takes a say over that project, and its trouble
+// doesn't keep others from connecting.
+func TestConnectBesideAnotherProjectsData(t *testing.T) {
+	h := newSharedHarness(t)
+	h.enforce()
+	ledger, docs := h.app("ledger"), h.app("docs")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	h.waitStatus(ledger, 2, apitypes.ReleaseActive)
+
+	admin := h.user("admin@example.com", apitypes.ScopeAdmin)
+	if _, err := h.c.CreateRole(h.ctx, admin, apitypes.RoleRequest{Name: "Databases", Permissions: []string{"databases.manage"}}); err != nil {
+		t.Fatal(err)
+	}
+	dba := grantedPerson(h.harness, admin, "dba@example.com", apitypes.GrantRequest{Role: "Databases"},
+		apitypes.GrantRequest{Role: "variables:edit", Project: "docs"}, apitypes.GrantRequest{Role: "deploy:edit", Project: "docs"})
+	if _, err := h.c.ConnectDatabase(h.ctx, dba, "main", apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger"}); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("someone without ledger shares its data: %v", err)
+	}
+
+	h.engine.fail(&data.SharedDatabaseError{Database: "ledger", Err: errors.New("a lock is held")})
+	if _, err := h.c.ConnectDatabase(h.ctx, dba, "main", apitypes.ConnectDatabaseRequest{Project: "docs"}); err != nil {
+		t.Errorf("connect beside another project's trouble: %v", err)
+	}
+	h.engine.fail(nil)
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
 }
 
 func TestConnectToASharedDatabaseIsRefused(t *testing.T) {
