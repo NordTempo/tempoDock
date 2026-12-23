@@ -272,17 +272,36 @@ const (
 	pgAllOwners = "owners"
 )
 
+// pgAllOptions stand over the settings a database's owner gives it, which
+// could keep the superuser out of it or make a dump leave things out.
+const pgAllOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
+
+// NotBackedUp starts the line in a backup's log that names the databases
+// of a shared Postgres that couldn't be dumped. The others are in the
+// snapshot.
+const NotBackedUp = "dock: databases that were not backed up:"
+
 const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
-psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1' > "$D/` + pgAllOwners + `"
+psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) ORDER BY 1' > "$D/` + pgAllOwners + `"
+dumped=0 failed=
 while IFS='|' read -r db owner; do
   case "$db" in
   -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
   esac
-  pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null || { echo "dock: the database \"$db\" couldn't be dumped" >&2; exit 1; }
+  if PGOPTIONS='` + pgAllOptions + `' pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
+    dumped=$((dumped + 1))
+  else
+    rm -f "$D/$db.dump"
+    failed="$failed $db"
+  fi
 done < "$D/` + pgAllOwners + `"
+if [ -n "$failed" ]; then
+  echo "` + NotBackedUp + `$failed" >&2
+  [ "$dumped" -gt 0 ]
+fi
 cd "$D"
 `
 
@@ -297,6 +316,7 @@ const NotRestored = "dock: databases that were not restored:"
 // the dump runs a project's own functions, which must not run as the
 // server's superuser.
 const pgLoad = `load() {
+  [ -f "$1" ] || { echo "dock: the backup has no \"$2\": it couldn't be dumped then" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
 SELECT rolsuper FROM pg_roles WHERE rolname = :'owner';
 SQL
@@ -330,14 +350,15 @@ trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
 psql -X -q -f "$D/` + pgAllRoles + `" 2>&1 >/dev/null | { grep -v "already exists" || true; } >&2
+role="dock_restore_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 n=0 loaded=0 failed=
 while IFS='|' read -r db owner; do
   n=$((n + 1))
   set +e
-  (set -e; load "$D/$db.dump" "$db" "$owner" "dock_restore_$n") </dev/null
+  (set -e; load "$D/$db.dump" "$db" "$owner" "${role}_$n") </dev/null
   code=$?
   set -e
-  psql -Xq -v role="dock_restore_$n" >/dev/null <<'SQL'
+  psql -Xq -v role="${role}_$n" >/dev/null <<'SQL'
 SELECT format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
   if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
@@ -363,6 +384,15 @@ for db in "$@"; do
   case "$db" in -*) echo "dock: the database \"$db\" has a name that starts with a dash, which the dump tool reads as an option; rename it" >&2; exit 1 ;; esac
 done
 `
+
+// Named are the databases a job's log names on the line that starts with
+// prefix (NotBackedUp, NotRestored), such as "docs, my-app". Empty without
+// such a line.
+func Named(log, prefix string) string {
+	_, names, _ := strings.Cut(log, prefix)
+	names, _, _ = strings.Cut(names, "\n")
+	return strings.Join(strings.Fields(names), ", ")
+}
 
 // Repo is a restic repository and how to open it.
 type Repo struct {

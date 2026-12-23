@@ -116,8 +116,8 @@ func TestSharedDatabaseCreatedAgain(t *testing.T) {
 	h.sharedDB("main", "")
 }
 
-// A restore that misses some databases fails, names them, and keeps the
-// service that has the others.
+// A backup or restore that misses some databases names them, and keeps what
+// has the others.
 func TestSharedDatabaseRestoredInPart(t *testing.T) {
 	h := newHarness(t)
 	db := h.sharedDB("main", "")
@@ -125,9 +125,12 @@ func TestSharedDatabaseRestoredInPart(t *testing.T) {
 		if strings.Contains(spec.Name, "_restore") {
 			return node.JobResult{Output: "pg_restore: error: no function\n" + restic.NotRestored + " docs my-app\n"}, nil
 		}
-		return node.JobResult{Output: resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
+		return node.JobResult{Output: restic.NotBackedUp + " inbox\n" + resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
 	})
 	run := h.runBackup(db)
+	if run.Status != apitypes.BackupSucceeded || !strings.HasPrefix(run.Error, "inbox could not be backed up") {
+		t.Errorf("backup: %+v", run)
+	}
 	res, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: run.Snapshot})
 	if err != nil {
 		t.Fatal(err)

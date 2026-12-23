@@ -146,7 +146,12 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 		action, summary = "backup.failed", fmt.Sprintf("backup %d failed: %v", row.ID, err)
 		s.d.Host.Alert(ctx, svc, row.ID, err)
 	} else {
-		s.d.Host.Alert(ctx, svc, row.ID, nil)
+		var missing error
+		if names := restic.Named(log, restic.NotBackedUp); names != "" {
+			missing = fmt.Errorf("%s could not be backed up; the log says why, and the other databases are in the snapshot", names)
+			fin.Error = missing.Error()
+		}
+		s.d.Host.Alert(ctx, svc, row.ID, missing)
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		if res.Kept != nil {
 			s.Pruned(ctx, svc.Svc.ID, apitypes.BackupKind(row.Kind), row.Repository, res.Kept)
@@ -157,6 +162,9 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 		}
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		summary = fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, HumanBytes(res.Bytes), restic.Label(row.Repository))
+		if missing != nil {
+			summary += "; " + fin.Error
+		}
 	}
 	if err := s.d.Store.FinishBackup(ctx, fin); err != nil {
 		s.d.Log.Error("record backup", "backup", row.ID, "err", err)

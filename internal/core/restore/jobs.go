@@ -3,7 +3,6 @@ package restore
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
@@ -29,12 +28,10 @@ func (e *PartialError) Error() string {
 }
 
 func partly(log string) error {
-	_, missing, found := strings.Cut(log, restic.NotRestored)
-	if !found {
-		return nil
+	if missing := restic.Named(log, restic.NotRestored); missing != "" {
+		return &PartialError{Missing: missing}
 	}
-	missing, _, _ = strings.Cut(missing, "\n")
-	return &PartialError{Missing: strings.Join(strings.Fields(missing), ", ")}
+	return nil
 }
 
 // Load loads the dump restore row names into the running database

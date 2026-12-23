@@ -57,19 +57,27 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 		CREATE TABLE baited (i int CHECK (trap(i)));
 		INSERT INTO baited VALUES (1), (2)`)
 
+	// An owner's settings don't keep its database out of the backup, and
+	// one that can't be read at all is the only one missing.
+	psql(db, "my-app_1", "my-app", `ALTER DATABASE "my-app" SET local_preload_libraries = 'nope'`)
+	psql(db, "docs_1", "docs", "ALTER DATABASE docs SET role = 'docs_1'")
+	psql(db, "docs_1", "docs", "ALTER DATABASE docs WITH IS_TEMPLATE true")
+	psql(db, "postgres", "postgres", "CREATE DATABASE closed OWNER byhand")
+	psql(db, "byhand", "byhand", "ALTER DATABASE closed WITH ALLOW_CONNECTIONS false")
+
 	run, err := c.RunBackup(ctx, testSystem, db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := waitBackupRun(t, c, db, run.ID)
-	if done.Status != apitypes.BackupSucceeded {
+	if done.Status != apitypes.BackupSucceeded || !strings.HasPrefix(done.Error, "closed could not be backed up") {
 		t.Fatalf("backup: %+v", done)
 	}
 	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot[:8]})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.HasPrefix(r.Error, "broken could not be restored") {
+	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupFailed || !strings.HasPrefix(r.Error, "broken, closed could not be restored") {
 		t.Fatalf("restore: %+v", r)
 	}
 
