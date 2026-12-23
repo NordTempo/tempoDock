@@ -40,14 +40,14 @@ export function LinkSection({ server: s }: { server: Server }) {
           </Fact>
         )}
         <Fact label="Versions">
-          <span className="text-mut">dock</span> <Version server={s} />
           {s.docker_version && (
             <>
-              {" "}
-              <span className="text-mut">· Docker</span>{" "}
+              <span className="text-mut">Docker</span>{" "}
               <span className="font-mono text-mut">{s.docker_version}</span>
+              <span className="text-mut"> · </span>
             </>
           )}
+          <span className="text-mut">dock</span> <Version server={s} />
         </Fact>
         <Fact label="Ingress">
           {s.status === "joining" ? (

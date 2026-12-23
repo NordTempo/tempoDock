@@ -483,7 +483,7 @@ function Plan({ st }: { st: UpdateStatus }) {
 
 function ServerCell({ s }: { s: UpdateServer }) {
   return (
-    <td className="py-2 font-mono">
+    <td className="py-2 font-mono sm:whitespace-nowrap!">
       {s.name}{" "}
       {s.local && (
         <span className="font-sans text-xs whitespace-nowrap text-mut">
