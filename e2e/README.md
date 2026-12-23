@@ -57,7 +57,9 @@ slot at once. Slots need Linux and Docker.
 Underneath, `e2e/vm/up.sh [NODES]` starts a control plane and NODES
 nodes as privileged systemd containers with their own Docker, installed
 with `deploy/install.sh`, and writes `/tmp/$SLOT/env`; `e2e/vm/down.sh`
-removes them. Both take the slot from `E2E_SLOT` (default `e2e2`) and
+removes them. Their Docker pulls Docker Hub's images from Google's mirror
+of it (`e2e/vm/daemon.json`), which doesn't count against Docker Hub's pull limit, and
+from Docker Hub what the mirror lacks. Both take the slot from `E2E_SLOT` (default `e2e2`) and
 `E2E_SUBNET`: containers `$SLOT-cp` and `$SLOT-node<N>`, network
 `$SLOT-net`, state `/tmp/$SLOT`. Two slots never touch each other's
 servers, so each has its own subnet. This table is the list of slots
