@@ -6,6 +6,9 @@ export const rowHeight = 34;
 /** Rows a side has at most; past that the last one is a count. */
 export const mostRows = 8;
 
+/** Services the sentence on shared variables names before it counts. */
+const mostShared = 3;
+
 /**
  * A row beside a service: another one with the variables between them, a
  * domain, or the count of the rest.
@@ -73,7 +76,10 @@ export function around(
           ]
         : [];
     });
-  const shared = links.filter((l) => !l.from);
+  const shared = links
+    .filter((l) => !l.from)
+    .map((l) => `${l.to} (${(l.variables ?? []).join(", ")})`);
+  const rest = shared.length - mostShared;
   return {
     left: side(
       view.domains.map((domain) => ({
@@ -86,7 +92,7 @@ export function around(
     right: side([], beside("to")),
     shared:
       shared.length > 0
-        ? `Shared variables point at ${shared.map((l) => `${l.to} (${(l.variables ?? []).join(", ")})`).join(", ")}.`
+        ? `Shared variables point at ${shared.slice(0, mostShared).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`
         : "",
   };
 }

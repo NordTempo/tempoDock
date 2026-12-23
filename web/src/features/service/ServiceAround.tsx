@@ -132,7 +132,7 @@ function Names({
             {row.kind === "service" ? (
               <Neighbour row={row} icon={icon(row.service)} />
             ) : row.kind === "domain" ? (
-              <DomainName domain={row.domain} />
+              <DomainName serviceRef={ref} domain={row.domain} />
             ) : (
               <More serviceRef={ref} more={more} />
             )}
@@ -190,33 +190,57 @@ function Neighbour({
 }) {
   const org = useOrg();
   const { tone, label } = serviceState(s);
-  const trouble = tone === "fail" || tone === "warn";
+  const trouble =
+    tone === "fail" || tone === "warn"
+      ? label
+      : s.uptime?.state === "down" && "an uptime check is down";
   return (
     <Link
       to="/$org/$project/$environment/$service"
       params={{ org, ...refOf(s.service) }}
       title={[
-        `${s.service.name}: ${label}`,
+        `${s.service.name}: ${trouble || label}`,
         variables.length > 0 && `Through ${variables.join(", ")}`,
       ]
         .filter(Boolean)
         .join("\n")}
-      className={`${nameLook(trouble)} no-underline hover:underline`}
+      className={`${nameLook(!!trouble)} no-underline hover:underline`}
     >
-      <Name icon={icon} text={s.service.name} trouble={trouble && label} />
+      <Name icon={icon} text={s.service.name} trouble={trouble} />
     </Link>
   );
 }
 
-function DomainName({ domain: d }: { domain: Domain }) {
+/** A domain: opens the site once it's live, and its settings until then. */
+function DomainName({
+  serviceRef: ref,
+  domain: d,
+}: {
+  serviceRef: ServiceRef;
+  domain: Domain;
+}) {
+  const org = useOrg();
   const trouble =
     domainNeedsAttention(d) &&
     (d.status === "error" ? "not working" : "waiting for DNS");
   const name = <Name icon="globe" text={d.hostname} trouble={trouble} />;
   const title = `${d.hostname}${trouble ? `: ${trouble}` : ""}`;
+  const look = `${nameLook(!!trouble)} no-underline hover:underline`;
+  if (d.status !== "active")
+    return (
+      <Link
+        to="/$org/$project/$environment/$service/settings"
+        params={{ org, ...ref }}
+        hash="domains"
+        title={title}
+        className={look}
+      >
+        {name}
+      </Link>
+    );
   if (isWildcard(d.hostname))
     return (
-      <span title={title} className={nameLook(!!trouble)}>
+      <span title={title} className={nameLook(false)}>
         {name}
       </span>
     );
@@ -226,7 +250,7 @@ function DomainName({ domain: d }: { domain: Domain }) {
       target="_blank"
       rel="noreferrer"
       title={title}
-      className={`${nameLook(!!trouble)} no-underline hover:underline`}
+      className={look}
     >
       {name}
     </a>

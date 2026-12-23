@@ -35,6 +35,18 @@ test("domains and users are left of a service, what it uses is right", () => {
   assert.equal(shared, "Shared variables point at db (SHARED_DB).");
 });
 
+test("the sentence on shared variables counts past three services", () => {
+  const { shared } = around(
+    service("api"),
+    [],
+    many(5, "s").map((s) => link(undefined, s, "URL")),
+  );
+  assert.equal(
+    shared,
+    "Shared variables point at s0 (URL), s1 (URL), s2 (URL) and 2 more.",
+  );
+});
+
 test("without room for all, domains make way for services", () => {
   const users = many(3, "user");
   const api = service("api", many(9, "d"));
