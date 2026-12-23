@@ -1052,7 +1052,7 @@ func toContainer(c container.InspectResponse) node.Container {
 		}
 	}
 	if c.NetworkSettings != nil {
-		out.HostPort = hostPort(c.NetworkSettings.Ports)
+		_, out.HostPort = publishedPort(c.NetworkSettings.Ports)
 	}
 	return out
 }
@@ -1073,18 +1073,18 @@ func lastFailure(log []*container.HealthcheckResult) string {
 	return ""
 }
 
-func hostPort(ports network.PortMap) int {
+func publishedPort(ports network.PortMap) (container, host int) {
 	for p, bindings := range ports {
 		if p.Proto() != network.TCP {
 			continue
 		}
 		for _, b := range bindings {
 			if n, err := strconv.Atoi(b.HostPort); err == nil && b.HostIP.IsLoopback() {
-				return n
+				return int(p.Num()), n
 			}
 		}
 	}
-	return 0
+	return 0, 0
 }
 
 var errRestarted = errors.New("container restarted during health check")

@@ -77,6 +77,17 @@ func newEnv(t *testing.T) *testEnv {
 
 func (e *testEnv) name(s string) string { return e.prefix + "-" + s }
 
+// network makes an environment's network, removed when the test ends, and
+// returns the labels of a container on it.
+func (e *testEnv) network() (string, node.Labels) {
+	e.t.Helper()
+	name, labels := e.name("net"), node.Labels{Project: "p1", Environment: "e1"}
+	if err := e.EnsureNetwork(context.Background(), name, labels); err != nil {
+		e.t.Fatal(err)
+	}
+	return name, labels
+}
+
 func (e *testEnv) start(spec node.ContainerSpec) node.Container {
 	e.t.Helper()
 	c, err := e.Start(context.Background(), spec)
@@ -252,6 +263,7 @@ func TestLifecycle(t *testing.T) {
 
 func TestHealthCheckCrashFailsFast(t *testing.T) {
 	e := newEnv(t)
+	net, labels := e.network()
 	ctx := ctxTimeout(t, time.Minute)
 	cases := []struct {
 		name string
@@ -266,7 +278,7 @@ func TestHealthCheckCrashFailsFast(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.spec.Name = e.name("crash-" + tc.name)
+			tc.spec.Name, tc.spec.Network, tc.spec.Labels = e.name("crash-"+tc.name), net, labels
 			tc.hc.Timeout = 30 * time.Second
 			c := e.start(tc.spec)
 			began := time.Now()
@@ -286,8 +298,9 @@ func TestHealthCheckCrashFailsFast(t *testing.T) {
 func TestHealthCheckOOM(t *testing.T) {
 	e := newEnv(t)
 	ctx := ctxTimeout(t, time.Minute)
+	net, labels := e.network()
 	c := e.start(node.ContainerSpec{
-		Name: e.name("oom"), Image: shellImage, Port: 8080,
+		Name: e.name("oom"), Image: shellImage, Port: 8080, Network: net, Labels: labels,
 		Cmd:       "sleep 1; tail /dev/zero", // buffers forever, looking for a newline
 		Resources: node.Resources{MemoryBytes: 16 << 20},
 	})
@@ -374,16 +387,20 @@ func TestHealthCheckTCP(t *testing.T) {
 	e := newEnv(t)
 	ctx := ctxTimeout(t, time.Minute)
 
-	up := e.start(node.ContainerSpec{Name: e.name("tcp-up"), Image: httpImage, Port: 80})
+	net, labels := e.network()
+	up := e.start(node.ContainerSpec{Name: e.name("tcp-up"), Image: httpImage, Port: 80, Network: net, Labels: labels})
 	if err := e.HealthCheck(ctx, up, node.HealthCheck{Timeout: 10 * time.Second, Interval: 200 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
 
 	// docker-proxy accepts on the host port even though nothing listens.
-	idle := e.start(node.ContainerSpec{Name: e.name("tcp-idle"), Image: shellImage, Cmd: "sleep 300", Port: 8080})
+	idle := e.start(node.ContainerSpec{Name: e.name("tcp-idle"), Image: shellImage, Cmd: "sleep 300", Port: 8080, Network: net, Labels: labels})
 	err := e.HealthCheck(ctx, idle, node.HealthCheck{Timeout: 2 * time.Second, Interval: 200 * time.Millisecond})
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "connect to port 8080") {
 		t.Fatalf("err = %v", err)
+	}
+	if f := node.ParseHealthFailure(err.Error()); f.Kind != node.HealthFailNotListening {
+		t.Errorf("parsed as %+v", f)
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"strconv"
 	"time"
 
@@ -25,8 +24,6 @@ import (
 const (
 	defaultInterval = time.Second
 	probeTimeout    = 5 * time.Second
-
-	tcpSettle = 50 * time.Millisecond
 )
 
 var probeBackoff = [...]time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
@@ -93,24 +90,34 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 				return err
 			}
 			cur := toContainer(st)
+			port := hc.Port
+			if port == 0 && st.NetworkSettings != nil {
+				port, _ = publishedPort(st.NetworkSettings.Ports)
+			}
 			if hc.Path != "" && cur.HostPort == 0 {
 				return errors.New("health check path is set but the container publishes no port")
 			}
 			probed = make(chan error, 1)
 			go func() {
-				if hc.Path == "" && hc.Port != 0 {
-					probed <- r.probeNetwork(checking, st, hc.Port, hc.Kind)
-				} else {
-					probed <- probe(checking, cur, hc)
+				switch {
+				case hc.Path != "":
+					probed <- probeHTTP(checking, fmt.Sprintf("http://127.0.0.1:%d%s", cur.HostPort, hc.Path))
+				case port != 0:
+					probed <- r.probeNetwork(checking, st, port, hc.Kind)
+				default:
+					probed <- probeUptime(cur, hc.Grace)
 				}
 			}()
 		}
 
 		for next := false; !next; {
 			select {
-			case lastErr = <-probed:
-				if lastErr == nil {
+			case err := <-probed:
+				if err == nil {
 					return nil
+				}
+				if !errors.Is(err, errNotProbed) {
+					lastErr = err
 				}
 				probed = nil
 				timer.Reset(probeDelay(attempt, interval))
@@ -121,8 +128,12 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 					return parent.Err()
 				}
 				if probed != nil {
-					if lastErr = <-probed; lastErr == nil {
+					err := <-probed
+					if err == nil {
 						return nil
+					}
+					if !errors.Is(err, errNotProbed) {
+						lastErr = err
 					}
 				}
 				if lastErr != nil {
@@ -224,21 +235,14 @@ func crashed(st container.InspectResponse, baseRestarts int, oom bool) error {
 	return nil
 }
 
-func probe(ctx context.Context, c node.Container, hc node.HealthCheck) error {
-	switch {
-	case hc.Path != "":
-		return probeHTTP(ctx, fmt.Sprintf("http://127.0.0.1:%d%s", c.HostPort, hc.Path))
-	case c.HostPort != 0:
-		return probeTCP(ctx, c.HostPort)
-	default:
-		if c.State != node.StateRunning {
-			return fmt.Errorf("container is %s", c.State)
-		}
-		if up := time.Since(c.StartedAt); up < hc.Grace {
-			return fmt.Errorf("container has been running for %s, needs %s", up.Round(time.Second), hc.Grace)
-		}
-		return nil
+func probeUptime(c node.Container, grace time.Duration) error {
+	if c.State != node.StateRunning {
+		return fmt.Errorf("container is %s", c.State)
 	}
+	if up := time.Since(c.StartedAt); up < grace {
+		return fmt.Errorf("container has been running for %s, needs %s", up.Round(time.Second), grace)
+	}
+	return nil
 }
 
 var healthClient = &http.Client{
@@ -265,8 +269,13 @@ func probeHTTP(ctx context.Context, target string) error {
 	return nil
 }
 
+var errNotProbed = errors.New("the health check ended before its last probe reached the container")
+
 func (r *Runtime) probeNetwork(ctx context.Context, st container.InspectResponse, port int, kind node.HealthKind) error {
 	addr, err := r.envAddr(ctx, st, node.LabelsFrom(st.Config.Labels))
+	if ctx.Err() != nil {
+		return errNotProbed
+	}
 	if err != nil {
 		return err
 	}
@@ -283,22 +292,6 @@ func (r *Runtime) probeNetwork(ctx context.Context, st container.InspectResponse
 	_ = conn.SetDeadline(time.Now().Add(probeTimeout))
 	if err := pgready.Check(conn); err != nil {
 		return fmt.Errorf("PostgreSQL on port %d: %w", port, err)
-	}
-	return nil
-}
-
-func probeTCP(ctx context.Context, port int) error {
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-	d := net.Dialer{Timeout: probeTimeout}
-	conn, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("connect to %s: %w", addr, err)
-	}
-	defer func() { _ = conn.Close() }()
-
-	_ = conn.SetReadDeadline(time.Now().Add(tcpSettle))
-	if _, err := conn.Read(make([]byte, 1)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-		return fmt.Errorf("connect to %s: connection closed, is the app listening on the container port?", addr)
 	}
 	return nil
 }

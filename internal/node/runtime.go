@@ -1055,14 +1055,15 @@ const HealthPostgres HealthKind = "pg"
 
 // HealthCheck describes when a new container counts as healthy.
 //   - Path set: HTTP GET http://127.0.0.1:HostPort{Path} returns 2xx/3xx.
-//   - No Path, container publishes a port: TCP connect succeeds.
+//   - No Path, container publishes a port: TCP connect to that port on the
+//     container's environment network succeeds. Not through HostPort:
+//     Docker's proxy accepts there with nothing listening behind it.
 //   - Neither: the container stays running for Grace.
 //
-// Port (set without Path) instead probes that container port over TCP on
-// the container's environment network, for services that publish nothing
-// (database templates, ADR 0019). Kind says what that probe asks the
-// port: "" only connects, HealthPostgres also waits for PostgreSQL to
-// accept connections.
+// Port (set without Path) instead probes that container port the same way,
+// for services that publish nothing (database templates, ADR 0019). Kind
+// says what that probe asks the port: "" only connects, HealthPostgres
+// also waits for PostgreSQL to accept connections.
 //
 // Interval is the steady probe interval; the first probes come sooner (the
 // Docker runtime backs off from 50 ms).
