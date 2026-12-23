@@ -68,7 +68,7 @@ export function OverviewSignals({
       {error && !data && <ErrorBlock error={error} onRetry={retry} />}
       <div
         hidden={!!error && !data}
-        className="grid min-h-[134px] grid-cols-2 border-y border-line @3xl:grid-cols-4"
+        className={`grid min-h-[134px] grid-cols-2 border-y border-line ${data?.signals.length === 2 ? "" : "@3xl:grid-cols-4"}`}
       >
         {data?.signals.map((s, i) => {
           const now = s.over(release ? [release.t, to] : data.span);

@@ -1,5 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { servicePath, useRelease, useService } from "../data/queries";
+import {
+  envPath,
+  queries,
+  servicePath,
+  useRelease,
+  useService,
+} from "../data/queries";
 import type { ServiceRef } from "../data/types";
 import { RestoredFrom } from "../features/backups/Restored";
 import { OverviewSignals } from "../features/monitor/OverviewSignals";
@@ -8,6 +14,7 @@ import { NeedsAttention } from "../features/service/Attention";
 import { FailedDeploy } from "../features/service/FailedDeploy";
 import { ReleaseHistory } from "../features/service/ReleaseHistory";
 import { imageLabel } from "../features/service/releases";
+import { ServiceAround } from "../features/service/ServiceAround";
 import {
   ServiceFacts,
   StatusSentence,
@@ -20,14 +27,19 @@ import { Actor, actorKind, SectionHead } from "../ui/kit";
 import { inFlight } from "../ui/status";
 
 // A service at a glance (A2, ADR 0099): status, a failed deploy with its cause and
-// fix, what else needs attention, its
-// signals over the last hours, facts that each open their one home
-// (uptime and visitors among them), the deploy in flight and the three
-// newest releases (all of them on History). Connecting from your machine
-// is in the header's "···" menu.
+// fix, what else needs attention, its signals over the last hours, what
+// it's connected to beside facts that each open their one home (uptime
+// and visitors among them), the deploy in flight and the three newest
+// releases (all of them on History). Connecting from your machine is in
+// the header's "···" menu. The connections load first, so they don't push
+// the rest down later; someone who can't read them gets the page without.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/",
 )({
+  loader: ({ context: { queryClient }, params }) =>
+    queryClient.prefetchQuery(
+      queries.serviceLinks(envPath(servicePath(params))),
+    ),
   component: ServiceOverview,
 });
 
@@ -48,7 +60,10 @@ function ServiceOverview() {
         <NeedsAttention serviceRef={ref} view={service} />
       </div>
       {service.active_release && <OverviewSignals serviceRef={ref} />}
-      <ServiceFacts serviceRef={ref} />
+      <div className="grid border-b border-soft @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <ServiceAround serviceRef={ref} />
+        <ServiceFacts serviceRef={ref} />
+      </div>
       {service.service.template && <RestoredFrom serviceRef={ref} />}
       {current && (
         <DeployProgress
