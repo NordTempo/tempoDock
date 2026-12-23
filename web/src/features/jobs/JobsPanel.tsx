@@ -13,6 +13,7 @@ import {
   Button,
   Confirm,
   ErrorText,
+  Long,
   MoreItem,
   MoreMenu,
   MoreSeparator,
@@ -101,28 +102,30 @@ export function JobsPanel({
                     }}
                   >
                     <td className="max-sm:w-full max-sm:whitespace-normal">
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        className="cursor-pointer text-left font-mono"
-                        onClick={() => setOpened(open ? null : j.name)}
-                      >
-                        <span aria-hidden className="text-faint">
-                          {open ? "▾" : "▸"}
-                        </span>{" "}
-                        {j.name}
-                      </button>
-                      {j.source === "repo" && (
-                        <span className="ml-2 text-xs text-mut">
-                          from dock.toml
-                        </span>
-                      )}
+                      <Long className="max-w-[min(16vw,340px)]">
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          className="cursor-pointer text-left font-mono"
+                          onClick={() => setOpened(open ? null : j.name)}
+                        >
+                          <span aria-hidden className="text-faint">
+                            {open ? "▾" : "▸"}
+                          </span>{" "}
+                          {j.name}
+                        </button>
+                        {j.source === "repo" && (
+                          <span className="ml-2 text-xs text-mut">
+                            from dock.toml
+                          </span>
+                        )}
+                      </Long>
                       <span className="block pl-4 text-xs text-mut sm:hidden">
                         {words ?? j.schedule}
                         {!j.enabled && ", off"}
                       </span>
                     </td>
-                    <td className="w-full max-sm:hidden">
+                    <td className="w-full whitespace-normal max-sm:hidden">
                       {words && <span className="mr-2">{words}</span>}
                       <span className="font-mono text-mut">
                         {j.schedule} · {j.timezone}
@@ -146,11 +149,13 @@ export function JobsPanel({
                         next && `${when(next)} in your time (${localZone()})`
                       }
                     >
-                      {j.enabled
-                        ? next
-                          ? `${zoned(new Date(next), j.timezone)} ${j.timezone}`
-                          : ""
-                        : "off"}
+                      <Long className="max-w-[min(14vw,300px)]">
+                        {j.enabled
+                          ? next
+                            ? `${zoned(new Date(next), j.timezone)} ${j.timezone}`
+                            : ""
+                          : "off"}
+                      </Long>
                     </td>
                     <td className="py-1 text-right">
                       <span className="inline-flex gap-1.5">

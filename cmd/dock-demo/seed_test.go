@@ -29,6 +29,80 @@ import (
 // visitors in, shows them everything and lets them change nothing.
 func TestSeed(t *testing.T) {
 	ctx := context.Background()
+	const demoUser = "demo@acme.example"
+	sc := serve(t, demoUser)
+
+	visitor := func() *client {
+		jar, _ := cookiejar.New(nil)
+		return &client{base: sc.URL, http: &http.Client{Jar: jar}}
+	}
+	status := func(err error) int {
+		if ae, ok := errors.AsType[*apiError](err); ok {
+			return ae.Status
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return http.StatusOK
+	}
+	if got := status(visitor().do(ctx, http.MethodPost, "/auth/demo", nil, nil)); got != http.StatusServiceUnavailable {
+		t.Fatalf("sign-in before the seed: %d, want 503", got)
+	}
+
+	if err := seed(ctx, slog.New(slog.DiscardHandler), sc); err != nil {
+		t.Fatal(err)
+	}
+
+	v := visitor()
+	if err := v.do(ctx, http.MethodGet, "/auth/demo", nil, nil); err != nil {
+		t.Fatalf("not ready after the seed: %v", err)
+	}
+	if err := v.do(ctx, http.MethodPost, "/auth/demo", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var me apitypes.Me
+	if err := v.do(ctx, http.MethodGet, "/me", nil, &me); err != nil {
+		t.Fatal(err)
+	}
+	if me.Email != demoUser || me.Org != "acme" || !me.Operator || !me.Demo {
+		t.Fatalf("signed in as %+v", me)
+	}
+	var projects []apitypes.Project
+	if err := v.do(ctx, http.MethodGet, "/projects", nil, &projects); err != nil || len(projects) != 3 {
+		t.Fatalf("projects: %v %v", projects, err)
+	}
+	// View-only: nothing changes, and signing out still works.
+	if got := status(v.do(ctx, http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "mine"}, nil)); got != http.StatusForbidden {
+		t.Fatalf("create a project: %d, want 403", got)
+	}
+	if err := v.do(ctx, http.MethodPost, "/auth/logout", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without a demo user (-seed) the seed adds the org of long names the
+// UI's checks open.
+func TestSeedLongNames(t *testing.T) {
+	ctx := context.Background()
+	sc := serve(t, "")
+	if err := seed(ctx, slog.New(slog.DiscardHandler), sc); err != nil {
+		t.Fatal(err)
+	}
+	c, err := newClient(ctx, sc.URL, seedUser, sc.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.org = stressOrg
+	var users []apitypes.User
+	if err := c.do(ctx, http.MethodGet, "/users", nil, &users); err != nil || len(users) != 10 {
+		t.Fatalf("members: %d %v, want 10", len(users), err)
+	}
+}
+
+// serve runs a daemon on the fake runtime and returns what seeds it.
+func serve(t *testing.T, demoUser string) seedConfig {
+	t.Helper()
+	ctx := context.Background()
 	dir := t.TempDir()
 	st := storetest.Open(t, filepath.Join(dir, "dock.db"))
 	box, err := secrets.New(bytes.Repeat([]byte{1}, secrets.KeySize))
@@ -39,7 +113,7 @@ func TestSeed(t *testing.T) {
 	cfg.DataDir = dir
 	cfg.BaseDomain = "apps.example.com"
 	cfg.PublicIP = "203.0.113.10"
-	cfg.Demo.User = "demo@acme.example"
+	cfg.Demo.User = demoUser
 	cfg.Analytics.StoreBinary = filepath.Join(dir, "no-store")
 	if err := os.WriteFile(cfg.Analytics.StoreBinary, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -66,53 +140,5 @@ func TestSeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	visitor := func() *client {
-		jar, _ := cookiejar.New(nil)
-		return &client{base: srv.URL, http: &http.Client{Jar: jar}}
-	}
-	status := func(err error) int {
-		if ae, ok := errors.AsType[*apiError](err); ok {
-			return ae.Status
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		return http.StatusOK
-	}
-	if got := status(visitor().do(ctx, http.MethodPost, "/auth/demo", nil, nil)); got != http.StatusServiceUnavailable {
-		t.Fatalf("sign-in before the seed: %d, want 503", got)
-	}
-
-	if err := seed(ctx, slog.New(slog.DiscardHandler), seedConfig{
-		URL: srv.URL, Password: b.Password, DemoUser: cfg.Demo.User, Spool: filepath.Join(dir, "spool.jsonl"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	v := visitor()
-	if err := v.do(ctx, http.MethodGet, "/auth/demo", nil, nil); err != nil {
-		t.Fatalf("not ready after the seed: %v", err)
-	}
-	if err := v.do(ctx, http.MethodPost, "/auth/demo", nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	var me apitypes.Me
-	if err := v.do(ctx, http.MethodGet, "/me", nil, &me); err != nil {
-		t.Fatal(err)
-	}
-	if me.Email != cfg.Demo.User || me.Org != "acme" || !me.Operator || !me.Demo {
-		t.Fatalf("signed in as %+v", me)
-	}
-	var projects []apitypes.Project
-	if err := v.do(ctx, http.MethodGet, "/projects", nil, &projects); err != nil || len(projects) != 3 {
-		t.Fatalf("projects: %v %v", projects, err)
-	}
-	// View-only: nothing changes, and signing out still works.
-	if got := status(v.do(ctx, http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "mine"}, nil)); got != http.StatusForbidden {
-		t.Fatalf("create a project: %d, want 403", got)
-	}
-	if err := v.do(ctx, http.MethodPost, "/auth/logout", nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	return seedConfig{URL: srv.URL, Password: b.Password, DemoUser: demoUser, Spool: filepath.Join(dir, "spool.jsonl")}
 }

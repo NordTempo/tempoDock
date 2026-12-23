@@ -12,6 +12,7 @@ import {
   Button,
   Confirm,
   ErrorText,
+  Long,
   Menu,
   MoreItem,
   MoreMenu,
@@ -670,7 +671,7 @@ function InviteRow({
         <span className="flex items-center gap-2.5">
           <Avatar />
           <span className="text-mut">
-            {email}
+            <Long className="max-w-[min(20vw,300px)]">{email}</Long>
             <span className="mt-0.5 block">
               <StateText
                 state={

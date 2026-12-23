@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import type { AuditEvent } from "../../data/types";
 import { clockSec, day } from "../../ui/format";
-import { Actor, Panel, Scroll } from "../../ui/kit";
+import { Actor, Long, Panel, Scroll } from "../../ui/kit";
 import { AuditDetail } from "./AuditDetail";
 import { AuditLogLink } from "./LogLink";
 
@@ -555,7 +555,9 @@ export function AuditTable({
                   {when(e.created_at)}
                 </td>
                 <td>
-                  <Actor name={e.actor} kind={e.actor_kind} />
+                  <Long className="max-w-[min(20vw,220px)] max-sm:max-w-[30vw]">
+                    <Actor name={e.actor} kind={e.actor_kind} />
+                  </Long>
                 </td>
                 <td className="whitespace-normal wrap-anywhere">
                   <ActionText action={e.action} past />{" "}
@@ -621,7 +623,9 @@ export function AuditTable({
                     </button>
                   </td>
                   <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                    <Actor name={e.actor} kind={e.actor_kind} />
+                    <Long className="max-w-[min(17vw,240px)]">
+                      <Actor name={e.actor} kind={e.actor_kind} />
+                    </Long>
                     <span className="block sm:hidden">
                       <ActionText action={e.action} past />{" "}
                       <span className="font-mono">{e.target}</span>
@@ -633,7 +637,9 @@ export function AuditTable({
                   <td className="max-sm:hidden">
                     <ActionText action={e.action} />
                   </td>
-                  <td className="font-mono max-sm:hidden">{e.target}</td>
+                  <td className="font-mono max-sm:hidden">
+                    <Long className="max-w-[min(26vw,380px)]">{e.target}</Long>
+                  </td>
                   <td className="whitespace-normal wrap-anywhere text-mut max-sm:hidden">
                     <span title={e.summary}>{shortDigests(e.summary)}</span>{" "}
                     <AuditLogLink event={e} />

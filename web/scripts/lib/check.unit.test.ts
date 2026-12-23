@@ -49,6 +49,10 @@ test("errors fail a route, 4xx only warns, noise is dropped", () => {
   assert.equal(failed("net::ERR_FAILED", true), "none");
   assert.equal(level({ kind: "pending", what: "quiet" }), "error");
   assert.equal(
+    level({ kind: "misfit", at: 390, what: "the page is 9px too wide" }),
+    "error",
+  );
+  assert.equal(
     classify(
       { kind: "pending", method: "GET", url: `${origin}/api/v1/slow` },
       origin,

@@ -5,7 +5,7 @@ import { useTokens } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { until } from "../../ui/format";
-import { Act, Button, ErrorText, Page, Panel } from "../../ui/kit";
+import { Act, Button, ErrorText, Long, Page, Panel } from "../../ui/kit";
 import { Field } from "../create/form";
 import { orgQueries } from "../org/data";
 import { OrgSettingsBar } from "../org/SettingsBar";
@@ -78,20 +78,22 @@ export function DataAccessPage() {
                 {shown.map((g) => (
                   <tr key={g.grant.id}>
                     <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                      {g.holder_kind === "group" ? (
-                        <Link
-                          to="/$org/settings/groups"
-                          params={{ org }}
-                          search={{ group: g.holder }}
-                          className="hover:underline"
-                        >
-                          {g.holder}
-                        </Link>
-                      ) : g.holder_kind === "token" ? (
-                        `◇ ${g.holder}`
-                      ) : (
-                        g.holder
-                      )}
+                      <Long className="max-w-[min(13vw,280px)]">
+                        {g.holder_kind === "group" ? (
+                          <Link
+                            to="/$org/settings/groups"
+                            params={{ org }}
+                            search={{ group: g.holder }}
+                            className="hover:underline"
+                          >
+                            {g.holder}
+                          </Link>
+                        ) : g.holder_kind === "token" ? (
+                          `◇ ${g.holder}`
+                        ) : (
+                          g.holder
+                        )}
+                      </Long>
                       <span className="block text-2xs text-mut sm:hidden">
                         {[
                           `${grantPlace(g.grant)}${g.grant.expires_at ? ` for ${until(g.grant.expires_at)}` : ""}`,
@@ -127,16 +129,20 @@ export function DataAccessPage() {
                       )}
                     </td>
                     <td className="py-2 text-sec max-sm:hidden">
-                      {grantPlace(g.grant)}
-                      {g.grant.expires_at && (
-                        <span
-                          className="text-mut"
-                          title={new Date(g.grant.expires_at).toLocaleString()}
-                        >
-                          {" "}
-                          for {until(g.grant.expires_at)}
-                        </span>
-                      )}
+                      <Long className="max-w-[11vw] min-[1400px]:max-w-[180px]">
+                        {grantPlace(g.grant)}
+                        {g.grant.expires_at && (
+                          <span
+                            className="text-mut"
+                            title={new Date(
+                              g.grant.expires_at,
+                            ).toLocaleString()}
+                          >
+                            {" "}
+                            for {until(g.grant.expires_at)}
+                          </span>
+                        )}
+                      </Long>
                     </td>
                     <td
                       className="py-2 text-mut max-sm:hidden"

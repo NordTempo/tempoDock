@@ -4,7 +4,15 @@ import { useIsAdmin } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { Dialog } from "../../ui/Dialog";
 import { ago } from "../../ui/format";
-import { Button, Confirm, MoreItem, MoreMenu, Page, Panel } from "../../ui/kit";
+import {
+  Button,
+  Confirm,
+  Long,
+  MoreItem,
+  MoreMenu,
+  Page,
+  Panel,
+} from "../../ui/kit";
 import { Field, Fields, Footer, invalid, useValidation } from "../create/form";
 import {
   orgQueries,
@@ -108,12 +116,14 @@ function CredentialRow({
   return (
     <tr>
       <td className="py-2 font-mono">
-        {host}
+        <Long className="max-w-[min(20vw,380px)]">{host}</Long>
         <span className="block font-sans text-2xs text-mut sm:hidden">
           updated {ago(updated)}
         </span>
       </td>
-      <td className="py-2 font-mono">{username}</td>
+      <td className="py-2 font-mono">
+        <Long className="max-w-[min(18vw,320px)]">{username}</Long>
+      </td>
       <td className="py-2 text-faint max-sm:hidden" title={by}>
         {ago(updated)}
       </td>

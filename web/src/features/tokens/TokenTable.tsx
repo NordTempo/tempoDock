@@ -9,6 +9,7 @@ import {
   Actor,
   actorKind,
   Confirm,
+  Long,
   MoreItem,
   MoreMenu,
   MoreSeparator,
@@ -103,18 +104,20 @@ function TokenRow({
     <>
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
         <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-          <Link
-            to={operator ? "/console/audit" : "/$org/activity"}
-            params={{ org }}
-            search={{ actor: token.name }}
-            title={`What ${token.name} did`}
-            className={dead ? "text-faint" : "text-info hover:underline"}
-          >
-            ◇ {token.name}
-          </Link>
-          {mine && token.origin === "cli_login" && (
-            <span className="text-mut"> via dock login</span>
-          )}
+          <Long className="max-w-[min(13vw,280px)]">
+            <Link
+              to={operator ? "/console/audit" : "/$org/activity"}
+              params={{ org }}
+              search={{ actor: token.name }}
+              title={`What ${token.name} did`}
+              className={dead ? "text-faint" : "text-info hover:underline"}
+            >
+              ◇ {token.name}
+            </Link>
+            {mine && token.origin === "cli_login" && (
+              <span className="text-mut"> via dock login</span>
+            )}
+          </Long>
           <span className="block text-2xs text-mut sm:hidden">
             {limit ?? "all projects"} · used {used}
             {token.revoked_at || expired
@@ -148,14 +151,21 @@ function TokenRow({
           )}
         </td>
         <td className="py-2 font-mono max-sm:hidden">
-          {limit ?? <span className="font-sans text-mut">all projects</span>}
+          <Long className="max-w-[min(10vw,240px)]">
+            {limit ?? <span className="font-sans text-mut">all projects</span>}
+          </Long>
         </td>
         {!mine && (
           <td className="py-2 max-md:hidden">
-            <Actor name={token.created_by} kind={actorKind(token.created_by)} />
-            {token.origin === "cli_login" && (
-              <span className="text-mut"> via dock login</span>
-            )}
+            <Long className="max-w-[min(13vw,240px)]">
+              <Actor
+                name={token.created_by}
+                kind={actorKind(token.created_by)}
+              />
+              {token.origin === "cli_login" && (
+                <span className="text-mut"> via dock login</span>
+              )}
+            </Long>
           </td>
         )}
         <td

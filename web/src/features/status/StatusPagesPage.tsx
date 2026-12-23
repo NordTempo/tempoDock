@@ -9,6 +9,7 @@ import {
   Act,
   Button,
   ErrorText,
+  Long,
   Page,
   PageBar,
   Panel,
@@ -71,18 +72,20 @@ export function StatusPagesPage() {
                 {pages.map((p) => (
                   <tr key={p.slug} className="row-link">
                     <td className="py-2 max-sm:w-full max-sm:whitespace-normal sm:pr-7">
-                      <Link
-                        to="/$org/status/$page"
-                        params={{ org, page: p.slug }}
-                        className="row-main font-medium hover:underline"
-                      >
-                        {p.title}
-                      </Link>
-                      {p.title !== p.slug && (
-                        <span className="ml-2 font-mono text-mut max-sm:hidden">
-                          {p.slug}
-                        </span>
-                      )}
+                      <Long className="max-w-[min(30vw,520px)]">
+                        <Link
+                          to="/$org/status/$page"
+                          params={{ org, page: p.slug }}
+                          className="row-main inline font-medium hover:underline"
+                        >
+                          {p.title}
+                        </Link>
+                        {p.title !== p.slug && (
+                          <span className="ml-2 font-mono text-mut max-sm:hidden">
+                            {p.slug}
+                          </span>
+                        )}
+                      </Long>
                       <span className="block text-xs break-all text-mut sm:hidden">
                         {p.url.replace(/^https?:\/\//, "") || p.slug}
                       </span>
@@ -93,7 +96,7 @@ export function StatusPagesPage() {
                     <td className="text-right tabular-nums max-sm:hidden">
                       {p.components}
                     </td>
-                    <td className="w-full pl-7 font-mono text-sec max-sm:hidden">
+                    <td className="w-full pl-7 font-mono text-sec wrap-anywhere whitespace-normal max-sm:hidden">
                       {p.published && p.url ? (
                         <a href={p.url} target="_blank" rel="noreferrer">
                           {p.url.replace(/^https?:\/\//, "")}

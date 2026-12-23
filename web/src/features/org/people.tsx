@@ -1,4 +1,4 @@
-import { Glyph } from "../../ui/kit";
+import { Glyph, Long } from "../../ui/kit";
 
 // One row shape for people, shared by the organization's Members and the
 // console's Users: name first with the email under it, and one two-factor
@@ -38,13 +38,13 @@ export function PersonCell({
   return (
     <span className="flex items-center gap-2.5">
       <Avatar name={shown} />
-      <span className="min-w-0">
+      <Long className="max-w-[min(20vw,300px)]">
         <span className="font-medium">{shown}</span>
         {you && <span className="text-mut"> (you)</span>}
         {shown !== email && (
           <span className="block text-2xs text-mut">{email}</span>
         )}
-      </span>
+      </Long>
     </span>
   );
 }

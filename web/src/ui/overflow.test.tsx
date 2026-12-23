@@ -146,11 +146,9 @@ for (const compact of [false, true]) {
     continue;
   }
   check(
-    scroll.scrollWidth > scroll.clientWidth,
-    "Wide rows must stay available",
+    scroll.scrollWidth <= scroll.clientWidth,
+    `Long audit rows must wrap: ${scroll.scrollWidth} in ${scroll.clientWidth}px`,
   );
-  scroll.scrollLeft = 100;
-  check(scroll.scrollLeft > 0, "Wide audit rows must remain scrollable");
 }
 
 // The console's menu keeps its width and its one-line rows, however long
