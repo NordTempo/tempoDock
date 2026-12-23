@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -49,7 +50,65 @@ const (
 	storeReadyTimeout = 2 * time.Minute
 
 	storeRetryAfter = 30 * time.Second
+
+	storeRetryDoublings = 7
 )
+
+// storeStart is how starting a store went, or updating it, which is the
+// same call: the analytics store and the trace store have one each,
+// under their state's mutex. A failed one is tried again by retryStores,
+// and sooner by reading the store's status.
+type storeStart struct {
+	starting bool
+	endedAt  time.Time
+	failures int
+	startErr string
+}
+
+func (s *storeStart) ended(err error) {
+	s.starting, s.endedAt = false, now()
+	if err == nil {
+		s.forget()
+		return
+	}
+	s.failures++
+	s.startErr = err.Error()
+}
+
+func (s *storeStart) forget() { s.failures, s.startErr = 0, "" }
+
+func (s *storeStart) rested(d time.Duration) bool {
+	return !s.starting && now().Sub(s.endedAt) >= d
+}
+
+func (s *storeStart) backoff() time.Duration {
+	return storeRetryAfter << min(s.failures, storeRetryDoublings)
+}
+
+// problem is what a status says about the last start: for a store that
+// still answers on another version, that the update failed and that
+// works goes on, else the error itself. The log has the error either way.
+func (s *storeStart) problem(store, works, runningVersion string) string {
+	if s.startErr == "" || runningVersion == "" || runningVersion == version.Version {
+		return s.startErr
+	}
+	return fmt.Sprintf("Dock couldn't update the %s to %s. %s on the previous version. Dock keeps trying, and its log says what went wrong.", store, version.Version, works)
+}
+
+func (c *Core) retryStores() {
+	c.analytics.mu.Lock()
+	analytics, analyticsServer := c.analytics.failures > 0 && c.analytics.rested(c.analytics.backoff()), c.analytics.serverID
+	c.analytics.mu.Unlock()
+	if analytics {
+		c.ensureAnalyticsStore(analyticsServer)
+	}
+	c.traces.mu.Lock()
+	traces, tracesServer := c.traces.failures > 0 && c.traces.rested(c.traces.backoff()), c.traces.serverID
+	c.traces.mu.Unlock()
+	if traces {
+		c.ensureTraceStore(tracesServer)
+	}
+}
 
 func (c *Core) ensureAnalyticsStore(serverID int64) {
 	cl, _ := c.analyticsClient()
@@ -63,7 +122,6 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 		return
 	}
 	c.analytics.starting = true
-	c.analytics.startedAt = now()
 	c.analytics.mu.Unlock()
 	c.goCounted("starting the analytics store", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, storeStartTimeout)
@@ -71,12 +129,12 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 
 		err := caughtErr(c.log, "starting the analytics store", func() error { return c.startStore(ctx, serverID, cl.Token) })
 		c.analytics.mu.Lock()
-		c.analytics.starting = false
+		c.analytics.ended(err)
+		c.analytics.storeErr = ""
 		c.analytics.mu.Unlock()
 		if c.ctx.Err() != nil {
 			return
 		}
-		c.setStoreErr(err)
 		c.publishAnalytics()
 		if err != nil {
 			c.log.Error("analytics: start the store", "server", serverID, "err", err)
@@ -218,8 +276,9 @@ func (c *Core) readyStore(ctx context.Context, cl *analytics.Client, minEvents i
 }
 
 // AnalyticsStatus is Dock Analytics' state, for operators. A store that
-// should run but doesn't answer is started again, in the background: the
-// page shows it starting, and why it failed if it does.
+// should run but doesn't answer, or didn't update, is started again, in
+// the background: the page shows it starting, and why it failed if it
+// does.
 func (c *Core) AnalyticsStatus(ctx context.Context, a Actor) (apitypes.AnalyticsStatus, error) {
 	if err := a.requirePlatform(PlatformView, "reading analytics status"); err != nil {
 		return apitypes.AnalyticsStatus{}, err
@@ -256,23 +315,22 @@ func (c *Core) AnalyticsStatus(ctx context.Context, a Actor) (apitypes.Analytics
 		defer cancel()
 		if h, err := cl.Health(hctx); err == nil {
 			out.StoreRunning, out.StoreVersion, out.Events, out.StoreBytes, out.GeoIP = true, h.Version, h.Events, h.FileBytes, h.GeoIP
-		} else if c.retryStart() {
+		}
+		c.analytics.mu.Lock()
+		retry := c.analytics.rested(storeRetryAfter) && (c.analytics.failures > 0 || !out.StoreRunning && c.analytics.storeErr != "")
+		c.analytics.mu.Unlock()
+		if retry {
 			c.ensureAnalyticsStore(serverID)
 		}
 	}
 	c.analytics.mu.Lock()
-	out.Starting, out.Error = c.analytics.starting, c.analytics.storeErr
+	out.Starting = c.analytics.starting
+	out.Error = cmp.Or(c.analytics.storeErr, c.analytics.problem("analytics store", "Analytics still counts", out.StoreVersion))
 	c.analytics.mu.Unlock()
 	if out.MovingTo == out.Server {
 		out.MovingTo = ""
 	}
 	return out, nil
-}
-
-func (c *Core) retryStart() bool {
-	c.analytics.mu.Lock()
-	defer c.analytics.mu.Unlock()
-	return c.analytics.storeErr != "" && now().Sub(c.analytics.startedAt) >= storeRetryAfter
 }
 
 // SetAnalyticsServer picks the server the store runs on (an empty name
@@ -407,6 +465,9 @@ func (c *Core) runStoreMove(a Actor, m *analyticsMove, copyData bool) {
 		c.audit(context.WithoutCancel(ctx), a.platform(), "analytics.move_failed", nil, nil, m.to.Name, err.Error())
 	} else {
 		c.setStoreErr(nil)
+		c.analytics.mu.Lock()
+		c.analytics.forget()
+		c.analytics.mu.Unlock()
 		c.audit(context.WithoutCancel(ctx), a.platform(), "analytics.moved", nil, nil, m.to.Name, moved)
 		if !copyData && c.online(m.from.ID) {
 

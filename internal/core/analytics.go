@@ -37,7 +37,7 @@ import (
 // Nothing polls: tails are streams the node pushes into as events arrive,
 // and a forwarder that can't run waits for a server to change state. Only
 // a store that doesn't answer is retried, with backoff, while forwarding
-// fails.
+// fails, and one that didn't start or update (retryStores).
 type analyticsState struct {
 	mu sync.Mutex
 
@@ -54,9 +54,8 @@ type analyticsState struct {
 
 	writing sync.RWMutex
 
-	starting  bool
-	startedAt time.Time
-	storeErr  string
+	storeStart
+	storeErr string
 
 	moving    *analyticsMove
 	restoring bool

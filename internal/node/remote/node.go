@@ -89,6 +89,7 @@ func (n *Node) Run(ctx context.Context) error {
 	if err := n.load(); err != nil {
 		return err
 	}
+	n.removePartialBinaries()
 	minB, maxB := or(n.MinBackoff, time.Second), or(n.MaxBackoff, 30*time.Second)
 	log := n.logger()
 	backoff := minB

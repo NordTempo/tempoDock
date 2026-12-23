@@ -31,9 +31,7 @@ type tracesState struct {
 
 	forwarding map[spoolOf]bool
 
-	starting  bool
-	startedAt time.Time
-	storeErr  string
+	storeStart
 }
 
 const traceStoreTimeout = storeStartTimeout
@@ -116,7 +114,7 @@ func (c *Core) ensureTraceStore(serverID int64) {
 		c.traces.mu.Unlock()
 		return
 	}
-	c.traces.starting, c.traces.startedAt = true, now()
+	c.traces.starting = true
 	c.traces.mu.Unlock()
 	c.goCounted("starting the trace store", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, traceStoreTimeout)
@@ -124,10 +122,7 @@ func (c *Core) ensureTraceStore(serverID int64) {
 
 		err := caughtErr(c.log, "starting the trace store", func() error { return c.startTraceStore(ctx, serverID, cl.Token) })
 		c.traces.mu.Lock()
-		c.traces.starting, c.traces.storeErr = false, ""
-		if err != nil {
-			c.traces.storeErr = err.Error()
-		}
+		c.traces.ended(err)
 		c.traces.mu.Unlock()
 		if c.ctx.Err() != nil {
 			return
@@ -214,8 +209,8 @@ func (c *Core) pruneTraces() {
 }
 
 // TracingStatus is tracing's state, for operators. A trace store that
-// should run but doesn't answer is started again, in the background, as
-// the analytics store is.
+// didn't start or update is started again, in the background, as the
+// analytics store is.
 func (c *Core) TracingStatus(ctx context.Context, a Actor) (apitypes.TracingStatus, error) {
 	if err := a.requirePlatform(PlatformView, "reading the tracing status"); err != nil {
 		return apitypes.TracingStatus{}, err
@@ -244,20 +239,18 @@ func (c *Core) TracingStatus(ctx context.Context, a Actor) (apitypes.TracingStat
 		defer cancel()
 		if h, err := cl.Health(hctx); err == nil {
 			out.StoreRunning, out.StoreVersion, out.StoreBytes = true, h.Version, h.FileBytes
-		} else if c.retryTraceStart() {
+		}
+		c.traces.mu.Lock()
+		retry := c.traces.failures > 0 && c.traces.rested(storeRetryAfter)
+		c.traces.mu.Unlock()
+		if retry {
 			c.ensureTraceStore(serverID)
 		}
 	}
 	c.traces.mu.Lock()
-	out.Starting, out.Error = c.traces.starting, c.traces.storeErr
+	out.Starting, out.Error = c.traces.starting, c.traces.problem("trace store", "Tracing still works", out.StoreVersion)
 	c.traces.mu.Unlock()
 	return out, nil
-}
-
-func (c *Core) retryTraceStart() bool {
-	c.traces.mu.Lock()
-	defer c.traces.mu.Unlock()
-	return c.traces.storeErr != "" && now().Sub(c.traces.startedAt) >= storeRetryAfter
 }
 
 // EnableTraces turns tracing on: the trace store starts on the analytics
@@ -341,7 +334,8 @@ func (c *Core) DisableTraces(ctx context.Context, a Actor) (apitypes.TracingStat
 			return apitypes.TracingStatus{}, err
 		}
 		c.traces.mu.Lock()
-		c.traces.client, c.traces.storeErr = nil, ""
+		c.traces.client = nil
+		c.traces.forget()
 		c.newTracesRun()
 		c.traces.mu.Unlock()
 		c.wakeForwarders()

@@ -20,11 +20,18 @@ import (
 
 // The node's side of the analytics store (ADR 0037): it runs the release's
 // dock-analytics binary, which the control plane sends once per release
-// (put-analytics-binary) when the node doesn't have it.
+// (put-analytics-binary) when the node doesn't have it. The analytics and
+// the trace store share it and start at the same time, so two sends of it
+// may overlap: each is written to a file of its own, and files a crash
+// left half-written go when the node starts.
 
 var errNoAnalyticsBinary = errors.New("this server doesn't have the analytics store's binary yet")
 
-const analyticsBinaryPrefix = "dock-analytics-"
+const (
+	analyticsBinaryPrefix = "dock-analytics-"
+
+	analyticsPartialSuffix = ".partial"
+)
 
 func (n *Node) analyticsBinDir() string {
 	return filepath.Join(n.DataDir, "analytics", "bin")
@@ -47,8 +54,7 @@ func (n *Node) analyticsStoreRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("POST /v1/"+opRemoveAnalytics, unary(func(ctx context.Context, a storeKindRequest) (empty, error) {
 		kind := node.StoreKind(a.Kind)
-		if err := n.Runtime.RemoveAnalyticsStore(ctx, kind); err != nil || kind != node.StoreAnalytics {
-
+		if err := n.Runtime.RemoveAnalyticsStore(ctx, kind); err != nil || kind != node.StoreAnalytics || n.storeAnswers(ctx, node.StoreTraces) {
 			return empty{}, err
 		}
 		return empty{}, os.RemoveAll(n.analyticsBinDir())
@@ -57,6 +63,24 @@ func (n *Node) analyticsStoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/"+opStopAnalytics, unary(func(ctx context.Context, a storeKindRequest) (empty, error) {
 		return empty{}, n.Runtime.StopAnalyticsStore(ctx, node.StoreKind(a.Kind))
 	}))
+}
+
+func (n *Node) storeAnswers(ctx context.Context, kind node.StoreKind) bool {
+	conn, err := n.Runtime.DialAnalyticsStore(ctx, kind)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func (n *Node) removePartialBinaries() {
+	partial, _ := filepath.Glob(filepath.Join(n.analyticsBinDir(), analyticsBinaryPrefix+"*"+analyticsPartialSuffix))
+	for _, p := range partial {
+		if err := os.Remove(p); err != nil {
+			n.logger().Warn("remove a half-received analytics binary", "err", err)
+		}
+	}
 }
 
 func (n *Node) ensureAnalyticsStore(ctx context.Context, w wireAnalyticsStoreSpec) error {
@@ -77,7 +101,7 @@ func (n *Node) ensureAnalyticsStore(ctx context.Context, w wireAnalyticsStoreSpe
 		return nil
 	}
 	for _, e := range entries {
-		if e.Name() != filepath.Base(bin) {
+		if e.Name() != filepath.Base(bin) && !strings.HasSuffix(e.Name(), analyticsPartialSuffix) {
 			_ = os.Remove(filepath.Join(n.analyticsBinDir(), e.Name()))
 		}
 	}
@@ -92,11 +116,11 @@ func (n *Node) receiveAnalyticsBinary(a putAnalyticsBinaryRequest, body io.Reade
 		return err
 	}
 	dst := n.analyticsBinary(a.SHA256)
-	tmp := dst + ".partial"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	f, err := os.CreateTemp(n.analyticsBinDir(), filepath.Base(dst)+".*"+analyticsPartialSuffix)
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	defer func() { _ = os.Remove(tmp) }()
 	h := sha256.New()
 	got, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, a.Size+1))
@@ -110,6 +134,9 @@ func (n *Node) receiveAnalyticsBinary(a putAnalyticsBinaryRequest, body io.Reade
 		return fmt.Errorf("the analytics binary is %d bytes, not %d", got, a.Size)
 	case hex.EncodeToString(h.Sum(nil)) != a.SHA256:
 		return errors.New("the analytics binary doesn't match its SHA-256")
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
 	}
 	return os.Rename(tmp, dst)
 }

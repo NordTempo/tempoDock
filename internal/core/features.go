@@ -159,6 +159,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 			c.analytics.runCancel()
 		}
 		c.analytics.client, c.analytics.storeErr = nil, ""
+		c.analytics.forget()
 	}
 	c.analytics.mu.Unlock()
 	if busy {
