@@ -4,22 +4,21 @@ import { canDeploy, queries, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Menu, MoreItem } from "../../ui/kit";
-import { PathBar, Slash } from "../../ui/PathBar";
+import { PathBar } from "../../ui/PathBar";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
-import { EnvironmentSwitch, ProjectSwitch } from "./PathCrumbs";
-import { useProblemTones } from "./Problems";
+import { ProjectSwitch } from "./PathCrumbs";
 
 /**
- * A project's pages: its services by environment, its activity in the
- * picked one, two environments compared, and its settings.
+ * A project's pages: its services by environment, its activity in all of
+ * them, two environments compared, and its settings.
  */
 export type ProjectPage = "services" | "activity" | "compare" | "settings";
 
 /**
  * The bar every project page shares: the project (a switch), its pages
- * and New. Activity also has a switch for its environment; Compare and
- * Settings pick theirs themselves, and Services shows them all.
+ * and New. Services and Activity show every environment; Compare and
+ * Settings pick theirs themselves.
  */
 export function ProjectHeader({
   project,
@@ -67,36 +66,14 @@ export function ProjectHeader({
   ]);
 
   const scoped = page === "services" || page === "activity";
-  const tones = useProblemTones(project);
 
   return (
     <PathBar
       path={
-        <>
-          <span className="flex min-w-0 items-center">
-            <h1 className="max-w-[26ch] truncate font-semibold">{project}</h1>
-            <ProjectSwitch project={project} />
-          </span>
-          {page === "activity" && environment && (
-            <>
-              <Slash />
-              <EnvironmentSwitch
-                environments={overview.environments.map((v) => v.environment)}
-                picked={environment}
-                tones={tones}
-                row={({ name }, { key, ...props }) => (
-                  <Link
-                    key={key}
-                    to="/$org/$project/$environment"
-                    params={{ org, project, environment: name }}
-                    search={{ tab: page }}
-                    {...props}
-                  />
-                )}
-              />
-            </>
-          )}
-        </>
+        <span className="flex min-w-0 items-center">
+          <h1 className="max-w-[26ch] truncate font-semibold">{project}</h1>
+          <ProjectSwitch project={project} />
+        </span>
       }
       label="Project"
       tabs={
@@ -109,16 +86,14 @@ export function ProjectHeader({
           >
             Services
           </Link>
-          {environment && (
-            <Link
-              to="/$org/$project/$environment"
-              params={{ org, project, environment }}
-              search={{ tab: "activity" }}
-              aria-current={page === "activity" ? "page" : undefined}
-            >
-              Activity
-            </Link>
-          )}
+          <Link
+            to="/$org/$project"
+            params={{ org, project }}
+            search={{ tab: "activity" }}
+            activeOptions={{ exact: true }}
+          >
+            Activity
+          </Link>
           {overview.environments.length > 1 && (
             <Link
               to="/$org/$project/compare"

@@ -6,8 +6,12 @@ import { loadProject } from "../features/overview/load";
 import { Export } from "../features/overview/ProjectSettings";
 import { ProjectView } from "../features/overview/ProjectView";
 
-// A project's address: every environment in it, production open.
+// A project's address: every environment in it, production open, or the
+// whole project's activity with ?tab=activity.
 export const Route = createFileRoute("/_app/$org/$project/")({
+  validateSearch: (search: Record<string, unknown>): { tab?: "activity" } => ({
+    tab: search.tab === "activity" ? "activity" : undefined,
+  }),
   loader: ({ context: { queryClient }, params }) =>
     loadProject(queryClient, params.project),
   component: Overview,
@@ -15,6 +19,7 @@ export const Route = createFileRoute("/_app/$org/$project/")({
 
 function Overview() {
   const { project } = Route.useParams();
+  const { tab } = Route.useSearch();
   const archived = useSuspenseQuery({
     ...queries.overview(project),
     select: (o) => !!o.project.archived_at,
@@ -26,5 +31,5 @@ function Overview() {
       </ArchivedProject>
     );
   }
-  return <ProjectView project={project} />;
+  return <ProjectView project={project} page={tab} />;
 }

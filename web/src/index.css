@@ -135,6 +135,7 @@
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
     scrollbar-color: var(--color-edge) transparent;
+    scrollbar-gutter: stable;
   }
 
   /* Body text is 15px over the 14px root (the spacing scale's base). */

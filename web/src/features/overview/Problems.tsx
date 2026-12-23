@@ -20,7 +20,7 @@ import {
 import { AlertLink, alertLabel, alertText } from "../alerts/source";
 import { errorSummary } from "../service/releases";
 import { hiddenFailures } from "./failed";
-import { type Need, needsOf, problemEnvironment, type Trouble } from "./needs";
+import { type Need, needsOf, type Trouble } from "./needs";
 
 const actionClass = "btn sm no-underline";
 
@@ -43,31 +43,6 @@ function useAllProblems(project: string): Problem[] {
 export function useNeeds(project: string): Need[] {
   const { environments } = useProjectOverview(project);
   return needsOf(useAllProblems(project), environments);
-}
-
-/**
- * The worst tone of each environment's problems, for the marks on
- * Activity's environment switch.
- */
-export function useProblemTones(project: string): Map<string, Tone> {
-  const tones = new Map<string, Tone>();
-  for (const p of useAllProblems(project)) {
-    const where = problemEnvironment(p);
-    if (
-      !where ||
-      (p.kind === "server_offline" && p.environment.server_updating)
-    )
-      continue;
-    const tone: Tone =
-      p.kind === "server_offline" ||
-      p.kind === "staged" ||
-      (p.kind === "alert" && p.alert.severity !== "critical") ||
-      (p.kind === "domain" && p.domain.status !== "error")
-        ? "warn"
-        : "fail";
-    if (tones.get(where) !== "fail") tones.set(where, tone);
-  }
-  return tones;
 }
 
 /** Problems, a line each: what is wrong and the one action that helps. */
