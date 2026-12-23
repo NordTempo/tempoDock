@@ -157,17 +157,17 @@ func NonceHash(nonce string) string {
 	return b64.EncodeToString(sum[:])
 }
 
-// SessionCookie is the cookie a route with a path keeps its sessions in:
-// CookieName and a mark of key, so two services with a login each can
-// share a hostname without signing visitors out of one another. A
-// hostname's own route uses CookieName itself.
-func SessionCookie(key []byte) string {
+// PathCookie is the name a route with a path gives a cookie of its
+// sign-in, CookieName or a nonce's: name and a mark of key, so two
+// services with a login each can share a hostname without signing
+// visitors out of one another. A hostname's own route uses name itself.
+func PathCookie(name string, key []byte) string {
 	sum := sha256.Sum256(append([]byte("dock access cookie\n"), key...))
-	return CookieName + "." + hex.EncodeToString(sum[:6])
+	return name + "." + hex.EncodeToString(sum[:6])
 }
 
 // IsSessionCookie reports whether name is a cookie that may hold a
-// session: CookieName or a SessionCookie.
+// session: CookieName or its PathCookie.
 func IsSessionCookie(name string) bool {
 	return name == CookieName || strings.HasPrefix(name, CookieName+".")
 }

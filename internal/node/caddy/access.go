@@ -68,7 +68,7 @@ func AccessHandler() http.Handler {
 			return
 		}
 		if pageLoad(r) {
-			q := url.Values{"host": {host}, "to": {uri.RequestURI()}, access.NonceParam: {access.NonceHash(browserNonce(w, r))}}
+			q := url.Values{"host": {host}, "to": {uri.RequestURI()}, access.NonceParam: {access.NonceHash(browserNonce(w, r, key))}}
 			if path != "" {
 				q.Set(access.PathParam, path)
 			}
@@ -96,15 +96,22 @@ func sessionUser(r *http.Request, key []byte, host string, now time.Time) (strin
 
 func secure(r *http.Request) bool { return r.Header.Get("X-Forwarded-Proto") == "https" }
 
-func nonceCookie(r *http.Request) string {
+func nonceCookie(r *http.Request, key []byte) string {
 	if secure(r) {
-		return access.SecureNonceCookie
+		return cookieOf(r, access.SecureNonceCookie, key)
 	}
-	return access.NonceCookie
+	return cookieOf(r, access.NonceCookie, key)
 }
 
-func browserNonce(w http.ResponseWriter, r *http.Request) string {
-	name, nonce := nonceCookie(r), ""
+func cookieOf(r *http.Request, name string, key []byte) string {
+	if r.Header.Get(accessPathHeader) == "" {
+		return name
+	}
+	return access.PathCookie(name, key)
+}
+
+func browserNonce(w http.ResponseWriter, r *http.Request, key []byte) string {
+	name, nonce := nonceCookie(r, key), ""
 	if c, err := r.Cookie(name); err == nil && access.ValidNonce(c.Value) {
 		nonce = c.Value
 	} else {
@@ -129,7 +136,7 @@ func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []by
 		http.Error(w, "This sign-in link has expired or is not for this address. Open the address again to sign in.", http.StatusForbidden)
 		return
 	}
-	name := nonceCookie(r)
+	name := nonceCookie(r, key)
 	if c, err := r.Cookie(name); err != nil || !grant.Holds(c.Value) {
 		http.Error(w, "This sign-in link was made for another browser or was already used. Open the address again to sign in.", http.StatusForbidden)
 		return
@@ -142,12 +149,8 @@ func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []by
 		http.Error(w, "Too many people are signing in to this server right now. Try again in a minute.", http.StatusServiceUnavailable)
 		return
 	}
-	session := accessCookie
-	if r.Header.Get(accessPathHeader) != "" {
-		session = access.SessionCookie(key)
-	}
 	http.SetCookie(w, &http.Cookie{
-		Name: session, Value: access.Sign(key, access.Session, host, grant.User, now.Add(access.SessionTTL)),
+		Name: cookieOf(r, accessCookie, key), Value: access.Sign(key, access.Session, host, grant.User, now.Add(access.SessionTTL)),
 		Path: "/", MaxAge: int(access.SessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: secure(r),
 	})

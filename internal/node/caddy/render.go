@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
@@ -416,6 +417,7 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		routes = append(exact, wild...)
 	}
 	routes, shared := pathsFirst(routes)
+	passwords := passwordHosts(routes, shared)
 	for _, r := range routes {
 		public := !r.TunnelOnly || opts.tunnel()
 		h := handler{
@@ -540,6 +542,9 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 
 		if r.RedirectTo == "" && r.Stopped == "" && slices.ContainsFunc(r.Hostnames, func(h string) bool { return shared[h] }) {
 			handle = append(handle, dropSessions)
+			if r.Access.Login() && overlap(r.Hostnames, passwords) {
+				handle = append(handle, dropPassword)
+			}
 		}
 		if r.StripPath {
 			handle = append(handle,
@@ -667,7 +672,7 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 
 // pathsFirst orders routes so the first that matches is the one that
 // serves: those with a Path, the longest first, then the rest. shared are
-// the hostnames that have a route with a Path.
+// the hostnames that have a route with a Path, and the wildcards of one.
 func pathsFirst(routes []node.Route) (ordered []node.Route, shared map[string]bool) {
 	shared = map[string]bool{}
 	for _, r := range routes {
@@ -680,10 +685,44 @@ func pathsFirst(routes []node.Route) (ordered []node.Route, shared map[string]bo
 	if len(shared) == 0 {
 		return routes, shared
 	}
+	for _, r := range routes {
+		for _, h := range r.Hostnames {
+			if node.WildcardHost(h) && overlap([]string{h}, slices.Collect(maps.Keys(shared))) {
+				shared[h] = true
+			}
+		}
+	}
 	ordered = slices.Clone(routes)
 	slices.SortStableFunc(ordered, func(a, b node.Route) int { return cmp.Compare(len(b.Path), len(a.Path)) })
 	return ordered, shared
 }
+
+// passwordHosts are the shared hostnames with a route behind a password.
+func passwordHosts(routes []node.Route, shared map[string]bool) []string {
+	var out []string
+	for _, r := range routes {
+		if r.Access != nil && !r.Access.Login() {
+			out = append(out, slices.DeleteFunc(slices.Clone(r.Hostnames), func(h string) bool { return !shared[h] })...)
+		}
+	}
+	return out
+}
+
+// overlap reports whether a hostname is in both lists, or a wildcard in
+// one covers it in the other.
+func overlap(as, bs []string) bool {
+	return slices.ContainsFunc(as, func(a string) bool {
+		return slices.ContainsFunc(bs, func(b string) bool { return covers(a, b) || covers(b, a) })
+	})
+}
+
+// dropPassword keeps a password from the app of a route with a login on
+// the same hostname: a browser sends it along with every path under the
+// one that asked.
+var dropPassword = handler{Handler: "subroute", Routes: []route{{
+	Match:  []match{{Header: map[string][]string{"Authorization": {"Basic *"}}}},
+	Handle: []handler{{Handler: "headers", Request: &headerOps{Delete: []string{"Authorization"}}}},
+}}}
 
 // dropSessions keeps the session cookies of Dock logins from the apps of
 // a hostname several services share: one service's app would get what

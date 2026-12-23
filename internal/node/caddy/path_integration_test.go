@@ -4,6 +4,7 @@ package caddy
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,11 +21,12 @@ import (
 )
 
 // pathApp is an app that answers with its name, the URL it was asked for,
-// the prefix that was taken off it and the cookies it got.
+// the prefix that was taken off it, and the cookies and the password it
+// got.
 func pathApp(t *testing.T, name string) string {
 	t.Helper()
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, "%s %s prefix=%s cookie=%s", name, r.URL.RequestURI(), r.Header.Get("X-Forwarded-Prefix"), r.Header.Get("Cookie"))
+		_, _ = fmt.Fprintf(w, "%s %s prefix=%s cookie=%s%s", name, r.URL.RequestURI(), r.Header.Get("X-Forwarded-Prefix"), r.Header.Get("Cookie"), r.Header.Get("Authorization"))
 	}))
 	t.Cleanup(app.Close)
 	return strings.TrimPrefix(app.URL, "http://")
@@ -66,8 +68,8 @@ func TestIntegrationPaths(t *testing.T) {
 	tc := startCaddyWith(t, func(o *Options) { o.DisableTLS, o.TrafficAddr = true, conn.LocalAddr().String() })
 	host := []string{"shop.test"}
 	tc.applyRoutes(t, []node.Route{
-		{Hostnames: host, Upstream: pathApp(t, "web"), Key: "s1", Traffic: true},
-		{Hostnames: host, Path: "/api", Upstream: pathApp(t, "api"), Key: "s2", Traffic: true},
+		{Hostnames: host, Upstream: pathApp(t, "web"), Key: "s1", Traffic: true, Trace: "dtr1.web"},
+		{Hostnames: host, Path: "/api", Upstream: pathApp(t, "api"), Key: "s2", Traffic: true, Trace: "dtr1.api"},
 		{Hostnames: host, Path: "/api/admin", Upstream: pathApp(t, "admin"), Key: "s3", Traffic: true},
 		{Hostnames: host, Path: "/docs", StripPath: true, Upstream: pathApp(t, "docs"), Key: "s4", Traffic: true},
 		{Hostnames: host, Path: "/off", Stopped: "jobs", Key: "s5"},
@@ -97,6 +99,8 @@ func TestIntegrationPaths(t *testing.T) {
 	}
 
 	counter := traffic.NewCounter()
+	traced := map[string]int{}
+	counter.OnEdge(func(e traffic.Edge) { traced[tc.proxy.TraceToken(e.Host, e.Key)]++ })
 	buf := make([]byte, 64<<10)
 	for range want {
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -113,6 +117,9 @@ func TestIntegrationPaths(t *testing.T) {
 	}
 	if exp := []string{"shop.test=2", "shop.tests2=7", "shop.tests3=2", "shop.tests4=2"}; !slices.Equal(got, exp) {
 		t.Errorf("counted %v, want %v", got, exp)
+	}
+	if exp := map[string]int{"dtr1.web": 2, "dtr1.api": 7}; !maps.Equal(traced, exp) {
+		t.Errorf("edge spans by service %v, want %v", traced, exp)
 	}
 }
 
@@ -150,7 +157,11 @@ func TestIntegrationPathAccess(t *testing.T) {
 	signIn := func(path, rule string, key []byte) string {
 		t.Helper()
 		code, h, _ := tc.send(t, path, nav())
-		nonce, _, _ := strings.Cut(strings.TrimPrefix(h.Get("Set-Cookie"), access.NonceCookie+"="), ";")
+		left, _, _ := strings.Cut(h.Get("Set-Cookie"), ";")
+		name, nonce, _ := strings.Cut(left, "=")
+		if want := access.NonceCookie; rule == "" && name != want || rule != "" && name != access.PathCookie(want, key) {
+			t.Fatalf("%s leaves its nonce in %q", path, name)
+		}
 		loc := "https://dock.test/access?host=shop.test&n=" + access.NonceHash(nonce)
 		if rule != "" {
 			loc += "&path=" + strings.ReplaceAll(rule, "/", "%2F")
@@ -159,7 +170,7 @@ func TestIntegrationPathAccess(t *testing.T) {
 			t.Fatalf("%s: %d to %q, want %q", path, code, h.Get("Location"), loc)
 		}
 		grant := access.SignBound(key, "shop.test", access.NonceHash(nonce), "ada@example.com", time.Now().Add(access.GrantTTL))
-		code, h, _ = tc.send(t, rule+access.CallbackPath+"?grant="+grant+"&to="+path, nav(access.NonceCookie+"="+nonce))
+		code, h, _ = tc.send(t, rule+access.CallbackPath+"?grant="+grant+"&to="+path, nav(left))
 		cookie, _, _ := strings.Cut(h.Get("Set-Cookie"), ";")
 		if code != 302 || h.Get("Location") != path || !strings.HasPrefix(cookie, access.CookieName) {
 			t.Fatalf("callback of %s: %d %v", path, code, h)
@@ -167,6 +178,19 @@ func TestIntegrationPathAccess(t *testing.T) {
 		return cookie
 	}
 	web, api, docs := signIn("/orders", "", webKey), signIn("/api/users", "/api", apiKey), signIn("/docs/start", "/docs", webKey)
+
+	basic := func(r *http.Request) { r.SetBasicAuth("team", "correct horse battery") }
+	if code, _, body := tc.send(t, "/api/users", func(r *http.Request) { nav(api)(r); basic(r) }); code != 200 || body != "api /api/users prefix= cookie=" {
+		t.Errorf("api behind its login got admin's password: %d %q", code, body)
+	}
+	if code, _, body := tc.send(t, "/open", basic); code != 200 || !strings.Contains(body, "Basic ") {
+		t.Errorf("an open path keeps the Authorization its app may use: %d %q", code, body)
+	}
+	const nonce = "nonce-of-this-browser"
+	webGrant := access.SignBound(webKey, "shop.test", access.NonceHash(nonce), "ada@example.com", time.Now().Add(access.GrantTTL))
+	if code, h, _ := tc.send(t, "//API/../api/users", nav()); code != 302 || !strings.Contains(h.Get("Location"), "path=%2Fapi") {
+		t.Errorf("api without a session, spelled oddly: %d to %q", code, h.Get("Location"))
+	}
 
 	for name, c := range map[string]struct {
 		path    string
@@ -183,9 +207,8 @@ func TestIntegrationPathAccess(t *testing.T) {
 		"sessions on an open path":        {"/open", []string{web, api, "a=1"}, 200, "open /open prefix= cookie=a=1"},
 		"sessions on a password's path":   {"/admin", []string{web, api}, 401, ""},
 		"the callback of a public path":   {"/open" + access.CallbackPath, nil, 200, "open /open/.dock/access prefix= cookie="},
-		"api without one, spelled oddly":  {"//API/../api/users", nil, 302, ""},
 		"web's session on api, encoded":   {"/%61pi/users", []string{web}, 302, ""},
-		"a grant for web at api's signin": {"/api" + access.CallbackPath + "?grant=x", []string{web}, 403, ""},
+		"a grant for web at api's signin": {"/api" + access.CallbackPath + "?grant=" + webGrant, []string{access.PathCookie(access.NonceCookie, apiKey) + "=" + nonce}, 403, ""},
 	} {
 		if code, _, body := tc.send(t, c.path, nav(c.cookies...)); code != c.code || c.body != "" && body != c.body {
 			t.Errorf("%s: %d %q, want %d %q", name, code, body, c.code, c.body)

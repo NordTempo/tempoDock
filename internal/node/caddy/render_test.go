@@ -861,3 +861,18 @@ func TestRenderRefusesPaths(t *testing.T) {
 		t.Error("the same path twice: rendered")
 	}
 }
+
+// A wildcard's app gets no session of a path under it: a hostname that has
+// paths and no route of its own is served by the wildcard's.
+func TestRenderWildcardDropsPathSessions(t *testing.T) {
+	path := node.Route{Hostnames: []string{"shop.example.com"}, Path: "/api", Upstream: "127.0.0.1:9000", Key: "s1"}
+	for wild, want := range map[string]bool{"*.example.com": true, "*.example.org": false} {
+		cfg := render(t, testOptions(), []node.Route{path, {Hostnames: []string{wild}, Upstream: "127.0.0.1:9001"}})
+		routes := cfg.Apps.HTTP.Servers["https"].Routes
+		i := slices.IndexFunc(routes, func(r route) bool { return len(r.Match) == 1 && slices.Contains(r.Match[0].Host, wild) })
+		drops := slices.ContainsFunc(routes[i].Handle, func(h handler) bool { return h.Request != nil && len(h.Request.Replace["Cookie"]) > 0 })
+		if drops != want {
+			t.Errorf("%s drops sessions: %v, want %v", wild, drops, want)
+		}
+	}
+}
