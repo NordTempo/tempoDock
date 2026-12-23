@@ -12,7 +12,7 @@ internal/core/relconfig/*           run/zerodowntime
 internal/core/routes.go             run/zerodowntime features/stopstart
 internal/core/service_stop.go       features/stopstart features/stopnode
 internal/core/recovery_*.go         run/daemon
-internal/node/caddy/*               run/zerodowntime features/stopstart features/move
+internal/node/caddy/*               run/zerodowntime features/stopstart features/move features/paths
 cmd/dock-caddy/*                    run/zerodowntime features/stopstart
 internal/node/firewall/*            run/zerodowntime features/move
 internal/node/docker/*              run/zerodowntime run/failures run/pg features/run
@@ -32,7 +32,8 @@ internal/core/diagnos*              release/diagnose
 # Several servers
 internal/node/remote/*              features/move features/nodedown run/daemon
 internal/core/nodes.go              features/nodedown features/stopnode
-internal/core/forwards.go           features/move drain/node2
+internal/core/forwards.go           features/move features/paths drain/node2
+internal/core/domain_paths.go       features/paths
 internal/core/env_move.go           features/move drain/node2
 internal/core/server_drains.go      drain/node2
 internal/volsync/*                  features/move drain/node2

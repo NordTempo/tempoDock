@@ -108,17 +108,21 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		}
 	}
 	var from string
+	var left int64
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		rows, err := q.ListProjectDomainPaths(ctx, ss.project.ID)
 		if err != nil {
 			return err
 		}
-		n, exists := 0, false
+		n, exists, longest := 0, false, 0
 		for _, r := range rows {
 			if r.Hostname != d.Hostname || r.DomainServiceID != d.ServiceID {
 				continue
 			}
 			n++
+			if node.PathTakes(r.Path, path) && len(r.Path) > longest {
+				left, longest = r.ServiceID, len(r.Path)
+			}
 			if r.Path != path {
 				continue
 			}
@@ -150,6 +154,7 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		c.ensureForwards(ctx, f.ServerID)
 	}
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
+	c.pathChecks(ctx, owner, left, d.Hostname, path)
 	var out apitypes.PathChange
 	if out.Release, err = c.routeNew(ctx, a, ss, true); err != nil {
 		return out, err
@@ -183,6 +188,7 @@ func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname
 		return notFound("%s%s doesn't go to %s", d.Hostname, path, ss)
 	}
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
+	c.pathChecks(ctx, owner, ss.svc.ID, d.Hostname, path)
 	paths, err := c.publishPaths(ctx, owner, d.Hostname)
 	next, longest := owner.svc.Name, 0
 	for _, p := range paths {
@@ -217,6 +223,17 @@ func (c *Core) forwardPath(ctx context.Context, q *store.Queries, serviceID int6
 		}
 	}
 	return nil
+}
+
+// pathChecks settles the uptime checks once a path of owner's domain is
+// another service's: the checks under it of left, whose path took it
+// before, go (0 when none did), and the others ask for the protection
+// they meet now.
+func (c *Core) pathChecks(ctx context.Context, owner svcScope, left int64, hostname, path string) {
+	if left != 0 && left != owner.svc.ID {
+		c.uptime.DropPath(ctx, left, hostname, path)
+	}
+	c.uptime.Kick()
 }
 
 // pathDomain is the domain a path of hostname to ss is on, and the

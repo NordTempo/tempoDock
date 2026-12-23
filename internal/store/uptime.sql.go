@@ -247,6 +247,67 @@ func (q *Queries) LastUptimeDay(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const listCheckPaths = `-- name: ListCheckPaths :many
+SELECT domains.hostname, domain_paths.path, domain_paths.service_id, domains.service_id AS domain_service_id,
+  CAST(coalesce(own.service_id, home.service_id, 0) AS INTEGER) AS access_service,
+  CAST(coalesce(own.mode, home.mode, '') AS TEXT) AS mode,
+  CAST(CASE WHEN own.service_id IS NOT NULL THEN own.key ELSE home.key END AS BLOB) AS access_key,
+  CAST(services.archived_at IS NOT NULL AS BOOLEAN) AS down
+FROM domain_paths
+JOIN domains ON domains.id = domain_paths.domain_id
+JOIN services ON services.id = domains.service_id
+LEFT JOIN service_access AS own ON own.service_id = domain_paths.service_id
+LEFT JOIN service_access AS home ON home.service_id = domains.service_id
+WHERE domains.verified_at IS NOT NULL
+`
+
+type ListCheckPathsRow struct {
+	Hostname        string
+	Path            string
+	ServiceID       int64
+	DomainServiceID int64
+	AccessService   int64
+	Mode            string
+	AccessKey       []byte
+	Down            bool
+}
+
+// The paths of verified domains, with the service that answers each, the
+// domain's own, and whose protection a visitor meets: access_service is 0
+// where neither has any. A path is down while the domain's own service is
+// archived.
+func (q *Queries) ListCheckPaths(ctx context.Context) ([]ListCheckPathsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckPaths)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCheckPathsRow
+	for rows.Next() {
+		var i ListCheckPathsRow
+		if err := rows.Scan(
+			&i.Hostname,
+			&i.Path,
+			&i.ServiceID,
+			&i.DomainServiceID,
+			&i.AccessService,
+			&i.Mode,
+			&i.AccessKey,
+			&i.Down,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOutsideUptimeChecks = `-- name: ListOutsideUptimeChecks :many
 SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm FROM uptime_checks WHERE org_id = +CAST(?1 AS INTEGER) ORDER BY id
 `

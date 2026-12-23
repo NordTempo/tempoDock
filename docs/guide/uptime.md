@@ -58,6 +58,10 @@ checks for the domains without one, as many as there is room for.
   In the UI, the failures, retry interval, timeout, slow rule and
   second server are under a check's **Advanced…** (and **Advanced** when
   adding one).
+- A service that gets a [path](domains.md#paths) of another service's
+  domain can check URLs under it (`https://shop.example.com/api/health`).
+  None is added for it, since an API rarely answers at its path itself.
+  Removing the path removes its checks.
 - Checks go on verified domains only (the TXT record in [Proving control](domains.md#proving-control)), and removing
   a domain removes its checks. Probes reach public addresses on ports 80
   and 443 only: a domain that resolves to a private, tailnet, Docker or

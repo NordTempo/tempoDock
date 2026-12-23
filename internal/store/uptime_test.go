@@ -27,6 +27,7 @@ func TestUptimeQueryPlans(t *testing.T) {
 		{"UptimeSeries", uptimeSeries, []any{1, 0}, "s USING PRIMARY KEY (check_id=? AND res=? AND at>?)"},
 		{"UptimeProjectSummary", uptimeProjectSummary, []any{0, 1}, "s USING PRIMARY KEY (check_id=? AND res=? AND at>?)"},
 		{"ListProtectedDomains", listProtectedDomains, nil, "domains USING INDEX domains_service (service_id=?)"},
+		{"ListCheckPaths", listCheckPaths, nil, "own USING INTEGER PRIMARY KEY (rowid=?)"},
 		{"ListUptimeIncidents", listUptimeIncidents, []any{1, 5}, "alerts USING INDEX alerts_key (key=?)"},
 		{"ListOutsideUptimeChecks", listOutsideUptimeChecks, []any{1}, "uptime_checks_org (org_id=?)"},
 		{"DeleteEnvironmentUptimeChecks", deleteEnvironmentUptimeChecks, []any{1}, "uptime_checks_service"},

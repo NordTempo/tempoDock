@@ -557,3 +557,127 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 		}
 	}
 }
+
+// A service that gets a path of web's domain checks URLs under it, with a
+// session for whichever protection answers there, until the path or the
+// domain goes.
+func TestUptimeChecksOnPaths(t *testing.T) {
+	h, web, api := shopPaths(t)
+	h.fastUptime()
+	h.setPath(api, "/api")
+	add := func(ref ServiceRef, u string) error {
+		_, err := h.c.AddUptimeCheck(h.ctx, testSystem, ref, apitypes.AddUptimeCheckRequest{URL: u, IntervalSeconds: 30})
+		return err
+	}
+	urls := func(ref ServiceRef) (out []string) {
+		checks, err := h.c.ListUptimeChecks(h.ctx, testSystem, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range checks {
+			out = append(out, c.URL)
+		}
+		return out
+	}
+	const home, health, v2 = "https://shop.example.com/", "https://shop.example.com/api/health", "https://shop.example.com/api/v2/health"
+	if err := add(api, home); err == nil || !strings.Contains(err.Error(), "use a URL under one of shop.example.com/api") {
+		t.Fatalf("api's check of web's page: %v", err)
+	}
+	for u, ref := range map[string]ServiceRef{home: web, health: api, v2: api} {
+		if err := add(ref, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// signedFor waits for probes of every URL, each with a session that
+	// the service named for it opens.
+	signedFor := func(want map[string]ServiceRef) {
+		t.Helper()
+		keys := map[string][]byte{}
+		for u, ref := range want {
+			ss, err := h.c.loadService(h.ctx, 1, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys[u] = h.c.probeKey(ss.svc.ID)
+		}
+		from, seen := len(h.rt.ProbeRequests()), map[string]bool{}
+		for deadline := time.Now().Add(5 * time.Second); len(seen) < len(want); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("right sessions only for %v", seen)
+			}
+			for _, r := range h.rt.ProbeRequests()[from:] {
+				token, _ := strings.CutPrefix(r.Cookie, access.CookieName+"=")
+				if _, ok := access.Verify(keys[r.URL], token, access.Session, pathHost, time.Now()); ok {
+					seen[r.URL] = true
+				}
+			}
+		}
+	}
+	protect := func(ref ServiceRef) {
+		t.Helper()
+		if _, err := h.c.SetServiceAccess(h.ctx, testSystem, ref, apitypes.SetAccessRequest{Mode: apitypes.AccessPassword, Username: "team", Password: "correct horse battery"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	protect(web)
+	signedFor(map[string]ServiceRef{home: web, health: web, v2: web})
+	protect(api)
+	signedFor(map[string]ServiceRef{home: web, health: api, v2: api})
+
+	h.setPath(api, "/api/v2")
+	if err := h.c.RemovePath(h.ctx, testSystem, api, pathHost, "/api"); err != nil {
+		t.Fatal(err)
+	}
+	if got := urls(api); !slices.Equal(got, []string{v2}) {
+		t.Errorf("api's checks without /api = %v", got)
+	}
+	const mine = "https://shop.example.com/api/v2/jobs/health"
+	if err := add(api, mine); err != nil {
+		t.Fatal(err)
+	}
+	h.setPath(web, "/api/v2/jobs")
+	if got := urls(api); !slices.Equal(got, []string{v2}) {
+		t.Errorf("api's checks once a longer path took /api/v2/jobs = %v", got)
+	}
+	if err := h.c.RemoveDomain(h.ctx, testSystem, web, pathHost); err != nil {
+		t.Fatal(err)
+	}
+	if got := append(urls(api), urls(web)...); len(got) != 0 {
+		t.Errorf("checks left without the domain: %v", got)
+	}
+}
+
+// Archiving the domain's service takes its paths down with it: the checks
+// under them stop with its own instead of reporting a healthy service down.
+func TestUptimeChecksOnPathsOfAnArchivedDomain(t *testing.T) {
+	h, web, api := shopPaths(t)
+	h.fastUptime()
+	h.setPath(api, "/api")
+	req := apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/api/health", IntervalSeconds: 30}
+	if _, err := h.c.AddUptimeCheck(h.ctx, testSystem, api, req); err != nil {
+		t.Fatal(err)
+	}
+	probed := func() int { return len(h.rt.ProbeRequests()) }
+	deadline := time.Now().Add(5 * time.Second)
+	for probed() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("never probed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := h.c.ArchiveService(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	for quiet := false; !quiet; {
+		if time.Now().After(deadline) {
+			t.Fatal("still probed after the domain's service was archived")
+		}
+		n := probed()
+		time.Sleep(200 * time.Millisecond)
+		quiet = probed() == n
+	}
+	if _, err := h.c.AddUptimeCheck(h.ctx, testSystem, api, req); err == nil || !strings.Contains(err.Error(), "is down, as the service") {
+		t.Errorf("a check on a path that is down: %v", err)
+	}
+}
