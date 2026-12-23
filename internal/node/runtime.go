@@ -700,7 +700,10 @@ type Traffic interface {
 
 // HostTraffic is what one hostname served between two drains.
 type HostTraffic struct {
-	Host     string
+	Host string
+	// Key is the Key of the route with a Path that served the requests,
+	// "" for the hostname's own route.
+	Key      string
 	Requests uint64
 	// Status counts responses by class: 1xx and 2xx, 3xx, 4xx, 5xx.
 	Status [4]uint64
@@ -1194,6 +1197,15 @@ type Route struct {
 	// "/hooks/github/"); other paths on the hostnames get the 404 page.
 	// The control plane's webhook route uses it (ADR 0018).
 	PathPrefix string
+	// Path, when set, is a path on the hostnames the route takes, with
+	// everything under it ("/api" also takes "/api/users", never "/apix"):
+	// another service than the rest of the hostname (NormalizePath). Of the
+	// routes with a Path the longest that fits wins, and all of them win
+	// over a hostname's route without one. Its hostnames are no wildcards.
+	Path string
+	// StripPath takes Path off the front of the URL the upstream gets,
+	// which then finds it in X-Forwarded-Prefix.
+	StripPath bool
 	// ClientIPHeader, when set, is a request header Caddy sets to the
 	// client's address as it determined it, replacing any the client
 	// sent. Dock's public address uses it (ADR 0029). Local server only.
@@ -1326,6 +1338,10 @@ type Access struct {
 	// sent to LoginURL (Dock's /access page) to get one.
 	Key      []byte
 	LoginURL string
+	// Realm names what the password opens to the browser, which keeps one
+	// password per hostname and realm; empty is the hostname's own. A
+	// route with a Path and a password of its own needs one.
+	Realm string
 }
 
 // Login reports whether the route needs a Dock login.

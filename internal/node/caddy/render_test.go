@@ -350,7 +350,7 @@ func TestRenderAccess(t *testing.T) {
 	}
 	ok := check.HandleResponse[0]
 	clean := ok.Routes[0].Handle[0].Request
-	if ok.Match.StatusCode[0] != 2 || len(clean.Delete) != 5 || !slices.Contains(clean.Delete, "X_Dock_User") || clean.Set["X-Dock-User"][0] != "{http.reverse_proxy.header.X-Dock-User}" {
+	if ok.Match.StatusCode[0] != 2 || len(clean.Delete) != 6 || !slices.Contains(clean.Delete, "X_Dock_User") || clean.Set["X-Dock-User"][0] != "{http.reverse_proxy.header.X-Dock-User}" {
 		t.Errorf("2xx handling = %+v %+v", ok.Match, clean)
 	}
 
@@ -832,5 +832,32 @@ func TestCovers(t *testing.T) {
 		if got := covers(c.name, c.host); got != c.want {
 			t.Errorf("covers(%q, %q) = %v", c.name, c.host, got)
 		}
+	}
+}
+
+// A route with a path is refused when it couldn't do what it says: the
+// config would answer the wrong service, or count for none.
+func TestRenderRefusesPaths(t *testing.T) {
+	host := []string{"shop.example.com"}
+	ok := node.Route{Hostnames: host, Path: "/api", Upstream: "127.0.0.1:9000", Key: "s1"}
+	if _, err := Render(testOptions(), []node.Route{{Hostnames: host, Upstream: "127.0.0.1:9001"}, ok}, nil); err != nil {
+		t.Fatalf("a path beside its hostname: %v", err)
+	}
+	for name, mod := range map[string]func(*node.Route){
+		"not normalized":   func(r *node.Route) { r.Path = "/API/" },
+		"Dock's own":       func(r *node.Route) { r.Path = "/_dock" },
+		"no key":           func(r *node.Route) { r.Key = "" },
+		"a wildcard":       func(r *node.Route) { r.Hostnames = []string{"*.example.com"} },
+		"a redirect":       func(r *node.Route) { r.RedirectTo = "example.com" },
+		"nothing to strip": func(r *node.Route) { r.Path, r.StripPath = "", true },
+	} {
+		r := ok
+		mod(&r)
+		if _, err := Render(testOptions(), []node.Route{r}, nil); err == nil {
+			t.Errorf("%s: rendered", name)
+		}
+	}
+	if _, err := Render(testOptions(), []node.Route{ok, ok}, nil); err == nil {
+		t.Error("the same path twice: rendered")
 	}
 }

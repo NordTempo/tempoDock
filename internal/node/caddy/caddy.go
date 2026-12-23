@@ -231,7 +231,7 @@ type Proxy struct {
 
 	wake wakeState
 
-	traced atomic.Pointer[map[string]string]
+	traced atomic.Pointer[map[tracedHost]string]
 
 	applyMu sync.Mutex
 
@@ -340,12 +340,12 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 	p.dials.Store(&dials)
 	p.hosts.Store(&askSet{hosts: *routeHosts(routes), covered: certNames(certs), uploaded: uploadedLeaves(certs)})
 	p.setWakeKeys(routes)
-	traced := map[string]string{}
+	traced := map[tracedHost]string{}
 	wildTraced := false
 	for _, r := range routes {
 		if r.Trace != "" && r.RedirectTo == "" && r.Stopped == "" {
 			for _, h := range r.Hostnames {
-				traced[strings.ToLower(h)] = r.Trace
+				traced[tracedBy(h, r)] = r.Trace
 				wildTraced = wildTraced || node.WildcardHost(h)
 			}
 		}
@@ -354,8 +354,8 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 
 		for _, r := range routes {
 			for _, h := range r.Hostnames {
-				if _, ok := traced[strings.ToLower(h)]; !ok && !node.WildcardHost(h) {
-					traced[strings.ToLower(h)] = ""
+				if _, ok := traced[tracedBy(h, r)]; !ok && !node.WildcardHost(h) {
+					traced[tracedBy(h, r)] = ""
 				}
 			}
 		}
@@ -364,17 +364,30 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 	return filesErr
 }
 
+// tracedHost is a hostname and the key of the route with a path on it, ""
+// for its own route.
+type tracedHost struct{ host, key string }
+
+func tracedBy(host string, r node.Route) tracedHost {
+	t := tracedHost{host: strings.ToLower(host)}
+	if r.Path != "" {
+		t.key = r.Key
+	}
+	return t
+}
+
 // TraceToken is the trace token of the traced route serving host (its
-// own or its wildcard's), or ""
+// own or its wildcard's), or, with a key, of the route with a path that
+// has it (traffic.Edge.Key), or ""
 // when the last applied routes don't trace it: the trace ingest's edge
 // spans are attributed with it (ADR 0075).
-func (p *Proxy) TraceToken(host string) string {
+func (p *Proxy) TraceToken(host, key string) string {
 	if m := p.traced.Load(); m != nil {
-		if t, ok := (*m)[host]; ok {
+		if t, ok := (*m)[tracedHost{host, key}]; ok {
 			return t
 		}
 		if _, parent, ok := strings.Cut(host, "."); ok {
-			return (*m)["*."+parent]
+			return (*m)[tracedHost{"*." + parent, key}]
 		}
 	}
 	return ""
