@@ -317,6 +317,58 @@ func TestSensitive(t *testing.T) {
 	}
 }
 
+// What a service asked other sites for is never kept: no query string,
+// fragment or user info, in any place a client puts the URL.
+func TestOutgoingRequestsKeepNoQuery(t *testing.T) {
+	in, sp := newIngest()
+	const secret = "https://bot:hunter2@api.example:8443/v1/search?q=shoes&sig=abc#top"
+	client := func(id byte, name string, attrs ...*common.KeyValue) *tracepb.Span {
+		return &tracepb.Span{TraceId: bytes.Repeat([]byte{id}, 16), SpanId: bytes.Repeat([]byte{id}, 8), Name: name,
+			Kind: tracepb.Span_SPAN_KIND_CLIENT, StartTimeUnixNano: 1_800_000_000_000_000_000, Attributes: attrs}
+	}
+	failed := client(1, "GET /v1/search?q=shoes", str("http.request.method", "GET"), str("url.full", secret), str("url.query", "q=shoes&sig=abc"), str("url.path", "/v1/search"))
+	failed.Events = []*tracepb.Span_Event{{Name: "exception", Attributes: []*common.KeyValue{
+		str("exception.message", "403 for url '"+secret+"'\nsee https://docs.example/errors?code=403 for more"),
+		str("exception.stacktrace", "Error: "+secret+"\n    at file:///app/main.js?v=1:10:5"),
+	}}}
+	failed.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "GET " + secret + " failed"}
+	old := client(2, "HTTP GET", str("http.method", "GET"), str("http.url", secret), str("http.target", "/v1/search?q=shoes"))
+	db := client(3, "SELECT 1 WHERE id = ?", str("db.system", "mysql"))
+	body, err := proto.Marshal(&collector.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{failed, old, db}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := post(in, TracesPath, "application/x-protobuf", Mint(testKey, testClaims), body, false); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	spans := sp.spans(t)
+	if len(spans) != 3 {
+		t.Fatalf("%d spans, want 3", len(spans))
+	}
+	for _, line := range sp.lines {
+		for _, leak := range []string{"shoes", "sig", "hunter2", "bot", "top", "code=403"} {
+			if bytes.Contains(line, []byte(leak)) {
+				t.Errorf("%q is kept in %s", leak, line)
+			}
+		}
+	}
+	for i, want := range []string{`"url.full":"https://api.example:8443/v1/search"`, `"http.target":"/v1/search"`} {
+		if !strings.Contains(string(spans[i].Attrs), want) {
+			t.Errorf("attrs %s, want %s", spans[i].Attrs, want)
+		}
+	}
+	for _, want := range []string{`see https://docs.example/errors for more`, `at file:///app/main.js?v=1:10:5`} {
+		if !strings.Contains(string(spans[0].Events), want) {
+			t.Errorf("events %s, want %s", spans[0].Events, want)
+		}
+	}
+	if spans[0].Name != "GET /v1/search" || spans[2].Name != "SELECT 1 WHERE id = ?" {
+		t.Errorf("names %q, %q", spans[0].Name, spans[2].Name)
+	}
+}
+
 func TestToken(t *testing.T) {
 	key := KeyFrom("the install's analytics token", 0)
 	if bytes.Equal(key, KeyFrom("the install's analytics token", 1)) {

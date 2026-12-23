@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -33,6 +34,10 @@ var longValues = map[string]bool{
 var urlValues = map[string]bool{
 	"url.full": true, "http.url": true, "url.original": true, "url.query": true, "http.target": true,
 }
+
+var queryParts = map[string]bool{"url.query": true, "url.fragment": true}
+
+var errorTexts = map[string]bool{"exception.message": true, "exception.stacktrace": true, "otel.status_description": true}
 
 var sensitiveWords = map[string]bool{
 	"password": true, "passwd": true, "pwd": true, "secret": true, "token": true, "authorization": true,
@@ -125,6 +130,69 @@ func maskQuery(s string) string {
 	return out
 }
 
+// bareURL is a URL or path without its user info, query and fragment:
+// all that is kept of where an outgoing request went.
+func bareURL(s string) string {
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok {
+		return s
+	}
+	host, path := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		host, path = rest[:i], rest[i:]
+	}
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
+		return scheme + "://" + host[at+1:] + path
+	}
+	return s
+}
+
+// bareURLs is text with every URL in it made bare: HTTP clients write
+// the URL that failed into their errors. One without a host, as a stack's
+// file:///app/main.js?v=1:10:5, stays whole.
+func bareURLs(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(s, "://")
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		s = s[i:]
+		end := strings.IndexAny(s, " \t\r\n\"'`<>")
+		if end < 0 {
+			end = len(s)
+		}
+		if strings.HasPrefix(s, ":///") {
+			b.WriteString(s[:end])
+		} else {
+			b.WriteString(bareURL(s[:end]))
+		}
+		s = s[end:]
+	}
+}
+
+// bareRequest cuts an outgoing request's URLs in its name and attributes
+// to bareURL: other people's sites see their query strings, Dock doesn't.
+func bareRequest(sp *rawSpan) {
+	if slices.ContainsFunc(sp.attrs, func(a attr) bool { return a.key == "http.request.method" || a.key == "http.method" }) {
+		sp.name = bareURL(sp.name)
+	}
+	sp.attrs = slices.DeleteFunc(sp.attrs, func(a attr) bool { return queryParts[a.key] })
+	for i := range sp.attrs {
+		if a := &sp.attrs[i]; a.val.kind == valueString && urlValues[a.key] {
+			a.val.s = bareURL(a.val.s)
+		}
+	}
+}
+
 func maskParams(q string) string {
 	params := strings.Split(q, "&")
 	changed := false
@@ -160,6 +228,9 @@ func cut(s string, n int) string {
 func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	if sp.traceID == ([16]byte{}) || sp.spanID == 0 || sp.start == 0 {
 		return analytics.Span{}, false
+	}
+	if sp.kind == int(analytics.SpanClient) {
+		bareRequest(sp)
 	}
 	out := analytics.Span{
 		Org: c.Org, Project: c.Project, Env: c.Env, Service: c.Service, Release: c.Release,
@@ -289,6 +360,9 @@ func appendAttrValue(b []byte, a attr) []byte {
 	v := a.val
 	if v.kind == valueString && urlValues[a.key] {
 		v.s = maskQuery(v.s)
+	}
+	if v.kind == valueString && errorTexts[a.key] {
+		v.s = bareURLs(v.s)
 	}
 	return appendValue(b, v, limit, 0)
 }
