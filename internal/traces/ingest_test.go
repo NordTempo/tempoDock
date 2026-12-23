@@ -326,8 +326,9 @@ func TestOutgoingRequestsKeepNoQuery(t *testing.T) {
 		return &tracepb.Span{TraceId: bytes.Repeat([]byte{id}, 16), SpanId: bytes.Repeat([]byte{id}, 8), Name: name,
 			Kind: tracepb.Span_SPAN_KIND_CLIENT, StartTimeUnixNano: 1_800_000_000_000_000_000, Attributes: attrs}
 	}
-	failed := client(1, "GET /v1/search?q=shoes", str("http.request.method", "GET"), str("url.full", secret), str("url.query", "q=shoes&sig=abc"), str("url.path", "/v1/search"))
-	failed.Events = []*tracepb.Span_Event{{Name: "exception", Attributes: []*common.KeyValue{
+	failed := client(1, "GET /v1/search?q=shoes", str("http.request.method", "GET"), str("url.full", secret), str("url.query", "q=shoes&sig=abc"), str("url.path", "/v1/search"),
+		str("next.span_name", "fetch GET "+secret), str("error.message", "error sending request for url ("+secret+")"))
+	failed.Events = []*tracepb.Span_Event{{Name: "redirect", Attributes: []*common.KeyValue{str("url.full", secret), str("url.query", "q=shoes")}}, {Name: "exception", Attributes: []*common.KeyValue{
 		str("exception.message", "403 for url '"+secret+"'\nsee https://docs.example/errors?code=403 for more"),
 		str("exception.stacktrace", "Error: "+secret+"\n    at file:///app/main.js?v=1:10:5"),
 	}}}
@@ -366,6 +367,22 @@ func TestOutgoingRequestsKeepNoQuery(t *testing.T) {
 	}
 	if spans[0].Name != "GET /v1/search" || spans[2].Name != "SELECT 1 WHERE id = ?" {
 		t.Errorf("names %q, %q", spans[0].Name, spans[2].Name)
+	}
+}
+
+func TestBareText(t *testing.T) {
+	for text, want := range map[string]string{
+		"nothing to cut?": "nothing to cut?",
+		"HTTPSConnectionPool(host='api.example', port=443): Max retries exceeded with url: /v1/search?q=shoes&sig=abc (Caused by X)": "HTTPSConnectionPool(host='api.example', port=443): Max retries exceeded with url: /v1/search (Caused by X)",
+		`Get "https://graph.example/users?$filter=mail%20eq%20'bob@x.example'&sig=abc": EOF`:                                         `Get "https://graph.example/users": EOF`,
+		"url (https://bot:pw@api.example/v1?q=shoes).":                                                                               "url (https://api.example/v1).",
+		"['https://a.example/x','https://bot:pw@b.example']":                                                                         "['https://a.example/x','https://b.example']",
+		`{"url":"https:\/\/bot:pw@api.example\/v1?q=shoes"}`:                                                                         `{"url":"https:\/\/api.example\/v1"}`,
+		"at file:///app/main.js?v=1:10:5":                                                                                            "at file:///app/main.js?v=1:10:5",
+	} {
+		if got := bareText(text); got != want {
+			t.Errorf("%s\n got %s\nwant %s", text, got, want)
+		}
 	}
 }
 

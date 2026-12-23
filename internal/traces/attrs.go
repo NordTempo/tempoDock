@@ -37,7 +37,10 @@ var urlValues = map[string]bool{
 
 var queryParts = map[string]bool{"url.query": true, "url.fragment": true}
 
-var errorTexts = map[string]bool{"exception.message": true, "exception.stacktrace": true, "otel.status_description": true}
+var errorTexts = map[string]bool{
+	"exception.message": true, "exception.stacktrace": true, "otel.status_description": true,
+	"error.message": true, "error.cause_chain": true, "http.error_message": true,
+}
 
 var sensitiveWords = map[string]bool{
 	"password": true, "passwd": true, "pwd": true, "secret": true, "token": true, "authorization": true,
@@ -150,46 +153,120 @@ func bareURL(s string) string {
 	return s
 }
 
-// bareURLs is text with every URL in it made bare: HTTP clients write
-// the URL that failed into their errors. One without a host, as a stack's
+// bareText is text without the query strings, fragments and user info of
+// the URLs in it, and without the query strings of paths: HTTP clients
+// write what they asked for into names and errors ("Max retries exceeded
+// with url: /v1/search?q=shoes"). A URL without a host, as a stack's
 // file:///app/main.js?v=1:10:5, stays whole.
-func bareURLs(s string) string {
-	if !strings.Contains(s, "://") {
+func bareText(s string) string {
+	if !strings.Contains(s, "?") && !strings.Contains(s, urlStart) && !strings.Contains(s, urlStartEscaped) {
 		return s
 	}
 	var b strings.Builder
-	for {
-		i := strings.Index(s, "://")
-		if i < 0 {
-			b.WriteString(s)
-			return b.String()
-		}
-		b.WriteString(s[:i])
-		s = s[i:]
-		end := strings.IndexAny(s, " \t\r\n\"'`<>")
+	for s != "" {
+		end := strings.IndexAny(s, " \t\r\n\"`<>")
 		if end < 0 {
 			end = len(s)
 		}
-		if strings.HasPrefix(s, ":///") {
-			b.WriteString(s[:end])
-		} else {
-			b.WriteString(bareURL(s[:end]))
+		bareWord(&b, s[:end])
+		if end < len(s) {
+			b.WriteByte(s[end])
+			end++
 		}
 		s = s[end:]
 	}
+	return b.String()
 }
 
-// bareRequest cuts an outgoing request's URLs in its name and attributes
-// to bareURL: other people's sites see their query strings, Dock doesn't.
-func bareRequest(sp *rawSpan) {
-	if slices.ContainsFunc(sp.attrs, func(a attr) bool { return a.key == "http.request.method" || a.key == "http.method" }) {
-		sp.name = bareURL(sp.name)
+const (
+	urlStart = "://"
+	// urlStartEscaped is urlStart in JSON that escapes slashes.
+	urlStartEscaped = `:\/\/`
+)
+
+func bareWord(b *strings.Builder, w string) {
+	start := indexURL(w)
+	cutAt := "?#"
+	if start < 0 {
+		start, cutAt = strings.IndexByte(w, '/'), "?"
 	}
-	sp.attrs = slices.DeleteFunc(sp.attrs, func(a attr) bool { return queryParts[a.key] })
-	for i := range sp.attrs {
-		if a := &sp.attrs[i]; a.val.kind == valueString && urlValues[a.key] {
-			a.val.s = bareURL(a.val.s)
+	if start < 0 || strings.HasPrefix(w[start:], ":///") {
+		b.WriteString(w)
+		return
+	}
+	tail := ""
+	if i := strings.IndexAny(w[start:], cutAt); i >= 0 {
+		query := w[start+i:]
+		tail = query[len(strings.TrimRight(query, "'),.;:]}")):]
+		w = w[:start+i]
+	}
+	for {
+		i := indexURL(w)
+		if i < 0 {
+			break
 		}
+		if strings.HasPrefix(w[i:], urlStart) {
+			i += len(urlStart)
+		} else {
+			i += len(urlStartEscaped)
+		}
+		b.WriteString(w[:i])
+		w = w[i:]
+		host := w
+		if end := strings.IndexAny(w, `/\`); end >= 0 {
+			host = w[:end]
+		}
+		w = w[strings.LastIndexByte(host, '@')+1:]
+	}
+	b.WriteString(w)
+	b.WriteString(tail)
+}
+
+func indexURL(s string) int {
+	i, j := strings.Index(s, urlStart), strings.Index(s, urlStartEscaped)
+	if i < 0 || j >= 0 && j < i {
+		return j
+	}
+	return i
+}
+
+// bareRequest cuts every URL of an outgoing HTTP request, wherever its
+// client put it, to its scheme, host and path. Other client spans, a
+// database's, stay as they are.
+func bareRequest(sp *rawSpan) {
+	if !slices.ContainsFunc(sp.attrs, func(a attr) bool {
+		return a.key == "http.request.method" || a.key == "http.method" || urlValues[a.key]
+	}) {
+		return
+	}
+	sp.name = bareText(sp.name)
+	sp.statusMessage = bareText(sp.statusMessage)
+	sp.attrs = bareAttrs(sp.attrs)
+	for i := range sp.events {
+		sp.events[i].attrs = bareAttrs(sp.events[i].attrs)
+	}
+}
+
+func bareAttrs(attrs []attr) []attr {
+	attrs = slices.DeleteFunc(attrs, func(a attr) bool { return queryParts[a.key] })
+	for i := range attrs {
+		a := &attrs[i]
+		if a.val.kind == valueString && urlValues[a.key] {
+			a.val.s = bareURL(a.val.s)
+			continue
+		}
+		bareValue(&a.val)
+	}
+	return attrs
+}
+
+func bareValue(v *value) {
+	v.s = bareText(v.s)
+	for i := range v.list {
+		bareValue(&v.list[i])
+	}
+	for i := range v.kv {
+		bareValue(&v.kv[i].val)
 	}
 }
 
@@ -229,6 +306,7 @@ func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	if sp.traceID == ([16]byte{}) || sp.spanID == 0 || sp.start == 0 {
 		return analytics.Span{}, false
 	}
+	fingerprint := exceptionFingerprint(sp)
 	if sp.kind == int(analytics.SpanClient) {
 		bareRequest(sp)
 	}
@@ -264,7 +342,7 @@ func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	}
 	out.Attrs = appendAttrs(nil, sp.attrs, maxAttrs, maxAttrsJSON)
 	out.Events = appendEvents(nil, sp)
-	out.ErrorFP = exceptionFingerprint(sp)
+	out.ErrorFP = fingerprint
 	return out, true
 }
 
@@ -362,7 +440,7 @@ func appendAttrValue(b []byte, a attr) []byte {
 		v.s = maskQuery(v.s)
 	}
 	if v.kind == valueString && errorTexts[a.key] {
-		v.s = bareURLs(v.s)
+		v.s = bareText(v.s)
 	}
 	return appendValue(b, v, limit, 0)
 }
