@@ -181,7 +181,7 @@ func (s *Service) baseJob(ctx context.Context, svc scope.Service, row store.Back
 		Script: restic.BaseScript(), Network: svc.Network(), Dock: true,
 		Mounts: []node.Mount{{Volume: vol.DockerName, Path: restic.BaseDir, ReadOnly: true}},
 	}
-	out, err := s.d.Jobs.Restic(ctx, svc.Env.ServerID, rt, repo, spec)
+	out, err := s.d.Jobs.Backup(ctx, svc.Env.ServerID, rt, repo, spec)
 	log := backuprun.JobLog(spec.Env, out)
 	if err != nil {
 		return walarchive.Base{}, restic.Result{}, log, err

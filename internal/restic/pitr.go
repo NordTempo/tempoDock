@@ -40,7 +40,7 @@ fi
 // removes the base backups Dock picked and lists what is left of the tag
 // (ParseBackup), like a dump's.
 func BaseScript() string {
-	return prelude + initRepo + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(BaseFile, "/") +
+	return prelude + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(BaseFile, "/") +
 		` --stdin-from-command -- ` + node.DockPath + ` __wal base ` + BaseDir + `
 ` + forget + `echo ` + SnapshotsMarker + `
 $R snapshots --json --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" || true

@@ -53,10 +53,13 @@ type Runner struct {
 	d     Deps
 	mu    sync.Mutex
 	tools map[toolVolume]bool
+	locks map[any]*sync.Mutex
 }
 
 // New returns a Runner.
-func New(d Deps) *Runner { return &Runner{d: d, tools: map[toolVolume]bool{}} }
+func New(d Deps) *Runner {
+	return &Runner{d: d, tools: map[toolVolume]bool{}, locks: map[any]*sync.Mutex{}}
+}
 
 // Restic runs spec on the server with restic (and rclone when its
 // storage needs it) mounted, the local repository's volume when repo is
@@ -120,6 +123,48 @@ func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, re
 		r.d.Host.ConnectionWorks(ctx, storage)
 	}
 	return res.Output, nil
+}
+
+// Backup runs spec, a job that backs up to repo, as Restic does, first
+// creating the repository if it doesn't exist. Backups that start at the
+// same moment create it once.
+func (r *Runner) Backup(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec) (string, error) {
+	if out, err := r.createRepo(ctx, serverID, rt, repo, spec); err != nil {
+		return out, err
+	}
+	return r.Restic(ctx, serverID, rt, repo, spec)
+}
+
+// repoKey is one repository: a local one is its server's own.
+type repoKey struct {
+	server int64
+	url    string
+}
+
+func (r *Runner) createRepo(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec) (string, error) {
+	key := repoKey{url: repo.URL}
+	if repo.Local() {
+		key.server = serverID
+	}
+	defer r.hold(key)()
+	return r.Restic(ctx, serverID, rt, repo, node.JobSpec{
+		Name: fmt.Sprintf("dock_restic_repo_%d", time.Now().UnixNano()), Image: r.d.ResticImage, Labels: spec.Labels, Network: spec.Network,
+		Env: repo.Env(), Script: restic.CreateScript,
+	})
+}
+
+// hold waits until nothing else holds key, a repoKey or toolVolume, and
+// answers its release.
+func (r *Runner) hold(key any) (release func()) {
+	r.mu.Lock()
+	lock := r.locks[key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		r.locks[key] = lock
+	}
+	r.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
 }
 
 // EnsureImage pulls image onto the server unless it has it.
@@ -196,6 +241,7 @@ func (r *Runner) ensureTool(ctx context.Context, serverID int64, rt node.Runtime
 	vol := t.volumePrefix + hex.EncodeToString(sum[:6])
 	mount := node.Mount{Volume: vol, Path: t.dir, ReadOnly: true}
 	key := toolVolume{serverID, vol}
+	defer r.hold(key)()
 	r.mu.Lock()
 	ready := r.tools[key]
 	r.mu.Unlock()

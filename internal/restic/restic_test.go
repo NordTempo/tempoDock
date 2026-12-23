@@ -29,7 +29,7 @@ func TestBackupScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, w := range append(want,
-			"set -eu", `R="/dock-restic/restic ${DOCK_RESTIC_OPTS:-}"`, "$R init", `--tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`, "--host dock", "--retry-lock 10m",
+			"set -eu", `R="/dock-restic/restic ${DOCK_RESTIC_OPTS:-}"`, `--tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`, "--host dock", "--retry-lock 10m",
 			`--tag "$DOCK_MANUAL_TAG" --group-by tags --keep-last 5 --prune`, `${DOCK_MANUAL_TAG:+--tag "$DOCK_MANUAL_TAG"}`,
 			`forget --quiet --retry-lock 10m --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY"`, "--prune",
 			"echo "+SnapshotsMarker, `snapshots --json --retry-lock 10m --tag "$DOCK_TAG"`) {
@@ -259,21 +259,24 @@ func TestRepoEnvAddressing(t *testing.T) {
 	}
 }
 
-// The prelude fails a job whose repository doesn't answer with
-// UnreachableExit and a message naming the endpoint, lets one that
-// answers (even "doesn't exist", restic's exit 10) go on to init, and
-// removes an existing one's stale locks, going on when that fails.
+// A job whose repository doesn't answer fails with UnreachableExit and a
+// message naming the endpoint. CreateScript creates one that answers
+// "doesn't exist" (restic's exit 10) and leaves an existing one alone; the
+// prelude removes an existing one's stale locks, going on when that fails.
 // restic is a stub; the probe's deadline is cut to a second.
 func TestPreludeReach(t *testing.T) {
 	for name, tc := range map[string]struct {
+		script   string
 		stub     string
 		wantExit int
 		wantOut  string
 	}{
-		"unreachable":   {stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
-		"new":           {stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: "ran init\n"},
-		"exists":        {stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`, wantOut: "ran unlock\n"},
-		"unlock failed": {stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2; exit 1`, wantOut: "ran unlock\n"},
+		"unreachable":         {script: prelude, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
+		"create, unreachable": {script: CreateScript, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
+		"create, exists":      {script: CreateScript, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`},
+		"create, new":         {script: CreateScript, stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: "ran init\n"},
+		"exists":              {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`, wantOut: "ran unlock\n"},
+		"unlock failed":       {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2; exit 1`, wantOut: "ran unlock\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -282,7 +285,7 @@ func TestPreludeReach(t *testing.T) {
 			}
 			// A second: the stub's shell must start within it on a loaded
 			// runner, and "unreachable" waits it out.
-			script := strings.NewReplacer(BinDir, dir, "timeout -s KILL "+reachTimeout, "timeout -s KILL 1").Replace(prelude + initRepo)
+			script := strings.NewReplacer(BinDir, dir, "timeout -s KILL "+reachTimeout, "timeout -s KILL 1").Replace(tc.script)
 			cmd := exec.Command("sh", "-c", script)
 			cmd.Env = append(os.Environ(), "RESTIC_REPOSITORY=s3:http://127.0.0.1:9000/bucket", "RESTIC_PASSWORD=pw")
 			out, err := cmd.CombinedOutput()
