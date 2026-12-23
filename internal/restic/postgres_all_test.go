@@ -8,40 +8,61 @@ import (
 	"testing"
 )
 
-// A database whose own code never lets its load end is given up on and
-// named, and the ones after it load.
-func TestSharedPostgresRestoreGoesOnPastAHang(t *testing.T) {
+// runAll runs one of a shared Postgres's scripts with the tools given, each
+// a shell script that finds the job's directory in $D, and a second for
+// each database. It returns what it printed and the SQL it sent.
+func runAll(t *testing.T, script string, tools map[string]string) (output, sql string) {
+	t.Helper()
 	if _, err := exec.LookPath("timeout"); err != nil {
 		t.Skip("no timeout")
 	}
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
+	bin, work := filepath.Join(dir, "bin"), filepath.Join(dir, "work")
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{
-		"restic": `d=` + filepath.Join(dir, "work") + `
-printf 'blog|blog_owner\ndocs|docs_owner\n' > $d/owners; touch $d/roles.sql $d/blog.dump $d/docs.dump`,
-		"psql": `case "$*" in *" owner="*-XAtq*|*-XAtq*" owner="*) echo f; exit ;; esac
-case "$*" in *-f*) ;; *) cat >> ` + filepath.Join(dir, "sql") + ` ;; esac`,
-		"pg_restore": `case "$*" in -l*) echo toc ;; *"-d blog"*) sleep 60 ;; esac`,
-	} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	for name, body := range tools {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nD="+work+" SQL="+dir+"/sql\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	script := strings.NewReplacer(pgAllDir, filepath.Join(dir, "work"), "$(("+pgLoadSeconds, "$((1").Replace(pgAllLoad)
+	script = strings.NewReplacer(pgAllDir, work, "$(("+pgAllSeconds, "$((1").Replace(script)
 	cmd := exec.Command("sh", "-c", "set -eu\nR=restic\n"+script)
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "PGDATABASE=postgres", "DOCK_SNAPSHOT=aaaa"}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("restore: %v\n%s", err, out)
+		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := Named(string(out), NotRestored); got != "blog" || !strings.Contains(string(out), `gave up on "blog"`) {
+	sent, _ := os.ReadFile(filepath.Join(dir, "sql"))
+	return string(out), string(sent)
+}
+
+// A database whose own code never lets its load end is given up on and
+// named, and the ones after it load.
+func TestSharedPostgresRestoreGoesOnPastAHang(t *testing.T) {
+	out, sql := runAll(t, pgAllLoad, map[string]string{
+		"restic": `printf 'blog|blog_owner\ndocs|docs_owner\n' > $D/owners; touch $D/roles.sql $D/blog.dump $D/docs.dump`,
+		"psql": `case "$*" in *" owner="*-XAtq*|*-XAtq*" owner="*) echo f; exit ;; esac
+case "$*" in *-f*) ;; *) cat >> $SQL ;; esac`,
+		"pg_restore": `case "$*" in -l*) echo toc ;; *"-d blog"*) sleep 60 ;; esac`,
+	})
+	if got := Named(out, NotRestored); got != "blog" || !strings.Contains(out, `gave up on "blog"`) {
 		t.Errorf("not restored: %q\n%s", got, out)
 	}
-	if sql, err := os.ReadFile(filepath.Join(dir, "sql")); err != nil || !strings.Contains(string(sql), "pg_terminate_backend") {
-		t.Errorf("its session goes on: %v\n%s", err, sql)
+	if !strings.Contains(sql, "pg_terminate_backend") {
+		t.Errorf("its session goes on:\n%s", sql)
+	}
+}
+
+// So is one that a lock keeps from being dumped.
+func TestSharedPostgresBackupGoesOnPastAHang(t *testing.T) {
+	out, _ := runAll(t, pgAllDump, map[string]string{
+		"pg_dumpall": ``,
+		"psql":       `case "$*" in *pg_database_size*) echo 1024 ;; *) printf 'blog|blog_owner\ndocs|docs_owner\n' ;; esac`,
+		"pg_dump":    `case "$*" in *"-d blog"*) sleep 60 ;; esac`,
+	})
+	if got := Named(out, NotBackedUp); got != "blog" || !strings.Contains(out, `gave up on "blog"`) {
+		t.Errorf("not backed up: %q\n%s", got, out)
 	}
 }
 

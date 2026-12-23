@@ -291,9 +291,12 @@ while IFS='|' read -r db owner; do
   case "$db" in
   -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
   esac
-  if PGOPTIONS='` + pgAllOptions + `' pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
+  size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
+  limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
+  if PGOPTIONS='` + pgAllOptions + `' timeout "$limit" pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
     dumped=$((dumped + 1))
   else
+    [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$db\", which was still being dumped after ${limit}s: a transaction in it may hold a lock" >&2
     rm -f "$D/$db.dump"
     failed="$failed $db"
   fi
@@ -312,7 +315,7 @@ const NotRestored = "dock: databases that were not restored:"
 // filled by ROLE, a login that is only its owner's: a check or an index in
 // the dump runs a project's own functions, which must not run as the
 // server's superuser. Such a function may also never end, so the load has
-// pgLoadSeconds, and a second for each 256 KB of dump.
+// pgAllSeconds, and a second for each 256 KB of dump.
 const pgLoad = `load() {
   [ -f "$1" ] || { echo "dock: the backup has no \"$2\": it couldn't be dumped then" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
@@ -339,7 +342,7 @@ SQL
 SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
 SQL
   pg_restore -l "$1" | grep -v ' COMMENT - EXTENSION ' > "$1.toc"
-  limit=$((` + pgLoadSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
+  limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
   PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
     return 1
@@ -347,7 +350,7 @@ SQL
 }
 `
 
-const pgLoadSeconds = "600"
+const pgAllSeconds = "600"
 
 const pgAllLoad = pgLoad + `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
@@ -697,7 +700,7 @@ $R backup ` + backupFlags + ` .
 // BackupAllScript is BackupScript for a shared Postgres: a dump of each
 // database in the server, which RestoreScript loads into a new one.
 func BackupAllScript() string {
-	return prelude + initRepo + pgAllDump + `$R backup ` + backupFlags + ` .
+	return prelude + pgAllDump + `$R backup ` + backupFlags + ` .
 cd /
 ` + forget + retention
 }
