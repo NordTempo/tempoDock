@@ -48,6 +48,7 @@ func testMetrics(at time.Time) *collector.ExportMetricsServiceRequest {
 		return &metricspb.Metric{Name: name, Unit: "By", Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{DataPoints: []*metricspb.NumberDataPoint{
 			{TimeUnixNano: ns, Value: &metricspb.NumberDataPoint_AsDouble{AsDouble: v}, Attributes: []*common.KeyValue{
 				str("v8js.heap.space.name", "old_space"), str("db.password", "hunter2"), str("a", "first"), str("a", "second"), str("url.full", "https://bot:pw@api.example/v1?q=shoes"), str("url.query", "q=shoes"),
+				{Key: "links", Value: &common.AnyValue{Value: &common.AnyValue_ArrayValue{ArrayValue: &common.ArrayValue{Values: []*common.AnyValue{str("", "https://bot:pw@api.example/v1?q=shoes").Value}}}}},
 			}},
 		}}}}
 	}
@@ -100,7 +101,7 @@ func checkMetrics(t *testing.T, got []analytics.MetricPoint, at time.Time) {
 		t.Errorf("gauge = %+v", heap)
 	}
 	// Sorted, each key once (its first value), sensitive values masked.
-	if want := `{"a":"first","db.password":"*****","url.full":"https://api.example/v1","v8js.heap.space.name":"old_space"}`; string(heap.Attrs) != want {
+	if want := `{"a":"first","db.password":"*****","links":"[\"https://api.example/v1\"]","url.full":"https://api.example/v1","v8js.heap.space.name":"old_space"}`; string(heap.Attrs) != want {
 		t.Errorf("attrs = %s, want %s", heap.Attrs, want)
 	}
 	if s := byName["orders.created"]; s.Kind != analytics.MetricSum || !s.Monotonic || s.Cumulative || s.Value != 38 || string(s.Attrs) != `{"shard":"2"}` {

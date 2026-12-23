@@ -139,8 +139,8 @@ func bareURL(s string) string {
 	if i := strings.IndexAny(s, "?#"); i >= 0 {
 		s = s[:i]
 	}
-	scheme, rest, ok := strings.Cut(s, "://")
-	if !ok {
+	scheme, rest, ok := strings.Cut(s, "//")
+	if !ok || scheme != "" && !strings.HasSuffix(scheme, ":") {
 		return s
 	}
 	host, path := rest, ""
@@ -148,7 +148,7 @@ func bareURL(s string) string {
 		host, path = rest[:i], rest[i:]
 	}
 	if at := strings.LastIndexByte(host, '@'); at >= 0 {
-		return scheme + "://" + host[at+1:] + path
+		return scheme + "//" + host[at+1:] + path
 	}
 	return s
 }
@@ -156,7 +156,7 @@ func bareURL(s string) string {
 // bareText is text without the query strings, fragments and user info of
 // the URLs in it, and without the query strings of paths: HTTP clients
 // write what they asked for into names and errors ("Max retries exceeded
-// with url: /v1/search?q=shoes"). A URL without a host, as a stack's
+// with url: /v1/search?q=shoes"). A source file's URL, as a stack's
 // file:///app/main.js?v=1:10:5, stays whole.
 func bareText(s string) string {
 	if !strings.Contains(s, "?") && !strings.Contains(s, urlStart) && !strings.Contains(s, urlStartEscaped) {
@@ -179,14 +179,14 @@ func bareText(s string) string {
 }
 
 const (
-	urlStart = "://"
+	urlStart = "//"
 	// urlStartEscaped is urlStart in JSON that escapes slashes.
-	urlStartEscaped = `:\/\/`
+	urlStartEscaped = `\/\/`
 )
 
 func bareWord(b *strings.Builder, w string) {
 	url := indexURL(w)
-	if url >= 0 && strings.HasPrefix(w[url:], ":///") {
+	if url > 0 && strings.HasPrefix(w[url:], "///") && w[url-1] == ':' && !strings.HasSuffix(w[:url], "http:") && !strings.HasSuffix(w[:url], "https:") {
 		b.WriteString(w)
 		return
 	}
@@ -202,22 +202,23 @@ func bareWord(b *strings.Builder, w string) {
 	query := w[end:]
 	w = w[:end]
 	for {
-		i := strings.IndexByte(w, ':')
+		i := strings.IndexByte(w, '/')
 		if i < 0 {
 			break
 		}
-		isURL := false
 		n := i + 1
-		for _, start := range []string{urlStart, urlStartEscaped} {
-			if strings.HasPrefix(w[i:], start) {
-				isURL, n = true, i+len(start)
-			}
+		switch {
+		case strings.HasPrefix(w[i:], urlStart):
+			n = i + len(w[i:]) - len(strings.TrimLeft(w[i:], "/"))
+		case i > 0 && strings.HasPrefix(w[i-1:], urlStartEscaped):
+			n = i - 1 + len(urlStartEscaped)
+		default:
+			b.WriteString(w[:n])
+			w = w[n:]
+			continue
 		}
 		b.WriteString(w[:n])
 		w = w[n:]
-		if !isURL {
-			continue
-		}
 		host := w
 		if end := strings.IndexAny(w, `/\`); end >= 0 {
 			host = w[:end]
@@ -249,6 +250,7 @@ func bareRequest(sp *rawSpan) {
 	sp.statusMessage = bareText(sp.statusMessage)
 	sp.attrs = bareAttrs(sp.attrs)
 	for i := range sp.events {
+		sp.events[i].name = bareText(sp.events[i].name)
 		sp.events[i].attrs = bareAttrs(sp.events[i].attrs)
 	}
 }
@@ -267,7 +269,9 @@ func bareAttrs(attrs []attr) []attr {
 }
 
 func bareValue(v *value) {
-	v.s = bareText(v.s)
+	if v.kind == valueString {
+		v.s = bareText(v.s)
+	}
 	for i := range v.list {
 		bareValue(&v.list[i])
 	}

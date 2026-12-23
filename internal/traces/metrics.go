@@ -381,13 +381,15 @@ func metricAttrs(b []byte, attrs []attr) jsontext.Value {
 
 func metricValue(a attr) string {
 	v := a.val
+	if v.kind == valueString && urlValues[a.key] && !sensitive(a.key) {
+		return bareURL(v.s)
+	}
+	bareValue(&v)
 	switch {
 	case sensitive(a.key):
 		return mask
-	case v.kind == valueString && urlValues[a.key]:
-		return bareURL(v.s)
 	case v.kind == valueString:
-		return bareText(v.s)
+		return v.s
 	case v.kind == valueBool:
 		return strconv.FormatBool(v.b)
 	case v.kind == valueInt:

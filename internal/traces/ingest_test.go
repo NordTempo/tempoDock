@@ -327,8 +327,9 @@ func TestOutgoingRequestsKeepNoQuery(t *testing.T) {
 			Kind: tracepb.Span_SPAN_KIND_CLIENT, StartTimeUnixNano: 1_800_000_000_000_000_000, Attributes: attrs}
 	}
 	failed := client(1, "GET /v1/search?q=shoes", str("http.request.method", "GET"), str("url.full", secret), str("url.query", "q=shoes&sig=abc"), str("url.path", "/v1/search"),
-		str("next.span_name", "fetch GET "+secret), str("error.message", "error sending request for url ("+secret+")"))
-	failed.Events = []*tracepb.Span_Event{{Name: "redirect", Attributes: []*common.KeyValue{str("url.full", secret), str("url.query", "q=shoes")}}, {Name: "exception", Attributes: []*common.KeyValue{
+		str("next.span_name", "fetch GET "+secret), str("error.message", "error sending request for url ("+secret+")"),
+		&common.KeyValue{Key: "body", Value: &common.AnyValue{Value: &common.AnyValue_BytesValue{BytesValue: []byte("/a?q=b")}}})
+	failed.Events = []*tracepb.Span_Event{{Name: "redirect " + secret, Attributes: []*common.KeyValue{str("url.full", secret), str("url.query", "q=shoes")}}, {Name: "exception", Attributes: []*common.KeyValue{
 		str("exception.message", "403 for url '"+secret+"'\nsee https://docs.example/errors?code=403 for more"),
 		str("exception.stacktrace", "Error: "+secret+"\n    at file:///app/main.js?v=1:10:5"),
 	}}}
@@ -365,6 +366,9 @@ func TestOutgoingRequestsKeepNoQuery(t *testing.T) {
 			t.Errorf("events %s, want %s", spans[0].Events, want)
 		}
 	}
+	if want := `"body":"(6 bytes)"`; !strings.Contains(string(spans[0].Attrs), want) {
+		t.Errorf("attrs %s, want %s", spans[0].Attrs, want)
+	}
 	if spans[0].Name != "GET /v1/search" || spans[2].Name != "SELECT 1 WHERE id = ?" {
 		t.Errorf("names %q, %q", spans[0].Name, spans[2].Name)
 	}
@@ -379,8 +383,12 @@ func TestBareText(t *testing.T) {
 		"['https://a.example/x','https://bot:pw@b.example']":                                                                         "['https://a.example/x','https://b.example']",
 		`{"url":"https:\/\/bot:pw@api.example\/v1?q=shoes"}`:                                                                         `{"url":"https:\/\/api.example\/v1"}`,
 		"with url: /oauth?state=abc&to=https://app.example/cb (Caused by X)":                                                         "with url: /oauth (Caused by X)",
-		"GET api.example?q=shoes":         "GET api.example",
-		"at file:///app/main.js?v=1:10:5": "at file:///app/main.js?v=1:10:5",
+		"GET api.example?q=shoes":                                       "GET api.example",
+		"to //bot:pw@api.example/v1?q=shoes":                            "to //api.example/v1",
+		`{"url":"\/\/bot:pw@api.example\/v1?q=shoes"}`:                  `{"url":"\/\/api.example\/v1"}`,
+		"Invalid URL 'https:///bot:pw@api.example/v1?q=shoes': No host": "Invalid URL 'https:///api.example/v1': No host",
+		"at webpack:///./src/app.ts?ab12:10:5":                          "at webpack:///./src/app.ts?ab12:10:5",
+		"at file:///app/main.js?v=1:10:5":                               "at file:///app/main.js?v=1:10:5",
 	} {
 		if got := bareText(text); got != want {
 			t.Errorf("%s\n got %s\nwant %s", text, got, want)
@@ -388,11 +396,11 @@ func TestBareText(t *testing.T) {
 	}
 	// An app sends what it likes: the time grows with the text, no faster.
 	start := time.Now()
-	for _, unit := range []string{"://", `:\/\/`, ":", "://@", "/?"} {
+	for _, unit := range []string{"://", `:\/\/`, ":", "://@", "/?", "/", `\/`, "//a", "//a@"} {
 		bareText(strings.Repeat(unit, DefaultMaxDecoded/len(unit)))
 	}
 	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("five texts of 4 MB took %s", d)
+		t.Errorf("texts of 4 MB took %s", d)
 	}
 }
 
