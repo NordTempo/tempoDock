@@ -218,25 +218,30 @@ func (t *Traces) auth(next http.HandlerFunc) http.HandlerFunc {
 
 func (t *Traces) list(q analytics.TracesQuery) analytics.TracesResult {
 	t.mu.Lock()
-	var out []analytics.TraceSummary
+	var out []analytics.Call
 	for _, sp := range t.spans {
+		if q.Host != "" {
+			sp.Route = sp.HostPath
+		}
 		switch {
-		case !sp.Entry, sp.Org != q.Org, !slices.Contains(q.Services, sp.Service), sp.Start < q.From, sp.Start >= q.To,
+		case q.Host == "" && !sp.Entry, q.Host != "" && (sp.Kind != analytics.SpanClient || sp.Host != q.Host),
+			q.Refused && sp.HTTPStatus != 403 && sp.HTTPStatus != 429, sp.Org != q.Org, !slices.Contains(q.Services, sp.Service), sp.Start < q.From, sp.Start >= q.To,
 			q.Release != 0 && sp.Release != q.Release, sp.Release < q.SinceRelease,
 			q.Method != "" && sp.Method != q.Method, q.Route != "" && sp.Route != q.Route, sp.Duration < q.MinDuration,
 			q.Status == analytics.TraceError && !sp.Error(), q.Status == analytics.Trace5xx && sp.HTTPStatus < 500:
 			continue
 		}
-		out = append(out, analytics.TraceSummary{
-			Trace: sp.Trace, Span: sp.ID, Service: sp.Service, Release: sp.Release, Start: sp.Start, Duration: sp.Duration,
+		out = append(out, analytics.Call{
+			Parent: sp.Parent,
+			Trace:  sp.Trace, Span: sp.ID, Service: sp.Service, Release: sp.Release, Start: sp.Start, Duration: sp.Duration,
 			Name: sp.Name, Kind: sp.Kind, Method: sp.Method, Route: sp.Route, HTTPStatus: sp.HTTPStatus, Status: sp.Status, Kept: sp.Kept, ErrorFP: sp.ErrorFP,
 		})
 	}
 	t.mu.Unlock()
 	if q.Sort == analytics.SortSlowest {
-		slices.SortStableFunc(out, func(a, b analytics.TraceSummary) int { return int(b.Duration - a.Duration) })
+		slices.SortStableFunc(out, func(a, b analytics.Call) int { return int(b.Duration - a.Duration) })
 	} else {
-		slices.SortStableFunc(out, func(a, b analytics.TraceSummary) int { return int(b.Start - a.Start) })
+		slices.SortStableFunc(out, func(a, b analytics.Call) int { return int(b.Start - a.Start) })
 	}
 	limit := q.Limit
 	if limit == 0 {
@@ -246,14 +251,18 @@ func (t *Traces) list(q analytics.TracesQuery) analytics.TracesResult {
 	if more {
 		out = out[:2*limit]
 	}
-	ptrs := make([]*analytics.TraceSummary, len(out))
+	entries, calls := make([]*analytics.TraceSummary, len(out)), make([]*analytics.Call, len(out))
 	for i := range out {
-		ptrs[i] = &out[i]
+		entries[i], calls[i] = &out[i].TraceSummary, &out[i]
 	}
-	out = analytics.OnePerTrace(nil, ptrs)
-	res := analytics.TracesResult{Traces: out, More: more}
-	if len(out) > limit {
-		res.Traces, res.More = out[:limit], true
+	res := analytics.TracesResult{Host: q.Host, More: more}
+	if q.Host != "" {
+		res.Traces = analytics.Calls(nil, calls)
+	} else {
+		res.Traces = analytics.OnePerTrace(nil, entries)
+	}
+	if len(res.Traces) > limit {
+		res.Traces, res.More = res.Traces[:limit], true
 	}
 	if res.Traces == nil {
 		res.Traces = []analytics.TraceSummary{}

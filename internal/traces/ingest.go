@@ -219,6 +219,7 @@ func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes
 			traced = true
 			if call, out := outgoingOf(sp, &s); out {
 				calls = append(calls, call)
+				s.Host, s.HostPath = call.host, call.path
 			}
 		}
 		if !ok || !in.rates.take(claims.Service, in.Limits.ServiceRate, 2*in.Limits.ServiceRate, now) {

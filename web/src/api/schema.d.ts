@@ -50521,6 +50521,10 @@ export interface operations {
                 route?: string;
                 /** @description Only traces whose entry span failed: an error status or a 5xx */
                 errors?: boolean;
+                /** @description The calls the service made to this site, as its outgoing requests name it, instead of the traces that entered it; route is then the path asked for */
+                host?: string;
+                /** @description With host: only calls answered 403 or 429 */
+                refused?: boolean;
                 /** @description Only traces at least this long */
                 slower_than_ms?: number;
                 /** @description Slowest first instead of newest first */

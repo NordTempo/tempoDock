@@ -118,18 +118,47 @@ func TestReadingTraces(t *testing.T) {
 		t.Errorf("a year: %v", err)
 	}
 
+	refused := web
+	refused.Trace, refused.ID, refused.Parent, refused.Start, refused.Kind, refused.HTTPStatus, refused.Host = entry.Trace, 4, 1, start+2000, analytics.SpanClient, 429, "api.example"
+	refused.HostPath = "/v1/key-x"
+	fine := refused
+	fine.ID, fine.HTTPStatus = 5, 200
+	spool(t, h, refused, fine)
+	eventually(t, "the calls in the trace store", func() bool { return len(h.rt.TraceStore().Spans()) == 5 })
+	if l, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Host: "api.example", Refused: true}); err != nil || len(l.Traces) != 1 || l.Traces[0].Route != "/v1/key-x" || l.Traces[0].HTTPStatus != 429 {
+		t.Errorf("refused calls = %+v, %v", l.Traces, err)
+	}
+	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{Refused: true}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("refused without a host: %v", err)
+	}
+
+	// Who sees a host masked asks for it that way; its real name, for them
+	// a guess, lists nothing.
+	hidden := refused
+	hidden.Trace, hidden.ID, hidden.Host = analytics.TraceID{15: 3}, 6, strings.ToLower(traceSecret)+".example"
+	spool(t, h, hidden)
+	eventually(t, "the hidden call in the trace store", func() bool { return len(h.rt.TraceStore().Spans()) == 6 })
+	sent := h.sender(ref)
+	sent.Hosts = []node.OutgoingHost{called(hidden.Host, 1, 1)}
+	h.outgoingTick(newCollector(), now().Add(-10*time.Minute), sent)
+	reader := Actor{Name: "reader", Kind: "token", Scope: apitypes.ScopeRead, OrgID: 1}
+	for host, want := range map[string]int{"*****.example": 1, hidden.Host: 0, "api.example": 2} {
+		if l, err := h.c.ListTraces(h.ctx, reader, ref, TraceFilter{Host: host}); err != nil || len(l.Traces) != want {
+			t.Errorf("a reader's calls to %s = %+v, %v; want %d", host, l.Traces, err, want)
+		}
+	}
+
 	// An admin sees the trace as stored; a reader who can't reveal secret
 	// values gets them masked, as in logs.
 	id := entry.Trace.String()
 	tr, err := h.c.GetTrace(h.ctx, testSystem, ref, id, time.UnixMicro(start))
-	if err != nil || len(tr.Spans) != 2 || tr.DurationMS != 300 {
+	if err != nil || len(tr.Spans) != 4 || tr.DurationMS != 300 {
 		t.Fatalf("trace = %+v, %v", tr, err)
 	}
 	if sp := tr.Spans[1]; sp.Service != "api" || sp.Parent != tr.Spans[0].Span || sp.Status != "error" || sp.Attrs["db.statement"] != "INSERT ... key="+traceSecret ||
 		len(sp.Events) != 1 || sp.Events[0].AtMS != 150 {
 		t.Errorf("api's span = %+v", sp)
 	}
-	reader := Actor{Name: "reader", Kind: "token", Scope: apitypes.ScopeRead, OrgID: 1}
 	tr, err = h.c.GetTrace(h.ctx, reader, ref, id, time.Time{})
 	if err != nil || tr.Spans[1].Attrs["db.statement"] != "INSERT ... key=*****" || tr.Spans[1].Events[0].Attrs["exception.message"] != "bad key *****" {
 		t.Errorf("a reader's trace = %+v, %v", tr.Spans, err)

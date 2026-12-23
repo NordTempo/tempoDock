@@ -25,7 +25,8 @@ const (
 	// Views on 2M spans over a week (a service at about 3 spans a second,
 	// all kept): a service's list at 1h, 24h and 7d, newest and slowest
 	// and filtered; the org's errors over 18 services; a trace opened with
-	// its time and without. At 10M spans the lists take up to 70 ms (a
+	// its time and without. A host's refused calls rarely fill a page, so
+	// they read the whole range, as the org's errors do. At 10M spans the lists take up to 70 ms (a
 	// service's) and 93 ms (the org's).
 	tracesListBudget    = 60 * time.Millisecond
 	tracesOrgListBudget = 120 * time.Millisecond
@@ -123,6 +124,7 @@ func checkTraces(o options, t *table) error {
 		names  []string
 	}{
 		{"traces: a service's list p95, 2M spans, ≤ 7 days", tracesListBudget, []string{"service list", "service list, filtered"}},
+		{"traces: a service's calls to a host p95, 2M spans, ≤ 7 days", tracesOrgListBudget, []string{"calls to a host"}},
 		{"traces: the org's errors p95, 2M spans, ≤ 7 days", tracesOrgListBudget, []string{"org list, filtered"}},
 		{"traces: opening a trace p95, 2M spans", tracesTraceBudget, []string{"trace, with its time", "trace, without a time"}},
 		{"traces: app metrics dashboard p95, 12 charts of 2,000 series", tracesDashboardBudget, []string{"metrics dashboard"}},

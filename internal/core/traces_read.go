@@ -29,6 +29,11 @@ type TraceFilter struct {
 	// Errors keeps traces whose entry span failed (an error status or a
 	// 5xx answer).
 	Errors bool
+	// Host lists the calls the service made to another site, as
+	// ServiceOutgoing names it, instead of what entered the service;
+	// Refused keeps those answered 403 or 429.
+	Host    string
+	Refused bool
 	// SlowerThan keeps traces at least that long.
 	SlowerThan time.Duration
 	// Slowest orders by duration instead of newest first.
@@ -74,8 +79,22 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if !from.Before(to) {
 		return apitypes.TraceList{}, invalid("since %s is not before until %s", from.Format(time.RFC3339), to.Format(time.RFC3339))
 	}
+	if f.Refused && f.Host == "" {
+		return apitypes.TraceList{}, invalid("refused calls are listed for one host: name it")
+	}
+	if f.Host != "" {
+		_, mask, err := c.outgoingMasks(ctx, a, ss)
+		if err != nil {
+			return apitypes.TraceList{}, err
+		}
+		if mask != nil {
+			if f.Host, err = c.outgoing.Unmasked(ctx, ss.svc.ID, f.Host, mask); err != nil {
+				return apitypes.TraceList{}, err
+			}
+		}
+	}
 	q := analytics.TracesQuery{
-		Org: ss.project.OrgID, Services: []int64{ss.svc.ID}, From: from.UnixMicro(), To: to.UnixMicro(),
+		Org: ss.project.OrgID, Services: []int64{ss.svc.ID}, From: from.UnixMicro(), To: to.UnixMicro(), Host: f.Host, Refused: f.Refused,
 		Method: f.Method, Route: f.Route, MinDuration: f.SlowerThan.Microseconds(), Limit: f.Limit,
 	}
 	if f.Errors {
@@ -270,6 +289,9 @@ func (c *Core) traceReader() (*analytics.Client, error) {
 func traceStoreErr(err error) error {
 	if se, ok := errors.AsType[*analytics.StoreError](err); ok && se.Status == http.StatusBadRequest {
 		return invalid("%s", se.Message)
+	}
+	if errors.Is(err, analytics.ErrOldTraces) {
+		return conflict("the trace store is from an older Dock and doesn't list calls by host yet; see `dock tracing`")
 	}
 	if errors.Is(err, analytics.ErrOffline) || errors.Is(err, analytics.ErrBusy) {
 		return errf(apitypes.CodeServerOffline, "the trace store isn't answering; see `dock tracing`")

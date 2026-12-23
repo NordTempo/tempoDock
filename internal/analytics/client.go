@@ -22,6 +22,8 @@ var (
 	// ErrBusy means the store is up but its queries were all taken for
 	// longer than a query may wait; asking again later works.
 	ErrBusy = errors.New("the analytics store is busy; try again in a moment")
+	// ErrOldTraces is a trace store from before TracesQuery.Host.
+	ErrOldTraces = errors.New("the trace store doesn't list calls by host; update it")
 )
 
 // Client is Store over the dock-analytics container's HTTP API.

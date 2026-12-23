@@ -73,6 +73,7 @@ The same traces tell which other sites a service calls:
 ```sh
 dock outgoing -s api                          # by host: how often, its peak a minute, refused, failed
 dock outgoing -s api --host api.example.com   # what one host answered, and the paths asked for
+dock traces -s api --host api.example.com --refused   # the refused calls, each with its trace
 ```
 
 The peak is the busiest five minutes' average, past 24 hours the busiest
@@ -85,7 +86,8 @@ rest are counted together. An app that samples its own traces
 
 In the UI it is **Outgoing** on the service's **Monitor**, with lines
 where releases went live: a host marked "new since r7" was first
-called in the hour r7 went live, or later. A host opens its own charts, paths and answers.
+called in the hour r7 went live, or later. A host opens its own charts,
+paths and answers, its last refused calls, and the traces that called it.
 
 ## App metrics
 
