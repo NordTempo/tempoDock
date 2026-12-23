@@ -7,6 +7,7 @@ import { type RegisteredRouter, useRouter } from "@tanstack/react-router";
 import { api, body, done, setOrg } from "../api/client";
 import type { components } from "../api/schema";
 import { useAction } from "./action";
+import { orgVisit } from "./orgVisit";
 import { currentMe, envPath, keys, servicePath } from "./queries";
 import { rememberTyped } from "./typed";
 import type {
@@ -100,6 +101,7 @@ type VariableEdit = {
 };
 
 async function setVariables({ env, service, ...edit }: VariableEdit) {
+  const visit = orgVisit();
   const saved = await body(
     api.PATCH(
       "/api/v1/projects/{project}/environments/{environment}/variables",
@@ -109,7 +111,7 @@ async function setVariables({ env, service, ...edit }: VariableEdit) {
       },
     ),
   );
-  rememberTyped(env, service, edit.set);
+  if (visit === orgVisit()) rememberTyped(env, service, edit.set);
   return saved;
 }
 

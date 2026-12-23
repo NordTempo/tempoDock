@@ -1,4 +1,5 @@
 import { lazy, Suspense, useSyncExternalStore } from "react";
+import { onLeaveOrg } from "../../data/orgVisit";
 import type { EnvRef } from "../../data/types";
 
 /** Where a new service comes from; a template is an app or a database. */
@@ -24,6 +25,7 @@ function set(request: CreateRequest | null) {
   current = request;
   for (const listener of listeners) listener();
 }
+onLeaveOrg(() => set(null));
 
 /** Opens a create dialog (ADR 0026). Its code loads on first use. */
 export const openCreate = (request: CreateRequest) => set(request);

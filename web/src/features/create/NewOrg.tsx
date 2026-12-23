@@ -43,8 +43,8 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
           { slug, ...(name.trim() && { name: name.trim() }) },
           {
             onSuccess: async (o) => {
-              onClose();
               await navigate({ to: "/$org", params: { org: o.slug } });
+              onClose();
             },
           },
         );

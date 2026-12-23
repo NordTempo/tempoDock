@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { onLeaveOrg } from "../../data/orgVisit";
 import type { EnvRef } from "../../data/types";
 
 let wanted: EnvRef | null = null;
@@ -15,6 +16,7 @@ export function lockRequestDone() {
   wanted = null;
   for (const l of listeners) l();
 }
+onLeaveOrg(lockRequestDone);
 
 const subscribe = (l: () => void) => {
   listeners.add(l);

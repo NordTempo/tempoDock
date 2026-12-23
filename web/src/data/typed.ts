@@ -1,6 +1,8 @@
+import { onLeaveOrg } from "./orgVisit";
 import type { EnvRef } from "./types";
 
 const typed = new Map<string, string>();
+onLeaveOrg(() => typed.clear());
 
 const id = (env: EnvRef, service: string | null | undefined, key: string) =>
   `${env.project}/${env.environment}/${service ?? ""}/${key}`;

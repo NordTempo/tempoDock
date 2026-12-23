@@ -60,12 +60,17 @@ window.fetch = async (input) => {
   return Response.json([]);
 };
 // openapi-fetch captures fetch at construction, so import it after the fixture.
-const [{ currentOrg, setOrg }, { routeTree }, { RouteError }] =
-  await Promise.all([
-    import("../api/client"),
-    import("../routeTree.gen"),
-    import("../ui/RouteStates"),
-  ]);
+const [
+  { currentOrg, setOrg },
+  { routeTree },
+  { RouteError },
+  { rememberTyped, typedValue },
+] = await Promise.all([
+  import("../api/client"),
+  import("../routeTree.gen"),
+  import("../ui/RouteStates"),
+  import("../data/typed"),
+]);
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
@@ -79,6 +84,8 @@ try {
   setOrg("a");
   await router.load();
   check(currentOrg() === "a", "The first page must act in org a");
+  const env = { project: "app", environment: "production" };
+  rememberTyped(env, "web", { SECRET: "typed in a" });
 
   // Switch to b; while b's projects load, a link to a is hovered.
   const switched = router.navigate({ to: "/$org", params: { org: "b" } });
@@ -99,6 +106,10 @@ try {
   );
   const projects = queryClient.getQueryData<Project[]>(["projects"]);
   check(projects?.[0]?.name === "b-app", "The cache must hold b's projects");
+  check(
+    typedValue(env, "web", "SECRET") === undefined,
+    "A value typed in org a must not show in org b",
+  );
 
   // A loader whose query is cancelled once: the page shows, not the error.
   let loads = 0;

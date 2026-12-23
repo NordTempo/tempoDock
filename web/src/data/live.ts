@@ -926,6 +926,7 @@ export function useLiveUpdates() {
     `/api/v1/events${streamQuery(org, attempt)}`,
     busEvents,
     (_, event) => {
+      if (org !== currentOrg()) return;
       if (event.type === "project_renamed" && event.project_renamed) {
         void followProjectRename(
           queryClient,

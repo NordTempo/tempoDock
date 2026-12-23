@@ -1,6 +1,7 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useMatch, useRouterState } from "@tanstack/react-router";
 import { useLiveUpdates } from "../data/live";
 import { useLogout } from "../data/mutations";
+import { orgVisit } from "../data/orgVisit";
 import { useSession } from "../data/queries";
 import { HelpHost } from "../features/help/open";
 import { QueueHost } from "../features/queue/open";
@@ -8,7 +9,6 @@ import { DrainStrip } from "../features/servers/DrainStrip";
 import { Icon } from "../ui/icons";
 import { Notices } from "../ui/notice";
 import { PagePending } from "../ui/RouteStates";
-import { useOrg } from "./location";
 import { NotLive } from "./NotLive";
 import { PaletteProvider } from "./palette";
 import {
@@ -29,14 +29,18 @@ import {
  * with the way back. A person whose org needs a
  * second factor (ADR 0057) or single sign-on (ADR 0058) they didn't sign
  * in with acts in none: they get their account page alone, with the way
- * back. Another organization gets a shell and page of its own: nothing
- * mounted, and no state, carries over from the last one.
+ * back. Moving to another organization mounts the shell and its page
+ * afresh.
  */
 export function Shell() {
   const session = useSession();
-  const org = useOrg();
+  const visit = useMatch({
+    from: "/_app/$org",
+    shouldThrow: false,
+    select: (m) => m.context.orgVisit,
+  });
   if (session?.kind === "user" && !session.org) return <AccountOnly />;
-  return <OrgShell key={org} />;
+  return <OrgShell key={visit ?? orgVisit()} />;
 }
 
 function OrgShell() {

@@ -1,12 +1,14 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { api, currentOrg, setOrg } from "../api/client";
+import { leaveOrg, orgVisit } from "../data/orgVisit";
 import { queries } from "../data/queries";
 import { RoutePending } from "../shell/Shell";
 import { NotFound } from "../ui/RouteStates";
 
 // Everything in one organization (/$org/...): the API calls act in the
 // org in the URL. Moving to another org drops what was cached for the
-// last one, so no page shows another org's data. A hovered link's
+// last one, so no page shows another org's data, and the shell mounts
+// afresh with the page (orgVisit in the context). A hovered link's
 // preload runs this too: one into another org changes nothing and loads
 // nothing, since the cache holds one org at a time. Switching there would
 // drop the queries the page being opened is still loading, which then
@@ -23,7 +25,7 @@ export const Route = createFileRoute("/_app/$org")({
   }) => {
     if (preload && params.org !== currentOrg()) {
       abortController.abort();
-      return;
+      return { orgVisit: orgVisit() };
     }
     const orgs = await queryClient.ensureQueryData(queries.orgs());
     if (!orgs.some((o) => o.slug === params.org)) {
@@ -35,12 +37,12 @@ export const Route = createFileRoute("/_app/$org")({
         replace: true,
       });
     }
-    if (params.org === currentOrg()) return;
-    setOrg(params.org);
-    queryClient.removeQueries({
-      predicate: (q) => q.queryKey[0] !== "orgs",
-    });
-    await queryClient.ensureQueryData(queries.session());
+    if (params.org !== currentOrg()) {
+      setOrg(params.org);
+      leaveOrg(queryClient);
+      await queryClient.ensureQueryData(queries.session());
+    }
+    return { orgVisit: orgVisit() };
   },
   // Pages under an org that don't exist render inside the shell.
   notFoundComponent: NotFound,
