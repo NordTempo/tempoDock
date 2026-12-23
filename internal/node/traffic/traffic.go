@@ -272,7 +272,7 @@ func (c *Counter) Add(line []byte) {
 		if len(c.hosts) >= maxHosts {
 			return
 		}
-		h = &hostCount{HostTraffic: node.HostTraffic{Host: strings.Clone(host), Key: strings.Clone(l.Svc)}, paths: map[pathKey]*pathCount{}}
+		h = &hostCount{Host: strings.Clone(host), Key: strings.Clone(l.Svc), paths: map[pathKey]*pathCount{}}
 		c.hosts[hostKey{h.Host, h.Key}] = h
 	}
 	h.Requests++
