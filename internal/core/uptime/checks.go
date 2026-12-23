@@ -23,7 +23,8 @@ type Change struct {
 	Summary string
 }
 
-// Add adds a check of a URL on one of t's verified domains, made by by;
+// Add adds a check of a URL on one of t's verified domains, or under a
+// path of another service's that goes to t, made by by;
 // Added shows it.
 func (s *Service) Add(ctx context.Context, t scope.Service, by string, req apitypes.AddUptimeCheckRequest) (store.UptimeCheck, error) {
 	if t.Svc.ArchivedAt != nil {
@@ -39,7 +40,11 @@ func (s *Service) Add(ctx context.Context, t scope.Service, by string, req apity
 	if err != nil {
 		return store.UptimeCheck{}, err
 	}
-	if params.Url, err = checkURL(req.URL, t, domains); err != nil {
+	paths, err := s.paths(ctx)
+	if err != nil {
+		return store.UptimeCheck{}, err
+	}
+	if params.Url, err = checkURL(req.URL, t, domains, paths); err != nil {
 		return store.UptimeCheck{}, err
 	}
 	rows, err := s.insert(ctx, t, []store.CreateUptimeCheckParams{params})
@@ -357,7 +362,7 @@ func parseCheckURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func checkURL(raw string, t scope.Service, domains []store.Domain) (string, error) {
+func checkURL(raw string, t scope.Service, domains []store.Domain, paths hostPaths) (string, error) {
 	u, err := parseCheckURL(raw)
 	if err != nil {
 		return "", err
@@ -367,17 +372,28 @@ func checkURL(raw string, t scope.Service, domains []store.Domain) (string, erro
 
 		return "", invalid("%s isn't verified yet; add its TXT record (`dock domain show %s`), then add the check", host, host)
 	}
-	if !slices.ContainsFunc(domains, func(d store.Domain) bool { return d.Hostname == host }) {
-		if len(domains) == 0 {
-			return "", invalid("service %s has no domains; add one with `dock domain add` first", t)
-		}
-		names := make([]string, len(domains))
-		for i, d := range domains {
-			names[i] = d.Hostname
-		}
-		return "", invalid("%s is not a domain of service %s; use one of %s", host, t, strings.Join(names, ", "))
+	if slices.ContainsFunc(domains, func(d store.Domain) bool { return d.Hostname == host }) {
+		return u.String(), nil
 	}
-	return u.String(), nil
+	p, onPath := paths.answering(u)
+	if onPath && p.ServiceID == t.Svc.ID {
+		if p.Down {
+			return "", invalid("%s%s is down, as the service %s belongs to is archived", host, p.Path, host)
+		}
+		return u.String(), nil
+	}
+	names := paths.to(t.Svc.ID)
+	for _, d := range domains {
+		names = append(names, d.Hostname)
+	}
+	slices.Sort(names)
+	switch {
+	case len(names) == 0:
+		return "", invalid("service %s has no domains; add one with `dock domain add` first", t)
+	case paths.on(host, t.Svc.ID):
+		return "", invalid("%s%s doesn't go to service %s; use a URL under one of %s", host, u.Path, t, strings.Join(names, ", "))
+	}
+	return "", invalid("%s is not a domain of service %s; use one of %s", host, t, strings.Join(names, ", "))
 }
 
 // Update changes one of t's checks in place, keeping its history. The
@@ -480,14 +496,33 @@ func (s *Service) Remove(ctx context.Context, t scope.Service, id int64) (string
 
 // DropHost removes a service's checks of host, a domain it no longer has.
 func (s *Service) DropHost(ctx context.Context, serviceID int64, host string) {
+	s.drop(ctx, serviceID, func(u *url.URL) bool { return u.Hostname() == host })
+}
+
+// DropPath removes a service's checks under a path of host that no longer
+// goes to it, but those another of its paths there still takes. Call it
+// once the path is gone, and not for the domain's own service.
+func (s *Service) DropPath(ctx context.Context, serviceID int64, host, path string) {
+	paths, err := s.paths(ctx)
+	if err != nil {
+		s.d.Log.Warn("uptime: drop checks of a removed path", "domain", host, "path", path, "err", err)
+		return
+	}
+	s.drop(ctx, serviceID, func(u *url.URL) bool {
+		p, ok := paths.answering(u)
+		return u.Hostname() == host && node.PathTakes(path, u.Path) && (!ok || p.ServiceID != serviceID)
+	})
+}
+
+func (s *Service) drop(ctx context.Context, serviceID int64, stray func(*url.URL) bool) {
 	rows, err := s.d.Store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
-		s.d.Log.Warn("uptime: drop checks of a removed domain", "domain", host, "err", err)
+		s.d.Log.Warn("uptime: drop checks of a removed domain", "service", serviceID, "err", err)
 		return
 	}
 	dropped := false
 	for _, r := range rows {
-		if u, err := url.Parse(r.Url); err != nil || u.Hostname() != host {
+		if u, err := url.Parse(r.Url); err != nil || !stray(u) {
 			continue
 		}
 		if err := s.d.Store.DeleteUptimeCheck(ctx, r.ID); err != nil {

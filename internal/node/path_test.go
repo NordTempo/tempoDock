@@ -23,3 +23,11 @@ func TestNormalizePath(t *testing.T) {
 		}
 	}
 }
+
+func TestPathTakes(t *testing.T) {
+	for url, want := range map[string]bool{"/api": true, "/api/": true, "/API/users": true, "/apix": false, "/": false, "/v1/api": false, "//api/users": true, "/api/../admin": false, "/x/../api": true, "": false} {
+		if got := PathTakes("/api", url); got != want {
+			t.Errorf("PathTakes(/api, %q) = %v", url, got)
+		}
+	}
+}

@@ -56,6 +56,23 @@ FROM service_access
 CROSS JOIN domains ON domains.service_id = service_access.service_id
 WHERE domains.verified_at IS NOT NULL AND domains.redirect_to = '';
 
+-- name: ListCheckPaths :many
+-- The paths of verified domains, with the service that answers each, the
+-- domain's own, and whose protection a visitor meets: access_service is 0
+-- where neither has any. A path is down while the domain's own service is
+-- archived.
+SELECT domains.hostname, domain_paths.path, domain_paths.service_id, domains.service_id AS domain_service_id,
+  CAST(coalesce(own.service_id, home.service_id, 0) AS INTEGER) AS access_service,
+  CAST(coalesce(own.mode, home.mode, '') AS TEXT) AS mode,
+  CAST(CASE WHEN own.service_id IS NOT NULL THEN own.key ELSE home.key END AS BLOB) AS access_key,
+  CAST(services.archived_at IS NOT NULL AS BOOLEAN) AS down
+FROM domain_paths
+JOIN domains ON domains.id = domain_paths.domain_id
+JOIN services ON services.id = domains.service_id
+LEFT JOIN service_access AS own ON own.service_id = domain_paths.service_id
+LEFT JOIN service_access AS home ON home.service_id = domains.service_id
+WHERE domains.verified_at IS NOT NULL;
+
 -- name: AddUptimeProbe :exec
 -- Adds probes (total, up of them) to their check's minute row: one, or
 -- the failed ones held back until a run of failures ended.

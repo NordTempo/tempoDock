@@ -22,10 +22,11 @@ import (
 type entry struct {
 	chk store.ListUptimeScheduleRow
 
-	access    apitypes.AccessMode
-	accessKey []byte
-	interval  time.Duration
-	due       time.Time
+	access        apitypes.AccessMode
+	accessKey     []byte
+	accessService int64
+	interval      time.Duration
+	due           time.Time
 
 	retry time.Time
 }
@@ -187,6 +188,7 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 	}
 	slices.SortFunc(servers, func(a, b store.Server) int { return cmp.Compare(a.ID, b.ID) })
 	var protected map[string]store.ListProtectedDomainsRow
+	var paths hostPaths
 	if len(rows) > 0 {
 		domains, err := s.d.Store.ListProtectedDomains(ctx)
 		if err != nil {
@@ -195,6 +197,9 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 		protected = make(map[string]store.ListProtectedDomainsRow, len(domains))
 		for _, d := range domains {
 			protected[d.Hostname] = d
+		}
+		if paths, err = s.paths(ctx); err != nil {
+			return nil, nil, err
 		}
 	}
 	prev := make(map[int64]*entry, len(old))
@@ -207,8 +212,15 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 		e := &entry{chk: r, interval: time.Duration(r.IntervalS) * s.d.Second}
 
 		if u, err := url.Parse(r.Url); err == nil {
-			if d, ok := protected[u.Hostname()]; ok && d.ServiceID == r.ServiceID {
-				e.access, e.accessKey = apitypes.AccessMode(d.Mode), d.Key
+			if p, ok := paths.answering(u); ok {
+				if p.Down {
+					continue
+				}
+				if p.DomainServiceID == r.ServiceID || paths.on(u.Hostname(), r.ServiceID) {
+					e.access, e.accessKey, e.accessService = apitypes.AccessMode(p.Mode), p.AccessKey, p.AccessService
+				}
+			} else if d, ok := protected[u.Hostname()]; ok && d.ServiceID == r.ServiceID {
+				e.access, e.accessKey, e.accessService = apitypes.AccessMode(d.Mode), d.Key, d.ServiceID
 			}
 		}
 		if p, ok := prev[r.ID]; ok && p.interval == e.interval {
@@ -286,19 +298,20 @@ func (s *Service) startProbe(ctx context.Context, e *entry, servers []store.Serv
 	return true
 }
 
-// probeCookie is the session a probe of e's check carries through its
-// service's protection (ADR 0030, "Uptime probes"), made anew for each
-// probe: bound to the URL's host, a domain of that service (load), and
-// valid for a minute. Getting the key and signing take microseconds.
+// probeCookie is the session a probe of e's check carries through the
+// protection of what answers its URL (ADR 0030, "Uptime probes"), made
+// anew for each probe: bound to the URL's host, a domain of the check's
+// service or one it gets a path of (load), and valid for a minute. Getting
+// the key and signing take microseconds.
 func (s *Service) probeCookie(e *entry) (string, error) {
 	chk := e.chk
 	u, err := url.Parse(chk.Url)
 	if err != nil {
 		return "", err
 	}
-	key, err := s.d.Host.ProbeKey(chk.ServiceID, e.access, e.accessKey)
+	key, err := s.d.Host.ProbeKey(e.accessService, e.access, e.accessKey)
 	if err != nil {
-		return "", fmt.Errorf("open access key of service %d: %w", chk.ServiceID, err)
+		return "", fmt.Errorf("open access key of service %d: %w", e.accessService, err)
 	}
 	return access.ProbeCookie(key, u.Hostname(), time.Now()), nil
 }

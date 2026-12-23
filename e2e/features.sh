@@ -16,6 +16,9 @@
 #   snapshot    Postgres rows survive a snapshot restore, in place and as a
 #               new service (0047)
 #   move        an environment moves to the node and keeps serving (0015)
+#   paths       a path of a service's domain goes to another service, with
+#               and without its prefix, answers 503 while that one is
+#               stopped, and follows its environment to another server
 #   apply       dock apply --dry-run, then apply; a Compose import (0049)
 #   health      ongoing health checks restart a hung service; a node going
 #               down raises an alert and clears when it is back (0043)
@@ -448,6 +451,47 @@ scenario_move() {
 	check "dock env move --status shows the latest move" out_has "$from" dk env move "$ENV_NAME" -p $p --status
 }
 
+# paths_serve HOST: HOST's /api goes to api, without the /api in front, and
+# the rest to web.
+paths_serve() {
+	wait_for 60 body_has "$1" /api/users 'GET /users HTTP' && body_has "$1" /api/users 'X-Forwarded-Prefix: /api' && body_has "$1" / paths-web
+}
+
+scenario_paths() {
+	local p=e2e2-paths-$RUN h n from to next
+	fresh $p || return
+	from=$(env_server $p)
+	h=$(busybox_web $p web paths-web) || return
+	ensure_service $p api '{"image":"traefik/whoami:v1.11","port":80}'
+	n=$(api POST "$(svc_path $p api)/releases" '{}' | jq -r .number)
+	expect_release $p api "$n" active
+
+	check "dock domain add $h/api" dk domain add "$h/api" -s api $(pe $p)
+	check "/api/users goes to api as it was sent" wait_for 60 body_has "$h" /api/users 'GET /api/users HTTP'
+	check "/ stays with web" body_has "$h" / paths-web
+	check "/apix stays with web" code_is "$h" /apix 404
+	check "web's list shows where the path goes" out_has '/api .*goes to api' dk domain list -s web $(pe $p)
+	check "api's list shows it too" out_has "$h/api" dk domain list -s api $(pe $p)
+	check "the prefix can be removed" dk domain add "$h/api" -s api --strip-prefix $(pe $p)
+	check "api gets /users, web the rest" paths_serve "$h"
+
+	check "dock service stop" dk service stop api $(pe $p) --yes
+	check "/api answers 503 while api is stopped" wait_for 30 code_is "$h" /api/users 503
+	check "/ still answers" body_has "$h" / paths-web
+	check "dock service start" dk service start api $(pe $p)
+	check "/api is back" paths_serve "$h"
+
+	to=$(api GET /servers | jq -r --arg f "$from" '[.[] | select(.name != $f and .status == "online")][0].name')
+	check "the environment moves to $to" dk env move "$ENV_NAME" -p $p --to "$to" --yes
+	check "$h still serves both through $from" paths_serve "$h"
+	next=$(api GET "$(svc_path $p web)/domains" | jq -r --arg h "$h" '[.[] | select(.generated and .hostname != $h)][0].hostname // empty')
+	use_proxy_of $p
+	check "web's domain on $to has the path too" paths_serve "${next:-none}"
+
+	check "dock domain remove" dk domain remove "${next:-none}/api" -s api $(pe $p) --yes
+	check "/api goes to web again" wait_for 30 code_is "${next:-none}" /api/users 404
+}
+
 scenario_apply() {
 	local p=e2e2-apply-$RUN h f=$TMP/project.toml out who
 	fresh $p || return
@@ -749,7 +793,7 @@ scenario_alerts() {
 }
 
 main() {
-	local all=(predeploy stopstart stopnode run lock logs snapshot move apply health nodedown backup alerts)
+	local all=(predeploy stopstart stopnode run lock logs snapshot move paths apply health nodedown backup alerts)
 	for s in "${@:-${all[@]}}"; do
 		log "scenario $s"
 		"scenario_$s"

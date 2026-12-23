@@ -2,6 +2,7 @@ package node
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -42,4 +43,13 @@ func NormalizePath(p string) (string, error) {
 		}
 	}
 	return p, nil
+}
+
+// PathTakes reports whether a route's path (a NormalizePath one) takes a
+// request for urlPath, as Caddy matches it: that path and everything
+// under it, without regard to case, once "." and ".." and double slashes
+// are resolved.
+func PathTakes(route, urlPath string) bool {
+	rest, ok := strings.CutPrefix(strings.ToLower(path.Clean("/"+urlPath)), route)
+	return ok && (rest == "" || rest[0] == '/')
 }

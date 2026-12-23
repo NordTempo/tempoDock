@@ -456,6 +456,10 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	if err != nil {
 		return err
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, ss.project.ID)
+	if err != nil {
+		return err
+	}
 	// Dock deletes the DNS record it made for it (ADR 0036).
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.SetDomainRecordAbsent(ctx, store.SetDomainRecordAbsentParams{UpdatedAt: now(), DomainID: &d.ID}); err != nil {
@@ -476,6 +480,11 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	}
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
 	c.uptime.DropHost(ctx, ss.svc.ID, host)
+	for _, p := range paths {
+		if p.Hostname == host && p.DomainServiceID == ss.svc.ID && p.ServiceID != ss.svc.ID {
+			c.uptime.DropHost(ctx, p.ServiceID, host)
+		}
+	}
 	dom := c.toDomain(ss, d, nil, serverIngress{})
 	c.checksMu.Lock()
 	delete(c.checks, d.ID)
