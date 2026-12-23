@@ -122,6 +122,7 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerCLILogin(s, a)
 	registerProjects(s, a)
 	registerLocks(s, a)
+	registerOrgEnvironments(s, a)
 	registerSleep(s, a)
 	registerRequests(s, a)
 	registerPreviews(s, a)

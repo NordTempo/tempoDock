@@ -74,6 +74,9 @@ func createOrgTx(ctx context.Context, q *store.Queries, slug, name string) (stor
 	if err != nil {
 		return org, err
 	}
+	if err := q.SeedOrgEnvironments(ctx, org.ID); err != nil {
+		return org, err
+	}
 	return org, seedGroups(ctx, q, org.ID)
 }
 

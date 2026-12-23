@@ -287,7 +287,8 @@ func (a Actor) readsServerStats() bool { return a.readsPlatform() }
 // seesServers reports whether the actor may see which servers exist:
 // their names, addresses and facts. Servers are the platform's, so only
 // operators do (ADR 0062); org members see whether their environment's
-// server is reachable, never which one it is.
+// server is reachable, never which one it is. An org's admins get the
+// names of the ones it may use from ListOrgEnvironments alone.
 func (a Actor) seesServers() bool { return a.readsPlatform() }
 
 func (a Actor) serverName(name string) string {

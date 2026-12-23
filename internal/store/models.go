@@ -873,6 +873,18 @@ type Org struct {
 	PhonesChannelAdded bool
 }
 
+type OrgEnvironment struct {
+	OrgID     int64
+	Name      string
+	AnyServer bool
+}
+
+type OrgEnvironmentServer struct {
+	OrgID    int64
+	Name     string
+	ServerID int64
+}
+
 type OrgInvite struct {
 	ID         int64
 	OrgID      int64
@@ -1158,6 +1170,7 @@ type Server struct {
 	BuildsPreviews       bool
 	BuildsLimited        bool
 	Shell                bool
+	AllOrgs              bool
 }
 
 type ServerDrain struct {
@@ -1188,6 +1201,11 @@ type ServerForward struct {
 	ServiceID int64
 	MoveID    int64
 	CreatedAt time.Time
+}
+
+type ServerOrg struct {
+	ServerID int64
+	OrgID    int64
 }
 
 type ServerStat struct {

@@ -44,6 +44,39 @@ dock environment clone staging staging-2 --server homelab-2
 When no server can take an environment, creating it fails and names the
 servers that accept the kind and why each is out (offline or disabled).
 
+### Which servers an environment runs on
+
+An organization can name the servers each of its environments runs on.
+Its admins see the servers it may use (their names, and whether they are
+online), and choose among them:
+
+```sh
+dock org environment list
+dock org environment set production --server tools-1
+dock org environment set staging --server lab-1 --server lab-2
+dock org environment set previews --any-server        # previews of pull requests
+```
+
+New environments with that name then go only to those servers: where the
+project already runs, or else to the one with the most free memory. The
+servers still have to accept the environment's kind and take new
+placements. When none of them can, creating it is refused. Environments
+that exist stay where they are. An environment on any server, and one the
+organization hasn't listed, is placed by its kind as above. A pin, and a
+server an operator names, come before the list.
+
+Every organization may use every server until an operator says which may:
+
+```sh
+dock server update tools-1 --allow-org tools          # only this one; repeat it for more
+dock server update tools-1 --allow-every-org
+```
+
+An organization that no longer may use a server keeps what it runs there,
+but its environments no longer list it, its projects' pins to it end, and
+nothing new of the organization's goes or moves there. A move already
+running finishes.
+
 ## Moving environments and draining a server
 
 An environment moves to another server with its volumes, snapshots and

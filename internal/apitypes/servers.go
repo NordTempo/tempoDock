@@ -34,4 +34,9 @@ type UpdateServerRequest struct {
 	// Shell turns root shells on the server on or off for operators;
 	// off ends the ones open there.
 	Shell *bool `json:"shell,omitempty"`
+	// Orgs limits the server to the organizations with these slugs, none
+	// when empty; AllOrgs opens it to every one. What an organization
+	// runs there stays when it no longer may use it.
+	Orgs    *[]string `json:"orgs,omitempty"`
+	AllOrgs *bool     `json:"all_orgs,omitempty"`
 }

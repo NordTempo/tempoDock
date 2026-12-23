@@ -370,12 +370,11 @@ func unchangedSince(ctx context.Context, q *store.Queries, es envScope, svcs []m
 }
 
 func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Server) ([]movingService, node.Runtime, node.Runtime, error) {
-	kind := apitypes.EnvironmentKind(es.env.Kind)
-	switch {
-	case to.ID == from.ID:
+	if to.ID == from.ID {
 		return nil, nil, nil, invalid("%s is on server %s already", es, to.Name)
-	case !acceptsKind(to, kind):
-		return nil, nil, nil, invalid("server %s doesn't accept %s environments; allow them with `dock server update %s --%s`", to.Name, kindWords(kind), to.Name, kindWords(kind))
+	}
+	if err := canRunOn(ctx, c.store.Queries, es.project.OrgID, to, apitypes.EnvironmentKind(es.env.Kind)); err != nil {
+		return nil, nil, nil, err
 	}
 	src, dst := c.connected(from.ID), c.connected(to.ID)
 	for _, s := range []struct {

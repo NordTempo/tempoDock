@@ -131,7 +131,7 @@ DELETE FROM volume_snapshots WHERE server_id = +?;
 -- The environments on a server a drain moves, with their project and
 -- org, in the order it moves them: by org, project, kind and name.
 SELECT environments.id, environments.name, environments.kind, environments.project_id,
-       projects.name AS project_name, orgs.slug AS org_slug
+       projects.name AS project_name, projects.org_id, orgs.slug AS org_slug
 FROM environments
 JOIN projects ON projects.id = environments.project_id
 JOIN orgs ON orgs.id = projects.org_id

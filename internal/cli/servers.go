@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -376,6 +377,13 @@ func accepts(s apitypes.Server) string {
 	return out
 }
 
+func serverOrgs(s apitypes.Server) string {
+	if s.AllOrgs {
+		return "every one"
+	}
+	return cmp.Or(strings.Join(s.Orgs, ", "), "none")
+}
+
 func reserved(s apitypes.Server) string {
 	if s.MemoryBytes == 0 {
 		return bytesize(s.ReservedMemoryBytes) + " of ?"
@@ -400,6 +408,7 @@ func newServerShowCmd(g *globals) *cobra.Command {
 			return g.io.Print(d, func() error {
 				sv := d.Server
 				_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s\naccepts %s\nmemory reserved %s\n", sv.Name, serverStatus(sv), dash(sv.Version), accepts(sv), reserved(sv))
+				_, _ = fmt.Fprintf(g.io.Out, "organizations %s\n", serverOrgs(sv))
 				switched := ""
 				if sv.ThroughTunnel {
 					switched = ", installed direct (dock server update --no-tunnel goes back)"
@@ -442,6 +451,8 @@ func newServerUpdateCmd(g *globals) *cobra.Command {
 	var prod, noProd, nonProd, noNonProd, disable, enable, builder, noBuilder, tunnel, noTunnel, shell, noShell bool
 	var baseDomain, buildKinds, scanKinds string
 	var parallel int
+	var orgs []string
+	var allOrgs bool
 	cmd := &cobra.Command{
 		Use:   "update <name>",
 		Short: "Change what a server accepts, builds and scans, its base domain, ingress and shell (admin)",
@@ -479,14 +490,20 @@ until they point there too. --no-tunnel goes back.
 
 --shell lets operators open a root shell on the server from the console and
 with ` + "`dock server shell`" + `; every server starts with it off. --no-shell
-turns it off again and ends the shells open there.`,
+turns it off again and ends the shells open there.
+
+Every organization may use a server until --allow-org names the ones that
+may (repeat it; the list replaces the last one). An organization that no
+longer may keeps what it runs there, but nothing new goes there and its
+environments no longer list the server. --allow-every-org opens it again.`,
 		Example: `  dock server update homelab --non-production --no-production
   dock server update homelab --builds all --base-domain example-apps.dev
   dock server update homelab --scans all
   dock server update homelab --parallel-builds 3
   dock server update homelab --tunnel
   dock server update homelab --shell
-  dock server update vps-2 --disable-placement`,
+  dock server update vps-2 --disable-placement
+  dock server update tools-1 --allow-org tools`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var req apitypes.UpdateServerRequest
@@ -536,8 +553,14 @@ turns it off again and ends the shells open there.`,
 				}
 				req.ParallelBuilds = &parallel
 			}
+			if cmd.Flags().Changed("allow-org") {
+				req.Orgs = &orgs
+			}
+			if allOrgs {
+				req.AllOrgs = &allOrgs
+			}
 			if req == (apitypes.UpdateServerRequest{}) {
-				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel, --no-tunnel, --shell or --no-shell.")
+				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel, --no-tunnel, --shell, --no-shell, --allow-org or --allow-every-org.")
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -581,6 +604,9 @@ turns it off again and ends the shells open there.`,
 	f.BoolVar(&noTunnel, "no-tunnel", false, "serve on its public IP again (domains added from Cloudflare stay on the tunnel)")
 	f.BoolVar(&shell, "shell", false, "let operators open a root shell here (dock server shell)")
 	f.BoolVar(&noShell, "no-shell", false, "stop root shells here, ending the open ones")
+	f.StringSliceVar(&orgs, "allow-org", nil, "only let these organizations use the server (repeatable, by slug)")
+	f.BoolVar(&allOrgs, "allow-every-org", false, "let every organization use the server")
+	cmd.MarkFlagsMutuallyExclusive("allow-org", "allow-every-org")
 	return cmd
 }
 

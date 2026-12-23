@@ -48,7 +48,8 @@ UPDATE servers SET memory_bytes = ? WHERE id = +? AND memory_bytes != +?;
 -- query: memory reserved by its live services (their limit, or
 -- default_memory_mb without one) and how many live projects are placed on
 -- it. environments and projects count what is live there now: archived
--- environments (closed previews) and archived projects aren't.
+-- environments (closed previews) and archived projects aren't. orgs is the
+-- slugs of the organizations the server is limited to, comma-separated.
 -- name: ListServerLoads :many
 SELECT
     sqlc.embed(servers),
@@ -63,7 +64,9 @@ SELECT
      WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS projects,
     CAST((SELECT count(*)
      FROM environments e JOIN projects p ON p.id = e.project_id
-     WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments
+     WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments,
+    CAST((SELECT coalesce(group_concat(o.slug), '') FROM server_orgs so JOIN orgs o ON o.id = so.org_id
+     WHERE so.server_id = servers.id) AS TEXT) AS orgs
 FROM servers ORDER BY servers.id;
 
 -- name: GetPlacement :one
