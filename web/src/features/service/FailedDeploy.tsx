@@ -60,7 +60,7 @@ function Heading({
       </h2>
       <span className="text-xs text-mut">{ago(failed.created_at)}</span>
       <Link
-        to="/$org/$project/$environment/$service/history/$number"
+        to="/$org/$project/$environment/$service/releases/$number"
         params={{ org, ...ref, number: String(failed.number) }}
         className="ml-auto text-xs text-mut hover:text-fg"
       >

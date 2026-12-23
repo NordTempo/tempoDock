@@ -150,7 +150,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
   },
 
   async "run-command"(page) {
-    await open(page, "/acme/shop/production/db/jobs");
+    await open(page, "/acme/shop/production/db/run");
     await page.fill(field("Command"), "echo flows");
     await page.click(button("Run"));
     await until("the command ran", async () => {

@@ -63,7 +63,7 @@ type ConnectResult = Schemas["GitConnectResult"];
  * repository is the source), the build, previews (ADR 0077) and commit
  * statuses. Unconnected, the image and a Repository row that connects
  * one. Changing the source needs deploy; previews need admin. Others see
- * it read-only. What pushes did is on History (LastPush), and deploying
+ * it read-only. What pushes did is on Releases (LastPush), and deploying
  * a commit is in the header's Deploy.
  */
 export function SourceSection({
@@ -1018,7 +1018,7 @@ function SourceEdit({
 /**
  * What GitHub's last push did (deployed, ignored and why) and a commit
  * queued behind the deploy in flight, for a service connected to a
- * repository: a line on History, since it is a record, not a setting.
+ * repository: a line on Releases, since it is a record, not a setting.
  * Nothing until a push arrives.
  */
 export function LastPush({ serviceRef: ref }: { serviceRef: ServiceRef }) {

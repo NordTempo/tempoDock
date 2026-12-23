@@ -9,8 +9,7 @@ function check(ok: boolean, message: string) {
 
 // Which tabs a service has decides the palette's "Logs · api" commands.
 type Shape = Parameters<typeof tabsFor>[0] & Parameters<typeof viewsFor>[0];
-const labels = (view: Shape, canShell = false) =>
-  tabsFor(view, canShell).map((t) => t.label);
+const labels = (view: Shape) => tabsFor(view).map((t) => t.label);
 const views = (view: Shape) => viewsFor(view).map((v) => v.label);
 const app = {
   service: { image: "nginx", stateful: false },
@@ -25,8 +24,8 @@ check(
   "an app without a domain has no Data tab and no Requests in Monitor",
 );
 check(
-  labels(app).includes("Variables") && labels(app).includes("Jobs"),
-  "every service has Variables and Jobs",
+  labels(app).includes("Variables") && labels(app).includes("Run"),
+  "every service has Variables and Run",
 );
 check(
   labels(db).includes("Data") &&
@@ -35,11 +34,7 @@ check(
   "a database with a domain has Data, Settings and Errors in Monitor",
 );
 check(
-  !labels(app).includes("Shell") && labels(app, true).includes("Shell"),
-  "Shell only for those who may open one",
-);
-check(
-  tabsFor(app, true).every((t) => t.to.startsWith("/$org/")),
+  tabsFor(app).every((t) => t.to.startsWith("/$org/")),
   "every tab route is under the organization",
 );
 

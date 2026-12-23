@@ -6,22 +6,19 @@ import { Menu } from "./kit";
 /**
  * The bar along the top of everything inside a project: where you are
  * (`path`, Crumbs with a Slash between them), the pages there (`tabs`,
- * links; `more`, a Menu of those used less) and the actions. `label`
- * names the pages. One row on a wide window, where actions that don't fit
- * go under it; else the pages get a row of their own, which scrolls
- * sideways to the page you're on.
+ * links) and the actions. `label` names the pages. One row on a wide
+ * window, where actions that don't fit go under it; else the pages get a
+ * row of their own, which scrolls sideways to the page you're on.
  */
 export function PathBar({
   path,
   label,
   tabs,
-  more,
   actions,
 }: {
   path: ReactNode;
   label: string;
   tabs: ReactNode;
-  more?: ReactNode;
   actions?: ReactNode;
 }) {
   const at = useRouterState({ select: (s) => s.location.pathname });
@@ -49,7 +46,6 @@ export function PathBar({
           >
             {tabs}
           </div>
-          {more}
         </nav>
         {actions}
       </div>

@@ -58,7 +58,7 @@ dock traces --errors --route /orders         # what failed
 dock traces show 4f2a9c1e…                   # one trace as a tree of its spans
 ```
 
-In the UI, a service's **More** menu has **Traces**: a trace opens
+In the UI, a service's **Monitor** has **Traces**: a trace opens
 its spans in place, and "Open full trace" gives it a page of its own. A failed
 release's diagnosis links to the request that failed, and an error from a
 service's logs links to its latest trace when the app sends the same
@@ -71,7 +71,7 @@ Agents get the same through MCP: `traces`, which with `trace` reads one.
 The same SDKs send their metrics to Dock too, when the service sets no
 OTLP exporter of its own: the runtime's (heap, garbage collection, the
 event loop, goroutines), the libraries' (a database pool's connections)
-and your own counters and histograms. **More**, **Resources**
+and your own counters and histograms. **Resources** on **Monitor**
 shows them below the service's CPU and memory, as charts:
 
 - Until someone pins charts, Dock shows its own: the runtime metrics a

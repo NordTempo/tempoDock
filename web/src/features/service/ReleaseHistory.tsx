@@ -12,8 +12,8 @@ const MAX = 100;
 
 /**
  * The release history with rollback and diff: the newest 5, the 20 the
- * service's release query holds on request, then up to 100 (History).
- * `short`, on the Overview: the newest 3 and the way to History, and
+ * service's release query holds on request, then up to 100 (Releases).
+ * `short`, on the Overview: the newest 3 and the way to all of them, and
  * nothing before the first release.
  */
 export function ReleaseHistory({
@@ -45,11 +45,11 @@ export function ReleaseHistory({
         right={
           short && (
             <Link
-              to="/$org/$project/$environment/$service/history"
+              to="/$org/$project/$environment/$service/releases"
               params={{ org, ...ref }}
               className="inline-flex min-h-[24px] items-center gap-1.5 hover:text-fg"
             >
-              History <kbd>G H</kbd>
+              Show all <kbd>G H</kbd>
             </Link>
           )
         }

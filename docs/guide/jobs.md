@@ -26,5 +26,5 @@ read in the job's timezone (default UTC).
 | Who | Scope `deploy` to set, remove or run one; a locked environment refuses tokens, but its schedules keep running |
 
 Jobs can live in `dock.toml` as `[[jobs]]` ([reference](../dock-toml.md));
-they follow the active release. The service's Jobs tab edits them in the
+they follow the active release. The service's Run tab edits them in the
 UI, and agents have `list_jobs` (with `job`, its runs), `set_job`, `run_job` and `remove_job`.

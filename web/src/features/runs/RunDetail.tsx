@@ -26,7 +26,7 @@ const shellSafe = /^[\w@%+=:,./-]+$/;
 export const quote = (command: string) =>
   shellSafe.test(command) ? command : `'${command.replaceAll("'", `'\\''`)}'`;
 
-/** A run's status as the Jobs tab shows it. */
+/** A run's status as the Run tab shows it. */
 export const runStates: Record<CommandRun["status"], State> = {
   running: { tone: "prog", glyph: "◐", label: "running" },
   succeeded: { tone: "ok", glyph: "●", label: "succeeded" },

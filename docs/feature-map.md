@@ -11,7 +11,7 @@ findings and an outline; without --check, screenshots;
 then the feature folders it uses. --check fills in the seed's
 `$org`, `$project`, `$environment` and `$service`; give any other
 parameter a real value, as in
-`--check '/$org/$project/$environment/$service/history/3'`.
+`--check '/$org/$project/$environment/$service/releases/3'`.
 
 ## Pages
 
@@ -23,18 +23,17 @@ parameter a real value, as in
 | Overview | `/$org/$project/$environment/$service` | service | Services and settings | routes/_app.$org.$project.$environment.$service.tsx, features/backups, features/deploy, features/monitor, features/overview, features/service | `dock release cancel -s {service} -e {env}`, `dock service stop {service} -e {env}` |
 | analytics | `/$org/$project/$environment/$service/analytics` | service | Services and settings | routes/_app.$org.$project.$environment.$service.analytics.tsx, features/analytics |  |
 | Data | `/$org/$project/$environment/$service/data` | service | Databases and Data | routes/_app.$org.$project.$environment.$service.data.tsx, features/backups, features/connect, features/data | `dock db tables -s {service} -e {env}`, `dock db query 'select count(*) from users' -s {service} -e {env}` |
-| History | `/$org/$project/$environment/$service/history` | service | Deploying | routes/_app.$org.$project.$environment.$service.history.index.tsx, features/audit, features/git, features/service | `dock rollback -s {service} -e {env}`, `dock diagnose -s {service} -e {env}` |
-| history › one | `/$org/$project/$environment/$service/history/$number` | service | Deploying | routes/_app.$org.$project.$environment.$service.history.$number.tsx, features/deploy, features/git, features/images, features/servers, features/service |  |
-| Jobs | `/$org/$project/$environment/$service/jobs` | service | Jobs | routes/_app.$org.$project.$environment.$service.jobs.tsx, features/jobs, features/runs | `dock run -s {service} -e {env} -- npm run migrate`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock runs -s {service} -e {env}` |
-| Logs | `/$org/$project/$environment/$service/monitor` | service | Logs | routes/_app.$org.$project.$environment.$service.monitor.tsx, features/monitor, features/service, features/stats | `dock logs -s {service} -e {env} --follow` |
+| Logs | `/$org/$project/$environment/$service/monitor` | service | Logs | routes/_app.$org.$project.$environment.$service.monitor.tsx, features/errors, features/monitor, features/service, features/stats | `dock logs -s {service} -e {env} --follow` |
 | Errors | `/$org/$project/$environment/$service/monitor/errors` | service | Errors | routes/_app.$org.$project.$environment.$service.monitor.errors.tsx, features/errors, features/monitor | `dock errors -p {project} -e {env} -s {service}` |
 | Requests | `/$org/$project/$environment/$service/monitor/requests` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.requests.tsx, features/monitor, features/stats | `dock traffic -s {service} -e {env}` |
 | Resources | `/$org/$project/$environment/$service/monitor/resources` | service | Resources and metrics | routes/_app.$org.$project.$environment.$service.monitor.resources.tsx, features/appmetrics, features/monitor, features/service, features/stats, features/uptime | `dock metrics -s {service} -e {env}` |
 | Traces | `/$org/$project/$environment/$service/monitor/traces` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.traces.index.tsx, features/monitor, features/traces | `dock traces --slowest -s {service} -e {env}` |
 | monitor › traces › one | `/$org/$project/$environment/$service/monitor/traces/$trace` | service | Requests and traces | routes/_app.$org.$project.$environment.$service.monitor.traces.$trace.tsx, features/traces |  |
+| Releases | `/$org/$project/$environment/$service/releases` | service | Deploying | routes/_app.$org.$project.$environment.$service.releases.index.tsx, features/audit, features/git, features/service | `dock rollback -s {service} -e {env}`, `dock diagnose -s {service} -e {env}` |
+| releases › one | `/$org/$project/$environment/$service/releases/$number` | service | Deploying | routes/_app.$org.$project.$environment.$service.releases.$number.tsx, features/deploy, features/git, features/images, features/servers, features/service |  |
 | requests › visitors | `/$org/$project/$environment/$service/requests/visitors` | service | Services and settings | routes/_app.$org.$project.$environment.$service.requests.visitors.tsx, features/analytics |  |
+| Run | `/$org/$project/$environment/$service/run` | service | Jobs | routes/_app.$org.$project.$environment.$service.run.tsx, features/jobs, features/runs, features/shell | `dock run -s {service} -e {env} -- npm run migrate`, `dock exec -s {service} -e {env}`, `dock job set nightly -s {service} -e {env} --schedule '0 3 * * *' -- npm run report`, `dock runs -s {service} -e {env}` |
 | Settings | `/$org/$project/$environment/$service/settings` | service | Services and settings | routes/_app.$org.$project.$environment.$service.settings.tsx, features/analytics, features/backups, features/settings, features/uptime | `dock git connect acme/web -s {service} -e {env}`, `dock service update {service} --health-check-path /healthz -e {env}`, `dock volume add data /var/lib/app -s {service} -e {env}`, `dock service update {service} --cpus 0.5 --memory 512 -e {env}` |
-| Shell | `/$org/$project/$environment/$service/shell` | service | Jobs | routes/_app.$org.$project.$environment.$service.shell.tsx, features/shell | `dock exec -s {service} -e {env}` |
 | Variables | `/$org/$project/$environment/$service/variables` | service | Variables | routes/_app.$org.$project.$environment.$service.variables.tsx, features/variables | `dock env set KEY=value -s {service} -e {env}` |
 | Compare | `/$org/$project/compare` | project | Deploying | routes/_app.$org.$project.compare.tsx, features/overview, features/servers, features/service |  |
 | settings | `/$org/$project/settings` | project | Services and settings | routes/_app.$org.$project.settings.tsx, features/apply, features/compose, features/create, features/logdrains, features/move, features/overview, features/previews, features/templates, features/variables |  |
@@ -122,22 +121,23 @@ Routes that only redirect, so old links keep working.
 | --- | --- |
 | `/` | `/$org` |
 | `/$org/$project/$environment/$service/analytics/$` | `/$org/$project/$environment/$service/monitor/errors` |
-| `/$org/$project/$environment/$service/audit` | `/$org/$project/$environment/$service/history#activity` |
+| `/$org/$project/$environment/$service/audit` | `/$org/$project/$environment/$service/releases#activity` |
 | `/$org/$project/$environment/$service/backups` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/build` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/domains` | `/$org/$project/$environment/$service/settings#domains` |
 | `/$org/$project/$environment/$service/errors` | `/$org/$project/$environment/$service/monitor/errors` |
+| `/$org/$project/$environment/$service/history` | `/$org/$project/$environment/$service/releases` |
+| `/$org/$project/$environment/$service/history/$number` | `/$org/$project/$environment/$service/releases/$number` |
+| `/$org/$project/$environment/$service/jobs` | `/$org/$project/$environment/$service/run` |
 | `/$org/$project/$environment/$service/logs` | `/$org/$project/$environment/$service/monitor` |
 | `/$org/$project/$environment/$service/metrics` | `/$org/$project/$environment/$service/monitor/resources` |
-| `/$org/$project/$environment/$service/releases` | `/$org/$project/$environment/$service/history` |
-| `/$org/$project/$environment/$service/releases/$number` | `/$org/$project/$environment/$service/history/$number` |
 | `/$org/$project/$environment/$service/requests` | `/$org/$project/$environment/$service/monitor/requests` |
 | `/$org/$project/$environment/$service/requests/traces` | `/$org/$project/$environment/$service/monitor/traces` |
 | `/$org/$project/$environment/$service/requests/traces/$trace` | `/$org/$project/$environment/$service/monitor/traces/$trace` |
 | `/$org/$project/$environment/$service/resources` | `/$org/$project/$environment/$service/monitor/resources` |
-| `/$org/$project/$environment/$service/run` | `/$org/$project/$environment/$service/jobs#run` |
 | `/$org/$project/$environment/$service/settings/backups` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/settings/domains` | `/$org/$project/$environment/$service/settings#domains` |
+| `/$org/$project/$environment/$service/shell` | `/$org/$project/$environment/$service/run` |
 | `/$org/$project/$environment/$service/traffic` | `/$org/$project/$environment/$service/monitor/requests` |
 | `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/monitor/resources#uptime` |
 | `/$org/$project/project-settings` | `/$org/$project/settings` |
@@ -188,7 +188,7 @@ No route of their own: an `open*` function shows them over the page.
 | Opens | Function | Opened from |
 | --- | --- | --- |
 | Opens a create dialog. | `openCreate` in features/create/open.tsx | features/overview/EnvironmentSection.tsx, features/overview/ProjectHeader.tsx, features/overview/ProjectView.tsx, routes/_app.$org.index.tsx, shell/Sidebar.tsx, shell/commands.ts |
-| Opens the Deploy window for a service; each call opens a fresh one. | `openDeploy` in features/deploy/start.tsx | features/images/VulnRow.tsx, features/service/FixAndDeploy.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.$project.$environment.$service.history.$number.tsx, routes/_app.$org.$project.$environment.$service.tsx, routes/_app.$org.images.$id.tsx, shell/commands.ts |
+| Opens the Deploy window for a service; each call opens a fresh one. | `openDeploy` in features/deploy/start.tsx | features/images/VulnRow.tsx, features/service/FixAndDeploy.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.$project.$environment.$service.releases.$number.tsx, routes/_app.$org.$project.$environment.$service.tsx, routes/_app.$org.images.$id.tsx, shell/commands.ts |
 | Opens help on `topic`, or on the current page's topic. | `openHelp` in features/help/open.tsx | features/connect/ConnectHint.tsx, features/help/HelpPanel.tsx, features/variables/ApplyBox.tsx, shell/Sidebar.tsx, shell/commands.ts, shell/palette.tsx |
 | Opens the queue's panel, closing help's. | `openQueue` in features/queue/open.tsx | shell/commands.ts |
 | Opens the confirm for a palette action; its code loads on first use. | `openConfirm` in shell/confirmHost.tsx | shell/commands.ts |

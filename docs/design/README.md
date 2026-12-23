@@ -130,8 +130,9 @@ it on its own, from when it also shipped as a standalone server.
 - **The path bar.** Everything inside a project has one bar along the top
   (`ui/PathBar.tsx`): `project / service / environment`, each part a switch
   (the last two keep the page and Monitor's time), then the pages there,
-  then the actions. A project's bar has the environment only on Activity. A service's pages used less sit under More (`serviceBar` in
-  `features/service/tabs.ts`). Under 1320px the pages get their own row.
+  then the actions. A project's bar has the environment only on Activity.
+  A service's are in `features/service/tabs.ts`, every one of them a tab.
+  Under 1320px the pages get their own row.
 - **Help.** `?` (the key, or Help in the account menu) opens a panel at the
   right edge, beside the page, on the topic for where you are: one line
   on what it is, the things to do there with their `dock` commands, what
@@ -144,7 +145,7 @@ it on its own, from when it also shipped as a standalone server.
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
-  one order: operate, run, connect, then archive or delete in red. In a
+  one order: operate, connect, then archive or delete in red. In a
   project the header is the path bar. Settings is the last page in it.
 - **Phones.** The header and tabs scroll away with the page. A table keeps
   the columns that tell its rows apart and moves the rest under them;
@@ -169,14 +170,15 @@ it on its own, from when it also shipped as a standalone server.
   and Settings are pages under it; an environment's address
   (`/org/project/env`) is the project's page with it open. A
   service's pages are in `web/src/features/service/tabs.ts`. Uptime checks
-  are set up in Settings. Jobs is one-off commands and scheduled jobs;
-  History is releases and activity, and a release opens under it.
+  are set up in Settings. Releases is releases and activity, and a release
+  opens under it; Run is one-off commands, scheduled jobs and a shell in
+  the running container.
 - **Monitor.** The service's signals stacked on one time axis (requests,
   failed, response time, CPU), a line through all of them where each
-  release went live. Logs, Requests, Traces, Errors and Resources share
-  it, each a page of the service with what explains a bump under it.
-  The range and the stretch picked on the charts hold for
-  every view and are in the address.
+  release went live. Under it a row of views, each with what explains a
+  bump: Logs, Requests, Traces, Errors and Resources (Logs and Resources
+  without a domain). The tab counts the open errors. The range and the
+  stretch picked on the charts hold for every view and are in the address.
 - **Settings**. A service's Settings is one page, its sections listed
   on the left (sticky, the one in view marked, a dot where changes wait
   for Apply) and one column of rows (860px at most, so a value
@@ -185,7 +187,7 @@ it on its own, from when it also shipped as a standalone server.
   uptime, Domains, Backups, Archive (`SettingsSection` in
   `ui/sections.tsx`). Source is one "Deploys from" row (repository ·
   branch · path) when it has a repository; what pushes did is on
-  History, deploying a commit is in the header's Deploy. The
+  Releases, deploying a commit is in the header's Deploy. The
   organization's Settings lists its pages on the left, and so does a
   project's: the project itself (Name, New environments, Config file,
   Archive), then each environment (Shared variables, Server, Compose,
@@ -201,8 +203,7 @@ it on its own, from when it also shipped as a standalone server.
   the service in the middle of its domains and the services it is
   connected to (two lists on a phone) beside facts (each a row into its
   home in Settings or Monitor), the deploy in flight, the three newest
-  releases. All
-  releases are on History; Connect from your machine is in the header's
+  releases. All of them are on Releases; Connect from your machine is in the header's
   `···`.
 - **Width.** Every page sits in one centered column, at most 1400px
   (`max-w-page`); the bars over it span the pane with their content in

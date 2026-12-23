@@ -1,6 +1,6 @@
 /**
  * Writes docs/feature-map.md: Dock's UI features in the words people use
- * ("the Shell tab", "Builders", "the queue panel") mapped to routes, code
+ * ("the Run tab", "Builders", "the queue panel") mapped to routes, code
  * and `dock` commands, so an agent asked about one needs no guessing.
  * Everything comes from what the UI already declares: the route tree
  * (routeTree.gen.ts), help's topics, places and topic-per-route
@@ -118,7 +118,9 @@ const cliAt = new Map<string, string[]>();
 for (const id of topicIds) {
   for (const row of topics[id].do) {
     if (!row.at || !row.cli) continue;
-    const at = placeRoute(row.at);
+    const to = placeRoute(row.at);
+    const there = routes.filter((r) => r.path === to);
+    const at = (there.every((r) => r.redirect) && there[0]?.redirect) || to;
     const here = cliAt.get(at) ?? [];
     if (!here.includes(row.cli)) cliAt.set(at, [...here, row.cli]);
   }
@@ -162,7 +164,7 @@ const lines: string[] = [
   "then the feature folders it uses. --check fills in the seed's",
   "`$org`, `$project`, `$environment` and `$service`; give any other",
   "parameter a real value, as in",
-  "`--check '/$org/$project/$environment/$service/history/3'`.",
+  "`--check '/$org/$project/$environment/$service/releases/3'`.",
   "",
   "## Pages",
   "",

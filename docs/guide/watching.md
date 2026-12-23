@@ -6,17 +6,18 @@ something breaks. Traces and app metrics have their own page,
 
 ## Monitor
 
-A service's Logs, Requests, Errors, Traces and Resources pages (the last
-two under **More**) have its signals above them, on one time axis: requests,
+A service's **Monitor** tab has its signals on one time axis: requests,
 the share that failed (5xx), response time and CPU, or CPU and memory for
 a service with no domain. A line through them marks where each release
 went live, so a change in the numbers lines up with its cause.
 
 Drag over the charts to pick a time, or click a release's name for the
 time around it. With the keyboard, the arrows read a moment, and Shift
-with the arrows, then Enter, picks a stretch. Under the charts, **Logs**,
-**Requests**, **Traces** and **Errors** then show only that time, and the
-address keeps it, so a link opens the same view.
+with the arrows, then Enter, picks a stretch. The views under the charts,
+**Logs**, **Requests**, **Traces**, **Errors** and **Resources**, then show
+only that time (app metrics keep the whole range), and the address keeps
+it, so a link opens the same view. A service with no domain has Logs and
+Resources.
 
 The Overview has the same signals, each compared with before the newest
 release. When over 1% of requests fail since a release went live, and at
@@ -25,11 +26,10 @@ path that fails most and a rollback to the release before.
 
 ## Logs
 
-A service's **Logs** page follows its output
-live: stdout and stderr, with
-error lines marked. Pick a release to read an older one: when Dock
-replaces or removes a container it keeps its log, up to 64 MB per
-service (compressed) and 30 days.
+**Monitor** opens on **Logs**, which follows the service's output live:
+stdout and stderr, with error lines marked. Pick a release to read an
+older one: when Dock replaces or removes a container it keeps its log, up
+to 64 MB per service (compressed) and 30 days.
 
 ```sh
 dock logs -s web --follow                  # live, on to each new release

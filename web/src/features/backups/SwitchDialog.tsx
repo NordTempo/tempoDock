@@ -52,7 +52,7 @@ export default function SwitchDialog({
               <li key={r.service}>
                 {r.service}{" "}
                 <Link
-                  to="/$org/$project/$environment/$service/history/$number"
+                  to="/$org/$project/$environment/$service/releases/$number"
                   params={{
                     org,
                     project: ref.project,

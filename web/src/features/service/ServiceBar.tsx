@@ -1,47 +1,45 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import {
   serviceRef as refOf,
   useEnvironment,
   useProjectOverview,
   useService,
-  useSession,
   useWhyNot,
-  whyNot,
 } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
-import { Icon } from "../../ui/icons";
-import { Menu, menuItem, StateText } from "../../ui/kit";
+import { menuItem, StateText } from "../../ui/kit";
 import { Crumb, PathBar, Slash } from "../../ui/PathBar";
 import { serviceState, type Tone, toneText } from "../../ui/status";
 import { useErrorCount } from "../errors/data";
 import { viewsFor } from "../monitor/views";
 import { EnvironmentSwitch, ProjectSwitch } from "../overview/PathCrumbs";
+import { ErrorCount, Warning } from "./Marks";
 import { Actions } from "./ServiceHeader";
 import { useTabMarks } from "./tabMarks";
-import { type ServicePlace, samePlace, serviceBar, tabsFor } from "./tabs";
+import { samePlace, shellPlace, tabsFor } from "./tabs";
 import { useServicePlace } from "./useServicePlace";
 
 /**
  * A service's bar: project / service / environment, each a switch, its
- * pages (the ones used less under More) and its actions. G then a letter
- * opens a page, S its Settings.
+ * tabs and its actions. G then a letter opens a tab, a view of Monitor or
+ * the shell, S its Settings.
  */
 export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const view = useService(ref);
   const navigate = useNavigate();
   const canShell = useWhyNot("admin", ref) === undefined;
-  const open = ({ to }: ServicePlace) =>
-    navigate({ to, params: { org, ...ref } });
+  const tabs = tabsFor(view);
   useShortcuts([
-    ...[...tabsFor(view, canShell), ...viewsFor(view)].map((place) => ({
-      key: place.key,
-      label: place.label.toLowerCase(),
-      run: () => open(place),
-    })),
+    ...[...tabs, ...viewsFor(view), ...(canShell ? [shellPlace] : [])].map(
+      ({ key, label, to }) => ({
+        key,
+        label: label.toLowerCase(),
+        run: () => navigate({ to, params: { org, ...ref } }),
+      }),
+    ),
     {
       key: "s",
       label: "settings",
@@ -54,14 +52,20 @@ export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   ]);
   const { staged, domain, uptime } = useTabMarks(ref, view);
   const errors = useErrorCount(ref, view.domains.length > 0);
-  const { tabs, more } = serviceBar(view, canShell);
   return (
     <PathBar
       path={<ServicePath serviceRef={ref} />}
       label="Service"
-      tabs={tabs.map((place) => (
-        <PlaceLink key={place.to} place={place} serviceRef={ref}>
-          {staged[place.label] && (
+      tabs={tabs.map(({ label, to, key }) => (
+        <Link
+          key={to}
+          to={to}
+          params={{ org, ...ref }}
+          activeOptions={{ exact: label === "Overview", includeSearch: false }}
+          title={`${label} (${key.toUpperCase()})`}
+        >
+          {label}
+          {staged[label] && (
             <span
               className="ml-1.5 text-warn"
               role="img"
@@ -71,124 +75,13 @@ export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               <span className="dot" />
             </span>
           )}
-          {place.label === "Settings" && domain && <Warning {...domain} />}
-          {place.label === "Errors" && !!errors && (
-            <span className="ml-1.5 text-xs text-fail">
-              <span className="sr-only">, </span>
-              {errors}
-              <span className="sr-only"> open</span>
-            </span>
-          )}
-        </PlaceLink>
+          {label === "Monitor" && <ErrorCount count={errors} />}
+          {label === "Monitor" && uptime && <Warning {...uptime} />}
+          {label === "Settings" && domain && <Warning {...domain} />}
+        </Link>
       ))}
-      more={<MorePages serviceRef={ref} places={more} uptime={uptime} />}
       actions={<Actions serviceRef={ref} />}
     />
-  );
-}
-
-type Mark = { word: string; says: string };
-
-const Warning = ({ word, says }: Mark) => (
-  <span
-    className="ml-1.5 text-xs text-warn"
-    role="img"
-    aria-label={`, ${says}`}
-    title={says}
-  >
-    ▲ {word}
-  </span>
-);
-
-/** A link to one of the service's pages, marked on it and on what is under it. */
-function PlaceLink({
-  serviceRef: ref,
-  place,
-  close,
-  children,
-}: {
-  serviceRef: ServiceRef;
-  place: ServicePlace;
-  /** Closes the menu the link is a row of. */
-  close?: () => void;
-  children?: ReactNode;
-}) {
-  const org = useOrg();
-  return (
-    <Link
-      to={place.to}
-      params={{ org, ...ref }}
-      activeOptions={{
-        exact: place.label === "Overview" || place.label === "Logs",
-        includeSearch: false,
-      }}
-      title={`${place.label} (${place.key.toUpperCase()})`}
-      {...(close && {
-        role: "menuitem",
-        onClick: close,
-        className: menuItem,
-      })}
-    >
-      {place.label}
-      {children}
-    </Link>
-  );
-}
-
-function MorePages({
-  serviceRef: ref,
-  places,
-  uptime,
-}: {
-  serviceRef: ServiceRef;
-  places: readonly ServicePlace[];
-  uptime: Mark | undefined;
-}) {
-  const org = useOrg();
-  const here = useServicePlace();
-  const current = places.find((place) => place.to === here.to);
-  return (
-    <Menu
-      label={[current?.label, "More pages", uptime?.says]
-        .filter(Boolean)
-        .join(", ")}
-      className="flex flex-none"
-      button={
-        <span
-          className={`flex h-full items-center gap-1.5 px-2.5 hover:text-fg ${current ? "text-fg shadow-[inset_0_-2px_0_var(--color-fg)]" : "text-mut"}`}
-        >
-          {current?.label ?? "More"}
-          {uptime && <Warning {...uptime} />}
-          <Icon name="chevronDown" size={12} />
-        </span>
-      }
-    >
-      {(close) => (
-        <>
-          {places.map((place) => (
-            <PlaceLink
-              key={place.to}
-              place={place}
-              serviceRef={ref}
-              close={close}
-            >
-              {place.label === "Resources" && uptime && <Warning {...uptime} />}
-            </PlaceLink>
-          ))}
-          <Link
-            to="/$org/$project/$environment/$service/settings"
-            params={{ org, ...ref }}
-            hash="domains"
-            activeOptions={{ includeHash: true, includeSearch: false }}
-            role="menuitem"
-            onClick={close}
-            className={menuItem}
-          >
-            Domains
-          </Link>
-        </>
-      )}
-    </Menu>
   );
 }
 
@@ -196,15 +89,11 @@ function MorePages({
 function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const place = useServicePlace();
-  const session = useSession();
   const view = useService(ref);
   const { services } = useEnvironment(ref);
   const state = serviceState(view);
   const serving = view.service.active_release;
   const fine = state.tone === "ok";
-  const canShell = (environment: string) =>
-    whyNot(session, "admin", { project: ref.project, environment }) ===
-    undefined;
   const twins = useProjectOverview(ref.project).environments.flatMap((e) => {
     const twin = e.services.find((s) => s.service.name === ref.service);
     return twin ? [{ environment: e.environment, view: twin }] : [];
@@ -259,7 +148,7 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
                   return (
                     <Link
                       key={s.service.id}
-                      to={samePlace(place, s, canShell(ref.environment)).to}
+                      to={samePlace(place, s).to}
                       params={{ org, ...refOf(s.service) }}
                       role="menuitem"
                       aria-current={
@@ -298,7 +187,7 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           return (
             <Link
               key={key}
-              to={twin ? samePlace(place, twin.view, canShell(name)).to : "."}
+              to={twin ? samePlace(place, twin.view).to : "."}
               params={{ org, ...ref, environment: name }}
               {...props}
             />

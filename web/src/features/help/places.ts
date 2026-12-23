@@ -24,7 +24,7 @@ export const servicePlaces = {
     to: "/$org/$project/$environment/$service/monitor/resources",
     label: "Resources",
   },
-  jobs: { to: "/$org/$project/$environment/$service/jobs", label: "Jobs" },
+  run: { to: "/$org/$project/$environment/$service/run", label: "Run" },
   shell: { to: "/$org/$project/$environment/$service/shell", label: "Shell" },
   data: { to: "/$org/$project/$environment/$service/data", label: "Data" },
   variables: {
@@ -55,9 +55,9 @@ export const servicePlaces = {
     hash: "backups",
     label: "Backups",
   },
-  history: {
-    to: "/$org/$project/$environment/$service/history",
-    label: "History",
+  releases: {
+    to: "/$org/$project/$environment/$service/releases",
+    label: "Releases",
   },
 } as const;
 

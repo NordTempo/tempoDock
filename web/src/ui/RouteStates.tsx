@@ -11,7 +11,6 @@ import {
 } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { liveStatus, reconnectLive } from "../data/liveStatus";
-import { monitorViews } from "../features/monitor/views";
 import { serviceTabs } from "../features/service/tabs";
 import { ErrorBlock } from "./ErrorBlock";
 import { useMountEffect } from "./hooks";
@@ -141,9 +140,7 @@ function shapeOf(path: string): {
   };
 }
 
-const pendingPages = [...serviceTabs, ...monitorViews].filter(({ label }) =>
-  ["Overview", "Logs", "Variables", "Settings"].includes(label),
-);
+const pendingTabs = serviceTabs.filter(({ label }) => label !== "Data");
 
 /**
  * A page's frame while it loads, still (no shimmer), shaped by its
@@ -185,13 +182,13 @@ export function PagePending() {
                 </Link>
               </>
             ) : (
-              pendingPages.map(({ to, label }) => (
+              pendingTabs.map(({ to, label }) => (
                 <Link
                   key={to}
                   to={to}
                   params={service}
                   activeOptions={{
-                    exact: label === "Overview" || label === "Logs",
+                    exact: label === "Overview",
                     includeSearch: false,
                   }}
                 >

@@ -199,7 +199,7 @@ export function StatusSentence({ view }: { view: ServiceView }) {
   const { service, deploying, latest_release: latest } = view;
   const releaseLink = (number: number, text: string) => (
     <Link
-      to="/$org/$project/$environment/$service/history/$number"
+      to="/$org/$project/$environment/$service/releases/$number"
       params={{ org, ...refOf(service), number: String(number) }}
       className="text-inherit underline decoration-faint underline-offset-2 hover:decoration-current"
     >
@@ -394,8 +394,8 @@ const actionNote = "order-2 basis-full pb-2 text-right text-xs";
 /**
  * The header's actions (ADR 0099): Restart (Start while stopped) and
  * Deploy, with keys and CLI equivalents, then one "···" menu with every
- * other action in a fixed order: roll back and stop, run a command and
- * connect, then archive in red (admins). Stop, roll back and archive ask
+ * other action in a fixed order: roll back and stop, connect, then
+ * archive in red (admins). Stop, roll back and archive ask
  * first, and restart does in production. While changes wait to apply,
  * Apply, on a line under them, is the primary. Stop and Start have no key (S opens
  * Settings, see ServiceBar). A line under the bar says why actions wait.
@@ -475,7 +475,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         label: "See why",
         run: () =>
           navigate({
-            to: "/$org/$project/$environment/$service/history/$number",
+            to: "/$org/$project/$environment/$service/releases/$number",
             params: { org, ...ref, number: String(number) },
           }),
       },
@@ -522,12 +522,6 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   ];
   useShortcuts(mayDeploy ? shortcuts : []);
 
-  const runCommand = () =>
-    navigate({
-      to: "/$org/$project/$environment/$service/jobs",
-      params: { org, ...ref },
-      hash: "run",
-    });
   const connectable = service.port > 0 && !service.template && !!latest;
   const [connecting, setConnecting] = useState(false);
   const connectDialog = connecting && (
@@ -562,9 +556,6 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <MoreMenu>
             {(close) => (
               <>
-                <MoreItem close={close} onClick={runCommand}>
-                  Run a command
-                </MoreItem>
                 {connectable && (
                   <MoreItem close={close} onClick={() => setConnecting(true)}>
                     Connect from your machine
@@ -726,9 +717,6 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               {(target || (!stopped && service.active_release)) && (
                 <MoreSeparator />
               )}
-              <MoreItem close={close} onClick={runCommand}>
-                Run a command
-              </MoreItem>
               {connectable && (
                 <MoreItem close={close} onClick={() => setConnecting(true)}>
                   Connect from your machine

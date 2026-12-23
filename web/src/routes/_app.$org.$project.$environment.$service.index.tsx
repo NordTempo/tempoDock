@@ -30,7 +30,7 @@ import { inFlight } from "../ui/status";
 // fix, what else needs attention, its signals over the last hours, what
 // it's connected to beside facts that each open their one home (uptime
 // and visitors among them), the deploy in flight and the three newest
-// releases (all of them on History). Connecting from your machine is in
+// releases (all of them on Releases). Connecting from your machine is in
 // the header's "···" menu. The connections load first, so they don't push
 // the rest down later; someone who can't read them gets the page without.
 export const Route = createFileRoute(

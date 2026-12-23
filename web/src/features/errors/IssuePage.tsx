@@ -105,7 +105,7 @@ export function IssuePage({ id }: { id: number }) {
               <>
                 {" in "}
                 <Link
-                  to="/$org/$project/$environment/$service/history/$number"
+                  to="/$org/$project/$environment/$service/releases/$number"
                   params={{ ...svc, number: String(i.first_release) }}
                 >
                   release {i.first_release}
@@ -119,7 +119,7 @@ export function IssuePage({ id }: { id: number }) {
               <>
                 {" in "}
                 <Link
-                  to="/$org/$project/$environment/$service/history/$number"
+                  to="/$org/$project/$environment/$service/releases/$number"
                   params={{ ...svc, number: String(i.last_release) }}
                 >
                   release {i.last_release}

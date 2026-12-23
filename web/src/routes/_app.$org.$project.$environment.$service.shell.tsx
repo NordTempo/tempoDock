@@ -1,22 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { servicePath } from "../data/queries";
-import { ShellPanel } from "../features/shell/ShellPanel";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// A service's Shell tab (ADR 0111): a terminal in its running container.
-// xterm.js comes with this route's chunk only.
+// The shell's own address, for G X, the palette and links: Run with the
+// shell open.
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/shell",
 )({
-  component: ShellTab,
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/$org/$project/$environment/$service/run",
+      params,
+      search: { shell: true },
+      replace: true,
+    });
+  },
 });
-
-function ShellTab() {
-  const params = Route.useParams();
-  const ref = servicePath(params);
-  return (
-    <ShellPanel
-      key={`${params.org}/${ref.project}/${ref.environment}/${ref.service}`}
-      serviceRef={ref}
-    />
-  );
-}

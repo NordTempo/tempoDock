@@ -416,7 +416,7 @@ function ReleaseEvent({
           <span key={`${r.project}/${r.environment}/${r.service}/${r.number}`}>
             {x > 0 && " · "}
             <Link
-              to="/$org/$project/$environment/$service/history/$number"
+              to="/$org/$project/$environment/$service/releases/$number"
               params={{
                 org,
                 project: r.project,
