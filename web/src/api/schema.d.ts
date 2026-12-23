@@ -5317,13 +5317,13 @@ export interface paths {
         get: operations["list-paths"];
         /**
          * Send a path of a domain to a service
-         * @description example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. Scope: deploy.
+         * @description example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. The domain is in the same environment, or in another project whose environment is on the same server. Scope: deploy, in the domain's environment too.
          */
         put: operations["set-path"];
         post?: never;
         /**
          * Remove a path
-         * @description Its requests go where a shorter path of the domain sends them, or to the domain's own service. Scope: deploy.
+         * @description Its requests go where a shorter path of the domain sends them, or to the domain's own service. The service named is the one the path goes to, or the domain's own. Scope: deploy.
          */
         delete: operations["remove-path"];
         options?: never;
@@ -10672,12 +10672,17 @@ export interface components {
             access: "public" | "password" | "login";
             /** Format: date-time */
             created_at: string;
+            domain_environment?: string;
+            domain_project?: string;
             domain_service: string;
             /** @enum {string} */
             domain_status: "added" | "waiting_for_dns" | "issuing_certificate" | "active" | "error";
+            environment?: string;
             hostname: string;
+            other_project?: boolean;
             /** @example /api */
             path: string;
+            project?: string;
             running: boolean;
             service: string;
             strip_prefix: boolean;
@@ -13881,6 +13886,7 @@ export interface components {
             domains: components["schemas"]["Domain"][] | null;
             last_failed_deploy?: components["schemas"]["ReleaseSummary"];
             latest_release?: components["schemas"]["ReleaseSummary"];
+            paths?: components["schemas"]["DomainPath"][] | null;
             scan?: components["schemas"]["ImageScan"];
             service: components["schemas"]["Service"];
             uptime?: components["schemas"]["ServiceUptime"];
@@ -14179,7 +14185,7 @@ export interface components {
             enabled?: boolean;
         };
         SetPathRequest: {
-            /** @description A domain of a service in the same environment */
+            /** @description A domain of a service in the same environment, or in another project whose environment is on the same server and where you can deploy too */
             hostname: string;
             /** @description Take the path from the service it goes to; without it a path that goes to another service is refused (hostname_taken) */
             move?: boolean;

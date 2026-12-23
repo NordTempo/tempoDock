@@ -930,7 +930,7 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 			RedirectTo string `json:"redirect_to,omitempty" doc:"Redirect to this hostname instead of serving."`
 			DNS        bool   `json:"dns,omitempty" doc:"Hostname is in a connected zone: Dock creates its DNS records."`
 
-			Path        string `json:"path,omitempty" doc:"Like /api. Hostname is then a domain of a service in the same environment, which keeps the rest."`
+			Path        string `json:"path,omitempty" doc:"Like /api. Hostname is then a domain of a service in the same environment, or in another project on the same server where you can deploy too; that service keeps the rest."`
 			StripPrefix bool   `json:"strip_prefix,omitempty" doc:"With path: the service gets the URL without it."`
 			Move        bool   `json:"move,omitempty" doc:"With path: take it from the service it goes to. Only when asked."`
 		}) (mcpkit.Reply, error) {
@@ -1001,7 +1001,7 @@ func (h *handler) domainReply(ctx context.Context, c *call, ref core.ServiceRef,
 
 func (h *handler) pathReply(ctx context.Context, c *call, ref core.ServiceRef, pc apitypes.PathChange) (mcpkit.Reply, error) {
 	p := pc.Path
-	summary := fmt.Sprintf("%s and everything under it goes to %s; the rest of %s stays with %s.", p.URL, ref, p.Hostname, p.DomainService)
+	summary := fmt.Sprintf("%s and everything under it goes to %s; the rest of %s stays with %s.", p.URL, ref, p.Hostname, p.Of())
 	if !p.Running && pc.Release == nil {
 		summary += fmt.Sprintf(" %s isn't running, so it answers 503 until it is.", p.Service)
 	}

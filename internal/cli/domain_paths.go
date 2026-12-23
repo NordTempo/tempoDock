@@ -53,7 +53,7 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 	}
 	p := pc.Path
 	if !g.io.JSON {
-		_, _ = fmt.Fprintf(g.io.Out, "%s%s and everything under it → %s; the rest of %s stays with %s\n", p.Hostname, p.Path, p.Service, p.Hostname, p.DomainService)
+		_, _ = fmt.Fprintf(g.io.Out, "%s%s and everything under it → %s; the rest of %s stays with %s\n", p.Hostname, p.Path, p.Service, p.Hostname, p.Of())
 	}
 	if pc.Release != nil {
 		if err := g.followPublish(ctx, s, w, p.Service, *pc.Release); err != nil {
@@ -114,7 +114,7 @@ func (g *globals) removePath(ctx context.Context, f targetFlags, host, path stri
 		return err
 	}
 	if !yes {
-		if err := g.io.Confirm(fmt.Sprintf("Stop sending %s%s to %s? A shorter path's service gets it immediately, or the domain's own.", host, path, t), "yes"); err != nil {
+		if err := g.io.Confirm(fmt.Sprintf("Remove the path %s%s from %s? A shorter path's service gets it immediately, or the domain's own.", host, path, t), "yes"); err != nil {
 			return err
 		}
 	}
@@ -128,7 +128,7 @@ func (g *globals) removePath(ctx context.Context, f targetFlags, host, path stri
 		Removed  bool   `json:"removed"`
 	}{host, path, true}
 	return g.io.Print(v, func() error {
-		g.io.Successf("%s%s no longer goes to %s", host, path, t)
+		g.io.Successf("Removed the path %s%s", host, path)
 		return nil
 	})
 }

@@ -116,7 +116,7 @@ func registerDomains(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "set-path", Method: http.MethodPut, Path: servicePathT + "/paths",
-		Summary: "Send a path of a domain to a service", Description: "example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. Scope: deploy.",
+		Summary: "Send a path of a domain to a service", Description: "example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. The domain is in the same environment, or in another project whose environment is on the same server. Scope: deploy, in the domain's environment too.",
 		Tags: tags,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
@@ -126,7 +126,7 @@ func registerDomains(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "remove-path", Method: http.MethodDelete, Path: servicePathT + "/paths",
-		Summary: "Remove a path", Description: "Its requests go where a shorter path of the domain sends them, or to the domain's own service. Scope: deploy.", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Remove a path", Description: "Its requests go where a shorter path of the domain sends them, or to the domain's own service. The service named is the one the path goes to, or the domain's own. Scope: deploy.", Tags: tags, DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Hostname string `query:"hostname" required:"true"`

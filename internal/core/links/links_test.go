@@ -9,7 +9,7 @@ import (
 
 func TestLinkTargets(t *testing.T) {
 	f := finder{
-		hosts:  map[string]string{"db": "db", "cache": "cache", "api": "api", "api.shop.example": "api", "shop.example": "web", "shop.example/docs": "docs", "shop.example/docs/api": "api"},
+		hosts:  map[string]string{"db": "db", "cache": "cache", "api": "api", "api.shop.example": "api", "shop.example": "web", "shop.example/docs": "docs", "shop.example/docs/api": "api", "shop.example/blog": ""},
 		shared: map[string]string{"A": "${{shared.B}}", "B": "${{shared.A}} ${{db.URL}}", "TARGET": "db", "PORT": "6379", "SHOP": "shop.example"},
 	}
 	for _, tt := range []struct{ key, value, want string }{
@@ -35,6 +35,7 @@ func TestLinkTargets(t *testing.T) {
 		{"URL", "https://shop.example/docs/start?x=/docs/api", "docs"},
 		{"URL", "https://shop.example/docs/api/v1/", "api"},
 		{"URL", "https://shop.example/docsx", "web"},
+		{"URL", "https://shop.example/blog/feed", ""},
 		{"HOSTS", "https://www.${{shared.SHOP}},https://api.${{shared.SHOP}}", "api"},
 	} {
 		if got := strings.Join(f.targets(tt.key, tt.value), " "); got != tt.want {

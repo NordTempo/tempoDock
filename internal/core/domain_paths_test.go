@@ -269,6 +269,169 @@ func TestSetPathRefuses(t *testing.T) {
 	}
 }
 
+// A path goes to a service of another project on the same server, for
+// someone who can deploy in both. Each side names the other only to those
+// who can see it, and either ends it.
+func TestPathToAnotherProject(t *testing.T) {
+	h, web, api := shopPaths(t)
+	h.setPath(api, "/api")
+	site := ServiceRef{"blog", "production", "site"}
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, site.Env(), apitypes.CreateServiceRequest{Name: "site", Image: "app:1", Port: 8080}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(site, "app:1")
+
+	req := apitypes.SetPathRequest{Hostname: pathHost, Path: "/blog"}
+	blogger := h.token(testSystem, apitypes.CreateTokenRequest{Name: "blog", Scope: apitypes.ScopeDeploy, Project: "blog"})
+	shopper := h.token(testSystem, apitypes.CreateTokenRequest{Name: "shop", Scope: apitypes.ScopeDeploy, Project: "shop"})
+	reader := h.token(testSystem, apitypes.CreateTokenRequest{Name: "reader", Scope: apitypes.ScopeRead})
+	both := h.token(testSystem, apitypes.CreateTokenRequest{Name: "both", Scope: apitypes.ScopeDeploy})
+	if _, err := h.c.SetPath(h.ctx, blogger, site, req); CodeOf(err) != apitypes.CodeNotFound || strings.Contains(err.Error(), "shop/") {
+		t.Errorf("a path on a domain of a project one can't see: %v", err)
+	}
+	if _, err := h.c.SetPath(h.ctx, shopper, site, req); err == nil {
+		t.Error("a path to a project one can't deploy to was added")
+	}
+	if _, err := h.c.LockEnvironment(h.ctx, testSystem, web.Env(), apitypes.LockEnvironmentRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPath(h.ctx, both, site, req); CodeOf(err) != apitypes.CodeEnvironmentLocked {
+		t.Errorf("a path on a domain of a locked environment: %v", err)
+	}
+	if _, err := h.c.UnlockEnvironment(h.ctx, testSystem, web.Env(), apitypes.UnlockEnvironmentRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := h.c.SetPath(h.ctx, both, site, req)
+	if err != nil || ch.Path.To() != "site in blog/production" || ch.Path.Of() != "web in shop/production" {
+		t.Fatalf("SetPath = %+v, %v", ch, err)
+	}
+	if r, ok := pathRoute(h.rt.Routes(), "/blog"); !ok || r.Stopped != "" || r.Key != routeKey(h.serviceID(site)) {
+		t.Errorf("/blog = %+v (%v)", r, ok)
+	}
+
+	shown := func(a Actor, ref ServiceRef) (names []string) {
+		t.Helper()
+		if ref == web {
+			ds, err := h.c.ListDomains(h.ctx, a, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range ds[0].Paths {
+				names = append(names, p.Path+" "+p.To())
+			}
+			o, err := h.c.Overview(h.ctx, a, "shop")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range o.Environments[0].Services {
+				if s.Service.Name == "web" && !slices.Equal(names, []string{"/api api", "/blog " + s.Domains[0].Paths[1].To()}) {
+					t.Errorf("the overview and the list differ: %v", s.Domains[0].Paths)
+				}
+			}
+			return names
+		}
+		ps, err := h.c.ListPaths(h.ctx, a, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := h.c.Overview(h.ctx, a, "blog")
+		if err != nil || !slices.Equal(o.Environments[0].Services[0].Paths, ps) {
+			t.Errorf("the overview has %+v, the list %+v, %v", o.Environments, ps, err)
+		}
+		for _, p := range ps {
+			names = append(names, p.Path+" "+p.Of())
+		}
+		return names
+	}
+	const hidden = "a service in another project"
+	for _, tc := range []struct {
+		a    Actor
+		ref  ServiceRef
+		want []string
+	}{
+		{both, web, []string{"/api api", "/blog site in blog/production"}},
+		{shopper, web, []string{"/api api", "/blog " + hidden}},
+		{both, site, []string{"/blog web in shop/production"}},
+		{blogger, site, []string{"/blog " + hidden}},
+	} {
+		if got := shown(tc.a, tc.ref); !slices.Equal(got, tc.want) {
+			t.Errorf("%s sees %v of %s, want %v", tc.a, got, tc.ref, tc.want)
+		}
+	}
+	if _, err := h.c.SetPath(h.ctx, shopper, api, req); CodeOf(err) != apitypes.CodeHostnameTaken || strings.Contains(err.Error(), "blog/") {
+		t.Errorf("taking it without a move: %v", err)
+	}
+	if err := h.c.RemovePath(h.ctx, reader, web, pathHost, "/blog"); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("a reader removing it: %v", err)
+	}
+	if err := h.c.RemovePath(h.ctx, shopper, api, pathHost, "/blog"); CodeOf(err) != apitypes.CodeNotFound {
+		t.Errorf("removing it from a service that has no part in it: %v", err)
+	}
+	for _, end := range []struct {
+		a   Actor
+		ref ServiceRef
+	}{{shopper, web}, {blogger, site}} {
+		if err := h.c.RemovePath(h.ctx, end.a, end.ref, pathHost, "/blog"); err != nil {
+			t.Errorf("%s removing it: %v", end.a, err)
+		}
+		if _, ok := pathRoute(h.rt.Routes(), "/blog"); ok {
+			t.Errorf("/blog is routed after %s removed it", end.a)
+		}
+		if _, err := h.c.SetPath(h.ctx, both, site, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.c.RemoveDomain(h.ctx, shopper, web, pathHost); err != nil {
+		t.Fatal(err)
+	}
+	if ps, err := h.c.ListPaths(h.ctx, both, site); err != nil || len(ps) != 0 {
+		t.Errorf("site still has %+v, %v", ps, err)
+	}
+}
+
+// Projects with a path between them stay on one server: neither
+// environment moves, and one on another server gets no path.
+func TestPathsBetweenProjectsStayOnTheirServer(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	staging, blog := EnvRef{"shop", "staging"}, EnvRef{"blog", "staging"}
+	if _, err := p.c.CreateProject(p.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.c.CreateEnvironment(p.ctx, testSystem, "blog", apitypes.CreateEnvironmentRequest{Name: "staging", Server: "homelab"}); err != nil {
+		t.Fatal(err)
+	}
+	site := ServiceRef{"blog", "staging", "site"}
+	if _, err := p.c.CreateService(p.ctx, testSystem, blog, apitypes.CreateServiceRequest{Name: "site", Image: "app:1", Port: 8080}); err != nil {
+		t.Fatal(err)
+	}
+	p.deploy(site, "app:1")
+	move := func(env EnvRef, to string) error {
+		_, err := p.c.MoveEnvironment(p.ctx, testSystem, env, apitypes.MoveEnvironmentRequest{To: to})
+		return err
+	}
+	p.setPath(site, "/blog")
+	for _, env := range []EnvRef{staging, blog} {
+		if err := move(env, p.ids2name("cp")); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "shop.example.com/blog") {
+			t.Errorf("moving %s: %v", env, err)
+		}
+	}
+	if err := p.c.RemovePath(p.ctx, testSystem, site, pathHost, "/blog"); err != nil {
+		t.Fatal(err)
+	}
+	if err := move(blog, p.ids2name("cp")); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(blog); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if _, err := p.c.SetPath(p.ctx, testSystem, site, apitypes.SetPathRequest{Hostname: pathHost, Path: "/blog"}); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "different servers") {
+		t.Errorf("a path to another server: %v", err)
+	}
+}
+
 // A path's requests count for the service that got them, and a server
 // can't have them count for a service that has no path there.
 func TestPathTraffic(t *testing.T) {

@@ -267,6 +267,9 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 			return err
 		}
 
+		if err := pathsHold(ctx, q, es); err != nil {
+			return err
+		}
 		if err := unchangedSince(ctx, q, es, svcs); err != nil {
 			return err
 		}
@@ -391,6 +394,9 @@ func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Se
 	if _, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
 		return nil, nil, nil, conflict("%s is moving already; follow it with `dock env move %s --status`", es, es.env.Name)
 	} else if !store.IsNotFound(err) {
+		return nil, nil, nil, err
+	}
+	if err := pathsHold(ctx, c.store.Queries, es); err != nil {
 		return nil, nil, nil, err
 	}
 	if err := c.pathsSupported(to.ID); err != nil {
@@ -1244,27 +1250,6 @@ func (c *Core) removeOn(ctx context.Context, serverID int64, rt node.Runtime, wa
 		}
 	}
 	return errors.Join(errs...)
-}
-
-func (c *Core) routedServices(ctx context.Context, es envScope) (map[int64]bool, error) {
-	doms, err := c.store.ListEnvironmentDomains(ctx, es.env.ID)
-	if err != nil {
-		return nil, err
-	}
-	routed := map[int64]bool{}
-	for _, d := range doms {
-		routed[d.ServiceID] = true
-	}
-	paths, err := c.store.ListProjectDomainPaths(ctx, es.project.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range paths {
-		if p.EnvironmentID == es.env.ID {
-			routed[p.ServiceID] = true
-		}
-	}
-	return routed, nil
 }
 
 func serviceIDs(svcs []movingService) []int64 {

@@ -169,9 +169,10 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			}
 			for _, d := range domainsBySvc[s.ID] {
 				dom := c.toDomain(ss, d, domainsBySvc[s.ID], ing)
-				dom.Paths = pathsOn(paths, s.ID, d.Hostname, ing)
+				dom.Paths = pathsOn(a, paths, s.ID, d.Hostname, ing)
 				so.Domains = append(so.Domains, dom)
 			}
+			so.Paths = pathsFrom(a, paths, s.ID, ing)
 			so.Uptime = uptimes[s.ID]
 			eo.Services = append(eo.Services, so)
 		}

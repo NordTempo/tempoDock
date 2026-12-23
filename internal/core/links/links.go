@@ -24,8 +24,8 @@ type Variable struct{ Service, Key, Value string }
 // Find says which services point at which: a reference to one (also one
 // behind a shared variable), or an address whose host is one. hosts maps
 // every service's name, domains and paths (shop.example.com/api) to its
-// name. A link from shared
-// variables has no From. It names variables and never tells a value.
+// name, and paths that go elsewhere to "". A link from shared variables has
+// no From. It names variables and never tells a value.
 func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
 	f := finder{hosts: hosts, shared: map[string]string{}}
 	for _, v := range vars {
@@ -67,7 +67,7 @@ func (f finder) targets(key, value string) []string {
 	var out []string
 	reading, room := map[string]bool{}, maxShared
 	add := func(host string) {
-		if name, ok := f.hosts[host]; ok && !slices.Contains(out, name) {
+		if name := f.hosts[host]; name != "" && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
@@ -89,7 +89,10 @@ func (f finder) targets(key, value string) []string {
 	}
 	for part := range strings.SplitSeq(fill(value), ",") {
 		host, path := address(key, part)
-		for path != "" && f.hosts[host+path] == "" {
+		for path != "" {
+			if _, ok := f.hosts[host+path]; ok {
+				break
+			}
 			path = path[:strings.LastIndexByte(path, '/')]
 		}
 		add(host + path)

@@ -448,7 +448,7 @@ func (c *Core) publishRecord(ctx context.Context, hostname string) {
 	if err != nil {
 		return
 	}
-	doms, err := c.domainsOf(ctx, ss)
+	doms, err := c.domainsOf(ctx, Actor{}, ss)
 	if err != nil {
 		return
 	}

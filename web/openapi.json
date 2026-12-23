@@ -8349,6 +8349,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "domain_environment": {
+            "type": "string"
+          },
+          "domain_project": {
+            "type": "string"
+          },
           "domain_service": {
             "type": "string"
           },
@@ -8362,13 +8368,22 @@
             ],
             "type": "string"
           },
+          "environment": {
+            "type": "string"
+          },
           "hostname": {
             "type": "string"
+          },
+          "other_project": {
+            "type": "boolean"
           },
           "path": {
             "examples": [
               "/api"
             ],
+            "type": "string"
+          },
+          "project": {
             "type": "string"
           },
           "running": {
@@ -18899,6 +18914,15 @@
           "latest_release": {
             "$ref": "#/components/schemas/ReleaseSummary"
           },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/DomainPath"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "scan": {
             "$ref": "#/components/schemas/ImageScan"
           },
@@ -19793,7 +19817,7 @@
         "additionalProperties": false,
         "properties": {
           "hostname": {
-            "description": "A domain of a service in the same environment",
+            "description": "A domain of a service in the same environment, or in another project whose environment is on the same server and where you can deploy too",
             "maxLength": 253,
             "type": "string"
           },
@@ -70623,7 +70647,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/paths": {
       "delete": {
-        "description": "Its requests go where a shorter path of the domain sends them, or to the domain's own service. Scope: deploy.",
+        "description": "Its requests go where a shorter path of the domain sends them, or to the domain's own service. The service named is the one the path goes to, or the domain's own. Scope: deploy.",
         "operationId": "remove-path",
         "parameters": [
           {
@@ -70951,7 +70975,7 @@
         ]
       },
       "put": {
-        "description": "example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. Scope: deploy.",
+        "description": "example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. The domain is in the same environment, or in another project whose environment is on the same server. Scope: deploy, in the domain's environment too.",
         "operationId": "set-path",
         "parameters": [
           {

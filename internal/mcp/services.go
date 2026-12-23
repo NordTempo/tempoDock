@@ -171,7 +171,7 @@ func (h *handler) addServiceTools(s *mcpkit.Server[core.Actor]) {
 				if err := h.core.RemovePath(ctx, c.Actor, ref, in.Hostname, in.Path); err != nil {
 					return mcpkit.Reply{}, err
 				}
-				return mcpkit.Reply{Summary: fmt.Sprintf("%s%s no longer goes to %s.", in.Hostname, in.Path, ref)}, nil
+				return mcpkit.Reply{Summary: fmt.Sprintf("Removed the path %s%s.", in.Hostname, in.Path)}, nil
 			}
 			if err := h.core.RemoveDomain(ctx, c.Actor, ref, in.Hostname); err != nil {
 				return mcpkit.Reply{}, err

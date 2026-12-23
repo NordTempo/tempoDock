@@ -483,7 +483,7 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 		return nil, err
 	}
 	le.paths = slices.DeleteFunc(le.paths, func(r store.ListProjectDomainPathsRow) bool {
-		return r.EnvironmentID != e.ID || byID[r.DomainServiceID] == nil
+		return byID[r.DomainServiceID] == nil
 	})
 	drains, err := q.ListLogDrains(ctx, e.ID)
 	if err != nil {

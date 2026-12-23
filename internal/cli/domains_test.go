@@ -114,7 +114,7 @@ func TestDomainPaths(t *testing.T) {
 	if _, stdout, _ := domain("web", "list"); !strings.Contains(stdout, "/api ") || !strings.Contains(stdout, "goes to api") {
 		t.Errorf("web's list:\n%s", stdout)
 	}
-	if _, stdout, _ := domain("api", "list"); !strings.Contains(stdout, "shop.example.com/api") || !strings.Contains(stdout, "path of web's domain") {
+	if _, stdout, _ := domain("api", "list"); !strings.Contains(stdout, "shop.example.com/api") || !strings.Contains(stdout, "path of the domain of web") {
 		t.Errorf("api's list:\n%s", stdout)
 	}
 	web := ok[[]apitypes.Domain](t, "domain", "list", "-p", "shop", "-e", "production", "-s", "web")

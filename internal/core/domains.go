@@ -57,10 +57,10 @@ func (c *Core) ListDomains(ctx context.Context, a Actor, ref ServiceRef) ([]apit
 	if err != nil {
 		return nil, err
 	}
-	return c.domainsOf(ctx, ss)
+	return c.domainsOf(ctx, a, ss)
 }
 
-func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, error) {
+func (c *Core) domainsOf(ctx context.Context, a Actor, ss svcScope) ([]apitypes.Domain, error) {
 	rows, err := c.store.ListDomainsByService(ctx, ss.svc.ID)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, e
 		c.withDNSRecord(&dom, dnsByDomain[d.ID], ing)
 		out = append(out, dom)
 	}
-	return out, c.withPaths(ctx, ss, out)
+	return out, c.withPaths(ctx, a, ss, out)
 }
 
 const maxRedirectHops = 8
@@ -481,8 +481,12 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
 	c.uptime.DropHost(ctx, ss.svc.ID, host)
 	for _, p := range paths {
-		if p.Hostname == host && p.DomainServiceID == ss.svc.ID && p.ServiceID != ss.svc.ID {
-			c.uptime.DropHost(ctx, p.ServiceID, host)
+		if p.Hostname != host || p.DomainServiceID != ss.svc.ID || p.ServiceID == ss.svc.ID {
+			continue
+		}
+		c.uptime.DropHost(ctx, p.ServiceID, host)
+		if to, err := c.scopeOf(ctx, p.ServiceID); err == nil && to.project.ID != ss.project.ID {
+			c.audit(ctx, a, "domain.path_remove", &to.project, &to.env, to.String(), fmt.Sprintf("removed %s%s with its domain, which another project had", host, p.Path))
 		}
 	}
 	dom := c.toDomain(ss, d, nil, serverIngress{})
@@ -895,7 +899,7 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 		}
 	}
 	doms := []apitypes.Domain{dom}
-	if err := c.withPaths(ctx, ss, doms); err != nil {
+	if err := c.withPaths(ctx, Actor{}, ss, doms); err != nil {
 		c.log.Error("read a domain's paths", "domain", d.Hostname, "err", err)
 	}
 	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &doms[0]})

@@ -157,6 +157,20 @@ func TestApplyPaths(t *testing.T) {
 	if err != nil || !slices.Equal(lines(plan.Manual), []string{"production api domain add other.example.com/api"}) || !slices.Equal(lines(plan.Kept), []string{"production docs domain remove shop.example.com/docs"}) {
 		t.Errorf("an unknown host: manual %v, kept %v, %v", lines(plan.Manual), lines(plan.Kept), err)
 	}
+	site := ServiceRef{"blog", "production", "api"}
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, site.Env(), apitypes.CreateServiceRequest{Name: "api", Image: "app:1", Port: 8080}); err != nil {
+		t.Fatal(err)
+	}
+	h.setPath(site, "/api")
+	for f, manual := range map[string][]string{file("", docs): nil, file(v1, docs): {"production api domain add shop.example.com/api"}} {
+		plan, err = h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: f, Prune: true})
+		if err != nil || len(plan.Changes) != 0 || !slices.Equal(lines(plan.Manual), manual) {
+			t.Errorf("a path another project has: %v, manual %v, want %v, %v", lines(plan.Changes), lines(plan.Manual), manual, err)
+		}
+	}
 	if _, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file(v1, v1)}); err == nil || !strings.Contains(err.Error(), "goes to two services") {
 		t.Errorf("a path on two services: %v", err)
 	}
