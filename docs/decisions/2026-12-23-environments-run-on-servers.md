@@ -26,7 +26,7 @@ pick from them. Organizations and projects themselves run on no server.
 | Which servers an organization may use | Every one, until an operator names the organizations that may use a server. Checked wherever something new arrives: creating, cloning, previews, pins, moves and drains |
 | Several servers | Where the project already runs, else the most free memory |
 | None can take it | Refused with the reason, never placed elsewhere |
-| An organization loses a server | What runs there stays and still deploys; the server drops off its environments |
+| An organization loses a server | What runs there stays and still deploys; the server drops off its environments, and its projects' pins to it end. A move already running finishes |
 | Kind | Stays what protects production (data access, locks, sleeping, builders). It decides placement only for "any server" |
 
 It lands in steps, and this first one changes nothing until someone

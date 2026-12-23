@@ -73,8 +73,9 @@ dock server update tools-1 --allow-every-org
 ```
 
 An organization that no longer may use a server keeps what it runs there,
-but its environments no longer list it, and nothing new of the
-organization's goes or moves there.
+but its environments no longer list it, its projects' pins to it end, and
+nothing new of the organization's goes or moves there. A move already
+running finishes.
 
 ## Moving environments and draining a server
 

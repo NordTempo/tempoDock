@@ -30,16 +30,6 @@ INSERT INTO org_environment_servers (org_id, name, server_id) VALUES (?, ?, ?);
 -- name: DeleteOrgEnvironment :execrows
 DELETE FROM org_environments WHERE org_id = +? AND name = +?;
 
--- name: CountOrgEnvironmentProjects :many
--- How many of an organization's projects have each environment; open
--- previews count as previews.
-SELECT CAST(CASE WHEN environments.preview THEN 'previews' ELSE environments.name END AS TEXT) AS environment,
-    count(DISTINCT environments.project_id) AS projects
-FROM projects
-JOIN environments ON environments.project_id = projects.id
-WHERE projects.org_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
-GROUP BY environment;
-
 -- name: ListServersClosedToOrg :many
 -- The servers an organization may not use.
 SELECT id FROM servers
@@ -61,3 +51,10 @@ INSERT INTO server_orgs (server_id, org_id) VALUES (?, ?) ON CONFLICT DO NOTHING
 DELETE FROM org_environment_servers
 WHERE org_environment_servers.server_id = +sqlc.arg(server_id)
   AND org_environment_servers.org_id NOT IN (SELECT server_orgs.org_id FROM server_orgs WHERE server_orgs.server_id = +sqlc.arg(server_id));
+
+-- name: UnpinClosedServer :exec
+-- Ends the pins to a server of the organizations that may no longer use it.
+UPDATE project_placements SET pinned = 0
+WHERE project_placements.server_id = +sqlc.arg(server_id) AND pinned = 1
+  AND project_id NOT IN (SELECT projects.id FROM projects JOIN server_orgs ON server_orgs.org_id = projects.org_id
+    WHERE server_orgs.server_id = +sqlc.arg(server_id));

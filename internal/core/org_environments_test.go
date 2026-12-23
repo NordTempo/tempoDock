@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -48,6 +49,16 @@ func TestEnvironmentRunsOnItsServers(t *testing.T) {
 	p.runsOn("qa", "tools", "lab1")
 	p.mustEnv("shop", "qa", "", "tools")
 
+	// Where it runs is where its environments are, not only where the
+	// first of the kind went.
+	p.runsOn("one", "lab1")
+	p.project("wiki")
+	p.mustEnv("wiki", "dev", "", p.c.localName())
+	p.setOffline("lab1", false)
+	p.mustEnv("wiki", "one", "", "lab1")
+	p.runsOn("two", "lab1", "lab2")
+	p.mustEnv("wiki", "two", "", "lab1")
+
 	// None of its servers can take it: refused, never placed elsewhere.
 	p.runsOn("demo", "lab1")
 	p.setOffline("lab1", true)
@@ -69,22 +80,19 @@ func TestEnvironmentRunsOnItsServers(t *testing.T) {
 	}
 }
 
-// Previews go where the org's previews line says, whatever they are called.
+// A preview goes by the org's previews line, whatever it is called itself:
+// with no server on that line, the pull request gets none.
 func TestPreviewsRunOnTheirServers(t *testing.T) {
-	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"lab", false, true, 8})
-	p.runsOn(previewsName, "lab")
-	p.project("shop")
-	var on int64
-	err := p.store.Tx(p.ctx, func(q *store.Queries) error {
-		prj, err := q.GetProjectByName(p.ctx, store.GetProjectByNameParams{OrgID: testSystem.OrgID, Name: "shop"})
-		if err != nil {
-			return err
-		}
-		on, err = p.c.placeEnvironment(p.ctx, q, prj, newEnv{name: "pr-7", kind: apitypes.KindNonProduction, preview: true})
-		return err
-	})
-	if err != nil || on != p.ids["lab"] {
-		t.Fatalf("preview on %d, %v; want lab", on, err)
+	h, _, _, appHook := previewHarness(t)
+	if err := h.store.UpsertOrgEnvironment(h.ctx, store.UpsertOrgEnvironmentParams{OrgID: testSystem.OrgID, Name: previewsName}); err != nil {
+		t.Fatal(err)
+	}
+	opened := prEvent{action: "opened", number: 7, sha: shaA, updated: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)}
+	if msg, _ := h.deliver(appHook, "d1", opened); !strings.Contains(msg, "environment previews has no server") {
+		t.Fatalf("preview without a server for it: %q", msg)
+	}
+	if _, err := h.c.GetEnvironment(h.ctx, testSystem, EnvRef{"shop", "pr-7"}); CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("the refused preview exists: %v", err)
 	}
 }
 
@@ -96,12 +104,20 @@ func TestServerLimitedToOrgs(t *testing.T) {
 	p.runsOn("staging", "big")
 	p.project("shop")
 	p.mustEnv("shop", "staging", "", "big")
+	p.project("pinned")
+	if _, err := p.c.PinPlacement(p.ctx, testSystem, "pinned", apitypes.KindNonProduction, "big"); err != nil {
+		t.Fatal(err)
+	}
 	other, err := p.store.CreateOrg(p.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.limitTo("big", other.Slug)
 
+	pins, err := p.c.ListPlacements(p.ctx, testSystem, "pinned")
+	if err != nil || slices.ContainsFunc(pins, func(pl apitypes.Placement) bool { return pl.Pinned }) {
+		t.Fatalf("pins to a server the org lost: %+v, %v", pins, err)
+	}
 	if got := p.server("shop", "production"); got != "big" {
 		t.Fatalf("what runs there moved to %s", got)
 	}
@@ -183,6 +199,16 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 		t.Fatalf("admin sees %+v, want %+v", envs, want)
 	}
 
+	p.project("blog")
+	blog, err := p.store.GetProjectByName(p.ctx, store.GetProjectByNameParams{OrgID: testSystem.OrgID, Name: "blog"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envs, err = p.c.ListOrgEnvironments(p.ctx, Actor{Kind: "token", Name: "blog", OrgID: testSystem.OrgID, ProjectID: blog.ID, Scope: apitypes.ScopeRead})
+	if err != nil || envs[0].Projects != 1 {
+		t.Fatalf("a token for one project sees %+v, %v; want only its own counted", envs, err)
+	}
+
 	deployer := Actor{Kind: "user", Name: "dev", OrgID: testSystem.OrgID, Scope: apitypes.ScopeDeploy}
 	envs, err = p.c.ListOrgEnvironments(p.ctx, deployer)
 	if err != nil || len(envs) != 3 || slices.ContainsFunc(envs, func(e apitypes.OrgEnvironment) bool { return e.Servers != nil }) {
@@ -194,7 +220,7 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 }
 
 func TestSetAndRemoveOrgEnvironment(t *testing.T) {
-	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8})
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8}, poolServer{"prod", true, false, 64})
 	for _, tc := range []struct {
 		name string
 		req  apitypes.SetOrgEnvironmentRequest
@@ -205,11 +231,17 @@ func TestSetAndRemoveOrgEnvironment(t *testing.T) {
 		{"Not a name", apitypes.SetOrgEnvironmentRequest{AnyServer: true}, apitypes.CodeValidation},
 		{"staging", apitypes.SetOrgEnvironmentRequest{Servers: []string{"nowhere"}}, apitypes.CodeNotFound},
 		{"production", apitypes.SetOrgEnvironmentRequest{Servers: []string{"lab"}}, apitypes.CodeValidation},
+		{"staging", apitypes.SetOrgEnvironmentRequest{Servers: []string{"prod"}}, apitypes.CodeValidation},
 	} {
 		if _, err := p.c.SetOrgEnvironment(p.ctx, testSystem, tc.name, tc.req); CodeOf(err) != tc.code {
 			t.Errorf("set %q %+v: %v, want %s", tc.name, tc.req, err, tc.code)
 		}
 	}
+
+	// A name the org uses for production too may go where production does.
+	p.project("shop")
+	p.mustEnv("shop", "live", apitypes.KindProduction, "prod")
+	p.runsOn("live", "prod")
 
 	p.runsOn("staging", "lab")
 	if err := p.c.RemoveOrgEnvironment(p.ctx, testSystem, "staging"); err != nil {

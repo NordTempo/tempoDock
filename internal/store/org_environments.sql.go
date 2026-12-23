@@ -61,45 +61,6 @@ func (q *Queries) ClearServerOrgs(ctx context.Context, serverID int64) error {
 	return err
 }
 
-const countOrgEnvironmentProjects = `-- name: CountOrgEnvironmentProjects :many
-SELECT CAST(CASE WHEN environments.preview THEN 'previews' ELSE environments.name END AS TEXT) AS environment,
-    count(DISTINCT environments.project_id) AS projects
-FROM projects
-JOIN environments ON environments.project_id = projects.id
-WHERE projects.org_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
-GROUP BY environment
-`
-
-type CountOrgEnvironmentProjectsRow struct {
-	Environment string
-	Projects    int64
-}
-
-// How many of an organization's projects have each environment; open
-// previews count as previews.
-func (q *Queries) CountOrgEnvironmentProjects(ctx context.Context, orgID int64) ([]CountOrgEnvironmentProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, countOrgEnvironmentProjects, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CountOrgEnvironmentProjectsRow
-	for rows.Next() {
-		var i CountOrgEnvironmentProjectsRow
-		if err := rows.Scan(&i.Environment, &i.Projects); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deleteOrgEnvironment = `-- name: DeleteOrgEnvironment :execrows
 DELETE FROM org_environments WHERE org_id = +? AND name = +?
 `
@@ -255,6 +216,19 @@ type SetServerAllOrgsParams struct {
 
 func (q *Queries) SetServerAllOrgs(ctx context.Context, arg SetServerAllOrgsParams) error {
 	_, err := q.db.ExecContext(ctx, setServerAllOrgs, arg.AllOrgs, arg.ID)
+	return err
+}
+
+const unpinClosedServer = `-- name: UnpinClosedServer :exec
+UPDATE project_placements SET pinned = 0
+WHERE project_placements.server_id = +?1 AND pinned = 1
+  AND project_id NOT IN (SELECT projects.id FROM projects JOIN server_orgs ON server_orgs.org_id = projects.org_id
+    WHERE server_orgs.server_id = +?1)
+`
+
+// Ends the pins to a server of the organizations that may no longer use it.
+func (q *Queries) UnpinClosedServer(ctx context.Context, serverID int64) error {
+	_, err := q.db.ExecContext(ctx, unpinClosedServer, serverID)
 	return err
 }
 
