@@ -7,7 +7,7 @@ Checked every second until it passes or the timeout ends.
 | Service has | Check |
 |---|---|
 | A health check path | HTTP `GET` on the path must return 2xx or 3xx |
-| A domain, or a port set explicitly, but no path | TCP connect to the port |
+| A domain, or a port set explicitly, but no path | TCP connect to the port, on the container itself |
 | Neither (a worker, nothing published) | The container must stay running for 5 s |
 
 Set a path for anything that serves HTTP. A TCP check passes as soon as the
