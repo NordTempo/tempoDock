@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -154,6 +155,10 @@ func TestCalls(t *testing.T) {
 	}
 	if got, err := h.client.Inspect(ctx, ct.ID); err != nil || got.State != node.StateExited || got.Name != "web-1" {
 		t.Fatalf("inspect after stop = %+v, %v", got, err)
+	}
+	joins := []node.NetworkJoin{{Network: "env-1", Aliases: []string{"main"}}}
+	if err := h.client.JoinNetworks(ctx, ct.ID, joins); err != nil || !reflect.DeepEqual(h.rt.NetworkJoins(ct.ID), joins) {
+		t.Fatalf("join networks: %v, joined %+v", err, h.rt.NetworkJoins(ct.ID))
 	}
 	if err := h.client.Remove(ctx, ct.ID, node.RemoveOptions{KeepAnonymousVolumes: true}); err != nil {
 		t.Fatal(err)

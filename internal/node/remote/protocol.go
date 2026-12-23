@@ -123,8 +123,10 @@ const (
 	// doesn't manage (ControlContainerProtocol). 47 adds the routes' path
 	// and the service a path's traffic counts for (PathProtocol). 48 adds
 	// drain-outgoing: the requests apps make to other sites (ADR
-	// 2026-12-23-outgoing-requests, OutgoingProtocol).
-	Protocol = 48
+	// 2026-12-23-outgoing-requests, OutgoingProtocol). 49 adds
+	// join-networks: a shared database's container in its projects'
+	// networks (JoinNetworksProtocol).
+	Protocol = 49
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -178,6 +180,7 @@ const (
 	opPruneCache       = "prune-build-cache"
 	opEnsureNetwork    = "ensure-network"
 	opRemoveNetwork    = "remove-network"
+	opJoinNetworks     = "join-networks"
 	opEnsureVolume     = "ensure-volume"
 	opRemoveVolume     = "remove-volume"
 	opStart            = "start"
