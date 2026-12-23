@@ -571,6 +571,10 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 		t, err := rt.DrainTraffic(ctx)
 		return trafficResult{Hosts: toWireTraffic(t)}, err
 	}))
+	h(opDrainOutgoing, unary(func(ctx context.Context, _ empty) (outgoingResult, error) {
+		o, err := rt.DrainOutgoing(ctx)
+		return outgoingResult{Releases: toWireOutgoing(o)}, err
+	}))
 	h(opEnsureTunnel, unary(func(ctx context.Context, req tunnelRequest) (empty, error) {
 		var spec *node.TunnelSpec
 		if req.Spec != nil {

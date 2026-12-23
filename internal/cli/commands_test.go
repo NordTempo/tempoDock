@@ -238,6 +238,9 @@ func TestDeployFlow(t *testing.T) {
 	if code, _, _ := exec(t, "traffic", "--range", "1y"); code != int(output.ExitUsage) {
 		t.Errorf("traffic --range 1y: exit %d, want %d", code, output.ExitUsage)
 	}
+	if code, stdout, _ := exec(t, "outgoing"); code != 0 || !strings.Contains(stdout, "Tracing is off") {
+		t.Fatalf("outgoing = %d\n%s", code, stdout)
+	}
 
 	// Protect the service with a password from stdin, then open it again.
 	code, stdout, stderr = execStdin(t, "correct horse battery\n", "access", "password", "--username", "team", "--password-stdin", "--json")

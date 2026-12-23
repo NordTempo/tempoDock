@@ -277,6 +277,8 @@ func (c *Core) metricCharts(ctx context.Context, serviceID int64) ([]apitypes.Me
 type liveCtx struct {
 	mask      traceMask
 	elsewhere string
+
+	tracesElsewhere string
 }
 
 func (c *Core) liveMask(ctx context.Context, a Actor, ss svcScope) (liveCtx, error) {
@@ -293,7 +295,7 @@ func (c *Core) liveMask(ctx context.Context, a Actor, ss svcScope) (liveCtx, err
 	}
 	out := liveCtx{mask: traceMask{r: r}}
 	if cfg, err := c.openConfig(rel); err == nil {
-		out.elsewhere = metricsElsewhere(cfg.Env)
+		out.elsewhere, out.tracesElsewhere = metricsElsewhere(cfg.Env), exportsElsewhere(cfg.Env)
 	}
 	return out, nil
 }

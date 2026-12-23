@@ -5283,6 +5283,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Outgoing requests
+         * @description The HTTP requests a service made to other sites, by host, counted from the traces its OpenTelemetry SDK sends. `host` reads one host alone, with what it answered and its most requested paths. Query strings are never kept, and IDs in paths are `:id`.
+         */
+        get: operations["service-outgoing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/paths": {
         parameters: {
             query?: never;
@@ -12278,6 +12298,99 @@ export interface components {
             skipped: components["schemas"]["RolloutService"][] | null;
             started: components["schemas"]["RolloutService"][] | null;
         };
+        OutgoingAnswer: {
+            /** Format: int64 */
+            requests: number;
+            /**
+             * Format: int64
+             * @description 0: no answer
+             */
+            status: number;
+        };
+        OutgoingCounts: {
+            /** Format: double */
+            avg_duration_ms: number;
+            /**
+             * Format: int64
+             * @description Answered 5xx, or not at all
+             */
+            failed: number;
+            /** Format: double */
+            p95_ms: number;
+            /**
+             * Format: int64
+             * @description Answered 403 or 429
+             */
+            refused: number;
+            /** Format: int64 */
+            requests: number;
+        };
+        OutgoingHost: {
+            /** Format: double */
+            avg_duration_ms: number;
+            /**
+             * Format: int64
+             * @description Answered 5xx, or not at all
+             */
+            failed: number;
+            /**
+             * Format: date-time
+             * @description The first hour of the last 30 days it was called in
+             */
+            first_seen: string;
+            /** @description With its port, unless it is the scheme's */
+            host: string;
+            /** @description Requests over the range, line_seconds each */
+            line: number[] | null;
+            /** Format: double */
+            p95_ms: number;
+            /**
+             * Format: double
+             * @description Requests a minute in the busiest interval
+             */
+            peak_per_minute: number;
+            /**
+             * Format: int64
+             * @description Answered 403 or 429
+             */
+            refused: number;
+            refused_line: number[] | null;
+            /** Format: int64 */
+            requests: number;
+        };
+        OutgoingPath: {
+            method: string;
+            path: string;
+            /** Format: int64 */
+            refused: number;
+            /** Format: int64 */
+            requests: number;
+        };
+        OutgoingPoint: {
+            /** Format: double */
+            avg_duration_ms: number;
+            /**
+             * Format: int64
+             * @description Answered 5xx, or not at all
+             */
+            failed: number;
+            /** @description Requests by how long they took: one count per bucket of latency_bounds_ms, then those past the last */
+            latency: number[] | null;
+            /** Format: double */
+            p95_ms: number;
+            /**
+             * Format: int64
+             * @description Answered 403 or 429
+             */
+            refused: number;
+            /** Format: int64 */
+            requests: number;
+            /**
+             * Format: date-time
+             * @description Start of the interval
+             */
+            time: string;
+        };
         PITR: {
             archiver?: components["schemas"]["PITRArchiver"];
             /** Format: int64 */
@@ -13705,6 +13818,50 @@ export interface components {
             from?: string;
             to: string;
             variables: string[] | null;
+        };
+        ServiceOutgoing: {
+            /** @description With a host: what it answered, over the hours the range touches */
+            answers?: components["schemas"]["OutgoingAnswer"][] | null;
+            /**
+             * Format: date-time
+             * @description The hour Dock first counted this service's requests
+             */
+            counted_since?: string;
+            environment: string;
+            /** @description The variable that sends its traces somewhere else */
+            exports_elsewhere?: string;
+            host?: string;
+            /** @description The 200 most requested, most first */
+            hosts: components["schemas"]["OutgoingHost"][] | null;
+            latency_bounds_ms: number[] | null;
+            /**
+             * Format: int64
+             * @description What each number of a host's lines covers
+             */
+            line_seconds: number;
+            /** @description The hosts not listed, together */
+            other_hosts?: components["schemas"]["OutgoingCounts"];
+            /** @description With a host: its most requested methods and paths, over the hours the range touches; IDs in paths are :id */
+            paths?: components["schemas"]["OutgoingPath"][] | null;
+            /** @description Intervals without requests are left out; the last is the interval so far */
+            points: components["schemas"]["OutgoingPoint"][] | null;
+            project: string;
+            /** @enum {string} */
+            range: "24h" | "7d" | "30d";
+            /** Format: int64 */
+            resolution_seconds: number;
+            service: string;
+            /**
+             * Format: date-time
+             * @description Start of everything but Points
+             */
+            since: string;
+            totals: components["schemas"]["OutgoingCounts"];
+            /**
+             * @description traced: it sent traces in the range; silent: it could, but sent none; off: tracing is off in this Dock; elsewhere: exports_elsewhere sends its traces somewhere else; old_server: its server's dock must be updated to count; unreachable: apps on its server can't reach Dock's trace ingest
+             * @enum {string}
+             */
+            tracing: "traced" | "silent" | "off" | "elsewhere" | "old_server" | "unreachable";
         };
         ServiceOverview: {
             active_release?: components["schemas"]["ReleaseSummary"];
@@ -47147,6 +47304,110 @@ export interface operations {
                         event: "line" | "ready" | "end" | "error";
                         id?: string;
                     }[];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "service-outgoing": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description 24h: a point per 5 minutes; 7d and 30d: a point per hour */
+                range?: "24h" | "7d" | "30d";
+                /** @description Everything but points from this time (RFC 3339); default the start of the range */
+                since?: string;
+                /** @description Everything but points up to this time (RFC 3339); default now */
+                until?: string;
+                /** @description One host, as hosts lists it */
+                host?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+                /** @description Service name */
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOutgoing"];
                 };
             };
             /** @description Bad Request */

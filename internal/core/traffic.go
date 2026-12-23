@@ -4,12 +4,16 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"net"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/outgoing"
+	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/node/traffic"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -303,6 +307,16 @@ type TrafficQuery struct {
 	Since, Until time.Time
 }
 
+func (q TrafficQuery) check() error {
+	if _, _, err := trafficSpan(q.Range, time.Now()); err != nil {
+		return err
+	}
+	if !q.Since.IsZero() && !q.Until.IsZero() && !q.Since.Before(q.Until) {
+		return invalid("since %s is not before until %s", q.Since.Format(time.RFC3339), q.Until.Format(time.RFC3339))
+	}
+	return nil
+}
+
 // ServiceTraffic returns what a service's domains served over a range:
 // points, totals and the most requested paths.
 func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, q TrafficQuery) (apitypes.ServiceTraffic, error) {
@@ -314,8 +328,8 @@ func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, q Tr
 	if err != nil {
 		return apitypes.ServiceTraffic{}, err
 	}
-	if !q.Since.IsZero() && !q.Until.IsZero() && !q.Since.Before(q.Until) {
-		return apitypes.ServiceTraffic{}, invalid("since %s is not before until %s", q.Since.Format(time.RFC3339), q.Until.Format(time.RFC3339))
+	if err := q.check(); err != nil {
+		return apitypes.ServiceTraffic{}, err
 	}
 	from, until := since, int64(math.MaxInt64)
 	if !q.Since.IsZero() {
@@ -356,7 +370,122 @@ func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, q Tr
 	for i, p := range paths {
 		lat := [latencyBuckets]int64{p.Lat0, p.Lat1, p.Lat2, p.Lat3, p.Lat4, p.Lat5, p.Lat6, p.Lat7, p.Lat8, p.Lat9}
 		out.Paths[i] = apitypes.TrafficPath{Method: p.Method, Path: p.Path, Requests: p.Requests, Errors: p.Errors,
-			P50MS: latencyQuantile(lat, 0.5), P95MS: latencyQuantile(lat, 0.95), P99MS: latencyQuantile(lat, 0.99)}
+			P50MS: node.LatencyQuantile(lat, 0.5), P95MS: node.LatencyQuantile(lat, 0.95), P99MS: node.LatencyQuantile(lat, 0.99)}
+	}
+	return out, nil
+}
+
+func (c *Core) outgoingTick(ctx context.Context, col *collector, now time.Time, at int64) {
+	if err := c.outgoing.Tick(ctx, now, at); err != nil {
+		c.log.Warn("outgoing requests: new hour", "err", err)
+		return
+	}
+	for i := range col.samples {
+		s := &col.samples[i]
+		if s.outgoingErr != nil {
+			c.log.Warn("outgoing requests: drain", "server", s.srv.Name, "err", s.outgoingErr)
+			continue
+		}
+		if len(s.outgoing) == 0 {
+			continue
+		}
+		if err := c.addOutgoing(ctx, &col.traffic, s, now, at); err != nil {
+			c.log.Warn("outgoing requests: store", "server", s.srv.Name, "err", err)
+		}
+	}
+}
+
+func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSample, now time.Time, at int64) error {
+	scopes, err := c.store.ListServerServiceScopes(ctx, s.srv.ID)
+	if err != nil {
+		return err
+	}
+	envOf := make(map[int64]int64, len(scopes))
+	for _, sc := range scopes {
+		envOf[sc.ID] = sc.EnvironmentID
+	}
+	rels := make([]int64, 0, len(s.outgoing))
+	for _, r := range s.outgoing {
+		rels = append(rels, r.Release)
+	}
+	senders, err := c.releaseSenders(ctx, rels, now)
+	if err != nil {
+		return err
+	}
+	if tr.hosts == nil {
+		if err := tr.loadHosts(ctx, c.store.Queries); err != nil {
+			return err
+		}
+	}
+	theirs := slices.DeleteFunc(s.outgoing, func(r node.ReleaseOutgoing) bool {
+		from := senders[r.Release]
+		return envOf[r.Service] == 0 || from.service != r.Service || from.over
+	})
+	return c.outgoing.Add(ctx, at, theirs, func(service int64, host string) bool {
+		if name, _, err := net.SplitHostPort(host); err == nil {
+			host = name
+		}
+		d, ok := tr.lookup(host, "")
+		return ok && d.EnvironmentID == envOf[service]
+	})
+}
+
+// OutgoingQuery is what ServiceOutgoing reads: TrafficQuery's range and
+// part of it, and optionally one host.
+type OutgoingQuery struct {
+	TrafficQuery
+	Host string
+}
+
+// ServiceOutgoing returns the requests a service made to other sites over
+// a range, by host.
+func (c *Core) ServiceOutgoing(ctx context.Context, a Actor, ref ServiceRef, q OutgoingQuery) (apitypes.ServiceOutgoing, error) {
+	var none apitypes.ServiceOutgoing
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "reading outgoing requests")
+	if err != nil {
+		return none, err
+	}
+	if err := q.check(); err != nil {
+		return none, err
+	}
+	live, err := c.liveMask(ctx, a, ss)
+	if err != nil {
+		return none, err
+	}
+	read := outgoing.Query{Range: q.Range, Since: q.Since, Until: q.Until, Host: q.Host}
+	if !a.revealsIn(ss.envScope) {
+		values, err := c.keptValues(ctx, ss.svc.ID, time.Now())
+		if err != nil {
+			return none, err
+		}
+		paths := redact.New(values)
+		read.Mask = func(path string) string { path, _ = paths.Line(path); return path }
+		read.MaskHost = hostMask(values)
+	}
+	out, err := c.outgoing.Read(ctx, ss.svc.ID, read)
+	if err != nil {
+		return none, err
+	}
+	out.Project, out.Environment, out.Service = ss.project.Name, ss.env.Name, ss.svc.Name
+	cl, _ := c.tracesClient()
+	_, reachable := c.otlpPort(ss.env.ServerID)
+	old := false
+	if ss.env.ServerID != c.localID {
+		st := c.nodes.State(ss.env.ServerID)
+		old = st.Status == remote.StatusOnline && st.Hello.Protocol < remote.OutgoingProtocol
+	}
+	switch {
+	case out.Tracing != "" && (!old || out.Totals.Requests > 0):
+	case cl == nil:
+		out.Tracing = apitypes.OutgoingTracingOff
+	case live.tracesElsewhere != "":
+		out.Tracing, out.ExportsElsewhere = apitypes.OutgoingElsewhere, live.tracesElsewhere
+	case !reachable:
+		out.Tracing = apitypes.OutgoingUnreachable
+	case old:
+		out.Tracing = apitypes.OutgoingOldServer
+	default:
+		out.Tracing = apitypes.OutgoingSilent
 	}
 	return out, nil
 }
@@ -400,33 +529,4 @@ func (c *Core) ProjectsTraffic(ctx context.Context, a Actor) (apitypes.ProjectsT
 	}
 	slices.SortFunc(out.Projects, func(x, y apitypes.ProjectTraffic) int { return strings.Compare(x.Project, y.Project) })
 	return out, nil
-}
-
-func latencyQuantile(counts [latencyBuckets]int64, q float64) float64 {
-	var total int64
-	for _, n := range counts {
-		total += n
-	}
-	if total == 0 {
-		return 0
-	}
-	rank := q * float64(total)
-	var seen float64
-	for i, n := range counts {
-		if n == 0 || seen+float64(n) < rank {
-			seen += float64(n)
-			continue
-		}
-		lo, hi := 0.0, 0.0
-		if i > 0 {
-			lo = float64(node.LatencyBounds[i-1].Milliseconds())
-		}
-		if i < len(node.LatencyBounds) {
-			hi = float64(node.LatencyBounds[i].Milliseconds())
-		} else {
-			hi = 2 * lo
-		}
-		return math.Round((lo+(hi-lo)*(rank-seen)/float64(n))*10) / 10
-	}
-	return float64(node.LatencyBounds[len(node.LatencyBounds)-1].Milliseconds()) * 2
 }

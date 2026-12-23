@@ -641,6 +641,27 @@ func (c *Client) DrainTraffic(ctx context.Context) ([]node.HostTraffic, error) {
 	return fromWireTraffic(r.Hosts), nil
 }
 
+// OutgoingProtocol is the first protocol whose nodes count the requests
+// apps make to other sites.
+const OutgoingProtocol = 48
+
+// DrainOutgoing implements node.Outgoing. An older node counts none, so it
+// isn't asked.
+func (c *Client) DrainOutgoing(ctx context.Context) ([]node.ReleaseOutgoing, error) {
+	s, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.hello.Protocol < OutgoingProtocol {
+		return nil, nil
+	}
+	r, err := unaryCall[outgoingResult](ctx, c, opDrainOutgoing, empty{})
+	if err != nil {
+		return nil, err
+	}
+	return fromWireOutgoing(r.Releases), nil
+}
+
 // DiskProtocol is the first protocol whose nodes report disk usage (ADR
 // 0035).
 const DiskProtocol = 7

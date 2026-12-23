@@ -191,6 +191,10 @@ type serverSample struct {
 	// traffic is what the server's counter drained (ADR 0033).
 	traffic    []node.HostTraffic
 	trafficErr error
+	// outgoing is what its trace ingest counted of requests to other
+	// sites.
+	outgoing    []node.ReleaseOutgoing
+	outgoingErr error
 }
 
 const statsServerTimeout = 15 * time.Second
@@ -224,6 +228,7 @@ func (c *Core) sample(ctx context.Context, col *collector, servers []store.Serve
 			s.stats, s.statsErr = s.rt.ContainerStats(ctx, s.ids)
 		}
 		s.traffic, s.trafficErr = s.rt.DrainTraffic(ctx)
+		s.outgoing, s.outgoingErr = s.rt.DrainOutgoing(ctx)
 	})
 }
 
@@ -385,6 +390,7 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	col.events = col.events[:0]
 
 	c.trafficTick(ctx, col, now, at)
+	c.outgoingTick(ctx, col, now, at)
 
 	c.sleepTick(now, col.traffic.services)
 	// Error issues are written on the tick too (ADR 0062).

@@ -295,6 +295,9 @@ type (
 	trafficResult struct {
 		Hosts capped[wireHostTraffic] `json:"hosts"`
 	}
+	outgoingResult struct {
+		Releases capped[wireReleaseOutgoing] `json:"releases"`
+	}
 
 	wireDiskUsage struct {
 		ImagesRunning     int64                   `json:"images_running"`
@@ -851,6 +854,77 @@ func fromWireTraffic(ws []wireHostTraffic) []node.HostTraffic {
 		}
 		for _, b := range w.Bots {
 			out[i].Bots = append(out[i].Bots, node.BotCount(b))
+		}
+	}
+	return out
+}
+
+type (
+	wireReleaseOutgoing struct {
+		Service int64                    `json:"service"`
+		Release int64                    `json:"release"`
+		Hosts   capped[wireOutgoingHost] `json:"hosts,omitempty"`
+	}
+	wireOutgoingHost struct {
+		Host       string                     `json:"host"`
+		Requests   uint64                     `json:"requests"`
+		Refused    uint64                     `json:"refused,omitempty"`
+		Failed     uint64                     `json:"failed,omitempty"`
+		DurationMS int64                      `json:"duration_ms"`
+		Latency    capped[uint64]             `json:"latency"`
+		Answers    capped[wireOutgoingAnswer] `json:"answers,omitempty"`
+		Paths      capped[wireOutgoingPath]   `json:"paths,omitempty"`
+	}
+	wireOutgoingAnswer struct {
+		Status   int    `json:"status"`
+		Requests uint64 `json:"requests"`
+	}
+	wireOutgoingPath struct {
+		Method   string `json:"method"`
+		Path     string `json:"path"`
+		Requests uint64 `json:"requests"`
+		Refused  uint64 `json:"refused,omitempty"`
+	}
+)
+
+func toWireOutgoing(rs []node.ReleaseOutgoing) []wireReleaseOutgoing {
+	out := make([]wireReleaseOutgoing, len(rs))
+	for i, r := range rs {
+		out[i] = wireReleaseOutgoing{Service: r.Service, Release: r.Release, Hosts: make([]wireOutgoingHost, len(r.Hosts))}
+		for j, h := range r.Hosts {
+			w := wireOutgoingHost{
+				Host: h.Host, Requests: h.Requests, Refused: h.Refused, Failed: h.Failed,
+				DurationMS: h.Duration.Milliseconds(), Latency: h.Latency[:],
+			}
+			for _, a := range h.Answers {
+				w.Answers = append(w.Answers, wireOutgoingAnswer(a))
+			}
+			for _, p := range h.Paths {
+				w.Paths = append(w.Paths, wireOutgoingPath(p))
+			}
+			out[i].Hosts[j] = w
+		}
+	}
+	return out
+}
+
+func fromWireOutgoing(ws []wireReleaseOutgoing) []node.ReleaseOutgoing {
+	out := make([]node.ReleaseOutgoing, len(ws))
+	for i, w := range ws {
+		out[i] = node.ReleaseOutgoing{Service: w.Service, Release: w.Release, Hosts: make([]node.OutgoingHost, len(w.Hosts))}
+		for j, h := range w.Hosts {
+			o := node.OutgoingHost{
+				Host: h.Host, Requests: h.Requests, Refused: h.Refused, Failed: h.Failed,
+				Duration: time.Duration(h.DurationMS) * time.Millisecond,
+			}
+			copy(o.Latency[:], h.Latency)
+			for _, a := range h.Answers {
+				o.Answers = append(o.Answers, node.OutgoingAnswer(a))
+			}
+			for _, p := range h.Paths {
+				o.Paths = append(o.Paths, node.OutgoingPath(p))
+			}
+			out[i].Hosts[j] = o
 		}
 	}
 	return out

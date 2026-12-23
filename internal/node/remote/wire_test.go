@@ -3,6 +3,7 @@ package remote
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,17 @@ func TestWireRoundTrip(t *testing.T) {
 			return toWireContainerStats([]node.ContainerStats{s})
 		},
 		func(w []wireContainerStats) node.ContainerStats { return fromWireContainerStats(w)[0] })
+	var lat [len(node.LatencyBounds) + 1]uint64
+	for i := range lat {
+		lat[i] = uint64(i + 1)
+	}
+	check(t, node.ReleaseOutgoing{Service: 1, Release: 2, Hosts: []node.OutgoingHost{{
+		Host: "api.example", Requests: 3, Refused: 4, Failed: 5, Duration: time.Second, Latency: lat,
+		Answers: []node.OutgoingAnswer{{Status: 429, Requests: 6}},
+		Paths:   []node.OutgoingPath{{Method: "GET", Path: "/v1", Requests: 7, Refused: 8}},
+	}}},
+		func(o node.ReleaseOutgoing) []wireReleaseOutgoing { return toWireOutgoing([]node.ReleaseOutgoing{o}) },
+		func(w []wireReleaseOutgoing) node.ReleaseOutgoing { return fromWireOutgoing(w)[0] })
 	check(t, node.LogOptions{Follow: true, Tail: 10, Since: at},
 		func(o node.LogOptions) logsRequest {
 			return logsRequest{Follow: o.Follow, Tail: o.Tail, Since: o.Since}
@@ -166,4 +178,33 @@ func equalJSON(a, b any) bool {
 	ja, err1 := json.Marshal(a)
 	jb, err2 := json.Marshal(b)
 	return err1 == nil && err2 == nil && string(ja) == string(jb)
+}
+
+// A server whose apps fill every cap on outgoing requests still drains
+// them in one message.
+func TestOutgoingFitsAMessage(t *testing.T) {
+	const n = 9_999_999
+	var o node.ReleaseOutgoing
+	paths := node.MaxServerOutgoingPaths
+	for range node.MaxServerOutgoingHosts {
+		h := node.OutgoingHost{Host: strings.Repeat("h", 253), Requests: n, Refused: n, Failed: n, Duration: n * time.Millisecond}
+		for i := range h.Latency {
+			h.Latency[i] = n
+		}
+		for i := range node.MaxOutgoingAnswers {
+			h.Answers = append(h.Answers, node.OutgoingAnswer{Status: 400 + i, Requests: n})
+		}
+		for range min(paths, node.MaxOutgoingPaths) {
+			h.Paths = append(h.Paths, node.OutgoingPath{Method: "OPTIONS", Path: strings.Repeat("p", node.MaxOutgoingPathLen), Requests: n, Refused: n})
+			paths--
+		}
+		o.Hosts = append(o.Hosts, h)
+	}
+	raw, err := json.Marshal(outgoingResult{Releases: toWireOutgoing([]node.ReleaseOutgoing{o})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > maxMessage {
+		t.Errorf("%d bytes, over the %d of a message", len(raw), maxMessage)
+	}
 }

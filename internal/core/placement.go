@@ -862,6 +862,10 @@ func (o offlineRuntime) ContainerStats(context.Context, []string) ([]node.Contai
 	return nil, o.err
 }
 func (o offlineRuntime) DrainTraffic(context.Context) ([]node.HostTraffic, error) { return nil, o.err }
+
+func (o offlineRuntime) DrainOutgoing(context.Context) ([]node.ReleaseOutgoing, error) {
+	return nil, o.err
+}
 func (o offlineRuntime) EnsureTunnel(context.Context, *node.TunnelSpec) error     { return o.err }
 func (o offlineRuntime) SetAnalytics(context.Context, node.AnalyticsConfig) error { return o.err }
 func (o offlineRuntime) TailSpool(context.Context, node.Spool, uint64) (<-chan node.SpoolBatch, error) {

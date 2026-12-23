@@ -27,6 +27,13 @@ SELECT * FROM releases WHERE service_id = +? ORDER BY number DESC LIMIT +?;
 -- number undoes.
 SELECT * FROM releases WHERE service_id = +? AND number > +? ORDER BY number;
 
+-- name: ServingReleaseAt :one
+-- The number of the release a service ran at a time: the last that went
+-- live before it.
+SELECT number FROM releases
+WHERE service_id = +sqlc.arg(service_id) AND status IN ('active', 'superseded') AND finished_at < +sqlc.arg(at)
+ORDER BY finished_at DESC LIMIT 1;
+
 -- name: ListActiveReleases :many
 SELECT * FROM releases WHERE status = 'active';
 

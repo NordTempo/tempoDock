@@ -200,6 +200,22 @@ func registerServers(s *Server, a huma.API) {
 		return reply(s.core.ServiceTraffic(ctx, actor, in.ref(), core.TrafficQuery{Range: in.Range, Since: in.Since, Until: in.Until}))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "service-outgoing", Method: http.MethodGet, Path: servicePathT + "/outgoing",
+		Summary: "Outgoing requests",
+		Description: "The HTTP requests a service made to other sites, by host, counted from the traces its OpenTelemetry SDK sends. " +
+			"`host` reads one host alone, with what it answered and its most requested paths. Query strings are never kept, " +
+			"and IDs in paths are `:id`.",
+		Tags: []string{"services"},
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ServicePath
+		Range apitypes.TrafficRange `query:"range" enum:"24h,7d,30d" default:"24h" doc:"24h: a point per 5 minutes; 7d and 30d: a point per hour"`
+		Since time.Time             `query:"since" doc:"Everything but points from this time (RFC 3339); default the start of the range"`
+		Until time.Time             `query:"until" doc:"Everything but points up to this time (RFC 3339); default now"`
+		Host  string                `query:"host" maxLength:"270" doc:"One host, as hosts lists it"`
+	}) (*out[apitypes.ServiceOutgoing], error) {
+		return reply(s.core.ServiceOutgoing(ctx, actor, in.ref(), core.OutgoingQuery{Range: in.Range, Since: in.Since, Until: in.Until, Host: in.Host}))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "projects-traffic", Method: http.MethodGet, Path: Prefix + "/traffic",
 		Summary: "Projects traffic",
 		Description: "Each project's requests per hour over the last 24 hours, across its environments and services, " +

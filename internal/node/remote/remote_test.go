@@ -234,6 +234,11 @@ func TestCalls(t *testing.T) {
 	if got, err := h.client.DrainTraffic(ctx); err != nil || len(got) != 1 || !equalJSON(got[0], tr) {
 		t.Fatalf("drain traffic = %+v, %v", got, err)
 	}
+	called := node.ReleaseOutgoing{Service: 1, Release: 2, Hosts: []node.OutgoingHost{{Host: "api.example", Requests: 3}}}
+	h.rt.AddOutgoing(called)
+	if got, err := h.client.DrainOutgoing(ctx); err != nil || len(got) != 1 || !equalJSON(got[0], called) {
+		t.Fatalf("drain outgoing = %+v, %v", got, err)
+	}
 
 	du := node.DiskUsage{
 		ImagesRunning: 1, ImagesKept: 2, ImagesReclaimable: 3, ImagesRollbacks: 11, ImagesOther: 4, ImagesShared: 5, ScanLeftovers: 12,

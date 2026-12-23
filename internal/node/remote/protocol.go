@@ -121,8 +121,10 @@ const (
 	// AllContainersProtocol). 46 adds control-container and foreign-logs:
 	// start, stop, restart, remove and read the logs of containers Dock
 	// doesn't manage (ControlContainerProtocol). 47 adds the routes' path
-	// and the service a path's traffic counts for (PathProtocol).
-	Protocol = 47
+	// and the service a path's traffic counts for (PathProtocol). 48 adds
+	// drain-outgoing: the requests apps make to other sites (ADR
+	// 2026-12-23-outgoing-requests, OutgoingProtocol).
+	Protocol = 48
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -199,6 +201,7 @@ const (
 	opHostStats        = "host-stats"
 	opCtrStats         = "container-stats"
 	opDrainTraffic     = "drain-traffic"
+	opDrainOutgoing    = "drain-outgoing"
 	opDiskUsage        = "disk-usage"
 	opEnsureTunnel     = "ensure-tunnel"
 	opDial             = "dial"

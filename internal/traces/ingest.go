@@ -86,6 +86,7 @@ type Ingest struct {
 	rates    rates
 
 	metricRates rates
+	outgoing    outgoing
 	sample      sampler
 	sampling    sampleLimits
 }
@@ -210,8 +211,16 @@ func (in *Ingest) serve(w http.ResponseWriter, r *http.Request, tok string, sig 
 
 func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes.Buffer) (accepted, rejected int, err error) {
 	now := in.Now()
+	var calls []outgoingCall
+	traced := false
 	add := func(sp *rawSpan) error {
 		s, ok := convert(sp, claims)
+		if ok {
+			traced = true
+			if call, out := outgoingOf(sp, &s); out {
+				calls = append(calls, call)
+			}
+		}
 		if !ok || !in.rates.take(claims.Service, in.Limits.ServiceRate, 2*in.Limits.ServiceRate, now) {
 			rejected++
 			return nil
@@ -236,6 +245,9 @@ func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes
 		err = decodeJSON(body, add)
 	} else {
 		err = decodeProto(body, add)
+	}
+	if traced && (err == nil || accepted > 0) {
+		in.outgoing.add(claims, calls)
 	}
 	return accepted, rejected, err
 }

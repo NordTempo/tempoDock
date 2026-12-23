@@ -23,7 +23,7 @@ func newSampled(budget int) *sampled {
 // send samples one span of service 1.
 func (s *sampled) send(t *testing.T, sp analytics.Span, exception bool) {
 	t.Helper()
-	sp.Service = cmp(sp.Service, 1)
+	sp.Service = orInt(sp.Service, 1)
 	line, err := json.Marshal(&sp)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func (s *sampled) send(t *testing.T, sp analytics.Span, exception bool) {
 	}
 }
 
-func cmp(v, def int64) int64 {
+func orInt(v, def int64) int64 {
 	if v == 0 {
 		return def
 	}
