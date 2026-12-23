@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,9 +22,9 @@ import (
 )
 
 // One-off commands (`dock run`, ADR 0048). POST .../runs runs one in the
-// background (the UI); GET .../run streams one: an HTTP/1.1 upgrade to
-// apitypes.RunProtocol, then runframe frames both ways, as `dock run`
-// uses it. Like tunnels, the stream takes bearer tokens only.
+// background (the UI); GET .../run streams one: a WebSocket with the
+// subprotocol apitypes.RunProtocol and runframe frames both ways, as
+// `dock run` uses it. Like tunnels, the stream takes bearer tokens only.
 
 type runCommandInput struct {
 	ServicePath
@@ -41,7 +40,7 @@ func registerRuns(s *Server, a huma.API, mux *http.ServeMux) {
 		Summary: runCommandOp.Summary, Tags: tags, DefaultStatus: http.StatusAccepted,
 		Description: "Runs a one-off command in the background in the service's active image: its resolved variables, CPU and memory limits and its environment's private network, with `/bin/sh -c`. " +
 			"The answer is the run, running; run events follow it. Audited as service.run with the exit code. Scope: deploy. " +
-			"To stream output and input (a console), `GET " + servicePathT + "/run` with `Connection: Upgrade` and `Upgrade: " + apitypes.RunProtocol + "` and the same fields as query parameters, plus `tty`, `stdin`, `cols` and `rows` (bearer token only); `dock run` does.",
+			"To stream output and input (a console), `GET " + servicePathT + "/run` as a WebSocket with the subprotocol `" + apitypes.RunProtocol + "` and the same fields as query parameters, plus `tty`, `stdin`, `cols` and `rows` (bearer token only); `dock run` does.",
 	}, func(ctx context.Context, actor core.Actor, in *runCommandInput) (*out[apitypes.CommandRun], error) {
 		return reply(s.core.StartRun(ctx, actor, in.ref(), in.Body))
 	})
@@ -95,16 +94,16 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, s.problem(s.fileRequest(ctx, actor, runCommandOp, &in, err)))
 		return
 	}
-	conn, brw, ok := s.switchProtocols(w, apitypes.RunProtocol)
+	conn, br, ok := s.switchProtocols(w, r, apitypes.RunProtocol)
 	if !ok {
 		run.Abandon()
 		return
 	}
 	defer func() { _ = conn.Close() }()
-	serveFrames(r.Context(), conn, brw, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return run.Wait(ctx, st) })
+	serveFrames(r.Context(), conn, br, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return run.Wait(ctx, st) })
 }
 
-func serveFrames(ctx context.Context, conn net.Conn, brw *bufio.ReadWriter, tty bool, size node.TermSize, stdin bool, wait func(context.Context, *node.JobStream) any) {
+func serveFrames(ctx context.Context, conn net.Conn, br io.Reader, tty bool, size node.TermSize, stdin bool, wait func(context.Context, *node.JobStream) any) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fw := runframe.NewWriter(conn)
@@ -126,7 +125,7 @@ func serveFrames(ctx context.Context, conn net.Conn, brw *bufio.ReadWriter, tty 
 		pr, stdinW = io.Pipe()
 		st.Stdin = pr
 	}
-	go readRunInput(runframe.NewReader(brw.Reader), stdinW, resize, cancel)
+	go readRunInput(runframe.NewReader(br), stdinW, resize, cancel)
 	res := wait(ctx, st)
 	if stdinW != nil {
 		_ = stdinW.Close()
@@ -173,55 +172,6 @@ func readRunInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.Te
 		default:
 		}
 	}
-}
-
-func (s *Server) upgradeActor(w http.ResponseWriter, r *http.Request, protocol, hint string) (core.Actor, bool) {
-	if r.ProtoMajor != 1 || !headerHas(r.Header, "Connection", "upgrade") || !strings.EqualFold(r.Header.Get("Upgrade"), protocol) {
-		w.Header().Set("Upgrade", protocol)
-		s.writeProblem(w, &apitypes.Error{Status: http.StatusUpgradeRequired, Title: http.StatusText(http.StatusUpgradeRequired), Code: apitypes.CodeValidation,
-			Detail: "this is an HTTP/1.1 upgrade: send `Connection: Upgrade` and `Upgrade: " + protocol + "`; " + hint})
-		return core.Actor{}, false
-	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || strings.TrimSpace(token) == "" {
-		s.writeProblem(w, &apitypes.Error{Status: http.StatusUnauthorized, Title: http.StatusText(http.StatusUnauthorized), Code: apitypes.CodeUnauthorized,
-			Detail: "send `Authorization: Bearer <token>`"})
-		return core.Actor{}, false
-	}
-	org := r.URL.Query().Get("org")
-	if org == "" {
-		org = r.Header.Get(orgHeader)
-	}
-	actor, err := s.core.AuthenticateToken(r.Context(), strings.TrimSpace(token), org)
-	if err != nil {
-		s.writeProblem(w, s.problem(err))
-		return core.Actor{}, false
-	}
-
-	if v := r.Header.Get("Dock-Project-ID"); v != "" {
-		id, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || id < 1 {
-			s.writeProblem(w, &apitypes.Error{Status: http.StatusBadRequest, Title: http.StatusText(http.StatusBadRequest), Code: apitypes.CodeValidation,
-				Detail: "Dock-Project-ID must be a project ID"})
-			return core.Actor{}, false
-		}
-		actor.ExpectedProjectID = id
-	}
-	return actor, true
-}
-
-func (s *Server) switchProtocols(w http.ResponseWriter, protocol string) (net.Conn, *bufio.ReadWriter, bool) {
-	conn, brw, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		s.opts.Logger.Error("api: hijack", "protocol", protocol, "err", err)
-		return nil, nil, false
-	}
-	_ = conn.SetDeadline(time.Time{})
-	if _, err := conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + protocol + "\r\n\r\n")); err != nil {
-		_ = conn.Close()
-		return nil, nil, false
-	}
-	return conn, brw, true
 }
 
 func termSize(q url.Values) (size node.TermSize, bad []string) {

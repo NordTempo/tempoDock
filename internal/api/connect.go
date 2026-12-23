@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -17,10 +16,10 @@ import (
 
 // `dock connect` (ADR 0023). GET .../connect is a regular operation: the
 // caller's access and what tunnels reach. GET .../tunnel carries one TCP
-// connection: an HTTP/1.1 upgrade to apitypes.TunnelProtocol, then raw
-// bytes both ways until either side closes. It is a plain handler next to
-// Huma (bytes, not JSON) and takes bearer tokens only: browsers can't send
-// the upgrade, and the session cookie never opens a tunnel.
+// connection: a WebSocket with the subprotocol apitypes.TunnelProtocol,
+// whose binary messages are raw bytes both ways until either side closes.
+// It is a plain handler next to Huma (bytes, not JSON) and takes bearer
+// tokens only: the session cookie never opens a tunnel.
 
 func registerConnect(s *Server, a huma.API, mux *http.ServeMux) {
 	authed(s, a, huma.Operation{
@@ -28,7 +27,7 @@ func registerConnect(s *Server, a huma.API, mux *http.ServeMux) {
 		Summary: "Check access for `dock connect`", Tags: []string{"data"}, Errors: dataErrors,
 		Description: "What tunnels to the service reach (port, and the owner's user and database for Postgres) and the caller's data access. " +
 			"Tunnels are raw access: they need data access level write with sensitive visible, and on production `confirm` set to the environment's name. " +
-			"Each tunnelled connection is `GET " + servicePathT + "/tunnel` with `Connection: Upgrade` and `Upgrade: " + apitypes.TunnelProtocol + "` (bearer token only), answered with 101 and then raw bytes.",
+			"Each tunnelled connection is `GET " + servicePathT + "/tunnel` as a WebSocket with the subprotocol `" + apitypes.TunnelProtocol + "` (bearer token only), whose binary messages carry the raw bytes.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Confirm string `query:"confirm" doc:"The environment's name; needed on production"`
@@ -40,21 +39,8 @@ func registerConnect(s *Server, a huma.API, mux *http.ServeMux) {
 }
 
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
-	if r.ProtoMajor != 1 || !headerHas(r.Header, "Connection", "upgrade") || !strings.EqualFold(r.Header.Get("Upgrade"), apitypes.TunnelProtocol) {
-		w.Header().Set("Upgrade", apitypes.TunnelProtocol)
-		s.writeProblem(w, &apitypes.Error{Status: http.StatusUpgradeRequired, Title: http.StatusText(http.StatusUpgradeRequired), Code: apitypes.CodeValidation,
-			Detail: "a tunnel is an HTTP/1.1 upgrade: send `Connection: Upgrade` and `Upgrade: " + apitypes.TunnelProtocol + "`; `dock connect` does"})
-		return
-	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || strings.TrimSpace(token) == "" {
-		s.writeProblem(w, &apitypes.Error{Status: http.StatusUnauthorized, Title: http.StatusText(http.StatusUnauthorized), Code: apitypes.CodeUnauthorized,
-			Detail: "send `Authorization: Bearer <token>`"})
-		return
-	}
-	actor, err := s.core.AuthenticateToken(r.Context(), strings.TrimSpace(token), r.URL.Query().Get("org"))
-	if err != nil {
-		s.writeProblem(w, s.problem(err))
+	actor, ok := s.upgradeActor(w, r, apitypes.TunnelProtocol, "`dock connect` does")
+	if !ok {
 		return
 	}
 	from := r.RemoteAddr
@@ -67,23 +53,12 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, s.problem(err))
 		return
 	}
-	conn, brw, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		t.Close()
-		s.opts.Logger.Error("api: tunnel hijack", "err", err)
-		return
-	}
-
-	_ = conn.SetDeadline(time.Time{})
-	if _, err := conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + apitypes.TunnelProtocol + "\r\n\r\n")); err != nil {
-		_ = conn.Close()
+	conn, br, ok := s.switchProtocols(w, r, apitypes.TunnelProtocol)
+	if !ok {
 		t.Close()
 		return
 	}
-	var head []byte
-	if n := brw.Reader.Buffered(); n > 0 {
-		head, _ = brw.Peek(n)
-	}
+	head, _ := br.Peek(br.Buffered())
 	t.Pipe(conn, head)
 }
 

@@ -4468,7 +4468,7 @@ export interface paths {
         };
         /**
          * Check access for `dock connect`
-         * @description What tunnels to the service reach (port, and the owner's user and database for Postgres) and the caller's data access. Tunnels are raw access: they need data access level write with sensitive visible, and on production `confirm` set to the environment's name. Each tunnelled connection is `GET /api/v1/projects/{project}/environments/{environment}/services/{service}/tunnel` with `Connection: Upgrade` and `Upgrade: dock-tunnel` (bearer token only), answered with 101 and then raw bytes.
+         * @description What tunnels to the service reach (port, and the owner's user and database for Postgres) and the caller's data access. Tunnels are raw access: they need data access level write with sensitive visible, and on production `confirm` set to the environment's name. Each tunnelled connection is `GET /api/v1/projects/{project}/environments/{environment}/services/{service}/tunnel` as a WebSocket with the subprotocol `dock-tunnel` (bearer token only), whose binary messages carry the raw bytes.
          */
         get: operations["get-connect"];
         put?: never;
@@ -5468,7 +5468,7 @@ export interface paths {
         put?: never;
         /**
          * Run a command
-         * @description Runs a one-off command in the background in the service's active image: its resolved variables, CPU and memory limits and its environment's private network, with `/bin/sh -c`. The answer is the run, running; run events follow it. Audited as service.run with the exit code. Scope: deploy. To stream output and input (a console), `GET /api/v1/projects/{project}/environments/{environment}/services/{service}/run` with `Connection: Upgrade` and `Upgrade: dock-run` and the same fields as query parameters, plus `tty`, `stdin`, `cols` and `rows` (bearer token only); `dock run` does.
+         * @description Runs a one-off command in the background in the service's active image: its resolved variables, CPU and memory limits and its environment's private network, with `/bin/sh -c`. The answer is the run, running; run events follow it. Audited as service.run with the exit code. Scope: deploy. To stream output and input (a console), `GET /api/v1/projects/{project}/environments/{environment}/services/{service}/run` as a WebSocket with the subprotocol `dock-run` and the same fields as query parameters, plus `tty`, `stdin`, `cols` and `rows` (bearer token only); `dock run` does.
          */
         post: operations["run-command"];
         delete?: never;
