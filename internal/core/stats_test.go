@@ -392,9 +392,9 @@ func TestMemoryPartsNameApps(t *testing.T) {
 	}
 	u, ok := h.c.stats.serverUsage(h.c.localID)
 	want := []apitypes.MemoryPart{
-		{ID: "apps/" + svc + "/shop-production-web-1", Group: apitypes.MemoryApps, Name: "web", Environment: "storefront/production", Org: "test", Bytes: 48 << 20},
-		{ID: "apps/999/gone-1", Group: apitypes.MemoryApps, Name: "gone-1", Bytes: 8 << 20},
-		{ID: "platform//BuildKit", Group: apitypes.MemoryPlatform, Name: "BuildKit", Bytes: 300 << 20},
+		{ID: "shop-production-web-1", Group: apitypes.MemoryApps, Name: "web", Environment: "storefront/production", Org: "test", Bytes: 48 << 20},
+		{ID: "gone-1", Group: apitypes.MemoryApps, Name: "gone-1", Bytes: 8 << 20},
+		{ID: "BuildKit", Group: apitypes.MemoryPlatform, Name: "BuildKit", Bytes: 300 << 20},
 	}
 	if !ok || !slices.Equal(u.MemoryParts, want) {
 		t.Fatalf("parts = %+v, want %+v", u.MemoryParts, want)

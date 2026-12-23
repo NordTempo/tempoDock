@@ -22,7 +22,7 @@ const app = (
   org: string,
   more: Partial<MemoryPart> = {},
 ): MemoryPart => ({
-  id: `apps/${id}`,
+  id,
   group: "apps",
   name,
   org,

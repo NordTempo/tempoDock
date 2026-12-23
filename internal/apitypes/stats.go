@@ -41,8 +41,9 @@ const (
 // cache), so an app's part is smaller than its usage, which counts
 // active page cache like docker stats does.
 type MemoryPart struct {
-	// ID names the part among the server's, the same in every reading.
-	ID    string      `json:"id" doc:"Unique among the server's parts, and the same in every reading"`
+	// ID names the part within its group, the same in every reading: an
+	// app's container, or the part's Name.
+	ID    string      `json:"id" doc:"Unique within the group, and the same in every reading"`
 	Group MemoryGroup `json:"group" enum:"apps,platform,kernel,system"`
 	// Name is an app's service, a part of Dock (BuildKit, Caddy, ...), a
 	// systemd unit or a kind of kernel memory.

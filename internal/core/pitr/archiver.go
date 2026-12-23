@@ -22,9 +22,17 @@ import (
 
 const archiverMemoryMB = 128
 
+const archiverPart = "wal"
+
 // ArchiverName is the name of the container that archives svc's WAL.
 func ArchiverName(svc scope.Service) string {
-	return svc.DockerName("wal")
+	return svc.DockerName(archiverPart)
+}
+
+// IsArchiver reports whether container, the name of one of a service's
+// containers, is its archiver's (ArchiverName).
+func IsArchiver(container string) bool {
+	return strings.HasSuffix(container, "_"+archiverPart)
 }
 
 // Config is where and with which key database serviceID archives the WAL of

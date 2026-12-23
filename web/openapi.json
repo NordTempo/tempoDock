@@ -12838,7 +12838,7 @@
             "type": "string"
           },
           "id": {
-            "description": "Unique among the server's parts, and the same in every reading",
+            "description": "Unique within the group, and the same in every reading",
             "type": "string"
           },
           "name": {

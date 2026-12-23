@@ -11976,7 +11976,7 @@ export interface components {
             environment?: string;
             /** @enum {string} */
             group: "apps" | "platform" | "kernel" | "system";
-            /** @description Unique among the server's parts, and the same in every reading */
+            /** @description Unique within the group, and the same in every reading */
             id: string;
             name: string;
             org?: string;
