@@ -78,6 +78,7 @@ start() {
 	docker inspect "$1" >/dev/null 2>&1 && return 0
 	docker run -d --name "$1" --hostname "$1" --privileged --cgroupns=private \
 		${E2E_VM_MEMORY:+--memory "$E2E_VM_MEMORY"} --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd \
+		-v "$PWD/e2e/vm/daemon.json:/etc/docker/daemon.json:ro" \
 		--network "$NET" --ip "$2" e2e2-vm >/dev/null
 }
 

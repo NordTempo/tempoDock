@@ -180,6 +180,7 @@ check "nothing answers at the old address" test "$(curl -s -o /dev/null -w '%{ht
 # As e2e/vm/up.sh starts one.
 docker run -d --name "$CP" --hostname "$CP" --privileged --cgroupns=private \
 	$([[ $MEMORY == 0 ]] || echo "--memory $MEMORY") --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd \
+	-v "$E2E_DIR/vm/daemon.json:/etc/docker/daemon.json:ro" \
 	--network "$NET" --ip "$CP_IP" e2e2-vm >/dev/null || stop "the new server did not start"
 wait_for 60 on docker info >/dev/null 2>&1 || stop "docker did not start on the new server"
 on mkdir -p /root/dock
