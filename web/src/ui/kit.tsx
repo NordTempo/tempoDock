@@ -452,7 +452,7 @@ export function PageBar({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-bar z-10 flex min-h-[64px] bg-page md:sticky md:top-(--shell-top)">
+    <header className="page-bar relative z-10 flex min-h-[64px] bg-page md:sticky md:top-(--shell-top)">
       <div className="mx-auto flex w-full max-w-page flex-wrap items-end gap-x-2.5 gap-y-2 px-4 py-2.5 sm:px-7">
         <div className="flex min-w-0 flex-col">
           {parent ? (

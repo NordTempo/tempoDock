@@ -1,107 +1,196 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { isFailing } from "../data/problems";
 import {
   queries,
   useProjects,
   useServersIfOperator,
   useSession,
 } from "../data/queries";
+import { remembered } from "../data/remembered";
+import type { ProjectOverview, ServiceView } from "../data/types";
 import { AlertTable } from "../features/alerts/AlertTable";
 import { useOrgOpenAlerts } from "../features/alerts/data";
 import { canCreateProject } from "../features/create/access";
 import { openCreate } from "../features/create/open";
-import { Board } from "../features/overview/Board";
-import { boardProject, byUrgency } from "../features/overview/boardData";
+import {
+  type HomeSort,
+  homeProject,
+  homeSorts,
+  matches,
+  sortProjects,
+} from "../features/overview/home";
+import { defaultEnvironment } from "../features/overview/load";
+import { ProjectCards, ProjectLines } from "../features/overview/Projects";
 import { useOrg } from "../shell/location";
 import { cliInstallLine } from "../ui/cliInstall";
 import { plural } from "../ui/format";
+import { useChanged } from "../ui/hooks";
+import { Icon } from "../ui/icons";
 import { Button, CopyButton, Page, PageBar } from "../ui/kit";
+import { containerState } from "../ui/status";
 
-// An organization's home ("/" lands here too), Projects in the top bar:
-// every project as a cell on a board, worst first, each with what needs
-// someone there and the button to it; alerts about no project (servers,
-// updates) above it. Errors and status pages have their own views in the
-// top bar. With no projects yet, it offers to create one or says how to
+// An organization's home ("/" lands here too), Projects in the menu: every
+// project as a card with a small map of its services, or as a line, those
+// that need someone first; alerts about no project (servers, updates)
+// above them. With no projects yet, it offers to create one or says how to
 // deploy from a terminal.
 export const Route = createFileRoute("/_app/$org/")({
   loader: async ({ context: { queryClient } }) => {
     const projects = await queryClient.ensureQueryData(queries.projects());
     await Promise.allSettled(
-      projects.map((p) =>
-        queryClient.ensureQueryData(queries.overview(p.name)),
-      ),
+      projects.map(async ({ name: project }) => {
+        const shown = shownEnvironment(
+          await queryClient.ensureQueryData(queries.overview(project)),
+        );
+        if (!shown || shown.services.length < 2) return;
+        await queryClient.ensureQueryData(
+          queries.serviceLinks({
+            project,
+            environment: shown.environment.name,
+          }),
+        );
+      }),
     );
   },
   component: Home,
 });
 
-const FILTER_FROM = 12;
+/** The environment a project shows here: the one its page opens on. */
+const shownEnvironment = (o: ProjectOverview) => {
+  const name = defaultEnvironment(o);
+  return o.environments.find((e) => e.environment.name === name);
+};
+
+const failure = (s: ServiceView) =>
+  isFailing(s) ? containerState(s.service).label : undefined;
+
+/** More projects than this get a filter and a sort. */
+const toolsPast = 12;
+
+const views = ["cards", "lines"] as const;
+type View = (typeof views)[number];
+const lastView = remembered("projects.view", views, "cards");
+
+const sorts = Object.keys(homeSorts) as HomeSort[];
 
 function Home() {
-  const org = useOrg();
   const projects = useProjects();
   const canCreate = canCreateProject(useSession());
   const overviews = useQueries({
     queries: projects.map((p) => queries.overview(p.name)),
   });
   const alerts = useOrgOpenAlerts();
-  const traffic = useQuery(queries.projectsTraffic()).data;
-  const [filter, setFilter] = useState("");
+  const [view, setView] = useState(lastView.get);
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState<HomeSort>("needs");
+  const [onlyNeeds, setOnlyNeeds] = useState(false);
+  const tools = projects.length > toolsPast;
+  const sort = tools ? picked : "needs";
+  const filter = tools ? text.trim() : "";
+  const { data: traffic } = useQuery({
+    ...queries.projectsTraffic(),
+    enabled: sort === "traffic",
+  });
+
+  const all = overviews.flatMap(({ data }) =>
+    data
+      ? [
+          homeProject({
+            overview: data,
+            environment: shownEnvironment(data),
+            alerts: alerts.filter((a) => a.project === data.project.name),
+            failure,
+          }),
+        ]
+      : [],
+  );
+  const need = all.filter((p) => p.needs.length > 0).length;
+  if (useChanged(need) && need === 0) setOnlyNeeds(false);
   if (projects.length === 0) return <NoProjects />;
+
+  const shown = sortProjects(
+    all.filter((p) => (!onlyNeeds || p.needs.length > 0) && matches(p, filter)),
+    sort,
+    new Map(
+      traffic?.projects?.map((t) => [
+        t.project,
+        (t.requests ?? []).reduce((a, b) => a + b, 0),
+      ]),
+    ),
+  );
   const names = new Set(projects.map((p) => p.name));
   const elsewhere = alerts.filter((a) => !a.project || !names.has(a.project));
   const missing = projects.filter((_, i) => !overviews[i]?.data);
-  const ranked = overviews
-    .flatMap((q) => (q.data ? [q.data] : []))
-    .map((o) =>
-      boardProject(
-        o,
-        alerts.filter((a) => a.project === o.project.name),
-      ),
-    )
-    .sort(byUrgency);
-  const need = ranked.filter((p) => p.alerts.length > 0 || p.rank === 4).length;
-  const q = projects.length >= FILTER_FROM ? filter.trim().toLowerCase() : "";
-  const shown = q
-    ? ranked.filter((p) => p.overview.project.name.toLowerCase().includes(q))
-    : ranked;
-  const lines = traffic && {
-    since: Date.parse(traffic.since),
-    projects: new Map(
-      (traffic.projects ?? []).map((t) => [t.project, t.requests ?? []]),
-    ),
-  };
+  const Projects = view === "cards" ? ProjectCards : ProjectLines;
   return (
     <>
       <PageBar
         title="Projects"
         after={
-          <span className="text-mut">
-            {plural(projects.length, "project")} ·{" "}
-            {need > 0 ? (
-              <Link to="/$org/inbox" params={{ org }} className="text-warn">
-                {need} {need === 1 ? "needs" : "need"} you
-              </Link>
-            ) : (
-              <span className="text-ok">nothing needs you</span>
+          <span className={`text-mut ${tools ? "max-sm:basis-full" : ""}`}>
+            {filter || onlyNeeds ? `${shown.length} of ` : ""}
+            {plural(projects.length, "project")}
+            {need > 0 && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  aria-pressed={onlyNeeds}
+                  onClick={() => setOnlyNeeds(!onlyNeeds)}
+                  className="text-warn underline-offset-3 hover:underline aria-pressed:underline"
+                >
+                  {need} {need === 1 ? "needs" : "need"} you
+                </button>
+              </>
             )}
           </span>
         }
         actions={
           <>
-            {projects.length >= FILTER_FROM && (
-              <input
-                type="search"
-                aria-label="Filter projects"
-                placeholder="Filter projects"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                className="min-h-[28px] w-[220px] rounded-ctl border border-field px-2.5 placeholder:text-faint"
-              />
+            {tools && (
+              <>
+                <input
+                  type="search"
+                  aria-label="Filter projects"
+                  placeholder="Filter by project, service or address"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  className="h-[31px] w-[260px] rounded-ctl border border-field px-2.5 text-ctl max-sm:w-full"
+                />
+                <select
+                  aria-label="Sort projects"
+                  value={sort}
+                  onChange={(e) => {
+                    const by = sorts.find((s) => s === e.target.value);
+                    if (by) setPicked(by);
+                  }}
+                  className="h-[31px] max-sm:flex-1"
+                >
+                  {sorts.map((s) => (
+                    <option key={s} value={s}>
+                      {homeSorts[s]}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
+            <ViewSwitch
+              value={view}
+              onChange={(v) => {
+                lastView.set(v);
+                setView(v);
+              }}
+            />
             {canCreate && (
-              <Button primary onClick={() => openCreate({ kind: "project" })}>
+              <Button
+                primary
+                className={
+                  tools ? "max-sm:absolute max-sm:top-2 max-sm:right-4" : ""
+                }
+                onClick={() => openCreate({ kind: "project" })}
+              >
                 New project
               </Button>
             )}
@@ -113,9 +202,9 @@ function Home() {
           <AlertTable scope="org" alerts={elsewhere} resolvable brief />
         )}
         {shown.length > 0 ? (
-          <Board projects={shown} fold={!q} traffic={lines} />
+          <Projects projects={shown} />
         ) : (
-          <p className="text-mut">No project matches “{filter}”.</p>
+          filter && <p className="text-mut">No project matches "{filter}".</p>
         )}
         {missing.length > 0 && (
           <p className="text-mut">
@@ -125,6 +214,31 @@ function Home() {
         )}
       </Page>
     </>
+  );
+}
+
+function ViewSwitch({
+  value,
+  onChange,
+}: {
+  value: View;
+  onChange: (v: View) => void;
+}) {
+  return (
+    <fieldset className="seg" aria-label="View">
+      {views.map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={v === value}
+          onClick={() => onChange(v)}
+          className="gap-[7px]"
+        >
+          <Icon name={v === "cards" ? "grid" : "list"} />
+          {v === "cards" ? "Cards" : "Lines"}
+        </button>
+      ))}
+    </fieldset>
   );
 }
 

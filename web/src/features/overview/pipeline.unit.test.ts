@@ -7,7 +7,7 @@ import type {
   ReleaseSummary,
   ServiceView,
 } from "../../data/types";
-import { servedElsewhere, stages, step } from "./pipeline.ts";
+import { servedElsewhere, stages } from "./pipeline.ts";
 
 const release = (
   number: number,
@@ -81,16 +81,7 @@ test("previews go apart and production runs last", () => {
   );
 });
 
-test("a newer image in staging is ahead, the same one is the same", () => {
-  const staging = service("staging", release(14, "1.15.0"));
-  const prod = service("production", release(9, "1.14.2"));
-  assert.equal(step(staging, prod)?.kind, "ahead");
-  assert.equal(step(prod, staging)?.kind, "behind");
-  const same = service("production", release(10, "1.15.0"));
-  assert.equal(step(staging, same)?.kind, "same");
-});
-
-test("a failed deploy of staging's image is failed, with the port that differs", () => {
+test("a failed deploy names where its image works, and the port that differs", () => {
   const staging = service("staging", release(14, "1.15.0"), {}, 8080);
   const failed = release(8, "1.15.0", {
     status: "failed",
@@ -102,10 +93,6 @@ test("a failed deploy of staging's image is failed, with the port that differs",
     release(9, "1.14.2", { source: "rollback" }),
     { last_failed_deploy: failed },
   );
-  const s = step(staging, prod);
-  assert.equal(s?.kind, "failed");
-  assert.deepEqual(s?.diffs, [{ label: "port", from: "8080", to: "3000" }]);
-
   const where = servedElsewhere(
     [env("staging", "non_production", [staging])],
     prod,
@@ -113,11 +100,4 @@ test("a failed deploy of staging's image is failed, with the port that differs",
   );
   assert.equal(where?.view, staging);
   assert.deepEqual(where?.diffs, [{ label: "port", from: "8080", to: "3000" }]);
-});
-
-test("nothing lies between a service and one that never deployed", () => {
-  assert.equal(
-    step(service("staging", undefined), service("production", undefined)),
-    undefined,
-  );
 });

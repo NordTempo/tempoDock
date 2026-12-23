@@ -150,12 +150,13 @@ it on its own, from when it also shipped as a standalone server.
   the columns that tell its rows apart and moves the rest under them;
   nothing you need sits off the right edge. Key hints are hidden and a
   window's close button says Close.
-- **Pages.** An organization's home is Projects: what needs you (the
-  first five alerts with their buttons, the rest a count into the
-  Inbox), then each project with something going on as a pipeline, its
-  services by environment with what lies between two (same image,
-  settings that differ, an image that failed there), the quiet
-  ones a row each, then recent deploys; a project page
+- **Pages.** An organization's home is Projects: alerts about no project,
+  then every project, those that need you first and the rest by name, as
+  cards joined by hairlines or as lines (the choice stays on the browser).
+  Each is a mark (a dot, or ▲ that shows why when pointed at or focused
+  and opens the Inbox), the name, a small map of its production services,
+  its address and its last deploy; past three services, three of them and
+  how many more. Past 12 projects there is a filter and a sort; a project page
   shows one environment at a time (the switch in its header): its
   problems, then a map of its services with a line from each to the ones
   it uses, only what needs a look coloured and named; on a phone a list.
