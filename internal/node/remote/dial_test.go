@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -53,6 +54,9 @@ func TestDial(t *testing.T) {
 	t.Run("large transfer both ways", func(t *testing.T) {
 		c := h.dial(ctx, ct.ID)
 		defer func() { _ = c.Close() }()
+		// It takes about a second: one that stalls shows where, and fails
+		// though it recovers before the keepalive closes the link.
+		stalled := time.AfterFunc(10*time.Second, func() { _ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 1) })
 		payload := make([]byte, 32<<20)
 		_, _ = rand.Read(payload)
 		go func() {
@@ -62,6 +66,9 @@ func TestDial(t *testing.T) {
 		got, err := io.ReadAll(c)
 		if err != nil || !bytes.Equal(got, payload) {
 			t.Fatalf("echoed %d of %d bytes intact=%v, %v", len(got), len(payload), bytes.Equal(got, payload), err)
+		}
+		if !stalled.Stop() {
+			t.Error("the transfer stalled for 10 s, then went on")
 		}
 	})
 
