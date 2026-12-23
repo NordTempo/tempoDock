@@ -28,10 +28,7 @@ const minioImage = "pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc
 // bucket.
 func TestIntegrationMoveBackups(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	docker, err := client.New(client.FromEnv)
 	if err != nil {

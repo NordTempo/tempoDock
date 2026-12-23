@@ -20,10 +20,7 @@ import (
 // owner.
 func TestIntegrationTemplateQueryStats(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 
 	project := fmt.Sprintf("qs-%d", time.Now().UnixNano()%1_000_000)

@@ -173,20 +173,53 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 			time.Sleep(200 * time.Millisecond)
 		}
 		c.Close()
-		if cli, err := client.New(client.FromEnv); err == nil {
-			for _, p := range ps {
-				envs, _ := c.ListEnvironments(ctx, testSystem, p.Name)
-				for _, e := range envs {
-					es, _ := c.loadEnv(ctx, 1, EnvRef{p.Name, e.Name})
-					_, _ = cli.NetworkRemove(ctx, es.public().Network(), client.NetworkRemoveOptions{})
-				}
-			}
-			_ = cli.Close()
-		}
+		removeInstall(t, c.install)
 		_ = st.Close()
 		_ = rt.Close()
 	})
 	return c
+}
+
+// removeInstall removes every container, network and volume labelled with
+// install, a test harness's own install ID, and fails the test when a
+// network or volume stays behind.
+func removeInstall(t *testing.T, install string) {
+	t.Helper()
+	cli, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Errorf("clean up install %s: %v", install, err)
+		return
+	}
+	defer func() { _ = cli.Close() }()
+	ctx := context.Background()
+	mine := client.Filters{}.Add("label", node.LabelControlPlane+"="+install)
+	ctrs, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: mine})
+	if err != nil {
+		t.Errorf("list containers of install %s: %v", install, err)
+	}
+	for _, ct := range ctrs.Items {
+		if _, err := cli.ContainerRemove(ctx, ct.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
+			t.Logf("remove container %v: %v", ct.Names, err)
+		}
+	}
+	nets, err := cli.NetworkList(ctx, client.NetworkListOptions{Filters: mine})
+	if err != nil {
+		t.Errorf("list networks of install %s: %v", install, err)
+	}
+	for _, n := range nets.Items {
+		if _, err := cli.NetworkRemove(ctx, n.ID, client.NetworkRemoveOptions{}); err != nil {
+			t.Errorf("network %s is left behind: %v", n.Name, err)
+		}
+	}
+	vols, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: mine})
+	if err != nil {
+		t.Errorf("list volumes of install %s: %v", install, err)
+	}
+	for _, v := range vols.Items {
+		if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
+			t.Errorf("volume %s is left behind: %v", v.Name, err)
+		}
+	}
 }
 
 func parseID(s string) int64 {
@@ -272,17 +305,6 @@ func TestIntegrationOwnRemovalsAreNotDrift(t *testing.T) {
 	vols, _ := c.store.ListVolumes(ctx, ss.svc.ID)
 	if _, err := cli.VolumeInspect(ctx, vols[0].DockerName, client.VolumeInspectOptions{}); err != nil {
 		t.Fatalf("volume gone: %v", err)
-	}
-	// Test cleanup: the platform never removes volumes.
-	for start := time.Now(); ; time.Sleep(200 * time.Millisecond) {
-		_, err := cli.VolumeRemove(ctx, vols[0].DockerName, client.VolumeRemoveOptions{})
-		if err == nil {
-			break
-		}
-		if time.Since(start) > 30*time.Second {
-			t.Errorf("remove test volume: %v", err)
-			break
-		}
 	}
 }
 
