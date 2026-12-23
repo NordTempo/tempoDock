@@ -232,7 +232,9 @@ type Containers interface {
 	PruneLogs(ctx context.Context, p LogPrune) (PruneResult, error)
 	// Events streams lifecycle events for platform-managed containers until
 	// ctx ends. Implementations reconnect on their own; the channel only
-	// closes when ctx is done.
+	// closes when ctx is done. On the server itself they start at the call:
+	// subscribe before List to miss none. A remote server's start once its
+	// stream is open.
 	Events(ctx context.Context) (<-chan ContainerEvent, error)
 
 	// Dial opens a TCP connection to a port of a platform-managed service

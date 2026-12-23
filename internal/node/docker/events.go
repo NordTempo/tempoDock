@@ -31,25 +31,24 @@ const (
 	maxBackoff = 30 * time.Second
 )
 
-// Events streams lifecycle events of managed containers until ctx ends.
+// Events streams lifecycle events of managed containers from now until ctx
+// ends: one from right after the call arrives though the stream still opens.
 // After a dropped connection it reconnects with backoff and resumes from the
 // last event seen. Events Docker no longer buffers (e.g. across a daemon
 // restart) are lost, so consumers should reconcile with List on reconnect.
 func (r *Runtime) Events(ctx context.Context) (<-chan node.ContainerEvent, error) {
 	ch := make(chan node.ContainerEvent)
+	since := time.Now()
 	go func() {
 		defer close(ch)
 		filters := managedFilter().Add("type", "container").Add("event", lifecycleActions...)
-		var since time.Time
 		backoff := minBackoff
 		for {
-			opts := client.EventsListOptions{Filters: filters}
-			if !since.IsZero() {
-
-				next := since.Add(time.Nanosecond)
-				opts.Since = fmt.Sprintf("%d.%09d", next.Unix(), next.Nanosecond())
-			}
-			res := r.cli.Events(ctx, opts)
+			next := since.Add(time.Nanosecond)
+			res := r.cli.Events(ctx, client.EventsListOptions{
+				Filters: filters,
+				Since:   fmt.Sprintf("%d.%09d", next.Unix(), next.Nanosecond()),
+			})
 		stream:
 			for {
 				select {
