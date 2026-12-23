@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useState } from "react";
 import { queries, useServers } from "../data/queries";
 import type { Server } from "../data/types";
+import { usePlatformOpenAlerts } from "../features/alerts/data";
 import { ConsoleTabs } from "../features/console/ConsoleTabs";
 import { AddServer } from "../features/servers/AddServer";
 import { statusTitle, Version } from "../features/servers/parts";
@@ -10,7 +11,7 @@ import { pct, plural, since, size, until } from "../ui/format";
 import { Act, Glyph, Page, PageBar, Panel, StateText } from "../ui/kit";
 import { serverState } from "../ui/status";
 
-// Every server: link status, version, ingress, what it accepts, how loaded
+// Every server: link status, version, ingress, what it accepts, how full
 // it is. Add servers (A), switch accepted kinds and builds inline, and open
 // a server for its link, statistics and placements. The list carries each
 // server's latest sample; usage and server status events keep it current.
@@ -34,6 +35,10 @@ function Tabbed() {
 function Servers() {
   const servers = useServers();
   const [adding, setAdding] = useState(false);
+  const alerts = usePlatformOpenAlerts().filter((a) => a.kind === "memory");
+  const full = servers.filter(
+    (s) => s.status === "online" && alerts.some((a) => a.server === s.name),
+  );
 
   useShortcuts([{ key: "n", label: "add server", run: () => setAdding(true) }]);
 
@@ -49,7 +54,7 @@ function Servers() {
       />
       <Page>
         {adding && <AddServer onClose={() => setAdding(false)} />}
-        <Kinds servers={servers} />
+        <Warnings servers={servers} full={full} />
         <Panel>
           <table>
             <thead>
@@ -59,12 +64,6 @@ function Servers() {
                 <th className="max-sm:hidden">Takes</th>
                 <th className="text-right max-sm:hidden">CPU</th>
                 <th className="text-right max-sm:hidden">Memory</th>
-                <th
-                  className="text-right max-lg:hidden"
-                  title="Memory limits of the services placed here"
-                >
-                  Reserved
-                </th>
                 <th className="text-right max-md:hidden">Disk</th>
                 <th className="max-lg:hidden">Version</th>
                 <th aria-hidden />
@@ -72,7 +71,7 @@ function Servers() {
             </thead>
             <tbody>
               {servers.map((s) => (
-                <ServerRow key={s.id} server={s} />
+                <ServerRow key={s.id} server={s} full={full.includes(s)} />
               ))}
             </tbody>
           </table>
@@ -82,44 +81,28 @@ function Servers() {
   );
 }
 
-function Kinds({ servers }: { servers: Server[] }) {
+/** What needs a look before the table: nothing while every server is fine. */
+function Warnings({ servers, full }: { servers: Server[]; full: Server[] }) {
   const live = servers.filter((s) => s.status !== "revoked");
-  const kinds = [
-    ["Production", live.filter((s) => s.accepts_production)],
-    ["Non-production", live.filter((s) => s.accepts_non_production)],
-  ] as const;
+  const lines = [
+    ...full.map(({ name, usage: u }) => {
+      const left = u && size(u.memory_total_bytes - u.memory_used_bytes);
+      return `${name} ${left ? `has ${left} of memory left` : "is nearly out of memory"}. Services may be killed. Move something off it, or add a server.`;
+    }),
+    live.length === 1 &&
+      "One server runs the control plane and every app. Add a second to spread the load.",
+  ].filter((l) => l !== false);
+  if (!lines.length) return null;
   return (
-    <div className="flex flex-col gap-1.5">
-      <p className="flex flex-wrap gap-x-5 gap-y-1">
-        {kinds.map(([label, accepting]) => {
-          const memory = accepting.reduce((n, s) => n + s.memory_bytes, 0);
-          const reserved = accepting.reduce(
-            (n, s) => n + s.reserved_memory_bytes,
-            0,
-          );
-          return (
-            <span key={label} title={accepting.map((s) => s.name).join(", ")}>
-              {label}{" "}
-              <span className="text-mut">
-                {!accepting.length
-                  ? "has no server"
-                  : memory
-                    ? `${pct((100 * reserved) / memory)} of memory reserved`
-                    : "memory unknown"}
-              </span>
-            </span>
-          );
-        })}
-      </p>
-      {live.length === 1 && (
-        <p className="text-warn-text">
+    <div className="flex flex-col gap-1.5 text-warn-text">
+      {lines.map((line) => (
+        <p key={line}>
           <span className="text-warn">
             <Glyph char="▲" />
           </span>{" "}
-          One server runs the control plane and every app. Add a second to
-          spread the load.
+          {line}
         </p>
-      )}
+      ))}
     </div>
   );
 }
@@ -158,9 +141,23 @@ function statusNote(s: Server) {
   }
 }
 
-const ServerRow = memo(function ServerRow({ server: s }: { server: Server }) {
+const ServerRow = memo(function ServerRow({
+  server: s,
+  full,
+}: {
+  server: Server;
+  full: boolean;
+}) {
   const offline = s.status === "offline";
   const usage = s.usage;
+  const memoryTotal = usage?.memory_total_bytes || s.memory_bytes;
+  const memory =
+    usage && memoryTotal
+      ? pct((100 * usage.memory_used_bytes) / memoryTotal)
+      : undefined;
+  const disk = usage?.disk_total_bytes
+    ? pct((100 * usage.disk_used_bytes) / usage.disk_total_bytes)
+    : undefined;
   const dash = <span className="text-faint">·</span>;
   const note = statusNote(s);
   const holds = s.environments
@@ -183,10 +180,14 @@ const ServerRow = memo(function ServerRow({ server: s }: { server: Server }) {
         </span>
         {usage && (
           <span className="block text-xs text-mut sm:hidden">
-            CPU {pct(usage.cpu_percent)} · memory{" "}
-            {size(usage.memory_used_bytes)} of {size(usage.memory_total_bytes)}{" "}
-            · disk {size(usage.disk_used_bytes)} of{" "}
-            {size(usage.disk_total_bytes)}
+            CPU {pct(usage.cpu_percent)}
+            {memory && (
+              <>
+                {" · "}
+                <span className={full ? "text-warn" : ""}>memory {memory}</span>
+              </>
+            )}
+            {disk && ` · disk ${disk}`}
           </span>
         )}
       </td>
@@ -211,39 +212,23 @@ const ServerRow = memo(function ServerRow({ server: s }: { server: Server }) {
         )}
       </td>
       <td className="py-2.5 text-right tabular-nums max-sm:hidden">
-        {usage
-          ? size(usage.memory_used_bytes)
-          : s.memory_bytes
-            ? size(s.memory_bytes)
-            : dash}
-        {usage && (
+        {memory ? (
+          <span className={full ? "text-warn" : ""}>{memory}</span>
+        ) : (
+          dash
+        )}
+        {memoryTotal > 0 && (
           <span className="block text-xs text-mut">
-            of {size(usage.memory_total_bytes)}
+            {usage && size(usage.memory_used_bytes)} of {size(memoryTotal)}
           </span>
         )}
       </td>
-      <td className="py-2.5 text-right tabular-nums max-lg:hidden">
-        {s.memory_bytes ? (
-          <>
-            {size(s.reserved_memory_bytes)}
-            <span className="block text-xs text-mut">
-              {pct((100 * s.reserved_memory_bytes) / s.memory_bytes)}
-            </span>
-          </>
-        ) : (
-          dash
-        )}
-      </td>
       <td className="py-2.5 text-right tabular-nums max-md:hidden">
-        {usage?.disk_total_bytes ? (
-          <>
-            {size(usage.disk_used_bytes)}
-            <span className="block text-xs text-mut">
-              of {size(usage.disk_total_bytes)}
-            </span>
-          </>
-        ) : (
-          dash
+        {disk ?? dash}
+        {usage && disk && (
+          <span className="block text-xs text-mut">
+            {size(usage.disk_used_bytes)} of {size(usage.disk_total_bytes)}
+          </span>
         )}
       </td>
       <td className="py-2.5 max-lg:hidden">

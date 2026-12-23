@@ -188,15 +188,21 @@ type serverView struct {
 	BaseDomain           string                `json:"base_domain,omitempty"`
 	Environments         int                   `json:"environments"`
 	MemoryMB             int64                 `json:"memory_mb,omitempty"`
-	ReservedMemoryMB     int64                 `json:"reserved_memory_mb,omitempty"`
+	MemoryUsedMB         int64                 `json:"memory_used_mb,omitempty"`
+	RunningServices      int                   `json:"running_services"`
+	RunningLimitMB       int64                 `json:"running_limit_mb,omitempty"`
 }
 
 func viewServer(s apitypes.Server) serverView {
-	return serverView{
+	v := serverView{
 		Name: s.Name, Status: s.Status, Local: s.Local, Version: s.Version, AcceptsProduction: s.AcceptsProduction,
 		AcceptsNonProduction: s.AcceptsNonProduction, BaseDomain: s.BaseDomain, Environments: s.Environments,
-		MemoryMB: s.MemoryBytes >> 20, ReservedMemoryMB: s.ReservedMemoryBytes >> 20,
+		MemoryMB: s.MemoryBytes >> 20, RunningServices: s.RunningServices, RunningLimitMB: s.RunningLimitBytes >> 20,
 	}
+	if s.Usage != nil {
+		v.MemoryUsedMB = s.Usage.MemoryUsedBytes >> 20
+	}
+	return v
 }
 
 func describeRelease(r apitypes.Release) string {

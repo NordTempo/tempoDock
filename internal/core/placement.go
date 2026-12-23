@@ -838,7 +838,7 @@ func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server
 			continue
 		}
 		if free := l.Server.MemoryBytes>>20 - l.ReservedMb; needMB > free {
-			return conflict("server %s has %d MB of memory free and %s's services reserve %d MB; free memory there, pick another server, or move it anyway with `dock env move %s -p %s --to %s --over-memory`",
+			return conflict("server %s has %d MB left after its services' memory limits and %s's limits add up to %d MB; lower limits there, pick another server, or move it anyway with `dock env move %s -p %s --to %s --over-memory`",
 				to.Name, max(free, 0), es, needMB, es.env.Name, es.project.Name, to.Name)
 		}
 	}

@@ -114,7 +114,7 @@ environment's lock applies.`,
 	f.add(cmd, needEnvironment)
 	cmd.Flags().StringVar(&to, "to", "", "the server to move to (see dock server list)")
 	cmd.Flags().IntVar(&hold, "max-hold", 0, "longest the move may hold requests, in seconds (default 30)")
-	cmd.Flags().BoolVar(&overMemory, "over-memory", false, "move even when the services' memory limits don't fit the server's unreserved memory")
+	cmd.Flags().BoolVar(&overMemory, "over-memory", false, "move even when the services' memory limits don't fit what the limits already on the server leave")
 	cmd.Flags().BoolVar(&status, "status", false, "show the running or latest move instead of starting one")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	addDetachFlag(cmd, &detach)

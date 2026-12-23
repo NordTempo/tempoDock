@@ -46,7 +46,7 @@ import {
 } from "../features/stats/series";
 import { useOrg } from "../shell/location";
 import { CliHint } from "../ui/CliHint";
-import { ago, bytes, pct, plural, size } from "../ui/format";
+import { ago, pct, plural, size } from "../ui/format";
 import {
   Act,
   ErrorText,
@@ -341,6 +341,14 @@ function ServerPage() {
                 that reports one.
               </p>
             )}
+            {server.running_services > 0 && (
+              <p>
+                The limits of its{" "}
+                {plural(server.running_services, "running service")} add up to{" "}
+                {size(server.running_limit_bytes)}. Nothing is set aside for
+                them.
+              </p>
+            )}
           </Fold>
           {server.status === "online" && (
             <Fold
@@ -479,13 +487,9 @@ function servicesSummary(services: ServerService[]) {
 function memorySummary(s: Server) {
   const u = s.usage;
   const total = u?.memory_total_bytes || s.memory_bytes;
-  const parts = [
-    u && total ? `${size(u.memory_used_bytes)} of ${size(total)} used` : "",
-    s.memory_bytes
-      ? `${size(s.reserved_memory_bytes)} reserved for services`
-      : "",
-  ].filter(Boolean);
-  return parts.join(" · ") || "no sample yet";
+  return u && total
+    ? `${size(u.memory_used_bytes)} of ${size(total)} used`
+    : "no sample yet";
 }
 
 function networkSummary(s: Server) {
@@ -508,9 +512,6 @@ function networkSummary(s: Server) {
 
 function StatusSentence({ detail }: { detail: ServerDetail }) {
   const { server: s } = detail;
-  const reserved = s.memory_bytes
-    ? `${bytes(s.reserved_memory_bytes)} of ${bytes(s.memory_bytes)} memory reserved (${pct((100 * s.reserved_memory_bytes) / s.memory_bytes)}).`
-    : "";
   const what = s.environments
     ? `${plural(s.environments, "environment")} of ${plural(s.projects, "project")}`
     : "nothing yet";
@@ -570,7 +571,7 @@ function StatusSentence({ detail }: { detail: ServerDetail }) {
     <p className="text-md leading-normal">
       <span className="text-ok">●</span> Online, running {what}.{" "}
       <span className="text-mut">
-        {reserved} {s.disabled_for_placement && "Takes no new projects."}
+        {s.disabled_for_placement && "Takes no new projects. "}
         {!s.accepts_production &&
           !s.accepts_non_production &&
           "Accepts no environment kinds."}

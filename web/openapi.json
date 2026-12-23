@@ -17075,13 +17075,17 @@
               "null"
             ]
           },
-          "reserved_memory_bytes": {
-            "format": "int64",
-            "type": "integer"
-          },
           "revoked_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "running_limit_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running_services": {
+            "format": "int64",
+            "type": "integer"
           },
           "scans_non_production": {
             "type": "boolean"
@@ -17145,7 +17149,8 @@
           "parallel_builds",
           "shell",
           "memory_bytes",
-          "reserved_memory_bytes",
+          "running_services",
+          "running_limit_bytes",
           "projects",
           "environments",
           "tunnel_port"
@@ -54037,7 +54042,7 @@
         ]
       },
       "post": {
-        "description": "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. A platform operator may name the `server` instead. Scope: deploy.",
+        "description": "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most memory left after limits. A platform operator may name the `server` instead. Scope: deploy.",
         "operationId": "create-environment",
         "parameters": [
           {

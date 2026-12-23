@@ -44,7 +44,7 @@ type MoveEnvironmentRequest struct {
 	// anything if it never does.
 	MaxHold int `json:"max_hold,omitempty" minimum:"0" maximum:"600"`
 	// OverMemory moves the environment even when its services' memory
-	// limits don't fit what the target has unreserved.
+	// limits don't fit what the limits on the target leave.
 	OverMemory bool `json:"over_memory,omitempty"`
 }
 

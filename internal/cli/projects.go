@@ -300,7 +300,7 @@ func newEnvironmentCmd(g *globals) *cobra.Command {
 changes: an environment named production is production unless --kind says
 otherwise, every other one non-production. It goes to the server the
 project's environments of that kind are on; the first of a kind goes to the
-eligible server with the most free memory. A platform operator may pick the
+eligible server with the most memory left after limits. A platform operator may pick the
 server with --server instead.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

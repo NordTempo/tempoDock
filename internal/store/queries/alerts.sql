@@ -10,7 +10,7 @@ UPDATE alerts SET muted_by = NULL WHERE id = +?;
 -- name: UpdateAlert :exec
 -- The condition holds (again): what the alert says now and how many
 -- times it occurred; it is no longer cleared (ADR 0097).
-UPDATE alerts SET severity = ?, title = ?, message = ?, project = ?, command = ?, target = ?, count = ?, cleared_at = NULL, updated_at = ? WHERE id = +?;
+UPDATE alerts SET severity = ?, title = ?, message = ?, project = ?, server = ?, command = ?, target = ?, count = ?, cleared_at = NULL, updated_at = ? WHERE id = +?;
 
 -- name: ClearAlert :exec
 -- The condition of an alert that settles before it resolves cleared at

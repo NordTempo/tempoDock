@@ -278,7 +278,7 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range servers {
-		if s.Name == "vps2" && (s.Projects != 1 || s.Environments != 2 || s.ReservedMemoryBytes != 12*gib || s.MemoryBytes != 16*gib || s.Status != "online") {
+		if s.Name == "vps2" && (s.Projects != 1 || s.Environments != 2 || s.MemoryBytes != 16*gib || s.Status != "online") {
 			t.Errorf("vps2 = %+v", s)
 		}
 	}
@@ -329,6 +329,50 @@ func TestServerCountsLeaveOutArchived(t *testing.T) {
 	}
 	counts("lab", 1, 1)
 	counts(cpName, 2, 2)
+}
+
+// The limits a server shows are those of the services that run: deployed,
+// not stopped and not asleep.
+func TestServerRunningLimits(t *testing.T) {
+	h := newHarness(t)
+	db, _ := h.sleepEnv() // db and web run in staging, api was never deployed
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CreateServiceRequest{Name: "worker", MemoryMB: 300}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(ServiceRef{"shop", "staging", "worker"}, "app:1")
+	limit := h.c.cfg.Defaults.MemoryMB
+	want := func(when string, services, mb int) {
+		t.Helper()
+		all, err := h.c.ListServers(h.ctx, testSystem)
+		if err != nil || len(all) != 1 || all[0].RunningServices != services || all[0].RunningLimitBytes != int64(mb)<<20 {
+			t.Fatalf("%s: %+v, %v; want %d services with %d MB", when, all, err, services, mb)
+		}
+	}
+	want("deployed", 3, 2*limit+300)
+	if _, err := h.c.StopService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	want("db stopped", 2, limit+300)
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	want("asleep", 0, 0)
+}
+
+// An offline server's last sample isn't shown as its use now.
+func TestOfflineServerHasNoUsage(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 16})
+	<-p.c.stats.firstTick
+	p.c.stats.mu.Lock()
+	p.c.stats.server[p.ids["lab"]] = apitypes.ServerUsage{MemoryUsedBytes: gib, MemoryTotalBytes: 16 * gib}
+	p.c.stats.mu.Unlock()
+	for _, offline := range []bool{false, true} {
+		p.setOffline("lab", offline)
+		d, err := p.c.GetServer(p.ctx, testSystem, "lab")
+		if err != nil || (d.Server.Usage == nil) != offline {
+			t.Fatalf("offline %t: usage = %+v, %v", offline, d.Server.Usage, err)
+		}
+	}
 }
 
 func TestPinPlacement(t *testing.T) {
