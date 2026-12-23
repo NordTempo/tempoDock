@@ -661,6 +661,12 @@ func (c *Core) Start(ctx context.Context) error {
 		return errors.New("core: no runtime")
 	}
 	c.clearTempFiles()
+	if err := c.maint.Load(ctx, c.store); err != nil {
+		c.log.Error("maintenance: read the windows; none is applied until one changes", "err", err)
+	}
+	if err := c.alerting.Load(ctx); err != nil {
+		return err
+	}
 	if err := c.recover(ctx); err != nil {
 		return fmt.Errorf("recover: %w", err)
 	}
@@ -719,9 +725,6 @@ func (c *Core) Start(ctx context.Context) error {
 		return fmt.Errorf("runtime events: %w", err)
 	}
 
-	if err := c.maint.Load(ctx, c.store); err != nil {
-		c.log.Error("maintenance: read the windows; none is applied until one changes", "err", err)
-	}
 	if err := c.startAlerts(ctx); err != nil {
 		return err
 	}
