@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/sys/unix"
 
 	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
@@ -68,8 +69,8 @@ func startCaddyWith(t *testing.T, mod func(*Options)) *testCaddy {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 
-	// Another process can take a picked port before Caddy binds it (the
-	// suite runs next to other tests); Caddy then exits on its initial
+	// freePorts reserves TCP only, and Caddy binds the HTTPS port for HTTP/3
+	// over UDP too: when another process has it, Caddy exits on its initial
 	// config, and we start it again with new ports.
 	var opts Options
 	var cmd *exec.Cmd
@@ -199,29 +200,34 @@ func (tc *testCaddy) get(t *testing.T, url string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(b)
 }
 
-// freePorts returns n free TCP ports, none of which it returned before. It
-// holds every listener until all are picked, and never returns a port
-// twice: the kernel can hand out a closed one again, and two of a test's
-// listeners would then share it.
+// freePorts returns n TCP ports reserved for the test's Caddy until the
+// test ends: each has a socket bound to it that never listens. Caddy still
+// gets the port, since it binds with SO_REUSEPORT too, but the kernel picks
+// it for nothing else.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
-	ports := make([]int, 0, n)
-	for len(ports) < n {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
+	ports := make([]int, n)
+	for i := range ports {
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = l.Close() }()
-		port := l.Addr().(*net.TCPAddr).Port
-		if _, before := pickedPorts.LoadOrStore(port, true); !before {
-			ports = append(ports, port)
+		t.Cleanup(func() { _ = unix.Close(fd) })
+		unix.CloseOnExec(fd)
+		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEPORT, 1); err != nil {
+			t.Fatal(err)
 		}
+		if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+			t.Fatal(err)
+		}
+		addr, err := unix.Getsockname(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ports[i] = addr.(*unix.SockaddrInet4).Port
 	}
 	return ports
 }
-
-// pickedPorts is every port freePorts returned.
-var pickedPorts sync.Map
 
 // backend is an upstream that answers with its name.
 func backend(t *testing.T, name string) string {
