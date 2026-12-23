@@ -214,7 +214,31 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 	if errors.Is(settled, datapanel.ErrNotRunning) {
 		return settled
 	}
-	return errors.Join(settled, s.share(ctx, svc, conns))
+	return errors.Join(settled, s.share(ctx, svc, conns), s.dropPreviews(ctx, svc))
+}
+
+// dropPreviews deletes the databases whose preview is closed.
+func (s *Service) dropPreviews(ctx context.Context, svc scope.Service) error {
+	ended, err := s.Store.ListEndedPreviewDatabases(ctx, svc.Svc.ID)
+	if err != nil || len(ended) == 0 {
+		return err
+	}
+	server, err := s.Host.Open(ctx, svc)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range ended {
+		if s.Busy(svc.Svc.ID, d.Name) {
+			continue
+		}
+		if err := server.Engine.DropShared(ctx, server.Target, server.Owner, d.Name); err != nil {
+			errs = append(errs, &data.SharedDatabaseError{Database: d.Name, Err: fmt.Errorf("delete a closed preview's data: %w", err)})
+			continue
+		}
+		errs = append(errs, s.Store.DeletePreviewDatabase(ctx, d.ID))
+	}
+	return errors.Join(errs...)
 }
 
 // share makes svc's server and networks what conns say.
@@ -341,6 +365,8 @@ type Request struct {
 	// Limit is how many connections it may have open. Default: DefaultLimit.
 	Limit int
 	By    string
+
+	name, host string
 }
 
 // Connect gives an environment a login to a shared database svc and
@@ -351,65 +377,8 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 	}
 	var c store.DatabaseConnection
 	var database string
-	err := s.Store.Tx(ctx, func(q *store.Queries) error {
-		conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
-		if err != nil {
-			return err
-		}
-		if left := ConnectionsLeft(svc.Svc, conns); req.Limit > left {
-			return refuse(apitypes.CodeConflict, "%s has room for %d more connections, not %d: ask for fewer, or give another project fewer", svc.Svc.Name, left, req.Limit)
-		}
-		databases, err := q.ListSharedDatabases(ctx, svc.Svc.ID)
-		if err != nil {
-			return err
-		}
-		var db store.SharedDatabase
-		access := apitypes.DatabaseOwner
-		if req.Data == "" {
-			if db, err = q.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: freeName(to, databases)}); err != nil {
-				return err
-			}
-		} else {
-			i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Data })
-			if s.Busy(svc.Svc.ID, req.Data) {
-				return beingChanged(req.Data)
-			}
-			if i < 0 {
-				return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
-			}
-			db = databases[i]
-			for _, o := range conns {
-				if o.DatabaseConnection.DatabaseID != db.ID {
-					continue
-				}
-				if o.DatabaseConnection.EnvironmentID == to.Env.ID {
-					return refuse(apitypes.CodeConflict, "%s is already connected to %s", to, req.Data)
-				}
-				if o.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
-					access = cmp.Or(req.Access, apitypes.DatabaseRead)
-				}
-			}
-			if req.Access != "" && access == apitypes.DatabaseOwner {
-				return refuse(apitypes.CodeConflict, "no project owns %s now, so %s would own it; connect without choosing what it may do if you want that", req.Data, to)
-			}
-		}
-		database = db.Name
-		name, err := connectionName(ctx, q, svc.Svc.Name, db.Name, to)
-		if err != nil {
-			return err
-		}
-		host := name
-		if i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.EnvironmentID == to.Env.ID }); i >= 0 {
-			host = conns[i].DatabaseConnection.Host
-		}
-		login, password, err := s.newLogin(to, name)
-		if err != nil {
-			return err
-		}
-		c, err = q.CreateDatabaseConnection(ctx, store.CreateDatabaseConnectionParams{
-			DatabaseID: db.ID, EnvironmentID: to.Env.ID, Name: name, Host: host, Access: string(access),
-			Login: login, Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
-		})
+	err := s.Store.Tx(ctx, func(q *store.Queries) (err error) {
+		c, database, err = s.add(ctx, q, svc, to, req)
 		return err
 	})
 	if err != nil {
@@ -425,6 +394,80 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 		return c, fmt.Errorf("connect %s to %s: %w", to, svc.Svc.Name, err)
 	}
 	return c, nil
+}
+
+// Copy connects a copy of from's environment to svc, to a new and empty
+// database of its own, under from's name, so that variables that use from
+// work in the copy too. The server has it once Sync ran. A preview's goes
+// with the preview.
+func (s *Service) Copy(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, from store.DatabaseConnection, by string) (store.DatabaseConnection, error) {
+	c, _, err := s.add(ctx, q, svc, to, Request{Limit: int(from.ConnectionLimit), By: by, name: from.Name, host: from.Host})
+	return c, err
+}
+
+func (s *Service) add(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, req Request) (c store.DatabaseConnection, database string, err error) {
+	conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
+	if err != nil {
+		return c, "", err
+	}
+	if left := ConnectionsLeft(svc.Svc, conns); req.Limit > left {
+		return c, "", refuse(apitypes.CodeConflict, "%s has room for %d more connections, not %d: ask for fewer, or give another project fewer", svc.Svc.Name, left, req.Limit)
+	}
+	databases, err := q.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return c, "", err
+	}
+	var db store.SharedDatabase
+	access := apitypes.DatabaseOwner
+	if req.Data == "" {
+		if db, err = q.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: freeName(to, databases), Preview: to.Env.Preview}); err != nil {
+			return c, "", err
+		}
+	} else {
+		i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Data })
+		if s.Busy(svc.Svc.ID, req.Data) {
+			return c, "", beingChanged(req.Data)
+		}
+		if i < 0 {
+			return c, "", refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
+		}
+		if db = databases[i]; db.Preview {
+			return c, "", refuse(apitypes.CodeConflict, "%s is a pull request's: it goes when that closes", req.Data)
+		}
+		for _, o := range conns {
+			if o.DatabaseConnection.DatabaseID != db.ID {
+				continue
+			}
+			if o.DatabaseConnection.EnvironmentID == to.Env.ID {
+				return c, "", refuse(apitypes.CodeConflict, "%s is already connected to %s", to, req.Data)
+			}
+			if o.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
+				access = cmp.Or(req.Access, apitypes.DatabaseRead)
+			}
+		}
+		if req.Access != "" && access == apitypes.DatabaseOwner {
+			return c, "", refuse(apitypes.CodeConflict, "no project owns %s now, so %s would own it; connect without choosing what it may do if you want that", req.Data, to)
+		}
+	}
+	name, host := req.name, req.host
+	if name == "" {
+		if name, err = connectionName(ctx, q, svc.Svc.Name, db.Name, to); err != nil {
+			return c, "", err
+		}
+		host = name
+		if i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.EnvironmentID == to.Env.ID }); i >= 0 {
+			host = conns[i].DatabaseConnection.Host
+		}
+	}
+	login, password, err := s.newLogin(to, name)
+	if err != nil {
+		return c, "", err
+	}
+	c, err = q.CreateDatabaseConnection(ctx, store.CreateDatabaseConnectionParams{
+		DatabaseID: db.ID, EnvironmentID: to.Env.ID, Name: name, Host: host, Access: string(access),
+		Login: login, Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
+	})
+	return c, db.Name, err
 }
 
 // newLogin makes up a login and a sealed password for an environment's
@@ -592,7 +635,6 @@ func (s *Service) Busy(serviceID int64, name string) bool {
 // answers with, as data no project uses. When anything fails, all stays as
 // it was. Run one at a time for a shared database.
 func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, role string) error) (kept string, err error) {
-	defer s.busy(svc.Svc.ID, name)()
 	kept, err = s.replace(ctx, svc, name, load)
 	ctx = context.WithoutCancel(ctx)
 	// It takes in what was replaced, or deletes what was loaded. Run tries
@@ -616,6 +658,7 @@ func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, l
 
 func (s *Service) replace(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, role string) error) (kept string, err error) {
 	defer s.restore(svc.Svc.ID)()
+	defer s.busy(svc.Svc.ID, name)()
 	server, err := s.Host.Open(ctx, svc)
 	if err != nil {
 		return "", err
@@ -811,13 +854,13 @@ func roleName(p store.Project) string {
 }
 
 // freeName names a project's own database: the project, and its
-// environment too when that is taken.
+// environment too when that is taken or a preview.
 func freeName(to scope.Env, have []store.SharedDatabase) string {
 	free := func(name string) bool {
 		return !slices.Contains(serverNames, name) && !slices.ContainsFunc(have, func(d store.SharedDatabase) bool { return d.Name == name })
 	}
 	project := roleName(to.Project)
-	if free(project) {
+	if free(project) && !to.Env.Preview {
 		return project
 	}
 	base := fmt.Sprintf("%.48s", project+"_"+to.Env.Name)

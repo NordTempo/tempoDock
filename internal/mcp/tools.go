@@ -736,6 +736,9 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 				}
 				summary += fmt.Sprintf(" Values copied from %s environment %s: %s.", res.SourceKind, res.From, strings.Join(names, ", "))
 			}
+			if len(res.Databases) > 0 {
+				summary += " It has a new, empty database in the shared: " + strings.Join(res.Databases, ", ") + "."
+			}
 			summary += " Not copied: " + strings.Join(res.NotCopied, ", ") + "."
 			var vs []releaseView
 			switch {

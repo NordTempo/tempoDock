@@ -119,6 +119,9 @@ func (g *globals) printClone(res apitypes.CloneResult) {
 		g.io.Warnf("Values not copied (%s): %s", why, variableNames(res.Skipped))
 		g.io.Progressf("Set them with `dock env set KEY=value -e %s -s <service>` (--shared for shared ones).", e.Name)
 	}
+	if len(res.Databases) > 0 {
+		g.io.Progressf("New and empty for it in the shared database: %s", strings.Join(res.Databases, ", "))
+	}
 	g.io.Progressf("Not copied: %s.", strings.Join(res.NotCopied, ", "))
 	switch {
 	case res.DeployError != "":

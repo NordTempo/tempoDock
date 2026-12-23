@@ -144,7 +144,13 @@ func (c *Core) sharedFor(ctx context.Context, a Actor, name string, to envScope)
 	if err != nil {
 		return svcScope{}, err
 	}
-	envs, err := c.store.ListEnvironments(ctx, p.ID)
+	return pickShared(ctx, c.store.Queries, p, to)
+}
+
+// pickShared is sharedFor once the shared database's project is known.
+func pickShared(ctx context.Context, q *store.Queries, p store.Project, to envScope) (svcScope, error) {
+	name := p.Name
+	envs, err := q.ListEnvironments(ctx, p.ID)
 	if err != nil {
 		return svcScope{}, err
 	}
@@ -161,7 +167,84 @@ func (c *Core) sharedFor(ctx context.Context, a Actor, name string, to envScope)
 	default:
 		return svcScope{}, invalid("%s has several databases outside production and none for %s: create one with `dock db create %s -e %s`", name, to.env.Name, name, to.env.Name)
 	}
-	return c.loadService(ctx, a.OrgID, ServiceRef{name, envs[i].Name, name})
+	svcs, err := q.ListServices(ctx, envs[i].ID)
+	if err != nil {
+		return svcScope{}, err
+	}
+	at := envScope{p, envs[i]}
+	if envs[i].ServerID != to.env.ServerID {
+		return svcScope{}, invalid("%s is on another server than %s: a shared database is reached only by projects on its own server", to, name)
+	}
+	j := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ArchivedAt == nil })
+	if j < 0 {
+		return svcScope{}, notFound("%s has no database", at)
+	}
+	return svcScope{at, svcs[j]}, nil
+}
+
+// copyConnections gives dst, a copy of an environment with connections, a
+// database of its own in each of their servers. It answers with those
+// connections it has none for, and why.
+func (c *Core) copyConnections(ctx context.Context, q *store.Queries, dst envScope, connections []store.ListEnvironmentConnectionsRow, rules cloneRules) (made []copiedConnection, lost []lostConnection, err error) {
+	for _, from := range connections {
+		ss, conn, err := svcScope{}, store.DatabaseConnection{}, rules.mayNotConnect
+		if err == nil {
+			ss, conn, err = c.copyConnection(ctx, q, dst, from, rules.by)
+		}
+		switch {
+		case err == nil:
+			made = append(made, copiedConnection{ss, conn})
+		case CodeOf(err) == apitypes.CodeInternal:
+			return nil, nil, err
+		default:
+			lost = append(lost, lostConnection{from.DatabaseConnection.Name, err.Error()})
+		}
+	}
+	return made, lost, nil
+}
+
+type copiedConnection struct {
+	ss   svcScope
+	conn store.DatabaseConnection
+}
+
+type lostConnection struct{ name, why string }
+
+func (c *Core) copyConnection(ctx context.Context, q *store.Queries, dst envScope, from store.ListEnvironmentConnectionsRow, by string) (svcScope, store.DatabaseConnection, error) {
+	var none store.DatabaseConnection
+	e, err := q.GetEnvironment(ctx, from.Service.EnvironmentID)
+	if err != nil {
+		return svcScope{}, none, err
+	}
+	p, err := q.GetProject(ctx, e.ProjectID)
+	if err != nil {
+		return svcScope{}, none, err
+	}
+	ss, err := pickShared(ctx, q, p, dst)
+	if err != nil {
+		return ss, none, err
+	}
+	if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
+		return ss, none, err
+	}
+	conn, err := c.shared.Copy(ctx, q, ss.public(), dst.public(), from.DatabaseConnection, by)
+	return ss, conn, err
+}
+
+// openCopied has the servers let a new copy of an environment into its
+// databases. Dock tries again what fails.
+func (c *Core) openCopied(ctx context.Context, a Actor, dst envScope, made []copiedConnection) {
+	done := map[int64]bool{}
+	for _, m := range made {
+		c.audit(ctx, a, "database.connect", &dst.project, &dst.env, dst.String(), fmt.Sprintf("connected to the shared database %s as %s (%s)", m.ss.svc.Name, m.conn.Login, m.conn.Access))
+		if done[m.ss.svc.ID] {
+			continue
+		}
+		done[m.ss.svc.ID] = true
+		if err := c.shared.Sync(ctx, m.ss.svc.ID); err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+			c.log.Warn("let a copied environment into a shared database; Dock keeps trying", "environment", dst.String(), "database", m.ss.String(), "err", err)
+		}
+	}
 }
 
 func (c *Core) sharedProject(ctx context.Context, a Actor, name string) (store.Project, error) {
@@ -200,9 +283,6 @@ func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req ap
 	}
 	if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
 		return none, err
-	}
-	if ss.env.ServerID != es.env.ServerID {
-		return none, invalid("%s is on another server than %s: a shared database is reached only by projects on its own server", es, name)
 	}
 	key := cmp.Or(req.Variable, "DATABASE_URL")
 	if err := validKey(key); err != nil {

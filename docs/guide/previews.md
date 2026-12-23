@@ -43,6 +43,7 @@ project. A disconnected service builds no more pull requests.
 | Code | Services with previews on that deploy the pull request's repository and branch build its head commit. Other services run the base's current image |
 | Addresses | Each service with a domain in the base gets a generated one, `web-shop-pr-12.<base domain>`, with the [paths](domains.md#paths) its domains have, to the preview's services |
 | Volumes | New, and empty unless the service's data setting copies its base's ([below](#data-in-previews)). Never backed up, and removed when the preview closes |
+| [Shared databases](databases.md#a-database-several-projects-can-use) | A new, empty database of its own in each one the base uses, deleted when the preview closes. None for a fork |
 | Variables | See below |
 | Domains, backups, releases | Its own; nothing of the base's |
 

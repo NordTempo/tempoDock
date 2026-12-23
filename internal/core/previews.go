@@ -536,12 +536,16 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	}
 	allowed := setup.copyVariables
 	seeded := seedLiterals(svcs, snapshotSeeds(setup, head.fork))
-	rules := cloneRules{literal: func(v apitypes.VariableRef) bool { return slices.Contains(allowed, v.String()) || seeded(v) }, orgRefsLiteral: true}
+	rules := cloneRules{literal: func(v apitypes.VariableRef) bool { return slices.Contains(allowed, v.String()) || seeded(v) }, orgRefsLiteral: true, by: a.Name}
+	if head.fork {
+		rules.mayNotConnect = invalid("a pull request from a fork gets no database there")
+	}
 	clone := apitypes.CloneResult{Services: []string{}, Generated: []apitypes.VariableRef{}, Skipped: []apitypes.VariableRef{}, CopiedAcrossKinds: []apitypes.VariableRef{}}
 	var dst envScope
 	var pv store.Preview
 	gitSvcs := map[string]bool{}
 	var conns []store.GitConnection
+	var connected []copiedConnection
 	t := now()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		e, err := c.createEnv(ctx, q, p, newEnv{name: name, kind: apitypes.KindNonProduction, preview: true})
@@ -561,15 +565,21 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 				return err
 			}
 		}
+		// Grants for previews name their kind on the row (ADR 0080).
+		if err := q.SetEnvironmentPreview(ctx, e.ID); err != nil {
+			return err
+		}
+		e.Preview = true
 		dst = envScope{p, e}
 		left, err := c.cloneInto(ctx, q, base, dst, rules, base.env.Kind != string(apitypes.KindNonProduction), &clone)
 		if err != nil {
 			return err
 		}
 		event := "created for " + repohost.ShortSHA(head.sha)
-		if s := left.withoutShared(); s != "" {
-			event += " without its " + s
+		if len(left.shared) > 0 {
+			event += " without " + strings.Join(left.shared, "; ")
 		}
+		connected = left.connected
 		if pv, err = q.CreatePreview(ctx, store.CreatePreviewParams{
 			ProjectID: p.ID, EnvironmentID: e.ID, BaseEnvironmentID: base.env.ID, Repo: repo, Number: number, Title: head.title, Author: head.author, HtmlUrl: head.url,
 			HeadBranch: head.branch, HeadSha: head.sha, Fork: head.fork, PrUpdatedAt: head.updated,
@@ -577,11 +587,6 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		}); err != nil {
 			return err
 		}
-		// Grants for previews name their kind on the row (ADR 0080).
-		if err := q.SetEnvironmentPreview(ctx, e.ID); err != nil {
-			return err
-		}
-		e.Preview = true
 		clones, err := q.ListServices(ctx, e.ID)
 		if err != nil {
 			return err
@@ -615,6 +620,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		Generated: clone.Generated, Skipped: clone.Skipped, SourceKind: apitypes.EnvironmentKind(base.env.Kind),
 	}))
 	c.audit(ctx, a, "preview.create", &p, &dst.env, dst.String(), summary)
+	c.openCopied(ctx, a, dst, connected)
 
 	c.previewDomains(ctx, a, base, dst)
 	var copied []string

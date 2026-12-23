@@ -1426,6 +1426,7 @@ type SharedDatabase struct {
 	ServiceID int64
 	Name      string
 	CreatedAt time.Time
+	Preview   bool
 }
 
 type Site struct {

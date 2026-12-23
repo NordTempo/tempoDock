@@ -152,9 +152,13 @@ rest.
 - `dock db delete-data` deletes a database no project is connected to,
   with all in it. Backups keep it for as long as they are kept.
 - A shared database can't be archived or deleted while a project uses it.
-- A cloned environment, and a pull request's preview, starts without the
-  shared databases its source is connected to: the variables that use one
-  aren't copied, and Dock names them. Connect the clone itself.
+- A cloned environment, and a pull request's preview, gets a new, empty
+  database of its own there, under the same name, whatever its source
+  uses. A preview's is deleted when it closes; a fork's preview gets none.
+- A copy gets none when the shared database has none for its kind or on
+  its server, when there is no room, or when whoever clones may not
+  connect projects. Then the variables that use it aren't copied, and Dock
+  says which and why.
 
 Its daily backup holds every database in the server, with who owns each,
 and restores into a new service beside it, as [any

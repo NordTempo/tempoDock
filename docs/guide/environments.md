@@ -43,6 +43,7 @@ with `--server`.
 | Services and settings | Copied, archived services left out |
 | Volumes | New and empty, created on each service's first deploy |
 | Variables | Live at once. Values that are only references are always copied, except a reference to an organization variable (`${{org.KEY}}`), which is copied only if you may edit variables across the whole organization. Other values are copied if you may read them (admin), but never between production and non-production unless an admin passes `--copy-values` (the output then lists them). Otherwise database templates get new credentials and the rest are listed for you to set |
+| [Shared databases](databases.md#a-database-several-projects-can-use) | A new, empty database of its own in each one the source uses |
 | Domains, git connections, releases, backups, staged changes | Not copied; the output counts them |
 
 Nothing runs until you deploy. `--deploy` deploys the images serving in
