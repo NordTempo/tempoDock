@@ -2,19 +2,20 @@
 // (internal/apptemplates/catalog, ADR 0083) and of the database templates
 // (internal/core/dbtemplates/dbtemplates.go, ADR 0019).
 //
-//	go run ./scripts/templates pin [name...]   pin each image's tag to its current digest, and each git tag to its commit
+//	go run ./scripts/templates pin [name...]   pin each tag to its digest or commit
 //	go run ./scripts/templates pin-db          the same for the database templates
-//	go run ./scripts/templates bump [name...]  move each image and git tag to the newest on its track, then pin
+//	go run ./scripts/templates bump [name...]  move each tag to the newest on its track, then pin
 //	go run ./scripts/templates tags IMAGE      list an image's tags, to choose a track
 //
 // An image is pinned as repo:tag@sha256:<index digest>, and the index must
 // have linux/amd64 and linux/arm64. A service that builds a GitHub
 // repository names its tag as git's branch and that tag's commit. A file
 // whose image or commit changes gets its revision raised. It edits those
-// lines in place, so the rest of a file keeps its layout. Run it by hand before a release, then
-// e2e/templates.sh for the templates it changed. A database template's
-// tag is its line (17-alpine), never bumped here: a running Dock follows
-// it (ADR 0074, amendment 2026-11-25), and the pin is where it starts.
+// lines in place, so the rest of a file keeps its layout. Run it by hand
+// before a release, then e2e/templates.sh for the templates it changed. A
+// database template's tag is its line (17-alpine), never bumped here: a
+// running Dock follows it (ADR 0074, amendment 2026-11-25), and the pin
+// is where it starts.
 package main
 
 import (
