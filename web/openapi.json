@@ -9405,6 +9405,15 @@
               "null"
             ]
           },
+          "shared_databases": {
+            "items": {
+              "$ref": "#/components/schemas/SharedDatabaseExport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "shared_values": {
             "additionalProperties": {
               "type": "string"
@@ -14864,6 +14873,7 @@
               "domain",
               "git",
               "database",
+              "shared_database",
               "log_drain",
               "registry_credential",
               "job"
@@ -20475,6 +20485,31 @@
           "unused",
           "max_connections",
           "connections_left"
+        ],
+        "type": "object"
+      },
+      "SharedDatabaseExport": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "connection_limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "data": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },

@@ -45,6 +45,9 @@ a file with another one is refused.
   the plan says which ones still need a value and the command to set it.
   `values` holds the variables you do want in git: literals and
   references.
+- **Shared databases connect at once**, by an admin, before anything is
+  staged: the variables that name them need them. A file never disconnects
+  one.
 - `-e ENV` applies one environment of the file, which is what a token
   limited to one environment needs. A locked environment refuses a token's
   file as a whole, with what it would change there.

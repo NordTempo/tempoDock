@@ -32,6 +32,7 @@ that belongs to no single project.
 | Same server, same kind | Networks end at a server, and production data stays with production |
 | Backups | One snapshot with the server's roles and one dump per database, so one can be read back without the others. A dump is loaded by a temporary login that is no superuser, in the owner's role: what a project wrote into its database can't run as the server's superuser. The superuser makes the dump's grants after that, which run no code. A database that can't be loaded is named and keeps no other back |
 | Restoring one project's data | In place, from the shared snapshot: into a new database first, then both databases change names in one transaction. The new one belongs to the same roles from the start, so the policies and grants in the backup hold; a load that can't make one of them fails. What was there gets roles of its own and stays as data no project uses. The server says what a restore replaced and what one that was cut short left, and Dock follows it. A failure changes nothing |
+| Project files | They name a connection, the shared database and whose data it is, never a login. Applying makes what is missing at once and changes limits. It never disconnects, and never changes whose data a connection opens: both could take data away from a project without anyone deciding it |
 | Restore to a time | Refused: it would take every project back at once |
 
 ## Alternatives

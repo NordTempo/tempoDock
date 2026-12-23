@@ -11105,6 +11105,7 @@ export interface components {
             log_drains?: components["schemas"]["LogDrainExport"][] | null;
             name: string;
             services?: components["schemas"]["ServiceExport"][] | null;
+            shared_databases?: components["schemas"]["SharedDatabaseExport"][] | null;
             shared_values?: {
                 [key: string]: string;
             };
@@ -12758,7 +12759,7 @@ export interface components {
             action: "add" | "update" | "remove";
             environment?: string;
             /** @enum {string} */
-            kind: "project" | "environment" | "service" | "setting" | "variable" | "volume" | "domain" | "git" | "database" | "log_drain" | "registry_credential" | "job";
+            kind: "project" | "environment" | "service" | "setting" | "variable" | "volume" | "domain" | "git" | "database" | "shared_database" | "log_drain" | "registry_credential" | "job";
             name?: string;
             new?: string;
             note?: string;
@@ -14513,6 +14514,14 @@ export interface components {
             trouble?: string;
             /** @description Databases no project is connected to any more */
             unused: string[] | null;
+        };
+        SharedDatabaseExport: {
+            access?: string;
+            /** Format: int64 */
+            connection_limit?: number;
+            data?: string;
+            database?: string;
+            name: string;
         };
         SignInButton: {
             /** @enum {string} */

@@ -104,7 +104,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	out.Environment = c.toEnvironment(a, p, dst.env, srv)
 	out.NotCopied = left.describe()
 	c.audit(ctx, a, "environment.clone", &p, &dst.env, dst.String(), cloneSummary(src, out))
-	c.openCopied(ctx, a, dst, left.connected)
+	c.followConnections(ctx, a, dst, left.connected)
 
 	if req.Deploy {
 		res, err := c.copyImages(ctx, a, src, dst, nil)
@@ -122,8 +122,8 @@ type clonedLeft struct {
 	// shared says which shared databases the copy has no connection to,
 	// though its source has: the variables it lacks for that, and why.
 	shared []string
-	// connected are its own connections; openCopied gets them working.
-	connected []copiedConnection
+	// connected are its own connections; followConnections gets them working.
+	connected []madeConnection
 }
 
 func (l clonedLeft) describe() []string {

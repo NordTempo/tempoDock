@@ -41,7 +41,26 @@ type EnvironmentExport struct {
 	// LogDrains are where the environment's logs go, without the URL's
 	// credentials, headers or token (`dock logs drain add`).
 	LogDrains []LogDrainExport `json:"log_drains,omitempty" toml:"log_drains,omitempty,inline"`
-	Services  []ServiceExport  `json:"services,omitempty" toml:"services,omitempty"`
+	// SharedDatabases are the environment's connections to databases other
+	// projects use too (`dock db connect`), without a login or password.
+	SharedDatabases []SharedDatabaseExport `json:"shared_databases,omitempty" toml:"shared_databases,omitempty,inline"`
+	Services        []ServiceExport        `json:"services,omitempty" toml:"services,omitempty"`
+}
+
+// SharedDatabaseExport is a connection to a shared database in an export.
+type SharedDatabaseExport struct {
+	// Name is what variables call it: ${{main.DATABASE_URL}}.
+	Name string `json:"name" toml:"name"`
+	// Database is the shared database, when Name isn't its name.
+	Database string `json:"database,omitempty" toml:"database,omitempty"`
+	// Data is the database of another project it uses there. Left out, the
+	// environment has one of its own.
+	Data string `json:"data,omitempty" toml:"data,omitempty"`
+	// Access is what it may do in Data: read (the default) or write.
+	Access DatabaseAccess `json:"access,omitempty" toml:"access,omitempty"`
+	// ConnectionLimit is how many connections it may have open, when that
+	// isn't the default.
+	ConnectionLimit int `json:"connection_limit,omitempty" toml:"connection_limit,omitempty"`
 }
 
 // LogDrainExport is a log drain in an export: its name, kind and target

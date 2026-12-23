@@ -53,7 +53,7 @@ func (c *Core) planProject(ctx context.Context, a Actor, project string, req api
 				return plan, err
 			}
 		}
-		ep, err := c.planEnv(a, fe, le, f.values, pr)
+		ep, err := c.planEnv(ctx, c.store.Queries, a, fe, le, f.values, pr)
 		if err != nil {
 			return plan, err
 		}
@@ -111,12 +111,13 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 		}
 		var ep envPlan
 		var jobs fileJobsDone
+		var connected []madeConnection
 		err = c.store.Tx(ctx, func(q *store.Queries) error {
 			le, err := loadLiveEnv(ctx, q, c, es.env)
 			if err != nil {
 				return err
 			}
-			if ep, err = c.planEnv(a, fe, le, f.values, pr); err != nil {
+			if ep, err = c.planEnv(ctx, q, a, fe, le, f.values, pr); err != nil {
 				return err
 			}
 			if created {
@@ -129,6 +130,9 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 				}
 			}
 
+			if connected, err = c.connectShared(ctx, q, a, es, ep.connect); err != nil {
+				return err
+			}
 			before, _, _, err := c.stagedChanges(ctx, q, es, true)
 			if err != nil {
 				return err
@@ -150,6 +154,7 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 		if err != nil {
 			return out, waiting, err
 		}
+		c.followConnections(ctx, a, es, connected)
 		jobs.finish(ctx, c, a, es)
 		addPlan(&out.Plan, ep)
 		if ep.staged == 0 {
@@ -336,7 +341,7 @@ func (c *Core) lockedPlan(ctx context.Context, a Actor, p store.Project, e store
 	if err != nil {
 		return err
 	}
-	ep, err := c.planEnv(a, fe, le, values, pr)
+	ep, err := c.planEnv(ctx, c.store.Queries, a, fe, le, values, pr)
 	if err != nil {
 		return err
 	}
@@ -385,6 +390,8 @@ type liveEnv struct {
 	drains map[string]store.LogDrain
 
 	paths []store.ListProjectDomainPathsRow
+
+	connections []store.ListEnvironmentConnectionsRow
 }
 
 type liveSvc struct {
@@ -496,6 +503,9 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 	for _, d := range drains {
 		le.drains[d.Name] = d
 	}
+	if le.connections, err = q.ListEnvironmentConnections(ctx, e.ID); err != nil {
+		return nil, err
+	}
 	gits, err := q.ListEnvironmentGitConnections(ctx, e.ID)
 	if err != nil {
 		return nil, err
@@ -550,6 +560,8 @@ type envPlan struct {
 
 	jobs []jobOp
 
+	connect []connectOp
+
 	by string
 }
 
@@ -601,7 +613,7 @@ func addPlan(p *apitypes.ApplyPlan, ep envPlan) {
 	p.Manual = append(p.Manual, ep.manual...)
 }
 
-func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, values map[varKey]string, pr pruning) (envPlan, error) {
+func (c *Core) planEnv(ctx context.Context, q *store.Queries, a Actor, fe apitypes.EnvironmentExport, le *liveEnv, values map[varKey]string, pr pruning) (envPlan, error) {
 	ep := envPlan{by: a.Name, settings: map[string]*apitypes.ServiceSettings{}, blind: !a.revealsAt(0, 0, 0)}
 	if le != nil {
 		ep.blind = !a.revealsAt(le.row.ProjectID, le.row.ID, perms.EnvKind(le.row))
@@ -643,6 +655,9 @@ func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, valu
 		return ep, err
 	}
 	ep.planDrains(line, env, fe.LogDrains, le.drains)
+	if err := c.planSharedDatabases(ctx, q, a, &ep, line, fe, kind, le); err != nil {
+		return ep, err
+	}
 
 	inFile := map[string]bool{}
 	for _, fs := range slices.SortedFunc(slices.Values(fe.Services), func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) }) {

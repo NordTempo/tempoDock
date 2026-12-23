@@ -206,7 +206,7 @@ func planWhat(c apitypes.PlanChange) string {
 		return string(c.Kind)
 	default:
 	}
-	return string(c.Kind) + " " + c.Name
+	return strings.ReplaceAll(string(c.Kind), "_", " ") + " " + c.Name
 }
 
 func planDetail(c apitypes.PlanChange) string {

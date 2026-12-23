@@ -421,20 +421,20 @@ type Request struct {
 	// Limit is how many connections it may have open. Default: DefaultLimit.
 	Limit int
 	By    string
+	// Name is what variables call the connection. Default: the shared
+	// database's name, with Data's when that is taken.
+	Name string
 
-	name, host string
+	host string
 }
 
 // Connect gives an environment a login to a shared database svc and
 // brings the server up to date. When that fails nothing is left connected.
 func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, req Request) (store.DatabaseConnection, error) {
-	if req.Limit == 0 {
-		req.Limit = DefaultLimit
-	}
 	var c store.DatabaseConnection
 	var database string
 	err := s.Store.Tx(ctx, func(q *store.Queries) (err error) {
-		c, database, err = s.add(ctx, q, svc, to, req)
+		c, database, err = s.Add(ctx, q, svc, to, req)
 		return err
 	})
 	if err != nil {
@@ -457,17 +457,22 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 // work in the copy too. The server has it once Sync ran. A preview's goes
 // with the preview.
 func (s *Service) Copy(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, from store.DatabaseConnection, by string) (store.DatabaseConnection, error) {
-	c, _, err := s.add(ctx, q, svc, to, Request{Limit: int(from.ConnectionLimit), By: by, name: from.Name, host: from.Host})
+	c, _, err := s.Add(ctx, q, svc, to, Request{Limit: int(from.ConnectionLimit), By: by, Name: from.Name, host: from.Host})
 	return c, err
 }
 
-func (s *Service) add(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, req Request) (c store.DatabaseConnection, database string, err error) {
+// Add is Connect's part in the store. The server has the login once Sync
+// ran. It answers with the database's name too.
+func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, req Request) (c store.DatabaseConnection, database string, err error) {
+	if req.Limit == 0 {
+		req.Limit = DefaultLimit
+	}
 	conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
 	if err != nil {
 		return c, "", err
 	}
-	if left := ConnectionsLeft(svc.Svc, conns); req.Limit > left {
-		return c, "", refuse(apitypes.CodeConflict, "%s has room for %d more connections, not %d: ask for fewer, or give another project fewer", svc.Svc.Name, left, req.Limit)
+	if err := hasRoom(svc.Svc, conns, req.Limit); err != nil {
+		return c, "", err
 	}
 	databases, err := q.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
@@ -505,11 +510,13 @@ func (s *Service) add(ctx context.Context, q *store.Queries, svc scope.Service, 
 			return c, "", refuse(apitypes.CodeConflict, "no project owns %s now, so %s would own it; connect without choosing what it may do if you want that", req.Data, to)
 		}
 	}
-	name, host := req.name, req.host
+	name, host := req.Name, req.host
 	if name == "" {
 		if name, err = connectionName(ctx, q, svc.Svc.Name, db.Name, to); err != nil {
 			return c, "", err
 		}
+	}
+	if host == "" {
 		host = name
 		if i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.EnvironmentID == to.Env.ID }); i >= 0 {
 			host = conns[i].DatabaseConnection.Host
@@ -524,6 +531,25 @@ func (s *Service) add(ctx context.Context, q *store.Queries, svc scope.Service, 
 		Login: login, Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
 	})
 	return c, db.Name, err
+}
+
+func hasRoom(svc store.Service, conns []store.ListDatabaseConnectionsRow, more int) error {
+	if left := ConnectionsLeft(svc, conns); more > left {
+		return refuse(apitypes.CodeConflict, "%s has room for %d more connections, not %d: ask for fewer, or give another project fewer", svc.Name, left, more)
+	}
+	return nil
+}
+
+// SetLimit changes how many connections c may have open, once Sync ran.
+func (s *Service) SetLimit(ctx context.Context, q *store.Queries, svc scope.Service, c store.DatabaseConnection, limit int) error {
+	conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
+	if err := hasRoom(svc.Svc, conns, limit-int(c.ConnectionLimit)); err != nil {
+		return err
+	}
+	return q.SetConnectionLimit(ctx, store.SetConnectionLimitParams{ConnectionLimit: int64(limit), ID: c.ID})
 }
 
 // newLogin makes up a login and a sealed password for an environment's

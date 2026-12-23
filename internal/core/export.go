@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -55,6 +56,10 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		return out, err
 	}
 	logins, err := c.store.ListProjectLogins(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
+	databases, err := c.store.ListProjectConnections(ctx, p.ID)
 	if err != nil {
 		return out, err
 	}
@@ -165,6 +170,12 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		for _, d := range drains {
 			ee.LogDrains = append(ee.LogDrains, apitypes.LogDrainExport{Name: d.Name, Kind: apitypes.LogDrainKind(d.Kind), Target: d.Target})
 		}
+		for _, d := range databases {
+			if d.DatabaseConnection.EnvironmentID == e.ID {
+				ee.SharedDatabases = append(ee.SharedDatabases, sharedDatabaseExport(d.DatabaseConnection, d.ServerProject, d.Data))
+			}
+		}
+		slices.SortFunc(ee.SharedDatabases, func(x, y apitypes.SharedDatabaseExport) int { return cmp.Compare(x.Name, y.Name) })
 		for _, se := range byEnv[e.ID] {
 
 			slices.Sort(se.Variables)
@@ -190,6 +201,20 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		}
 	}
 	return out, nil
+}
+
+func sharedDatabaseExport(c store.DatabaseConnection, database, data string) apitypes.SharedDatabaseExport {
+	out := apitypes.SharedDatabaseExport{Name: c.Name}
+	if database != c.Name {
+		out.Database = database
+	}
+	if c.Access != string(apitypes.DatabaseOwner) {
+		out.Data, out.Access = data, apitypes.DatabaseAccess(c.Access)
+	}
+	if c.ConnectionLimit != shareddb.DefaultLimit {
+		out.ConnectionLimit = int(c.ConnectionLimit)
+	}
+	return out
 }
 
 func serviceExport(s store.Service) *apitypes.ServiceExport {
