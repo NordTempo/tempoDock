@@ -17,7 +17,13 @@ import {
 const service = (
   environment: string,
   name: string,
-  more: { hostname?: string; at?: string; crashed?: boolean } = {},
+  more: {
+    /** Active ones; `pending` hold those that aren't yet. */
+    hostnames?: string[];
+    pending?: string[];
+    at?: string;
+    crashed?: boolean;
+  } = {},
 ) =>
   ({
     service: {
@@ -27,9 +33,16 @@ const service = (
       status: { state: more.crashed ? "crashed" : "running" },
     },
     latest_release: more.at ? { created_at: more.at } : undefined,
-    domains: more.hostname
-      ? [{ hostname: more.hostname, status: "active" }]
-      : [],
+    domains: [
+      ...(more.pending ?? []).map((hostname) => ({
+        hostname,
+        status: "pending",
+      })),
+      ...(more.hostnames ?? []).map((hostname) => ({
+        hostname,
+        status: "active",
+      })),
+    ],
   }) as unknown as ServiceView;
 
 const env = (name: string, services: ServiceView[]) =>
@@ -37,7 +50,7 @@ const env = (name: string, services: ServiceView[]) =>
 
 const alert = (
   title: string,
-  at: Pick<Alert, "environment" | "service"> = {},
+  at: Partial<Pick<Alert, "kind" | "environment" | "service">> = {},
 ) => ({ title, project: "shop", ...at }) as Alert;
 
 const project = (
@@ -95,13 +108,17 @@ test("a crashed service counts before its alert opens, and once after", () => {
     environment: "production",
     service: "web",
   });
-  const drill = alert("Restore drill of shop/staging/db failed", {
-    environment: "staging",
-    service: "db",
+  const drill = alert("Restore drill of shop/production/web failed", {
+    kind: "backup_failed",
+    environment: "production",
+    service: "web",
   });
-  assert.equal(project("shop", envs, [drill]).failing?.service, "web");
+  const beside = project("shop", envs, [drill]);
+  assert.equal(beside.failing?.service, "web");
+  assert.equal(beside.needs.length, 2);
   const after = project("shop", envs, [
     alert("shop/production/web crashed", {
+      kind: "crash_loop",
       environment: "production",
       service: "web",
     }),
@@ -113,8 +130,11 @@ test("a crashed service counts before its alert opens, and once after", () => {
 test("the address is the shortest hostname and its service", () => {
   const p = project("shop", [
     env("production", [
-      service("production", "api", { hostname: "api.shop.example.com" }),
-      service("production", "web", { hostname: "shop.example.com" }),
+      service("production", "api", { hostnames: ["api.shop.example.com"] }),
+      service("production", "web", {
+        pending: ["shop.io"],
+        hostnames: ["www.shop.example.com", "shop.example.com"],
+      }),
     ]),
   ]);
   assert.deepEqual(p.address, { service: "web", hostname: "shop.example.com" });
@@ -151,7 +171,7 @@ test("those that need someone come first, each group by name", () => {
 test("the filter finds a project, a service or an address in any environment", () => {
   const p = project("shop", [
     env("staging", [
-      service("staging", "web", { hostname: "try.example.com" }),
+      service("staging", "web", { hostnames: ["try.example.com"] }),
     ]),
     env("production", [service("production", "checkout")]),
   ]);

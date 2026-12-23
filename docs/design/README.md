@@ -154,9 +154,10 @@ it on its own, from when it also shipped as a standalone server.
   then every project, those that need you first and the rest by name, as
   cards joined by hairlines or as lines (the choice stays on the browser).
   Each is a mark (a dot, or ▲ that shows why when pointed at or focused
-  and opens the Inbox), the name, a small map of its production services,
-  its address and its last deploy; past three services, three of them and
-  how many more. Past 12 projects there is a filter and a sort; a project page
+  and opens the Inbox, or the failing service before its alert opens), the
+  name, a small map of the services in the environment its page opens on
+  (production, if it has one), its address and its last deploy. Past three
+  services a card draws three and a line two, and how many more. Past 12 projects there is a filter and a sort; a project page
   shows one environment at a time (the switch in its header): its
   problems, then a map of its services with a line from each to the ones
   it uses, only what needs a look coloured and named; on a phone a list.

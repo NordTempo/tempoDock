@@ -170,6 +170,7 @@ function useLinks({ name, environment }: HomeProject) {
     }),
     enabled: (environment?.services.length ?? 0) > 1,
     retry: false,
+    retryOnMount: false,
   });
   return data ?? none;
 }

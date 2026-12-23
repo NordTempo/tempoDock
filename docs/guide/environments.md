@@ -19,9 +19,9 @@ move between the two deploys. A prebuilt image keeps the build-time
 values it was built with, so build it with settings that don't depend on
 the environment and read the rest at runtime.
 
-In the UI, the Projects page shows each project's production services and
-what uses what, as cards or lines, with ▲ on a project that needs you in
-any environment. The project's Compare page shows two environments side
+In the UI, the Projects page shows each project's production services (or
+another environment's, if it has no production) and what uses what, as
+cards or lines, with ▲ on a project that needs you in any environment. The project's Compare page shows two environments side
 by side.
 
 ## Clone an environment

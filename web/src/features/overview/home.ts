@@ -37,9 +37,16 @@ export type HomeProject = {
   last: number;
 };
 
-/** The hostname people reach a service at. */
-const hostnameOf = (s: ServiceView) =>
-  (s.domains.find((d) => d.status === "active") ?? s.domains[0])?.hostname;
+/** The hostname people reach a service at: its shortest, active ones first. */
+const hostnameOf = ({ domains }: ServiceView) => {
+  const active = domains.filter((d) => d.status === "active");
+  return (active.length ? active : domains)
+    .map((d) => d.hostname)
+    .sort((a, b) => a.length - b.length)[0];
+};
+
+/** The alerts that say a service is failing, as `failure` does. */
+const failureAlerts: ReadonlySet<string> = new Set(["crash_loop", "unhealthy"]);
 
 /**
  * A project for the Projects page. `alerts` are its open ones, and
@@ -76,8 +83,13 @@ export function homeProject({
     if (!how) continue;
     const { project, environment: where, name: service } = s.service;
     if (where === shown) trouble.add(service);
-    if (alerts.some((a) => a.environment === where && a.service === service))
-      continue;
+    const covered = alerts.some(
+      (a) =>
+        failureAlerts.has(a.kind) &&
+        a.environment === where &&
+        a.service === service,
+    );
+    if (covered) continue;
     failing ??= { project, environment: where, service };
     needs.push(`${where}/${service}: ${how}`);
   }
