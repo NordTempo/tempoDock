@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -285,19 +286,80 @@ func TestWakeFollowsServicesThatFailTheirCheck(t *testing.T) {
 	// Events come in order: once api's is in, db's was handled too.
 	h.rt.SetHealth(h.ctrID(api, 1), node.HealthHealthy, "")
 	h.until("the events during the wake", func() bool { return h.healthOf(apiID).Health == apitypes.HealthHealthy })
+	held, apply := h.rt.HoldApplyRoutes(func([]node.Route) bool { return true })
+	defer apply()
 	release()
+	<-held
+	if s := h.healthOf(webID); s.State != apitypes.ServiceRunning || s.StartedAt == nil {
+		t.Errorf("web before it gets requests = %+v, want running", s)
+	}
+	apply()
 	if err := <-woke; err != nil {
 		t.Fatal(err)
-	}
-
-	if s := h.healthOf(webID); s.State != apitypes.ServiceRunning || s.StartedAt == nil {
-		t.Errorf("web after the wake = %+v, want running", s)
 	}
 	h.rt.SetHealth(h.ctrID(web, 2), node.HealthHealthy, "")
 	h.until("web to be healthy", func() bool { return h.healthOf(webID).Health == apitypes.HealthHealthy })
 
 	h.until("db to be restarted", func() bool { return h.restarts(h.ctr(db, 1)) == 1 })
 	h.openAlert(healthAlertKey(dbID), true)
+}
+
+// inspectRuntime is a runtime whose Inspect a test answers.
+type inspectRuntime struct {
+	node.Runtime
+	inspect func(ctx context.Context, id string) (node.Container, error)
+}
+
+func (r inspectRuntime) Inspect(ctx context.Context, id string) (node.Container, error) {
+	return r.inspect(ctx, id)
+}
+
+// What a wake reads of a container last never hides what is already known:
+// a container that can't be read keeps its service's status, an event that
+// comes in meanwhile counts, and a check that passes resolves its alert.
+func TestWokenServiceKeepsWhatIsKnown(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, key := h.ctrID(web, 1), healthAlertKey(ss.svc.ID)
+	follow := func(inspect func(context.Context, string) (node.Container, error)) apitypes.ServiceStatus {
+		h.c.followWoken(h.ctx, inspectRuntime{h.rt, inspect}, ss.env.ID)
+		return h.healthOf(ss.svc.ID)
+	}
+
+	if s := follow(func(context.Context, string) (node.Container, error) {
+		return node.Container{}, context.DeadlineExceeded
+	}); s.State != apitypes.ServiceRunning {
+		t.Errorf("status after a failed inspect = %+v, want running", s)
+	}
+
+	var once sync.Once
+	if s := follow(func(ctx context.Context, cid string) (node.Container, error) {
+		ct, err := h.rt.Inspect(ctx, cid)
+		if cid == id {
+			once.Do(func() {
+				h.rt.SetHealth(id, node.HealthHealthy, "")
+				h.until("the healthy event", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
+			})
+		}
+		return ct, err
+	}); s.Health != apitypes.HealthHealthy {
+		t.Errorf("status after an event during the inspect = %+v, want healthy", s)
+	}
+
+	h.rt.SetHealth(id, node.HealthUnhealthy, "timed out")
+	h.openAlert(key, true)
+	h.until("web to be restarted", func() bool { return h.restarts(h.ctr(web, 1)) == 1 })
+	h.healthSettled()
+	follow(func(ctx context.Context, cid string) (node.Container, error) {
+		ct, err := h.rt.Inspect(ctx, cid)
+		ct.Health = node.HealthHealthy
+		return ct, err
+	})
+	h.openAlert(key, false)
 }
 
 // An environment idle for its setting goes to sleep on the tick, unless

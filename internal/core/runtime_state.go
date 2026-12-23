@@ -128,7 +128,8 @@ func (c *Core) changeStatusSince(ss svcScope, since uint64, fn func(*apitypes.Se
 	}
 	t := now()
 	s.UpdatedAt = &t
-	c.status[ss.svc.ID] = storedStatus{s, cur.set}
+	c.statusSets++
+	c.status[ss.svc.ID] = storedStatus{s, c.statusSets}
 	c.statusMu.Unlock()
 	c.publish(ss, apitypes.Event{Type: apitypes.EventServiceStatus, ServiceStatus: &s})
 	return true
@@ -588,18 +589,19 @@ func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Releas
 	return c.restartRelease(ctx, ss, active)
 }
 
-// adoptContainer shows a service as ct, its active release's container, is
-// now, and handles it being unhealthy: for when its events weren't followed.
-func (c *Core) adoptContainer(ss svcScope, rel store.Release, ct node.Container) {
+// adoptContainer is a service's status as ct, its active release's
+// container, is now, with its health handled as an event of it would be: for
+// when its events weren't followed. The caller sets the status.
+func (c *Core) adoptContainer(ss svcScope, rel store.Release, ct node.Container) apitypes.ServiceStatus {
 	s := statusOf(ct)
 	if s.OOMKilled {
 		s.MemoryLimitMB = c.memoryLimitMB(rel)
 	}
 	s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
-	if s.Health == apitypes.HealthUnhealthy && ct.State == node.StateRunning {
+	if ct.State == node.StateRunning && ct.Health != "" {
 		c.onHealth(ss, ct.ID, ct.Health, time.Now())
 	}
-	c.setStatus(ss, s)
+	return s
 }
 
 func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runtime, report bool) error {
@@ -643,7 +645,7 @@ func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runt
 			}
 			continue
 		}
-		c.adoptContainer(ss, r, ct)
+		c.setStatus(ss, c.adoptContainer(ss, r, ct))
 	}
 	if !report {
 		return nil

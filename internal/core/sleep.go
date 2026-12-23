@@ -465,18 +465,19 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	if es.env, err = c.store.GetEnvironment(ctx, env.ID); err != nil {
 		return err
 	}
+	c.followWoken(ctx, rt, env.ID)
 	if err := c.applyRoutes(ctx, env.ServerID); err != nil {
 		c.log.Error("apply routes after wake", "environment", es.String(), "err", err)
 	}
-	c.followWoken(ctx, rt, env.ID)
 	c.endOpState(es.env.ID)
 	c.publishSleep(es, apitypes.SleepAwake)
 	return nil
 }
 
 // followWoken takes over from a wake: each service shows as its container
-// is, and one Docker found unhealthy meanwhile is handled, since container
-// events don't count while an environment sleeps or wakes (followsRelease).
+// is, and its health is handled, since container events don't count while an
+// environment sleeps or wakes (followsRelease). They count again by now, so
+// one that comes in while a container is read has it read again.
 func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
 	rows, err := c.store.ListEnvironmentServiceReleases(ctx, envID)
 	if err != nil {
@@ -492,13 +493,26 @@ func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
 		if err != nil {
 			continue
 		}
-		ct, err := rt.Inspect(ctx, r.ContainerID)
-		if err != nil || movedPort(rel, ct) {
-			c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
-			continue
+		for {
+			since := c.statusClock()
+			s, known := c.wokenStatus(ctx, rt, ss, rel)
+			if !known || c.changeStatusSince(ss, since, func(cur *apitypes.ServiceStatus) { *cur = s }) {
+				break
+			}
 		}
-		c.adoptContainer(ss, rel, ct)
 	}
+}
+
+func (c *Core) wokenStatus(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release) (s apitypes.ServiceStatus, known bool) {
+	ct, err := rt.Inspect(ctx, rel.ContainerID)
+	switch {
+	case err != nil && !errors.Is(err, node.ErrNotFound) && c.getStatus(ss.svc.ID).State == apitypes.ServiceRunning:
+		c.log.Warn("wake: inspect container", "service", ss.String(), "err", err)
+		return s, false
+	case err != nil || movedPort(rel, ct):
+		return apitypes.ServiceStatus{State: apitypes.ServiceNone}, true
+	}
+	return c.adoptContainer(ss, rel, ct), true
 }
 
 // movedPort reports whether ct came back on another host port than the one
