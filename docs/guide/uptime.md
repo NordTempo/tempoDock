@@ -65,14 +65,13 @@ checks for the domains without one, as many as there is room for.
   address that isn't public"). A site only on your LAN can't be checked.
 - An organization has at most 100 checks, its outside checks included.
   Checks of archived services and closed previews don't count. When the
-  limit keeps a domain from getting its check, Settings › Health and
+  limit is reached and a domain has no check, Settings › Health and
   uptime says so.
 - Dock runs at most 8 probes at once, 2 per organization, and that is
   where the 100 comes from: 100 checks at the shortest interval still
   leave each probe 0.6 seconds, more than a healthy site takes. When
   probes are slower than that (many sites hang until their timeout), a
-  due check waits for its turn, the longest waiting first, so checks run
-  late but none is left out.
+  due check waits in line, so checks run late but none is left out.
 - Project admins add and remove checks; everyone who can read the service
   sees them: the service's Settings › Health and uptime (checks, a
   24-hour strip, uptime over 24 hours, 7 and 30 days, a history of

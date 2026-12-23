@@ -759,6 +759,16 @@ function invalidateForAudit(
   if (kind === "status_page" || kind === "incident") invalidate(statusPagesKey);
   // An outside uptime check (no project, ADR 0055) added, changed or
   if (kind === "uptime" && !audit.project) invalidate(statusPagesKey);
+  // An organization's limit on uptime checks holds for all its services.
+  if (
+    kind === "uptime" ||
+    kind === "preview" ||
+    audit.action.endsWith(".archive")
+  )
+    queryClient.invalidateQueries({
+      predicate: ({ queryKey }) =>
+        queryKey.at(-1) === "unchecked" && !refetchedOnSettle(queryKey),
+    });
   if (kind === "data") return invalidateForData(queryClient, audit);
   // An import (finished, failed or cut off) replaced what the Data tab shows.
   if (kind === "database" && audit.project && audit.environment)

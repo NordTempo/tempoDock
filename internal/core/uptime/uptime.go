@@ -140,6 +140,7 @@ type Service struct {
 
 	inFlight    int
 	orgInFlight map[int64]int
+	blocked     bool
 
 	checks map[int64]*checkState
 

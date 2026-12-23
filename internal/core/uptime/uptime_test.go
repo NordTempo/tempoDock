@@ -1,6 +1,7 @@
 package uptime
 
 import (
+	"container/heap"
 	"context"
 	"net/netip"
 	"path/filepath"
@@ -176,39 +177,104 @@ type slotHost struct{ fakeHost }
 
 func (slotHost) Go(string, func()) {}
 
-// With an organization's slots taken, its due checks wait and try again a
-// second later instead of missing the round, so however many are due
-// each gets its turn, even when they never catch up.
-func TestDueChecksWaitForASlot(t *testing.T) {
-	const checks = 9
+// With an organization's slots taken, due checks wait in line instead of
+// missing the round: an hour of 100 checks every minute, 30 of them
+// hanging for 10 seconds, needs more than its 2 slots give (about 160
+// seconds a round), and still each check gets its turn every round. The
+// scheduler wakes only for a due check or a freed slot.
+func TestDueChecksWaitInLine(t *testing.T) {
+	const checks, hanging = 100, 30
 	s := New(Deps{Host: slotHost{}, Log: discard()})
-	at := time.Now()
-	probes := map[int64]int{}
+	start := time.Now()
 	var h entries
 	for id := range int64(checks) {
-		h = append(h, &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1}, interval: 3 * time.Second, due: at})
+		heap.Push(&h, &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1}, interval: time.Minute, due: start.Add(spread(id, time.Minute))})
 		s.checks[id] = &checkState{}
 	}
-	for range 30 {
-		s.probeDue(t.Context(), h, []store.Server{{Local: true}}, at)
-		if s.inFlight != orgProbes {
-			t.Fatalf("%d probes run, want %d", s.inFlight, orgProbes)
-		}
-		// Every probe ends before the next second.
-		for id, st := range s.checks {
-			if st.running {
-				st.running = false
-				probes[id]++
+	ends, last, longest := map[int64]time.Time{}, map[int64]time.Time{}, time.Duration(0)
+	var waiting []*entry
+	probes, wakes := 0, 0
+	for at := h[0].next(); at.Sub(start) < time.Hour; wakes++ {
+		for id, end := range ends {
+			if !end.After(at) {
+				delete(ends, id)
+				s.checks[id].running = false
+				s.inFlight--
+				s.orgInFlight[1]--
 			}
 		}
-		s.inFlight = 0
-		clear(s.orgInFlight)
-		at = at.Add(time.Second)
+		waiting = s.probeDue(t.Context(), &h, waiting, []store.Server{{Local: true}}, at)
+		for id, st := range s.checks {
+			if _, known := ends[id]; !st.running || known {
+				continue
+			}
+			took := 300 * time.Millisecond
+			if id < hanging {
+				took = 10 * time.Second
+			}
+			ends[id] = at.Add(took)
+			if prev, ok := last[id]; ok {
+				longest = max(longest, at.Sub(prev))
+			}
+			last[id] = at
+			probes++
+		}
+		if len(ends) > orgProbes {
+			t.Fatalf("%d probes run at once, want at most %d", len(ends), orgProbes)
+		}
+		var next time.Time
+		if len(h) > 0 {
+			next = h[0].next()
+		}
+		for _, end := range ends {
+			if len(waiting) > 0 && (next.IsZero() || end.Before(next)) {
+				next = end
+			}
+		}
+		at = next
 	}
 	for id := range int64(checks) {
-		if probes[id] < 4 {
-			t.Errorf("check %d was probed %d times in 30 seconds, want about 6: %v", id, probes[id], probes)
+		if at := last[id]; at.Before(start.Add(55 * time.Minute)) {
+			t.Errorf("check %d was last probed %s in", id, at.Sub(start))
 		}
+	}
+	if longest > 4*time.Minute {
+		t.Errorf("a check waited %s between probes", longest)
+	}
+	if most := 60*checks + probes; wakes > most {
+		t.Errorf("%d wake-ups for %d probes, want at most %d", wakes, probes, most)
+	}
+	t.Logf("%d probes, %d wake-ups, longest %s", probes, wakes, longest)
+}
+
+// A probe that ends wakes the scheduler when a check waits for its slot,
+// and only then.
+func TestEndedProbeWakesTheLine(t *testing.T) {
+	f := newFixture(t)
+	probe := func(id int64) *entry {
+		f.s.checks[id] = &checkState{}
+		return &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1, Url: "https://shop.example.com/"}}
+	}
+	running, waiting := probe(1), probe(2)
+	end := func() (woke bool) {
+		f.s.inFlight, f.s.orgInFlight[1] = orgProbes, orgProbes
+		if f.s.startProbe(f.ctx, waiting, nil, true) {
+			t.Fatal("a probe started past the organization's slots")
+		}
+		f.s.runProbe(f.ctx, running, store.Server{Local: true}, nil, true)
+		select {
+		case <-f.s.wake:
+			return true
+		default:
+			return false
+		}
+	}
+	if !end() {
+		t.Error("no wake-up with a check waiting")
+	}
+	f.s.runProbe(f.ctx, running, store.Server{Local: true}, nil, true)
+	if len(f.s.wake) != 0 {
+		t.Error("a wake-up with no check waiting")
 	}
 }
 
