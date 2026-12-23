@@ -41,6 +41,7 @@ type seedConfig struct {
 // (a shop, a blog, a docs site) and an archived one, people, tokens,
 // analytics, status pages and a locked environment with a waiting access
 // request. The demo's user comes last: once it exists the demo is ready.
+// Without one (-seed) it adds the org of long names (stress).
 func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 	if err := waitHealthy(ctx, sc.URL); err != nil {
 		return err
@@ -59,6 +60,9 @@ func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 	s.analytics(sc.Spool)
 	s.statusPages()
 	s.lockBlog()
+	if sc.DemoUser == "" {
+		s.stress()
+	}
 	if s.err != nil {
 		return s.err
 	}

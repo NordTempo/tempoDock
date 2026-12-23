@@ -379,7 +379,7 @@ const UserRow = memo(function UserRow({
           <span className="text-faint">none</span>
         )}
         {(u.orgs ?? []).map((o) => (
-          <span key={o.org} className="block whitespace-nowrap">
+          <span key={o.org} className="block wrap-anywhere">
             <Link to="/console/orgs" search={{ org: o.org }}>
               {o.org}
             </Link>{" "}

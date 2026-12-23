@@ -91,7 +91,7 @@ function Compare() {
       onChange={(e) =>
         navigate({ search: { ...search, [key]: e.target.value } })
       }
-      className="field py-[4px] pr-7"
+      className="field min-w-0 py-[4px] pr-7"
     >
       {environments.map((e) => (
         <option key={e.environment.id}>{e.environment.name}</option>
@@ -104,7 +104,7 @@ function Compare() {
       <ProjectHeader project={project} environment={toName} page="compare" />
       <Page gap="gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="flex items-center gap-1.5">
+          <span className="flex max-w-full items-center gap-1.5">
             {pick("From environment", fromName, "from")}
             <span className="text-faint">→</span>
             {pick("To environment", toName, "to")}

@@ -81,8 +81,10 @@ function Bypass() {
           <tbody>
             {tokens.map((t) => (
               <tr key={t.id}>
-                <td className="py-1.5">{t.name}</td>
-                <td className="py-1.5 text-mut">
+                <td className="py-1.5 wrap-anywhere whitespace-normal">
+                  {t.name}
+                </td>
+                <td className="py-1.5 wrap-anywhere whitespace-normal text-mut">
                   {t.scope}
                   {t.project &&
                     ` on ${t.project}${t.environment ? `/${t.environment}` : ""}`}

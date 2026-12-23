@@ -3,8 +3,10 @@
  * checking and showing a UI change. Two modes:
  *
  *   --check   each route as text: console errors, exceptions, failed or
- *             5xx requests and accessibility problems (unnamed
- *             controls, names that leave out what a control shows) as
+ *             5xx requests, accessibility problems (unnamed controls,
+ *             names that leave out what a control shows) and layout
+ *             problems (a page or table too wide for its place, table
+ *             text squeezed; at desktop, 110% zoom and phone width) as
  *             FAIL lines, 4xx as warn lines, and an outline of its
  *             main region; exit 1 on any FAIL
  *   (default) screenshots at desktop and phone width, dark
@@ -18,7 +20,8 @@
  *
  * Routes are paths as in docs/feature-map.md: $org, $project,
  * $environment and $service become the seed's acme, shop, production and
- * web unless --param says otherwise; --all takes every page there. --check uses this worktree's devd
+ * web unless --param says otherwise; --all takes every page there, and the
+ * org's once more with the seed's longest names. --check uses this worktree's devd
  * (scripts/dev/devd), starting it when it isn't running and leaving it
  * up; screenshots use it when it runs healthy and current, or boot a
  * throwaway daemon that stops with the script.
@@ -42,6 +45,7 @@ import {
   type AxNode,
   a11y,
   findings,
+  misfits,
   outline,
   type PageEvent,
 } from "./lib/check.ts";
@@ -63,12 +67,15 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
 
   --check           each route as text instead of images: FAIL lines for
                     console errors, exceptions, failed or 5xx requests
-                    and accessibility problems, warn lines for 4xx, an
+                    and accessibility problems, and for a page or table
+                    too wide or table text squeezed (at desktop, 110%
+                    zoom and phone width); warn lines for 4xx, an
                     outline of the main region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
   --all             every page in docs/feature-map.md whose parameters
-                    the seed fills (CI's web job runs --check --all)
+                    the seed fills, and the org's again in the seed's
+                    org of long names (CI's web job runs --check --all)
 
 Without --check: screenshots of each route at desktop (1440x900, or
 --width) and phone (390x844) width, dark mode, into --out as <route>.desktop.png and
@@ -154,9 +161,26 @@ function featureMapPages() {
   );
 }
 
-const fill = (r: string) =>
-  r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m);
-const pages = flags.all ? featureMapPages().map(fill) : [];
+/** The seed's org whose names are as long as they get (cmd/dock-demo/stress.go). */
+const longest: Record<string, string> = {
+  ...params,
+  org: "international-customer-platforms",
+  project: "customer-subscription-management",
+  environment: "international-acceptance-testing",
+  service: "payment-gateway-webhook-consumer",
+  site: "payment-gateway-webhooks.international-acceptance.customer-platforms.example.com",
+  number: "2",
+};
+
+const fill = (r: string, values = params) =>
+  r.replace(/\$(\w+)/g, (m, k: string) => values[k.replace(/_$/, "")] ?? m);
+const mapped = flags.all ? featureMapPages() : [];
+const pages = [
+  ...mapped.map((r) => fill(r)),
+  ...mapped
+    .filter((r) => r.includes("$org") && !fill(r).includes("$"))
+    .map((r) => fill(r, longest)),
+];
 const unfilled = pages.filter((r) => r.includes("$"));
 if (unfilled.length > 0) {
   log(`left out (no seeded value): ${unfilled.join(" ")}`);
@@ -171,13 +195,13 @@ const routes = [
         "/$org/$project/$environment/$service",
         "/$org/$project/$environment/$service/monitor",
       ]
-  ).map(fill),
+  ).map((r) => fill(r)),
 ];
 
 const desktopWidth = Number(flags.width);
 if (!Number.isInteger(desktopWidth) || desktopWidth < 640)
   fail("--width is a whole number of pixels, at least 640");
-const viewports = [
+const everyViewport = [
   {
     name: "desktop",
     width: desktopWidth,
@@ -186,8 +210,13 @@ const viewports = [
     mobile: false,
   },
   { name: "phone", width: 390, height: 844, scale: 2, mobile: true },
-].filter((v) =>
+];
+const viewports = everyViewport.filter((v) =>
   flags.only ? v.name === flags.only : !flags.check || v.name === "desktop",
+);
+/** Where --check measures widths: every viewport, and the desktop at 110% zoom. */
+const measured = (flags.only ? viewports : everyViewport).flatMap((v) =>
+  v.mobile ? [v] : [v, { ...v, width: Math.round(v.width / 1.1) }],
 );
 if (viewports.length === 0) fail("--only is desktop or phone");
 
@@ -203,7 +232,6 @@ if (flags.ui === "built" && !existsSync(join(repo, "web/dist/index.html"))) {
   fail("--ui built needs web/dist: run make web first");
 }
 
-let page: Page | undefined;
 let throwawayDir = "";
 process.on("exit", () => {
   closeBrowsers();
@@ -258,55 +286,111 @@ function devdRecorded() {
 let instance: Instance;
 try {
   instance = await dock();
-  page = await Page.launch();
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));
 }
 const base = flags.ui === "dev" && instance.ui ? instance.ui : instance.api;
 const wait = Number(flags.wait);
-await page.size(viewports[0] ?? fail("no viewport"));
-await page.signIn(base, instance.email, instance.password);
+const firstViewport = viewports[0] ?? fail("no viewport");
+const page = await signedIn().catch((e) =>
+  fail(e instanceof Error ? e.message : String(e)),
+);
 
 if (flags.check) await check(page);
 else await shoot(page);
 
-async function check(page: Page) {
-  let failed = 0;
-  for (const route of routes) {
-    let nodes: AxNode[];
-    let missing: boolean;
-    try {
-      await page.open(base + route, wait);
-      ({ nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
-        "Accessibility.getFullAXTree",
-      ));
-      missing = await evaluate<boolean>(
-        page.cdp,
-        '!!document.querySelector("[data-not-found]")',
-      );
-    } catch (e) {
-      console.log(`== ${route}`);
-      console.log(`FAIL: ${e instanceof Error ? e.message : e}`);
-      failed++;
-      continue;
+async function signedIn() {
+  const page = await Page.launch();
+  await page.size(firstViewport);
+  await page.signIn(base, instance.email, instance.password);
+  return page;
+}
+
+/** Checks every route, a few at a time when there are many, and prints them in order. */
+async function check(first: Page) {
+  const results: ({ lines: string[]; failed: boolean } | undefined)[] = [];
+  let next = 0;
+  let printed = 0;
+  const work = async (page: Page) => {
+    for (let i = next++; i < routes.length; i = next++) {
+      results[i] = await checkRoute(page, routes[i] ?? "/");
+      for (let r = results[printed]; r; r = results[++printed])
+        console.log(r.lines.join("\n"));
     }
+  };
+  const others = Math.min(2, Math.floor(routes.length / 10));
+  await Promise.all([
+    work(first),
+    ...Array.from({ length: others }, async () => {
+      const page = await signedIn().catch((e) =>
+        log(`one browser fewer: ${e instanceof Error ? e.message : e}`),
+      );
+      if (page) await work(page);
+    }),
+  ]);
+  const failed = results.filter((r) => r?.failed).length;
+  if (failed) console.log(`FAIL: ${failed} of ${routes.length} route(s)`);
+  await flushed();
+  process.exit(failed ? 1 : 0);
+}
+
+/** One route's --check: what to print, and whether it failed. */
+async function checkRoute(page: Page, route: string) {
+  const lines = [`== ${route}`];
+  try {
+    await page.size(firstViewport);
+    await page.open(base + route, wait);
+    const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
+      "Accessibility.getFullAXTree",
+    );
+    const missing = await evaluate<boolean>(
+      page.cdp,
+      '!!document.querySelector("[data-not-found]")',
+    );
+    const misfit = await layout(page);
     const events: PageEvent[] = [
       ...page.events,
       ...(missing ? [{ kind: "notFound" as const }] : []),
       ...a11y(nodes),
+      ...misfit,
     ];
-    console.log(`== ${route}`);
-    console.log(outline(nodes).join("\n"));
+    lines.push(...outline(nodes));
     const found = findings(events, new URL(base).origin);
-    for (const f of found) {
-      console.log(`${f.level === "error" ? "FAIL" : "warn"}: ${f.text}`);
-    }
-    if (found.some((f) => f.level === "error")) failed++;
-    else console.log(`ok: ${route}`);
+    lines.push(
+      ...found.map(
+        (f) => `${f.level === "error" ? "FAIL" : "warn"}: ${f.text}`,
+      ),
+    );
+    const failed = found.some((f) => f.level === "error");
+    if (!failed) lines.push(`ok: ${route}`);
+    return { lines, failed };
+  } catch (e) {
+    lines.push(`FAIL: ${e instanceof Error ? e.message : e}`);
+    return { lines, failed: true };
   }
-  if (failed) console.log(`FAIL: ${failed} of ${routes.length} route(s)`);
-  await flushed();
-  process.exit(failed ? 1 : 0);
+}
+
+/**
+ * What doesn't fit on the page now open, at each measured width. It gets
+ * two frames to lay out again after a resize, and a second look before
+ * something counts. Leaves the page at the last width.
+ */
+async function layout(page: Page): Promise<PageEvent[]> {
+  const measure = () =>
+    evaluate<string[]>(
+      page.cdp,
+      `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(${misfits})`,
+    );
+  const events: PageEvent[] = [];
+  for (const v of measured) {
+    await page.size(v);
+    await sleep(100);
+    if ((await measure()).length === 0) continue;
+    await sleep(500);
+    for (const what of await measure())
+      events.push({ kind: "misfit", at: v.width, what });
+  }
+  return events;
 }
 
 function flushed() {

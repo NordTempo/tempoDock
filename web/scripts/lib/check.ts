@@ -24,6 +24,8 @@ export type PageEvent =
       what?: "load" | "quiet" | "fonts";
     }
   | { kind: "notFound" }
+  /** A layout problem (misfits), in a window `at` px wide. */
+  | { kind: "misfit"; what: string; at: number }
   | {
       kind: "a11y";
       /** unnamed: a control, field or image with no name; mismatch: a
@@ -111,6 +113,12 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
         kind: e.kind,
         text: "not found: the app shows its Not found page here",
       };
+    case "misfit":
+      return {
+        level: "error",
+        kind: e.kind,
+        text: `layout at ${e.at}px: ${oneLine(e.what)}`,
+      };
     case "a11y": {
       const more = e.more ? ` (+${e.more} more)` : "";
       const within = e.within ? ` in "${oneLine(e.within, 60)}"` : "";
@@ -151,6 +159,61 @@ export function consoleText(
     return f === "c" ? "" : show(arg);
   });
   return [text, ...rest.map(show)].join(" ");
+}
+
+/**
+ * What long text did to the page: the page or a table wider than its
+ * place (a box marked data-wide is meant to scroll), and text in a table
+ * squeezed into a sliver. Runs in the page, so it uses nothing outside
+ * itself.
+ */
+export function misfits(): string[] {
+  const root = document.documentElement;
+  const found: string[] = [];
+  const over = root.scrollWidth - root.clientWidth;
+  if (over > 1) found.push(`the page is ${over}px too wide`);
+  for (const table of document.querySelectorAll("table, [role=grid]")) {
+    const box = table.getBoundingClientRect();
+    if (box.width === 0) continue;
+    let place = table.parentElement ?? root;
+    while (
+      place.parentElement &&
+      getComputedStyle(place).overflowX === "visible"
+    )
+      place = place.parentElement;
+    const left = place.getBoundingClientRect().left + place.clientLeft;
+    const by = Math.round(
+      box.right + place.scrollLeft - left - place.clientWidth,
+    );
+    const name = [...table.querySelectorAll("th")]
+      .flatMap((th) => th.textContent?.trim() || [])
+      .join(" | ");
+    if (by > 1 && !table.closest("[data-wide]"))
+      found.push(
+        `the table [${name}] is ${by}px too wide: wrap its long text with <Long>, or put data-wide on a box meant to scroll`,
+      );
+    const range = document.createRange();
+    for (const element of table.querySelectorAll("*")) {
+      const lines = new Map<number, number>();
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        range.selectNodeContents(node);
+        for (const { top, width } of range.getClientRects())
+          if (width > 1)
+            lines.set(
+              Math.round(top),
+              (lines.get(Math.round(top)) ?? 0) + width,
+            );
+      }
+      if (lines.size >= 3 && Math.max(...lines.values()) < 48) {
+        found.push(
+          `"${element.textContent?.trim().slice(0, 40)}" in the table [${name}] is squeezed into ${lines.size} lines: give it room with <Long>`,
+        );
+        break;
+      }
+    }
+  }
+  return found;
 }
 
 /** The findings among events, each once, in order. */

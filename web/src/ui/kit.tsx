@@ -560,6 +560,27 @@ export function Scroll({ children }: { children: ReactNode }) {
   return <div className="relative overflow-x-auto">{children}</div>;
 }
 
+/**
+ * Text of any length in a table cell. It stays on one line up to
+ * `className`'s max-w-*, then wraps, so a long name can't push the other
+ * columns out of view. On a phone it takes the room its cell has.
+ */
+export function Long({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`block w-max wrap-anywhere whitespace-normal max-sm:w-auto max-sm:max-w-none ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 /** A bordered, rounded panel around a table or list; scrolls sideways. */
 export function Panel({
   children,

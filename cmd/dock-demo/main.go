@@ -12,8 +12,9 @@
 //
 // With -seed it only seeds a daemon someone else started, as the seed
 // user with that password, and exits: web/scripts/shots.ts runs it so
-// screenshots show the demo's projects. No demo user is created, so the
-// daemon stays an ordinary one.
+// screenshots show the demo's projects. It adds an org of long names for
+// the UI's layout checks. No demo user is created, so the daemon stays an
+// ordinary one.
 //
 //	DOCK_DEMO_PASSWORD=... dock-demo -seed http://127.0.0.1:7070 -spool /tmp/spool.jsonl
 package main

@@ -9,6 +9,7 @@ import {
   Actor,
   actorKind,
   Confirm,
+  Long,
   MoreItem,
   MoreMenu,
   MoreSeparator,
@@ -87,9 +88,17 @@ function TokenRow({
   const expired =
     !!token.expires_at && Date.parse(token.expires_at) < Date.now();
   const dead = !!token.revoked_at || expired;
-  const limit =
-    token.project &&
-    `${token.project}${token.environment ? `/${token.environment}` : ""}`;
+  const limit = token.project && (
+    <>
+      {token.project}
+      {token.environment && (
+        <>
+          /<wbr />
+          {token.environment}
+        </>
+      )}
+    </>
+  );
   const used = token.last_used_at ? ago(token.last_used_at) : "never";
   const expires = token.revoked_at
     ? "revoked"
@@ -103,18 +112,20 @@ function TokenRow({
     <>
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
         <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-          <Link
-            to={operator ? "/console/audit" : "/$org/activity"}
-            params={{ org }}
-            search={{ actor: token.name }}
-            title={`What ${token.name} did`}
-            className={dead ? "text-faint" : "text-info hover:underline"}
-          >
-            ◇ {token.name}
-          </Link>
-          {mine && token.origin === "cli_login" && (
-            <span className="text-mut"> via dock login</span>
-          )}
+          <Long className="max-w-[clamp(160px,13vw,280px)]">
+            <Link
+              to={operator ? "/console/audit" : "/$org/activity"}
+              params={{ org }}
+              search={{ actor: token.name }}
+              title={`What ${token.name} did`}
+              className={dead ? "text-faint" : "text-info hover:underline"}
+            >
+              ◇ {token.name}
+            </Link>
+            {mine && token.origin === "cli_login" && (
+              <span className="text-mut"> via dock login</span>
+            )}
+          </Long>
           <span className="block text-2xs text-mut sm:hidden">
             {limit ?? "all projects"} · used {used}
             {token.revoked_at || expired
@@ -148,14 +159,21 @@ function TokenRow({
           )}
         </td>
         <td className="py-2 font-mono max-sm:hidden">
-          {limit ?? <span className="font-sans text-mut">all projects</span>}
+          <Long className="max-w-[clamp(144px,10vw,240px)]">
+            {limit ?? <span className="font-sans text-mut">all projects</span>}
+          </Long>
         </td>
         {!mine && (
           <td className="py-2 max-md:hidden">
-            <Actor name={token.created_by} kind={actorKind(token.created_by)} />
-            {token.origin === "cli_login" && (
-              <span className="text-mut"> via dock login</span>
-            )}
+            <Long className="max-w-[clamp(160px,13vw,240px)]">
+              <Actor
+                name={token.created_by}
+                kind={actorKind(token.created_by)}
+              />
+              {token.origin === "cli_login" && (
+                <span className="text-mut"> via dock login</span>
+              )}
+            </Long>
           </td>
         )}
         <td

@@ -390,7 +390,7 @@ function ReleasePage() {
 
       <section aria-labelledby="details" className="flex flex-col gap-2">
         <SectionHead id="details">Details</SectionHead>
-        <dl className="props grid-cols-[140px_minmax(0,1fr)]">
+        <dl className="props grid-cols-[140px_minmax(0,1fr)] wrap-anywhere">
           <Prop label="Deployed by">
             <Actor
               name={release.created_by}

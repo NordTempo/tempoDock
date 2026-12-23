@@ -409,7 +409,7 @@ function TopOrgs() {
           <tbody>
             {orgs.map((o) => (
               <tr key={o.slug} className="row-link">
-                <td className="py-2">
+                <td className="py-2 wrap-anywhere whitespace-normal">
                   <Link
                     to="/console/orgs"
                     search={{ org: o.slug }}

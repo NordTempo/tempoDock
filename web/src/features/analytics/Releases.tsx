@@ -84,7 +84,7 @@ export function ReleasesTable({
       {!data.store_online && (
         <p className="text-warn-text">{data.store_error}</p>
       )}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" data-wide>
         <table className="w-full text-sm tabular-nums">
           <thead>
             <tr className="text-left text-xs text-mut">

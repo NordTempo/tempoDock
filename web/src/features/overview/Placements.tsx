@@ -8,7 +8,7 @@ import {
   useServers,
 } from "../../data/queries";
 import type { EnvironmentKind } from "../../data/types";
-import { Button, ErrorText, Panel } from "../../ui/kit";
+import { Button, ErrorText, Long, Panel } from "../../ui/kit";
 import { kindLabel } from "../../ui/status";
 
 const kinds: EnvironmentKind[] = ["production", "non_production"];
@@ -46,7 +46,9 @@ export function Placements({ project }: { project: string }) {
                 .map((e) => e.environment.name);
               return (
                 <tr key={kind}>
-                  <td>{kindLabel[kind]}</td>
+                  <td className="max-sm:whitespace-normal">
+                    {kindLabel[kind]}
+                  </td>
                   <td className="font-mono">
                     {placed ? (
                       operator ? (
@@ -64,9 +66,11 @@ export function Placements({ project }: { project: string }) {
                     )}
                   </td>
                   <td className="font-mono">
-                    {envs.join(", ") || (
-                      <span className="font-sans text-mut">none</span>
-                    )}
+                    <Long className="max-w-[clamp(160px,30vw,420px)]">
+                      {envs.join(", ") || (
+                        <span className="font-sans text-mut">none</span>
+                      )}
+                    </Long>
                   </td>
                   <td className="w-full whitespace-normal text-mut">
                     {placed ? (

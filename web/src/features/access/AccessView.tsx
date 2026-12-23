@@ -32,7 +32,7 @@ export function AccessView({ who }: { who: string }) {
       {envs.length === 0 ? (
         <p className="text-faint">No access to any environment.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" data-wide>
           <table>
             <thead>
               <tr>

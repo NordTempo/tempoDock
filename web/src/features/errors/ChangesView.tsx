@@ -424,7 +424,7 @@ function ReleaseEvent({
                 service: r.service,
                 number: String(r.number),
               }}
-              className="font-mono whitespace-nowrap text-sec"
+              className="font-mono wrap-anywhere text-sec"
             >
               {r.project}/{r.service} r{r.number}
             </Link>

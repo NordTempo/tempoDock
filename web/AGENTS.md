@@ -9,11 +9,14 @@ node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /c
 ```
 
 Each route as text: an outline of its main region, `FAIL:` lines for
-console errors, exceptions, failed or 5xx requests and accessibility
-problems (unnamed controls, names that leave out what a control shows),
+console errors, exceptions, failed or 5xx requests, accessibility
+problems (unnamed controls, names that leave out what a control shows)
+and layout problems (a page or table too wide for its place, squeezed
+table text; at desktop, 110% zoom and phone width),
 `warn:` for 4xx, `ok:` when clean; exit 1 on any FAIL. Routes
 come from `docs/feature-map.md`; `--all` takes every page there, as
-CI's web job does. It uses this worktree's devd, a seeded
+CI's web job does, and the org's pages once more in the seed's org of
+long names (`cmd/dock-demo/stress.go`). It uses this worktree's devd, a seeded
 fake-runtime Dock with Vite serving `web/src`, starting it if needed, so
 your edits show without a build.
 

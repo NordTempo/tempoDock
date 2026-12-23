@@ -7,8 +7,7 @@ with the failed assertion.
 Check at 320, 390, 768, 1280 and 1920px. The fixture exercises the real Dock
 and data-panel action buttons with long CLI hints at both viewport edges,
 using hover, keyboard focus, Escape and scrolling. It also verifies both
-audit-table variants keep wide rows readable (scrolling in place, or wrapped
-on a phone) without widening the page, and that a long version name neither
+audit-table variants wrap long rows without widening the page, and that a long version name neither
 widens the console's menu nor wraps its row.
 Append `?scrollbar` to exercise classic scrollbars as well.
 

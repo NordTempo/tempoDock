@@ -82,7 +82,7 @@ export function GroupsPage({
                       className={`cursor-pointer ${g.id === current?.id ? "bg-sel [&>td]:bg-sel" : ""}`}
                       onClick={() => onSelect(g.name)}
                     >
-                      <td className="py-2 pl-2.5!">
+                      <td className="py-2 pl-2.5! wrap-anywhere whitespace-normal">
                         <button
                           type="button"
                           aria-current={g.id === current?.id}

@@ -293,7 +293,7 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
           >
             Organization
           </SectionHead>
-          <p className="-mt-1 text-mut">
+          <p className="-mt-1 wrap-anywhere text-mut">
             Used by name: a value like{" "}
             <span className="font-mono text-info">
               {"${{org."}
