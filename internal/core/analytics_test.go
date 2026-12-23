@@ -266,6 +266,27 @@ func TestAnalyticsMoveThatFailsStays(t *testing.T) {
 	eventually(t, "forwarding to the old store again", func() bool { return len(cp.AnalyticsStore().Events()) == 1 })
 }
 
+// A retry of an update that failed leaves why a move failed on the page.
+func TestAnalyticsMoveErrorOutlivesARetry(t *testing.T) {
+	h := newHarness(t)
+	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	waitStoreStarted(t, h.c, h.c.localName())
+	h.c.setStoreErr(errors.New("the move failed"))
+	h.c.analytics.mu.Lock()
+	h.c.analytics.ended(errors.New("disk full"))
+	h.c.analytics.endedAt = now().Add(-time.Hour)
+	h.c.analytics.mu.Unlock()
+	h.c.retryStores()
+	waitStoreStarted(t, h.c, h.c.localName())
+	h.c.analytics.mu.Lock()
+	defer h.c.analytics.mu.Unlock()
+	if h.c.analytics.failures != 0 || h.c.analytics.storeErr != "the move failed" {
+		t.Errorf("after the retry: %d failures, error %q", h.c.analytics.failures, h.c.analytics.storeErr)
+	}
+}
+
 // The old server offline: its data can't be copied, so the move needs
 // --start-empty; the old store goes once that server is back.
 func TestAnalyticsMoveFromAnOfflineServer(t *testing.T) {

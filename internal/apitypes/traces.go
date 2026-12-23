@@ -19,8 +19,8 @@ type TracingStatus struct {
 	StoreBytes   int64  `json:"store_bytes"`
 	// Starting says the trace store is being started.
 	Starting bool `json:"starting,omitempty"`
-	// Error is why it last failed to start, and what to do; empty once
-	// it starts.
+	// Error is why it last failed to start, and what to do, or that an
+	// update failed, as in AnalyticsStatus; empty once it starts.
 	Error string `json:"error,omitempty"`
 	// RetentionDays and MemoryMB are [traces] retention_days and
 	// store_memory_mb.

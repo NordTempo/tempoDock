@@ -129,8 +129,10 @@ func (c *Core) ensureAnalyticsStore(serverID int64) {
 
 		err := caughtErr(c.log, "starting the analytics store", func() error { return c.startStore(ctx, serverID, cl.Token) })
 		c.analytics.mu.Lock()
+		if c.analytics.failures == 0 {
+			c.analytics.storeErr = ""
+		}
 		c.analytics.ended(err)
-		c.analytics.storeErr = ""
 		c.analytics.mu.Unlock()
 		if c.ctx.Err() != nil {
 			return
