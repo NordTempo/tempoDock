@@ -100,6 +100,11 @@ const (
 	// findings (Target.Findings). It resolves when they are fixed or
 	// dismissed.
 	AlertHostSecurity AlertKind = "host_security"
+	// AlertOutgoingRefused: sites answer 429 or 403 to many of a service's
+	// requests. AlertOutgoingJump: a service makes far more requests to
+	// other sites than in the week before (ADR 2026-12-23-outgoing-requests).
+	AlertOutgoingRefused AlertKind = "outgoing_refused"
+	AlertOutgoingJump    AlertKind = "outgoing_jump"
 )
 
 // Alert is one occurrence of a problem, open until its condition clears or
@@ -107,7 +112,7 @@ const (
 // fuller, the same deploy failing again), never raised twice.
 type Alert struct {
 	ID       int64         `json:"id"`
-	Kind     AlertKind     `json:"kind" doc:"disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security; more may be added"`
+	Kind     AlertKind     `json:"kind" doc:"disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security, outgoing_refused, outgoing_jump; more may be added"`
 	Severity AlertSeverity `json:"severity" enum:"warning,critical"`
 	Title    string        `json:"title" example:"Disk 91% full on vps-1"`
 	Message  string        `json:"message,omitempty"`
@@ -165,6 +170,9 @@ type AlertTarget struct {
 	// Findings are the host check findings of host_security (ADR 0109):
 	// every one raised while the alert was open, by key.
 	Findings []string `json:"findings,omitempty"`
+	// Host is the site outgoing_refused and outgoing_jump are about
+	// first (GET …/outgoing?host=).
+	Host string `json:"host,omitempty"`
 }
 
 // AlertChannelKind is how a channel sends alerts.

@@ -103,6 +103,12 @@ func orgAlertLink(base string, a apitypes.Alert) string {
 	if a.Target != nil && a.Target.Release != 0 {
 		return base + "/releases/" + strconv.FormatInt(a.Target.Release, 10)
 	}
+	if a.Kind == apitypes.AlertOutgoingRefused || a.Kind == apitypes.AlertOutgoingJump {
+		base += "/monitor/outgoing"
+		if a.Target != nil && a.Target.Host != "" {
+			base += "?host=" + url.QueryEscape(a.Target.Host)
+		}
+	}
 	return base
 }
 

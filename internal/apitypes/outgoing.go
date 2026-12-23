@@ -40,7 +40,7 @@ type ServiceOutgoing struct {
 	Since             time.Time       `json:"since" doc:"Start of everything but Points"`
 	Tracing           OutgoingTracing `json:"tracing" enum:"traced,silent,off,elsewhere,old_server,unreachable" doc:"traced: it sent traces in the range; silent: it could, but sent none; off: tracing is off in this Dock; elsewhere: exports_elsewhere sends its traces somewhere else; old_server: its server's dock must be updated to count; unreachable: apps on its server can't reach Dock's trace ingest"`
 	ExportsElsewhere  string          `json:"exports_elsewhere,omitempty" doc:"The variable that sends its traces somewhere else"`
-	CountedSince      *time.Time      `json:"counted_since,omitempty" doc:"The hour Dock first counted this service's requests"`
+	CountedSince      *time.Time      `json:"counted_since,omitempty" doc:"The hour Dock began to count this service's requests; a week without traces starts it over"`
 	Host              string          `json:"host,omitempty"`
 	Totals            OutgoingCounts  `json:"totals"`
 	Points            []OutgoingPoint `json:"points" doc:"Intervals without requests are left out; the last is the interval so far"`

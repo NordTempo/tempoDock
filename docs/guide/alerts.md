@@ -3,7 +3,8 @@
 An alert opens when something needs someone: a crash loop, a failed
 deploy, backup or scheduled job, a failing uptime check or health check,
 a domain that stopped working, a new or regressed error, a drop in
-traffic, an access request. Most resolve themselves once the cause goes away. The
+traffic, a site that refuses a service's calls or a service that suddenly
+makes far more of them ([Outgoing](tracing.md)), an access request. Most resolve themselves once the cause goes away. The
 **Inbox** in the menu lists open alerts and the access requests that
 wait for an admin ([locked environments](locks.md)). Error alerts (a
 new, regressed or spiking error) show only on the

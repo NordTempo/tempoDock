@@ -386,16 +386,20 @@ func (c *Core) outgoingTick(ctx context.Context, col *collector, now time.Time, 
 			c.log.Warn("outgoing requests: drain", "server", s.srv.Name, "err", s.outgoingErr)
 			continue
 		}
+		late := c.outgoing.Drained(s.srv.ID, at)
 		if len(s.outgoing) == 0 {
 			continue
 		}
-		if err := c.addOutgoing(ctx, &col.traffic, s, now, at); err != nil {
+		if err := c.addOutgoing(ctx, &col.traffic, s, now, at, late); err != nil {
 			c.log.Warn("outgoing requests: store", "server", s.srv.Name, "err", err)
 		}
 	}
+	if err := c.outgoing.Alert(ctx, now, at); err != nil {
+		c.log.Warn("outgoing requests: alert", "err", err)
+	}
 }
 
-func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSample, now time.Time, at int64) error {
+func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSample, now time.Time, at int64, late bool) error {
 	scopes, err := c.store.ListServerServiceScopes(ctx, s.srv.ID)
 	if err != nil {
 		return err
@@ -421,7 +425,7 @@ func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSampl
 		from := senders[r.Release]
 		return envOf[r.Service] == 0 || from.service != r.Service || from.over
 	})
-	return c.outgoing.Add(ctx, at, theirs, func(service int64, host string) bool {
+	return c.outgoing.Add(ctx, at, late, theirs, func(service int64, host string) bool {
 		if name, _, err := net.SplitHostPort(host); err == nil {
 			host = name
 		}
@@ -440,6 +444,27 @@ func (c *Core) outgoingMasks(ctx context.Context, a Actor, ss svcScope) (path, h
 	}
 	red := redact.New(values)
 	return func(path string) string { path, _ = red.Line(path); return path }, hostMask(values), nil
+}
+
+type outgoingHost struct{ c *Core }
+
+func (h outgoingHost) Sender(ctx context.Context, service int64) (outgoing.Sender, bool, error) {
+	if _, err := h.c.store.GetActiveRelease(ctx, service); store.IsNotFound(err) {
+		return outgoing.Sender{}, false, nil
+	} else if err != nil {
+		return outgoing.Sender{}, false, err
+	}
+	values, err := h.c.keptValues(ctx, service, now())
+	if err != nil {
+		return outgoing.Sender{}, false, err
+	}
+	ss, err := h.c.scopeOf(ctx, service)
+	if err != nil {
+		return outgoing.Sender{}, false, err
+	}
+	return outgoing.Sender{
+		ProjectID: ss.project.ID, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, Mask: hostMask(values),
+	}, true, nil
 }
 
 // OutgoingQuery is what ServiceOutgoing reads: TrafficQuery's range and

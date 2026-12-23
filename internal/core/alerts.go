@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/outgoing"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/egress"
@@ -664,6 +665,9 @@ func (c *Core) resolveServiceAlerts(ctx context.Context, serviceID int64, hostna
 	svc := alertServiceKey(serviceID, "", "", "")
 	for _, kind := range []string{"deploy:", "backup:", "backup-drill:", "restore:", "crash:", "health:"} {
 		c.alerting.ResolveNow(ctx, kind+svc, now)
+	}
+	for _, key := range outgoing.AlertKeys(serviceID) {
+		c.alerting.ResolveNow(ctx, key, now)
 	}
 	c.alerting.ResolveNow(ctx, vulns.AlertKey(serviceID), now)
 	for _, h := range hostnames {

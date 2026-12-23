@@ -8659,7 +8659,7 @@ export interface components {
             environment?: string;
             /** Format: int64 */
             id: number;
-            /** @description disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security; more may be added */
+            /** @description disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security, outgoing_refused, outgoing_jump; more may be added */
             kind: string;
             message?: string;
             /** Format: date-time */
@@ -8712,6 +8712,7 @@ export interface components {
             /** Format: int64 */
             error_issue?: number;
             findings?: string[] | null;
+            host?: string;
             /** Format: int64 */
             image?: number;
             job?: string;
@@ -14066,7 +14067,7 @@ export interface components {
             answers?: components["schemas"]["OutgoingAnswer"][] | null;
             /**
              * Format: date-time
-             * @description The hour Dock first counted this service's requests
+             * @description The hour Dock began to count this service's requests; a week without traces starts it over
              */
             counted_since?: string;
             environment: string;

@@ -517,9 +517,64 @@ func (q *Queries) PruneOutgoingStats(ctx context.Context, arg PruneOutgoingStats
 	return err
 }
 
+const recentOutgoing = `-- name: RecentOutgoing :many
+SELECT service_id, host, CAST(sum(requests) AS INTEGER) AS requests,
+       CAST(sum(CASE WHEN at >= +?1 THEN requests ELSE 0 END) AS INTEGER) AS lately,
+       CAST(sum(CASE WHEN at >= +?1 THEN refused ELSE 0 END) AS INTEGER) AS lately_refused
+FROM outgoing_stats WHERE res = 300 AND at >= +?2 AND at < +?3
+GROUP BY service_id, host ORDER BY service_id
+`
+
+type RecentOutgoingParams struct {
+	Lately int64
+	Since  int64
+	Until  int64
+}
+
+type RecentOutgoingRow struct {
+	ServiceID     int64
+	Host          string
+	Requests      int64
+	Lately        int64
+	LatelyRefused int64
+}
+
+// RecentOutgoing adds up every service's requests by host from since to
+// until, and those from lately on by themselves.
+func (q *Queries) RecentOutgoing(ctx context.Context, arg RecentOutgoingParams) ([]RecentOutgoingRow, error) {
+	rows, err := q.db.QueryContext(ctx, recentOutgoing, arg.Lately, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecentOutgoingRow
+	for rows.Next() {
+		var i RecentOutgoingRow
+		if err := rows.Scan(
+			&i.ServiceID,
+			&i.Host,
+			&i.Requests,
+			&i.Lately,
+			&i.LatelyRefused,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setOutgoingTraced = `-- name: SetOutgoingTraced :exec
 INSERT INTO outgoing_traced (service_id, since, at) VALUES (+?1, +?2, +?2)
-ON CONFLICT (service_id) DO UPDATE SET at = excluded.at
+ON CONFLICT (service_id) DO UPDATE SET
+    since = CASE WHEN excluded.at - at > 7 * 86400 THEN excluded.at ELSE since END,
+    at = excluded.at
 `
 
 type SetOutgoingTracedParams struct {
@@ -527,7 +582,8 @@ type SetOutgoingTracedParams struct {
 	At        int64
 }
 
-// SetOutgoingTraced notes that a service sent traces in an hour.
+// SetOutgoingTraced notes that a service sent traces in an hour. After a
+// week without any, since starts over.
 func (q *Queries) SetOutgoingTraced(ctx context.Context, arg SetOutgoingTracedParams) error {
 	_, err := q.db.ExecContext(ctx, setOutgoingTraced, arg.ServiceID, arg.At)
 	return err
@@ -676,4 +732,68 @@ func (q *Queries) TopOutgoingPaths(ctx context.Context, arg TopOutgoingPathsPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const usualOutgoing = `-- name: UsualOutgoing :many
+SELECT host, CAST(max(requests) AS INTEGER) AS most FROM outgoing_stats
+WHERE service_id = +?1 AND res = 3600 AND at >= +?2 AND at < +?3
+GROUP BY host
+`
+
+type UsualOutgoingParams struct {
+	ServiceID int64
+	Since     int64
+	Until     int64
+}
+
+type UsualOutgoingRow struct {
+	Host string
+	Most int64
+}
+
+// UsualOutgoing is the most requests a service made to each host in one
+// hour of a range.
+func (q *Queries) UsualOutgoing(ctx context.Context, arg UsualOutgoingParams) ([]UsualOutgoingRow, error) {
+	rows, err := q.db.QueryContext(ctx, usualOutgoing, arg.ServiceID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UsualOutgoingRow
+	for rows.Next() {
+		var i UsualOutgoingRow
+		if err := rows.Scan(&i.Host, &i.Most); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usualOutgoingTotal = `-- name: UsualOutgoingTotal :one
+SELECT CAST(coalesce(max(hours.requests), 0) AS INTEGER) AS most FROM (
+    SELECT sum(requests) AS requests FROM outgoing_stats
+    WHERE service_id = +?1 AND res = 3600 AND at >= +?2 AND at < +?3
+    GROUP BY at
+) AS hours
+`
+
+type UsualOutgoingTotalParams struct {
+	ServiceID int64
+	Since     int64
+	Until     int64
+}
+
+// UsualOutgoingTotal is UsualOutgoing for all hosts together.
+func (q *Queries) UsualOutgoingTotal(ctx context.Context, arg UsualOutgoingTotalParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, usualOutgoingTotal, arg.ServiceID, arg.Since, arg.Until)
+	var most int64
+	err := row.Scan(&most)
+	return most, err
 }

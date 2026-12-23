@@ -115,7 +115,7 @@ sending where it did, and `dock traces` says so.
 
 | Variable | Value |
 |---|---|
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://dock-otlp:80/t/dtr1.../v1/traces`: the server's own Caddy, which passes exports to its trace ingest (on a server behind a Cloudflare Tunnel `:4318`, or the port of `[traces] ingest_listen`, the ingest itself), with the release's own token in the path (it can only send spans, and no SDK sends a path to another backend the way it merges headers) |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://dock-otlp:80/t/dtr1.../v1/traces`: the server's own Caddy, which passes exports to its trace ingest (on a server behind a Cloudflare Tunnel `:4318`, the default port of `[traces] ingest_listen`: the ingest itself), with the release's own token in the path (it can only send spans, and no SDK sends a path to another backend the way it merges headers) |
 | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf` (Dock takes OTLP over HTTP, protobuf or JSON, not gRPC) |
 | `OTEL_TRACES_EXPORTER`, `OTEL_SDK_DISABLED` | `otlp` and `false`, an SDK's defaults: a container's variables come before its image's (a Dockerfile's `ENV`), so an image's value for either doesn't turn tracing off. To send traces elsewhere or turn them off, set the variable on the service |
 | `OTEL_SERVICE_NAME` | Service name |

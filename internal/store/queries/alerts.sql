@@ -41,6 +41,13 @@ SELECT * FROM alerts
 WHERE resolved_at >= sqlc.arg(resolved_since) AND coalesce(org_id, 0) = +CAST(sqlc.arg(org) AS INTEGER) AND id < +sqlc.arg(before_id)
 ORDER BY id DESC LIMIT +sqlc.arg(max_rows);
 
+-- name: ListResolvedOutgoingAlerts :many
+-- Alerts about services' outgoing requests resolved at or after
+-- resolved_since, oldest first; one resolved by hand never cleared.
+SELECT * FROM alerts
+WHERE resolved_at >= sqlc.arg(resolved_since) AND kind IN ('outgoing_refused', 'outgoing_jump') AND service_id IS NOT NULL
+ORDER BY resolved_at;
+
 -- name: AlertProjectOrg :one
 -- The org of the project an alert is about.
 SELECT org_id FROM projects WHERE id = +?;

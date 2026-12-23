@@ -41,13 +41,13 @@ backend (it sets `OTEL_EXPORTER_OTLP_ENDPOINT`, for example) gets none of
 Dock's, so it keeps doing that and `dock traces` says so.
 `OTEL_SDK_DISABLED=true` turns an app's SDK off.
 
-On a server behind a Cloudflare Tunnel, apps send to port 4318 (that of
-`[traces] ingest_listen`) on the server's own address on Docker's bridge,
-which takes connections from Dock's containers only. When a server's
-`[ingress] mode` changes, a running app sends traces again after its next
-deploy or `dock restart`.
-If ufw is on there, let them in (the range is `pool` in `[network]`, the
-port as above):
+On a server behind a Cloudflare Tunnel, apps send to the port of
+`[traces] ingest_listen`, 4318 by default, on the server's own address on
+Docker's bridge, which takes connections from Dock's containers only.
+When a server's `[ingress] mode` changes, a running app sends traces again
+after its next deploy or `dock restart`.
+If ufw is on there, let them in (the range is `pool` in `[network]`; put
+your port in place of 4318 if you changed it):
 
 ```sh
 sudo ufw allow proto tcp from 10.213.0.0/16 to any port 4318
@@ -97,6 +97,12 @@ In the UI it is **Outgoing** on the service's **Monitor**, with lines
 where releases went live: a host marked "new since r7" was first
 called in the hour r7 went live, or later. A host opens its own charts,
 paths and answers, its last refused calls, and the traces that called it.
+
+Dock [alerts](alerts.md) when a site refuses 20 or more of a service's
+requests in 15 minutes (and at least 5% of them), and when a service makes
+1,000 or more in an hour and three times its busiest hour of the week that
+ended a day ago. That one starts once a service has sent traces for two
+days. Dock never slows or blocks a call.
 
 ## App metrics
 

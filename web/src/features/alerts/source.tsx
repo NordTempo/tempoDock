@@ -167,6 +167,19 @@ export function AlertLink({
           Open logs
         </Link>
       );
+    case "outgoing_refused":
+    case "outgoing_jump":
+      if (!svc) break;
+      return (
+        <Link
+          to="/$org/$project/$environment/$service/monitor/outgoing"
+          params={svc}
+          search={{ host: a.target?.host }}
+          {...props}
+        >
+          Open outgoing
+        </Link>
+      );
     case "domain_error":
       if (!svc) break;
       return (
@@ -290,4 +303,6 @@ export const alertLabel = (a: Alert) =>
     connection_failed: "Connection failing",
     uptime_down: "Down",
     job_failed: "Job failed",
+    outgoing_refused: "Refused by a site",
+    outgoing_jump: "Calls jumped",
   })[a.kind] ?? "Alert";
