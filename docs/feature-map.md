@@ -71,6 +71,7 @@ parameter a real value, as in
 | Certificates | `/$org/settings/certificates` | org | Organizations | routes/_app.$org.settings.certificates.tsx, features/certificates | `dock certificate add --cert chain.pem --key key.pem` |
 | settings › data access | `/$org/settings/data-access` | org | Databases and Data | routes/_app.$org.settings.data-access.tsx, features/access, features/org |  |
 | DNS | `/$org/settings/dns` | org | Domains | routes/_app.$org.settings.dns.tsx, features/cloudflare, features/dns | `dock cloudflare add main --token-stdin`, `dock dns add hetzner --provider hetzner --credentials-stdin` |
+| Environments | `/$org/settings/environments` | org | Organizations | routes/_app.$org.settings.environments.tsx, features/org | `dock org environment set production --server web-2` |
 | settings › general | `/$org/settings/general` | org | Organizations | routes/_app.$org.settings.general.tsx, features/org |  |
 | GitHub | `/$org/settings/github` | org | Organizations | routes/_app.$org.settings.github.tsx, features/github | `dock github install` |
 | Groups | `/$org/settings/groups` | org | Access and tokens | routes/_app.$org.settings.groups.tsx, features/access, features/org | `dock group add Developers ana@example.com`, `dock group grant Contractors deploy:edit -p {project} -e staging` |
