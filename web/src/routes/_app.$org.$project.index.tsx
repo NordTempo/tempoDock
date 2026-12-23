@@ -6,8 +6,7 @@ import { loadProject } from "../features/overview/load";
 import { Export } from "../features/overview/ProjectSettings";
 import { ProjectView } from "../features/overview/ProjectView";
 
-// A project's address: its page on the environment it opens on (the
-// first production one), the same page as that environment's address.
+// A project's address: every environment in it, production open.
 export const Route = createFileRoute("/_app/$org/$project/")({
   loader: ({ context: { queryClient }, params }) =>
     loadProject(queryClient, params.project),

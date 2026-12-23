@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EnvironmentView, Problem, ServiceView } from "../../data/types";
 import {
-  allNeeds,
   type EnvironmentLine,
   factOf,
   firstPulls,
@@ -204,8 +203,13 @@ test("what needs someone is counted once a service or environment, without what 
   assert.deepEqual(names(lasting), ["production", "staging"]);
   assert.deepEqual(inside(lasting[0]), ["db"]);
   assert.deepEqual(inside(lasting[1]), []);
-  assert.equal(lasting[1] && allNeeds(lasting[1]).length, 1);
+  assert.equal(lasting[1]?.allNeeds.length, 1);
   assert.deepEqual(pulls, []);
+
+  // A filter that leaves out the service in trouble still says it's there.
+  const web = list(envs, problems, { text: "web" }).lasting[0];
+  assert.deepEqual(inside(web), ["web"]);
+  assert.equal(web?.allNeeds.length, 2);
 });
 
 test("eight pull requests show, one more than that too, and any that is open", () => {

@@ -30,7 +30,7 @@ export function ProjectView({
   return (
     <>
       <ProjectHeader project={project} environment={environment} page={page} />
-      <Page gap={page === "services" ? "gap-[14px]" : undefined}>
+      <Page>
         {!environment ? (
           <p className="flex flex-wrap items-center gap-2.5 text-mut">
             No environments yet.

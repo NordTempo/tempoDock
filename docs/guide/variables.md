@@ -50,7 +50,7 @@ A project's page names, beside each service, the services its live
 variables point at: a reference (also one behind `${{shared.KEY}}`), or an
 address whose host is a service's name or one of its domains
 (`redis://cache:6379`, `DB_HOST=db`, `https://api.example.com`). Point at
-the names to see which variables. No values are shown. What only shared
+a service to see which variables. No values are shown. What only shared
 variables point at isn't named, since any service may use them or set its
 own instead.
 

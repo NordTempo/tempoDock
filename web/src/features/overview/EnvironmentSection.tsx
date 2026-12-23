@@ -28,7 +28,6 @@ import { ArchivedServices } from "./Archived";
 import { LockForm, LockPill } from "./EnvironmentLock";
 import { SleepState } from "./EnvironmentSleep";
 import {
-  allNeeds,
   type EnvironmentLine,
   environmentState,
   type ServiceLine,
@@ -78,7 +77,7 @@ export function EnvironmentSection({
   }
   const pr = environment.preview;
   const Heading = pr ? "h3" : "h2";
-  const needs = open && !pr ? line.needs : allNeeds(line);
+  const needs = open && !pr ? line.needs : line.allNeeds;
   const state = environmentState(view);
   return (
     <section
@@ -103,17 +102,18 @@ export function EnvironmentSection({
               type="button"
               aria-expanded={open}
               onClick={onToggle}
+              title={pr?.title}
               className="flex min-w-0 items-center gap-[14px] text-left after:absolute after:inset-0 after:outline-info after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
             >
               <span className="flex-none font-semibold">{name}</span>{" "}
-              {pr && (
-                <span className="truncate text-sec" title={pr.title}>
-                  {pr.title}
-                </span>
-              )}
+              {pr && <span className="truncate text-sec">{pr.title}</span>}
             </button>
           </Heading>
-          {!open && <LockMark lock={environment.lock} />}
+          {!open && (
+            <span className="relative">
+              <LockMark lock={environment.lock} />
+            </span>
+          )}
         </div>
         {open ? (
           <Controls view={view} onLock={() => setLocking(true)} />

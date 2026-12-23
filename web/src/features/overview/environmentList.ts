@@ -25,6 +25,8 @@ export type EnvironmentLine = {
   services: ServiceLine[];
   /** What needs someone in the environment itself, not in one service. */
   needs: Need[];
+  /** Everything that needs someone in it, also in services not shown. */
+  allNeeds: Need[];
   /** Its newest release's time, in ms; undefined when never deployed. */
   deployed: number | undefined;
 };
@@ -35,12 +37,6 @@ export const deployedAt = (s: ServiceView) =>
 
 const kindOrder: Record<ServiceKind, number> = { site: 0, worker: 1, data: 2 };
 const inTrouble = (l: { needs: readonly Need[] }) => Number(l.needs.length > 0);
-
-/** Everything that needs someone in an environment, its services' included. */
-export const allNeeds = (l: EnvironmentLine) => [
-  ...l.needs,
-  ...l.services.flatMap((s) => s.needs),
-];
 
 const newest = (l: EnvironmentLine) =>
   l.deployed ?? Date.parse(l.view.environment.created_at);
@@ -103,12 +99,12 @@ export function listEnvironments({
       return at ? [Date.parse(at)] : [];
     });
     const deployed = times.length > 0 ? Math.max(...times) : undefined;
-    return [{ view, name, services, needs: own, deployed }];
+    return [{ view, name, services, needs: own, allNeeds: here, deployed }];
   });
 
   const production = (l: EnvironmentLine) =>
     Number(l.view.environment.kind === "production");
-  const troubled = (l: EnvironmentLine) => Number(allNeeds(l).length > 0);
+  const troubled = (l: EnvironmentLine) => Number(l.allNeeds.length > 0);
   return {
     lasting: lines
       .filter((l) => !l.view.environment.preview)

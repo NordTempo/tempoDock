@@ -25,7 +25,7 @@ export function Mark({
 }) {
   if (needs.length === 0)
     return (
-      <span title={state.label} className={`${box} ${toneText[state.tone]}`}>
+      <span className={`${box} ${toneText[state.tone]}`}>
         <Glyph char={state.glyph ?? "○"} />
         <span className="sr-only">{state.label}</span>
       </span>
@@ -46,7 +46,7 @@ export function Mark({
       <Menu
         label={label}
         dialog
-        className="peer -mx-[6px] block w-[24px] [&>button]:justify-center"
+        className="peer -mx-[6px] block w-[24px] [&>button]:scroll-mb-[60px] [&>button]:justify-center"
         popupClassName="w-[34rem] max-w-[calc(100vw-1rem)] px-3 py-1"
         button={
           <span className={`${box} text-warn`}>

@@ -15,6 +15,7 @@ import {
   type ServiceLine,
 } from "./environmentList";
 import { Mark } from "./Mark";
+import { capital } from "./needs";
 
 /** The icon that says what a service is for. */
 export const kindIcon: Record<ServiceKind, IconName> = {
@@ -26,7 +27,8 @@ export const kindIcon: Record<ServiceKind, IconName> = {
 /**
  * A service in an open environment, the whole row a link to it: its mark,
  * the services it uses, factOf (an address opens the site), and when it
- * deployed. `roomy` rows, for a
+ * deployed. Pointing at it says its state, the variables it uses the
+ * others by, and who deployed it. `roomy` rows, for a
  * project of a few services, also draw a site's last 24 hours. `watch`
  * marks the one W opens.
  */
@@ -50,7 +52,15 @@ export function ServiceRow({
   const live = view.domains.some(
     (d) => d.hostname === fact && d.status === "active",
   );
+  const state = serviceState(view);
   const by = (view.deploying ?? view.latest_release)?.created_by;
+  const about = [
+    capital(state.label),
+    ...uses.map((l) => `Uses ${l.to}: ${(l.variables ?? []).join(", ")}`),
+    at && `Deployed ${new Date(at).toLocaleString()}${by ? ` by ${by}` : ""}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
     <li
       className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-soft py-[9px] hover:bg-panel md:gap-x-[24px] md:py-0 ${
@@ -60,11 +70,12 @@ export function ServiceRow({
       }`}
     >
       <span className="flex min-w-0 items-center gap-[8px]">
-        <Mark of={ref.service} state={serviceState(view)} needs={needs} />
+        <Mark of={ref.service} state={state} needs={needs} />
         <Icon name={kindIcon[kind]} size={15} />
         <Link
           to="/$org/$project/$environment/$service"
           params={{ org, ...ref }}
+          title={about}
           className="block max-w-full min-w-0 truncate font-semibold no-underline after:absolute after:inset-0 after:outline-info after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
         >
           {ref.service}
@@ -72,12 +83,7 @@ export function ServiceRow({
         {uses.length > 0 && (
           <>
             <span aria-hidden className="h-px w-[18px] flex-none bg-field" />
-            <span
-              className="min-w-0 flex-[1_1000_0] truncate text-ctl text-mut"
-              title={uses
-                .map((l) => `${l.to} (${(l.variables ?? []).join(", ")})`)
-                .join(", ")}
-            >
+            <span className="min-w-0 flex-[1_1000_0] truncate text-ctl text-mut">
               <span className="sr-only">uses </span>
               {uses.map((l) => l.to).join(", ")}
             </span>
@@ -109,12 +115,7 @@ export function ServiceRow({
           {kind === "site" && <Requests service={ref} />}
         </span>
       )}
-      <span
-        className="text-right whitespace-nowrap text-mut tabular-nums"
-        title={
-          at && `${new Date(at).toLocaleString()}${by ? `, by ${by}` : ""}`
-        }
-      >
+      <span className="text-right whitespace-nowrap text-mut tabular-nums">
         {at && ago(at)}
       </span>
     </li>

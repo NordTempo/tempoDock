@@ -28,5 +28,9 @@ requests there were ten more environments to pick through.
   still shows one environment and keeps the switch.
 - What an environment's services use is asked for when it opens. Someone
   who can't list variables sees the services without it.
-- Which variables make one service use another is in a tooltip here, not
-  on the page.
+- Pointing at a service names the variables that make it use another, and
+  who deployed it. What only shared variables point at isn't on the page.
+- A deploy in flight is on its service's row (W still opens it), not on a
+  line above the services.
+- Activity no longer shows an environment's lock or its move; its line on
+  Services does.

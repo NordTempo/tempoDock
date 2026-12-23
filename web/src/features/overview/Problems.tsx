@@ -46,9 +46,8 @@ export function useNeeds(project: string): Need[] {
 }
 
 /**
- * The worst tone of each environment's problems, for the marks on the
- * project page's environment switch: a problem in staging shows while
- * production is open.
+ * The worst tone of each environment's problems, for the marks on
+ * Activity's environment switch.
  */
 export function useProblemTones(project: string): Map<string, Tone> {
   const tones = new Map<string, Tone>();

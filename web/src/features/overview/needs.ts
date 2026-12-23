@@ -25,7 +25,9 @@ export function problemEnvironment(p: Problem): string {
   return p.alert.environment ?? "";
 }
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** The text with its first letter in upper case. */
+export const capital = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 function reasonOf(p: Trouble): string {
   switch (p.kind) {
