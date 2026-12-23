@@ -1279,6 +1279,10 @@ type Server struct {
 	// DisabledForPlacement stops new automatic placements; what is
 	// already here stays, and admins can still pin projects here.
 	DisabledForPlacement bool `json:"disabled_for_placement"`
+	// AllOrgs: every organization may use the server, otherwise only the
+	// ones in Orgs.
+	AllOrgs bool     `json:"all_orgs"`
+	Orgs    []string `json:"orgs,omitempty" doc:"Slugs of the organizations it is limited to"`
 	// BuildsProduction and BuildsNonProduction say which kinds' images a
 	// builder builds (and scans), apart from where they are placed: a
 	// production build gets the environment's variables.
@@ -1437,19 +1441,6 @@ type ServerPlacement struct {
 	Kind         EnvironmentKind `json:"kind" enum:"production,non_production"`
 	Pinned       bool            `json:"pinned" doc:"Set by an admin rather than chosen automatically"`
 	Environments []string        `json:"environments"`
-}
-
-// Placement is where a project's environments of one kind live.
-type Placement struct {
-	Kind   EnvironmentKind `json:"kind" enum:"production,non_production"`
-	Server string          `json:"server"`
-	Pinned bool            `json:"pinned"`
-}
-
-// PinPlacementRequest pins a project's environments of a kind to a server,
-// before any of them exist.
-type PinPlacementRequest struct {
-	Server string `json:"server" minLength:"1"`
 }
 
 // ServerUsage is one resource sample of a server.

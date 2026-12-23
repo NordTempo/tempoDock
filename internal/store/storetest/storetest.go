@@ -50,7 +50,11 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
 		return nil, fmt.Errorf("migrate a test database: %w", err)
 	}
 	defer func() { _ = st.Close() }()
-	if _, err := st.CreateOrg(ctx, store.CreateOrgParams{Slug: "test", Name: "test"}); err != nil {
+	org, err := st.CreateOrg(ctx, store.CreateOrgParams{Slug: "test", Name: "test"})
+	if err == nil {
+		err = st.SeedOrgEnvironments(ctx, org.ID)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("create the test org: %w", err)
 	}
 

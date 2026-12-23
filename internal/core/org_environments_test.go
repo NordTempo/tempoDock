@@ -1,0 +1,225 @@
+package core
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+func (p *pool) runsOn(name string, servers ...string) {
+	p.t.Helper()
+	req := apitypes.SetOrgEnvironmentRequest{Servers: servers, AnyServer: len(servers) == 0}
+	if _, err := p.c.SetOrgEnvironment(p.ctx, testSystem, name, req); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *pool) limitTo(server string, orgs ...string) {
+	p.t.Helper()
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, server, apitypes.UpdateServerRequest{Orgs: &orgs}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// An environment the org gave servers goes to one of them: where the
+// project already runs if that is one, otherwise where there is most room.
+func TestEnvironmentRunsOnItsServers(t *testing.T) {
+	p := newPool(t,
+		poolServer{"cp", true, true, 64},
+		poolServer{"tools", true, true, 8},
+		poolServer{"lab1", false, true, 16},
+		poolServer{"lab2", false, true, 32},
+	)
+	p.runsOn("production", "tools")
+	p.runsOn("staging", "lab1", "lab2")
+
+	p.project("shop")
+	if got := p.server("shop", "production"); got != "tools" {
+		t.Fatalf("production on %s, want tools", got)
+	}
+	p.mustEnv("shop", "staging", "", "lab2")
+	// dev isn't on the list: any server, following the project's others.
+	p.mustEnv("shop", "dev", "", "lab2")
+
+	// Where the project's other environments are, over the most room.
+	p.runsOn("qa", "tools", "lab1")
+	p.mustEnv("shop", "qa", "", "tools")
+
+	// None of its servers can take it: refused, never placed elsewhere.
+	p.runsOn("demo", "lab1")
+	p.setOffline("lab1", true)
+	_, err := p.env("shop", "demo", "")
+	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "no server of environment demo is online") {
+		t.Fatalf("demo with its server offline: %v", err)
+	}
+
+	// The old switches still decide what a server takes.
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "tools", apitypes.UpdateServerRequest{AcceptsProduction: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.c.CreateProject(p.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"})
+	if CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("production on a server that stopped accepting it: %v", err)
+	}
+	if _, err := p.c.GetProject(p.ctx, testSystem, "blog"); CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("the refused project exists: %v", err)
+	}
+}
+
+// Previews go where the org's previews line says, whatever they are called.
+func TestPreviewsRunOnTheirServers(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"lab", false, true, 8})
+	p.runsOn(previewsName, "lab")
+	p.project("shop")
+	var on int64
+	err := p.store.Tx(p.ctx, func(q *store.Queries) error {
+		prj, err := q.GetProjectByName(p.ctx, store.GetProjectByNameParams{OrgID: testSystem.OrgID, Name: "shop"})
+		if err != nil {
+			return err
+		}
+		on, err = p.c.placeEnvironment(p.ctx, q, prj, newEnv{name: "pr-7", kind: apitypes.KindNonProduction, preview: true})
+		return err
+	})
+	if err != nil || on != p.ids["lab"] {
+		t.Fatalf("preview on %d, %v; want lab", on, err)
+	}
+}
+
+// A server an operator limits to other orgs drops off this org's
+// environments, takes nothing new of theirs, and keeps what it runs.
+func TestServerLimitedToOrgs(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"big", true, true, 64})
+	cp := p.c.localName()
+	p.runsOn("staging", "big")
+	p.project("shop")
+	p.mustEnv("shop", "staging", "", "big")
+	other, err := p.store.CreateOrg(p.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.limitTo("big", other.Slug)
+
+	if got := p.server("shop", "production"); got != "big" {
+		t.Fatalf("what runs there moved to %s", got)
+	}
+	// The project's placement there no longer counts.
+	p.mustEnv("shop", "dev", "", cp)
+	p.project("blog")
+	if got := p.server("blog", "production"); got != cp {
+		t.Fatalf("blog on %s, want %s", got, cp)
+	}
+	if _, err := p.env("blog", "staging", ""); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "has no server") {
+		t.Fatalf("staging with no server left: %v", err)
+	}
+	for what, err := range map[string]error{
+		"naming it": func() error {
+			_, err := p.c.SetOrgEnvironment(p.ctx, testSystem, "staging", apitypes.SetOrgEnvironmentRequest{Servers: []string{"big"}})
+			return err
+		}(),
+		"choosing it": func() error {
+			_, err := p.c.CreateEnvironment(p.ctx, testSystem, "blog", apitypes.CreateEnvironmentRequest{Name: "x", Server: "big"})
+			return err
+		}(),
+		"moving there": func() error {
+			_, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.MoveEnvironmentRequest{To: "big"})
+			return err
+		}(),
+		"pinning there": func() error {
+			_, err := p.c.PinPlacement(p.ctx, testSystem, "blog", apitypes.KindNonProduction, "big")
+			return err
+		}(),
+	} {
+		if err == nil {
+			t.Errorf("%s worked on a server the org may not use", what)
+		}
+	}
+
+	srv, err := p.c.UpdateServer(p.ctx, testSystem, "big", apitypes.UpdateServerRequest{AllOrgs: new(true)})
+	if err != nil || !srv.AllOrgs || len(srv.Orgs) != 0 {
+		t.Fatalf("opened again: %+v, %v", srv, err)
+	}
+	p.runsOn("staging", "big")
+	p.mustEnv("blog", "staging", "", "big")
+}
+
+// A drain moves nothing to a server the environment's org may not use.
+func TestDrainSkipsServersTheOrgMayNotUse(t *testing.T) {
+	p := newPool(t, poolServer{"cp", false, false, 8}, poolServer{"old", true, false, 8}, poolServer{"theirs", true, false, 64})
+	p.limitTo("theirs")
+	p.project("shop")
+	for _, to := range [][]apitypes.DrainTarget{nil, {{Project: "shop", To: "theirs"}}} {
+		plan, err := p.c.DrainServer(p.ctx, testSystem, "old", apitypes.DrainServerRequest{DryRun: true, Targets: to})
+		if err != nil || len(plan.Problems) != 1 {
+			t.Errorf("drain to %v: problems %v, %v; want one", to, plan.Problems, err)
+		}
+	}
+}
+
+// Admins of the org see its environments' servers; other members see the
+// environments and no server.
+func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8}, poolServer{"hidden", true, true, 8})
+	p.project("shop")
+	p.runsOn("staging", "lab")
+	p.limitTo("hidden")
+	admin := Actor{Kind: "user", Name: "admin", OrgID: testSystem.OrgID, Scope: apitypes.ScopeAdmin}
+	envs, err := p.c.ListOrgEnvironments(p.ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := apitypes.OrgServer{Name: p.c.localName(), Online: true}
+	lab := apitypes.OrgServer{Name: "lab", Online: true}
+	want := []apitypes.OrgEnvironment{
+		{Name: "production", AnyServer: true, Servers: []apitypes.OrgServer{cp}, Projects: 1},
+		{Name: "staging", Servers: []apitypes.OrgServer{lab}},
+		{Name: previewsName, AnyServer: true, Servers: []apitypes.OrgServer{cp, lab}},
+	}
+	if !slices.EqualFunc(envs, want, func(a, b apitypes.OrgEnvironment) bool {
+		return a.Name == b.Name && a.AnyServer == b.AnyServer && a.Projects == b.Projects && slices.Equal(a.Servers, b.Servers)
+	}) {
+		t.Fatalf("admin sees %+v, want %+v", envs, want)
+	}
+
+	deployer := Actor{Kind: "user", Name: "dev", OrgID: testSystem.OrgID, Scope: apitypes.ScopeDeploy}
+	envs, err = p.c.ListOrgEnvironments(p.ctx, deployer)
+	if err != nil || len(envs) != 3 || slices.ContainsFunc(envs, func(e apitypes.OrgEnvironment) bool { return e.Servers != nil }) {
+		t.Fatalf("a deployer sees %+v, %v", envs, err)
+	}
+	if _, err := p.c.SetOrgEnvironment(p.ctx, deployer, "staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("a deployer changed an environment: %v", err)
+	}
+}
+
+func TestSetAndRemoveOrgEnvironment(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8})
+	for _, tc := range []struct {
+		name string
+		req  apitypes.SetOrgEnvironmentRequest
+		code apitypes.ErrorCode
+	}{
+		{"staging", apitypes.SetOrgEnvironmentRequest{}, apitypes.CodeValidation},
+		{"staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true, Servers: []string{"lab"}}, apitypes.CodeValidation},
+		{"Not a name", apitypes.SetOrgEnvironmentRequest{AnyServer: true}, apitypes.CodeValidation},
+		{"staging", apitypes.SetOrgEnvironmentRequest{Servers: []string{"nowhere"}}, apitypes.CodeNotFound},
+		{"production", apitypes.SetOrgEnvironmentRequest{Servers: []string{"lab"}}, apitypes.CodeValidation},
+	} {
+		if _, err := p.c.SetOrgEnvironment(p.ctx, testSystem, tc.name, tc.req); CodeOf(err) != tc.code {
+			t.Errorf("set %q %+v: %v, want %s", tc.name, tc.req, err, tc.code)
+		}
+	}
+
+	p.runsOn("staging", "lab")
+	if err := p.c.RemoveOrgEnvironment(p.ctx, testSystem, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	for name, code := range map[string]apitypes.ErrorCode{
+		"staging": apitypes.CodeNotFound, "production": apitypes.CodeValidation, previewsName: apitypes.CodeValidation,
+	} {
+		if err := p.c.RemoveOrgEnvironment(p.ctx, testSystem, name); CodeOf(err) != code {
+			t.Errorf("remove %s: %v, want %s", name, err, code)
+		}
+	}
+}

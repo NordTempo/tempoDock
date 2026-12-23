@@ -164,7 +164,7 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 		key := fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)
 		to, ok := chosen[key]
 		if !ok {
-			to, err = c.drainTarget(ctx, req, e.ProjectName, e.OrgSlug, kind, mem, loads)
+			to, err = c.drainTarget(ctx, req, e, mem, loads)
 			if err != nil {
 				it.Problem = err.Error()
 			} else {
@@ -210,11 +210,16 @@ func (c *Core) envReserve(ctx context.Context, envID int64) (int64, bool, error)
 	return mb, len(vols) > 0, nil
 }
 
-func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, project, org string, kind apitypes.EnvironmentKind, mem int64, loads []serverLoad) (store.Server, error) {
+func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, mem int64, loads []serverLoad) (store.Server, error) {
+	kind := apitypes.EnvironmentKind(e.Kind)
 	for _, t := range req.Targets {
-		if p := strings.TrimSpace(t.Project); p == project || p == org+"/"+project {
+		if p := strings.TrimSpace(t.Project); p == e.ProjectName || p == e.OrgSlug+"/"+e.ProjectName {
 			return c.loadServer(ctx, strings.TrimSpace(t.To))
 		}
+	}
+	loads, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
+	if err != nil {
+		return store.Server{}, err
 	}
 	eligible := make([]serverLoad, 0, len(loads))
 	for _, l := range loads {
@@ -501,7 +506,11 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 					}
 				}
 			}
-			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), loads)
+			open, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
+			if err != nil {
+				return added, err
+			}
+			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), open)
 			if err != nil {
 
 				return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,

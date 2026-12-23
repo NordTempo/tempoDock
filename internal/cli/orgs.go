@@ -28,7 +28,7 @@ organization it was linked in.`,
 	})
 	cmd.AddCommand(newOrgListCmd(g), newOrgCreateCmd(g), newOrgUseCmd(g), newOrgLocksCmd(g),
 		newOrgMembersCmd(g), newOrgMemberCmd(g), newOrgInviteCmd(g), newOrgInvitesCmd(g), newOrgJoinCmd(g),
-		newOrgEnvCmd(g), newOrgRenameCmd(g), newOrgTwoFactorCmd(g), newOrgSSOMovedCmd("sso"), newOrgSSOMovedCmd("sso-only"),
+		newOrgEnvCmd(g), newOrgEnvironmentCmd(g), newOrgRenameCmd(g), newOrgTwoFactorCmd(g), newOrgSSOMovedCmd("sso"), newOrgSSOMovedCmd("sso-only"),
 		newOrgLeaveMovedCmd(),
 		newOrgGoneCmd(g, "delete", "Delete an organization without projects (admin)", "DELETE", "",
 			"Delete %s? Its members, invites, variables and tokens go.", "Deleted %s"))

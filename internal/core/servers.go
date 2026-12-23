@@ -79,7 +79,7 @@ func joiningServer(t store.JoinToken) apitypes.Server {
 		Name: t.ServerName, Status: apitypes.ServerJoining, JoinExpiresAt: &t.ExpiresAt, Builder: t.Builder,
 		BuildsProduction: t.AcceptsProduction, BuildsNonProduction: true,
 		ScansProduction: t.AcceptsProduction, ScansNonProduction: true,
-		AcceptsProduction: t.AcceptsProduction, AcceptsNonProduction: t.AcceptsNonProduction,
+		AcceptsProduction: t.AcceptsProduction, AcceptsNonProduction: t.AcceptsNonProduction, AllOrgs: true,
 		Ingress: apitypes.IngressDirect, PublicIPs: []string{},
 	}
 }
@@ -179,7 +179,8 @@ func (c *Core) serverServices(ctx context.Context, serverID int64, link serverLi
 // accepts, whether it takes new placements, whether it builds (and for
 // which kinds, apart from what it accepts), which kinds' images it scans
 // (apart from what it builds) and its base domain. Environments already
-// there stay; existing generated domains keep their hostnames. A rename changes only the name: everything refers to a
+// there stay; existing generated domains keep their hostnames. It also
+// says which organizations may use the server. A rename changes only the name: everything refers to a
 // server by ID. The local server's builder setting follows [buildkit]
 // enabled on every start, and its base domain falls back to the config's
 // base_domain while unset.
@@ -285,6 +286,19 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 		settings.ParallelBuilds = int64(*n)
 		changes = append(changes, fmt.Sprintf("runs %d builds at once", *n))
 	}
+	orgs := deref(req.Orgs)
+	switch {
+	case req.Orgs != nil && deref(req.AllOrgs):
+		return apitypes.Server{}, invalid("a server is open to every organization or limited to some, not both")
+	case req.Orgs == nil && req.AllOrgs != nil && !*req.AllOrgs:
+		return apitypes.Server{}, invalid("name the organizations that may use server %s", srv.Name)
+	case deref(req.AllOrgs):
+		changes = append(changes, "open to every organization")
+	case req.Orgs != nil && len(orgs) == 0:
+		changes = append(changes, "closed to every organization")
+	case req.Orgs != nil:
+		changes = append(changes, "only for "+strings.Join(orgs, ", "))
+	}
 	if settings.BaseDomain != srv.BaseDomain {
 		changes = append(changes, fmt.Sprintf("base domain %q", settings.BaseDomain))
 	}
@@ -321,6 +335,11 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 			}
 			if rename {
 				if err := renameServer(ctx, q, srv, *req.Name); err != nil {
+					return err
+				}
+			}
+			if req.Orgs != nil || deref(req.AllOrgs) {
+				if err := setServerOrgs(ctx, q, srv.ID, req.Orgs == nil, orgs); err != nil {
 					return err
 				}
 			}
@@ -729,7 +748,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
 		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds), Shell: s.Shell,
-		DisabledForPlacement: s.DisabledForPlacement, MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
+		DisabledForPlacement: s.DisabledForPlacement, AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}
 	if usage {
@@ -745,6 +764,13 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		out.LinkVia = string(c.nodes.State(s.ID).Via)
 	}
 	return out
+}
+
+func orgSlugs(joined string) []string {
+	if joined == "" {
+		return nil
+	}
+	return slices.Sorted(strings.SplitSeq(joined, ","))
 }
 
 func (c *Core) serverStatus(s store.Server) apitypes.ServerStatus {

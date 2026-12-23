@@ -302,7 +302,7 @@ func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreatePr
 		if p, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: req.Name}); err != nil {
 			return err
 		}
-		_, err = c.createEnv(ctx, q, p, "production", apitypes.KindProduction, "")
+		_, err = c.createEnv(ctx, q, p, newEnv{name: "production", kind: apitypes.KindProduction})
 		return err
 	})
 	if store.IsUnique(err) {
@@ -318,13 +318,13 @@ func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreatePr
 // createEnv places and creates an environment; call it in a transaction
 // so the placement and the environment are recorded together. A
 // production environment starts locked when its org says so (ADR 0044).
-func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project, name string, kind apitypes.EnvironmentKind, server string) (store.Environment, error) {
-	serverID, err := c.placeEnvironment(ctx, q, p, kind, server)
+func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project, n newEnv) (store.Environment, error) {
+	serverID, err := c.placeEnvironment(ctx, q, p, n)
 	if err != nil {
 		return store.Environment{}, err
 	}
-	e, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{ProjectID: p.ID, Name: name, Kind: string(kind), ServerID: serverID})
-	if err != nil || kind != apitypes.KindProduction {
+	e, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{ProjectID: p.ID, Name: n.name, Kind: string(n.kind), ServerID: serverID})
+	if err != nil || n.kind != apitypes.KindProduction {
 		return e, err
 	}
 	o, err := q.GetOrg(ctx, p.OrgID)
@@ -409,7 +409,7 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 	}
 	var e store.Environment
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err = c.createEnv(ctx, q, p, req.Name, kind, req.Server)
+		e, err = c.createEnv(ctx, q, p, newEnv{name: req.Name, kind: kind, server: req.Server})
 		return err
 	})
 	if store.IsUnique(err) {

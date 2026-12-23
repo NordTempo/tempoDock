@@ -235,6 +235,14 @@ const words: Record<string, readonly [label: string, past: string]> = {
   ],
   "org.create": ["create organization", "created organization"],
   "org.delete": ["delete organization", "deleted organization"],
+  "org.environment_remove": [
+    "remove environment from the organization",
+    "removed from the organization's environments",
+  ],
+  "org.environment_set": [
+    "change where an environment runs",
+    "changed where new environments run for",
+  ],
   "org.invite": ["invite member", "invited"],
   "org.invite_revoke": ["revoke invite", "revoked the invite of"],
   "org.join": ["join organization", "joined the organization as"],

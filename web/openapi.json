@@ -13206,6 +13206,39 @@
         ],
         "type": "object"
       },
+      "OrgEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "any_server": {
+            "description": "New ones go to any server the organization may use",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projects": {
+            "description": "Projects that have it now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "servers": {
+            "description": "Where new ones are created; only for the organization's admins and platform operators",
+            "items": {
+              "$ref": "#/components/schemas/OrgServer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "any_server",
+          "projects"
+        ],
+        "type": "object"
+      },
       "OrgFinding": {
         "additionalProperties": false,
         "properties": {
@@ -13352,6 +13385,22 @@
           "org",
           "role",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "OrgServer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "online"
         ],
         "type": "object"
       },
@@ -16809,6 +16858,9 @@
           "accepts_production": {
             "type": "boolean"
           },
+          "all_orgs": {
+            "type": "boolean"
+          },
           "base_domain": {
             "type": "string"
           },
@@ -16886,6 +16938,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "orgs": {
+            "description": "Slugs of the organizations it is limited to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "parallel_builds": {
             "format": "int64",
@@ -16967,6 +17029,7 @@
           "accepts_production",
           "accepts_non_production",
           "disabled_for_placement",
+          "all_orgs",
           "builds_production",
           "builds_non_production",
           "builds_previews",
@@ -19053,6 +19116,25 @@
         "required": [
           "operator"
         ],
+        "type": "object"
+      },
+      "SetOrgEnvironmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "any_server": {
+            "type": "boolean"
+          },
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SetOrgVariableRequest": {
@@ -23718,6 +23800,9 @@
           "accepts_production": {
             "type": "boolean"
           },
+          "all_orgs": {
+            "type": "boolean"
+          },
           "base_domain": {
             "maxLength": 253,
             "type": "string"
@@ -23738,6 +23823,12 @@
             "maxLength": 32,
             "minLength": 1,
             "type": "string"
+          },
+          "orgs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "parallel_builds": {
             "format": "int64",
@@ -47173,6 +47264,371 @@
         "summary": "Remove an uploaded certificate",
         "tags": [
           "certificates"
+        ]
+      }
+    },
+    "/api/v1/org/environments": {
+      "get": {
+        "description": "The environments its projects can have; `previews` stands for the previews of pull requests. The servers new ones are created on are only for the organization's admins and platform operators. Scope: read.",
+        "operationId": "list-org-environments",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrgEnvironment"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "The organization's environments",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/org/environments/{name}": {
+      "delete": {
+        "description": "Projects that have it keep it. `production` and `previews` can't be removed. Scope: admin, unlimited.",
+        "operationId": "remove-org-environment",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove an environment from the organization",
+        "tags": [
+          "organizations"
+        ]
+      },
+      "put": {
+        "description": "Defines the environment, or changes which servers new ones are created on: `servers`, or `any_server`. Existing environments stay where they are. Scope: admin, unlimited.",
+        "operationId": "set-org-environment",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrgEnvironmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgEnvironment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set where an environment runs",
+        "tags": [
+          "organizations"
         ]
       }
     },

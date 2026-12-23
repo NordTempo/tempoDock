@@ -6131,6 +6131,61 @@
     8
    ]
   },
+  "org environment": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "org environment list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "org environment remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ]
+  },
+  "org environment set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "any-server": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "server": {
+     "type": "stringSlice"
+    }
+   },
+   "exclusive": [
+    [
+     "server",
+     "any-server"
+    ]
+   ],
+   "examples": [
+    "dock org environment set production --server tools-1",
+    "dock org environment set staging --server lab-1 --server lab-2",
+    "dock org environment set previews --any-server"
+   ]
+  },
   "org invite": {
    "args": [
     1
@@ -7406,6 +7461,13 @@
     1
    ],
    "flags": {
+    "allow-every-org": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "allow-org": {
+     "type": "stringSlice"
+    },
     "base-domain": {
      "type": "string"
     },
@@ -7467,6 +7529,12 @@
      "bare": "true"
     }
    },
+   "exclusive": [
+    [
+     "allow-org",
+     "allow-every-org"
+    ]
+   ],
    "examples": [
     "dock server update homelab --non-production --no-production",
     "dock server update homelab --builds all --base-domain example-apps.dev",
@@ -7474,7 +7542,8 @@
     "dock server update homelab --parallel-builds 3",
     "dock server update homelab --tunnel",
     "dock server update homelab --shell",
-    "dock server update vps-2 --disable-placement"
+    "dock server update vps-2 --disable-placement",
+    "dock server update tools-1 --allow-org tools"
    ]
   },
   "service": {

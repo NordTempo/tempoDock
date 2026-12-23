@@ -256,7 +256,7 @@ func (q *Queries) GetServerDrain(ctx context.Context, id int64) (ServerDrain, er
 
 const listDrainableEnvironments = `-- name: ListDrainableEnvironments :many
 SELECT environments.id, environments.name, environments.kind, environments.project_id,
-       projects.name AS project_name, orgs.slug AS org_slug
+       projects.name AS project_name, projects.org_id, orgs.slug AS org_slug
 FROM environments
 JOIN projects ON projects.id = environments.project_id
 JOIN orgs ON orgs.id = projects.org_id
@@ -270,6 +270,7 @@ type ListDrainableEnvironmentsRow struct {
 	Kind        string
 	ProjectID   int64
 	ProjectName string
+	OrgID       int64
 	OrgSlug     string
 }
 
@@ -290,6 +291,7 @@ func (q *Queries) ListDrainableEnvironments(ctx context.Context, serverID int64)
 			&i.Kind,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.OrgID,
 			&i.OrgSlug,
 		); err != nil {
 			return nil, err
