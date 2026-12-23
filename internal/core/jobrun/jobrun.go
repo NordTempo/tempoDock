@@ -53,12 +53,12 @@ type Runner struct {
 	d     Deps
 	mu    sync.Mutex
 	tools map[toolVolume]bool
-	locks map[any]*sync.Mutex
+	locks map[any]chan struct{}
 }
 
 // New returns a Runner.
 func New(d Deps) *Runner {
-	return &Runner{d: d, tools: map[toolVolume]bool{}, locks: map[any]*sync.Mutex{}}
+	return &Runner{d: d, tools: map[toolVolume]bool{}, locks: map[any]chan struct{}{}}
 }
 
 // Restic runs spec on the server with restic (and rclone when its
@@ -129,7 +129,11 @@ func (r *Runner) Restic(ctx context.Context, serverID int64, rt node.Runtime, re
 // creating the repository if it doesn't exist. Backups that start at the
 // same moment create it once.
 func (r *Runner) Backup(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec) (string, error) {
-	if out, err := r.createRepo(ctx, serverID, rt, repo, spec); err != nil {
+	out, err := r.setUp(ctx, serverID, rt, repo, spec, restic.FindScript)
+	if err == nil && strings.Contains(out, restic.RepoMissing) {
+		out, err = r.createRepo(ctx, serverID, rt, repo, spec)
+	}
+	if err != nil {
 		return out, err
 	}
 	return r.Restic(ctx, serverID, rt, repo, spec)
@@ -146,25 +150,37 @@ func (r *Runner) createRepo(ctx context.Context, serverID int64, rt node.Runtime
 	if repo.Local() {
 		key.server = serverID
 	}
-	defer r.hold(key)()
+	release, err := r.hold(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return r.setUp(ctx, serverID, rt, repo, spec, restic.CreateScript)
+}
+
+func (r *Runner) setUp(ctx context.Context, serverID int64, rt node.Runtime, repo restic.Repo, spec node.JobSpec, script string) (string, error) {
 	return r.Restic(ctx, serverID, rt, repo, node.JobSpec{
 		Name: fmt.Sprintf("dock_restic_repo_%d", time.Now().UnixNano()), Image: r.d.ResticImage, Labels: spec.Labels, Network: spec.Network,
-		Env: repo.Env(), Script: restic.CreateScript,
+		Env: repo.Env(), Script: script,
 	})
 }
 
 // hold waits until nothing else holds key, a repoKey or toolVolume, and
-// answers its release.
-func (r *Runner) hold(key any) (release func()) {
+// answers its release; an error says ctx ended first.
+func (r *Runner) hold(ctx context.Context, key any) (release func(), err error) {
 	r.mu.Lock()
 	lock := r.locks[key]
 	if lock == nil {
-		lock = &sync.Mutex{}
+		lock = make(chan struct{}, 1)
 		r.locks[key] = lock
 	}
 	r.mu.Unlock()
-	lock.Lock()
-	return lock.Unlock
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // EnsureImage pulls image onto the server unless it has it.
@@ -241,7 +257,11 @@ func (r *Runner) ensureTool(ctx context.Context, serverID int64, rt node.Runtime
 	vol := t.volumePrefix + hex.EncodeToString(sum[:6])
 	mount := node.Mount{Volume: vol, Path: t.dir, ReadOnly: true}
 	key := toolVolume{serverID, vol}
-	defer r.hold(key)()
+	release, err := r.hold(ctx, key)
+	if err != nil {
+		return mount, err
+	}
+	defer release()
 	r.mu.Lock()
 	ready := r.tools[key]
 	r.mu.Unlock()

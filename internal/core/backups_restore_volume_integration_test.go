@@ -89,6 +89,9 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	want := run(list, nil, at(files, "files"), at(data, "data")).Output
 
 	repo := restic.Repo{Password: "pw"}
+	if res := run(restic.CreateScript, repo.Env()); res.ExitCode != 0 {
+		t.Fatalf("create the repository: %+v", res)
+	}
 	src := restic.Source{Kind: apitypes.BackupVolume, ServiceID: 5}
 	script, err := restic.BackupScript(apitypes.BackupVolume)
 	if err != nil {

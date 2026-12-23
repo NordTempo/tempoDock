@@ -475,6 +475,15 @@ const prelude = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_S
 unstale "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
 `
 
+// RepoMissing is what FindScript prints when the repository isn't there.
+const RepoMissing = "dock-repository-missing"
+
+// FindScript prints RepoMissing unless the job's repository can be opened.
+// It runs in the restic image.
+const FindScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_STORAGE:-}"
+[ "$rc" = 0 ] || echo ` + RepoMissing + `
+`
+
 // CreateScript creates the job's repository unless it exists. Two at once
 // on a new one break it, so jobs that back up go through jobrun's
 // Runner.Backup, which runs it one at a time. It runs in the restic image.

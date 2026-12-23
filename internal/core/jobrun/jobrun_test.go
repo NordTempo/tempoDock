@@ -22,20 +22,25 @@ func (quietHost) ConnectionFailed(context.Context, string, string, string, strin
 func (quietHost) ConnectionWorks(context.Context, string) {}
 
 // Backups and restores that start at the same moment on a new server
-// install restic once, and the backups look for the repository to create
-// one at a time.
+// install restic once and create the repository one at a time; a backup
+// after that leaves it alone.
 func TestBackupsAtOnceCreateOneRepository(t *testing.T) {
 	const backups = 20
 	rt := fake.New()
 	r := New(Deps{Host: quietHost{}, Install: "test", ResticImage: "restic"})
 	var ready sync.WaitGroup
 	ready.Add(2 * backups)
+	var exists atomic.Bool
 	var installs, creates, creating, overlaps atomic.Int32
 	rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
 		ready.Wait()
 		switch spec.Script {
 		case restic.InstallScript:
 			installs.Add(1)
+		case restic.FindScript:
+			if !exists.Load() {
+				return node.JobResult{Output: restic.RepoMissing + "\n"}, nil
+			}
 		case restic.CreateScript:
 			creates.Add(1)
 			if creating.Add(1) > 1 {
@@ -45,6 +50,7 @@ func TestBackupsAtOnceCreateOneRepository(t *testing.T) {
 				runtime.Gosched()
 			}
 			creating.Add(-1)
+			exists.Store(true)
 		}
 		return node.JobResult{}, nil
 	})
@@ -64,7 +70,11 @@ func TestBackupsAtOnceCreateOneRepository(t *testing.T) {
 		})
 	}
 	done.Wait()
-	if installs.Load() != 1 || creates.Load() != backups || overlaps.Load() != 0 {
-		t.Errorf("%d installs, %d looks for the repository, %d at the same time as another; want 1, %d, 0", installs.Load(), creates.Load(), overlaps.Load(), backups)
+	if installs.Load() != 1 || creates.Load() == 0 || overlaps.Load() != 0 {
+		t.Errorf("%d installs, %d jobs creating the repository, %d at the same time as another; want 1, some, 0", installs.Load(), creates.Load(), overlaps.Load())
+	}
+	before := creates.Load()
+	if _, err := r.Backup(t.Context(), 1, rt, restic.Repo{}, node.JobSpec{Name: "later", Script: "back up"}); err != nil || creates.Load() != before {
+		t.Errorf("a later backup: %v, %d more jobs creating the repository", err, creates.Load()-before)
 	}
 }
