@@ -1598,6 +1598,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "source": {
+            "description": "The public GitHub repository and version it builds, for a service without an image",
+            "examples": [
+              "doop-design/doop@v0.19.0"
+            ],
+            "type": "string"
+          },
           "template": {
             "enum": [
               "postgres",
