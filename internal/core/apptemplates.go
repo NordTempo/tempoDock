@@ -271,7 +271,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		if s.Git == nil {
 			continue
 		}
-		i := slices.IndexFunc(created, func(c store.Service) bool { return c.Name == s.Name })
+		i := slices.IndexFunc(created, func(made store.Service) bool { return made.Name == s.Name })
 		if _, err := c.connectGit(ctx, a, svcScope{es, created[i]}, apitypes.GitConnectRequest{
 			Mode: apitypes.GitModeWebhook, Repo: s.Git.Repository, Branch: s.Git.Branch, Dir: s.Git.Directory, Watch: &s.Git.Watch,
 		}, nil); err != nil {
@@ -354,13 +354,18 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 	}
 }
 
-func (c *Core) deployCommit(ctx context.Context, a Actor, ss svcScope, sha string, done func(ok bool)) (store.Release, error) {
+func (c *Core) deployCommit(ctx context.Context, a Actor, ss svcScope, sha string, done func(ok bool)) (_ store.Release, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gitFetchTimeout)
 	defer cancel()
 	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	if err != nil {
 		return store.Release{}, err
 	}
+	defer func() {
+		if err != nil {
+			c.gitEvent(conn.ID, fmt.Sprintf("deploy %s: not deployed: %s", repohost.ShortSHA(sha), c.errorLine(err)))
+		}
+	}()
 	cred, err := c.gitCred(ctx, ss, conn)
 	if err != nil {
 		return store.Release{}, err

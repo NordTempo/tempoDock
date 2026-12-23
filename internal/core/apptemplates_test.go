@@ -381,4 +381,8 @@ main = "app"
 	if err != nil || len(res.Releases) != 1 || len(res.Failed) != 1 || !strings.Contains(res.Failed[0], "dock git deploy --ref "+shaA+" -s gone") {
 		t.Fatalf("a repository that's gone: %v %+v", err, res)
 	}
+	src, err = h.c.GitStatus(h.ctx, testSystem, ServiceRef{"shop", "production", "gone"})
+	if err != nil || src.Connection == nil || !strings.Contains(src.Connection.LastEvent, "not deployed") {
+		t.Fatalf("the gone repository's source: %v %+v", err, src.Connection)
+	}
 }
