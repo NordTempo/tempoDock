@@ -18,6 +18,7 @@ import {
   Page,
   SectionHead,
 } from "../../ui/kit";
+import { notify } from "../../ui/notice";
 import { shellQuote } from "../../ui/shellQuote";
 import { nameProblem, Saved, toName, useValidation } from "../create/form";
 import {
@@ -200,7 +201,6 @@ function SlugField({ slug, name }: { slug: string; name: string }) {
             {problem}
           </span>
         )}
-        <Saved ok={rename.isSuccess && !changed} />
       </form>
       {changed && !problem && (
         <span className="text-xs text-mut">
@@ -227,6 +227,7 @@ function SlugField({ slug, name }: { slug: string; name: string }) {
                     params: { org: o.slug },
                     replace: true,
                   });
+                  notify(`Moved to /${o.slug}`);
                 },
               },
             )

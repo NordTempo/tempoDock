@@ -205,6 +205,25 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     });
     await page.sees("Nothing waits for you.");
   },
+
+  async "switch-org"(page) {
+    const shopProject: Target = { role: "link", name: /^shop\b/ };
+    const emptyHome = "Create a project, then add services";
+    const switchTo = async (org: RegExp) => {
+      await page.click(button(/^Organization: /));
+      await page.click(menuitem(org));
+    };
+    await open(page, "/acme");
+    await page.sees(shopProject);
+    await switchTo(/^New organization/);
+    await page.fill(field("Slug"), "flows-org");
+    await page.enter();
+    await page.sees(emptyHome);
+    await switchTo(/acme/i);
+    await page.sees(shopProject);
+    await switchTo(/flows-org/);
+    await page.sees(emptyHome);
+  },
 };
 
 const { values: flags, positionals } = parseArgs({
