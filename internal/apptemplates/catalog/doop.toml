@@ -1,0 +1,33 @@
+name = "doop"
+title = "Doop"
+summary = "Design canvas where people and AI agents work together"
+category = "productivity"
+website = "https://doop.design"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Create your account while Doop is behind your Dock sign-in. AI agents can't reach it there, and screenshots miss uploaded images. To open it, first make yourself admin: `dock exec doop-db -- psql -U postgres app -c \"update \\\"user\\\" set role='admin' where email='YOUR EMAIL'\"`. Turn off new accounts in Doop under Admin, Sign-in, then run `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  git = { repository = "doop-design/doop", branch = "v0.19.0" }
+  commit = "3449b7c3598aae241811f06cf0ebe7025542e30a"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 4400
+  health_check_path = "/healthz"
+  health_check_timeout_seconds = 180
+  memory_mb = 2048
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/app/data" }]
+  generate = { BETTER_AUTH_SECRET = "hex:32", DOOP_SECRETS_KEY = "base64:32" }
+  [services.values]
+    BETTER_AUTH_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    SECRETS_ENCRYPTION_KEYS = "k1:${{app.DOOP_SECRETS_KEY}}"
+    AUTH_TRUSTED_PROXIES = "127.0.0.1"
+
+[[services]]
+  name = "db"
+  template = "postgres"

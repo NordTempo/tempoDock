@@ -319,3 +319,78 @@ private = true
 		t.Fatalf("opened route: %+v", r.Access)
 	}
 }
+
+// A template's service with git builds its pinned commit: the repository
+// is connected and the first release built from that commit, after the
+// services it depends on, and a commit that can't be fetched is reported
+// with the command that retries it.
+func TestUseAppTemplateBuildsRepository(t *testing.T) {
+	h, _ := gitHarness(t)
+	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
+	env := EnvRef{"shop", "production"}
+	file := func(name, repo, branch string) string {
+		return `
+name = "` + name + `"
+title = "Canvas"
+summary = "s"
+category = "dev"
+license = "MIT"
+revision = 1
+main = "app"
+
+[[services]]
+  name = "app"
+  git = { repository = "` + repo + `", branch = "` + branch + `", directory = "apps/web" }
+  commit = "` + shaA + `"
+  depends_on = ["db"]
+
+[[services]]
+  name = "db"
+  template = "postgres"
+`
+	}
+	for name, repo := range map[string]string{"canvas": "acme/shop", "gone": "acme/gone"} {
+		if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file(name, repo, "main")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file("bad", "acme/shop", "a..b")}); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "branch name") {
+		t.Fatalf("a branch that can't be connected: %v", err)
+	}
+	plan, err := h.c.UseAppTemplate(h.ctx, testSystem, env, "canvas", apitypes.UseTemplateRequest{Plan: true})
+	if err != nil || len(plan.Plan.Manual) != 0 || !strings.Contains(strings.Join(lines(plan.Plan.Changes), "\n"), "git") {
+		t.Fatalf("plan: %v manual %v changes %v", err, lines(plan.Plan.Manual), lines(plan.Plan.Changes))
+	}
+	for _, cmd := range []string{"dock git connect acme/shop --dir apps/web --branch main --mode webhook -s canvas -e production", "dock git deploy --ref " + shaA + " -s canvas -e production"} {
+		if !strings.Contains(plan.File, cmd) {
+			t.Errorf("the project file doesn't say %q:\n%s", cmd, plan.File)
+		}
+	}
+
+	res, err := h.c.UseAppTemplate(h.ctx, testSystem, env, "canvas", apitypes.UseTemplateRequest{})
+	if err != nil || len(res.Failed) != 0 || len(res.Releases) != 2 {
+		t.Fatalf("use: %v %+v", err, res)
+	}
+	app, db := ServiceRef{"shop", "production", "canvas"}, ServiceRef{"shop", "production", "canvas-db"}
+	rel := h.wait(app, 1)
+	if rel.Status != apitypes.ReleaseActive || rel.Commit == nil || rel.Commit.SHA != shaA {
+		t.Fatalf("first release: %s (%s) commit %+v", rel.Status, rel.Error, rel.Commit)
+	}
+	ops := h.rt.Ops()
+	if dbUp, built := indexOf(ops, "start "+h.ctr(db, 1)), slices.IndexFunc(ops, func(op string) bool { return strings.HasPrefix(op, "build ") }); dbUp < 0 || built < dbUp {
+		t.Fatalf("canvas was built before canvas-db started: %v", ops)
+	}
+	src, err := h.c.GitStatus(h.ctx, testSystem, app)
+	if err != nil || src.Connection == nil || src.Connection.Repo != "acme/shop" || src.Connection.Dir != "apps/web" || src.Connection.TokenSet {
+		t.Fatalf("source: %v %+v", err, src.Connection)
+	}
+
+	res, err = h.c.UseAppTemplate(h.ctx, testSystem, env, "gone", apitypes.UseTemplateRequest{})
+	if err != nil || len(res.Releases) != 1 || len(res.Failed) != 1 || !strings.Contains(res.Failed[0], "dock git deploy --ref "+shaA+" -s gone") {
+		t.Fatalf("a repository that's gone: %v %+v", err, res)
+	}
+	src, err = h.c.GitStatus(h.ctx, testSystem, ServiceRef{"shop", "production", "gone"})
+	if err != nil || src.Connection == nil || !strings.Contains(src.Connection.LastEvent, "not deployed") {
+		t.Fatalf("the gone repository's source: %v %+v", err, src.Connection)
+	}
+}

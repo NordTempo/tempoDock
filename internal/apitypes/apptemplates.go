@@ -83,6 +83,7 @@ type AppTemplateService struct {
 	Name     string   `json:"name"`
 	Main     bool     `json:"main,omitempty"`
 	Image    string   `json:"image,omitempty"`
+	Source   string   `json:"source,omitempty" example:"doop-design/doop@v0.19.0" doc:"The public GitHub repository and version it builds, for a service without an image"`
 	Template Template `json:"template,omitempty" enum:"postgres,redis,mysql,mariadb,valkey,pgvector,mongodb,clickhouse,libsql"`
 	Port     int      `json:"port,omitempty"`
 	MemoryMB int      `json:"memory_mb"`

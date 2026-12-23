@@ -701,7 +701,7 @@ func (c *Core) DeploySource(ctx context.Context, a Actor, ref ServiceRef, body i
 	if err != nil {
 		return apitypes.Release{}, err
 	}
-	rel, err := c.deploySource(ctx, a, ss, func() (io.ReadCloser, error) { return io.NopCloser(body), nil }, maxBytes, nil)
+	rel, err := c.deploySource(ctx, a, ss, func() (io.ReadCloser, error) { return io.NopCloser(body), nil }, maxBytes, releaseSpec{})
 	if err != nil {
 		return apitypes.Release{}, err
 	}
@@ -709,7 +709,7 @@ func (c *Core) DeploySource(ctx context.Context, a Actor, ref ServiceRef, body i
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func() (io.ReadCloser, error), maxBytes int64, commit *apitypes.Commit) (store.Release, error) {
+func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func() (io.ReadCloser, error), maxBytes int64, spec releaseSpec) (store.Release, error) {
 
 	if ss.svc.ArchivedAt != nil {
 		return store.Release{}, invalid("service %s is archived", ss)
@@ -742,7 +742,8 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	if err != nil {
 		return store.Release{}, err
 	}
-	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceUpload, upload: path, repo: repo, commit: commit})
+	spec.source, spec.upload, spec.repo = apitypes.SourceUpload, path, repo
+	rel, err := c.startRelease(ctx, a, ss, spec)
 	if err != nil {
 		_ = os.Remove(path)
 		return store.Release{}, err

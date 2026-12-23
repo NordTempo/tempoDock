@@ -8618,6 +8618,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             port?: number;
+            /**
+             * @description The public GitHub repository and version it builds, for a service without an image
+             * @example doop-design/doop@v0.19.0
+             */
+            source?: string;
             /** @enum {string} */
             template?: "postgres" | "redis" | "mysql" | "mariadb" | "valkey" | "pgvector" | "mongodb" | "clickhouse" | "libsql";
             volumes?: string[] | null;

@@ -757,7 +757,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	open := func() (io.ReadCloser, error) { return c.hostOf(conn).Tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
 
 	rel, err := caught(c.log, "deploying a push", func() (store.Release, error) {
-		return c.deploySource(fctx, actor, ss, open, int64(c.cfg.MaxUploadMB)<<20, commit)
+		return c.deploySource(fctx, actor, ss, open, int64(c.cfg.MaxUploadMB)<<20, releaseSpec{commit: commit})
 	})
 	switch {
 	case err == nil:

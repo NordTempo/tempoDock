@@ -115,7 +115,7 @@ export default function SaveTemplate({
                   title={
                     ok
                       ? undefined
-                      : "Builds from source; a template runs images"
+                      : "Builds from source; deploy it from an image first"
                   }
                 >
                   <input

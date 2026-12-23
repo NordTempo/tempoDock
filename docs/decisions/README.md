@@ -196,6 +196,7 @@ decided.
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
 | [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) | Monitor is back, and no More menu | accepted |
 | [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md) | Projects as joined cards | accepted |
+| [2026-12-23-templates-that-build](2026-12-23-templates-that-build.md) | Templates that build from source | accepted |
 | [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) | The project page lists its environments | accepted; superseded in part by [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) |
 
 ## Template

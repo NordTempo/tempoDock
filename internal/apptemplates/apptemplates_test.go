@@ -28,6 +28,9 @@ func TestCatalog(t *testing.T) {
 			if s.Image != "" && (!strings.Contains(s.Image, "@sha256:") || s.Track == "") {
 				t.Errorf("%s/%s: image %s isn't pinned with a track; run go run ./scripts/templates pin %s", name, s.Name, s.Image, name)
 			}
+			if s.Git != nil && s.Track == "" {
+				t.Errorf("%s/%s: %s has no track to bump its tag along", name, s.Name, s.Git.Repository)
+			}
 		}
 		inputs := map[string]string{}
 		for _, in := range tm.Inputs {
@@ -166,6 +169,10 @@ func TestParseRefuses(t *testing.T) {
 		"needs an image":        "[[services]]\nname = \"app\"\n",
 		"private needs domain":  "private = true\n[[services]]\nname = \"app\"\nimage = \"a\"\n",
 		"is in exec form":       "[[services]]\nname = \"app\"\nimage = \"a\"\nstart_command = \"[ -f x ] || y\"\n",
+		"has no git":            "[[services]]\nname = \"app\"\nimage = \"a\"\ncommit = \"abc\"\n",
+		"needs a branch":        "[[services]]\nname = \"app\"\ngit = { repository = \"a/b\", branch = \"v1\" }\ncommit = \"abc123\"\n",
+		"a public GitHub":       "[[services]]\nname = \"app\"\ngit = { repository = \"https://gitlab.com/a/b\", branch = \"v1\" }\n",
+		"too":                   "[[services]]\nname = \"app\"\nimage = \"a\"\ngit = { repository = \"a/b\", branch = \"v1\" }\n",
 		"isn't in the template": "[[inputs]]\nkey = \"K\"\nlabel = \"K\"\nkind = \"text\"\nservice = \"db\"\n[[services]]\nname = \"app\"\nimage = \"a\"\n",
 	} {
 		if _, err := Parse([]byte(head + body)); err == nil || !strings.Contains(err.Error(), want) {
@@ -181,7 +188,7 @@ func TestTOMLRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"umami", "authentik", "nextcloud", "plausible"} {
+	for _, name := range []string{"umami", "authentik", "nextcloud", "plausible", "doop"} {
 		tm := cat[name]
 		b, err := tm.TOML()
 		if err != nil {
