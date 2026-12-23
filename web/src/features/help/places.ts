@@ -82,6 +82,7 @@ export const projectPlaces = {
 
 export const orgPlaces = {
   overview: { to: "/$org", label: "Projects" },
+  databases: { to: "/$org/databases", label: "Databases" },
   errors: { to: "/$org/errors", label: "Errors" },
   analytics: { to: "/$org/analytics", label: "Analytics" },
   images: { to: "/$org/images", label: "Images" },

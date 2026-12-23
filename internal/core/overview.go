@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
@@ -321,6 +322,118 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 			Project: r.ProjectName, Environment: r.EnvironmentName,
 			Target: e.Target, Summary: e.Summary, DetailID: e.DetailID, CreatedAt: e.CreatedAt,
 		})
+	}
+	return out, nil
+}
+
+// ListDatabases returns every database of the org the actor can see, by
+// project, environment and name, each with its latest backup and the
+// services that use it. Previews' databases are left out. Scope: read.
+func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDatabase, error) {
+	if err := a.require(apitypes.ScopeRead, "listing databases"); err != nil {
+		return nil, err
+	}
+	rows, err := c.store.ListOrgServices(ctx, a.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	rows = slices.DeleteFunc(rows, func(r store.ListOrgServicesRow) bool {
+		return !a.canSee(r.Project.OrgID, r.Project.ID, r.Environment.ID)
+	})
+	out := []apitypes.OrgDatabase{}
+	var ids, linkEnvs []int64
+	siblings := map[int64][]store.Service{}
+	for _, r := range rows {
+		es := envScope{r.Project, r.Environment}
+		siblings[es.env.ID] = append(siblings[es.env.ID], r.Service)
+		if engine, _ := detectDatabase(r.Service); engine == "" {
+			continue
+		}
+		ids = append(ids, r.Service.ID)
+		if n := len(linkEnvs); (n == 0 || linkEnvs[n-1] != es.env.ID) &&
+			a.checkEnv(apitypes.ScopeRead, "listing variables", es.project, es.env) == nil {
+			linkEnvs = append(linkEnvs, es.env.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	servers, err := c.serverRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	backupRows, err := c.store.ListServicesLatestBackups(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	backups := make(map[int64]store.Backup, len(backupRows))
+	for _, b := range backupRows {
+		backups[b.ServiceID] = b
+	}
+	usedBy, err := c.databaseUsers(ctx, linkEnvs, siblings)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		srv := servers[r.Environment.ServerID]
+		s := c.serviceOf(svcScope{envScope{r.Project, r.Environment}, r.Service}, c.linkOfServer(a, srv), apitypes.PendingChanges{}, r.ActiveRelease, true)
+		if s.DataEngine == "" {
+			continue
+		}
+		db := apitypes.OrgDatabase{
+			Project: s.Project, Environment: s.Environment, EnvironmentKind: apitypes.EnvironmentKind(r.Environment.Kind),
+			Service: s.Name, Engine: s.DataEngine, Template: s.Template, Server: a.serverName(srv.Name),
+			Status: s.Status, ActiveRelease: s.ActiveRelease, StoppedAt: s.StoppedAt, Usage: s.Usage,
+			EffectiveLimits: s.EffectiveLimits, UsedBy: usedBy[r.Environment.ID][s.Name],
+		}
+		if db.UsedBy == nil {
+			db.UsedBy = []string{}
+		}
+		if b, ok := backups[r.Service.ID]; ok {
+			run := backuprun.ToRun(b, s.Name, nil)
+			db.Backup = &run
+		}
+		out = append(out, db)
+	}
+	return out, nil
+}
+
+// databaseUsers says, for each of envs, which services point at each
+// service.
+func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int64][]store.Service) (map[int64]map[string][]string, error) {
+	domainRows, err := c.store.ListEnvironmentsDomains(ctx, envs)
+	if err != nil {
+		return nil, err
+	}
+	variableRows, err := c.store.ListEnvironmentsVariables(ctx, envs)
+	if err != nil {
+		return nil, err
+	}
+	envOf := map[int64]int64{}
+	for _, env := range envs {
+		for _, s := range services[env] {
+			envOf[s.ID] = env
+		}
+	}
+	domains, variables := map[int64][]store.Domain{}, map[int64][]store.Variable{}
+	for _, d := range domainRows {
+		domains[envOf[d.ServiceID]] = append(domains[envOf[d.ServiceID]], d)
+	}
+	for _, v := range variableRows {
+		variables[v.EnvironmentID] = append(variables[v.EnvironmentID], v)
+	}
+	out := make(map[int64]map[string][]string, len(envs))
+	for _, env := range envs {
+		found, err := c.findLinks(services[env], domains[env], variables[env])
+		if err != nil {
+			return nil, err
+		}
+		out[env] = map[string][]string{}
+		for _, l := range found {
+			if l.From != "" {
+				out[env][l.To] = append(out[env][l.To], l.From)
+			}
+		}
 	}
 	return out, nil
 }

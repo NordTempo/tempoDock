@@ -439,6 +439,7 @@ export function useCommands({
   });
   const orgPages = [
     ["Projects", "/$org", "dock project list"],
+    ["Databases", "/$org/databases", "dock db list"],
     ["Inbox", "/$org/inbox", "dock alerts"],
     ["Errors", "/$org/errors", "dock errors"],
     ["Analytics", "/$org/analytics", "dock analytics sites"],

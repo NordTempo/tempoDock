@@ -2781,6 +2781,17 @@
     "dock db keys --db 1 --after eyJ..."
    ]
   },
+  "db list": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    }
+   }
+  },
   "db policy": {
    "args": [
     0,

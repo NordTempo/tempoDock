@@ -132,6 +132,7 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerDeployQueue(s, a)
 	registerDiagnoses(s, a)
 	registerScans(s, a)
+	registerDatabases(s, a)
 	registerDomains(s, a)
 	registerUptime(s, a)
 	registerAdmin(s, a)

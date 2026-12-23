@@ -147,3 +147,26 @@ ORDER BY projects.name, environments.name, services.name;
 -- Every service's ID, archived ones included: the log archives the
 -- retention pass keeps (ADR 0046).
 SELECT id FROM services ORDER BY id;
+
+-- name: ListOrgServices :many
+-- Every service of the org with its project, environment and active
+-- release, for its Databases page; core picks the databases. Previews and
+-- what is archived are left out.
+SELECT sqlc.embed(projects), sqlc.embed(environments), sqlc.embed(services), releases.number AS active_release
+FROM projects
+JOIN environments ON environments.project_id = projects.id AND environments.archived_at IS NULL AND environments.preview = 0
+JOIN services ON services.environment_id = environments.id AND services.archived_at IS NULL
+LEFT JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
+WHERE projects.org_id = +? AND projects.archived_at IS NULL
+ORDER BY projects.name, environments.name, services.name;
+
+-- name: ListEnvironmentsVariables :many
+-- The variables of several environments, live and staged (sqlc.slice: one
+-- query for all).
+SELECT * FROM variables WHERE environment_id IN (sqlc.slice(ids));
+
+-- name: ListEnvironmentsDomains :many
+-- Every domain of every service in several environments.
+SELECT domains.* FROM domains
+JOIN services ON services.id = domains.service_id
+WHERE services.environment_id IN (sqlc.slice(ids));

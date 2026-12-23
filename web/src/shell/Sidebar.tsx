@@ -218,6 +218,7 @@ export const topLinkClass =
 /** The organization's views, in the menu's order. */
 export const orgViews = [
   ["/$org", "Projects", "grid"],
+  ["/$org/databases", "Databases", "database"],
   ["/$org/errors", "Errors", "alert"],
   ["/$org/analytics", "Analytics", "bars"],
   ["/$org/images", "Images", "box"],

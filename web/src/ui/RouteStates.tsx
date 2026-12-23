@@ -21,6 +21,7 @@ const orgPages: Record<string, string> = {
   alerts: "Alerts",
   analytics: "Analytics",
   audit: "Activity",
+  databases: "Databases",
   errors: "Errors",
   help: "Help",
   images: "Images",

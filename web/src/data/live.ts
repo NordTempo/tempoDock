@@ -13,6 +13,8 @@ import { backupSettingsKey } from "../features/backups/settings";
 import { applyRedirectEvent, cloudflareKey } from "../features/cloudflare/data";
 import { applyEmailEvent } from "../features/console/email";
 import { featuresKey } from "../features/console/features";
+import { databasesKey } from "../features/databases/data";
+import type { OrgDatabase } from "../features/databases/list";
 import { applyScanEvent } from "../features/images/data";
 import { applyJobEvent, applyJobRunEvent } from "../features/jobs/data";
 import { applyMoveEvent } from "../features/move/data";
@@ -244,6 +246,15 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
           }),
         },
       }));
+      queryClient.setQueryData<OrgDatabase[]>(databasesKey, (list) =>
+        list?.map((d) =>
+          d.project === ref.project &&
+          d.environment === ref.environment &&
+          d.service === ref.service
+            ? { ...d, status }
+            : d,
+        ),
+      );
       return;
     }
     case "domain": {
@@ -781,6 +792,7 @@ function invalidateForAudit(
     );
   }
   if (!audit.project) return;
+  invalidate(databasesKey);
   if (audit.action === "service.auto_update") invalidate(["images"]);
   if (kind === "preview" || kind === "previews")
     invalidate(keys.previews(audit.project));

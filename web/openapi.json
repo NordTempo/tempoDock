@@ -13206,6 +13206,113 @@
         ],
         "type": "object"
       },
+      "OrgDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "active_release": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/BackupRun",
+            "description": "Its latest backup run; absent when it was never backed up"
+          },
+          "cpus_from_default": {
+            "type": "boolean"
+          },
+          "effective_cpus": {
+            "format": "double",
+            "type": "number"
+          },
+          "effective_memory_mb": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "engine": {
+            "enum": [
+              "postgres",
+              "mysql",
+              "redis",
+              "mongodb",
+              "libsql",
+              "clickhouse"
+            ],
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "environment_kind": {
+            "enum": [
+              "production",
+              "non_production"
+            ],
+            "type": "string"
+          },
+          "memory_from_default": {
+            "type": "boolean"
+          },
+          "project": {
+            "type": "string"
+          },
+          "server": {
+            "description": "The server it runs on, for those who may see servers",
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ServiceStatus"
+          },
+          "stopped_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "template": {
+            "enum": [
+              "postgres",
+              "redis",
+              "mysql",
+              "mariadb",
+              "valkey",
+              "pgvector",
+              "mongodb",
+              "clickhouse",
+              "libsql"
+            ],
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ServiceUsage",
+            "description": "Its latest usage sample; absent when it isn't running"
+          },
+          "used_by": {
+            "description": "The services of its environment whose variables point at it; empty when the caller may not list variables there",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "environment_kind",
+          "service",
+          "engine",
+          "status",
+          "used_by",
+          "effective_memory_mb",
+          "effective_cpus",
+          "memory_from_default",
+          "cpus_from_default"
+        ],
+        "type": "object"
+      },
       "OrgEnvironment": {
         "additionalProperties": false,
         "properties": {
@@ -47264,6 +47371,112 @@
         "summary": "Remove an uploaded certificate",
         "tags": [
           "certificates"
+        ]
+      }
+    },
+    "/api/v1/org/databases": {
+      "get": {
+        "description": "Every database of the organization that you can see, by project, environment and name: its state, memory, the services that use it and its latest backup. Previews' databases are left out. Scope: read.",
+        "operationId": "list-databases",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrgDatabase"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "List databases",
+        "tags": [
+          "databases"
         ]
       }
     },

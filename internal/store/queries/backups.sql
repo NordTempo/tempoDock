@@ -300,3 +300,9 @@ ORDER BY id DESC LIMIT 1;
 SELECT * FROM backups
 WHERE restored_to = +? AND operation = 'restore' AND service_id != restored_to
 ORDER BY id DESC LIMIT 1;
+
+-- name: ListServicesLatestBackups :many
+-- The latest backup run of each of several services.
+SELECT * FROM backups WHERE id IN (
+    SELECT max(b.id) FROM backups b WHERE b.service_id IN (sqlc.slice(ids)) AND b.operation = 'backup' GROUP BY b.service_id
+);

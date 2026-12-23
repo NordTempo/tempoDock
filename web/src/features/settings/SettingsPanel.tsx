@@ -36,6 +36,7 @@ import { SettingsSection } from "../../ui/sections";
 import { ServiceAnalyticsPanel } from "../analytics/ServiceAnalyticsPanel";
 import { BackupsPanel } from "../backups/BackupsPanel";
 import { autofocus } from "../create/form";
+import { engineNames } from "../databases/list";
 import { SourceSection } from "../git/SourceSection";
 import { EnvServer } from "../servers/parts";
 import { ArchiveConfirm } from "../service/ArchiveConfirm";
@@ -862,15 +863,6 @@ const databaseChoices: { value: DatabaseSetting; label: string }[] = [
   { value: "clickhouse", label: "clickhouse" },
   { value: "none", label: "none" },
 ];
-
-const engineNames: Record<NonNullable<Service["data_engine"]>, string> = {
-  postgres: "Postgres",
-  mysql: "MySQL or MariaDB",
-  redis: "Redis or Valkey",
-  mongodb: "MongoDB",
-  libsql: "libSQL",
-  clickhouse: "ClickHouse",
-};
 
 function detectedText(service: Service) {
   if (service.database === "none") return "not a database: no Data tab";
