@@ -57,6 +57,8 @@ const (
 	DataWrite
 	DataSensitive
 	DataApprove
+	// Shared databases
+	DatabasesManage
 	// Domains
 	DomainsRead
 	DomainsWrite
@@ -125,8 +127,10 @@ var permTable = [Count]permInfo{
 	DataWrite:           {"data.write", AtEnv, false, false},
 	DataSensitive:       {"data.sensitive", AtEnv, true, false},
 	DataApprove:         {"data.approve", AtEnv, false, false},
-	DomainsRead:         {"domains.read", AtEnv, false, true},
-	DomainsWrite:        {"domains.write", AtEnv, false, false},
+	// Making one and connecting projects to it reaches past any project.
+	DatabasesManage: {"databases.manage", AtOrg, false, false},
+	DomainsRead:     {"domains.read", AtEnv, false, true},
+	DomainsWrite:    {"domains.write", AtEnv, false, false},
 	// An uploaded certificate serves every project's domains it covers
 	// (ADR 0112), so managing them takes the whole org.
 	CertificatesManage: {"certificates.manage", AtOrg, false, false},
@@ -253,6 +257,7 @@ var Areas = []Area{
 	}},
 
 	{"sensitive", "Sensitive columns", []AreaLevel{{"", Of(DataSensitive)}}},
+	{"databases", "Shared databases", []AreaLevel{{"edit", Of(DatabasesManage)}}},
 	{"domains", "Domains", []AreaLevel{
 		{"view", Of(DomainsRead)},
 		{"edit", Of(DomainsWrite, CertificatesManage)},

@@ -40,6 +40,30 @@ func (q *Queries) CountKindEnvironments(ctx context.Context, arg CountKindEnviro
 	return count, err
 }
 
+const createDatabaseProject = `-- name: CreateDatabaseProject :one
+INSERT INTO projects (org_id, name, kind) VALUES (?, ?, 'database') RETURNING id, org_id, name, created_at, archived_at, kind
+`
+
+type CreateDatabaseProjectParams struct {
+	OrgID int64
+	Name  string
+}
+
+// A project that holds a shared database.
+func (q *Queries) CreateDatabaseProject(ctx context.Context, arg CreateDatabaseProjectParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, createDatabaseProject, arg.OrgID, arg.Name)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.ArchivedAt,
+		&i.Kind,
+	)
+	return i, err
+}
+
 const createEnvironment = `-- name: CreateEnvironment :one
 INSERT INTO environments (project_id, name, kind, server_id) VALUES (?, ?, ?, ?) RETURNING id, project_id, name, server_id, created_at, network, apply_error, kind, locked_at, locked_by, lock_reason, open_until, archived_at, sleep_after_minutes, asleep_at, slept_by, freed_bytes, woke_at, woke_by, preview, lock_people
 `
@@ -86,7 +110,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (org_id, name) VALUES (?, ?) RETURNING id, org_id, name, created_at, archived_at
+INSERT INTO projects (org_id, name) VALUES (?, ?) RETURNING id, org_id, name, created_at, archived_at, kind
 `
 
 type CreateProjectParams struct {
@@ -103,6 +127,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Name,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -330,7 +355,7 @@ func (q *Queries) GetPlacement(ctx context.Context, arg GetPlacementParams) (Pro
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, org_id, name, created_at, archived_at FROM projects WHERE id = +?
+SELECT id, org_id, name, created_at, archived_at, kind FROM projects WHERE id = +?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -342,12 +367,13 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.Name,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, org_id, name, created_at, archived_at FROM projects WHERE org_id = +? AND name = +?
+SELECT id, org_id, name, created_at, archived_at, kind FROM projects WHERE org_id = +? AND name = +?
 `
 
 type GetProjectByNameParams struct {
@@ -364,6 +390,7 @@ func (q *Queries) GetProjectByName(ctx context.Context, arg GetProjectByNamePara
 		&i.Name,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -596,9 +623,10 @@ func (q *Queries) ListPlacements(ctx context.Context, projectID int64) ([]Projec
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, org_id, name, created_at, archived_at FROM projects WHERE org_id = +? ORDER BY name
+SELECT id, org_id, name, created_at, archived_at, kind FROM projects WHERE org_id = +? ORDER BY name
 `
 
+// The org's projects, and those that hold a shared database (kind).
 func (q *Queries) ListProjects(ctx context.Context, orgID int64) ([]Project, error) {
 	rows, err := q.db.QueryContext(ctx, listProjects, orgID)
 	if err != nil {
@@ -614,6 +642,7 @@ func (q *Queries) ListProjects(ctx context.Context, orgID int64) ([]Project, err
 			&i.Name,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -992,7 +1021,7 @@ func (q *Queries) RenameEnvironment(ctx context.Context, arg RenameEnvironmentPa
 }
 
 const renameProject = `-- name: RenameProject :one
-UPDATE projects SET name = ? WHERE id = +? RETURNING id, org_id, name, created_at, archived_at
+UPDATE projects SET name = ? WHERE id = +? RETURNING id, org_id, name, created_at, archived_at, kind
 `
 
 type RenameProjectParams struct {
@@ -1009,6 +1038,7 @@ func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (P
 		&i.Name,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.Kind,
 	)
 	return i, err
 }

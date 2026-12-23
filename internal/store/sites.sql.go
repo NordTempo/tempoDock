@@ -458,7 +458,7 @@ func (q *Queries) ListLiveSites(ctx context.Context) ([]ListLiveSitesRow, error)
 }
 
 const listOrgSites = `-- name: ListOrgSites :many
-SELECT sites.id, sites.environment_id, sites.name, sites.settings, sites.archived_at, sites.created_by, sites.created_at, sites.public_slug, sites.service_id, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, environments.name AS environment_name FROM sites
+SELECT sites.id, sites.environment_id, sites.name, sites.settings, sites.archived_at, sites.created_by, sites.created_at, sites.public_slug, sites.service_id, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind, environments.name AS environment_name FROM sites
 JOIN environments ON environments.id = sites.environment_id
 JOIN projects ON projects.id = environments.project_id
 WHERE projects.org_id = +? AND projects.archived_at IS NULL AND sites.archived_at IS NULL
@@ -498,6 +498,7 @@ func (q *Queries) ListOrgSites(ctx context.Context, orgID int64) ([]ListOrgSites
 			&i.Project.Name,
 			&i.Project.CreatedAt,
 			&i.Project.ArchivedAt,
+			&i.Project.Kind,
 			&i.EnvironmentName,
 		); err != nil {
 			return nil, err

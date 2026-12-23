@@ -260,6 +260,74 @@ const pgUnpack = `{
 }
 `
 
+// A shared Postgres's snapshot (BackupAllScript) holds its roles and a dump of
+// each of its databases, so one can be restored without the others:
+//
+//	/roles.sql         pg_dumpall --roles-only --no-role-passwords
+//	/<database>.dump   pg_dump -Fc
+const (
+	pgAllDir   = "/tmp/dock-pg"
+	pgAllRoles = "roles.sql"
+)
+
+const pgAllDump = `D=` + pgAllDir + `
+trap 'rm -rf "$D" "$D.names"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
+psql -XAtq -c 'SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY 1' > "$D.names"
+while IFS= read -r db; do
+  case "$db" in
+  -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
+  esac
+  pg_dump -Fc -f "$D/$db.dump" -d "$db" </dev/null
+done < "$D.names"
+cd "$D"
+`
+
+// pgLoad defines load FILE DATABASE OWNER, which fills an empty database
+// from a dump as a login that is only its owner's: a check or an index in
+// the dump runs a project's own functions, which must not run as the
+// server's superuser.
+const pgLoad = `load() {
+  P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  psql -Xq -v ON_ERROR_STOP=1 -v owner="$3" -v pw="$P" >/dev/null <<'SQL'
+DROP ROLE IF EXISTS dock_restore;
+CREATE ROLE dock_restore LOGIN PASSWORD :'pw' IN ROLE :"owner";
+SQL
+  psql -Xq -v ON_ERROR_STOP=1 -d "$2" >/dev/null <<'SQL'
+SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
+SQL
+  pg_restore -l "$1" | grep -v ' COMMENT - EXTENSION ' > "$1.toc"
+  PGUSER=dock_restore PGPASSWORD="$P" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
+  psql -Xq -c 'DROP ROLE dock_restore' >/dev/null
+}
+`
+
+const pgAllLoad = pgLoad + `D=` + pgAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
+psql -X -q -f "$D/` + pgAllRoles + `" 2>&1 >/dev/null | { grep -v "already exists" || true; } >&2
+for f in "$D"/*.dump; do
+  db="$(basename "$f" .dump)"
+  if [ -z "$(psql -XAtq -v db="$db" <<'SQL'
+SELECT 1 FROM pg_roles WHERE rolname = :'db' || '_owner'
+SQL
+)" ]; then
+    psql -Xq -v ON_ERROR_STOP=1 -v db="$db" >/dev/null <<'SQL'
+SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
+SQL
+    pg_restore --no-owner --no-acl --exit-on-error -d "$db" "$f"
+    continue
+  fi
+  psql -Xq -v ON_ERROR_STOP=1 -v db="$db" -v owner="${db}_owner" >/dev/null <<'SQL'
+CREATE DATABASE :"db" OWNER :"owner";
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+SQL
+  load "$f" "$db" "${db}_owner"
+done
+`
+
 const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
 DUMP="$(command -v mariadb-dump || command -v mysqldump)"
 AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
@@ -564,6 +632,14 @@ $R backup ` + backupFlags + ` .
 	return prelude + run + forget + retention, nil
 }
 
+// BackupAllScript is BackupScript for a shared Postgres: a dump of each
+// database in the server, which RestoreScript loads into a new one.
+func BackupAllScript() string {
+	return prelude + initRepo + pgAllDump + `$R backup ` + backupFlags + ` .
+cd /
+` + forget + retention
+}
+
 // Restic names of the control plane's own backups (ADR 0021).
 const (
 	// ControlPlaneTag tags every control plane snapshot.
@@ -646,7 +722,14 @@ func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
 	dump := `$R dump --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" `
 	switch kind {
 	case apitypes.BackupPostgres:
-		return prelude + dump + PostgresFile + ` | ` + pgUnpack, nil
+		return prelude + `FILES="$($R ls --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" /)"
+case "$FILES" in
+*/` + pgAllRoles + `*)
+` + pgAllLoad + `;;
+*)
+` + dump + PostgresFile + ` | ` + pgUnpack + `;;
+esac
+`, nil
 	case apitypes.BackupMySQL:
 		return prelude + mysqlTools + dump + MySQLFile + ` | $CLIENT $AT
 `, nil

@@ -52,7 +52,12 @@ window.fetch = async (input) => {
     // Slow, so the other org's preload lands while it is in flight.
     await sleep(200);
     const projects: Project[] = [
-      { id: 1, name: `${org}-app`, created_at: "2026-11-13T10:00:00Z" },
+      {
+        id: 1,
+        name: `${org}-app`,
+        kind: "project",
+        created_at: "2026-11-13T10:00:00Z",
+      },
     ];
     return Response.json(projects);
   }

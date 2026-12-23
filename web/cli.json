@@ -2627,6 +2627,26 @@
     }
    }
   },
+  "db create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "server": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    }
+   }
+  },
   "db health": {
    "args": [
     0

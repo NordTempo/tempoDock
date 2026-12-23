@@ -294,6 +294,9 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 	if err := notArchived(p); err != nil {
 		return out, nil, err
 	}
+	if err := notShared(p, "apply a project file to"); err != nil {
+		return out, nil, err
+	}
 	envs, err := c.store.ListEnvironments(ctx, p.ID)
 	if err != nil {
 		return out, nil, err

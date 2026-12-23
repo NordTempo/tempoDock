@@ -1084,6 +1084,7 @@ type Project struct {
 	Name       string
 	CreatedAt  time.Time
 	ArchivedAt *time.Time
+	Kind       string
 }
 
 type ProjectPlacement struct {

@@ -17,6 +17,7 @@ const originalStorage = {
 const project: Project = {
   id: 1,
   name: "shop",
+  kind: "project",
   created_at: "2026-10-23T10:00:00Z",
 };
 let remote = project;

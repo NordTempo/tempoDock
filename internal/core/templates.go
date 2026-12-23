@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -235,3 +236,81 @@ func (c *Core) ensureDataAccess(ctx context.Context, ss svcScope) error {
 const setupAttempts = 5
 
 var setupRetryDelay = time.Second
+
+var sharedTemplates = []apitypes.Template{apitypes.TemplatePostgres, apitypes.TemplatePgvector}
+
+// CreateSharedDatabase makes a database that several projects can use, or
+// adds one for another environment to a shared database that exists: a
+// service named as it in a project of its own. It deploys at once.
+func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.CreateDatabaseRequest) (apitypes.Service, error) {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "creating a shared database"); err != nil {
+		return apitypes.Service{}, err
+	}
+	if err := validProjectName(req.Name); err != nil {
+		return apitypes.Service{}, err
+	}
+	if req.Name == sharedScope || req.Name == orgScope {
+		return apitypes.Service{}, invalid("%q is reserved for variable references (${{%s.KEY}})", req.Name, req.Name)
+	}
+	if req.Template == "" {
+		req.Template = apitypes.TemplatePostgres
+	}
+	if !slices.Contains(sharedTemplates, req.Template) {
+		return apitypes.Service{}, invalid("a shared database is Postgres or pgvector, not %q", req.Template)
+	}
+	if req.Environment == "" {
+		req.Environment = "production"
+	}
+	if err := validName("environment", req.Environment); err != nil {
+		return apitypes.Service{}, err
+	}
+	kind, err := c.kindFor(ctx, a.OrgID, req.Environment, req.Kind)
+	if err != nil {
+		return apitypes.Service{}, err
+	}
+	if err := c.mayChooseServer(a, req.Server); err != nil {
+		return apitypes.Service{}, err
+	}
+	var es envScope
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		p, err := q.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: a.OrgID, Name: req.Name})
+		switch {
+		case store.IsNotFound(err):
+			p, err = q.CreateDatabaseProject(ctx, store.CreateDatabaseProjectParams{OrgID: a.OrgID, Name: req.Name})
+		case err == nil && p.Kind != string(apitypes.ProjectDatabase):
+			return conflict("a project is named %s; pick another name for the database", req.Name)
+		case err == nil:
+			err = notArchived(p)
+		}
+		if err != nil {
+			return err
+		}
+		e, err := c.createEnv(ctx, q, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
+		es = envScope{p, e}
+		return err
+	})
+	if store.IsUnique(err) {
+		return apitypes.Service{}, conflict("the shared database %s already has one for %s", req.Name, req.Environment)
+	}
+	if err != nil {
+		return apitypes.Service{}, err
+	}
+	c.audit(ctx, a, "database.create", &es.project, &es.env, es.String(), fmt.Sprintf("created a shared database for %s", es.env.Name))
+	ss, err := c.createFromTemplate(ctx, a, es, req.Name, sharedTemplate(req.Template), templateOptions{})
+	if ss.svc.ID == 0 {
+		return apitypes.Service{}, err
+	}
+	svc, terr := c.toService(ctx, a, ss, apitypes.PendingChanges{})
+	if err != nil {
+		return svc, err
+	}
+	return svc, terr
+}
+
+// sharedTemplate is a database template with room for several projects'
+// connections.
+func sharedTemplate(name apitypes.Template) dbtemplates.Template {
+	t := dbtemplates.All[name]
+	t.Cmd = strings.Replace(t.Cmd, "max_connections=50", "max_connections=100", 1)
+	return t
+}
