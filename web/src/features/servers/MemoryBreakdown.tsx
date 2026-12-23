@@ -39,6 +39,12 @@ export function MemoryBreakdown({ usage }: { usage?: ServerUsage }) {
       }),
     [parts],
   );
+  /** The part's environment, with its organization when two have one of that name. */
+  const place = ({ org, environment }: MemoryPart) =>
+    org &&
+    parts?.some((p) => p.environment === environment && p.org && p.org !== org)
+      ? `${org}/${environment}`
+      : environment;
   if (!usage || !parts?.length) return null;
   const total = usage.memory_total_bytes;
   const used = usage.memory_used_bytes;
@@ -119,12 +125,15 @@ export function MemoryBreakdown({ usage }: { usage?: ServerUsage }) {
                   </tr>
                   {opened &&
                     g.parts.map((p) => (
-                      <tr key={`${p.name}/${p.environment ?? ""}`}>
+                      <tr key={p.id}>
                         <td className="pl-9 font-mono text-sec max-sm:pl-5 max-sm:wrap-anywhere max-sm:whitespace-normal">
                           {p.name}
+                          {p.backup && (
+                            <span className="font-sans text-mut"> backup</span>
+                          )}
                           {p.environment && (
                             <span className="block text-2xs text-mut sm:hidden">
-                              {p.environment}
+                              {place(p)}
                             </span>
                           )}
                         </td>
@@ -135,7 +144,7 @@ export function MemoryBreakdown({ usage }: { usage?: ServerUsage }) {
                           {used ? pct((100 * p.bytes) / used) : ""}
                         </td>
                         <td className="font-mono text-mut max-sm:hidden">
-                          {p.environment}
+                          {place(p)}
                         </td>
                       </tr>
                     ))}

@@ -12817,6 +12817,10 @@
       "MemoryPart": {
         "additionalProperties": false,
         "properties": {
+          "backup": {
+            "description": "The helper that keeps the service's point-in-time backup, not the service itself",
+            "type": "boolean"
+          },
           "bytes": {
             "format": "int64",
             "type": "integer"
@@ -12833,11 +12837,19 @@
             ],
             "type": "string"
           },
+          "id": {
+            "description": "Unique within the group, and the same in every reading",
+            "type": "string"
+          },
           "name": {
+            "type": "string"
+          },
+          "org": {
             "type": "string"
           }
         },
         "required": [
+          "id",
           "group",
           "name",
           "bytes"

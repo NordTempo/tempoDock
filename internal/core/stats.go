@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -43,6 +45,8 @@ type statsState struct {
 	service map[int64]apitypes.ServiceUsage
 
 	names map[int64]store.ListStatsNamesRow
+	// slugs counts changed org slugs; a collector reads names again after one.
+	slugs atomic.Int64
 
 	watchers map[*watcher]struct{}
 	stopLive chan struct{}
@@ -141,13 +145,13 @@ func (c *Core) memoryParts(parts []node.MemoryPart) []apitypes.MemoryPart {
 	c.stats.mu.Unlock()
 	out := make([]apitypes.MemoryPart, len(parts))
 	for i, p := range parts {
-		out[i] = apitypes.MemoryPart{Group: apitypes.MemoryGroup(p.Group), Name: p.Name, Bytes: toInt64(p.Bytes)}
+		out[i] = apitypes.MemoryPart{ID: p.Name, Group: apitypes.MemoryGroup(p.Group), Name: p.Name, Bytes: toInt64(p.Bytes)}
 		if p.Group != node.MemoryApps {
 			continue
 		}
 		id, err := strconv.ParseInt(p.Service, 10, 64)
 		if n, ok := names[id]; ok && err == nil {
-			out[i].Name = n.ServiceName
+			out[i].Name, out[i].Org, out[i].Backup = n.ServiceName, n.OrgSlug, pitr.IsArchiver(p.Name)
 			out[i].Environment = c.bus.projectName(n.ProjectID, n.ProjectName) + "/" + c.bus.environmentName(n.EnvironmentID, n.EnvironmentName)
 		}
 	}
@@ -170,6 +174,8 @@ type collector struct {
 	events []busEvent
 
 	names map[int64]store.ListStatsNamesRow
+	// slugs is statsState.slugs when names was read.
+	slugs int64
 
 	traffic trafficState
 }
@@ -284,6 +290,9 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	if err != nil {
 		c.log.Warn("stats: list containers", "err", err)
 		return
+	}
+	if n := c.stats.slugs.Load(); n != col.slugs {
+		col.names, col.slugs = nil, n
 	}
 	if err := col.loadNames(ctx, c.store.Queries, targets); err != nil {
 		c.log.Warn("stats: name containers", "err", err)

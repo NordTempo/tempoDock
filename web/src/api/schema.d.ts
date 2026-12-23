@@ -11973,12 +11973,17 @@ export interface components {
             user_platform?: "operator" | "viewer";
         };
         MemoryPart: {
+            /** @description The helper that keeps the service's point-in-time backup, not the service itself */
+            backup?: boolean;
             /** Format: int64 */
             bytes: number;
             environment?: string;
             /** @enum {string} */
             group: "apps" | "platform" | "kernel" | "system";
+            /** @description Unique within the group, and the same in every reading */
+            id: string;
             name: string;
+            org?: string;
         };
         MetricChartSpec: {
             /** @enum {string} */

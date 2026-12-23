@@ -2,12 +2,14 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -390,11 +392,69 @@ func TestMemoryPartsNameApps(t *testing.T) {
 	}
 	u, ok := h.c.stats.serverUsage(h.c.localID)
 	want := []apitypes.MemoryPart{
-		{Group: apitypes.MemoryApps, Name: "web", Environment: "storefront/production", Bytes: 48 << 20},
-		{Group: apitypes.MemoryApps, Name: "gone-1", Bytes: 8 << 20},
-		{Group: apitypes.MemoryPlatform, Name: "BuildKit", Bytes: 300 << 20},
+		{ID: "shop-production-web-1", Group: apitypes.MemoryApps, Name: "web", Environment: "storefront/production", Org: "test", Bytes: 48 << 20},
+		{ID: "gone-1", Group: apitypes.MemoryApps, Name: "gone-1", Bytes: 8 << 20},
+		{ID: "BuildKit", Group: apitypes.MemoryPlatform, Name: "BuildKit", Bytes: 300 << 20},
 	}
 	if !ok || !slices.Equal(u.MemoryParts, want) {
 		t.Fatalf("parts = %+v, want %+v", u.MemoryParts, want)
 	}
+}
+
+// Parts that share a service, project and environment name differ by ID,
+// and by the organization's current slug or the backup mark.
+func TestMemoryPartsWithTheSameNames(t *testing.T) {
+	h := newHarness(t)
+	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ServiceRef{"shop", "production", "db"}
+	theirs := System.InOrg(other.ID)
+	var parts []node.MemoryPart
+	for _, a := range []Actor{testSystem, theirs} {
+		if _, err := h.c.CreateProject(h.ctx, a, apitypes.CreateProjectRequest{Name: ref.Project}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.c.CreateService(h.ctx, a, ref.Env(), apitypes.CreateServiceRequest{Name: ref.Service, Image: "db:1"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.c.DeployImage(h.ctx, a, ref, apitypes.DeployImageRequest{Image: "db:1"}); err != nil {
+			t.Fatal(err)
+		}
+		ss, err := h.c.loadService(h.ctx, a.OrgID, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.until("the release is active", func() bool {
+			rows, err := h.store.ListStatsNames(h.ctx)
+			return err == nil && slices.ContainsFunc(rows, func(r store.ListStatsNamesRow) bool { return r.ID == ss.svc.ID })
+		})
+		id := strconv.FormatInt(ss.svc.ID, 10)
+		parts = append(parts,
+			node.MemoryPart{Group: node.MemoryApps, Name: ss.public().Container(1), Service: id, Bytes: 48 << 20},
+			node.MemoryPart{Group: node.MemoryApps, Name: pitr.ArchiverName(ss.public()), Service: id, Bytes: 8 << 20})
+	}
+	<-h.c.stats.firstTick
+	col := newCollector()
+	expect := func(want ...string) {
+		t.Helper()
+		h.c.statsTick(h.ctx, col, time.Now())
+		var got []string
+		ids := map[string]bool{}
+		for _, p := range h.c.memoryParts(parts) {
+			ids[p.ID] = true
+			got = append(got, fmt.Sprintf("%s/%s/%s backup=%t", p.Org, p.Environment, p.Name, p.Backup))
+		}
+		if !slices.Equal(got, want) || len(ids) != len(parts) {
+			t.Fatalf("parts = %q with %d IDs, want %q", got, len(ids), want)
+		}
+	}
+	expect("test/shop/production/db backup=false", "test/shop/production/db backup=true",
+		"other/shop/production/db backup=false", "other/shop/production/db backup=true")
+	if _, err := h.c.RenameOrg(h.ctx, theirs, apitypes.UpdateOrgRequest{Slug: "globex"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("test/shop/production/db backup=false", "test/shop/production/db backup=true",
+		"globex/shop/production/db backup=false", "globex/shop/production/db backup=true")
 }
