@@ -118,13 +118,14 @@ func startCaddyWith(t *testing.T, mod func(*Options)) *testCaddy {
 	return tc
 }
 
-// applyRoutes applies routes and waits until the previous config stopped
-// listening. On Linux each config binds its own SO_REUSEPORT sockets, and
-// Caddy closes the old ones a moment after /load returns: until then a
-// new connection can land on the old config and get its routes.
-func (tc *testCaddy) applyRoutes(t *testing.T, routes []node.Route) {
+// applyRoutes applies routes and certs and waits until the previous config
+// stopped listening. On Linux each config binds its own SO_REUSEPORT
+// sockets, and Caddy closes the old ones a moment after /load returns:
+// until then a new connection can land on the old config and get its
+// routes.
+func (tc *testCaddy) applyRoutes(t *testing.T, routes []node.Route, certs ...node.Certificate) {
 	t.Helper()
-	if err := tc.proxy.ApplyRoutes(context.Background(), routes, nil); err != nil {
+	if err := tc.proxy.ApplyRoutes(context.Background(), routes, certs); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -198,23 +199,29 @@ func (tc *testCaddy) get(t *testing.T, url string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(b)
 }
 
-// freePorts returns n distinct free TCP ports. It holds every listener
-// until all are picked: closed one at a time, the kernel can hand out the
-// same port twice, and Caddy then fails its initial config ("listener
-// address repeated") and exits under the test's first load.
+// freePorts returns n free TCP ports, none of which it returned before. It
+// holds every listener until all are picked, and never returns a port
+// twice: the kernel can hand out a closed one again, and two of a test's
+// listeners would then share it.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
-	ports := make([]int, n)
-	for i := range ports {
+	ports := make([]int, 0, n)
+	for len(ports) < n {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = l.Close() }()
-		ports[i] = l.Addr().(*net.TCPAddr).Port
+		port := l.Addr().(*net.TCPAddr).Port
+		if _, before := pickedPorts.LoadOrStore(port, true); !before {
+			ports = append(ports, port)
+		}
 	}
 	return ports
 }
+
+// pickedPorts is every port freePorts returned.
+var pickedPorts sync.Map
 
 // backend is an upstream that answers with its name.
 func backend(t *testing.T, name string) string {

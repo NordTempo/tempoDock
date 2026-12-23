@@ -53,9 +53,7 @@ func TestIntegrationWildcard(t *testing.T) {
 		{Hostnames: []string{"web.apps.test"}, Upstream: backend(t, "WEB")},
 		{Hostnames: []string{"custom.test"}, Upstream: backend(t, "CUSTOM")},
 	}
-	if err := tc.proxy.ApplyRoutes(t.Context(), routes, []node.Certificate{wild}); err != nil {
-		t.Fatal(err)
-	}
+	tc.applyRoutes(t, routes, wild)
 	before := len(ask.questions())
 
 	for host, want := range map[string]string{"web.apps.test": "WEB", "old.apps.test": "OLD", "apps.test": "Nothing is deployed", "nope.apps.test": "Nothing is deployed"} {
@@ -194,9 +192,7 @@ func TestIntegrationUploaded(t *testing.T) {
 		{Hostnames: []string{"web.apps.test", "other.apps.test"}, Upstream: backend(t, "WEB")},
 		{Hostnames: []string{"intranet.corp.test"}, Upstream: backend(t, "INTRA")},
 	}
-	if err := tc.proxy.ApplyRoutes(t.Context(), routes, []node.Certificate{own, corp, wild}); err != nil {
-		t.Fatal(err)
-	}
+	tc.applyRoutes(t, routes, own, corp, wild)
 	before := len(ask.questions())
 	for host, want := range map[string]*x509.Certificate{"web.apps.test": ownCA, "other.apps.test": wildCA, "intranet.corp.test": corpCA} {
 		if code, issuer, _ := tc.getTLS(t, host); code != 200 || issuer != want.Subject.CommonName {
