@@ -74,6 +74,7 @@ import { Route as AppOrgSettingsCertificatesRouteImport } from './routes/_app.$o
 import { Route as AppOrgSettingsCloudflareRouteImport } from './routes/_app.$org.settings.cloudflare'
 import { Route as AppOrgSettingsDataAccessRouteImport } from './routes/_app.$org.settings.data-access'
 import { Route as AppOrgSettingsDnsRouteImport } from './routes/_app.$org.settings.dns'
+import { Route as AppOrgSettingsEnvironmentsRouteImport } from './routes/_app.$org.settings.environments'
 import { Route as AppOrgSettingsGeneralRouteImport } from './routes/_app.$org.settings.general'
 import { Route as AppOrgSettingsGithubRouteImport } from './routes/_app.$org.settings.github'
 import { Route as AppOrgSettingsGroupsRouteImport } from './routes/_app.$org.settings.groups'
@@ -480,6 +481,12 @@ const AppOrgSettingsDnsRoute = AppOrgSettingsDnsRouteImport.update({
   path: '/dns',
   getParentRoute: () => AppOrgSettingsRoute,
 } as any)
+const AppOrgSettingsEnvironmentsRoute =
+  AppOrgSettingsEnvironmentsRouteImport.update({
+    id: '/environments',
+    path: '/environments',
+    getParentRoute: () => AppOrgSettingsRoute,
+  } as any)
 const AppOrgSettingsGeneralRoute = AppOrgSettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
@@ -989,6 +996,7 @@ export interface FileRoutesByFullPath {
   '/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
   '/$org/settings/dns': typeof AppOrgSettingsDnsRoute
+  '/$org/settings/environments': typeof AppOrgSettingsEnvironmentsRoute
   '/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1127,6 +1135,7 @@ export interface FileRoutesByTo {
   '/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
   '/$org/settings/dns': typeof AppOrgSettingsDnsRoute
+  '/$org/settings/environments': typeof AppOrgSettingsEnvironmentsRoute
   '/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1268,6 +1277,7 @@ export interface FileRoutesById {
   '/_app/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/_app/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
   '/_app/$org/settings/dns': typeof AppOrgSettingsDnsRoute
+  '/_app/$org/settings/environments': typeof AppOrgSettingsEnvironmentsRoute
   '/_app/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/_app/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/_app/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1413,6 +1423,7 @@ export interface FileRouteTypes {
     | '/$org/settings/cloudflare'
     | '/$org/settings/data-access'
     | '/$org/settings/dns'
+    | '/$org/settings/environments'
     | '/$org/settings/general'
     | '/$org/settings/github'
     | '/$org/settings/groups'
@@ -1551,6 +1562,7 @@ export interface FileRouteTypes {
     | '/$org/settings/cloudflare'
     | '/$org/settings/data-access'
     | '/$org/settings/dns'
+    | '/$org/settings/environments'
     | '/$org/settings/general'
     | '/$org/settings/github'
     | '/$org/settings/groups'
@@ -1691,6 +1703,7 @@ export interface FileRouteTypes {
     | '/_app/$org/settings/cloudflare'
     | '/_app/$org/settings/data-access'
     | '/_app/$org/settings/dns'
+    | '/_app/$org/settings/environments'
     | '/_app/$org/settings/general'
     | '/_app/$org/settings/github'
     | '/_app/$org/settings/groups'
@@ -2242,6 +2255,13 @@ declare module '@tanstack/react-router' {
       path: '/dns'
       fullPath: '/$org/settings/dns'
       preLoaderRoute: typeof AppOrgSettingsDnsRouteImport
+      parentRoute: typeof AppOrgSettingsRoute
+    }
+    '/_app/$org/settings/environments': {
+      id: '/_app/$org/settings/environments'
+      path: '/environments'
+      fullPath: '/$org/settings/environments'
+      preLoaderRoute: typeof AppOrgSettingsEnvironmentsRouteImport
       parentRoute: typeof AppOrgSettingsRoute
     }
     '/_app/$org/settings/general': {
@@ -2812,6 +2832,7 @@ interface AppOrgSettingsRouteChildren {
   AppOrgSettingsCloudflareRoute: typeof AppOrgSettingsCloudflareRoute
   AppOrgSettingsDataAccessRoute: typeof AppOrgSettingsDataAccessRoute
   AppOrgSettingsDnsRoute: typeof AppOrgSettingsDnsRoute
+  AppOrgSettingsEnvironmentsRoute: typeof AppOrgSettingsEnvironmentsRoute
   AppOrgSettingsGeneralRoute: typeof AppOrgSettingsGeneralRoute
   AppOrgSettingsGithubRoute: typeof AppOrgSettingsGithubRoute
   AppOrgSettingsGroupsRoute: typeof AppOrgSettingsGroupsRoute
@@ -2833,6 +2854,7 @@ const AppOrgSettingsRouteChildren: AppOrgSettingsRouteChildren = {
   AppOrgSettingsCloudflareRoute: AppOrgSettingsCloudflareRoute,
   AppOrgSettingsDataAccessRoute: AppOrgSettingsDataAccessRoute,
   AppOrgSettingsDnsRoute: AppOrgSettingsDnsRoute,
+  AppOrgSettingsEnvironmentsRoute: AppOrgSettingsEnvironmentsRoute,
   AppOrgSettingsGeneralRoute: AppOrgSettingsGeneralRoute,
   AppOrgSettingsGithubRoute: AppOrgSettingsGithubRoute,
   AppOrgSettingsGroupsRoute: AppOrgSettingsGroupsRoute,

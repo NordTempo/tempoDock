@@ -192,6 +192,33 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees("Invite for flows@acme.example");
   },
 
+  async "org-environment"(page) {
+    const listed = async () => {
+      const { data } = await api.GET("/api/v1/org/environments");
+      return data?.find((e) => e.name === "flows");
+    };
+    const { data: servers } = await api.GET("/api/v1/org/servers");
+    const server = servers?.[0]?.name;
+    if (!server) throw new Error("the seed has no server");
+    await open(page, "/acme/settings/environments");
+    await page.click(button(/^Add environment/));
+    await page.fill(field("Name"), "flows");
+    await page.enter();
+    await until("it runs on any server", async () => {
+      return (await listed())?.any_server;
+    });
+    await page.click(button("flows: runs on any server"));
+    await page.click({ role: "checkbox", name: new RegExp(`^${server}`) });
+    await until("it runs on the ticked server only", async () => {
+      const env = await listed();
+      return env?.any_server === false && env.servers?.[0]?.name === server;
+    });
+    await page.sees(button(`flows: runs on ${server}`));
+    await page.click(button("Remove flows"));
+    await page.click(button("Remove flows", "Remove flows?"));
+    await until("it is off the list", async () => !(await listed()));
+  },
+
   async approve(page) {
     const requests = async () => (await api.GET("/api/v1/requests")).data ?? [];
     const pending = (await requests()).find((r) => r.status === "pending");

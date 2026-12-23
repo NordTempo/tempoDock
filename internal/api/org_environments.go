@@ -16,7 +16,7 @@ type OrgEnvironmentPath struct {
 }
 
 // registerOrgEnvironments registers the environments an organization
-// defines and the servers they run on.
+// defines and the servers they can run on.
 func registerOrgEnvironments(s *Server, a huma.API) {
 	tags := []string{"organizations"}
 	const envs = Prefix + "/org/environments"
@@ -45,5 +45,12 @@ func registerOrgEnvironments(s *Server, a huma.API) {
 		Description: "Projects that have it keep it. `production` and `previews` can't be removed. Scope: admin, unlimited.",
 	}, func(ctx context.Context, actor core.Actor, in *OrgEnvironmentPath) (*struct{}, error) {
 		return nil, s.core.RemoveOrgEnvironment(ctx, actor, in.Name)
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "list-org-servers", Method: http.MethodGet, Path: Prefix + "/org/servers",
+		Summary: "The servers the organization may use", Tags: tags,
+		Description: "What its environments can run on. Scope: admin, unlimited; or a platform operator.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.OrgServer], error) {
+		return reply(s.core.ListOrgServers(ctx, actor))
 	})
 }

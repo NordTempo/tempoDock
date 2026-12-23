@@ -34,6 +34,7 @@ const orgPages: Record<string, string> = {
 const settingsTitles: Record<string, string> = {
   general: "General",
   variables: "Variables",
+  environments: "Environments",
   members: "Members",
   groups: "Groups",
   roles: "Roles",

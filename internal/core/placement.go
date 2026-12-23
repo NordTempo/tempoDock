@@ -335,10 +335,36 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 		out[i] = apitypes.OrgEnvironment{Name: r.Name, AnyServer: r.AnyServer, Projects: len(projects[r.Name])}
 	}
 	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
-	if a.requireUnlimited(apitypes.ScopeAdmin, "seeing the organization's servers") != nil && !a.seesServers() {
+	if a.mayListOrgServers() != nil {
 		return out, nil
 	}
 	return out, c.addEnvironmentServers(ctx, a.OrgID, out, used)
+}
+
+func (a Actor) mayListOrgServers() error {
+	if a.seesServers() {
+		return nil
+	}
+	return a.requireUnlimited(apitypes.ScopeAdmin, "seeing the organization's servers")
+}
+
+// ListOrgServers returns the servers the org's environments may run on.
+// The org's unlimited admins and platform operators.
+func (c *Core) ListOrgServers(ctx context.Context, a Actor) ([]apitypes.OrgServer, error) {
+	if err := a.mayListOrgServers(); err != nil {
+		return nil, err
+	}
+	loads, err := c.orgServerLoads(ctx, c.store.Queries, a.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]apitypes.OrgServer, 0, len(loads))
+	for _, l := range loads {
+		if l.server.RevokedAt == nil {
+			out = append(out, apitypes.OrgServer{Name: l.server.Name, Online: l.online})
+		}
+	}
+	return out, nil
 }
 
 func environmentOrder(name string) int {
