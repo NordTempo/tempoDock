@@ -117,6 +117,8 @@ function shapeOf(path: string): {
   title?: string;
   /** The names a PathBar shows, inside a project. */
   names?: [string, ...string[]];
+  /** Whether it is a project's Services, one environment open or none. */
+  services?: boolean;
   service?: {
     org: string;
     project: string;
@@ -131,9 +133,11 @@ function shapeOf(path: string): {
   if (second === "settings" && third)
     return { title: settingsTitles[third] ?? area };
   if (area) return !third ? { title: area } : {};
-  if (!third) return { names: [second] };
-  if (third === "compare" || third === "settings") return { names: [second] };
-  if (!fourth) return { names: [second, third] };
+  if (!third || !fourth)
+    return {
+      names: [second],
+      services: third !== "compare" && third !== "settings",
+    };
   return {
     names: [second, fourth, third],
     service: { org, project: second, environment: third, service: fourth },
@@ -151,8 +155,11 @@ const pendingTabs = serviceTabs.filter(({ label }) => label !== "Data");
  */
 export function PagePending() {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const activity = useRouterState({
+    select: (s) => "tab" in s.location.search,
+  });
   const [org = ""] = path.split("/").filter(Boolean);
-  const { title, names, service } = shapeOf(path);
+  const { title, names, services, service } = shapeOf(path);
   return (
     <div aria-busy="true" className="flex flex-1 flex-col">
       {names ? (
@@ -170,9 +177,18 @@ export function PagePending() {
                 <Link
                   to="/$org/$project"
                   params={{ org, project: names[0] }}
-                  activeOptions={{ exact: names.length < 2 }}
+                  activeOptions={{ exact: true }}
+                  aria-current={services && !activity ? "page" : undefined}
                 >
                   Services
+                </Link>
+                <Link
+                  to="/$org/$project"
+                  params={{ org, project: names[0] }}
+                  search={{ tab: "activity" }}
+                  activeOptions={{ exact: true }}
+                >
+                  Activity
                 </Link>
                 <Link
                   to="/$org/$project/settings"

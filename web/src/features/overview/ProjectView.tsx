@@ -10,8 +10,8 @@ import { ProjectHeader, type ProjectPage } from "./ProjectHeader";
 
 /**
  * A live project's page: the shared header, then every environment with
- * its services, or the project's activity. Settings and Compare are their own routes under
- * the same header.
+ * its services, or the project's activity. Settings and Compare are their
+ * own routes under the same header.
  */
 export function ProjectView({
   project,
