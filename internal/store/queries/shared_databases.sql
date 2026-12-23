@@ -30,6 +30,29 @@ JOIN services ON services.id = shared_databases.service_id
 WHERE database_connections.environment_id = +?
 ORDER BY database_connections.id;
 
+-- name: ListProjectConnections :many
+-- A project's connections to shared databases, with the project and
+-- environment each one's server is in.
+SELECT sqlc.embed(database_connections), shared_databases.name AS data, projects.name AS server_project, environments.name AS server_environment
+FROM environments AS mine
+JOIN database_connections ON database_connections.environment_id = mine.id
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+JOIN services ON services.id = shared_databases.service_id
+JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
+WHERE mine.project_id = +?
+ORDER BY database_connections.id;
+
+-- name: ListConnectedProjects :many
+-- Which environments the organization's shared databases are used by.
+SELECT shared_databases.service_id, sqlc.embed(environments), sqlc.embed(projects)
+FROM projects
+JOIN environments ON environments.project_id = projects.id
+JOIN database_connections ON database_connections.environment_id = environments.id
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+WHERE projects.org_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
+ORDER BY projects.name;
+
 -- name: CreateDatabaseConnection :one
 INSERT INTO database_connections (database_id, environment_id, name, host, access, login, password, connection_limit, created_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

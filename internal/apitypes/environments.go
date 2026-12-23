@@ -24,3 +24,13 @@ type EnvironmentDeleted struct {
 	Previews    int      `json:"previews" doc:"Closed preview environments cloned from it, deleted with it"`
 	Notes       []string `json:"notes,omitempty" doc:"What stays: backups in restic repositories (with the tags that find them), containers on a server that couldn't be reached, and analytics events when the analytics store couldn't be reached"`
 }
+
+// EnvironmentOverview is one environment with its services.
+type EnvironmentOverview struct {
+	Environment Environment `json:"environment"`
+	// PendingChanges counts all staged changes in the environment.
+	PendingChanges int               `json:"pending_changes"`
+	Services       []ServiceOverview `json:"services"`
+	// Databases are the shared databases it is connected to.
+	Databases []ConnectedDatabase `json:"databases"`
+}

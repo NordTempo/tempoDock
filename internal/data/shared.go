@@ -12,6 +12,15 @@ type Sharer interface {
 	// database is a SharedDatabaseError and doesn't stop the others; all of
 	// them come joined.
 	Share(ctx context.Context, t Target, owner Credentials, plan []SharedDatabase) error
+	// SharedUsage reads what t's databases and logins take, as owner.
+	SharedUsage(ctx context.Context, t Target, owner Credentials) (SharedUsage, error)
+}
+
+// SharedUsage is what a shared server's databases take, by name, and how
+// many connections each login has open.
+type SharedUsage struct {
+	Bytes map[string]int64
+	Open  map[string]int
 }
 
 // SharedDatabaseError is what failed for one database of a shared server,

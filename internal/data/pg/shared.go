@@ -126,6 +126,37 @@ LEFT JOIN pg_stat_activity a ON a.pid = b.pid LEFT JOIN pg_roles r ON r.oid = a.
 	return err
 }
 
+// SharedUsage implements data.Sharer.
+func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Credentials) (data.SharedUsage, error) {
+	pg, err := e.sharedConn(ctx, t, owner)
+	if err != nil {
+		return data.SharedUsage{}, err
+	}
+	defer func() { _ = pg.Close(context.Background()) }()
+	bytes, err := counts[int64](ctx, pg, "SELECT datname::text, pg_database_size(oid) FROM pg_database WHERE datname NOT IN ('template0', 'template1')")
+	if err != nil {
+		return data.SharedUsage{}, err
+	}
+	open, err := counts[int](ctx, pg, "SELECT usename::text, count(*) FROM pg_stat_activity WHERE usename IS NOT NULL GROUP BY usename")
+	return data.SharedUsage{Bytes: bytes, Open: open}, err
+}
+
+// counts reads rows of a name and its number.
+func counts[N int | int64](ctx context.Context, pg *pgx.Conn, sql string) (map[string]N, error) {
+	rows, err := pg.Query(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]N{}
+	var name string
+	var n N
+	_, err = pgx.ForEachRow(rows, []any{&name, &n}, func() error {
+		out[name] = n
+		return nil
+	})
+	return out, err
+}
+
 func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
 
 // sharedSettings stand over a database's own settings, which the project it

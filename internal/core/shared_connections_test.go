@@ -31,6 +31,19 @@ func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials
 	return nil
 }
 
+func (e *shareEngine) SharedUsage(_ context.Context, t data.Target, _ data.Credentials) (data.SharedUsage, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	usage := data.SharedUsage{Bytes: map[string]int64{}, Open: map[string]int{}}
+	for i, d := range e.plan[t.ServiceID] {
+		usage.Bytes[d.Name] = int64(i+1) << 20
+		for _, l := range d.Logins {
+			usage.Open[l.User] = i + 1
+		}
+	}
+	return usage, e.err
+}
+
 func (e *shareEngine) fail(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -153,6 +166,26 @@ func TestConnectProjectsToASharedDatabase(t *testing.T) {
 	}
 	if len(sd.Connections) != 3 || sd.ConnectionsLeft != 100-10-10-3-10 || sd.Trouble != "" {
 		t.Errorf("shared database: %+v", sd)
+	}
+
+	// Its own data has a size; what it only reads is the other project's.
+	if own, read := sd.Connections[0], sd.Connections[1]; own.SizeBytes == nil || *own.OpenConnections != 2 || read.SizeBytes != nil || *read.OpenConnections != 2 {
+		t.Errorf("usage: %+v, %+v", own, read)
+	}
+	all, err := h.c.ListDatabases(h.ctx, testSystem)
+	if err != nil || len(all) != 1 || !slices.Equal(all[0].Projects, []string{"docs", "ledger"}) {
+		t.Errorf("listed: %+v, %v", all, err)
+	}
+	view, err := h.c.Overview(h.ctx, testSystem, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := view.Environments[0].Databases; len(in) != 2 || in[0].Database != "main" || in[0].Data != "ledger" || in[0].Access != apitypes.DatabaseRead || in[1].Name != "main-docs" {
+		t.Errorf("docs is connected to %+v", in)
+	}
+	links, err := h.c.ServiceLinks(h.ctx, testSystem, docs.Env())
+	if err != nil || len(links) != 2 || links[0].From != "web" || links[0].To != "main" || !slices.Equal(links[0].Variables, []string{"LEDGER_URL"}) {
+		t.Errorf("docs' links: %+v, %v", links, err)
 	}
 
 	// A restarted database comes back in every network, with every login.
@@ -331,6 +364,17 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 	}
 	if conn := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger"}); conn.Access != apitypes.DatabaseOwner {
 		t.Errorf("access to a database nobody owns: %s", conn.Access)
+	}
+
+	// Without its last service a shared database is an archived project.
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if svc, err := h.c.ArchiveService(h.ctx, testSystem, h.db); err != nil || svc.ArchivedAt == nil {
+		t.Fatalf("archive the service: %+v, %v", svc, err)
+	}
+	if p, err := h.c.GetProject(h.ctx, testSystem, "main"); err != nil || p.ArchivedAt == nil {
+		t.Errorf("its project: %+v, %v", p, err)
 	}
 }
 

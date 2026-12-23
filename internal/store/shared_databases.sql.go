@@ -96,6 +96,75 @@ func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) erro
 	return err
 }
 
+const listConnectedProjects = `-- name: ListConnectedProjects :many
+SELECT shared_databases.service_id, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
+FROM projects
+JOIN environments ON environments.project_id = projects.id
+JOIN database_connections ON database_connections.environment_id = environments.id
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+WHERE projects.org_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
+ORDER BY projects.name
+`
+
+type ListConnectedProjectsRow struct {
+	ServiceID   int64
+	Environment Environment
+	Project     Project
+}
+
+// Which environments the organization's shared databases are used by.
+func (q *Queries) ListConnectedProjects(ctx context.Context, orgID int64) ([]ListConnectedProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConnectedProjects, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListConnectedProjectsRow
+	for rows.Next() {
+		var i ListConnectedProjectsRow
+		if err := rows.Scan(
+			&i.ServiceID,
+			&i.Environment.ID,
+			&i.Environment.ProjectID,
+			&i.Environment.Name,
+			&i.Environment.ServerID,
+			&i.Environment.CreatedAt,
+			&i.Environment.Network,
+			&i.Environment.ApplyError,
+			&i.Environment.Kind,
+			&i.Environment.LockedAt,
+			&i.Environment.LockedBy,
+			&i.Environment.LockReason,
+			&i.Environment.OpenUntil,
+			&i.Environment.ArchivedAt,
+			&i.Environment.SleepAfterMinutes,
+			&i.Environment.AsleepAt,
+			&i.Environment.SleptBy,
+			&i.Environment.FreedBytes,
+			&i.Environment.WokeAt,
+			&i.Environment.WokeBy,
+			&i.Environment.Preview,
+			&i.Environment.LockPeople,
+			&i.Project.ID,
+			&i.Project.OrgID,
+			&i.Project.Name,
+			&i.Project.CreatedAt,
+			&i.Project.ArchivedAt,
+			&i.Project.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDatabaseConnections = `-- name: ListDatabaseConnections :many
 SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
 FROM shared_databases
@@ -249,6 +318,65 @@ func (q *Queries) ListEnvironmentConnections(ctx context.Context, environmentID 
 			&i.Service.SecurityHeaders,
 			&i.Service.Template,
 			&i.Service.Database,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectConnections = `-- name: ListProjectConnections :many
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, projects.name AS server_project, environments.name AS server_environment
+FROM environments AS mine
+JOIN database_connections ON database_connections.environment_id = mine.id
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+JOIN services ON services.id = shared_databases.service_id
+JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
+WHERE mine.project_id = +?
+ORDER BY database_connections.id
+`
+
+type ListProjectConnectionsRow struct {
+	DatabaseConnection DatabaseConnection
+	Data               string
+	ServerProject      string
+	ServerEnvironment  string
+}
+
+// A project's connections to shared databases, with the project and
+// environment each one's server is in.
+func (q *Queries) ListProjectConnections(ctx context.Context, projectID int64) ([]ListProjectConnectionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectConnections, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectConnectionsRow
+	for rows.Next() {
+		var i ListProjectConnectionsRow
+		if err := rows.Scan(
+			&i.DatabaseConnection.ID,
+			&i.DatabaseConnection.DatabaseID,
+			&i.DatabaseConnection.EnvironmentID,
+			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
+			&i.DatabaseConnection.Access,
+			&i.DatabaseConnection.Login,
+			&i.DatabaseConnection.Password,
+			&i.DatabaseConnection.ConnectionLimit,
+			&i.DatabaseConnection.CreatedAt,
+			&i.DatabaseConnection.CreatedBy,
+			&i.Data,
+			&i.ServerProject,
+			&i.ServerEnvironment,
 		); err != nil {
 			return nil, err
 		}

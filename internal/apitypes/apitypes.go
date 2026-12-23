@@ -1265,14 +1265,6 @@ type ProjectOverview struct {
 	Environments []EnvironmentOverview `json:"environments"`
 }
 
-// EnvironmentOverview is one environment with its services.
-type EnvironmentOverview struct {
-	Environment Environment `json:"environment"`
-	// PendingChanges counts all staged changes in the environment.
-	PendingChanges int               `json:"pending_changes"`
-	Services       []ServiceOverview `json:"services"`
-}
-
 // ServiceOverview is one service with its live state.
 type ServiceOverview struct {
 	Service       Service         `json:"service"`

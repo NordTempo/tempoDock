@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
@@ -452,6 +453,7 @@ func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment st
 	if err != nil {
 		return out, err
 	}
+	c.addUsage(ctx, ss, conns)
 	out = apitypes.SharedDatabase{
 		Name: name, Environment: ss.env.Name, EnvironmentKind: apitypes.EnvironmentKind(ss.env.Kind),
 		Connections: conns, Hidden: len(all) - len(conns), Unused: []string{},
@@ -466,6 +468,51 @@ func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment st
 		out.Trouble = err.Error()
 	}
 	return out, nil
+}
+
+// lastDatabase says whether ss is a shared database in the only
+// environment it has left.
+func (c *Core) lastDatabase(ctx context.Context, ss svcScope) (bool, error) {
+	if ss.project.Kind != string(apitypes.ProjectDatabase) || ss.svc.ArchivedAt != nil {
+		return false, nil
+	}
+	svcs, err := c.store.ListProjectServices(ctx, ss.project.ID)
+	return !slices.ContainsFunc(svcs, func(s store.Service) bool { return s.ArchivedAt == nil && s.ID != ss.svc.ID }), err
+}
+
+// archiveSharedDatabase archives a shared database with its project, which
+// lists it among the archived projects.
+func (c *Core) archiveSharedDatabase(ctx context.Context, a Actor, ss svcScope) (apitypes.Service, error) {
+	p, err := c.ArchiveProject(ctx, a, ss.project.Name)
+	if err != nil {
+		return apitypes.Service{}, err
+	}
+	if ss, err = c.scopeOf(ctx, ss.svc.ID); err != nil {
+		return apitypes.Service{}, err
+	}
+	svc, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
+	svc.ArchiveNotes = p.ArchiveNotes
+	return svc, err
+}
+
+// addUsage puts what the server says of each connection in conns, and
+// leaves them as they are when it doesn't answer soon.
+func (c *Core) addUsage(ctx context.Context, ss svcScope, conns []apitypes.DatabaseConnection) {
+	if len(conns) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	usage, err := c.shared.Usage(ctx, ss.public())
+	if err != nil {
+		return
+	}
+	for i := range conns {
+		conns[i].OpenConnections = new(usage.Open[conns[i].Login])
+		if size, ok := usage.Bytes[conns[i].Data]; ok && conns[i].Access == apitypes.DatabaseOwner {
+			conns[i].SizeBytes = &size
+		}
+	}
 }
 
 // databaseConnections are a shared database's connections of the projects

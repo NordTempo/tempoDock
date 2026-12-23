@@ -112,6 +112,19 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		movingTo[m.EnvironmentID] = m.ToServerID
 	}
 
+	conns, err := c.store.ListProjectConnections(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
+	connected := map[int64][]apitypes.ConnectedDatabase{}
+	for _, conn := range conns {
+		d := conn.DatabaseConnection
+		connected[d.EnvironmentID] = append(connected[d.EnvironmentID], apitypes.ConnectedDatabase{
+			Name: d.Name, Database: conn.ServerProject, Environment: conn.ServerEnvironment, Data: conn.Data,
+			Access: apitypes.DatabaseAccess(d.Access), CreatedAt: d.CreatedAt,
+		})
+	}
+
 	for _, e := range envs {
 		if !a.canSee(p.OrgID, p.ID, e.ID) {
 			continue
@@ -131,7 +144,8 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		}
 		eo := apitypes.EnvironmentOverview{
 			Environment: env, PendingChanges: pending.Count,
-			Services: make([]apitypes.ServiceOverview, 0, len(svcsByEnv[e.ID])),
+			Services:  make([]apitypes.ServiceOverview, 0, len(svcsByEnv[e.ID])),
+			Databases: append([]apitypes.ConnectedDatabase{}, connected[e.ID]...),
 		}
 		for _, s := range svcsByEnv[e.ID] {
 			ss := svcScope{es, s}
@@ -381,6 +395,16 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 	if err != nil {
 		return nil, err
 	}
+	connected, err := c.store.ListConnectedProjects(ctx, a.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	projects := map[int64][]string{}
+	for _, r := range connected {
+		if name := r.Project.Name; a.canSee(a.OrgID, r.Project.ID, r.Environment.ID) && !slices.Contains(projects[r.ServiceID], name) {
+			projects[r.ServiceID] = append(projects[r.ServiceID], name)
+		}
+	}
 	for _, r := range rows {
 		srv := servers[r.Environment.ServerID]
 		s := c.serviceOf(svcScope{envScope{r.Project, r.Environment}, r.Service}, c.linkOfServer(a, srv), apitypes.PendingChanges{}, r.ActiveRelease, true)
@@ -392,6 +416,7 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 			Service: s.Name, Engine: s.DataEngine, Template: s.Template, Server: a.serverName(srv.Name),
 			Status: s.Status, ActiveRelease: s.ActiveRelease, StoppedAt: s.StoppedAt, Usage: s.Usage,
 			Shared: r.Project.Kind == string(apitypes.ProjectDatabase), EffectiveLimits: s.EffectiveLimits, UsedBy: usedBy[r.Environment.ID][s.Name],
+			Projects: projects[r.Service.ID],
 		}
 		if db.UsedBy == nil {
 			db.UsedBy = []string{}

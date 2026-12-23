@@ -81,7 +81,8 @@ func (c *Core) ListVariables(ctx context.Context, a Actor, ref EnvRef, service s
 	return out, nil
 }
 
-// ServiceLinks says which services of an environment point at which, read
+// ServiceLinks says which services of an environment point at which, and at
+// which of its connections to shared databases, read
 // from the live variables (links.Find). It names services and
 // variables and never tells a value. Scope: read, as listing variables.
 func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitypes.ServiceLink, error) {
@@ -105,7 +106,15 @@ func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitype
 	if err != nil {
 		return nil, err
 	}
-	return c.findLinks(svcs, domains, paths, rows)
+	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	shared := make([]string, len(conns))
+	for i, conn := range conns {
+		shared[i] = conn.DatabaseConnection.Name
+	}
+	return c.findLinks(svcs, domains, paths, rows, shared...)
 }
 
 func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, paths []store.ListProjectDomainPathsRow, rows []store.Variable, connections ...string) ([]apitypes.ServiceLink, error) {

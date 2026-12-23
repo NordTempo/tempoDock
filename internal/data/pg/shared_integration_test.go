@@ -128,6 +128,10 @@ func TestShare(t *testing.T) {
 		t.Fatal("a third connection with a limit of 2")
 	}
 
+	if usage, err := e.SharedUsage(ctx, server, serverOwner); err != nil || usage.Open["ledger_1"] != 2 || usage.Bytes["ledger"] < 1<<20 || usage.Bytes["in-box"] < 1<<20 {
+		t.Fatalf("usage: %+v, %v", usage, err)
+	}
+
 	// Two more projects on ledger's tables: one reads, one changes rows.
 	first.Logins = append(first.Logins, reader, writer)
 	share(first, second)

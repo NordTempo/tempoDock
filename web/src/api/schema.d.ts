@@ -9508,6 +9508,20 @@ export interface components {
             url?: string;
             user?: string;
         };
+        ConnectedDatabase: {
+            /** @enum {string} */
+            access: "owner" | "write" | "read";
+            /** Format: date-time */
+            created_at: string;
+            /** @description The database inside it that this environment uses */
+            data: string;
+            /** @description The shared database */
+            database: string;
+            /** @description The shared database's environment */
+            environment: string;
+            /** @description What the environment's services call it: ${{name.DATABASE_URL}} */
+            name: string;
+        };
         ContainerPort: {
             /** Format: int64 */
             container_port: number;
@@ -10434,11 +10448,21 @@ export interface components {
             login: string;
             /** @description What the project's services call it: ${{name.DATABASE_URL}} */
             name: string;
+            /**
+             * Format: int64
+             * @description How many it has open now; absent while the database can't be asked
+             */
+            open_connections?: number;
             /** @description The project whose data it is, when that is another one */
             owner?: string;
             project: string;
             /** @description The services whose variables use it */
             services: string[] | null;
+            /**
+             * Format: int64
+             * @description How much its own data takes; absent for another project's, and while the database can't be asked
+             */
+            size_bytes?: number;
         };
         DatabaseDisconnected: {
             /** @description What is left to do */
@@ -11066,6 +11090,7 @@ export interface components {
             to: string;
         };
         EnvironmentOverview: {
+            databases: components["schemas"]["ConnectedDatabase"][] | null;
             environment: components["schemas"]["Environment"];
             /** Format: int64 */
             pending_changes: number;
@@ -12316,6 +12341,8 @@ export interface components {
             environment_kind: "production" | "non_production";
             memory_from_default: boolean;
             project: string;
+            /** @description The projects connected to a shared one, of those you can see */
+            projects?: string[] | null;
             /** @description The server it runs on, for those who may see servers */
             server?: string;
             service: string;
