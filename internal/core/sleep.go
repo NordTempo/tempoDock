@@ -28,7 +28,7 @@ import (
 // environments had requests and puts the ones idle for long enough to
 // sleep, after asking Caddy whether requests (websockets, streams) are
 // still open. environments.asleep_at is the target state: set before
-// anything stops and cleared once every service is back, so recovery
+// anything stops and cleared once every service is back or failed, so recovery
 // converges to it after a crash (settleSleep).
 //
 // While an environment is asleep its routes carry a wake check
@@ -465,12 +465,65 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	if es.env, err = c.store.GetEnvironment(ctx, env.ID); err != nil {
 		return err
 	}
+	c.followWoken(ctx, rt, env.ID)
 	if err := c.applyRoutes(ctx, env.ServerID); err != nil {
 		c.log.Error("apply routes after wake", "environment", es.String(), "err", err)
 	}
 	c.endOpState(es.env.ID)
 	c.publishSleep(es, apitypes.SleepAwake)
 	return nil
+}
+
+// followWoken takes over from a wake: each service shows as its container
+// is, and its health is handled, since container events don't count while an
+// environment sleeps or wakes (followsRelease). They count again by now, so
+// a service whose status changes meanwhile is read again.
+func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
+	rows, err := c.store.ListEnvironmentServiceReleases(ctx, envID)
+	if err != nil {
+		c.log.Error("wake: follow the services", "environment", envID, "err", err)
+		return
+	}
+	for _, r := range rows {
+		for changed := true; changed; {
+			changed = c.followWokenService(ctx, rt, r.ServiceID)
+		}
+	}
+}
+
+func (c *Core) followWokenService(ctx context.Context, rt node.Runtime, serviceID int64) (changed bool) {
+	since := c.statusClock()
+	ss, err := c.scopeOf(ctx, serviceID)
+	if err != nil {
+		return false
+	}
+	rel, err := c.store.GetActiveRelease(ctx, serviceID)
+	if err != nil || !followsRelease(rel, ss) {
+		return false
+	}
+	ct, err := rt.Inspect(ctx, rel.ContainerID)
+	if err != nil && !errors.Is(err, node.ErrNotFound) && c.getStatus(serviceID).State != apitypes.ServiceAsleep {
+		c.log.Warn("wake: inspect container", "service", ss.String(), "err", err)
+		return false
+	}
+	serves := err == nil && !movedPort(rel, ct)
+	s := apitypes.ServiceStatus{State: apitypes.ServiceNone}
+	if serves {
+		s = c.containerStatus(ss, rel, ct)
+	}
+	if !c.changeStatusSince(ss, since, func(cur *apitypes.ServiceStatus) { *cur = s }) {
+		return true
+	}
+	if serves {
+		c.catchUpHealth(ss, ct)
+	}
+	return false
+}
+
+// movedPort reports whether ct came back on another host port than the one
+// its release's routes go to.
+func movedPort(rel store.Release, ct node.Container) bool {
+	return rel.HostPort != 0 && ct.State == node.StateRunning && ct.HostPort != int(rel.HostPort)
 }
 
 func (c *Core) endOpState(envID int64) {
@@ -491,19 +544,16 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 		}
 	}
 	if err != nil {
-		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
 	}
 	ct, err := rt.Inspect(ctx, rel.ContainerID)
-	if err == nil && rel.HostPort != 0 && ct.HostPort != int(rel.HostPort) {
-
+	if err == nil && movedPort(rel, ct) {
 		err = fmt.Errorf("its container came back on port %d instead of %d; redeploy it", ct.HostPort, rel.HostPort)
 	}
 	if err == nil {
 		err = rt.HealthCheck(ctx, ct, cfg.HealthCheck(healthGrace))
 	}
 	if err != nil {
-		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})

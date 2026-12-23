@@ -128,7 +128,8 @@ func (c *Core) changeStatusSince(ss svcScope, since uint64, fn func(*apitypes.Se
 	}
 	t := now()
 	s.UpdatedAt = &t
-	c.status[ss.svc.ID] = storedStatus{s, cur.set}
+	c.statusSets++
+	c.status[ss.svc.ID] = storedStatus{s, c.statusSets}
 	c.statusMu.Unlock()
 	c.publish(ss, apitypes.Event{Type: apitypes.EventServiceStatus, ServiceStatus: &s})
 	return true
@@ -588,6 +589,15 @@ func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Releas
 	return c.restartRelease(ctx, ss, active)
 }
 
+func (c *Core) containerStatus(ss svcScope, rel store.Release, ct node.Container) apitypes.ServiceStatus {
+	s := statusOf(ct)
+	if s.OOMKilled {
+		s.MemoryLimitMB = c.memoryLimitMB(rel)
+	}
+	s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
+	return s
+}
+
 func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runtime, report bool) error {
 	ctrs, err := rt.List(ctx)
 	if err != nil {
@@ -629,16 +639,8 @@ func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runt
 			}
 			continue
 		}
-		s := statusOf(ct)
-		if s.OOMKilled {
-			s.MemoryLimitMB = c.memoryLimitMB(r)
-		}
-		s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
-		if s.Health == apitypes.HealthUnhealthy && ct.State == node.StateRunning {
-
-			c.onHealth(ss, ct.ID, ct.Health, time.Now())
-		}
-		c.setStatus(ss, s)
+		c.setStatus(ss, c.containerStatus(ss, r, ct))
+		c.catchUpHealth(ss, ct)
 	}
 	if !report {
 		return nil
