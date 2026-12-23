@@ -1,4 +1,9 @@
-import type { Domain, ServiceLink, ServiceView } from "../../data/types";
+import type {
+  ConnectedDatabase,
+  Domain,
+  ServiceLink,
+  ServiceView,
+} from "../../data/types";
 
 /** Pixels from one row of the drawing to the next. */
 export const rowHeight = 34;
@@ -10,14 +15,20 @@ export const mostRows = 8;
 const mostShared = 3;
 
 /**
- * A row beside a service: another one with the variables between them, a
- * domain, or the count of the rest.
+ * A row beside a service: another one, or a shared database, with the
+ * variables between them, a domain, or the count of the rest.
  */
 export type Around =
   | {
       kind: "service";
       key: string;
       service: ServiceView;
+      variables: readonly string[];
+    }
+  | {
+      kind: "database";
+      key: string;
+      database: ConnectedDatabase;
       variables: readonly string[];
     }
   | { kind: "domain"; key: string; domain: Domain }
@@ -58,22 +69,22 @@ export function around(
   view: Pick<ServiceView, "service" | "domains">,
   services: readonly ServiceView[],
   links: readonly ServiceLink[],
+  databases: readonly ConnectedDatabase[] = [],
 ): { left: Side; right: Side; shared: string } {
   const { name } = view.service;
   const beside = (end: "from" | "to") =>
     links.flatMap((l): Around[] => {
       const other = end === "from" ? l.from : l.to;
       if ((end === "from" ? l.to : l.from) !== name) return [];
+      const variables = l.variables ?? [];
       const service = services.find((s) => s.service.name === other);
-      return service
-        ? [
-            {
-              kind: "service",
-              key: `service ${other}`,
-              service,
-              variables: l.variables ?? [],
-            },
-          ]
+      if (service)
+        return [
+          { kind: "service", key: `service ${other}`, service, variables },
+        ];
+      const database = databases.find((d) => d.name === other);
+      return database
+        ? [{ kind: "database", key: `database ${other}`, database, variables }]
         : [];
     });
   const shared = links

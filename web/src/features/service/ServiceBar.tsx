@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   serviceRef as refOf,
   useEnvironment,
+  useIsSharedDatabase,
   useProjectOverview,
   useService,
   useWhyNot,
@@ -85,11 +86,15 @@ export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/** Project / service / environment. The name of the service is the page's heading. */
+/**
+ * Project / service / environment, or Databases / name / environment for a
+ * shared one. The name of the service is the page's heading.
+ */
 function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const place = useServicePlace();
   const view = useService(ref);
+  const shared = useIsSharedDatabase(ref.project);
   const { services } = useEnvironment(ref);
   const state = serviceState(view);
   const serving = view.service.active_release;
@@ -110,18 +115,29 @@ function ServicePath({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     ?.environment.preview;
   return (
     <>
-      <span className="flex min-w-0 items-center">
+      {shared ? (
         <Link
-          to="/$org/$project/$environment"
-          params={{ org, project: ref.project, environment: ref.environment }}
-          activeOptions={{ exact: true }}
-          title={`Open ${ref.project}`}
-          className="max-w-[20ch] truncate hover:underline"
+          to="/$org/databases"
+          params={{ org }}
+          search={{ environment: ref.environment }}
+          className="mr-1.5 hover:underline"
         >
-          {ref.project}
+          Databases
         </Link>
-        <ProjectSwitch project={ref.project} />
-      </span>
+      ) : (
+        <span className="flex min-w-0 items-center">
+          <Link
+            to="/$org/$project/$environment"
+            params={{ org, project: ref.project, environment: ref.environment }}
+            activeOptions={{ exact: true }}
+            title={`Open ${ref.project}`}
+            className="max-w-[20ch] truncate hover:underline"
+          >
+            {ref.project}
+          </Link>
+          <ProjectSwitch project={ref.project} />
+        </span>
+      )}
       <Slash />
       <span className="flex min-w-0 items-center">
         {fine && (

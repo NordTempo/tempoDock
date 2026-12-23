@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   Link,
   useMatches,
@@ -6,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useLogout } from "../data/mutations";
-import { useOrgs, useSeesPlatform, useSession } from "../data/queries";
+import { queries, useOrgs, useSeesPlatform, useSession } from "../data/queries";
 import type { Org } from "../data/types";
 import {
   type Alert,
@@ -26,7 +27,7 @@ import { useUpdateNote } from "../features/update/data";
 import { Icon, type IconName } from "../ui/icons";
 import { Menu, menuItem } from "../ui/kit";
 import { modKey } from "./keys";
-import { useOrg } from "./location";
+import { useCurrentContext, useOrg } from "./location";
 import { usePalette } from "./palette";
 
 /**
@@ -92,11 +93,13 @@ export const columnClass =
   "flex flex-col gap-0.5 border-b border-line bg-side px-2.5 py-3 *:shrink-0 lg:sticky lg:top-(--shell-top) lg:z-20 lg:h-[calc(100vh-var(--shell-top))] lg:w-[224px] lg:flex-none lg:overflow-y-auto lg:border-r lg:border-b-0";
 
 /**
- * Whether the page is in Projects: the Projects page (`/$org`) or any
- * page inside a project. Those mark Projects in the navigation.
+ * The view a project's page is in, which the navigation marks: Databases
+ * for a shared database's, else Projects, as for the Projects page
+ * (`/$org`). Undefined on the organization's other pages.
  */
-const useInProjects = () =>
-  useMatches({
+function useTreeView(): "/$org" | "/$org/databases" | undefined {
+  const { project = "" } = useCurrentContext();
+  const inProjects = useMatches({
     select: (ms) =>
       ms.some(
         (m) =>
@@ -104,6 +107,14 @@ const useInProjects = () =>
           m.routeId.startsWith("/_app/$org/$project"),
       ),
   });
+  const { data: shared } = useQuery({
+    ...queries.overview(project),
+    enabled: inProjects && !!project,
+    select: (o) => o.project.kind === "database",
+  });
+  if (!inProjects) return undefined;
+  return shared ? "/$org/databases" : "/$org";
+}
 
 /**
  * The organization's menu, the same on every page: the switcher, its
@@ -147,13 +158,13 @@ type OrgPage = (typeof orgViews)[number][0] | "/$org/inbox" | "/$org/settings";
 /** What a link to one of the organization's pages needs. */
 function useOrgLink(to: OrgPage) {
   const org = useOrg();
-  const inProjects = useInProjects();
+  const view = useTreeView();
   return {
     to,
     params: { org },
     search: { project: undefined },
     activeOptions: { exact: to === "/$org", includeSearch: false },
-    ...(to === "/$org" && inProjects && { "aria-current": "page" as const }),
+    ...(to === view && { "aria-current": "page" as const }),
   };
 }
 
@@ -230,10 +241,10 @@ function ViewsMenu() {
   const org = useOrg();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const inProjects = useInProjects();
+  const tree = useTreeView();
   const view = path.split("/")[2];
   const here = orgViews.find(([to]) =>
-    to === "/$org" ? inProjects : view === to.split("/")[2],
+    tree ? to === tree : view === to.split("/")[2],
   )?.[1];
   return (
     <Menu

@@ -19,9 +19,11 @@ In the UI: **New service › Template**, under Databases. Apps that need a
 database bring their own from a [template](templates.md).
 
 **Databases** in the left menu lists every database of the organization
-that you can see, one environment at a time: its type, the services that
-use it, its memory, its latest backup and its server. A backup that
-failed is marked, on the environment's name too. Databases of pull
+that you can see, one environment at a time: first the [shared
+ones](#a-database-several-projects-can-use) with their projects, then
+those in one project with the services that use them, each with its type,
+memory, latest backup and server. A backup that failed or left a database
+out is marked, on the environment's name too. Databases of pull
 request previews are left out. `dock db list` prints the same
 (`-e staging` for one environment).
 
@@ -102,7 +104,7 @@ holds nothing else, listed under **Databases** and not under Projects:
 `dock logs -p main -s main` and every other command work on it. It has
 room for 100 connections.
 
-Then connect projects to it:
+In the UI: **Databases › Add database**. Then connect projects to it:
 
 ```sh
 dock db connect main -p docs -s web                 # a database of its own
@@ -111,6 +113,11 @@ dock db connect main -p stats -s web --data docs \
 dock db connections main                            # who is connected
 dock db disconnect main -p stats
 ```
+
+In the UI: **Connect project** on the database's page, which lists its
+projects, or **New › Database** in the project. **Database** is a new one
+of the project's own or one that is there; **More settings** has the
+rest.
 
 - Each project gets its own login. By default it also gets a database of
   its own, which no other project's login opens. The names of the

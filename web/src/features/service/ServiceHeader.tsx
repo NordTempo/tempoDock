@@ -13,6 +13,7 @@ import {
   useDeployBlock,
   useEnvironment,
   useIsAdmin,
+  useIsSharedDatabase,
   useReleases,
   useService,
   useWhyNot,
@@ -44,6 +45,7 @@ import {
   stepPhrase,
 } from "../../ui/status";
 import { ConnectHint } from "../connect/ConnectHint";
+import { openCreate } from "../create/open";
 import { openDeploy } from "../deploy/start";
 import { treeURL, useGitSource } from "../git/api";
 import { sleepCli, useWakeEnvironment } from "../overview/EnvironmentSleep";
@@ -410,6 +412,13 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const releases = useReleases(ref);
   const denied = useWhyNot("deploy", ref);
   const mayDeploy = denied === undefined;
+  const sharing = useIsSharedDatabase(ref.project) && isAdmin;
+  const connectProject = () =>
+    openCreate({
+      kind: "connect",
+      database: ref.project,
+      environment: ref.environment,
+    });
   const waiting = useChanges(ref).count > 0;
   const restart = useRestartService();
   const client = useQueryClient();
@@ -493,6 +502,9 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const canStart = !busy && !start.isPending;
 
   const shortcuts: Shortcut[] = [
+    ...(sharing
+      ? [{ key: "n", label: "connect project", run: connectProject }]
+      : []),
     {
       key: "d",
       label: "deploy",
@@ -644,6 +656,15 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       <div className={actionRow}>
         {asking}
         {wakeButton}
+        {sharing && (
+          <Act
+            primary={!waiting && !stopped}
+            cli={`dock db connect ${ref.project} -p <project>`}
+            onClick={connectProject}
+          >
+            Connect project <kbd>N</kbd>
+          </Act>
+        )}
         {stopped ? (
           <Act
             primary={!waiting}
@@ -670,7 +691,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <CancelDeploy serviceRef={ref} number={deploying.number} shortcut />
         )}
         <Act
-          primary={!waiting && !stopped}
+          primary={!waiting && !stopped && !sharing}
           cli={`dock deploy [dir | --image ${service.image || "<image>"}] ${flags}`}
           disabled={!canDeploy}
           title={

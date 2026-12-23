@@ -1,4 +1,6 @@
 import { Dialog } from "../../ui/Dialog";
+import { AddDatabase } from "../databases/AddDatabase";
+import { ConnectProject, ConnectToDatabase } from "../databases/Connect";
 import { NewEnvironment } from "./NewEnvironment";
 import { NewOrg } from "./NewOrg";
 import { NewProject } from "./NewProject";
@@ -7,7 +9,8 @@ import type { CreateRequest } from "./open";
 
 /**
  * The create dialog for a request (open.tsx loads this lazily): new
- * organization, project, environment or service, in the shared modal.
+ * organization, project, environment, service or database, in the shared
+ * modal.
  */
 export default function CreateDialog({
   request,
@@ -37,6 +40,18 @@ export default function CreateDialog({
             onClose={onClose}
           />
         </Dialog>
+      );
+    case "database":
+      return (
+        <Dialog title="Add database" onClose={onClose}>
+          <AddDatabase environment={request.environment} onClose={onClose} />
+        </Dialog>
+      );
+    case "connect":
+      return "to" in request ? (
+        <ConnectProject to={request.to} onClose={onClose} />
+      ) : (
+        <ConnectToDatabase {...request} onClose={onClose} />
       );
     case "service":
       return (

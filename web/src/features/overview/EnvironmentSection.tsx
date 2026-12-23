@@ -35,7 +35,7 @@ import {
 import { lockRequestDone, useLockRequested } from "./lockRequest";
 import { Mark } from "./Mark";
 import { ServerLink } from "./Problems";
-import { kindIcon, ServiceRow } from "./ServiceRow";
+import { DatabaseRow, kindIcon, ServiceRow } from "./ServiceRow";
 
 const MovePanel = lazy(() => import("../move/MovePanel"));
 
@@ -404,7 +404,7 @@ function Staged({ view, env }: { view: EnvironmentView; env: EnvRef }) {
 
 /** An open environment's services, or how to get the first one there. */
 function Services({
-  line: { view, name, services },
+  line: { view, name, services, databases },
   small,
   watched,
 }: {
@@ -416,7 +416,7 @@ function Services({
   const canDeploy = useCanDeploy(ref);
   const { data: links = none, error } = useQuery({
     ...queries.serviceLinks(ref),
-    enabled: view.services.length > 1,
+    enabled: view.services.length + view.databases.length > 1,
   });
   if (view.services.length === 0)
     return (
@@ -448,6 +448,13 @@ function Services({
             links={links}
             roomy={small && !view.environment.preview}
             watch={s.view.service.id === watched}
+          />
+        ))}
+        {databases.map((d) => (
+          <DatabaseRow
+            key={d.name}
+            database={d}
+            roomy={small && !view.environment.preview}
           />
         ))}
       </ul>

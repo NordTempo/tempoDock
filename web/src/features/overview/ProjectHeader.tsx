@@ -7,6 +7,7 @@ import { Menu, MoreItem } from "../../ui/kit";
 import { PathBar } from "../../ui/PathBar";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
+import { useNewDatabase } from "../databases/data";
 import { ProjectSwitch } from "./PathCrumbs";
 
 /**
@@ -40,13 +41,10 @@ export function ProjectHeader({
   );
   const target =
     deployable.find((e) => e.environment.name === environment) ?? deployable[0];
-  const newService = target
-    ? () =>
-        openCreate({
-          kind: "service",
-          env: { project, environment: target.environment.name },
-        })
-    : undefined;
+  const env = target && { project, environment: target.environment.name };
+  const newService = env && (() => openCreate({ kind: "service", env }));
+  const databaseIn = useNewDatabase();
+  const newDatabase = env && (() => openCreate(databaseIn(env)));
   const settings = () =>
     navigate({
       to: "/$org/$project/settings",
@@ -121,6 +119,7 @@ export function ProjectHeader({
               project={project}
               target={target?.environment.name}
               newService={newService}
+              newDatabase={newDatabase}
               canNewEnv={canNewEnv}
             />
           </div>
@@ -134,12 +133,15 @@ function NewMenu({
   project,
   target,
   newService,
+  newDatabase,
   canNewEnv,
 }: {
   project: string;
   /** The environment a new service goes in. */
   target: string | undefined;
   newService: (() => void) | undefined;
+  /** One of its own or a shared one. */
+  newDatabase: (() => void) | undefined;
   canNewEnv: boolean;
 }) {
   if (!newService && !canNewEnv) return null;
@@ -160,6 +162,15 @@ function NewMenu({
               cli={`dock service create <name> -p ${project} -e ${target}`}
             >
               Service
+            </MoreItem>
+          )}
+          {newDatabase && (
+            <MoreItem
+              close={close}
+              onClick={newDatabase}
+              cli={`dock service create db --template postgres -p ${project} -e ${target}`}
+            >
+              Database
             </MoreItem>
           )}
           {canNewEnv && (

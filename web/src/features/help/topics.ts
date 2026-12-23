@@ -406,6 +406,16 @@ export const topics: Record<TopicId, Topic> = {
         at: { o: "databases" },
       },
       {
+        what: "Add a database several projects can use",
+        cli: "dock db create main",
+        at: { o: "databases" },
+      },
+      {
+        what: "Connect a project to it (New › Database in the project)",
+        cli: "dock db connect main -p {project} -e {env}",
+        at: { o: "databases" },
+      },
+      {
         what: "Create a database",
         cli: "dock service create db --template postgres -e {env}",
       },

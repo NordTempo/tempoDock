@@ -352,6 +352,49 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees("Nothing waits for you.");
   },
 
+  async "shared-database"(page) {
+    const connections = async () => {
+      const { data } = await api.GET("/api/v1/org/databases/{database}", {
+        params: { path: { database: "flows-db" } },
+      });
+      return data?.connections;
+    };
+    await api.POST("/api/v1/projects", { body: { name: "flows-app" } });
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/services",
+      {
+        params: { path: { project: "flows-app", environment: "production" } },
+        body: { name: "web", image: "nginx:1.28" },
+      },
+    );
+    await open(page, "/acme/databases");
+    await page.click(button(/^Add database/));
+    await page.fill(field("Name"), "flows-db");
+    await page.click(button(/^Add database/, "Add database"));
+    await page.sees("No project uses it yet.");
+    await until("the database runs", async () => {
+      const path = { project: "flows-db", environment: "production" };
+      const [live] = await releases({ ...path, service: "flows-db" });
+      return live?.status === "active";
+    });
+    await page.click(button("Connect project"));
+    await page.choose({ role: "combobox", name: "Project" }, "flows-app");
+    await page.click(button(/^Connect/, "Connect a project to flows-db"));
+    await until("the project has a database of its own there", async () =>
+      (await connections())?.some(
+        (c) => c.project === "flows-app" && c.access === "owner",
+      ),
+    );
+    await page.click(button("Actions for flows-app"));
+    await page.click(menuitem("Remove access"));
+    await page.click(button("Remove access"));
+    await until("nobody is connected", async () => {
+      const left = await connections();
+      return left?.length === 0;
+    });
+    await page.sees("flows-app, kept");
+  },
+
   async "switch-org"(page) {
     const shopProject: Target = { role: "link", name: /^shop\b/ };
     const emptyHome = "Create a project, then add services";

@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { redirect } from "@tanstack/react-router";
 import { queries } from "../../data/queries";
 import type { ProjectOverview } from "../../data/types";
 import { startOpen } from "./startOpen";
@@ -31,7 +32,7 @@ export async function loadProject(
         return [
           e.pending_changes > 0 &&
             queryClient.ensureQueryData(queries.changes(env)),
-          e.services.length > 1 &&
+          e.services.length + e.databases.length > 1 &&
             queryClient.prefetchQuery(queries.serviceLinks(env)),
         ];
       }),
@@ -51,4 +52,30 @@ export function defaultEnvironment(overview: ProjectOverview) {
     envs.find((e) => !e.environment.preview) ??
     envs[0]
   )?.environment.name;
+}
+
+/**
+ * A shared database's project has one page, the database's: goes there
+ * from the project's own addresses, unless it is archived.
+ */
+export function toSharedDatabase(
+  org: string,
+  overview: ProjectOverview,
+  named = defaultEnvironment(overview),
+) {
+  const { name, kind, archived_at } = overview.project;
+  const live = overview.environments.find(
+    (e) => e.environment.name === named && e.services.length > 0,
+  );
+  if (kind === "database" && !archived_at && live)
+    throw redirect({
+      to: "/$org/$project/$environment/$service",
+      params: {
+        org,
+        project: name,
+        environment: live.environment.name,
+        service: name,
+      },
+      replace: true,
+    });
 }
