@@ -38,7 +38,8 @@ dock backup schedule -s worker --off
 ```
 
 The service's **Backups** tab shows the same, with Run now and Restore. A
-failed backup is a problem on the project page until the next one succeeds.
+failed backup marks the service ▲ on the project page until the next one
+succeeds.
 **View log** on a run (or `dock backup log <id> -s db`) shows what its job
 printed: the last 16 KB, with the repository's and database's secrets
 masked, for a service's newest 20 runs, to anyone with deploy access.

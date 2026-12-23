@@ -1,0 +1,129 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { queries, serviceRef } from "../../data/queries";
+import type { ServiceLink, ServiceRef } from "../../data/types";
+import { useOrg } from "../../shell/location";
+import { ago } from "../../ui/format";
+import { Icon, type IconName } from "../../ui/icons";
+import { serviceState } from "../../ui/status";
+import { Spark } from "../analytics/parts";
+import {
+  deployedAt,
+  factOf,
+  requestsPerSlot,
+  type ServiceKind,
+  type ServiceLine,
+} from "./environmentList";
+import { Mark } from "./Mark";
+
+/** The icon that says what a service is for. */
+export const kindIcon: Record<ServiceKind, IconName> = {
+  site: "globe",
+  worker: "gear",
+  data: "database",
+};
+
+/**
+ * A service in an open environment, the whole row a link to it: its mark,
+ * the services it uses, factOf (an address opens the site), and when it
+ * deployed. `roomy` rows, for a
+ * project of a few services, also draw a site's last 24 hours. `watch`
+ * marks the one W opens.
+ */
+export function ServiceRow({
+  service: line,
+  links,
+  roomy,
+  watch,
+}: {
+  service: ServiceLine;
+  links: readonly ServiceLink[];
+  roomy: boolean;
+  watch: boolean;
+}) {
+  const org = useOrg();
+  const { view, kind, needs } = line;
+  const ref = serviceRef(view.service);
+  const uses = links.filter((l) => l.from === ref.service);
+  const at = deployedAt(view);
+  const fact = factOf(line);
+  const live = view.domains.some(
+    (d) => d.hostname === fact && d.status === "active",
+  );
+  const by = (view.deploying ?? view.latest_release)?.created_by;
+  return (
+    <li
+      className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-soft py-[9px] hover:bg-panel md:gap-x-[24px] md:py-0 ${
+        roomy
+          ? "md:min-h-[52px] md:grid-cols-[minmax(200px,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_70px]"
+          : "md:min-h-[38px] md:grid-cols-[minmax(200px,1fr)_minmax(0,1.1fr)_70px]"
+      }`}
+    >
+      <span className="flex min-w-0 items-center gap-[8px]">
+        <Mark of={ref.service} state={serviceState(view)} needs={needs} />
+        <Icon name={kindIcon[kind]} size={15} />
+        <Link
+          to="/$org/$project/$environment/$service"
+          params={{ org, ...ref }}
+          className="block max-w-full min-w-0 truncate font-semibold no-underline after:absolute after:inset-0 after:outline-info after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
+        >
+          {ref.service}
+        </Link>
+        {uses.length > 0 && (
+          <>
+            <span aria-hidden className="h-px w-[18px] flex-none bg-field" />
+            <span
+              className="min-w-0 flex-[1_1000_0] truncate text-ctl text-mut"
+              title={uses
+                .map((l) => `${l.to} (${(l.variables ?? []).join(", ")})`)
+                .join(", ")}
+            >
+              <span className="sr-only">uses </span>
+              {uses.map((l) => l.to).join(", ")}
+            </span>
+          </>
+        )}
+      </span>
+      <span className="truncate text-mut max-md:order-1 max-md:col-span-2 max-md:pl-[20px] max-md:text-xs">
+        {live ? (
+          <a
+            href={`https://${fact}`}
+            target="_blank"
+            rel="noreferrer"
+            className="relative z-10 text-mut hover:text-fg hover:underline"
+          >
+            {fact}
+          </a>
+        ) : (
+          fact
+        )}
+        {watch && (
+          <>
+            {" "}
+            <kbd title="Watch the deploy">W</kbd>
+          </>
+        )}
+      </span>
+      {roomy && (
+        <span className="max-md:order-2 max-md:col-span-2 max-md:pl-[20px] max-md:empty:hidden">
+          {kind === "site" && <Requests service={ref} />}
+        </span>
+      )}
+      <span
+        className="text-right whitespace-nowrap text-mut tabular-nums"
+        title={
+          at && `${new Date(at).toLocaleString()}${by ? `, by ${by}` : ""}`
+        }
+      >
+        {at && ago(at)}
+      </span>
+    </li>
+  );
+}
+
+/** A service's requests in the last 24 hours; nothing when it had none. */
+function Requests({ service }: { service: ServiceRef }) {
+  const { data } = useQuery(queries.serviceTraffic(service, "24h"));
+  const values = data && requestsPerSlot(data.points);
+  return values && <Spark values={values} className="block h-[28px] w-full" />;
+}

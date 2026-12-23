@@ -6,7 +6,7 @@ import type {
   ServerStatus,
   ServiceView,
 } from "../data/types";
-import { plural } from "./format";
+import { plural } from "./format.ts";
 
 /** Status colors: green, yellow, red, blue, gray. */
 export type Tone = "ok" | "warn" | "fail" | "prog" | "mut" | "info";

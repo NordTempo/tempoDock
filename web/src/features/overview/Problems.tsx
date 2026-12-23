@@ -2,11 +2,10 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useApplyChanges } from "../../data/mutations";
 import { useProblems } from "../../data/problems";
-import { serviceRef, useChanges, useProjectOverview } from "../../data/queries";
-import type { EnvironmentView, Problem, ServerStatus } from "../../data/types";
-import { useShortcuts } from "../../shell/keys";
+import { serviceRef, useProjectOverview } from "../../data/queries";
+import type { Problem, ServerStatus } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { plural, since } from "../../ui/format";
+import { since } from "../../ui/format";
 import { Button, ErrorText, Glyph } from "../../ui/kit";
 import {
   failurePhrase,
@@ -20,8 +19,8 @@ import {
 } from "../../ui/status";
 import { AlertLink, alertLabel, alertText } from "../alerts/source";
 import { errorSummary } from "../service/releases";
-import { nextRelease, releasedServices } from "../variables/apply";
 import { hiddenFailures } from "./failed";
+import { type Need, needsOf, problemEnvironment, type Trouble } from "./needs";
 
 const actionClass = "btn sm no-underline";
 
@@ -40,16 +39,10 @@ function useAllProblems(project: string): Problem[] {
   return [...problems.slice(0, at), ...extra, ...problems.slice(at)];
 }
 
-/**
- * The environment a problem is in, a server's being the environment on
- * it; "" for alerts about no one environment.
- */
-export function problemEnvironment(p: Problem): string {
-  if ("service" in p) return serviceRef(p.service.service).environment;
-  if (p.kind === "staged") return p.environment.environment.name;
-  if (p.kind === "server_offline") return p.environment.name;
-  if (p.kind === "alert") return p.alert.environment ?? "";
-  return "";
+/** What needs someone in a project, worst first. */
+export function useNeeds(project: string): Need[] {
+  const { environments } = useProjectOverview(project);
+  return needsOf(useAllProblems(project), environments);
 }
 
 /**
@@ -78,62 +71,30 @@ export function useProblemTones(project: string): Map<string, Tone> {
   return tones;
 }
 
-/**
- * What needs a human in one environment, worst first: a line each, what
- * is wrong and the one action that helps. Problems of no one environment
- * (org-wide alerts) show in every environment. Keys 1 to 9 open
- * (or focus) a problem's action.
- */
-export function Problems({
-  project,
-  environment,
+/** Problems, a line each: what is wrong and the one action that helps. */
+export function ProblemList({
+  problems,
+  label,
 }: {
-  project: string;
-  environment: string;
+  problems: Trouble[];
+  label: string;
 }) {
-  const problems = fold(
-    useAllProblems(project).filter((p) => {
-      const where = problemEnvironment(p);
-      return where === environment || where === "";
-    }),
-  );
-  useShortcuts(
-    problems.slice(0, 9).map((_, i) => ({
-      key: String(i + 1),
-      run: () => {
-        const action = document.querySelector<HTMLElement>(
-          `[data-problem="${i + 1}"]`,
-        );
-        if (action instanceof HTMLAnchorElement) action.click();
-        else action?.focus();
-      },
-    })),
-  );
-  if (problems.length === 0) return null;
   return (
     <ol
-      aria-label={`Problems in ${environment}`}
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 border-t border-line"
+      aria-label={label}
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 [&>li:last-child]:border-b-0"
     >
-      {problems.map(({ problem, more }, i) => (
-        <ProblemRow
-          key={problemKey(problem)}
-          n={i + 1}
-          problem={problem}
-          more={more}
-          project={project}
-        />
+      {fold(problems).map(({ problem, more }) => (
+        <ProblemRow key={problemKey(problem)} problem={problem} more={more} />
       ))}
     </ol>
   );
 }
 
-function problemKey(p: Problem) {
+function problemKey(p: Trouble) {
   switch (p.kind) {
     case "server_offline":
       return `server:${p.environment.id}`;
-    case "staged":
-      return `staged:${p.environment.environment.id}`;
     case "domain":
       return `domain:${p.domain.hostname}`;
     case "alert":
@@ -143,16 +104,9 @@ function problemKey(p: Problem) {
   }
 }
 
-type RowProps = {
-  n: number;
-  problem: Problem;
-  more: number;
-  project: string;
-};
-
-function fold(problems: Problem[]) {
-  const rows: { problem: Problem; more: number }[] = [];
-  const seen = new Map<string, { problem: Problem; more: number }>();
+function fold(problems: Trouble[]) {
+  const rows: { problem: Trouble; more: number }[] = [];
+  const seen = new Map<string, { problem: Trouble; more: number }>();
   for (const problem of problems) {
     if (problem.kind === "alert") {
       const a = problem.alert;
@@ -172,7 +126,7 @@ function fold(problems: Problem[]) {
   return rows;
 }
 
-function ProblemRow({ n, problem: p, more, project }: RowProps) {
+function ProblemRow({ problem: p, more }: { problem: Trouble; more: number }) {
   const org = useOrg();
   switch (p.kind) {
     case "crashed": {
@@ -186,7 +140,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
           to="/$org/$project/$environment/$service/monitor"
           params={{ org, ...ref }}
           className={actionClass}
-          data-problem={n}
         >
           Logs
         </Link>
@@ -201,8 +154,7 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
             action={
               staged ? (
                 <ApplyStaged
-                  n={n}
-                  project={project}
+                  project={ref.project}
                   environment={ref.environment}
                 />
               ) : (
@@ -248,7 +200,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
               hash="releases"
               params={{ org, ...ref }}
               className={actionClass}
-              data-problem={n}
             >
               Releases
             </Link>
@@ -273,7 +224,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
               to="/$org/$project/$environment/$service/history/$number"
               params={{ org, ...ref, number: String(p.release.number) }}
               className={actionClass}
-              data-problem={n}
             >
               See why
             </Link>
@@ -304,7 +254,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
               hash="backups"
               params={{ org, ...ref }}
               className={actionClass}
-              data-problem={n}
             >
               See why
             </Link>
@@ -336,7 +285,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
               hash="domains"
               params={{ org, ...ref }}
               className={actionClass}
-              data-problem={n}
             >
               {error ? "Domains" : "Show record"}
             </Link>
@@ -357,8 +305,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
         </Row>
       );
     }
-    case "staged":
-      return <StagedRow n={n} environment={p.environment} project={project} />;
     case "alert": {
       const a = p.alert;
       const critical = a.severity === "critical";
@@ -368,14 +314,7 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
           tone={critical ? "fail" : "warn"}
           glyph={critical ? "✕" : "▲"}
           time={since(a.opened_at)}
-          action={
-            <AlertLink
-              alert={a}
-              className={actionClass}
-              title={cli}
-              data-problem={n}
-            />
-          }
+          action={<AlertLink alert={a} className={actionClass} title={cli} />}
         >
           {a.title}.{text && <span className="text-mut"> {text}</span>}
           {more > 0 && (
@@ -385,105 +324,46 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
       );
     }
     case "server_offline": {
-      const updating = !!p.environment.server_updating;
+      const { server, server_status } = p.environment;
       return (
         <Row
-          tone={updating ? "mut" : "warn"}
-          glyph={updating ? "◐" : "▲"}
-          who={p.environment.server ? `Server ${p.environment.server}` : ""}
-          action={
-            p.environment.server && (
-              <Link
-                to="/console/servers/$server"
-                params={{ server: p.environment.server }}
-                className={actionClass}
-                data-problem={n}
-              >
-                Server
-              </Link>
-            )
-          }
+          tone="warn"
+          glyph="▲"
+          who={server ? `Server ${server}` : ""}
+          action={server && <ServerLink server={server} />}
         >
-          {p.environment.server ? "" : "Its server "}
-          {serverWords[updating ? "updating" : p.environment.server_status]}
+          {server ? "" : "Its server "}
+          {serverWords[server_status]}
         </Row>
       );
     }
   }
 }
 
+/** The button to a server's page, for those who see servers. */
+export const ServerLink = ({ server }: { server: string }) => (
+  <Link
+    to="/console/servers/$server"
+    params={{ server }}
+    className={actionClass}
+  >
+    Server
+  </Link>
+);
+
 const serverWords = {
-  updating:
-    "is updating. Its services keep running; deploys wait until it is back.",
   offline: "is not reachable. Its services keep running but can't be deployed.",
   incompatible:
     "runs a dock too old for this control plane. Its services keep running, but nothing deploys there until it is upgraded.",
   joining: "hasn't connected yet. Nothing deploys there until it does.",
   revoked: "is revoked. Its services keep running, but nothing deploys there.",
   online: "is online.",
-} satisfies Record<ServerStatus | "updating", string>;
-
-function StagedRow({
-  n,
-  environment: env,
-  project,
-}: {
-  n: number;
-  environment: EnvironmentView;
-  project: string;
-}) {
-  const org = useOrg();
-  const ref = { project, environment: env.environment.name };
-  const changes = useChanges(ref);
-  const releases = releasedServices(changes, env.services).map(nextRelease);
-  return (
-    <Row
-      tone="warn"
-      glyph="▲"
-      action={
-        <Link
-          to="/$org/$project/settings"
-          params={{ org, project }}
-          search={{ env: ref.environment }}
-          hash="variables"
-          className={actionClass}
-          data-problem={n}
-        >
-          Review
-        </Link>
-      }
-    >
-      {plural(changes.count, "change")} waiting to apply.{" "}
-      {releases.length > 0 ? (
-        <>
-          Applying creates{" "}
-          {releases.map((r, i) => (
-            <span key={r}>
-              {i > 0 && ", "}
-              <span className="font-mono">{r}</span>
-            </span>
-          ))}
-          .
-        </>
-      ) : (
-        "Nothing is redeployed."
-      )}
-      {changes.last_failure && (
-        <span className="text-fail">
-          {" "}
-          The last apply failed and was re-staged: {changes.last_failure}
-        </span>
-      )}
-    </Row>
-  );
-}
+} satisfies Record<ServerStatus, string>;
 
 function ApplyStaged({
-  n,
   project,
   environment,
 }: {
-  n: number;
   project: string;
   environment: string;
 }) {
@@ -494,7 +374,6 @@ function ApplyStaged({
       <Button
         primary
         small
-        data-problem={n}
         disabled={apply.isPending}
         onClick={() => apply.mutate({ project, environment })}
       >

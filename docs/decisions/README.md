@@ -187,12 +187,13 @@ decided.
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
-| [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) | A path bar inside projects | accepted |
+| [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) | A path bar inside projects | accepted; superseded in part by [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) | One Monitor tab | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) | One side menu | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) |
-| [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
+| [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md) | Projects as joined cards | accepted |
+| [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) | The project page lists its environments | accepted |
 
 ## Template
 

@@ -104,8 +104,8 @@ request's code builds and starts only once they are filled.
   preview start empty. So does any failed copy: the preview never holds
   part of one.
 - `dock env previews` shows each preview database's copy (masked columns,
-  size, time, or why it started empty); so does the preview's line on
-  the project page and the database's release.
+  size, time, or why it started empty); so do the preview on the project
+  page, once open, and the database's release.
 
 Copy the base again into an open preview (it is emptied first, then its
 other services restart so the pull request's migrations run):
