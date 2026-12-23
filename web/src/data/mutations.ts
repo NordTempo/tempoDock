@@ -7,7 +7,7 @@ import { type RegisteredRouter, useRouter } from "@tanstack/react-router";
 import { api, body, done, setOrg } from "../api/client";
 import type { components } from "../api/schema";
 import { useAction } from "./action";
-import { orgVisit } from "./orgVisit";
+import { forgetOrg, orgVisit } from "./orgVisit";
 import { currentMe, envPath, keys, servicePath } from "./queries";
 import { rememberTyped } from "./typed";
 import type {
@@ -569,6 +569,7 @@ export async function signedOut(
   queryClient.setQueryData(keys.session, null);
   setOrg(undefined);
   await router.navigate({ to: "/login", search: { redirect } });
+  forgetOrg();
   queryClient.removeQueries({
     predicate: (query) => query.queryKey[0] !== "session",
   });

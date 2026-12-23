@@ -5,7 +5,7 @@ const forgets = new Set<() => void>();
 
 /**
  * Which visit to an organization this is: a number that is new after each
- * leaveOrg, and stays the same when an organization changes its slug. The
+ * forgetOrg, and stays the same when an organization changes its slug. The
  * shell is keyed by it.
  */
 export const orgVisit = () => visit;
@@ -19,12 +19,20 @@ export const onLeaveOrg = (forget: () => void) => {
 };
 
 /**
+ * Ends the visit: every module registered with onLeaveOrg forgets the
+ * organization. Its queries stay; leaveOrg drops those too.
+ */
+export function forgetOrg() {
+  visit++;
+  for (const forget of forgets) forget();
+}
+
+/**
  * Drops everything held for the organization being left: its queries and
  * what modules registered with onLeaveOrg. Call it on every move to
  * another organization; the shell mounts afresh once the page changes.
  */
 export function leaveOrg(queryClient: QueryClient) {
-  visit++;
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "orgs" });
-  for (const forget of forgets) forget();
+  forgetOrg();
 }
