@@ -40,3 +40,12 @@ Open `/tests/images.html` under `pnpm dev` at 320, 390, 768, 1024, 1280,
 fixture with a long image name and an image twelve services use: a short
 name stays on one line and no column is cut off. The title says
 `PASS: images table` or the failed assertion.
+
+# Organizations
+
+Open `/tests/orgs.html` under `pnpm dev` at 320, 390, 640, 768, 1024,
+1280, 1310, 1400 and 1920px; no backend. It runs the real Organizations page
+over a fetch fixture with ten admins, a long organization name and an
+organization with no admin: every column fits, and neither the details
+nor People grow wider than their space. The title says
+`PASS: organizations` or the failed assertion.
