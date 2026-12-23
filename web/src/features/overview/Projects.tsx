@@ -196,22 +196,32 @@ function useDrawn(p: HomeProject) {
   };
 }
 
-/** A service's icon and name, amber when it's in trouble. */
+/** A link to a service: its icon and name, amber when it's in trouble. */
 function Service({
+  project: { name: project, environment },
   name,
   icon,
   trouble,
   uses,
 }: {
+  project: HomeProject;
   name: string;
   icon: IconName;
   trouble: boolean;
   /** What it uses, which a line shows and a screen reader hears. */
   uses: readonly string[];
 }) {
+  const org = useOrg();
   return (
-    <span
-      className={`flex min-w-0 items-center gap-[8px] ${trouble ? "text-warn" : ""}`}
+    <Link
+      to="/$org/$project/$environment/$service"
+      params={{
+        org,
+        project,
+        environment: environment?.environment.name ?? "",
+        service: name,
+      }}
+      className={`relative z-10 flex h-[28px] min-w-0 items-center gap-[8px] no-underline before:absolute before:inset-y-0 before:-inset-x-[8px] before:content-[''] hover:underline ${trouble ? "text-warn" : ""}`}
     >
       <Icon name={icon} size={15} />
       <span className="truncate">{name}</span>
@@ -219,7 +229,7 @@ function Service({
         {trouble && ", needs you"}
         {uses.length > 0 && `, uses ${uses.join(" and ")}`}
       </span>
-    </span>
+    </Link>
   );
 }
 
@@ -292,6 +302,7 @@ function CardMap({ project: p }: { project: HomeProject }) {
           name,
           at,
           <Service
+            project={p}
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
@@ -362,6 +373,7 @@ function Chain({ project: p }: { project: HomeProject }) {
             />
           )}
           <Service
+            project={p}
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
