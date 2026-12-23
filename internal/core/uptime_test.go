@@ -131,6 +131,9 @@ func TestUptimeChecksPermissions(t *testing.T) {
 		if got, err := h.c.ListUptimeChecks(h.ctx, a, web); err != nil || len(got) != 1 {
 			t.Errorf("%s lists %v, %v", a.Name, got, err)
 		}
+		if got, err := h.c.UncheckedDomains(h.ctx, a, web); err != nil || len(got.Hostnames) != 0 || got.Full != "" {
+			t.Errorf("%s lists unchecked domains: %+v, %v", a.Name, got, err)
+		}
 		if _, err := h.c.AddUptimeCheck(h.ctx, a, web, add); CodeOf(err) != apitypes.CodeForbidden {
 			t.Errorf("%s adds: %v, want forbidden", a.Name, err)
 		}
@@ -145,6 +148,9 @@ func TestUptimeChecksPermissions(t *testing.T) {
 	blog := h.token(testSystem, apitypes.CreateTokenRequest{Name: "blog", Scope: apitypes.ScopeAdmin, Project: "blog"})
 	if _, err := h.c.ListUptimeChecks(h.ctx, blog, web); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("another project's token lists: %v, want forbidden", err)
+	}
+	if _, err := h.c.UncheckedDomains(h.ctx, blog, web); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("another project's token lists unchecked domains: %v, want forbidden", err)
 	}
 	if err := h.c.RemoveUptimeCheck(h.ctx, blog, web, chk.ID); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("another project's token removes: %v, want forbidden", err)

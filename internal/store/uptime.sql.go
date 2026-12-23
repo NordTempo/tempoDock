@@ -72,24 +72,6 @@ func (q *Queries) AddUptimeProbe(ctx context.Context, arg AddUptimeProbeParams) 
 	return err
 }
 
-const countOrgUptimeChecks = `-- name: CountOrgUptimeChecks :one
-SELECT (SELECT count(*) FROM uptime_checks
-  JOIN services ON services.id = uptime_checks.service_id
-  JOIN environments ON environments.id = services.environment_id
-  JOIN projects ON projects.id = environments.project_id
-  WHERE projects.org_id = +?1)
-  + (SELECT count(*) FROM uptime_checks WHERE uptime_checks.org_id = +CAST(?1 AS INTEGER))
-`
-
-// An organization's uptime checks, its services' and its outside ones,
-// for its cap.
-func (q *Queries) CountOrgUptimeChecks(ctx context.Context, orgID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countOrgUptimeChecks, orgID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const createUptimeCheck = `-- name: CreateUptimeCheck :one
 
 INSERT INTO uptime_checks (service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto,
@@ -151,6 +133,17 @@ func (q *Queries) CreateUptimeCheck(ctx context.Context, arg CreateUptimeCheckPa
 		&i.Confirm,
 	)
 	return i, err
+}
+
+const deleteEnvironmentUptimeChecks = `-- name: DeleteEnvironmentUptimeChecks :exec
+DELETE FROM uptime_checks
+WHERE service_id IN (SELECT id FROM services WHERE environment_id = +?)
+`
+
+// Removes a closed preview's checks; their history goes with them.
+func (q *Queries) DeleteEnvironmentUptimeChecks(ctx context.Context, environmentID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteEnvironmentUptimeChecks, environmentID)
+	return err
 }
 
 const deleteOrgUptimeChecks = `-- name: DeleteOrgUptimeChecks :exec
@@ -675,7 +668,8 @@ type ListUptimeScheduleRow struct {
 // Every check the scheduler probes: those of live services in live
 // projects, with where their service runs and its names for alerts and
 // events, and the organizations' outside checks, with 0 and ” for the
-// service's part.
+// service's part. An organization's cap counts these rows too, so a check
+// that can't run never takes a place.
 func (q *Queries) ListUptimeSchedule(ctx context.Context) ([]ListUptimeScheduleRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUptimeSchedule)
 	if err != nil {

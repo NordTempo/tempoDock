@@ -52,7 +52,7 @@ const (
 )
 
 const (
-	orgMaxChecks    = 50
+	orgMaxChecks    = 100
 	orgProbes       = 2
 	maxProbes       = 8
 	minInterval     = 30 * time.Second
@@ -140,6 +140,7 @@ type Service struct {
 
 	inFlight    int
 	orgInFlight map[int64]int
+	blocked     bool
 
 	checks map[int64]*checkState
 

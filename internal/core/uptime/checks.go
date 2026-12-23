@@ -42,7 +42,7 @@ func (s *Service) Add(ctx context.Context, t scope.Service, by string, req apity
 	if params.Url, err = checkURL(req.URL, t, domains); err != nil {
 		return store.UptimeCheck{}, err
 	}
-	rows, err := s.insert(ctx, t, []store.CreateUptimeCheckParams{params}, false)
+	rows, err := s.insert(ctx, t, []store.CreateUptimeCheckParams{params})
 	if err != nil {
 		return store.UptimeCheck{}, err
 	}
@@ -60,75 +60,81 @@ func (s *Service) Added(ctx context.Context, t scope.Service, operator bool, row
 	return out, nil
 }
 
-func (s *Service) insert(ctx context.Context, t scope.Service, params []store.CreateUptimeCheckParams, skip bool) ([]store.UptimeCheck, error) {
+func (s *Service) insert(ctx context.Context, t scope.Service, params []store.CreateUptimeCheckParams) ([]store.UptimeCheck, error) {
+	if len(params) == 0 {
+		return nil, nil
+	}
 	var rows []store.UptimeCheck
 	err := s.d.Store.Tx(ctx, func(q *store.Queries) error {
-		existing, err := q.ListServiceUptimeChecks(ctx, t.Svc.ID)
+		n, full, err := room(ctx, q, t)
 		if err != nil {
 			return err
 		}
-		n, err := q.CountOrgUptimeChecks(ctx, t.Project.OrgID)
-		if err != nil {
-			return err
+		if n == 0 {
+			return full
 		}
-		have := len(existing)
-		for _, p := range params {
-			switch {
-			case n >= orgMaxChecks && skip, have >= MaxChecks && skip:
-				return nil
-			case n >= orgMaxChecks:
-				return conflict("this organization has %d uptime checks already, the most it may have; remove one with `dock uptime remove`", orgMaxChecks)
-			case have >= MaxChecks:
-				return conflict("service %s has %d uptime checks already, the most it may have; remove one with `dock uptime remove`", t, MaxChecks)
-			}
+		for _, p := range params[:min(n, len(params))] {
 			row, err := q.CreateUptimeCheck(ctx, p)
 			if err != nil {
 				return err
 			}
 			rows = append(rows, row)
-			n, have = n+1, have+1
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) > 0 {
-		s.Kick()
-	}
+	s.Kick()
 	return rows, nil
 }
 
-// domainChecks are the auto checks (ADR 0059) of the service's verified
-// domains, those that don't redirect, on hosts it has no check of yet:
-// GET https://<host>/ with the default settings. A wildcard names no
-// page to check and gets none.
-func domainChecks(t scope.Service, domains []store.Domain, existing []store.UptimeCheck, by string) []store.CreateUptimeCheckParams {
+func room(ctx context.Context, q *store.Queries, t scope.Service) (n int, full, err error) {
+	existing, err := q.ListServiceUptimeChecks(ctx, t.Svc.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(existing) >= MaxChecks {
+		return 0, conflict("service %s is at its limit of %d uptime checks; remove one in its Settings", t, MaxChecks), nil
+	}
+	n, full, err = orgRoom(ctx, q, t.Project.OrgID)
+	return min(n, MaxChecks-len(existing)), full, err
+}
+
+func orgRoom(ctx context.Context, q *store.Queries, org int64) (n int, full, err error) {
+	rows, err := q.ListUptimeSchedule(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	n = orgMaxChecks
+	for _, r := range rows {
+		if r.OrgID == org {
+			n--
+		}
+	}
+	if n <= 0 {
+		return 0, conflict("this organization is at its limit of %d uptime checks; remove one in a service's Settings or on Status pages", orgMaxChecks), nil
+	}
+	return n, nil, nil
+}
+
+func uncheckedHosts(domains []store.Domain, existing []store.UptimeCheck) []string {
 	checked := map[string]bool{}
 	for _, r := range existing {
 		if u, err := url.Parse(r.Url); err == nil {
 			checked[u.Hostname()] = true
 		}
 	}
-	var out []store.CreateUptimeCheckParams
+	hosts := []string{}
 	for _, d := range domains {
-		if d.VerifiedAt == nil || d.RedirectTo != "" || strings.HasPrefix(d.Hostname, "*.") || checked[d.Hostname] {
-			continue
+		if d.VerifiedAt != nil && d.RedirectTo == "" && !strings.HasPrefix(d.Hostname, "*.") && !checked[d.Hostname] {
+			hosts = append(hosts, d.Hostname)
 		}
-		checked[d.Hostname] = true
-		p := createParams(defaultSettings())
-		p.ServiceID, p.Url, p.CreatedAt, p.CreatedBy, p.Auto = &t.Svc.ID, "https://"+d.Hostname+"/", now(), by, true
-		out = append(out, p)
 	}
-	return out
+	return hosts
 }
 
-// CheckDomains adds an auto check (ADR 0059) for each of t's verified
-// domains without a check, made by by, and returns the checks it added.
-func (s *Service) CheckDomains(ctx context.Context, t scope.Service, by string) ([]store.UptimeCheck, error) {
-	if t.Svc.ArchivedAt != nil {
-		return nil, invalid("service %s is archived; uptime checks are for live services", t)
-	}
+func (s *Service) unchecked(ctx context.Context, t scope.Service) ([]string, error) {
 	domains, err := s.d.Store.ListDomainsByService(ctx, t.Svc.ID)
 	if err != nil {
 		return nil, err
@@ -137,15 +143,60 @@ func (s *Service) CheckDomains(ctx context.Context, t scope.Service, by string) 
 	if err != nil {
 		return nil, err
 	}
-	return s.insert(ctx, t, domainChecks(t, domains, existing, by), false)
+	return uncheckedHosts(domains, existing), nil
+}
+
+func (s *Service) insertHosts(ctx context.Context, t scope.Service, hosts []string, by string) ([]store.UptimeCheck, error) {
+	params := make([]store.CreateUptimeCheckParams, len(hosts))
+	for i, host := range hosts {
+		p := createParams(defaultSettings())
+		p.ServiceID, p.Url, p.CreatedAt, p.CreatedBy, p.Auto = &t.Svc.ID, "https://"+host+"/", now(), by, true
+		params[i] = p
+	}
+	return s.insert(ctx, t, params)
+}
+
+// Unchecked is t's verified domains without a check (those that don't
+// redirect; a wildcard names no page to check) and the limit that keeps
+// them from getting one, if any.
+func (s *Service) Unchecked(ctx context.Context, t scope.Service) (apitypes.UncheckedDomains, error) {
+	hosts, err := s.unchecked(ctx, t)
+	if err != nil {
+		return apitypes.UncheckedDomains{}, err
+	}
+	_, full, err := room(ctx, s.d.Store.Queries, t)
+	if err != nil {
+		return apitypes.UncheckedDomains{}, err
+	}
+	out := apitypes.UncheckedDomains{Hostnames: hosts}
+	if full != nil {
+		out.Full = full.Error()
+	}
+	return out, nil
+}
+
+// CheckDomains adds an auto check (ADR 0059) for each of t's verified
+// domains without a check, as many as fit, made by by, and returns the
+// checks it added: GET https://<host>/ with the default settings.
+// Unchecked says which are left. It fails when none fit.
+func (s *Service) CheckDomains(ctx context.Context, t scope.Service, by string) ([]store.UptimeCheck, error) {
+	if t.Svc.ArchivedAt != nil {
+		return nil, invalid("service %s is archived; uptime checks are for live services", t)
+	}
+	hosts, err := s.unchecked(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return s.insertHosts(ctx, t, hosts, by)
 }
 
 // AutoChecks adds Dock's own checks (ADR 0059) of a live service's
 // verified domains (only host, unless empty) that have none, made by by,
 // and returns those it added: call it when a domain is verified and when
-// the service's first release goes live. A domain whose DNS names no
-// public address is left out, since a probe couldn't reach it (a LAN or
-// tailnet install). Best effort: caps skip, failures are logged.
+// the service's first release goes live. A preview's domains are left out,
+// as is one whose DNS names no public address, since a probe couldn't
+// reach it (a LAN or tailnet install). Best effort: failures and a full
+// organization are logged, and Unchecked says which domains have none.
 func (s *Service) AutoChecks(ctx context.Context, t scope.Service, host, by string) []store.UptimeCheck {
 	if t.Svc.ArchivedAt != nil || t.Svc.StoppedAt != nil {
 		return nil
@@ -153,33 +204,31 @@ func (s *Service) AutoChecks(ctx context.Context, t scope.Service, host, by stri
 	if _, err := s.d.Store.GetActiveRelease(ctx, t.Svc.ID); err != nil {
 		return nil
 	}
-	domains, err := s.d.Store.ListDomainsByService(ctx, t.Svc.ID)
-	if err == nil && host != "" {
-		domains = slices.DeleteFunc(domains, func(d store.Domain) bool { return d.Hostname != host })
-	}
-	var existing []store.UptimeCheck
-	if err == nil {
-		existing, err = s.d.Store.ListServiceUptimeChecks(ctx, t.Svc.ID)
-	}
-	if err != nil {
-		s.d.Log.Warn("uptime: add checks of domains", "service", t.String(), "err", err)
-		return nil
-	}
-	params := slices.DeleteFunc(domainChecks(t, domains, existing, by), func(p store.CreateUptimeCheckParams) bool {
-		u, _ := url.Parse(p.Url)
-		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-		defer cancel()
-		addrs, err := s.d.Host.LookupIP(lctx, u.Hostname())
-		return err != nil || !slices.ContainsFunc(addrs, httpkit.IsPublicAddr)
-	})
-	if len(params) == 0 {
-		return nil
-	}
-	rows, err := s.insert(ctx, t, params, true)
+	rows, err := s.autoChecks(ctx, t, host, by)
 	if err != nil {
 		s.d.Log.Warn("uptime: add checks of domains", "service", t.String(), "err", err)
 	}
 	return rows
+}
+
+func (s *Service) autoChecks(ctx context.Context, t scope.Service, host, by string) ([]store.UptimeCheck, error) {
+	if _, err := s.d.Store.GetPreviewByEnvironment(ctx, t.Env.ID); !store.IsNotFound(err) {
+		return nil, err
+	}
+	hosts, err := s.unchecked(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	hosts = slices.DeleteFunc(hosts, func(h string) bool {
+		if host != "" && h != host {
+			return true
+		}
+		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+		defer cancel()
+		addrs, err := s.d.Host.LookupIP(lctx, h)
+		return err != nil || !slices.ContainsFunc(addrs, httpkit.IsPublicAddr)
+	})
+	return s.insertHosts(ctx, t, hosts, by)
 }
 
 func parseExpectStatus(s string) (int64, error) {

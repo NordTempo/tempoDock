@@ -1,9 +1,11 @@
 package uptime
 
 import (
+	"container/heap"
 	"context"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,8 +167,127 @@ func TestStep(t *testing.T) {
 // A wildcard domain names no page to check, so it gets no auto check.
 func TestDomainChecksSkipWildcards(t *testing.T) {
 	at := time.Now()
-	if got := domainChecks(scope.Service{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
+	if got := uncheckedHosts([]store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil); len(got) != 0 {
 		t.Errorf("uptime checks of a wildcard: %+v", got)
+	}
+}
+
+// slotHost starts probes that never end by themselves.
+type slotHost struct{ fakeHost }
+
+func (slotHost) Go(string, func()) {}
+
+// With an organization's slots taken, due checks wait in line instead of
+// missing the round: an hour of 100 checks every minute, 30 of them
+// hanging for 10 seconds, needs more than its 2 slots give (about 160
+// seconds a round), and still each check gets its turn every round. The
+// scheduler wakes only for a due check or a freed slot.
+func TestDueChecksWaitInLine(t *testing.T) {
+	const checks, hanging = 100, 30
+	s := New(Deps{Host: slotHost{}, Log: discard()})
+	start := time.Now()
+	var h entries
+	for id := range int64(checks) {
+		heap.Push(&h, &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1}, interval: time.Minute, due: start.Add(spread(id, time.Minute))})
+		s.checks[id] = &checkState{}
+	}
+	ends, last, longest := map[int64]time.Time{}, map[int64]time.Time{}, time.Duration(0)
+	var waiting []*entry
+	probes, wakes := 0, 0
+	for at := h[0].next(); at.Sub(start) < time.Hour; wakes++ {
+		for id, end := range ends {
+			if !end.After(at) {
+				delete(ends, id)
+				s.checks[id].running = false
+				s.inFlight--
+				s.orgInFlight[1]--
+			}
+		}
+		waiting = s.probeDue(t.Context(), &h, waiting, []store.Server{{Local: true}}, at)
+		for id, st := range s.checks {
+			if _, known := ends[id]; !st.running || known {
+				continue
+			}
+			took := 300 * time.Millisecond
+			if id < hanging {
+				took = 10 * time.Second
+			}
+			ends[id] = at.Add(took)
+			if prev, ok := last[id]; ok {
+				longest = max(longest, at.Sub(prev))
+			}
+			last[id] = at
+			probes++
+		}
+		if len(ends) > orgProbes {
+			t.Fatalf("%d probes run at once, want at most %d", len(ends), orgProbes)
+		}
+		var next time.Time
+		if len(h) > 0 {
+			next = h[0].next()
+		}
+		for _, end := range ends {
+			if len(waiting) > 0 && (next.IsZero() || end.Before(next)) {
+				next = end
+			}
+		}
+		at = next
+	}
+	for id := range int64(checks) {
+		if at := last[id]; at.Before(start.Add(55 * time.Minute)) {
+			t.Errorf("check %d was last probed %s in", id, at.Sub(start))
+		}
+	}
+	if longest > 4*time.Minute {
+		t.Errorf("a check waited %s between probes", longest)
+	}
+	if most := 60*checks + probes; wakes > most {
+		t.Errorf("%d wake-ups for %d probes, want at most %d", wakes, probes, most)
+	}
+	t.Logf("%d probes, %d wake-ups, longest %s", probes, wakes, longest)
+}
+
+// A retry that waited in line past its check's next due time is that
+// round's probe, so it counts in the statistics.
+func TestLateRetryIsTheRegularProbe(t *testing.T) {
+	s := New(Deps{Host: slotHost{}, Log: discard()})
+	at := time.Now()
+	e := &entry{chk: store.ListUptimeScheduleRow{ID: 1, OrgID: 1}, interval: time.Minute, retry: at.Add(-time.Minute), due: at.Add(-time.Second)}
+	s.checks[1] = &checkState{}
+	var h entries
+	if left := s.probeDue(t.Context(), &h, []*entry{e}, []store.Server{{Local: true}}, at); len(left) != 0 || !h[0].next().Equal(at.Add(59*time.Second)) {
+		t.Fatalf("%d waiting, next probe in %s, want the round after in 59s", len(left), h[0].next().Sub(at))
+	}
+}
+
+// A probe that ends wakes the scheduler when a check waits for its slot,
+// and only then.
+func TestEndedProbeWakesTheLine(t *testing.T) {
+	f := newFixture(t)
+	probe := func(id int64) *entry {
+		f.s.checks[id] = &checkState{}
+		return &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1, Url: "https://shop.example.com/"}}
+	}
+	running, waiting := probe(1), probe(2)
+	end := func() (woke bool) {
+		f.s.inFlight, f.s.orgInFlight[1] = orgProbes, orgProbes
+		if f.s.startProbe(f.ctx, waiting, nil, true) {
+			t.Fatal("a probe started past the organization's slots")
+		}
+		f.s.runProbe(f.ctx, running, store.Server{Local: true}, nil, true)
+		select {
+		case <-f.s.wake:
+			return true
+		default:
+			return false
+		}
+	}
+	if !end() {
+		t.Error("no wake-up with a check waiting")
+	}
+	f.s.runProbe(f.ctx, running, store.Server{Local: true}, nil, true)
+	if len(f.s.wake) != 0 {
+		t.Error("a wake-up with no check waiting")
 	}
 }
 
@@ -300,5 +421,77 @@ func TestRollsUpHoursAndTrims(t *testing.T) {
 	}
 	if hours := rows(Hour); len(hours) != 2 || hours[day-3600] != [2]int64{1, 1} {
 		t.Fatalf("hour rows at 00:01:30 = %v", hours)
+	}
+}
+
+// fill gives web's environment a service named name with n checks, more
+// than its own limit: only the organization's counts here.
+func (f *fixture) fill(name string, n int) store.Service {
+	f.t.Helper()
+	svc, err := f.st.CreateService(f.ctx, store.CreateServiceParams{EnvironmentID: f.web.Env.ID, Name: name, Image: name, Port: 3000})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	p := createParams(defaultSettings())
+	p.ServiceID, p.Url, p.CreatedAt, p.CreatedBy = &svc.ID, "https://"+name+".example.com/", now(), "test"
+	err = f.st.Tx(f.ctx, func(q *store.Queries) error {
+		for range n {
+			if _, err := q.CreateUptimeCheck(f.ctx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return svc
+}
+
+// An organization's limit counts the checks that run, not those of
+// archived services. Checking domains with room for only some adds
+// those, and Unchecked names the rest and the limit.
+func TestOrganizationLimit(t *testing.T) {
+	f := newFixture(t)
+	archive := func(svc store.Service) {
+		t.Helper()
+		at := now()
+		if err := f.st.ArchiveService(f.ctx, store.ArchiveServiceParams{ArchivedAt: &at, ID: svc.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive(f.fill("old", orgMaxChecks))
+	other := f.fill("other", orgMaxChecks-2)
+	at := now()
+	for _, host := range []string{"a.example.com", "b.example.com", "c.example.com", "d.example.com", "e.example.com"} {
+		if _, err := f.st.CreateDomain(f.ctx, store.CreateDomainParams{Hostname: host, ServiceID: f.web.Svc.ID, VerifiedAt: &at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchecked := func(hosts int, full string) {
+		t.Helper()
+		got, err := f.s.Unchecked(f.ctx, f.web)
+		if err != nil || len(got.Hostnames) != hosts || !strings.Contains(got.Full, full) || (full == "") != (got.Full == "") {
+			t.Fatalf("unchecked = %+v, %v; want %d domains, %q", got, err, hosts, full)
+		}
+	}
+
+	unchecked(5, "")
+	if added, err := f.s.CheckDomains(f.ctx, f.web, "test"); err != nil || len(added) != 2 {
+		t.Fatalf("added %d checks, %v; want the 2 that fit", len(added), err)
+	}
+	unchecked(3, "at its limit of 100 uptime checks")
+	if _, err := f.s.CheckDomains(f.ctx, f.web, "test"); err == nil || !strings.Contains(err.Error(), "at its limit of 100 uptime checks") {
+		t.Fatalf("checking domains with no room = %v", err)
+	}
+	if _, err := f.s.AddOutside(f.ctx, 1, "test", apitypes.AddUptimeCheckRequest{URL: "https://vendor.example/"}); err == nil || !strings.Contains(err.Error(), "at its limit of 100 uptime checks") {
+		t.Fatalf("an outside check with no room = %v", err)
+	}
+
+	archive(other)
+	unchecked(3, "")
+	f.fill("more", orgMaxChecks-3)
+	if added, err := f.s.CheckDomains(f.ctx, f.web, "test"); err != nil || len(added) != 1 {
+		t.Fatalf("added %d checks, %v; want the 1 that fits", len(added), err)
 	}
 }

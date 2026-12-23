@@ -17,7 +17,7 @@ import (
 // organization's checks of sites outside Dock, for status page
 // components. They have no service and no domain to verify, so the
 // guards are the prober's (public addresses on ports 80 and 443 only),
-// an interval of at least a minute, the organization's cap of 50 checks
+// an interval of at least a minute, the organization's cap on checks
 // and organization admins (core's). They share the scheduler, the
 // history and uptime_down alerts (to the organization's channels) with
 // service checks.
@@ -59,12 +59,12 @@ func (s *Service) AddOutside(ctx context.Context, org int64, by string, req apit
 	params.OrgID, params.Url, params.CreatedAt, params.CreatedBy = &org, u.String(), now(), by
 	var row store.UptimeCheck
 	err = s.d.Store.Tx(ctx, func(q *store.Queries) error {
-		n, err := q.CountOrgUptimeChecks(ctx, org)
+		_, full, err := orgRoom(ctx, q, org)
 		if err != nil {
 			return err
 		}
-		if n >= orgMaxChecks {
-			return conflict("this organization has %d uptime checks already, the most it may have; remove one with `dock uptime remove`", orgMaxChecks)
+		if full != nil {
+			return full
 		}
 		existing, err := q.ListOutsideUptimeChecks(ctx, org)
 		if err != nil {

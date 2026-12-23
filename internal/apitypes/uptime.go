@@ -121,6 +121,17 @@ type UptimeCheck struct {
 	UsedBy []UptimeCheckUse `json:"used_by,omitempty"`
 }
 
+// UncheckedDomains is a service's verified domains without an uptime
+// check.
+type UncheckedDomains struct {
+	// Hostnames serve the service and have no check; redirects and
+	// wildcards aren't listed.
+	Hostnames []string `json:"hostnames"`
+	// Full says which limit is reached, the service's or its
+	// organization's, and where to remove a check; empty while more fit.
+	Full string `json:"full,omitempty"`
+}
+
 // UptimeCheckUse is a status page component an outside check feeds.
 type UptimeCheckUse struct {
 	// Page is the status page's slug.

@@ -7,7 +7,7 @@ import {
   isTextSettingKey,
   type TextSettingKey,
 } from "../features/settings/settings";
-import { uptimeChecks } from "../features/uptime/data";
+import { uncheckedDomains, uptimeChecks } from "../features/uptime/data";
 
 // A service's Settings tab (ADR 0059, ADR 0076, ADR 0099): one page with
 // the list of its sections (source, running, deploys, health and uptime,
@@ -32,6 +32,7 @@ export const Route = createFileRoute(
     await Promise.all([
       queryClient.ensureQueryData(sitesQuery(params.project)),
       queryClient.ensureQueryData(uptimeChecks(ref)),
+      queryClient.ensureQueryData(uncheckedDomains(ref)),
       ...(stateful
         ? [
             queryClient.ensureQueryData(queries.backups(ref)),

@@ -821,6 +821,9 @@ func (c *Core) archivePreview(ctx context.Context, es envScope, pv store.Preview
 		if err := q.DeleteEnvironmentGitConnections(ctx, e.ID); err != nil {
 			return err
 		}
+		if err := q.DeleteEnvironmentUptimeChecks(ctx, e.ID); err != nil {
+			return err
+		}
 		t := now()
 		return q.ArchiveEnvironment(ctx, store.ArchiveEnvironmentParams{ArchivedAt: &t, Name: e.Name + "~" + strconv.FormatInt(e.ID, 10), ID: e.ID})
 	})

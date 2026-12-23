@@ -1,6 +1,6 @@
 # 0055: Uptime checks from another server
 
-Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days), [outside checks](#outside-checks) (2026-11-28) and [confirmed downtime](#confirmed-downtime) (2026-11-28)
+Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days), [outside checks](#outside-checks) (2026-11-28), [confirmed downtime](#confirmed-downtime) (2026-11-28) and [the organization's limit](#the-organizations-limit) (2026-12-23)
 
 ## Context
 
@@ -24,7 +24,7 @@ the server that serves it.
 |---|---|
 | What is checked | An HTTP(S) URL on one of the service's domains (any path), `GET`, redirects not followed. Up means the expected status (default 200; `2xx` and `3xx` classes allowed) within the timeout |
 | Settings | Interval 30 s to 1 h (default 60 s), timeout 1 to 30 s and below the interval (default 10 s), expected status. At most 10 checks per service |
-| Who | Project admins add and remove checks; readers see results. An organization has at most 50 checks; non-operators see "another server" or "the control plane", not server names (ADR 0027) |
+| Who | Project admins add and remove checks; readers see results. An organization has at most 50 checks (100 since [the organization's limit](#the-organizations-limit)); non-operators see "another server" or "the control plane", not server names (ADR 0027) |
 | Where it runs | On an online server other than the environment's, chosen by the check's ID among the online candidates so checks spread out; the control plane when there is no other server, and always for a domain behind a password or a Dock login ([0030](0030-access-protection.md), "uptime probes"). The control plane's own probes run in process |
 | Runtime interface | `Probe(ProbeRequest) ProbeResult` over the node link as `probe` (protocol 19, `remote.ProbeProtocol`). Nodes below it aren't chosen to probe. The prober is `internal/node/uptime` |
 | Address check | Probes go to public sites only. The dialer, after DNS, refuses loopback, link-local, multicast, metadata, private (RFC 1918, ULA), CGNAT and tailnet addresses, which cover Docker's bridges, other apps' containers and LANs, and dials only ports 80 and 443. The server's own public address stays allowed: there it is Caddy, what a visitor reaches. The domain must be verified (its TXT record, ADR 0042), so its DNS is the owner's; removing it removes its checks. Errors are fixed phrases ("TLS: the certificate is invalid", "connection refused", from httpkit.NetErrorText), never raw dial or TLS errors, and a node's error is capped at 200 bytes without control characters |
@@ -43,7 +43,8 @@ exist to place): an
 install without checks has no new wake-ups. A due check is probed in its
 own goroutine (at most 8 at once and 2 per organization; a check
 without a free slot is skipped that round, never queued, so one
-organization probing a site that hangs can't hold up the others), and its next due time is
+organization probing a site that hangs can't hold up the others; since
+[the organization's limit](#the-organizations-limit) it waits in line), and its next due time is
 its last due time plus the interval, so a slow probe doesn't drift the
 schedule. A check whose probe is still running when it is due again is
 skipped once.
@@ -100,7 +101,7 @@ Dock too.
 | Topic | Decision |
 |---|---|
 | What | An uptime check with no service: `uptime_checks.service_id` is null and `org_id` names the organization (one of the two, a CHECK). It uses the same scheduler, history, percentages and `uptime_down` alerts |
-| Guards | No domain to verify, so the rest hold: the prober's address check (public addresses only, ports 80 and 443), an IP literal must be public and a hostname must have a dot when added, an interval of at least 60 s, no URL twice, and the organization's cap of 50 checks (service checks and outside ones together) |
+| Guards | No domain to verify, so the rest hold: the prober's address check (public addresses only, ports 80 and 443), an IP literal must be public and a hostname must have a dot when added, an interval of at least 60 s, no URL twice, and the organization's cap of 50 checks (100 since [the organization's limit](#the-organizations-limit); service checks and outside ones together) |
 | Who | Organization admins with an unlimited token or session add, change and remove them (`status_pages.manage`); everyone who reads status pages sees them |
 | Where it runs | Any server, spread by the check's ID like a service's check; there is no environment's server to avoid. No session is ever sent: a URL on a protected domain of a Dock service is probed as a stranger |
 | Alerts | `uptime_down` to the organization's channels, with no project or service, whether or not a component shows the check. A published page that takes drafts drafts an incident for the components that show it |
@@ -129,3 +130,22 @@ at the probing side. Only confirmed downtime counts now.
 | Idle | No new timer: a retry is the scheduler's one timer armed earlier, and exists only after a failure (performance.md) |
 | Migration | 0144: the four columns with their defaults (existing checks go from two failures to three), `uptime_events`, and a down per existing `uptime_down` alert of a check that still exists, from opening until `cleared_at` (alerts settle before resolving, ADR 0097) or `resolved_at`, so status pages recolour their history at once |
 | Not done | The 24-hour strip doesn't mark blips (they show in the history); a probe problem doesn't move the check to another prober |
+
+## The organization's limit
+
+Amendment, 2026-12-23 (asked by Saile). An organization with ten checks
+was told it had 50, the most it may have. The limit counted the checks of
+archived services and closed previews, which never run, and every
+preview's domain got a check of its own that stayed behind when the
+preview closed. At the limit a new domain got no check and nobody was
+told.
+
+| Topic | Decision |
+|---|---|
+| What counts | The checks the scheduler probes: the limit counts the rows of the scheduler's own query (`ListUptimeSchedule`), so the two can't disagree. A check whose environment sleeps counts, since it runs again on waking |
+| Archived services and projects | Their checks stay for the history status pages show, and don't count. Nothing brings an archived service, project or closed preview back, so there is no way to return over the limit |
+| Previews | No automatic checks. One added by hand works; closing the preview deletes its checks and their history, which nothing shows (status pages refuse previews). Migration 0171 deletes those closed previews left |
+| At the limit | "Check N more domains" adds as many as fit. While a limit is reached and a domain has no check, the service's Uptime checks say how many, which limit and where to remove one (`GET .../uptime-checks/domains`, also what `dock uptime domains` prints after adding). It is worked out when read, not stored |
+| The number | 100. The scarce thing is the organization's 2 probe slots, 120 probe-seconds a minute: 100 checks at the 30-second floor leave each probe 0.6 s, at the default minute 1.2 s, and a healthy site answers in a few hundred ms. The rest is small: 18 µs and one upsert per probe, about 2,250 rows per check, and the hourly rollup grows linearly (~4 ms per 50 checks). 200 at the floor would leave 0.3 s, too close to what a healthy probe takes |
+| Slots taken | A due check waits in line for a slot instead of missing its round, first come, first served, and a probe that ends wakes the scheduler when one waits: no polling, and no wake-ups while none does. Checks keep their phase, so the one that missed a round tended to miss the next: in a simulated hour of 100 healthy checks every minute at about 300 ms, the unluckiest was probed 30 times of 60, now 60. With 30 of the 100 hanging until their 10-second timeout it was never probed, now 22 times, at most 3 minutes apart. The slots stay 8 and 2 per organization, so one that probes sites that hang still can't take the others' |
+| Not done | More slots: 2 are enough for 100 checks, and 4 would let two organizations with hanging sites take all 8 |
