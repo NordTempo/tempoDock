@@ -26,7 +26,8 @@ that belongs to no single project.
 | Isolation | Only a database's own logins may connect to it, whatever its owner granted. Dock's own sessions ignore the settings a project gave its database. Tables belong to a role nobody logs in as, so they outlive a login |
 | Network | The database's container joins each connected environment's network under the connection's name. Projects still don't reach each other |
 | Keeping it true | The store says who is connected; Dock makes the server match after each change, when the database deploys and at start, and tries again what fails |
-| Removing access | The login ends and its sessions are cut; the data stays |
+| Removing access | The login ends and its sessions are cut; the data stays until someone deletes it |
+| A new password | A second login beside the old one. The project's services deploy with it, and the old one ends once no live or starting release has it. A release rolled back to gets the present login |
 | Same server, same kind | Networks end at a server, and production data stays with production |
 | Backups | One snapshot with the server's roles and one dump per database, so one can be read back without the others. A dump is loaded by a temporary login that is no superuser, in the owner's role: what a project wrote into its database can't run as the server's superuser. A database that can't be loaded is named and keeps no other back |
 | Restore to a time | Refused: it would take every project back at once |

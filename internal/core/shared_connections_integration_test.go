@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,12 +99,35 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 		return one == nil && two == nil
 	})
 
+	// A new password works beside the old one until the project has it.
+	old, err := sql(ledger, "SELECT current_setting('session_authorization')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := c.NewDatabasePassword(ctx, testSystem, name, ledger.Env(), "", apitypes.NewDatabasePasswordRequest{}); err != nil || !slices.Equal(out.Deploying, []string{"app"}) {
+		t.Fatalf("new password: %+v, %v", out, err)
+	}
+	ready(ledger, 3)
+	must(ledger, "INSERT INTO entries VALUES (4); SELECT sum(n) FROM entries", "INSERT 0 1\n7")
+	eventually(t, "the old login gone", func() bool {
+		out, err := sql(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+old+"'")
+		return err == nil && out == "0"
+	})
+	must(stats, "SELECT sum(n) FROM entries", "7")
+
 	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), ""); err != nil {
 		t.Fatal(err)
 	}
-	must(ledger, "SELECT sum(n) FROM entries", "3")
+	must(ledger, "SELECT sum(n) FROM entries", "7")
+	if _, err := c.DisconnectDatabase(ctx, testSystem, name, docs.Env(), ""); err != nil {
+		t.Fatal(err)
+	}
 	sd, err := c.SharedDatabase(ctx, testSystem, name, "")
-	if err != nil || len(sd.Connections) != 2 || sd.Trouble != "" {
+	if err != nil || len(sd.Connections) != 1 || len(sd.Unused) != 1 || sd.Trouble != "" {
 		t.Fatalf("after disconnecting: %+v, %v", sd, err)
 	}
+	if err := c.DeleteSharedData(ctx, testSystem, name, "", sd.Unused[0]); err != nil {
+		t.Fatal(err)
+	}
+	must(ledger, "SELECT count(*) FROM pg_database WHERE datname = '"+sd.Unused[0]+"'", "0")
 }

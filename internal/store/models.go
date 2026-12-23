@@ -440,6 +440,8 @@ type DatabaseConnection struct {
 	ConnectionLimit int64
 	CreatedAt       time.Time
 	CreatedBy       string
+	OldLogin        string
+	PasswordSetAt   *time.Time
 }
 
 type Diagnosis struct {

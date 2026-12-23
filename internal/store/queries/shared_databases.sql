@@ -61,6 +61,30 @@ RETURNING *;
 -- name: DeleteDatabaseConnection :exec
 DELETE FROM database_connections WHERE id = +?;
 
+-- name: RenewDatabaseLogin :execrows
+-- Gives a connection a new login and keeps the old one's name, unless one
+-- is kept already.
+UPDATE database_connections SET old_login = login, login = sqlc.arg(login), password = sqlc.arg(password), password_set_at = sqlc.arg(password_set_at)
+WHERE id = sqlc.arg(id) AND old_login = '';
+
+-- name: SetDatabaseLogin :exec
+UPDATE database_connections SET login = ?, password = ?, password_set_at = ?, old_login = '' WHERE id = ?;
+
+-- name: ForgetOldDatabaseLogin :exec
+UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = sqlc.arg(login);
+
+-- name: ListOldDatabaseLogins :many
+-- The connections that have an old login too, with the server's service.
+SELECT sqlc.embed(database_connections), shared_databases.service_id
+FROM database_connections
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+WHERE database_connections.old_login <> ''
+ORDER BY database_connections.id;
+
+-- name: CountDataConnections :one
+-- How many environments have a connection to a database, archived ones too.
+SELECT COUNT(*) FROM database_connections WHERE database_id = +?;
+
 -- name: ListSharedServices :many
 -- The services that are shared databases.
 SELECT services.id FROM projects

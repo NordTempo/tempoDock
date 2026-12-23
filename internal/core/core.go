@@ -781,6 +781,7 @@ func (c *Core) Start(ctx context.Context) error {
 	})
 	c.goLoop("keeping shared databases up to date", func() {
 		defer c.wg.Done()
+		c.endOldPasswords(c.ctx)
 		c.shared.Run(c.ctx)
 	})
 

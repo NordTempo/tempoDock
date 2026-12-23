@@ -69,6 +69,8 @@ type DatabaseConnection struct {
 	SizeBytes       *int64         `json:"size_bytes,omitempty" doc:"How much its own data takes; absent for another project's, and while the database can't be asked"`
 	CreatedAt       time.Time      `json:"created_at"`
 	CreatedBy       string         `json:"created_by"`
+	PasswordSetAt   time.Time      `json:"password_set_at"`
+	OldPassword     []string       `json:"old_password,omitempty" doc:"The services that still run with the password before the latest; it works until none does"`
 }
 
 // SharedDatabase is a database several projects can use, in one
@@ -94,6 +96,18 @@ type ConnectedDatabase struct {
 	Data        string         `json:"data" doc:"The database inside it that this environment uses"`
 	Access      DatabaseAccess `json:"access" enum:"owner,write,read"`
 	CreatedAt   time.Time      `json:"created_at"`
+}
+
+// NewDatabasePasswordRequest asks for a new password for a project's
+// connection to a shared database.
+type NewDatabasePasswordRequest struct {
+	Now bool `json:"now,omitempty" doc:"End the old password at once, before the services have the new one"`
+}
+
+// NewDatabasePassword is the answer to giving a project a new password.
+type NewDatabasePassword struct {
+	Deploying []string `json:"deploying" doc:"The services that deploy with the new password"`
+	Left      []string `json:"left" doc:"The services that have to be deployed by hand, as they are stopped or deploying: the old password works until they are"`
 }
 
 // DatabaseDisconnected is the answer to removing a project's access.

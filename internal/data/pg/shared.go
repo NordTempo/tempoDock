@@ -141,6 +141,39 @@ func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Cred
 	return data.SharedUsage{Bytes: bytes, Open: open}, err
 }
 
+// DropShared implements data.Sharer.
+func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
+	server, err := e.shareServer(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer server.close()
+	have, err := names(ctx, server.pg, "SELECT datname::text FROM pg_database WHERE datname = $1", database)
+	if err != nil {
+		return err
+	}
+	if len(have) > 0 {
+		for _, sql := range []string{"ALTER DATABASE " + ident(database) + " WITH IS_TEMPLATE false", "DROP DATABASE " + ident(database) + " WITH (FORCE)"} {
+			if err := server.force(ctx, sql); err != nil {
+				return err
+			}
+		}
+	}
+	for _, role := range sharedRoles(database) {
+		have, err := names(ctx, server.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
+		if err != nil {
+			return err
+		}
+		if len(have) == 0 {
+			continue
+		}
+		if err := server.force(ctx, "DROP OWNED BY "+ident(role)+";\nDROP ROLE "+ident(role)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // counts reads rows of a name and its number.
 func counts[N int | int64](ctx context.Context, pg *pgx.Conn, sql string) (map[string]N, error) {
 	rows, err := pg.Query(ctx, sql)
@@ -402,12 +435,16 @@ func sharedGrantsSQL(schemas []string, owner, write, read string) string {
 }
 
 func (s *shareServer) shareLogin(ctx context.Context, database string, l data.SharedLogin, roles map[data.SharedAccess]string) error {
-	verifier, err := scramVerifier(l.Password)
-	if err != nil {
-		return err
+	with := " LOGIN CONNECTION LIMIT " + strconv.Itoa(l.Limit)
+	if l.Password != "" {
+		verifier, err := scramVerifier(l.Password)
+		if err != nil {
+			return err
+		}
+		with += " PASSWORD " + quoteLiteral(verifier)
 	}
 	login := ident(l.User)
-	if err := s.makeRole(ctx, l.User, " LOGIN CONNECTION LIMIT "+strconv.Itoa(l.Limit)+" PASSWORD "+quoteLiteral(verifier)); err != nil {
+	if err := s.makeRole(ctx, l.User, with); err != nil {
 		return err
 	}
 	as := "RESET role"

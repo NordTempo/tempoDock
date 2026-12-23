@@ -243,4 +243,35 @@ func TestShare(t *testing.T) {
 	first.Logins = append(first.Logins, next)
 	share(first, second)
 	do(must(next, "ledger"), "SET default_transaction_read_only = off; ALTER TABLE before ADD x int; DROP TABLE after")
+
+	// A login keeps the password it has beside a newer login, and goes
+	// with it when that is all there is to it.
+	kept, newer := next, login("ledger_10", data.SharedOwner)
+	kept.Password = ""
+	first.Logins = []data.SharedLogin{kept, newer}
+	share(first, second)
+	do(must(next, "ledger"), "SET default_transaction_read_only = off; CREATE TABLE old_made (id int)")
+	first.Logins = []data.SharedLogin{newer}
+	share(first, second)
+	if _, err := open(next, "ledger"); err == nil {
+		t.Fatal("the login before a new password still opens the database")
+	}
+	last := must(newer, "ledger")
+	do(last, "SET default_transaction_read_only = off; DROP TABLE old_made")
+
+	// Deleting a database takes its roles along, whatever its settings,
+	// and leaves the others.
+	do(last, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
+	share(data.SharedDatabase{Name: "ledger"}, second)
+	for range 2 {
+		if err := e.DropShared(ctx, server, serverOwner, "ledger"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	share(second)
+	theirs = must(inbox, "in-box")
+	do(theirs, "SELECT * FROM mine")
+	if err := theirs.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ledger%'").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("%d roles of a deleted database are left, %v", caught, err)
+	}
 }

@@ -3030,6 +3030,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/org/databases/{database}/connections/{project}/{environment}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a project a new password for a shared database
+         * @description Makes a new login beside the old one and deploys the services that use it. The old one ends once they all run with the new one, or at once with now. Asked again before that, it deploys those that are left. Scope: admin.
+         */
+        post: operations["renew-database-password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/databases/{database}/data/{data}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete data of a shared database
+         * @description Deletes a database inside a shared one, with all in it. Refused while a project is connected to it. Backups keep it for as long as they are kept. Scope: admin.
+         */
+        delete: operations["delete-shared-data"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/org/environments": {
         parameters: {
             query?: never;
@@ -10448,6 +10488,8 @@ export interface components {
             login: string;
             /** @description What the project's services call it: ${{name.DATABASE_URL}} */
             name: string;
+            /** @description The services that still run with the password before the latest; it works until none does */
+            old_password?: string[] | null;
             /**
              * Format: int64
              * @description How many it has open now; absent while the database can't be asked
@@ -10455,6 +10497,8 @@ export interface components {
             open_connections?: number;
             /** @description The project whose data it is, when that is another one */
             owner?: string;
+            /** Format: date-time */
+            password_set_at: string;
             project: string;
             /** @description The services whose variables use it */
             services: string[] | null;
@@ -12268,6 +12312,16 @@ export interface components {
         };
         MyEmail: {
             access_requests: boolean;
+        };
+        NewDatabasePassword: {
+            /** @description The services that deploy with the new password */
+            deploying: string[] | null;
+            /** @description The services that have to be deployed by hand, as they are stopped or deploying: the old password works until they are */
+            left: string[] | null;
+        };
+        NewDatabasePasswordRequest: {
+            /** @description End the old password at once, before the services have the new one */
+            now?: boolean;
         };
         NewOrgEnvironment: {
             any_server?: boolean;
@@ -33098,6 +33152,212 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DatabaseDisconnected"];
                 };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "renew-database-password": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description Which database's connection, when the project has several here */
+                data?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shared database's name */
+                database: string;
+                project: string;
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDatabasePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewDatabasePassword"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-shared-data": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description The shared database's environment. Default: production, or its only one */
+                environment?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shared database's name */
+                database: string;
+                /** @description The database inside it, one of its unused ones */
+                data: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

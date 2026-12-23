@@ -112,6 +112,8 @@ dock db connect main -p stats -s web --data docs \
   --variable DOCS_URL                               # docs' tables, read only
 dock db connections main                            # who is connected
 dock db disconnect main -p stats
+dock db password main -p docs                       # a new password for docs
+dock db delete-data main blog                       # data no project uses
 ```
 
 In the UI: **Connect project** on the database's page, which lists its
@@ -138,6 +140,13 @@ rest.
 - Disconnecting ends the login at once and unsets the variables that used
   it. So does archiving or deleting the project. The data stays; the next
   project connected to it owns it.
+- `dock db password` makes a new login beside the old one and deploys the
+  services that use it. The old one ends once they all run with the new
+  one; `--now` ends it at once. Until then both count towards the
+  server's connections. A rollback to a release from before it gets the
+  new one.
+- `dock db delete-data` deletes a database no project is connected to,
+  with all in it. Backups keep it for as long as they are kept.
 - A shared database can't be archived or deleted while a project uses it.
 - A cloned environment, and a pull request's preview, starts without the
   shared databases its source is connected to: the variables that use one
@@ -205,7 +214,7 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
-| Create a database several projects can use, connect and disconnect projects | admin, or a role with *Shared databases* |
+| Create a database several projects can use, connect and disconnect projects, give them new passwords, delete unused data | admin, or a role with *Shared databases* |
 | Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -148,11 +149,7 @@ are unset, which deploys their services. Its data stays in the database.`,
 			if err != nil {
 				return err
 			}
-			path := sharedDatabasePath(args[0]) + "/connections/" + url.PathEscape(t.Project) + "/" + url.PathEscape(cmp.Or(t.Environment, "production"))
-			if data != "" {
-				path += "?data=" + url.QueryEscape(data)
-			}
-			out, err := send[apitypes.DatabaseDisconnected](cmd.Context(), s, http.MethodDelete, path, nil)
+			out, err := send[apitypes.DatabaseDisconnected](cmd.Context(), s, http.MethodDelete, connectionPath(args[0], t, "", data), nil)
 			if err != nil {
 				return err
 			}
@@ -170,5 +167,87 @@ are unset, which deploys their services. Its data stays in the database.`,
 	}
 	f.add(cmd, needEnvironment)
 	cmd.Flags().StringVar(&data, "data", "", "which database's connection, when the project has several")
+	return cmd
+}
+
+func connectionPath(database string, t target, sub, data string) string {
+	path := sharedDatabasePath(database) + "/connections/" + url.PathEscape(t.Project) + "/" + url.PathEscape(cmp.Or(t.Environment, "production")) + sub
+	if data != "" {
+		path += "?data=" + url.QueryEscape(data)
+	}
+	return path
+}
+
+func newDBPasswordCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var data string
+	var req apitypes.NewDatabasePasswordRequest
+	cmd := &cobra.Command{
+		Use:   "password <database>",
+		Short: "Give a project a new password for a shared database",
+		Long: `Makes a new password beside the old one and deploys the services that use
+it. The old one stops working once they all run with the new one. Run it
+again to deploy those that are left, or with --now to end the old one at
+once: what still runs with it loses the database until it deploys.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			out, err := send[apitypes.NewDatabasePassword](cmd.Context(), s, http.MethodPost, connectionPath(args[0], t, "/password", data), req)
+			if err != nil {
+				return err
+			}
+			return g.io.Print(out, func() error {
+				g.io.Successf("%s has a new password for %s", t.Project, args[0])
+				if len(out.Deploying) > 0 {
+					g.io.Detail("Deploying " + strings.Join(out.Deploying, ", ") + " with it.")
+				}
+				if len(out.Left) > 0 {
+					g.io.Warnf("%s still has the old one: start or deploy it, then run this again", strings.Join(out.Left, ", "))
+				}
+				return nil
+			})
+		},
+	}
+	f.add(cmd, needEnvironment)
+	cmd.Flags().StringVar(&data, "data", "", "which database's connection, when the project has several")
+	cmd.Flags().BoolVar(&req.Now, "now", false, "end the old password at once")
+	return cmd
+}
+
+func newDBDeleteDataCmd(g *globals) *cobra.Command {
+	var environment string
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "delete-data <database> <data>",
+		Short: "Delete data in a shared database that no project uses",
+		Long: `Deletes a database inside a shared one, with all in it. Only one no
+project is connected to: ` + "`dock db connections <database>`" + ` names them.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				if err := g.io.Confirm(fmt.Sprintf("Delete %s and all in it from %s? Only a backup brings it back.", args[1], args[0]), "yes"); err != nil {
+					return err
+				}
+			}
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			path := sharedDatabasePath(args[0]) + "/data/" + url.PathEscape(args[1])
+			if environment != "" {
+				path += "?environment=" + url.QueryEscape(environment)
+			}
+			if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, path, nil); err != nil {
+				return err
+			}
+			g.io.Successf("Deleted %s from %s", args[1], args[0])
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&environment, "environment", "e", "", "the shared database's environment (default production)")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask")
 	return cmd
 }

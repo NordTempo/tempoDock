@@ -7331,6 +7331,16 @@
             "description": "What the project's services call it: ${{name.DATABASE_URL}}",
             "type": "string"
           },
+          "old_password": {
+            "description": "The services that still run with the password before the latest; it works until none does",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "open_connections": {
             "description": "How many it has open now; absent while the database can't be asked",
             "format": "int64",
@@ -7338,6 +7348,10 @@
           },
           "owner": {
             "description": "The project whose data it is, when that is another one",
+            "type": "string"
+          },
+          "password_set_at": {
+            "format": "date-time",
             "type": "string"
           },
           "project": {
@@ -7369,7 +7383,8 @@
           "login",
           "connection_limit",
           "created_at",
-          "created_by"
+          "created_by",
+          "password_set_at"
         ],
         "type": "object"
       },
@@ -13404,6 +13419,46 @@
         "required": [
           "access_requests"
         ],
+        "type": "object"
+      },
+      "NewDatabasePassword": {
+        "additionalProperties": false,
+        "properties": {
+          "deploying": {
+            "description": "The services that deploy with the new password",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "left": {
+            "description": "The services that have to be deployed by hand, as they are stopped or deploying: the old password works until they are",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "deploying",
+          "left"
+        ],
+        "type": "object"
+      },
+      "NewDatabasePasswordRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "now": {
+            "description": "End the old password at once, before the services have the new one",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "NewOrgEnvironment": {
@@ -48947,6 +49002,315 @@
           }
         ],
         "summary": "Remove a project's access to a shared database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/org/databases/{database}/connections/{project}/{environment}/password": {
+      "post": {
+        "description": "Makes a new login beside the old one and deploys the services that use it. The old one ends once they all run with the new one, or at once with now. Asked again before that, it deploys those that are left. Scope: admin.",
+        "operationId": "renew-database-password",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which database's connection, when the project has several here",
+            "explode": false,
+            "in": "query",
+            "name": "data",
+            "schema": {
+              "description": "Which database's connection, when the project has several here",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDatabasePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewDatabasePassword"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Give a project a new password for a shared database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/org/databases/{database}/data/{data}": {
+      "delete": {
+        "description": "Deletes a database inside a shared one, with all in it. Refused while a project is connected to it. Backups keep it for as long as they are kept. Scope: admin.",
+        "operationId": "delete-shared-data",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The database inside it, one of its unused ones",
+            "in": "path",
+            "name": "data",
+            "required": true,
+            "schema": {
+              "description": "The database inside it, one of its unused ones",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's environment. Default: production, or its only one",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The shared database's environment. Default: production, or its only one",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete data of a shared database",
         "tags": [
           "databases"
         ]

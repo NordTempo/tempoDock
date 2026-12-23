@@ -14,6 +14,8 @@ type Sharer interface {
 	Share(ctx context.Context, t Target, owner Credentials, plan []SharedDatabase) error
 	// SharedUsage reads what t's databases and logins take, as owner.
 	SharedUsage(ctx context.Context, t Target, owner Credentials) (SharedUsage, error)
+	// DropShared deletes one of t's databases, as owner, with all in it.
+	DropShared(ctx context.Context, t Target, owner Credentials, database string) error
 }
 
 // SharedUsage is what a shared server's databases take, by name, and how
@@ -59,6 +61,7 @@ const (
 )
 
 // SharedLogin is a login that reaches one database of a shared server.
+// Without a Password it keeps the one it has.
 type SharedLogin struct {
 	Credentials
 	Access SharedAccess

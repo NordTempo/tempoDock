@@ -2690,6 +2690,22 @@
     }
    }
   },
+  "db delete-data": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
   "db disconnect": {
    "args": [
     1
@@ -2869,6 +2885,28 @@
    "flags": {
     "environment": {
      "short": "e",
+     "type": "string"
+    }
+   }
+  },
+  "db password": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "data": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "now": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
      "type": "string"
     }
    }

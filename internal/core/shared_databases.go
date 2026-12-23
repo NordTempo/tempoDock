@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -304,47 +306,18 @@ func (c *Core) connectingService(ctx context.Context, es envScope, name, key str
 // data stays in the database. databaseName tells which connection, when
 // the environment has several.
 func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, from EnvRef, databaseName string) (apitypes.DatabaseDisconnected, error) {
-	const action = "disconnecting a project from a shared database"
 	out := apitypes.DatabaseDisconnected{Unset: []string{}}
-	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
-		return out, err
-	}
-	es, err := c.envFor(ctx, a, from, apitypes.ScopeDeploy, action)
+	es, ss, found, err := c.connectionFor(ctx, a, "disconnecting a project from a shared database", name, from, databaseName)
 	if err != nil {
 		return out, err
 	}
-	p, err := c.sharedProject(ctx, a, name)
-	if err != nil {
-		return out, err
-	}
-	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
-	if err != nil {
-		return out, err
-	}
-	var ss svcScope
-	var found []store.ListEnvironmentConnectionsRow
-	for _, conn := range conns {
-		at, err := c.scopeOf(ctx, conn.Service.ID)
-		if err != nil {
-			return out, err
-		}
-		if at.project.ID == p.ID && (databaseName == "" || conn.Data == databaseName) {
-			ss, found = at, append(found, conn)
-		}
-	}
-	switch {
-	case len(found) == 0:
-		return out, notFound("%s isn't connected to %s", es, strings.TrimSuffix(name+"'s "+databaseName, "'s "))
-	case len(found) > 1:
-		return out, invalid("%s has %d connections to %s: say which database's to remove", es, len(found), name)
-	}
-	conn := found[0].DatabaseConnection
+	conn := found.DatabaseConnection
 	switch err := c.shared.Disconnect(ctx, ss.public(), conn); {
 	case errors.Is(err, datapanel.ErrNotRunning):
 	case err != nil:
 		out.Note = fmt.Sprintf("Dock couldn't end the password on %s yet and keeps trying: %v", name, err)
 	}
-	c.audit(ctx, a, "database.disconnect", &es.project, &es.env, es.String(), fmt.Sprintf("disconnected from the shared database %s; its data (%s) stays there", name, found[0].Data))
+	c.audit(ctx, a, "database.disconnect", &es.project, &es.env, es.String(), fmt.Sprintf("disconnected from the shared database %s; its data (%s) stays there", name, found.Data))
 	using, err := c.variablesUsing(ctx, es, conn.Name)
 	if err != nil || len(using) == 0 {
 		return out, err
@@ -372,6 +345,235 @@ func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, fro
 		out.Note = strings.TrimPrefix(fmt.Sprintf("%s; unsetting the variables of %s is staged, as it is deploying: run `dock apply` when it finishes", out.Note, strings.Join(res.Applied.Skipped, ", ")), "; ")
 	}
 	return out, err
+}
+
+// connectionFor finds the connection of an environment to a shared
+// database, for an admin. databaseName tells which, when it has several.
+func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, from EnvRef, databaseName string) (es envScope, ss svcScope, conn store.ListEnvironmentConnectionsRow, err error) {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
+		return es, ss, conn, err
+	}
+	if es, err = c.envFor(ctx, a, from, apitypes.ScopeDeploy, action); err != nil {
+		return es, ss, conn, err
+	}
+	p, err := c.sharedProject(ctx, a, name)
+	if err != nil {
+		return es, ss, conn, err
+	}
+	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
+	if err != nil {
+		return es, ss, conn, err
+	}
+	var found int
+	for _, o := range conns {
+		at, err := c.scopeOf(ctx, o.Service.ID)
+		if err != nil {
+			return es, ss, conn, err
+		}
+		if at.project.ID == p.ID && (databaseName == "" || o.Data == databaseName) {
+			ss, conn = at, o
+			found++
+		}
+	}
+	switch {
+	case found == 0:
+		return es, ss, conn, notFound("%s isn't connected to %s", es, strings.TrimSuffix(name+"'s "+databaseName, "'s "))
+	case found > 1:
+		return es, ss, conn, invalid("%s has %d connections to %s: say which database's", es, found, name)
+	}
+	return es, ss, conn, nil
+}
+
+// NewDatabasePassword gives a project a new login to a shared database
+// and deploys the services that use it. The old one works until they all
+// run with the new one, or with now, until the answer comes. Asked again
+// before that, it deploys those that are left.
+func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of EnvRef, databaseName string, req apitypes.NewDatabasePasswordRequest) (apitypes.NewDatabasePassword, error) {
+	out := apitypes.NewDatabasePassword{Deploying: []string{}, Left: []string{}}
+	es, ss, row, err := c.connectionFor(ctx, a, "giving a project a new password", name, of, databaseName)
+	if err != nil {
+		return out, err
+	}
+	if err := c.canDeploy(es.env); err != nil {
+		return out, err
+	}
+	conn := row.DatabaseConnection
+	if err := c.shared.Renew(ctx, ss.public(), es.public(), conn); err != nil {
+		return out, err
+	}
+	did := "gave it a new password for the shared database " + name
+	if conn.OldLogin != "" {
+		did = "deployed what still had the old password for the shared database " + name
+	}
+	if req.Now {
+		did += ", and ended the old one"
+	}
+	c.audit(ctx, a, "database.password", &es.project, &es.env, es.String(), did)
+	conns, err := c.store.ListOldDatabaseLogins(ctx)
+	if err != nil {
+		return out, err
+	}
+	i := slices.IndexFunc(conns, func(o store.ListOldDatabaseLoginsRow) bool { return o.DatabaseConnection.ID == conn.ID })
+	if i < 0 {
+		return out, nil
+	}
+	conn = conns[i].DatabaseConnection
+	left, err := c.runWith(ctx, es, conn.OldLogin)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range left {
+		if s.StoppedAt != nil {
+			out.Left = append(out.Left, s.Name)
+			continue
+		}
+		at, spec := svcScope{es, s}, releaseSpec{source: apitypes.SourceConfig}
+		var rel store.Release
+		err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+			at, rel, err = c.createRelease(ctx, q, a, at, spec)
+			return err
+		})
+		if err != nil {
+			c.log.Warn("deploy a service with its new database password", "service", at.String(), "err", err)
+			out.Left = append(out.Left, s.Name)
+			continue
+		}
+		c.launch(ctx, a, at, rel, spec)
+		out.Deploying = append(out.Deploying, s.Name)
+	}
+	if req.Now {
+		return out, c.shared.EndOld(ctx, ss.svc.ID, conn)
+	}
+	c.endOldPasswords(ctx)
+	return out, nil
+}
+
+// runWith are the services of an environment whose release, live or
+// deploying, has login in a variable.
+func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]store.Service, error) {
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Service
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		for _, release := range []func(context.Context, int64) (store.Release, error){c.store.GetActiveRelease, c.store.GetInFlightRelease} {
+			rel, err := release(ctx, s.ID)
+			if store.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			cfg, err := c.openConfig(rel)
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(slices.Collect(maps.Values(cfg.Env)), func(v string) bool { return strings.Contains(v, login) }) {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// renewLogins gives a config from an earlier release of ss the logins to
+// shared databases that new passwords replaced since.
+func (c *Core) renewLogins(ctx context.Context, q *store.Queries, ss svcScope, cfg *relconfig.Config) error {
+	conns, err := q.ListEnvironmentConnections(ctx, ss.env.ID)
+	if err != nil {
+		return err
+	}
+	replaced := func(o store.ListEnvironmentConnectionsRow) bool {
+		for _, v := range cfg.Env {
+			for _, login := range shareddb.LoginsLike(o.DatabaseConnection.Login, v) {
+				if !slices.ContainsFunc(conns, func(o store.ListEnvironmentConnectionsRow) bool { return o.DatabaseConnection.Login == login }) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	conns = slices.DeleteFunc(slices.Clone(conns), func(o store.ListEnvironmentConnectionsRow) bool { return !replaced(o) })
+	if len(conns) == 0 {
+		return nil
+	}
+	svcs, err := q.ListServices(ctx, ss.env.ID)
+	if err != nil {
+		return err
+	}
+	names := map[int64]string{}
+	for _, s := range svcs {
+		names[s.ID] = s.Name
+	}
+	vars, err := q.ListVariables(ctx, ss.env.ID)
+	if err != nil {
+		return err
+	}
+	reach, err := c.reachShared(conns, vars, names)
+	if err != nil {
+		return err
+	}
+	live, err := c.resolveConfig(ctx, q, ss, cfg.Repo)
+	if err != nil {
+		return err
+	}
+	for k := range cfg.Env {
+		if v, ok := live.Env[k]; ok && (reach[ss.svc.Name+"."+k] || reach["shared."+k]) {
+			cfg.Env[k] = v
+		}
+	}
+	return nil
+}
+
+// endOldPasswords ends the logins from before a new password that nothing
+// runs with any more.
+func (c *Core) endOldPasswords(ctx context.Context) {
+	conns, err := c.store.ListOldDatabaseLogins(ctx)
+	if err != nil {
+		c.log.Error("list the old logins of shared databases", "err", err)
+		return
+	}
+	for _, o := range conns {
+		conn := o.DatabaseConnection
+		es, err := c.envByID(ctx, conn.EnvironmentID)
+		if err != nil {
+			c.log.Error("find the environment of an old database login", "login", conn.OldLogin, "err", err)
+			continue
+		}
+		left, err := c.runWith(ctx, es, conn.OldLogin)
+		if err == nil && len(left) == 0 {
+			err = c.shared.EndOld(ctx, o.ServiceID, conn)
+		}
+		if err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+			c.log.Warn("end an old login to a shared database", "login", conn.OldLogin, "err", err)
+		}
+	}
+}
+
+// DeleteSharedData deletes a database inside a shared one that no project
+// is connected to any more.
+func (c *Core) DeleteSharedData(ctx context.Context, a Actor, name, environment, database string) error {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "deleting data of a shared database"); err != nil {
+		return err
+	}
+	ss, err := c.sharedIn(ctx, a, name, environment, apitypes.ScopeDeploy, "deleting data of a shared database")
+	if err != nil {
+		return err
+	}
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is running; wait for it to finish", ss), "delete its data"); err != nil {
+		return err
+	}
+	defer c.claims.Release(ss.svc.ID)
+	if err := c.shared.DeleteData(ctx, ss.public(), database); err != nil {
+		return err
+	}
+	c.audit(ctx, a, "database.delete_data", &ss.project, &ss.env, ss.String(), fmt.Sprintf("deleted %s, which no project used, from the shared database %s", database, name))
+	return nil
 }
 
 // variablesUsing are the keys of an environment's variables that
@@ -413,23 +615,20 @@ func (c *Core) variablesUsing(ctx context.Context, es envScope, scope string) (m
 	return out, nil
 }
 
-// SharedDatabase describes a shared database: who is connected to it, and
-// how. environment picks one when it has several; default production, else
-// its first.
-func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment string) (apitypes.SharedDatabase, error) {
-	const action = "reading a shared database"
-	var out apitypes.SharedDatabase
+// sharedIn finds a shared database's service in an environment; default
+// production, else its first.
+func (c *Core) sharedIn(ctx context.Context, a Actor, name, environment string, need apitypes.Scope, action string) (svcScope, error) {
 	p, err := c.projectFor(ctx, a, name, apitypes.ScopeRead, action)
 	if err != nil {
-		return out, err
+		return svcScope{}, err
 	}
 	if p.Kind != string(apitypes.ProjectDatabase) {
-		return out, notFound("no shared database is named %q (`dock db list` lists them)", name)
+		return svcScope{}, notFound("no shared database is named %q (`dock db list` lists them)", name)
 	}
 	if environment == "" {
 		envs, err := c.store.ListEnvironments(ctx, p.ID)
 		if err != nil {
-			return out, err
+			return svcScope{}, err
 		}
 		for _, e := range envs {
 			if environment == "" || e.Kind == string(apitypes.KindProduction) {
@@ -437,7 +636,16 @@ func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment st
 			}
 		}
 	}
-	ss, err := c.serviceFor(ctx, a, ServiceRef{name, environment, name}, apitypes.ScopeRead, action)
+	return c.serviceFor(ctx, a, ServiceRef{name, environment, name}, need, action)
+}
+
+// SharedDatabase describes a shared database: who is connected to it, and
+// how. environment picks one when it has several; default production, else
+// its first.
+func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment string) (apitypes.SharedDatabase, error) {
+	const action = "reading a shared database"
+	var out apitypes.SharedDatabase
+	ss, err := c.sharedIn(ctx, a, name, environment, apitypes.ScopeRead, action)
 	if err != nil {
 		return out, err
 	}
@@ -507,8 +715,14 @@ func (c *Core) addUsage(ctx context.Context, ss svcScope, conns []apitypes.Datab
 	if err != nil {
 		return
 	}
+	old := map[string]string{}
+	if rows, err := c.store.ListOldDatabaseLogins(ctx); err == nil {
+		for _, r := range rows {
+			old[r.DatabaseConnection.Login] = r.DatabaseConnection.OldLogin
+		}
+	}
 	for i := range conns {
-		conns[i].OpenConnections = new(usage.Open[conns[i].Login])
+		conns[i].OpenConnections = new(usage.Open[conns[i].Login] + usage.Open[old[conns[i].Login]])
 		if size, ok := usage.Bytes[conns[i].Data]; ok && conns[i].Access == apitypes.DatabaseOwner {
 			conns[i].SizeBytes = &size
 		}
@@ -553,7 +767,19 @@ func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([
 		d := apitypes.DatabaseConnection{
 			Name: conn.Name, Project: r.Project.Name, Environment: r.Environment.Name, Services: usedBy[r.Environment.ID][conn.Name],
 			Data: r.Data, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
-			CreatedAt: conn.CreatedAt, CreatedBy: conn.CreatedBy,
+			CreatedAt: conn.CreatedAt, CreatedBy: conn.CreatedBy, PasswordSetAt: conn.CreatedAt,
+		}
+		if conn.PasswordSetAt != nil {
+			d.PasswordSetAt = *conn.PasswordSetAt
+		}
+		if conn.OldLogin != "" {
+			left, err := c.runWith(ctx, envScope{r.Project, r.Environment}, conn.OldLogin)
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range left {
+				d.OldPassword = append(d.OldPassword, s.Name)
+			}
 		}
 		if d.Services == nil {
 			d.Services = []string{}

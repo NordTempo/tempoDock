@@ -416,6 +416,11 @@ export const topics: Record<TopicId, Topic> = {
         at: { o: "databases" },
       },
       {
+        what: "Give a project a new password for it (its ··· menu)",
+        cli: "dock db password main -p {project} -e {env}",
+        at: { o: "databases" },
+      },
+      {
         what: "Create a database",
         cli: "dock service create db --template postgres -e {env}",
       },

@@ -104,6 +104,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		d.fail(ctx, err)
 	} else {
 		c.afterActive(ctx, d.ss)
+		c.endOldPasswords(ctx)
 		if d.archives {
 			c.pitr.Arrived(d.ss.svc.ID)
 		}

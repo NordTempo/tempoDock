@@ -7,12 +7,25 @@ package store
 
 import (
 	"context"
+	"time"
 )
+
+const countDataConnections = `-- name: CountDataConnections :one
+SELECT COUNT(*) FROM database_connections WHERE database_id = +?
+`
+
+// How many environments have a connection to a database, archived ones too.
+func (q *Queries) CountDataConnections(ctx context.Context, databaseID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDataConnections, databaseID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const createDatabaseConnection = `-- name: CreateDatabaseConnection :one
 INSERT INTO database_connections (database_id, environment_id, name, host, access, login, password, connection_limit, created_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, database_id, environment_id, name, host, access, login, password, connection_limit, created_at, created_by
+RETURNING id, database_id, environment_id, name, host, access, login, password, connection_limit, created_at, created_by, old_login, password_set_at
 `
 
 type CreateDatabaseConnectionParams struct {
@@ -52,6 +65,8 @@ func (q *Queries) CreateDatabaseConnection(ctx context.Context, arg CreateDataba
 		&i.ConnectionLimit,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.OldLogin,
+		&i.PasswordSetAt,
 	)
 	return i, err
 }
@@ -93,6 +108,20 @@ WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connection
 
 func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteUnusedSharedDatabase, id)
+	return err
+}
+
+const forgetOldDatabaseLogin = `-- name: ForgetOldDatabaseLogin :exec
+UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = ?2
+`
+
+type ForgetOldDatabaseLoginParams struct {
+	ID    int64
+	Login string
+}
+
+func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatabaseLoginParams) error {
+	_, err := q.db.ExecContext(ctx, forgetOldDatabaseLogin, arg.ID, arg.Login)
 	return err
 }
 
@@ -166,7 +195,7 @@ func (q *Queries) ListConnectedProjects(ctx context.Context, orgID int64) ([]Lis
 }
 
 const listDatabaseConnections = `-- name: ListDatabaseConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
 FROM shared_databases
 JOIN database_connections ON database_connections.database_id = shared_databases.id
 JOIN environments ON environments.id = database_connections.environment_id
@@ -205,6 +234,8 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 			&i.DatabaseConnection.ConnectionLimit,
 			&i.DatabaseConnection.CreatedAt,
 			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
 			&i.Data,
 			&i.Environment.ID,
 			&i.Environment.ProjectID,
@@ -248,7 +279,7 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 }
 
 const listEnvironmentConnections = `-- name: ListEnvironmentConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, services.id, services.environment_id, services.name, services.image, services.port, services.health_check_path, services.health_check_timeout_seconds, services.start_command, services.dockerfile_path, services.build_command, services.memory_mb, services.cpus, services.pending_settings, services.created_at, services.archived_at, services.database_url_variable, services.health_check_interval_seconds, services.health_check_probe_timeout_seconds, services.health_check_retries, services.health_check_start_period_seconds, services.pre_deploy_command, services.pre_deploy_timeout_seconds, services.staged, services.stopped_at, services.stopped_by, services.pre_deploy_snapshot, services.from_template, services.from_template_revision, services.auto_update, services.security_headers, services.template, services."database"
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.name AS data, services.id, services.environment_id, services.name, services.image, services.port, services.health_check_path, services.health_check_timeout_seconds, services.start_command, services.dockerfile_path, services.build_command, services.memory_mb, services.cpus, services.pending_settings, services.created_at, services.archived_at, services.database_url_variable, services.health_check_interval_seconds, services.health_check_probe_timeout_seconds, services.health_check_retries, services.health_check_start_period_seconds, services.pre_deploy_command, services.pre_deploy_timeout_seconds, services.staged, services.stopped_at, services.stopped_by, services.pre_deploy_snapshot, services.from_template, services.from_template_revision, services.auto_update, services.security_headers, services.template, services."database"
 FROM database_connections
 JOIN shared_databases ON shared_databases.id = database_connections.database_id
 JOIN services ON services.id = shared_databases.service_id
@@ -285,6 +316,8 @@ func (q *Queries) ListEnvironmentConnections(ctx context.Context, environmentID 
 			&i.DatabaseConnection.ConnectionLimit,
 			&i.DatabaseConnection.CreatedAt,
 			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
 			&i.Data,
 			&i.Service.ID,
 			&i.Service.EnvironmentID,
@@ -332,8 +365,60 @@ func (q *Queries) ListEnvironmentConnections(ctx context.Context, environmentID 
 	return items, nil
 }
 
+const listOldDatabaseLogins = `-- name: ListOldDatabaseLogins :many
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.service_id
+FROM database_connections
+JOIN shared_databases ON shared_databases.id = database_connections.database_id
+WHERE database_connections.old_login <> ''
+ORDER BY database_connections.id
+`
+
+type ListOldDatabaseLoginsRow struct {
+	DatabaseConnection DatabaseConnection
+	ServiceID          int64
+}
+
+// The connections that have an old login too, with the server's service.
+func (q *Queries) ListOldDatabaseLogins(ctx context.Context) ([]ListOldDatabaseLoginsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOldDatabaseLogins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOldDatabaseLoginsRow
+	for rows.Next() {
+		var i ListOldDatabaseLoginsRow
+		if err := rows.Scan(
+			&i.DatabaseConnection.ID,
+			&i.DatabaseConnection.DatabaseID,
+			&i.DatabaseConnection.EnvironmentID,
+			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
+			&i.DatabaseConnection.Access,
+			&i.DatabaseConnection.Login,
+			&i.DatabaseConnection.Password,
+			&i.DatabaseConnection.ConnectionLimit,
+			&i.DatabaseConnection.CreatedAt,
+			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
+			&i.ServiceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectConnections = `-- name: ListProjectConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, projects.name AS server_project, environments.name AS server_environment
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.name AS data, projects.name AS server_project, environments.name AS server_environment
 FROM environments AS mine
 JOIN database_connections ON database_connections.environment_id = mine.id
 JOIN shared_databases ON shared_databases.id = database_connections.database_id
@@ -374,6 +459,8 @@ func (q *Queries) ListProjectConnections(ctx context.Context, projectID int64) (
 			&i.DatabaseConnection.ConnectionLimit,
 			&i.DatabaseConnection.CreatedAt,
 			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
 			&i.Data,
 			&i.ServerProject,
 			&i.ServerEnvironment,
@@ -454,4 +541,52 @@ func (q *Queries) ListSharedServices(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const renewDatabaseLogin = `-- name: RenewDatabaseLogin :execrows
+UPDATE database_connections SET old_login = login, login = ?1, password = ?2, password_set_at = ?3
+WHERE id = ?4 AND old_login = ''
+`
+
+type RenewDatabaseLoginParams struct {
+	Login         string
+	Password      []byte
+	PasswordSetAt *time.Time
+	ID            int64
+}
+
+// Gives a connection a new login and keeps the old one's name, unless one
+// is kept already.
+func (q *Queries) RenewDatabaseLogin(ctx context.Context, arg RenewDatabaseLoginParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewDatabaseLogin,
+		arg.Login,
+		arg.Password,
+		arg.PasswordSetAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setDatabaseLogin = `-- name: SetDatabaseLogin :exec
+UPDATE database_connections SET login = ?, password = ?, password_set_at = ?, old_login = '' WHERE id = ?
+`
+
+type SetDatabaseLoginParams struct {
+	Login         string
+	Password      []byte
+	PasswordSetAt *time.Time
+	ID            int64
+}
+
+func (q *Queries) SetDatabaseLogin(ctx context.Context, arg SetDatabaseLoginParams) error {
+	_, err := q.db.ExecContext(ctx, setDatabaseLogin,
+		arg.Login,
+		arg.Password,
+		arg.PasswordSetAt,
+		arg.ID,
+	)
+	return err
 }
