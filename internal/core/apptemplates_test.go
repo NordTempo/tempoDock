@@ -328,7 +328,7 @@ func TestUseAppTemplateBuildsRepository(t *testing.T) {
 	h, _ := gitHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	env := EnvRef{"shop", "production"}
-	file := func(name, repo string) string {
+	file := func(name, repo, branch string) string {
 		return `
 name = "` + name + `"
 title = "Canvas"
@@ -340,7 +340,7 @@ main = "app"
 
 [[services]]
   name = "app"
-  git = { repository = "` + repo + `", branch = "main", directory = "apps/web" }
+  git = { repository = "` + repo + `", branch = "` + branch + `", directory = "apps/web" }
   commit = "` + shaA + `"
   depends_on = ["db"]
 
@@ -350,13 +350,21 @@ main = "app"
 `
 	}
 	for name, repo := range map[string]string{"canvas": "acme/shop", "gone": "acme/gone"} {
-		if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file(name, repo)}); err != nil {
+		if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file(name, repo, "main")}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file("bad", "acme/shop", "a..b")}); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "branch name") {
+		t.Fatalf("a branch that can't be connected: %v", err)
 	}
 	plan, err := h.c.UseAppTemplate(h.ctx, testSystem, env, "canvas", apitypes.UseTemplateRequest{Plan: true})
 	if err != nil || len(plan.Plan.Manual) != 0 || !strings.Contains(strings.Join(lines(plan.Plan.Changes), "\n"), "git") {
 		t.Fatalf("plan: %v manual %v changes %v", err, lines(plan.Plan.Manual), lines(plan.Plan.Changes))
+	}
+	for _, cmd := range []string{"dock git connect acme/shop --dir apps/web --branch main --mode webhook -s canvas -e production", "dock git deploy --ref " + shaA + " -s canvas -e production"} {
+		if !strings.Contains(plan.File, cmd) {
+			t.Errorf("the project file doesn't say %q:\n%s", cmd, plan.File)
+		}
 	}
 
 	res, err := h.c.UseAppTemplate(h.ctx, testSystem, env, "canvas", apitypes.UseTemplateRequest{})

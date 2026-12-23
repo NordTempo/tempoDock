@@ -45,6 +45,17 @@ func (c *Core) SaveAppTemplate(ctx context.Context, a Actor, req apitypes.SaveTe
 	if err != nil {
 		return apitypes.AppTemplate{}, invalid("the template file %v", err)
 	}
+	for _, s := range t.Services {
+		if s.Git == nil {
+			continue
+		}
+		if _, _, _, err := validGitTarget(s.Git.Repository, s.Git.Branch, s.Git.Directory); err != nil {
+			return apitypes.AppTemplate{}, invalid("service %s: %v", s.Name, err)
+		}
+		if _, err := validWatch(s.Git.Watch); err != nil {
+			return apitypes.AppTemplate{}, invalid("service %s: %v", s.Name, err)
+		}
+	}
 	return c.saveOrgTemplate(ctx, a, t, req.File)
 }
 
@@ -100,7 +111,7 @@ func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTe
 		}
 	}
 	if len(pick) == 0 {
-		return t, invalid("%s has no services that run an image or a database template; a template can't build from source", ref)
+		return t, invalid("%s has no services that run an image or a database template; services that build from source can't be saved this way, only written in a template file with git and commit", ref)
 	}
 	for _, name := range pick {
 		i := slices.IndexFunc(fe.Services, func(s apitypes.ServiceExport) bool { return s.Name == name })
@@ -109,7 +120,7 @@ func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTe
 		}
 		s := fe.Services[i]
 		if s.Image == "" && s.Template == apitypes.TemplateNone {
-			return t, invalid("%s builds from source, and a template runs images: deploy it from an image, or leave it out (services)", name)
+			return t, invalid("%s builds from source, so it can't be saved this way: deploy it from an image, leave it out (services), or write it in a template file with git and commit", name)
 		}
 		if len(s.Domains) > 0 && t.Main == "" {
 			t.Main = name

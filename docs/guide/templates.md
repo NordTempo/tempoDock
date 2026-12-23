@@ -65,6 +65,8 @@ dock apply n8n.toml --plan
 `--file` prints the project file a template expands to. Its generated
 secrets are names without values there: set them with `dock env set`
 before deploying, or apply the file and set them on the staged services.
+For an app built from its repository, the file's first lines give the
+commands that connect it and build the template's commit.
 An app that starts behind your Dock sign-in has `access = "login"` in the
 file, so it does there too.
 

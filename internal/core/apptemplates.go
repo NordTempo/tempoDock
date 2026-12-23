@@ -200,6 +200,11 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		addPlan(&out.Plan, ep)
 		header := fmt.Sprintf("The %s template (revision %d) for %s, as a project file.\n", t.Title, t.Revision, es) +
 			"Its generated secrets are listed in variables without values: set them before deploying.\n"
+		for _, s := range ex.Services {
+			if s.Git != nil {
+				header += fmt.Sprintf("%s builds %s: after applying, `%s`, then `%s`.\n", s.Name, s.Git.Repository, connectSource(s, es), deployPinned(s.Name, ex.Commits[s.Name], es))
+			}
+		}
 		file, err := apitypes.ProjectExport{Version: apitypes.ExportVersion, Project: ref.Project, Environments: []apitypes.EnvironmentExport{fe}}.TOMLWith(
 			header + "Plan it with `dock apply FILE --plan`.\n")
 		out.File = string(file)
@@ -275,8 +280,8 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		if _, err := c.connectGit(ctx, a, svcScope{es, created[i]}, apitypes.GitConnectRequest{
 			Mode: apitypes.GitModeWebhook, Repo: s.Git.Repository, Branch: s.Git.Branch, Dir: s.Git.Directory, Watch: &s.Git.Watch,
 		}, nil); err != nil {
+			out.Failed = append(out.Failed, fmt.Sprintf("couldn't connect %s to %s: %v. Once that's fixed: `%s`, then `%s`", s.Name, s.Git.Repository, err, connectSource(s, es), deployPinned(s.Name, ex.Commits[s.Name], es)))
 			delete(ex.Commits, s.Name)
-			out.Failed = append(out.Failed, fmt.Sprintf("couldn't connect %s to %s: %v. Connect it with `dock git connect %s --branch %s -s %s -e %s`, then `dock git deploy`", s.Name, s.Git.Repository, err, s.Git.Repository, s.Git.Branch, s.Name, es.env.Name))
 		}
 	}
 
@@ -324,16 +329,16 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 			var rel store.Release
 			var err error
 			done := func(ok bool) { ch <- ok }
-			from, retry := "", "dock deploy"
+			from, retry := "", fmt.Sprintf("dock deploy -s %s -e %s", s.Name, es.env.Name)
 			if sha != "" {
 				rel, err = c.deployCommit(c.ctx, a, ss, sha, done)
-				from, retry = "commit "+repohost.ShortSHA(sha), "dock git deploy --ref "+sha
+				from, retry = "commit "+repohost.ShortSHA(sha), deployPinned(s.Name, sha, es)
 			} else {
 				rel, err = c.startRelease(c.ctx, a, ss, releaseSpec{source: apitypes.SourceImage, done: done})
 				from = "image " + rel.ImageRef
 			}
 			if err != nil {
-				r.failed = append(r.failed, fmt.Sprintf("couldn't deploy %s: %v. Deploy it once that's fixed: %s -s %s -e %s", s.Name, err, retry, s.Name, es.env.Name))
+				r.failed = append(r.failed, fmt.Sprintf("couldn't deploy %s: %v. Deploy it once that's fixed: %s", s.Name, err, retry))
 				continue
 			}
 			finished[s.Name] = ch
@@ -352,6 +357,14 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 	case <-ctx.Done():
 		return nil, []string{"stopped waiting while the services deploy in order; follow them with `dock status -e " + es.env.Name + "`"}
 	}
+}
+
+func connectSource(s apitypes.ServiceExport, es envScope) string {
+	return fmt.Sprintf("dock git connect %s --branch %s --mode webhook -s %s -e %s", connectArgs(s.Git, false), s.Git.Branch, s.Name, es.env.Name)
+}
+
+func deployPinned(service, sha string, es envScope) string {
+	return fmt.Sprintf("dock git deploy --ref %s -s %s -e %s", sha, service, es.env.Name)
 }
 
 func (c *Core) deployCommit(ctx context.Context, a Actor, ss svcScope, sha string, done func(ok bool)) (_ store.Release, err error) {

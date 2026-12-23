@@ -24,7 +24,7 @@ that, and Dock already builds public GitHub repositories.
 
 - The first deploy takes minutes and needs the server's builder, disk
   and access to GitHub and the package registries. A build that fails is
-  retried with `dock git deploy`.
+  retried with `dock git deploy --ref <commit>`.
 - The commit pins the source, not what its Dockerfile downloads, so two
   builds of it can differ. An image pinned by digest can't.
 - Organization templates get the same. Saving an environment as one still
