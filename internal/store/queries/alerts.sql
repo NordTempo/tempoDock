@@ -132,6 +132,15 @@ UPDATE alerts SET project = sqlc.arg(name),
 WHERE project_id = +sqlc.arg(project_id) AND resolved_at IS NULL
 RETURNING *;
 
+-- An environment's alerts are read by its name (a token limited to it), so
+-- closed ones follow a rename too. No index: renames are rare.
+-- name: RenameEnvironmentAlerts :many
+UPDATE alerts SET environment = sqlc.arg(name),
+    title = replace(title, project || '/' || sqlc.arg(old_name) || '/' || service, project || '/' || sqlc.arg(name) || '/' || service),
+    command = replace(command, '-e ' || sqlc.arg(old_name) || ' ', '-e ' || sqlc.arg(name) || ' ')
+WHERE project_id = +sqlc.arg(project_id) AND environment = sqlc.arg(old_name)
+RETURNING *;
+
 -- name: ListAlertChannelCopies :many
 -- Platform channels still to be copied into an org (0070_org_alerts.sql).
 SELECT sqlc.embed(alert_channels), alert_channel_copies.org_id AS copy_org_id FROM alert_channel_copies

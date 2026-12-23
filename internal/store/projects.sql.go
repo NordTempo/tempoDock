@@ -919,6 +919,44 @@ func (q *Queries) ListServers(ctx context.Context) ([]Server, error) {
 	return items, nil
 }
 
+const renameEnvironment = `-- name: RenameEnvironment :one
+UPDATE environments SET name = ? WHERE id = +? RETURNING id, project_id, name, server_id, created_at, network, apply_error, kind, locked_at, locked_by, lock_reason, open_until, archived_at, sleep_after_minutes, asleep_at, slept_by, freed_bytes, woke_at, woke_by, preview, lock_people
+`
+
+type RenameEnvironmentParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) RenameEnvironment(ctx context.Context, arg RenameEnvironmentParams) (Environment, error) {
+	row := q.db.QueryRowContext(ctx, renameEnvironment, arg.Name, arg.ID)
+	var i Environment
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.ServerID,
+		&i.CreatedAt,
+		&i.Network,
+		&i.ApplyError,
+		&i.Kind,
+		&i.LockedAt,
+		&i.LockedBy,
+		&i.LockReason,
+		&i.OpenUntil,
+		&i.ArchivedAt,
+		&i.SleepAfterMinutes,
+		&i.AsleepAt,
+		&i.SleptBy,
+		&i.FreedBytes,
+		&i.WokeAt,
+		&i.WokeBy,
+		&i.Preview,
+		&i.LockPeople,
+	)
+	return i, err
+}
+
 const renameProject = `-- name: RenameProject :one
 UPDATE projects SET name = ? WHERE id = +? RETURNING id, org_id, name, created_at, archived_at
 `

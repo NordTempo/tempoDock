@@ -47,13 +47,13 @@ func TestProjectRenameMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var target string
-	if err := s.DB.QueryRowContext(ctx, `SELECT target FROM audit_events WHERE environment_id = +? AND substr(target, instr(target, '/') + 1) = +?`, 1, "production/web").Scan(&target); err != nil || target != "shop/production/web" {
+	if err := s.DB.QueryRowContext(ctx, `SELECT target FROM audit_events WHERE environment_id = 1`).Scan(&target); err != nil || target != "shop/production/web" {
 		t.Fatalf("history = %q, %v", target, err)
 	}
 	checkPlans(t, s, []planCase{
 		{"RenameProject", renameProject, []any{"next", 1}},
 		{"RenameProjectAlerts", renameProjectAlerts, []any{"next", "shop", 1}},
-		{"ListAuditEventsByTarget", listAuditEventsByTarget, []any{1, 1, "production/web", nil, nil, math.MaxInt64, 50}},
-		{"ListAuditEventsByTarget/action", listAuditEventsByTarget, []any{1, 1, "production/web", "service.", "service/", math.MaxInt64, 50}},
+		{"ListAuditEventsByTarget", listAuditEventsByTarget, []any{1, 1, "/web", nil, nil, math.MaxInt64, 50}},
+		{"ListAuditEventsByTarget/action", listAuditEventsByTarget, []any{1, 1, "/web", "service.", "service/", math.MaxInt64, 50}},
 	})
 }

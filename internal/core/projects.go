@@ -493,6 +493,90 @@ func (c *Core) GetProjectByID(ctx context.Context, a Actor, id int64) (apitypes.
 	return toProject(p), err
 }
 
+// RenameEnvironment changes only an environment's name and address. Its ID,
+// kind, running services, domains and release snapshots stay unchanged. It
+// takes an admin of the whole project, and refuses a preview and an
+// environment that is deploying or moving, whose work in progress goes by
+// the name it started with.
+func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req apitypes.RenameEnvironmentRequest) (apitypes.Environment, error) {
+	const action = "renaming an environment"
+	if _, err := c.projectFor(ctx, a, ref.Project, apitypes.ScopeAdmin, action); err != nil {
+		return apitypes.Environment{}, err
+	}
+	es, err := c.envFor(ctx, a, ref, apitypes.ScopeAdmin, action)
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	if err := validName("environment", req.Name); err != nil {
+		return apitypes.Environment{}, err
+	}
+	switch {
+	case req.ID != 0 && req.ID != es.env.ID:
+		return apitypes.Environment{}, conflict("environment %s is another environment now; refresh it before renaming", es)
+	case es.env.Preview:
+		return apitypes.Environment{}, invalid("%s is a preview environment, named after its pull request; it can't be renamed", es)
+	}
+	if err := notArchived(es.project); err != nil {
+		return apitypes.Environment{}, err
+	}
+	if err := c.notMoving(ctx, es, "rename it"); err != nil {
+		return apitypes.Environment{}, err
+	}
+	if req.Name == es.env.Name {
+		return c.GetEnvironment(ctx, a, ref)
+	}
+	c.renameMu.Lock()
+	defer c.renameMu.Unlock()
+
+	unlock := c.alerting.Exclusive()
+	var renamed []store.Alert
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		e, err := q.GetEnvironment(ctx, es.env.ID)
+		if store.IsNotFound(err) || (err == nil && e.Name != es.env.Name) {
+			return conflict("environment %s changed; refresh it before renaming", es)
+		}
+		if err != nil {
+			return err
+		}
+		n, err := q.CountEnvironmentInFlight(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return conflict("%s is deploying; rename it once that finishes", es)
+		}
+		if e, err = q.RenameEnvironment(ctx, store.RenameEnvironmentParams{Name: req.Name, ID: e.ID}); err != nil {
+			return err
+		}
+		rows, err := q.RenameEnvironmentAlerts(ctx, store.RenameEnvironmentAlertsParams{Name: req.Name, OldName: es.env.Name, ProjectID: &es.project.ID})
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.ResolvedAt == nil {
+				renamed = append(renamed, r)
+			}
+		}
+		es.env = e
+		return nil
+	})
+	if err == nil {
+		c.alerting.Put(renamed...)
+	}
+	unlock()
+	if store.IsUnique(err) {
+		return apitypes.Environment{}, conflict("environment %q already exists in project %s", req.Name, es.project.Name)
+	}
+	if err != nil {
+		return apitypes.Environment{}, err
+	}
+	c.audit(ctx, a, "environment.rename", &es.project, &es.env, es.String(), fmt.Sprintf("renamed environment %s to %s", ref.Environment, es.env.Name))
+	for _, row := range renamed {
+		c.publishAlert(row)
+	}
+	return c.GetEnvironment(ctx, a, EnvRef{es.project.Name, es.env.Name})
+}
+
 // RenameProject changes only a project's name/address. IDs, running services,
 // domains and release snapshots stay unchanged, including during a deployment.
 // Archived projects can be renamed too, which frees their name (ADR 0078).

@@ -3691,7 +3691,11 @@ export interface paths {
         delete: operations["delete-environment"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename an environment
+         * @description Changes its name and address, not its ID or kind. Running services, volumes and domains are unchanged. Old-name URLs and scripts need updating. Refused for a preview, and while a service of it is deploying or it is moving to another server. Scope: admin, whole project.
+         */
+        patch: operations["rename-environment"];
         trace?: never;
     };
     "/api/v1/projects/{project}/environments/{environment}/app-templates": {
@@ -12736,6 +12740,15 @@ export interface components {
             source: "upload" | "image" | "config" | "rollback" | "restart" | "promote";
             /** @enum {string} */
             status: "queued" | "building" | "starting" | "health_checking" | "active" | "failed" | "superseded" | "canceled";
+        };
+        RenameEnvironmentRequest: {
+            /**
+             * Format: int64
+             * @description Expected environment ID; prevents renaming an environment that took a reused name
+             */
+            id?: number;
+            /** @description New DNS-safe name */
+            name: string;
         };
         RenameProjectRequest: {
             /**
@@ -36943,6 +36956,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvironmentDeleted"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "rename-environment": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameEnvironmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
                 };
             };
             /** @description Bad Request */

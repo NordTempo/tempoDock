@@ -94,6 +94,24 @@ restores are refused until it ends. The environment's lock applies to the
 move itself. To empty a whole server, see
 [draining a server](servers.md#moving-environments-and-draining-a-server).
 
+## Rename an environment
+
+```sh
+dock environment rename prod production -p shop
+```
+
+Its ID, kind, services, containers, volumes, domains, tokens and history
+stay, and nothing is redeployed. It takes an admin of the whole project. A
+preview keeps its name, and a rename is refused while a service of the
+environment is deploying or the environment is moving to another server.
+
+A running container keeps the name it was deployed with, in
+`DOCK_ENVIRONMENT` and on its drained logs, until the service's next
+release. The old name doesn't redirect and may be reused, so update
+`--environment` flags, API paths and [project files](config-as-code.md),
+and run `dock link` again in directories linked to it. An access request
+that was waiting under the old name has to be made again.
+
 ## Delete an environment
 
 On the environment's **Settings** tab, choose **Delete** at the bottom and

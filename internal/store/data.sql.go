@@ -528,7 +528,7 @@ FROM audit_events
 JOIN audit_details ON audit_details.id = audit_events.detail_id
 WHERE audit_events.action = 'data.query'
   AND audit_events.environment_id = +?1
-  AND substr(audit_events.target, instr(audit_events.target, '/') + 1) = +?2
+  AND substr(substr(audit_events.target, instr(audit_events.target, '/') + 1), instr(substr(audit_events.target, instr(audit_events.target, '/') + 1), '/')) = +?2
   AND audit_events.user_id IS +CAST(?3 AS INTEGER)
   AND audit_events.token_id IS +CAST(?4 AS INTEGER)
   AND audit_events.id < ?5
@@ -538,7 +538,7 @@ LIMIT +?6
 
 type ListDataQueryHistoryParams struct {
 	EnvironmentID *int64
-	Target        string
+	Service       string
 	UserID        *int64
 	TokenID       *int64
 	BeforeID      int64
@@ -554,12 +554,13 @@ type ListDataQueryHistoryRow struct {
 // One actor's queries on one database (target "project/environment/service"),
 // newest first, from their data.query audit events: user_id for a user,
 // token_id for a token, the other NULL. Pages back with before_id (pass
-// math.MaxInt64 for the newest). The stable environment and target suffix keep
-// this history available after a project rename, isolated from other orgs.
+// math.MaxInt64 for the newest). service is "/name": with the stable
+// environment ID it keeps this history available after a project or
+// environment rename, isolated from other orgs.
 func (q *Queries) ListDataQueryHistory(ctx context.Context, arg ListDataQueryHistoryParams) ([]ListDataQueryHistoryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDataQueryHistory,
 		arg.EnvironmentID,
-		arg.Target,
+		arg.Service,
 		arg.UserID,
 		arg.TokenID,
 		arg.BeforeID,

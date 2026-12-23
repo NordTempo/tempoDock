@@ -161,6 +161,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "environment.move_failed": ["environment move failed", "failed to move"],
   "environment.moved": ["environment moved", "moved"],
   "environment.previews": ["set previews", "set the previews cloned from"],
+  "environment.rename": ["rename environment", "renamed an environment to"],
   "environment.sleep": ["put to sleep", "put to sleep"],
   "environment.sleep_settings": [
     "change sleep setting",

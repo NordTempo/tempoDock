@@ -159,14 +159,15 @@ SELECT * FROM audit_events WHERE detail_id = +CAST(sqlc.arg(detail_id) AS INTEGE
 -- One actor's queries on one database (target "project/environment/service"),
 -- newest first, from their data.query audit events: user_id for a user,
 -- token_id for a token, the other NULL. Pages back with before_id (pass
--- math.MaxInt64 for the newest). The stable environment and target suffix keep
--- this history available after a project rename, isolated from other orgs.
+-- math.MaxInt64 for the newest). service is "/name": with the stable
+-- environment ID it keeps this history available after a project or
+-- environment rename, isolated from other orgs.
 SELECT audit_events.id AS audit_id, audit_events.created_at, sqlc.embed(audit_details)
 FROM audit_events
 JOIN audit_details ON audit_details.id = audit_events.detail_id
 WHERE audit_events.action = 'data.query'
   AND audit_events.environment_id = +sqlc.arg(environment_id)
-  AND substr(audit_events.target, instr(audit_events.target, '/') + 1) = +sqlc.arg(target)
+  AND substr(substr(audit_events.target, instr(audit_events.target, '/') + 1), instr(substr(audit_events.target, instr(audit_events.target, '/') + 1), '/')) = +sqlc.arg(service)
   AND audit_events.user_id IS +CAST(sqlc.narg(user_id) AS INTEGER)
   AND audit_events.token_id IS +CAST(sqlc.narg(token_id) AS INTEGER)
   AND audit_events.id < sqlc.arg(before_id)
