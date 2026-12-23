@@ -3916,6 +3916,49 @@
         },
         "type": "object"
       },
+      "ConnectDatabaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "What it may do with another project's data. Default: read. Only the project that owns the tables changes them",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "connection_limit": {
+            "description": "How many connections it may have open at once. Default: 10",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "data": {
+            "description": "The database to use, one that another project has here: the same tables. Default: a new one, the project's own",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Default: production. A production environment connects to a production database, others to one that isn't",
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "service": {
+            "description": "The service that gets the variable. Default: the environment's only one that isn't a database",
+            "type": "string"
+          },
+          "variable": {
+            "description": "The variable the service gets. Default: DATABASE_URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "type": "object"
+      },
       "ConnectInfo": {
         "additionalProperties": false,
         "properties": {
@@ -7207,6 +7250,97 @@
         "required": [
           "view",
           "reason"
+        ],
+        "type": "object"
+      },
+      "DatabaseConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "owner",
+              "write",
+              "read"
+            ],
+            "type": "string"
+          },
+          "connection_limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "data": {
+            "description": "The database it opens",
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What the project's services call it: ${{name.DATABASE_URL}}",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The project whose data it is, when that is another one",
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "services": {
+            "description": "The services whose variables use it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "project",
+          "environment",
+          "services",
+          "data",
+          "access",
+          "login",
+          "connection_limit",
+          "created_at",
+          "created_by"
+        ],
+        "type": "object"
+      },
+      "DatabaseDisconnected": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "What is left to do",
+            "type": "string"
+          },
+          "unset": {
+            "description": "The variables that used it and are gone, as service.KEY",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "unset"
         ],
         "type": "object"
       },
@@ -20131,6 +20265,72 @@
         "required": [
           "service",
           "field"
+        ],
+        "type": "object"
+      },
+      "SharedDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseConnection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "connections_left": {
+            "description": "How many can still be given to projects",
+            "format": "int64",
+            "type": "integer"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "environment_kind": {
+            "enum": [
+              "production",
+              "non_production"
+            ],
+            "type": "string"
+          },
+          "hidden": {
+            "description": "Connections of projects you can't see",
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_connections": {
+            "description": "How many connections its server takes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "trouble": {
+            "description": "Why its server isn't up to date with who is connected; Dock keeps trying",
+            "type": "string"
+          },
+          "unused": {
+            "description": "Databases no project is connected to any more",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "environment",
+          "environment_kind",
+          "connections",
+          "unused",
+          "max_connections",
+          "connections_left"
         ],
         "type": "object"
       },
@@ -48249,6 +48449,432 @@
           }
         ],
         "summary": "Create a shared database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/org/databases/{database}": {
+      "get": {
+        "description": "The projects connected to a shared database, what each may do and how many connections it has. Connections of projects you can't see are counted only. Scope: read.",
+        "operationId": "get-shared-database",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The database's environment. Default: production, or its only one",
+            "explode": false,
+            "in": "query",
+            "name": "environment",
+            "schema": {
+              "description": "The database's environment. Default: production, or its only one",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedDatabase"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Read a shared database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/org/databases/{database}/connections": {
+      "post": {
+        "description": "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.",
+        "operationId": "connect-database",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectDatabaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseConnection"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Connect a project to a shared database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/api/v1/org/databases/{database}/connections/{project}/{environment}": {
+      "delete": {
+        "description": "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.",
+        "operationId": "disconnect-database",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which database's connection, when the project has several here",
+            "explode": false,
+            "in": "query",
+            "name": "data",
+            "schema": {
+              "description": "Which database's connection, when the project has several here",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseDisconnected"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a project's access to a shared database",
         "tags": [
           "databases"
         ]

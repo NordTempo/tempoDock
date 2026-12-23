@@ -1,0 +1,285 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/data"
+)
+
+// shareEngine is a Postgres that remembers who may log in where.
+type shareEngine struct {
+	drillEngine
+	mu   sync.Mutex
+	plan map[int64][]data.SharedDatabase
+	err  error
+}
+
+func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials, plan []data.SharedDatabase) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.err != nil {
+		return e.err
+	}
+	e.plan[t.ServiceID] = plan
+	return nil
+}
+
+func (e *shareEngine) fail(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.err = err
+}
+
+// logins are "database: access access" of every database of one server.
+func (e *shareEngine) logins(serviceID int64) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, d := range e.plan[serviceID] {
+		s := d.Name + ":"
+		for _, l := range d.Logins {
+			s += " " + string(l.Access)
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, ", ")
+}
+
+type sharedHarness struct {
+	*harness
+	engine *shareEngine
+	db     ServiceRef
+	id     int64
+}
+
+func newSharedHarness(t *testing.T) *sharedHarness {
+	h := &sharedHarness{harness: newHarness(t), engine: &shareEngine{plan: map[int64][]data.SharedDatabase{}}}
+	h.opts.DataEngines = []data.Engine{h.engine}
+	h.restart()
+	h.db = h.sharedDB("main", "")
+	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.id = ss.svc.ID
+	return h
+}
+
+// app is project's service web, deployed.
+func (h *sharedHarness) app(project string) ServiceRef {
+	h.t.Helper()
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
+		h.t.Fatal(err)
+	}
+	ref := ServiceRef{project, "production", "web"}
+	if _, err := h.c.CreateService(h.ctx, testSystem, ref.Env(), apitypes.CreateServiceRequest{Name: "web", Image: "app:1"}); err != nil {
+		h.t.Fatal(err)
+	}
+	h.deploy(ref, "app:1")
+	h.waitStatus(ref, 1, apitypes.ReleaseActive)
+	return ref
+}
+
+func (h *sharedHarness) connect(req apitypes.ConnectDatabaseRequest) apitypes.DatabaseConnection {
+	h.t.Helper()
+	conn, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return conn
+}
+
+// joined are the networks main's container is in, by the environments'
+// projects, with the name it has there.
+func (h *sharedHarness) joined() []string {
+	h.t.Helper()
+	var out []string
+	for _, j := range h.rt.NetworkJoins(h.containerID(h.db, 1)) {
+		out = append(out, j.Network+"="+strings.Join(j.Aliases, "+"))
+	}
+	return out
+}
+
+func (h *sharedHarness) network(ref ServiceRef) string {
+	h.t.Helper()
+	es, err := h.c.loadEnv(h.ctx, testSystem.OrgID, ref.Env())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return es.public().Network()
+}
+
+func TestConnectProjectsToASharedDatabase(t *testing.T) {
+	h := newSharedHarness(t)
+	ledger, docs := h.app("ledger"), h.app("docs")
+
+	own := h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	if own.Data != "ledger" || own.Access != apitypes.DatabaseOwner || own.Name != "main" || own.ConnectionLimit != 10 || !slices.Equal(own.Services, []string{"web"}) {
+		t.Errorf("its own database: %+v", own)
+	}
+	h.waitStatus(ledger, 2, apitypes.ReleaseActive)
+	spec, _ := h.rt.Spec(h.ctr(ledger, 2))
+	url := spec.Env["DATABASE_URL"]
+	if !strings.HasPrefix(url, "postgres://"+own.Login+":") || !strings.HasSuffix(url, "@main:5432/ledger") {
+		t.Errorf("DATABASE_URL = %s", url)
+	}
+
+	same := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger", Variable: "LEDGER_URL", Limit: 3})
+	if same.Data != "ledger" || same.Access != apitypes.DatabaseRead || same.Owner != "ledger" || same.ConnectionLimit != 3 {
+		t.Errorf("another project's database: %+v", same)
+	}
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
+	second := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
+	if second.Name != "main-docs" || second.Data != "docs" {
+		t.Errorf("a second connection: %+v", second)
+	}
+	h.waitStatus(docs, 3, apitypes.ReleaseActive)
+	if got := h.engine.logins(h.id); got != "docs: owner, ledger: owner read" {
+		t.Errorf("logins: %s", got)
+	}
+	if got, want := h.joined(), []string{h.network(ledger) + "=main", h.network(docs) + "=main+main-docs"}; !slices.Equal(got, want) {
+		t.Errorf("networks %q, want %q", got, want)
+	}
+	sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sd.Connections) != 3 || sd.ConnectionsLeft != 100-10-10-3-10 || sd.Trouble != "" {
+		t.Errorf("shared database: %+v", sd)
+	}
+
+	// A restarted database comes back in every network, with every login.
+	h.engine.mu.Lock()
+	clear(h.engine.plan)
+	h.engine.mu.Unlock()
+	h.deploy(h.db, "postgres:17-alpine")
+	h.waitStatus(h.db, 2, apitypes.ReleaseActive)
+	eventually(t, "the new container in the projects' networks", func() bool {
+		return len(h.rt.NetworkJoins(h.containerID(h.db, 2))) == 2 && h.engine.logins(h.id) == "docs: owner, ledger: owner read"
+	})
+}
+
+func TestConnectToASharedDatabaseIsRefused(t *testing.T) {
+	h := newSharedHarness(t)
+	h.app("ledger")
+	h.app("docs")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	h.waitStatus(ServiceRef{"ledger", "production", "web"}, 2, apitypes.ReleaseActive)
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "docs", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"docs", "staging"}, apitypes.CreateServiceRequest{Name: "web", Image: "app:1"}); err != nil {
+		t.Fatal(err)
+	}
+	for why, req := range map[string]apitypes.ConnectDatabaseRequest{
+		"outside production":           {Project: "docs", Environment: "staging"},
+		"holds no database named nope": {Project: "docs", Data: "nope"},
+		"room for 80 more":             {Project: "docs", Limit: 81},
+		"has DATABASE_URL already":     {Project: "ledger", Data: "ledger"},
+		"already connected":            {Project: "ledger", Data: "ledger", Variable: "OTHER_URL"},
+		"not found":                    {Project: "docs", Service: "api"},
+		"shared database, which holds": {Project: "main"},
+	} {
+		if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", req); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%+v: %v, want %q", req, err, why)
+		}
+	}
+	dev := h.user("dev@example.com", apitypes.ScopeDeploy)
+	if _, err := h.c.ConnectDatabase(h.ctx, dev, "main", apitypes.ConnectDatabaseRequest{Project: "docs"}); err == nil {
+		t.Error("a developer connects a project")
+	}
+
+	// What the server refuses leaves nothing connected.
+	h.engine.fail(errors.New("out of disk"))
+	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "docs"}); err == nil || !strings.Contains(err.Error(), "out of disk") {
+		t.Errorf("connect with a broken server: %v", err)
+	}
+	h.engine.fail(nil)
+	if sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", ""); err != nil || len(sd.Connections) != 1 || len(sd.Unused) != 0 {
+		t.Errorf("left after a failure: %+v, %v", sd, err)
+	}
+	// A service can't take the connection's name.
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"ledger", "production"}, apitypes.CreateServiceRequest{Name: "main", Image: "app:1"}); err == nil {
+		t.Error("a service is named as the connection")
+	}
+}
+
+// Connecting waits for a deploy, so the variable never stays behind;
+// disconnecting doesn't, and says what is left.
+func TestSharedDatabaseDuringADeploy(t *testing.T) {
+	h := newSharedHarness(t)
+	ledger, docs := h.app("ledger"), h.app("docs")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	h.waitStatus(ledger, 2, apitypes.ReleaseActive)
+	release := h.rt.HoldHealthChecks()
+	defer release()
+	for _, ref := range []ServiceRef{ledger, docs} {
+		if _, err := h.c.DeployImage(h.ctx, testSystem, ref, apitypes.DeployImageRequest{Image: "app:2"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "docs"}); CodeOf(err) != apitypes.CodeDeployInProgress {
+		t.Errorf("connect during a deploy: %v", err)
+	}
+	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", ledger.Env(), "")
+	if err != nil || !strings.Contains(out.Note, "dock apply") {
+		t.Errorf("disconnect during a deploy: %+v, %v", out, err)
+	}
+	if got := h.engine.logins(h.id); got != "ledger:" {
+		t.Errorf("logins: %s", got)
+	}
+}
+
+func TestDisconnectFromASharedDatabase(t *testing.T) {
+	h := newSharedHarness(t)
+	ledger, docs := h.app("ledger"), h.app("docs")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger", Access: apitypes.DatabaseWrite})
+	h.waitStatus(ledger, 2, apitypes.ReleaseActive)
+	h.waitStatus(docs, 2, apitypes.ReleaseActive)
+
+	for what, err := range map[string]error{
+		"archive the database's project": func() error { _, err := h.c.ArchiveProject(h.ctx, testSystem, "main"); return err }(),
+		"archive its service":            func() error { _, err := h.c.ArchiveService(h.ctx, testSystem, h.db); return err }(),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "docs/production, ledger/production") {
+			t.Errorf("%s while it is used: %v", what, err)
+		}
+	}
+
+	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "")
+	if err != nil || !slices.Equal(out.Unset, []string{"web.DATABASE_URL"}) || out.Note != "" {
+		t.Fatalf("disconnect: %+v, %v", out, err)
+	}
+	h.waitStatus(docs, 3, apitypes.ReleaseActive)
+	if url, ok := h.revealed(docs)["DATABASE_URL"]; ok {
+		t.Errorf("DATABASE_URL is still %s", url)
+	}
+	if got := h.engine.logins(h.id); got != "ledger: owner" {
+		t.Errorf("logins: %s", got)
+	}
+	if got := h.joined(); !slices.Equal(got, []string{h.network(ledger) + "=main"}) {
+		t.Errorf("networks %q", got)
+	}
+
+	// An archived project's login ends, its data stays, and whoever
+	// connects to it next owns it.
+	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "ledger"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.engine.logins(h.id); got != "ledger:" {
+		t.Errorf("logins after archiving: %s", got)
+	}
+	if sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", ""); err != nil || !slices.Equal(sd.Unused, []string{"ledger"}) {
+		t.Errorf("unused: %+v, %v", sd, err)
+	}
+	if conn := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger"}); conn.Access != apitypes.DatabaseOwner {
+		t.Errorf("access to a database nobody owns: %s", conn.Access)
+	}
+}

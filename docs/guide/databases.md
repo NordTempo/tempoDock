@@ -102,6 +102,37 @@ holds nothing else, listed under **Databases** and not under Projects:
 `dock logs -p main -s main` and every other command work on it. It has
 room for 100 connections.
 
+Then connect projects to it:
+
+```sh
+dock db connect main -p docs -s web                 # a database of its own
+dock db connect main -p stats -s web --data docs \
+  --variable DOCS_URL                               # docs' tables, read only
+dock db connections main                            # who is connected
+dock db disconnect main -p stats
+```
+
+- Each project gets its own login. By default it also gets a database of
+  its own, which no other project's login opens. The names of the
+  databases and logins are visible to all of them; the data isn't.
+- `--data` uses the tables another project has there instead, read only,
+  or with `--write` to change rows. Only the project that owns the tables
+  creates, changes or drops them, and it sees what the others wrote.
+- The service gets `DATABASE_URL='${{main.DATABASE_URL}}'` and deploys.
+  Other services of the project may reference `${{main.DATABASE_URL}}`
+  too; they share its login.
+- A project has 10 connections at once unless `--limit` says otherwise.
+  Dock never gives out more than the server takes.
+- Projects reach it by its name from their own private networks, and
+  still don't reach each other.
+- Both must be on the same server, and neither moves to another while
+  they are connected. A production environment connects to a production
+  database, others to one that isn't.
+- Disconnecting ends the login at once and unsets the variables that used
+  it. So does archiving or deleting the project. The data stays; the next
+  project connected to it owns it.
+- A shared database can't be archived or deleted while a project uses it.
+
 Its daily backup holds every database in the server, with who owns each,
 and restores into a new service or in place, as [any
 other](restore.md#restore). Restoring to a time is not available for it.
@@ -162,7 +193,7 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
-| Create a database several projects can use | admin, or a role with *Shared databases* |
+| Create a database several projects can use, connect and disconnect projects | admin, or a role with *Shared databases* |
 | Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

@@ -228,6 +228,7 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 }
 
 func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store.Environment, done []archivedService, stopped *sync.WaitGroup) []string {
+	c.dropConnections(ctx, envs)
 	deployed := map[int64]bool{}
 	for _, as := range done {
 		deployed[as.env.ID] = deployed[as.env.ID] || as.active != nil
@@ -284,6 +285,18 @@ func notArchived(p store.Project) error {
 		return invalid("project %s is archived", p.Name)
 	}
 	return nil
+}
+
+func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
+	_, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
+	switch {
+	case err == nil:
+		return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)
+	case store.IsNotFound(err):
+		return nil
+	default:
+		return err
+	}
 }
 
 // notShared refuses what a shared database's project can't do: it holds

@@ -1,0 +1,555 @@
+package core
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
+	"github.com/NordTempo/tempoDock/internal/core/shareddb"
+	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/datapanel"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+var sharedTemplates = []apitypes.Template{apitypes.TemplatePostgres, apitypes.TemplatePgvector}
+
+// CreateSharedDatabase makes a database that several projects can use, or
+// adds one for another environment to a shared database that exists: a
+// service named as it in a project of its own. It deploys at once.
+func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.CreateDatabaseRequest) (apitypes.Service, error) {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "creating a shared database"); err != nil {
+		return apitypes.Service{}, err
+	}
+	if err := validProjectName(req.Name); err != nil {
+		return apitypes.Service{}, err
+	}
+	if req.Name == sharedScope || req.Name == orgScope {
+		return apitypes.Service{}, invalid("%q is reserved for variable references (${{%s.KEY}})", req.Name, req.Name)
+	}
+	if req.Template == "" {
+		req.Template = apitypes.TemplatePostgres
+	}
+	if !slices.Contains(sharedTemplates, req.Template) {
+		return apitypes.Service{}, invalid("a shared database is Postgres or pgvector, not %q", req.Template)
+	}
+	if req.Environment == "" {
+		req.Environment = "production"
+	}
+	if err := validName("environment", req.Environment); err != nil {
+		return apitypes.Service{}, err
+	}
+	kind, err := c.kindFor(ctx, a.OrgID, req.Environment, req.Kind)
+	if err != nil {
+		return apitypes.Service{}, err
+	}
+	if err := c.mayChooseServer(a, req.Server); err != nil {
+		return apitypes.Service{}, err
+	}
+	var es envScope
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		p, err := q.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: a.OrgID, Name: req.Name})
+		switch {
+		case store.IsNotFound(err):
+			p, err = q.CreateDatabaseProject(ctx, store.CreateDatabaseProjectParams{OrgID: a.OrgID, Name: req.Name})
+		case err == nil && p.Kind != string(apitypes.ProjectDatabase):
+			return conflict("a project is named %s; pick another name for the database", req.Name)
+		case err == nil:
+			err = notArchived(p)
+		}
+		if err != nil {
+			return err
+		}
+		e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: p.ID, Name: req.Environment})
+		switch {
+		case store.IsNotFound(err):
+			e, err = c.createEnv(ctx, q, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
+		case err == nil:
+			// One without its service is left from a create that was cut short.
+			_, held := q.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: e.ID, Name: p.Name})
+			if !store.IsNotFound(held) {
+				return cmp.Or(held, conflict("the shared database %s already has one for %s", req.Name, req.Environment))
+			}
+		}
+		es = envScope{p, e}
+		return err
+	})
+	if err != nil {
+		return apitypes.Service{}, err
+	}
+	c.audit(ctx, a, "database.create", &es.project, &es.env, es.String(), fmt.Sprintf("created a shared database for %s", es.env.Name))
+	ss, err := c.createFromTemplate(ctx, a, es, req.Name, sharedTemplate(req.Template), templateOptions{})
+	if ss.svc.ID == 0 {
+		return apitypes.Service{}, err
+	}
+	svc, terr := c.toService(ctx, a, ss, apitypes.PendingChanges{})
+	if err != nil {
+		return svc, err
+	}
+	return svc, terr
+}
+
+// sharedTemplate is a database template with room for several projects'
+// connections.
+func sharedTemplate(name apitypes.Template) dbtemplates.Template {
+	t := dbtemplates.All[name]
+	t.Cmd = strings.Replace(t.Cmd, "max_connections=50", "max_connections=100", 1)
+	return t
+}
+
+// sharedHost is core as the shared databases' shareddb.Host.
+type sharedHost struct{ c *Core }
+
+var _ shareddb.Host = sharedHost{}
+
+func (h sharedHost) Service(ctx context.Context, id int64) (scope.Service, error) {
+	ss, err := h.c.scopeOf(ctx, id)
+	return ss.public(), err
+}
+
+func (h sharedHost) Open(ctx context.Context, svc scope.Service) (shareddb.Server, error) {
+	conn, err := h.c.dbConnection(ctx, svcScope{envScope{svc.Project, svc.Env}, svc.Svc})
+	if err != nil {
+		return shareddb.Server{}, err
+	}
+	rt, err := h.c.runtimeFor(conn.serverID)
+	if err != nil {
+		return shareddb.Server{}, err
+	}
+	engine, _ := detectDatabase(svc.Svc)
+	for _, e := range h.c.data {
+		if sharer, ok := e.(data.Sharer); ok && e.Kind() == engine {
+			return shareddb.Server{
+				Engine: sharer, Runtime: rt, Container: conn.containerID, Owner: conn.owner,
+				Target: data.Target{ServiceID: svc.Svc.ID, Dial: h.c.dial(conn), Database: conn.database},
+			}, nil
+		}
+	}
+	return shareddb.Server{}, invalid("%s can't be shared between projects", svc)
+}
+
+// sharedFor finds the shared database name for an environment to connect
+// to: the one for an environment of its name, else the only one of its
+// kind.
+func (c *Core) sharedFor(ctx context.Context, a Actor, name string, to envScope) (svcScope, error) {
+	p, err := c.sharedProject(ctx, a, name)
+	if err != nil {
+		return svcScope{}, err
+	}
+	envs, err := c.store.ListEnvironments(ctx, p.ID)
+	if err != nil {
+		return svcScope{}, err
+	}
+	envs = slices.DeleteFunc(envs, func(e store.Environment) bool { return e.ArchivedAt != nil || e.Kind != to.env.Kind })
+	i := slices.IndexFunc(envs, func(e store.Environment) bool { return e.Name == to.env.Name })
+	switch {
+	case i >= 0:
+	case len(envs) == 1:
+		i = 0
+	case len(envs) == 0 && to.env.Kind == string(apitypes.KindProduction):
+		return svcScope{}, invalid("%s has no database for production, which %s is", name, to)
+	case len(envs) == 0:
+		return svcScope{}, invalid("%s has no database outside production, and %s isn't production: create one with `dock db create %s -e %s`", name, to, name, to.env.Name)
+	default:
+		return svcScope{}, invalid("%s has several databases outside production and none for %s: create one with `dock db create %s -e %s`", name, to.env.Name, name, to.env.Name)
+	}
+	return c.loadService(ctx, a.OrgID, ServiceRef{name, envs[i].Name, name})
+}
+
+func (c *Core) sharedProject(ctx context.Context, a Actor, name string) (store.Project, error) {
+	p, err := c.store.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: a.OrgID, Name: name})
+	if store.IsNotFound(err) || err == nil && (p.Kind != string(apitypes.ProjectDatabase) || p.ArchivedAt != nil) {
+		return p, notFound("no shared database is named %q (`dock db list` lists them)", name)
+	}
+	return p, err
+}
+
+// ConnectDatabase connects a project's environment to a shared database,
+// to a database of its own in it or to one another project has there, and
+// gives a service the variable with its address, which deploys it.
+func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req apitypes.ConnectDatabaseRequest) (apitypes.DatabaseConnection, error) {
+	const action = "connecting a project to a shared database"
+	var none apitypes.DatabaseConnection
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
+		return none, err
+	}
+	es, err := c.envFor(ctx, a, EnvRef{req.Project, cmp.Or(req.Environment, "production")}, apitypes.ScopeDeploy, action)
+	if err != nil {
+		return none, err
+	}
+	if err := errors.Join(notArchived(es.project), notShared(es.project, "connect")); err != nil {
+		return none, err
+	}
+	if es.env.Preview {
+		return none, invalid("%s is a pull request's environment; connect the one it is cloned from", es)
+	}
+	if err := c.notMoving(ctx, es, "connect a database"); err != nil {
+		return none, err
+	}
+	ss, err := c.sharedFor(ctx, a, name, es)
+	if err != nil {
+		return none, err
+	}
+	if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
+		return none, err
+	}
+	if ss.env.ServerID != es.env.ServerID {
+		return none, invalid("%s is on another server than %s: a shared database is reached only by projects on its own server", es, name)
+	}
+	key := cmp.Or(req.Variable, "DATABASE_URL")
+	if err := validKey(key); err != nil {
+		return none, err
+	}
+	svc, err := c.connectingService(ctx, es, req.Service, key)
+	if err != nil {
+		return none, err
+	}
+	conn, err := c.shared.Connect(ctx, ss.public(), es.public(), shareddb.Request{Data: req.Data, Access: req.Access, Limit: req.Limit, By: a.Name})
+	if err != nil {
+		return none, err
+	}
+	c.audit(ctx, a, "database.connect", &es.project, &es.env, svcScope{es, svc}.String(), fmt.Sprintf("connected to the shared database %s as %s (%s)", name, conn.Login, conn.Access))
+	set, err := c.SetVariables(ctx, a, EnvRef{es.project.Name, es.env.Name}, apitypes.SetVariablesRequest{
+		Service: svc.Name, Set: map[string]string{key: "${{" + conn.Name + ".DATABASE_URL}}"}, Apply: true,
+	})
+	if err != nil {
+		return none, fmt.Errorf("%s is connected to %s, but %s didn't get %s: %w", es, name, svc.Name, key, err)
+	}
+	if set.Applied != nil && len(set.Applied.Skipped) > 0 {
+		return none, conflict("%s is connected to %s, but a deploy of %s started meanwhile, so %s is staged; run `dock apply` when it finishes", es, name, svc.Name, key)
+	}
+	all, err := c.databaseConnections(ctx, a, ss)
+	if err != nil {
+		return none, err
+	}
+	for _, got := range all {
+		if got.Login == conn.Login {
+			return got, nil
+		}
+	}
+	return none, conflict("%s was disconnected from %s meanwhile", es, name)
+}
+
+// connectingService is the service a connection's variable goes to.
+func (c *Core) connectingService(ctx context.Context, es envScope, name, key string) (store.Service, error) {
+	staged, err := c.pendingChanges(ctx, c.store.Queries, es, false)
+	if err != nil {
+		return store.Service{}, err
+	}
+	if staged.Count > 0 {
+		return store.Service{}, conflict("%s has %d staged changes, which would go live with the connection; apply or discard them first (`dock apply`, `dock discard`)", es, staged.Count)
+	}
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return store.Service{}, err
+	}
+	var names []string
+	svcs = slices.DeleteFunc(svcs, func(s store.Service) bool {
+		engine, _ := detectDatabase(s)
+		return s.ArchivedAt != nil || (name != "" && s.Name != name) || (name == "" && engine != "")
+	})
+	for _, s := range svcs {
+		names = append(names, s.Name)
+	}
+	switch {
+	case len(svcs) == 0 && name != "":
+		return store.Service{}, notFound("service %q not found in %s", name, es)
+	case len(svcs) == 0:
+		return store.Service{}, invalid("%s has no service to connect; create one first", es)
+	case len(svcs) > 1:
+		return store.Service{}, invalid("%s has several services: say which one connects (%s)", es, strings.Join(names, ", "))
+	}
+	if r, err := c.store.GetInFlightRelease(ctx, svcs[0].ID); err == nil {
+		return store.Service{}, deployInProgress(svcScope{es, svcs[0]}, r)
+	}
+	_, err = c.store.GetVariable(ctx, store.GetVariableParams{EnvironmentID: es.env.ID, ServiceID: &svcs[0].ID, Key: key})
+	if err == nil {
+		return store.Service{}, conflict("%s has %s already; unset it first, or give the new one another name", svcs[0].Name, key)
+	}
+	if !store.IsNotFound(err) {
+		return store.Service{}, err
+	}
+	return svcs[0], nil
+}
+
+// DisconnectDatabase ends a project's access to a shared database: its
+// password stops working at once and the variables that used it go. Its
+// data stays in the database. databaseName tells which connection, when
+// the environment has several.
+func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, from EnvRef, databaseName string) (apitypes.DatabaseDisconnected, error) {
+	const action = "disconnecting a project from a shared database"
+	out := apitypes.DatabaseDisconnected{Unset: []string{}}
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
+		return out, err
+	}
+	es, err := c.envFor(ctx, a, from, apitypes.ScopeDeploy, action)
+	if err != nil {
+		return out, err
+	}
+	p, err := c.sharedProject(ctx, a, name)
+	if err != nil {
+		return out, err
+	}
+	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
+	if err != nil {
+		return out, err
+	}
+	var ss svcScope
+	var found []store.ListEnvironmentConnectionsRow
+	for _, conn := range conns {
+		at, err := c.scopeOf(ctx, conn.Service.ID)
+		if err != nil {
+			return out, err
+		}
+		if at.project.ID == p.ID && (databaseName == "" || conn.Data == databaseName) {
+			ss, found = at, append(found, conn)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return out, notFound("%s isn't connected to %s", es, strings.TrimSuffix(name+"'s "+databaseName, "'s "))
+	case len(found) > 1:
+		return out, invalid("%s has %d connections to %s: say which database's to remove", es, len(found), name)
+	}
+	conn := found[0].DatabaseConnection
+	switch err := c.shared.Disconnect(ctx, ss.public(), conn); {
+	case errors.Is(err, datapanel.ErrNotRunning):
+	case err != nil:
+		out.Note = fmt.Sprintf("Dock couldn't end the password on %s yet and keeps trying: %v", name, err)
+	}
+	c.audit(ctx, a, "database.disconnect", &es.project, &es.env, es.String(), fmt.Sprintf("disconnected from the shared database %s; its data (%s) stays there", name, found[0].Data))
+	using, err := c.variablesUsing(ctx, es, conn.Name)
+	if err != nil || len(using) == 0 {
+		return out, err
+	}
+	staged, err := c.pendingChanges(ctx, c.store.Queries, es, false)
+	if err != nil {
+		return out, err
+	}
+	ref := EnvRef{es.project.Name, es.env.Name}
+	for service, keys := range using {
+		if _, err := c.SetVariables(ctx, a, ref, apitypes.SetVariablesRequest{Service: service, Unset: keys}); err != nil {
+			return out, fmt.Errorf("%s is disconnected, but its variables that used %s are still there: %w", es, name, err)
+		}
+		for _, k := range keys {
+			out.Unset = append(out.Unset, cmp.Or(service, sharedScope)+"."+k)
+		}
+	}
+	slices.Sort(out.Unset)
+	if staged.Count > 0 {
+		out.Note = strings.TrimPrefix(out.Note+"; unsetting the variables is staged with the environment's other changes: apply them", "; ")
+		return out, nil
+	}
+	res, err := c.SetVariables(ctx, a, ref, apitypes.SetVariablesRequest{Apply: true})
+	if err == nil && res.Applied != nil && len(res.Applied.Skipped) > 0 {
+		out.Note = strings.TrimPrefix(fmt.Sprintf("%s; unsetting the variables of %s is staged, as it is deploying: run `dock apply` when it finishes", out.Note, strings.Join(res.Applied.Skipped, ", ")), "; ")
+	}
+	return out, err
+}
+
+// variablesUsing are the keys of an environment's variables that
+// reference scope, by service ("" for shared ones).
+func (c *Core) variablesUsing(ctx context.Context, es envScope, scope string) (map[string][]string, error) {
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt == nil {
+			names[s.ID] = s.Name
+		}
+	}
+	vars, err := c.store.ListVariables(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, v := range vars {
+		var service string
+		if v.ServiceID != nil {
+			if service = names[*v.ServiceID]; service == "" {
+				continue
+			}
+		}
+		for _, sealed := range [][]byte{v.Value, v.PendingValue} {
+			val, err := c.openValue(sealed, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+			if err != nil {
+				return nil, err
+			}
+			if val != nil && slices.ContainsFunc(refRe.FindAllStringSubmatch(*val, -1), func(m []string) bool { return m[1] == scope }) {
+				out[service] = append(out[service], v.Key)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// SharedDatabase describes a shared database: who is connected to it, and
+// how. environment picks one when it has several; default production, else
+// its first.
+func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment string) (apitypes.SharedDatabase, error) {
+	const action = "reading a shared database"
+	var out apitypes.SharedDatabase
+	p, err := c.projectFor(ctx, a, name, apitypes.ScopeRead, action)
+	if err != nil {
+		return out, err
+	}
+	if p.Kind != string(apitypes.ProjectDatabase) {
+		return out, notFound("no shared database is named %q (`dock db list` lists them)", name)
+	}
+	if environment == "" {
+		envs, err := c.store.ListEnvironments(ctx, p.ID)
+		if err != nil {
+			return out, err
+		}
+		for _, e := range envs {
+			if environment == "" || e.Kind == string(apitypes.KindProduction) {
+				environment = e.Name
+			}
+		}
+	}
+	ss, err := c.serviceFor(ctx, a, ServiceRef{name, environment, name}, apitypes.ScopeRead, action)
+	if err != nil {
+		return out, err
+	}
+	conns, err := c.databaseConnections(ctx, a, ss)
+	if err != nil {
+		return out, err
+	}
+	all, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
+	if err != nil {
+		return out, err
+	}
+	databases, err := c.store.ListSharedDatabases(ctx, ss.svc.ID)
+	if err != nil {
+		return out, err
+	}
+	out = apitypes.SharedDatabase{
+		Name: name, Environment: ss.env.Name, EnvironmentKind: apitypes.EnvironmentKind(ss.env.Kind),
+		Connections: conns, Hidden: len(all) - len(conns), Unused: []string{},
+		MaxConnections: shareddb.MaxConnections(ss.svc), ConnectionsLeft: shareddb.ConnectionsLeft(ss.svc, all),
+	}
+	for _, d := range databases {
+		if !slices.ContainsFunc(all, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.DatabaseID == d.ID }) {
+			out.Unused = append(out.Unused, d.Name)
+		}
+	}
+	if err := c.shared.Trouble(ss.svc.ID); err != nil {
+		out.Trouble = err.Error()
+	}
+	return out, nil
+}
+
+// databaseConnections are a shared database's connections of the projects
+// the actor sees.
+func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([]apitypes.DatabaseConnection, error) {
+	rows, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
+	if err != nil {
+		return nil, err
+	}
+	owners := map[int64]string{}
+	names, siblings := map[int64][]string{}, map[int64][]store.Service{}
+	var envs []int64
+	for _, r := range rows {
+		if r.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
+			owners[r.DatabaseConnection.DatabaseID] = r.Project.Name
+		}
+		if a.checkEnv(apitypes.ScopeRead, "listing variables", r.Project, r.Environment) != nil {
+			continue
+		}
+		if names[r.Environment.ID] == nil {
+			envs = append(envs, r.Environment.ID)
+			if siblings[r.Environment.ID], err = c.store.ListServices(ctx, r.Environment.ID); err != nil {
+				return nil, err
+			}
+		}
+		names[r.Environment.ID] = append(names[r.Environment.ID], r.DatabaseConnection.Name)
+	}
+	usedBy, err := c.databaseUsers(ctx, envs, siblings, names)
+	if err != nil {
+		return nil, err
+	}
+	out := []apitypes.DatabaseConnection{}
+	for _, r := range rows {
+		if a.checkEnv(apitypes.ScopeRead, "listing databases", r.Project, r.Environment) != nil {
+			continue
+		}
+		conn := r.DatabaseConnection
+		d := apitypes.DatabaseConnection{
+			Name: conn.Name, Project: r.Project.Name, Environment: r.Environment.Name, Services: usedBy[r.Environment.ID][conn.Name],
+			Data: r.Data, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
+			CreatedAt: conn.CreatedAt, CreatedBy: conn.CreatedBy,
+		}
+		if d.Services == nil {
+			d.Services = []string{}
+		}
+		if d.Access != apitypes.DatabaseOwner {
+			d.Owner = owners[conn.DatabaseID]
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// dropConnections ends the connections of environments that go away.
+func (c *Core) dropConnections(ctx context.Context, envs []store.Environment) {
+	for _, e := range envs {
+		conns, err := c.store.ListEnvironmentConnections(ctx, e.ID)
+		if err != nil {
+			c.log.Error("read an environment's connections to shared databases", "environment", e.ID, "err", err)
+			continue
+		}
+		for _, conn := range conns {
+			ss, err := c.scopeOf(ctx, conn.Service.ID)
+			if err == nil {
+				err = c.shared.Disconnect(ctx, ss.public(), conn.DatabaseConnection)
+			}
+			if err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+				c.log.Warn("end a connection to a shared database; Dock keeps trying", "environment", e.ID, "connection", conn.DatabaseConnection.Name, "err", err)
+			}
+		}
+	}
+}
+
+// staysPut refuses moving an environment that a shared database ties to
+// its server.
+func (c *Core) staysPut(ctx context.Context, es envScope) error {
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return err
+	}
+	for _, s := range svcs {
+		users, err := shareddb.Users(ctx, c.store.Queries, svcScope{es, s}.public())
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return conflict("%s can't move to another server while projects use it there: %s", es, strings.Join(users, ", "))
+		}
+	}
+	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
+	if err != nil || len(conns) == 0 {
+		return err
+	}
+	return conflict("%s can't move to another server while it uses the shared database %s, which stays on this one", es, conns[0].Service.Name)
+}
+
+// createService adds a service row, unless a connection to a shared
+// database has its name.
+func createService(ctx context.Context, q *store.Queries, p store.CreateServiceParams) (store.Service, error) {
+	conns, err := q.ListEnvironmentConnections(ctx, p.EnvironmentID)
+	if err != nil {
+		return store.Service{}, err
+	}
+	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return c.DatabaseConnection.Name == p.Name }) {
+		return store.Service{}, conflict("%s is the name of a connection to a shared database here; pick another", p.Name)
+	}
+	return q.CreateService(ctx, p)
+}

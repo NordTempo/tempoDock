@@ -289,3 +289,8 @@ func (c *Core) SetSensitiveKeys(ctx context.Context, a Actor, ref ServiceRef, re
 	}
 	return c.panel.SetSensitiveKeys(ctx, panelActor(a), db, req)
 }
+
+// Core's database panel operations are the shared datapanel.Ops (ADR
+// 0024): the API's data handlers and the MCP data tools are written
+// against that interface.
+var _ datapanel.Ops[Actor, ServiceRef] = (*Core)(nil)

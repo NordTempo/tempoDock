@@ -53,6 +53,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
+	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/core/sso"
@@ -298,6 +299,7 @@ type Core struct {
 
 	uptime      *uptime.Service
 	outgoing    *outgoing.Service
+	shared      *shareddb.Service
 	pages       *status.Service
 	statusHooks *hooks.Service
 
@@ -525,6 +527,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)
 	}
+	c.shared = shareddb.New(shareddb.Deps{Store: c.store, Log: c.log, Host: sharedHost{c}, Box: c.box, Sealed: sealedDatabasePassword, Install: c.install})
 	registryHost := ""
 	if c.reg != nil {
 		registryHost = c.reg.Host()
@@ -756,7 +759,7 @@ func (c *Core) Start(ctx context.Context) error {
 			c.log.Error("apply routes with edge traces on start", "err", err)
 		}
 	}
-	c.wg.Add(9)
+	c.wg.Add(10)
 	c.goCaught("watching containers", func() { c.watchRuntime(events) })
 	c.goLoop("checking domains", c.checkDomains)
 	c.goCaught("collecting statistics", func() { c.collectStats() })
@@ -764,6 +767,10 @@ func (c *Core) Start(ctx context.Context) error {
 	c.goLoop("scheduling uptime checks", func() {
 		defer c.wg.Done()
 		c.uptime.Run(c.ctx)
+	})
+	c.goLoop("keeping shared databases up to date", func() {
+		defer c.wg.Done()
+		c.shared.Run(c.ctx)
 	})
 
 	c.kickJobs()

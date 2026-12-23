@@ -248,6 +248,7 @@ func (c *Core) archiveForDelete(ctx context.Context, d deletion) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
+	c.dropConnections(ctx, d.envs)
 	notes, stopped := c.finishArchive(ctx, done)
 	stopped.Wait()
 	return notes, nil

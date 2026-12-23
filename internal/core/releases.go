@@ -141,6 +141,8 @@ type envVars struct {
 
 	org []store.OrgVariable
 
+	conns []store.ListEnvironmentConnectionsRow
+
 	public map[int64]string
 }
 
@@ -158,6 +160,9 @@ func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []stor
 		}
 	}
 	if ev.org, err = q.ListOrgVariables(ctx, es.project.OrgID); err != nil {
+		return ev, err
+	}
+	if ev.conns, err = q.ListEnvironmentConnections(ctx, es.env.ID); err != nil {
 		return ev, err
 	}
 	domains, err := q.ListEnvironmentDomains(ctx, es.env.ID)
@@ -236,7 +241,9 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 		r.vars[s.Name] = vars
 	}
 	r.vars[orgScope] = org
-	return r, nil
+	connected, err := c.shared.Variables(ev.conns)
+	maps.Copy(r.vars, connected)
+	return r, err
 }
 
 func (c *Core) resolveEnvs(ctx context.Context, q *store.Queries, es envScope, staged bool) (envs map[int64]map[string]string, broken map[int64]error, err error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
+	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -214,7 +215,7 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 	if err := validateSettings(set, c.images.Registry(), &c.pulls); err != nil {
 		return apitypes.Service{}, err
 	}
-	s, err := c.store.CreateService(ctx, store.CreateServiceParams{
+	s, err := createService(ctx, c.store.Queries, store.CreateServiceParams{
 		EnvironmentID: es.env.ID, Name: req.Name, Image: set.Image, Port: int64(set.Port),
 		HealthCheckPath: set.HealthCheckPath, HealthCheckTimeoutSeconds: int64(set.HealthCheckTimeoutSeconds),
 		StartCommand: set.StartCommand, DockerfilePath: set.DockerfilePath, BuildCommand: set.BuildCommand,
@@ -353,6 +354,11 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 	as := archivedService{svcScope: ss}
 	if svc.ArchivedAt != nil {
 		return as, false, nil
+	}
+	if users, err := shareddb.Users(ctx, q, ss.public()); err != nil {
+		return as, false, err
+	} else if len(users) > 0 {
+		return as, false, conflict("%s is used by %s; disconnect them first (`dock db disconnect %s -p <project>`)", ss.svc.Name, strings.Join(users, ", "), ss.svc.Name)
 	}
 	if inflight, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return as, false, errf(apitypes.CodeDeployInProgress, "release %d of %s is deploying; wait for it to finish before archiving", inflight.Number, ss)

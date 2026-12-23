@@ -1309,7 +1309,7 @@ func (c *Core) createStagedService(ctx context.Context, q *store.Queries, es env
 	if tmpl != nil && fs.Image == "" {
 		set.Image = c.templateImage(ctx, q, *tmpl)
 	}
-	s, err := q.CreateService(ctx, store.CreateServiceParams{
+	s, err := createService(ctx, q, store.CreateServiceParams{
 		EnvironmentID: es.env.ID, Name: fs.Name, Image: set.Image, Port: int64(set.Port),
 		HealthCheckPath: set.HealthCheckPath, HealthCheckTimeoutSeconds: int64(set.HealthCheckTimeoutSeconds),
 		StartCommand: set.StartCommand, DockerfilePath: set.DockerfilePath, BuildCommand: set.BuildCommand,
