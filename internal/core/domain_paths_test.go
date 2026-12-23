@@ -13,7 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 const pathHost = "shop.example.com"
