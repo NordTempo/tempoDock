@@ -104,7 +104,10 @@ export function UpdatesPage() {
       />
       <Page>
         <p className="text-sec">
-          Runs <span className="font-mono text-fg">{st.version}</span>
+          Runs{" "}
+          <span className="font-mono whitespace-nowrap text-fg">
+            {st.version}
+          </span>
           {st.checked_at && <>, releases checked {ago(st.checked_at)}</>}.
         </p>
         <ErrorText error={channel.error ?? start.error ?? check.error} />
@@ -424,7 +427,6 @@ function Plan({ st }: { st: UpdateStatus }) {
             <tr>
               {selfUpdate && <th>#</th>}
               <th>Server</th>
-              <th>{selfUpdate ? "Now" : "Version"}</th>
               <th className="w-full">{selfUpdate ? "Then" : ""}</th>
             </tr>
           </thead>
@@ -433,13 +435,14 @@ function Plan({ st }: { st: UpdateStatus }) {
               <>
                 <tr>
                   <td className="py-2 text-faint">{n++}</td>
-                  <td colSpan={3} className="py-2">
-                    Download {target} and check it against its SHA256SUMS
+                  <td colSpan={2} className="py-2">
+                    Download <span className="whitespace-nowrap">{target}</span>{" "}
+                    and check it against its SHA256SUMS
                   </td>
                 </tr>
                 <tr>
                   <td className="py-2 text-faint">{n++}</td>
-                  <td colSpan={3} className="py-2">
+                  <td colSpan={2} className="py-2">
                     Back up the control plane
                   </td>
                 </tr>
@@ -448,24 +451,9 @@ function Plan({ st }: { st: UpdateStatus }) {
             {cp && (
               <tr>
                 {selfUpdate && <td className="py-2 text-faint">{n++}</td>}
-                <td className="py-2 font-mono sm:whitespace-nowrap!">
-                  {cp.name}{" "}
-                  <span className="font-sans text-xs whitespace-nowrap text-mut">
-                    control plane
-                  </span>
-                </td>
-                <td className="py-2 font-mono">{cp.version}</td>
+                <ServerCell s={cp} />
                 <td className="py-2">
-                  {selfUpdate ? (
-                    <>
-                      <span className="font-mono">{target}</span>{" "}
-                      <span className="text-faint">
-                        · API down a few seconds
-                      </span>
-                    </>
-                  ) : (
-                    current
-                  )}
+                  {selfUpdate ? "updates, API down a few seconds" : current}
                 </td>
               </tr>
             )}
@@ -484,11 +472,28 @@ function Plan({ st }: { st: UpdateStatus }) {
       {selfUpdate && (
         <p className="mt-2.5 text-xs text-mut">
           Apps keep running throughout. A server that isn't healthy within 90
-          seconds goes back to {st.version}; the control plane with its database
-          from the backup.
+          seconds goes back to{" "}
+          <span className="whitespace-nowrap">{st.version}</span>; the control
+          plane with its database from the backup.
         </p>
       )}
     </section>
+  );
+}
+
+function ServerCell({ s }: { s: UpdateServer }) {
+  return (
+    <td className="py-2 font-mono">
+      {s.name}{" "}
+      {s.local && (
+        <span className="font-sans text-xs whitespace-nowrap text-mut">
+          control plane
+        </span>
+      )}
+      <span className="block text-xs whitespace-nowrap text-mut">
+        {s.version || "·"}
+      </span>
+    </td>
   );
 }
 
@@ -504,7 +509,7 @@ function NodeRow({
   current: ReactNode;
 }) {
   const offline = s.status !== "online";
-  let then = current;
+  let then: ReactNode = current;
   if (s.manual) {
     then = (
       <span className="text-warn">
@@ -515,20 +520,14 @@ function NodeRow({
   } else if (offline && (s.behind || s.version !== target)) {
     then = <span className="text-fail">{s.status}, skipped</span>;
   } else if (s.behind || s.version !== target) {
-    then = (
-      <>
-        <span className="font-mono">{target}</span>{" "}
-        <span className="text-faint">· over its link</span>
-      </>
-    );
+    then = "updates over its link";
   }
   return (
     <tr>
       {step !== null && (
         <td className="py-2 text-faint">{offline || s.manual ? "·" : step}</td>
       )}
-      <td className="py-2 font-mono sm:whitespace-nowrap!">{s.name}</td>
-      <td className="py-2 font-mono">{s.version || "·"}</td>
+      <ServerCell s={s} />
       <td className="py-2">{then}</td>
     </tr>
   );

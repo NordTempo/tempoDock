@@ -70,7 +70,7 @@ export function DeployBlocked({
 export const useControlPlaneVersion = () =>
   useServers().find((s) => s.local)?.version ?? "";
 
-/** "0.3.1", or "▲ 0.2.0 behind 0.3.1" in yellow. */
+/** "0.3.1", or "▲ 0.2.0" in yellow with "behind 0.3.1" under it. */
 export function Version({ server }: { server: Server }) {
   const controlPlane = useControlPlaneVersion();
   if (!server.version) return <span className="text-faint">·</span>;
@@ -82,8 +82,10 @@ export function Version({ server }: { server: Server }) {
       className="font-mono text-warn"
       title={`The control plane runs ${controlPlane}. Upgrade dock on ${server.name}.`}
     >
-      ▲ {server.version}{" "}
-      <span className="font-sans text-xs text-mut">behind {controlPlane}</span>
+      ▲ {server.version}
+      <span className="block font-sans text-xs text-mut">
+        behind {controlPlane}
+      </span>
     </span>
   );
 }

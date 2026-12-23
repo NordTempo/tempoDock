@@ -89,8 +89,10 @@ function Health({ alerts }: { alerts: Alert[] }) {
       tone: "warn",
       text: (
         <>
-          dock <span className="font-mono">{update.latest}</span> is out; this
-          Dock runs <span className="font-mono">{update.version}</span>
+          dock{" "}
+          <span className="font-mono whitespace-nowrap">{update.latest}</span>{" "}
+          is out; this Dock runs{" "}
+          <span className="font-mono whitespace-nowrap">{update.version}</span>
         </>
       ),
       to: <Link to="/console/updates">Updates</Link>,
@@ -112,7 +114,13 @@ function Health({ alerts }: { alerts: Alert[] }) {
       items.push({
         key: `server-${s.id}`,
         tone: "warn",
-        text: `${s.name} runs dock ${s.version}, behind ${version}`,
+        text: (
+          <>
+            {s.name} runs dock{" "}
+            <span className="whitespace-nowrap">{s.version}</span>, behind{" "}
+            <span className="whitespace-nowrap">{version}</span>
+          </>
+        ),
         to: serverLink(s, "Server"),
       });
     }
@@ -182,6 +190,7 @@ function AlertStrip({ alert: a }: { alert: Alert }) {
 function Numbers({ servers }: { servers: Server[] }) {
   const orgs = useConsoleOrgs();
   const update = useUpdateNote();
+  const [release, ...build] = update?.version.split("-") ?? [];
   const online = servers.filter((s) => s.status === "online").length;
   const t = servers.reduce(
     (t, s) => {
@@ -239,18 +248,19 @@ function Numbers({ servers }: { servers: Server[] }) {
         label="Version"
         note={
           update?.running ? (
-            <span className="text-prog">
-              updating to {update.running.version}
-            </span>
+            <span className="text-prog">updating</span>
           ) : update?.available ? (
-            <span className="text-warn">{update.latest} available</span>
+            <span className="text-warn">update available</span>
           ) : update?.latest ? (
             "up to date"
           ) : undefined
         }
       >
         <Link to="/console/updates" className="font-mono text-inherit">
-          {update?.version ?? "·"}
+          {release ?? "·"}
+          {build.length > 0 && (
+            <span className="block text-xs font-normal">{build.join("-")}</span>
+          )}
         </Link>
       </Fact>
     </Facts>
