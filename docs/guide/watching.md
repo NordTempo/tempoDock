@@ -14,10 +14,15 @@ went live, so a change in the numbers lines up with its cause.
 Drag over the charts to pick a time, or click a release's name for the
 time around it. With the keyboard, the arrows read a moment, and Shift
 with the arrows, then Enter, picks a stretch. The views under the charts,
-**Logs**, **Requests**, **Traces**, **Errors** and **Resources**, then show
-only that time (app metrics keep the whole range), and the address keeps
-it, so a link opens the same view. A service with no domain has Logs and
-Resources.
+**Logs**, **Requests**, **Outgoing**, **Traces**, **Errors** and
+**Resources**, then show only that time (app metrics keep the whole
+range), and the address keeps it, so a link opens the same view. A
+service with no domain has no Requests and Errors.
+
+**Outgoing** has the requests the service makes to other sites, and
+charts of its own: requests out, how many were refused (429 or 403) and
+their response time. It needs traces from the app
+([Tracing](tracing.md#what-a-service-calls)).
 
 The Overview has the same signals, each compared with before the newest
 release. When over 1% of requests fail since a release went live, and at

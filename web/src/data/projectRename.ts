@@ -25,7 +25,11 @@ export function projectQuery(key: QueryKey, name: string) {
   if ((key[0] === "project" || key[0] === "data") && key[1] === name) {
     return true;
   }
-  if (key[0] === "stats" && key[1] === "service" && key[2] === name) {
+  if (
+    key[0] === "stats" &&
+    (key[1] === "service" || key[1] === "outgoing") &&
+    key[2] === name
+  ) {
     return true;
   }
   const filter = key[1];

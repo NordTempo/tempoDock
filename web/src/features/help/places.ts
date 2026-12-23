@@ -12,6 +12,10 @@ export const servicePlaces = {
     to: "/$org/$project/$environment/$service/monitor/requests",
     label: "Requests",
   },
+  outgoing: {
+    to: "/$org/$project/$environment/$service/monitor/outgoing",
+    label: "Outgoing",
+  },
   traces: {
     to: "/$org/$project/$environment/$service/monitor/traces",
     label: "Traces",

@@ -134,7 +134,7 @@ export function SignalLanes({
                 {f ? (
                   <>
                     <b
-                      className={`text-sm font-semibold ${f.bad ? "text-fail" : "text-fg"}`}
+                      className={`text-sm font-semibold ${f.tone ?? "text-fg"}`}
                     >
                       {f.value}
                     </b>{" "}

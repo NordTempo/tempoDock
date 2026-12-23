@@ -83,6 +83,10 @@ of the same environment aren't counted, and past 200 hosts an hour the
 rest are counted together. An app that samples its own traces
 (`OTEL_TRACES_SAMPLER`) is counted low.
 
+In the UI it is **Outgoing** on the service's **Monitor**, with lines
+where releases went live: a host marked "new since r7" was first
+called in the hour r7 went live, or later. A host opens its own charts, paths and answers.
+
 ## App metrics
 
 The same SDKs send their metrics to Dock too, when the service sets no

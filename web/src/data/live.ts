@@ -39,6 +39,7 @@ import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
 import { signedOut } from "./mutations";
 import { orgVisit } from "./orgVisit";
+import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
 import type {
@@ -588,6 +589,11 @@ function applyUsage(queryClient: QueryClient, event: LiveEvent) {
   const { project, environment } = event;
   if (!project || !environment || !usage.services?.length) return;
   const byName = new Map(usage.services.map((s) => [s.service, s.usage]));
+  for (const service of byName.keys())
+    queryClient.invalidateQueries({
+      queryKey: outgoingKey({ project, environment, service }),
+      predicate: ({ queryKey }) => !outgoingEnded(queryKey.at(-1)),
+    });
   queryClient.setQueryData<ProjectOverview>(
     keys.overview(project),
     (o) =>

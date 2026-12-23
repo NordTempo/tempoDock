@@ -566,6 +566,7 @@ export function forgetEnvironment(client: QueryClient, env: EnvRef) {
     keys.env(env),
     ["stats", "service", env.project, env.environment],
     ["stats", "traffic", env.project, env.environment],
+    ["stats", "outgoing", env.project, env.environment],
     ["data", env.project, env.environment],
   ])
     client.removeQueries({ queryKey });

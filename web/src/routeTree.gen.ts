@@ -137,6 +137,7 @@ import { Route as AppOrgProjectEnvironmentServiceHistoryIndexRouteImport } from 
 import { Route as AppOrgProjectEnvironmentServiceHistoryNumberRouteImport } from './routes/_app.$org.$project.$environment.$service.history.$number'
 import { Route as AppOrgProjectEnvironmentServiceMonitorIndexRouteImport } from './routes/_app.$org.$project.$environment.$service.monitor.index'
 import { Route as AppOrgProjectEnvironmentServiceMonitorErrorsRouteImport } from './routes/_app.$org.$project.$environment.$service.monitor.errors'
+import { Route as AppOrgProjectEnvironmentServiceMonitorOutgoingRouteImport } from './routes/_app.$org.$project.$environment.$service.monitor.outgoing'
 import { Route as AppOrgProjectEnvironmentServiceMonitorRequestsRouteImport } from './routes/_app.$org.$project.$environment.$service.monitor.requests'
 import { Route as AppOrgProjectEnvironmentServiceMonitorResourcesRouteImport } from './routes/_app.$org.$project.$environment.$service.monitor.resources'
 import { Route as AppOrgProjectEnvironmentServiceReleasesIndexRouteImport } from './routes/_app.$org.$project.$environment.$service.releases.index'
@@ -846,6 +847,12 @@ const AppOrgProjectEnvironmentServiceMonitorErrorsRoute =
     path: '/errors',
     getParentRoute: () => AppOrgProjectEnvironmentServiceMonitorRoute,
   } as any)
+const AppOrgProjectEnvironmentServiceMonitorOutgoingRoute =
+  AppOrgProjectEnvironmentServiceMonitorOutgoingRouteImport.update({
+    id: '/outgoing',
+    path: '/outgoing',
+    getParentRoute: () => AppOrgProjectEnvironmentServiceMonitorRoute,
+  } as any)
 const AppOrgProjectEnvironmentServiceMonitorRequestsRoute =
   AppOrgProjectEnvironmentServiceMonitorRequestsRouteImport.update({
     id: '/requests',
@@ -1063,6 +1070,7 @@ export interface FileRoutesByFullPath {
   '/$org/$project/$environment/$service/analytics/$': typeof AppOrgProjectEnvironmentServiceAnalyticsSplatRoute
   '/$org/$project/$environment/$service/history/$number': typeof AppOrgProjectEnvironmentServiceHistoryNumberRoute
   '/$org/$project/$environment/$service/monitor/errors': typeof AppOrgProjectEnvironmentServiceMonitorErrorsRoute
+  '/$org/$project/$environment/$service/monitor/outgoing': typeof AppOrgProjectEnvironmentServiceMonitorOutgoingRoute
   '/$org/$project/$environment/$service/monitor/requests': typeof AppOrgProjectEnvironmentServiceMonitorRequestsRoute
   '/$org/$project/$environment/$service/monitor/resources': typeof AppOrgProjectEnvironmentServiceMonitorResourcesRoute
   '/$org/$project/$environment/$service/releases/$number': typeof AppOrgProjectEnvironmentServiceReleasesNumberRoute
@@ -1198,6 +1206,7 @@ export interface FileRoutesByTo {
   '/$org/$project/$environment/$service/analytics/$': typeof AppOrgProjectEnvironmentServiceAnalyticsSplatRoute
   '/$org/$project/$environment/$service/history/$number': typeof AppOrgProjectEnvironmentServiceHistoryNumberRoute
   '/$org/$project/$environment/$service/monitor/errors': typeof AppOrgProjectEnvironmentServiceMonitorErrorsRoute
+  '/$org/$project/$environment/$service/monitor/outgoing': typeof AppOrgProjectEnvironmentServiceMonitorOutgoingRoute
   '/$org/$project/$environment/$service/monitor/requests': typeof AppOrgProjectEnvironmentServiceMonitorRequestsRoute
   '/$org/$project/$environment/$service/monitor/resources': typeof AppOrgProjectEnvironmentServiceMonitorResourcesRoute
   '/$org/$project/$environment/$service/releases/$number': typeof AppOrgProjectEnvironmentServiceReleasesNumberRoute
@@ -1344,6 +1353,7 @@ export interface FileRoutesById {
   '/_app/$org/$project/$environment/$service/analytics_/$': typeof AppOrgProjectEnvironmentServiceAnalyticsSplatRoute
   '/_app/$org/$project/$environment/$service/history/$number': typeof AppOrgProjectEnvironmentServiceHistoryNumberRoute
   '/_app/$org/$project/$environment/$service/monitor/errors': typeof AppOrgProjectEnvironmentServiceMonitorErrorsRoute
+  '/_app/$org/$project/$environment/$service/monitor/outgoing': typeof AppOrgProjectEnvironmentServiceMonitorOutgoingRoute
   '/_app/$org/$project/$environment/$service/monitor/requests': typeof AppOrgProjectEnvironmentServiceMonitorRequestsRoute
   '/_app/$org/$project/$environment/$service/monitor/resources': typeof AppOrgProjectEnvironmentServiceMonitorResourcesRoute
   '/_app/$org/$project/$environment/$service/releases/$number': typeof AppOrgProjectEnvironmentServiceReleasesNumberRoute
@@ -1490,6 +1500,7 @@ export interface FileRouteTypes {
     | '/$org/$project/$environment/$service/analytics/$'
     | '/$org/$project/$environment/$service/history/$number'
     | '/$org/$project/$environment/$service/monitor/errors'
+    | '/$org/$project/$environment/$service/monitor/outgoing'
     | '/$org/$project/$environment/$service/monitor/requests'
     | '/$org/$project/$environment/$service/monitor/resources'
     | '/$org/$project/$environment/$service/releases/$number'
@@ -1625,6 +1636,7 @@ export interface FileRouteTypes {
     | '/$org/$project/$environment/$service/analytics/$'
     | '/$org/$project/$environment/$service/history/$number'
     | '/$org/$project/$environment/$service/monitor/errors'
+    | '/$org/$project/$environment/$service/monitor/outgoing'
     | '/$org/$project/$environment/$service/monitor/requests'
     | '/$org/$project/$environment/$service/monitor/resources'
     | '/$org/$project/$environment/$service/releases/$number'
@@ -1770,6 +1782,7 @@ export interface FileRouteTypes {
     | '/_app/$org/$project/$environment/$service/analytics_/$'
     | '/_app/$org/$project/$environment/$service/history/$number'
     | '/_app/$org/$project/$environment/$service/monitor/errors'
+    | '/_app/$org/$project/$environment/$service/monitor/outgoing'
     | '/_app/$org/$project/$environment/$service/monitor/requests'
     | '/_app/$org/$project/$environment/$service/monitor/resources'
     | '/_app/$org/$project/$environment/$service/releases/$number'
@@ -2698,6 +2711,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOrgProjectEnvironmentServiceMonitorErrorsRouteImport
       parentRoute: typeof AppOrgProjectEnvironmentServiceMonitorRoute
     }
+    '/_app/$org/$project/$environment/$service/monitor/outgoing': {
+      id: '/_app/$org/$project/$environment/$service/monitor/outgoing'
+      path: '/outgoing'
+      fullPath: '/$org/$project/$environment/$service/monitor/outgoing'
+      preLoaderRoute: typeof AppOrgProjectEnvironmentServiceMonitorOutgoingRouteImport
+      parentRoute: typeof AppOrgProjectEnvironmentServiceMonitorRoute
+    }
     '/_app/$org/$project/$environment/$service/monitor/requests': {
       id: '/_app/$org/$project/$environment/$service/monitor/requests'
       path: '/requests'
@@ -2895,6 +2915,7 @@ const AppOrgProjectSettingsRouteWithChildren =
 
 interface AppOrgProjectEnvironmentServiceMonitorRouteChildren {
   AppOrgProjectEnvironmentServiceMonitorErrorsRoute: typeof AppOrgProjectEnvironmentServiceMonitorErrorsRoute
+  AppOrgProjectEnvironmentServiceMonitorOutgoingRoute: typeof AppOrgProjectEnvironmentServiceMonitorOutgoingRoute
   AppOrgProjectEnvironmentServiceMonitorRequestsRoute: typeof AppOrgProjectEnvironmentServiceMonitorRequestsRoute
   AppOrgProjectEnvironmentServiceMonitorResourcesRoute: typeof AppOrgProjectEnvironmentServiceMonitorResourcesRoute
   AppOrgProjectEnvironmentServiceMonitorIndexRoute: typeof AppOrgProjectEnvironmentServiceMonitorIndexRoute
@@ -2906,6 +2927,8 @@ const AppOrgProjectEnvironmentServiceMonitorRouteChildren: AppOrgProjectEnvironm
   {
     AppOrgProjectEnvironmentServiceMonitorErrorsRoute:
       AppOrgProjectEnvironmentServiceMonitorErrorsRoute,
+    AppOrgProjectEnvironmentServiceMonitorOutgoingRoute:
+      AppOrgProjectEnvironmentServiceMonitorOutgoingRoute,
     AppOrgProjectEnvironmentServiceMonitorRequestsRoute:
       AppOrgProjectEnvironmentServiceMonitorRequestsRoute,
     AppOrgProjectEnvironmentServiceMonitorResourcesRoute:

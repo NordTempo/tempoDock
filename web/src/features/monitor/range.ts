@@ -1,3 +1,4 @@
+import type { OutgoingFilter } from "../../data/outgoing";
 import { remembered } from "../../data/remembered.ts";
 import type { StatsRange, TrafficRange } from "../../data/types";
 import { type Span, touched } from "./signals.ts";
@@ -94,4 +95,13 @@ export function viewSpan(search: MonitorSearch): Span {
   const { ms, step } = plans[rangeOf(search)];
   const now = Date.now();
   return pickedSpan(search) ?? touched([now - ms, now], step);
+}
+
+/** What Monitor's Outgoing view asks for: its range or picked stretch, and its host. */
+export function outgoingFilter(
+  search: MonitorSearch & { host?: string },
+): OutgoingFilter {
+  const { ms, traffic } = plans[rangeOf(search)];
+  const [from, to] = pickedSpan(search) ?? [];
+  return { range: traffic, ms, from, to, host: search.host };
 }

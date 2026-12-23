@@ -20,8 +20,11 @@ const db = {
   domains: [{ hostname: "db.example.com" }],
 } as unknown as Shape;
 check(
-  !labels(app).includes("Data") && !views(app).includes("Requests"),
-  "an app without a domain has no Data tab and no Requests in Monitor",
+  !labels(app).includes("Data") &&
+    !views(app).includes("Requests") &&
+    views(app).includes("Outgoing") &&
+    views(app).includes("Traces"),
+  "an app without a domain has no Data tab, and Outgoing and Traces but no Requests in Monitor",
 );
 check(
   labels(app).includes("Variables") && labels(app).includes("Run"),

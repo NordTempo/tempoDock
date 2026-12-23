@@ -1,4 +1,5 @@
-import type { Release, TrafficPoint } from "../../data/types";
+import type { OutgoingPoint } from "../../data/outgoing";
+import type { Release, TrafficPoint, TrafficRange } from "../../data/types";
 import { wentLive } from "../service/releaseMarkers.ts";
 
 /** A stretch of time, ms, the end exclusive. */
@@ -51,6 +52,25 @@ const minute = 60_000;
 const hour = 60 * minute;
 
 /**
+ * The steps of a stretch that are wholly in it, or those it touches when
+ * it is shorter than one.
+ */
+function covered([from, to]: Span, now: number, step: (t: number) => number) {
+  const start = Math.ceil(from / step(from)) * step(from);
+  const end = to >= now ? to : Math.floor(to / step(to)) * step(to);
+  return start < end
+    ? ([start, end] as const)
+    : touched([from, to], step(from));
+}
+
+/**
+ * Where a longer range's points turn from hours into the last day's
+ * minutes, which stay live; `at` is when those were last added to.
+ */
+export const minutesFrom = (range: TrafficRange, at: number) =>
+  range === "24h" ? 0 : Math.ceil((at - 24 * hour) / hour) * hour;
+
+/**
  * A service's traffic up to `now` as one series: by the minute from
  * `fine` on, by the hour before it. `over` adds up a stretch and says how
  * many minutes that covers: the steps wholly in it, so the hour a release
@@ -70,19 +90,76 @@ export function trafficSeries(
   const step = (t: number) => (t < fine ? hour : minute);
   return {
     over: (span: Span): Served & { minutes: number } => {
-      const [from, to] = span;
-      const whole: Span = [
-        Math.ceil(from / step(from)) * step(from),
-        to >= now ? to : Math.floor(to / step(to)) * step(to),
-      ];
-      const [start, end] =
-        whole[0] < whole[1] ? whole : touched(span, step(from));
+      const [start, end] = covered(span, now, step);
       return {
         ...served(points, [start, end]),
         minutes: (Math.min(end, now) - start) / minute,
       };
     },
   };
+}
+
+/** What a service asked other sites over a stretch of time. */
+export type Called = Pick<Served, "requests" | "latency"> & {
+  /** Answered 403 or 429. */
+  refused: number;
+  minutes: number;
+};
+
+/**
+ * A service's outgoing requests up to `now`, in points of `step` ms: `over`
+ * adds up a stretch as trafficSeries' does.
+ */
+export const outgoingSeries =
+  (points: OutgoingPoint[], step: number, now: number) =>
+  (span: Span): Called => {
+    const [start, end] = covered(span, now, () => step);
+    const sum: Called = {
+      requests: 0,
+      refused: 0,
+      latency: [],
+      minutes: (Math.min(end, now) - start) / minute,
+    };
+    for (const p of points) {
+      const t = Date.parse(p.time);
+      if (t < start || t >= end) continue;
+      sum.requests += p.requests;
+      sum.refused += p.refused;
+      p.latency?.forEach((n, i) => {
+        sum.latency[i] = (sum.latency[i] ?? 0) + n;
+      });
+    }
+    return sum;
+  };
+
+/** Requests a minute; undefined over less than two minutes. */
+export const perMinute = (s: { requests: number; minutes: number }) =>
+  s.minutes < 2 ? undefined : s.requests / s.minutes;
+
+/**
+ * How often a service called a minute, in `span` before the release that
+ * went live at `live`, and since. Only time Dock was counting (from the
+ * hour after `countedSince`), in whole points; undefined when either side
+ * has none.
+ */
+export function aroundRelease(
+  points: OutgoingPoint[],
+  step: number,
+  [from, to]: Span,
+  live: number,
+  countedSince: number,
+  now: number,
+) {
+  const start = Math.max(from, countedSince + hour);
+  const whole = (a: number, b: number) =>
+    Math.ceil(a / step) < Math.floor(b / step);
+  if (!whole(start, live) || !whole(live, to)) return;
+  const over = outgoingSeries(points, step, now);
+  const before = perMinute(over([start, live]));
+  const since = perMinute(over([live, to]));
+  return before === undefined || since === undefined
+    ? undefined
+    : { before, since };
 }
 
 /** The share of requests answered 5xx, in percent; undefined without any. */

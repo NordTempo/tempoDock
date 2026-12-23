@@ -7,18 +7,24 @@ import { releaseMarkers } from "../service/releaseMarkers";
 import { type MonitorRange, plans } from "./range";
 import {
   failedShare,
+  minutesFrom,
+  perMinute,
   quantile,
   type Span,
   slices,
   trafficSeries,
 } from "./signals";
 
-/** A number to show: the value, and what it is of. */
-export type Figure = { value: string; of: string; bad?: boolean };
+/** A number to show: the value, what it is of, and its color when it isn't fine. */
+export type Figure = {
+  value: string;
+  of: string;
+  tone?: "text-fail" | "text-warn";
+};
 
 /** One line of the signals: a value per slice of the range, or a gap. */
 export type Signal = {
-  key: "requests" | "failed" | "time" | "cpu" | "memory";
+  key: "requests" | "failed" | "time" | "cpu" | "memory" | "out" | "refused";
   label: string;
   values: (number | undefined)[];
   /** The top of its axis, and how it reads. */
@@ -37,19 +43,19 @@ export type Signals = {
 
 const MiB = 1024 * 1024;
 const minute = 60_000;
-const hour = 60 * minute;
-const dayLong = 24 * hour;
 
 type ServiceStatsPoint = ServiceStats["points"][number];
 
-const compact = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+const compact = new Intl.NumberFormat("en-US", { notation: "compact" });
+
+/** Requests a minute, to two digits below 100: "6.4", "37", "270", "1.2K". */
+export const rateText = (perMinute: number) => compact.format(perMinute);
 
 /** A number of milliseconds: "38 ms", "1.2 s". */
 export const msText = (ms: number) =>
-  ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+  Math.round(ms) < 1000
+    ? `${Math.round(ms)} ms`
+    : `${(ms / 1000).toFixed(1)} s`;
 
 /** A time as a range this long reads it: the clock, with the day past a day. */
 export const timeText = (t: number, [from, to]: Span) => {
@@ -70,19 +76,67 @@ const mean = (points: { t: number; v: number }[], [from, to]: Span) => {
   return n ? sum / n : undefined;
 };
 
-const highest = (values: (number | undefined)[]) =>
+/** The most of a signal's values. */
+export const highest = (values: (number | undefined)[]) =>
   Math.max(0, ...values.map((v) => v ?? 0));
+
+/** Requests a minute as a signal. */
+export function rateSignal(
+  key: "requests" | "out",
+  label: string,
+  parts: Span[],
+  over: (span: Span) => { requests: number; minutes: number },
+): Signal {
+  const values = parts.map((s) => perMinute(over(s)));
+  const top = Math.max(1, highest(values) * 1.1);
+  return {
+    key,
+    label,
+    values,
+    top,
+    topText: rateText(top),
+    over: (s) => {
+      const v = perMinute(over(s));
+      return v === undefined
+        ? undefined
+        : { value: rateText(v), of: "per min" };
+    },
+  };
+}
+
+/** How long 95% of requests took at most, as a signal. */
+export function timeSignal(
+  parts: Span[],
+  over: (span: Span) => { latency: number[] },
+  bounds: number[],
+): Signal {
+  const p95 = (s: Span) => quantile(over(s).latency, bounds, 0.95);
+  const values = parts.map(p95);
+  const top = Math.max(50, highest(values) * 1.1);
+  return {
+    key: "time",
+    label: "Response time",
+    values,
+    top,
+    topText: msText(top),
+    over: (s) => {
+      const v = p95(s);
+      return v === undefined ? undefined : { value: msText(v), of: "p95" };
+    },
+  };
+}
 
 /**
  * A service's signals over a range that ends now, on one time axis: for
  * one with a domain what its requests did (how many, how many failed,
  * how long they took) and CPU, for any other CPU and memory; with when
  * each release went live. Live once its numbers are here; `error` says why
- * they aren't, and `retry` asks again.
+ * they aren't, and `retry` asks again. Not `enabled`, it asks for nothing.
  */
 export function useSignals(
   ref: ServiceRef,
   range: MonitorRange,
+  enabled: boolean,
 ): { signals?: Signals; error: Error | null; retry: () => void } {
   const { service, domains } = useService(ref);
   const releases = useReleaseHistory(ref);
@@ -90,13 +144,16 @@ export function useSignals(
   const web = domains.length > 0;
   const traffic = useQuery({
     ...queries.serviceTraffic(ref, plan.traffic),
-    enabled: web,
+    enabled: enabled && web,
   });
   const lastDay = useQuery({
     ...queries.serviceTraffic(ref, "24h"),
-    enabled: web,
+    enabled: enabled && web,
   });
-  const stats = useQuery(queries.serviceStats(ref, plan.stats));
+  const stats = useQuery({
+    ...queries.serviceStats(ref, plan.stats),
+    enabled,
+  });
   const now = Math.max(traffic.dataUpdatedAt, stats.dataUpdatedAt);
   const { data: requests } = traffic;
   const { data: recent, dataUpdatedAt: recentAt } = lastDay;
@@ -160,36 +217,15 @@ export function useSignals(
 
     const { points, latency_bounds_ms } = requests;
     const bounds = latency_bounds_ms ?? [];
-    const fine =
-      plan.traffic === "24h"
-        ? 0
-        : Math.ceil((recentAt - dayLong) / hour) * hour;
+    const fine = minutesFrom(plan.traffic, recentAt);
     const { over } = trafficSeries(points, recent.points, fine, now);
     const each = parts.map(over);
-    const perMinute = ({ requests, minutes }: ReturnType<typeof over>) =>
-      minutes < 2 ? undefined : requests / minutes;
-    const rate = each.map(perMinute);
     const failed = each.map(failedShare);
-    const time = each.map((s) => quantile(s.latency, bounds, 0.95));
-    const rateTop = Math.max(1, highest(rate) * 1.1);
     const failedTop = Math.max(5, Math.min(100, highest(failed) * 1.1));
-    const timeTop = Math.max(50, highest(time) * 1.1);
     return {
       ...base,
       signals: [
-        {
-          key: "requests" as const,
-          label: "Requests",
-          values: rate,
-          top: rateTop,
-          topText: compact.format(rateTop),
-          over: (s: Span) => {
-            const v = perMinute(over(s));
-            return v === undefined
-              ? undefined
-              : { value: compact.format(v), of: "per min" };
-          },
-        },
+        rateSignal("requests", "Requests", parts, over),
         {
           key: "failed" as const,
           label: "Failed (5xx)",
@@ -200,22 +236,14 @@ export function useSignals(
             const v = failedShare(over(s));
             return v === undefined
               ? undefined
-              : { value: pct(v), of: "of requests", bad: v >= 1 };
+              : {
+                  value: pct(v),
+                  of: "of requests",
+                  tone: v >= 1 ? "text-fail" : undefined,
+                };
           },
         },
-        {
-          key: "time" as const,
-          label: "Response time",
-          values: time,
-          top: timeTop,
-          topText: msText(timeTop),
-          over: (s: Span) => {
-            const v = quantile(over(s).latency, bounds, 0.95);
-            return v === undefined
-              ? undefined
-              : { value: msText(v), of: "p95" };
-          },
-        },
+        timeSignal(parts, over, bounds),
         cpuSignal,
       ],
     };

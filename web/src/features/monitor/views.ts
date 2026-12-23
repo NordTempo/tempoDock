@@ -17,6 +17,11 @@ export const monitorViews = [
     key: "g t",
   },
   {
+    label: "Outgoing",
+    to: "/$org/$project/$environment/$service/monitor/outgoing",
+    key: "g u",
+  },
+  {
     label: "Traces",
     to: "/$org/$project/$environment/$service/monitor/traces",
     key: "g y",
@@ -35,9 +40,9 @@ export const monitorViews = [
 
 export type MonitorView = (typeof monitorViews)[number];
 
-/** The views a service has: requests, traces and errors need a domain. */
+/** The views a service has: requests and errors need a domain. */
 export const viewsFor = (view: Pick<ServiceView, "domains">) =>
   monitorViews.filter(
     ({ label }) =>
-      label === "Logs" || label === "Resources" || view.domains.length > 0,
+      (label !== "Requests" && label !== "Errors") || view.domains.length > 0,
   );
