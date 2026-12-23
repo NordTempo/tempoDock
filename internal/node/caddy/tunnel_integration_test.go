@@ -92,14 +92,10 @@ func startTunnelCaddy(t *testing.T, mod func(*Options)) *testCaddy {
 
 func TestIntegrationTunnel(t *testing.T) {
 	tc := startTunnelCaddy(t, nil)
-	err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{
+	tc.applyRoutes(t, []node.Route{
 		{Hostnames: []string{"a.test"}, Upstream: echoBackend(t)},
 		{Hostnames: []string{"www.a.test"}, RedirectTo: "a.test"},
-	}, nil)
-
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 
 	// cloudflared connects from loopback, so its forwarding headers are kept.
 	code, h, body := do(t, tc.client, cloudflaredRequest(t, tc.url("http", "a.test", "/")))
@@ -132,13 +128,10 @@ func TestIntegrationTunnel(t *testing.T) {
 // listed first or not, still reaches that service.
 func TestIntegrationTunnelWildcard(t *testing.T) {
 	tc := startTunnelCaddy(t, nil)
-	err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{
+	tc.applyRoutes(t, []node.Route{
 		{Hostnames: []string{"*.a.test"}, Upstream: backend(t, "W")},
 		{Hostnames: []string{"app.a.test"}, Upstream: backend(t, "APP")},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	for host, want := range map[string]string{"shop.a.test": "W", "dock-check-x1.a.test": "W", "app.a.test": "APP"} {
 		if code, _, body := do(t, tc.client, cloudflaredRequest(t, tc.url("http", host, "/"))); code != 200 || body != want {
 			t.Errorf("%s: got %d %q, want %q", host, code, body, want)
@@ -154,9 +147,7 @@ func TestIntegrationTunnelWildcard(t *testing.T) {
 func TestIntegrationTunnelUntrustedPeer(t *testing.T) {
 	ip := nonLoopbackIP(t)
 	tc := startTunnelCaddy(t, func(o *Options) { o.tunnelListenHost = "0.0.0.0" })
-	if err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{{Hostnames: []string{"a.test"}, Upstream: echoBackend(t)}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	tc.applyRoutes(t, []node.Route{{Hostnames: []string{"a.test"}, Upstream: echoBackend(t)}})
 	var d net.Dialer
 	c := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -174,9 +165,7 @@ func TestIntegrationTunnelUntrustedPeer(t *testing.T) {
 // cloudflared would forward. The httptest certificate covers example.com.
 func TestIntegrationTunnelCheckDomain(t *testing.T) {
 	tc := startTunnelCaddy(t, nil)
-	if err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{{Hostnames: []string{"example.com"}, Upstream: backend(t, "E")}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	tc.applyRoutes(t, []node.Route{{Hostnames: []string{"example.com"}, Upstream: backend(t, "E")}})
 	origin, _ := url.Parse(tc.url("http", "127.0.0.1", ""))
 	edge := httptest.NewTLSServer(&httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -233,14 +222,10 @@ func TestIntegrationAskFromLastRoutes(t *testing.T) {
 	tc := startCaddy(t, ask.URL+"/internal/caddy/ask", false)
 	current.Store(tc.proxy)
 
-	err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{
+	tc.applyRoutes(t, []node.Route{
 		{Hostnames: []string{"ok.test"}, Upstream: backend(t, "OK")},
 		{Hostnames: []string{"later.test"}, Upstream: backend(t, "L")},
-	}, nil)
-
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	tc.trustInternalCA(t)
 
 	if code, _, body := tc.get(t, tc.url("https", "ok.test", "/")); code != 200 || body != "OK" {

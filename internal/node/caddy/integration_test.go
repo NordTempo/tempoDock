@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/sys/unix"
 
 	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
@@ -68,8 +69,8 @@ func startCaddyWith(t *testing.T, mod func(*Options)) *testCaddy {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 
-	// Another process can take a picked port before Caddy binds it (the
-	// suite runs next to other tests); Caddy then exits on its initial
+	// freePorts reserves TCP only, and Caddy binds the HTTPS port for HTTP/3
+	// over UDP too: when another process has it, Caddy exits on its initial
 	// config, and we start it again with new ports.
 	var opts Options
 	var cmd *exec.Cmd
@@ -118,13 +119,14 @@ func startCaddyWith(t *testing.T, mod func(*Options)) *testCaddy {
 	return tc
 }
 
-// applyRoutes applies routes and waits until the previous config stopped
-// listening. On Linux each config binds its own SO_REUSEPORT sockets, and
-// Caddy closes the old ones a moment after /load returns: until then a
-// new connection can land on the old config and get its routes.
-func (tc *testCaddy) applyRoutes(t *testing.T, routes []node.Route) {
+// applyRoutes applies routes and certs and waits until the previous config
+// stopped listening. On Linux each config binds its own SO_REUSEPORT
+// sockets, and Caddy closes the old ones a moment after /load returns:
+// until then a new connection can land on the old config and get its
+// routes.
+func (tc *testCaddy) applyRoutes(t *testing.T, routes []node.Route, certs ...node.Certificate) {
 	t.Helper()
-	if err := tc.proxy.ApplyRoutes(context.Background(), routes, nil); err != nil {
+	if err := tc.proxy.ApplyRoutes(context.Background(), routes, certs); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -198,20 +200,31 @@ func (tc *testCaddy) get(t *testing.T, url string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(b)
 }
 
-// freePorts returns n distinct free TCP ports. It holds every listener
-// until all are picked: closed one at a time, the kernel can hand out the
-// same port twice, and Caddy then fails its initial config ("listener
-// address repeated") and exits under the test's first load.
+// freePorts returns n TCP ports reserved for the test's Caddy until the
+// test ends: each has a socket bound to it that never listens. Caddy still
+// gets the port, since it binds with SO_REUSEPORT too, but the kernel picks
+// it for nothing else.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
 	ports := make([]int, n)
 	for i := range ports {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = l.Close() }()
-		ports[i] = l.Addr().(*net.TCPAddr).Port
+		t.Cleanup(func() { _ = unix.Close(fd) })
+		unix.CloseOnExec(fd)
+		if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEPORT, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := unix.Bind(fd, &unix.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+			t.Fatal(err)
+		}
+		addr, err := unix.Getsockname(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ports[i] = addr.(*unix.SockaddrInet4).Port
 	}
 	return ports
 }
