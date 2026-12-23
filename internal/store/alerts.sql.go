@@ -830,6 +830,67 @@ func (q *Queries) PruneResolvedAlerts(ctx context.Context, resolvedAt *time.Time
 	return result.RowsAffected()
 }
 
+const renameEnvironmentAlerts = `-- name: RenameEnvironmentAlerts :many
+UPDATE alerts SET environment = ?1,
+    title = replace(title, project || '/' || ?2 || '/' || service, project || '/' || ?1 || '/' || service),
+    command = replace(command, '-e ' || ?2 || ' ', '-e ' || ?1 || ' ')
+WHERE project_id = +?3 AND environment = ?2
+RETURNING id, "key", kind, severity, title, message, project, environment, service, server, opened_at, updated_at, resolved_at, project_id, service_id, command, target, org_id, muted_by, count, cleared_at
+`
+
+type RenameEnvironmentAlertsParams struct {
+	Name      string
+	OldName   string
+	ProjectID *int64
+}
+
+// An environment's alerts are read by its name (a token limited to it), so
+// closed ones follow a rename too. No index: renames are rare.
+func (q *Queries) RenameEnvironmentAlerts(ctx context.Context, arg RenameEnvironmentAlertsParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, renameEnvironmentAlerts, arg.Name, arg.OldName, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Severity,
+			&i.Title,
+			&i.Message,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+			&i.Server,
+			&i.OpenedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ProjectID,
+			&i.ServiceID,
+			&i.Command,
+			&i.Target,
+			&i.OrgID,
+			&i.MutedBy,
+			&i.Count,
+			&i.ClearedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renameProjectAlerts = `-- name: RenameProjectAlerts :many
 UPDATE alerts SET project = ?1,
     title = replace(title, ?2 || '/' || environment || '/' || service, ?1 || '/' || environment || '/' || service),

@@ -196,7 +196,7 @@ func (q *Queries) ListServiceStats(ctx context.Context, arg ListServiceStatsPara
 }
 
 const listStatsNames = `-- name: ListStatsNames :many
-SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.name AS environment_name, services.name AS service_name
+SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
 JOIN environments ON environments.id = services.environment_id
@@ -209,6 +209,7 @@ type ListStatsNamesRow struct {
 	OrgID           int64
 	ProjectID       int64
 	ProjectName     string
+	EnvironmentID   int64
 	EnvironmentName string
 	ServiceName     string
 }
@@ -231,6 +232,7 @@ func (q *Queries) ListStatsNames(ctx context.Context) ([]ListStatsNamesRow, erro
 			&i.OrgID,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.EnvironmentID,
 			&i.EnvironmentName,
 			&i.ServiceName,
 		); err != nil {

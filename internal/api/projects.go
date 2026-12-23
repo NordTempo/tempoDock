@@ -142,6 +142,17 @@ func registerProjects(s *Server, a huma.API) {
 		return reply(s.core.GetEnvironment(ctx, actor, in.ref()))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "rename-environment", Method: http.MethodPatch, Path: envPathT,
+		Summary: "Rename an environment", Tags: tags,
+		Description: "Changes its name and address, not its ID or kind. Running services, volumes and domains are unchanged. Old-name URLs and scripts need updating. " +
+			"Refused for a preview, and while a service of it is deploying or it is moving to another server. Scope: admin, whole project.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		EnvPath
+		Body apitypes.RenameEnvironmentRequest
+	}) (*out[apitypes.Environment], error) {
+		return reply(s.core.RenameEnvironment(ctx, actor, in.ref(), in.Body))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "delete-environment", Method: http.MethodDelete, Path: envPathT,
 		Summary: "Delete an environment", Tags: tags,
 		Description: "Deletes an environment for good: its services are archived, then its containers, network, volumes and volume snapshots on its server, its sites' analytics events " +

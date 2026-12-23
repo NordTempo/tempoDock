@@ -202,18 +202,21 @@ func TestDataQueryHistory(t *testing.T) {
 	if _, err := s.RenameProject(ctx, RenameProjectParams{ID: f.project.ID, Name: "storefront"}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Target: "staging/postgres", UserID: &f.user.ID, BeforeID: math.MaxInt64, MaxRows: 10})
+	if _, err := s.RenameEnvironment(ctx, RenameEnvironmentParams{ID: f.staging.ID, Name: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Service: "/postgres", UserID: &f.user.ID, BeforeID: math.MaxInt64, MaxRows: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 2 || rows[0].AuditID != second || rows[0].AuditDetail.Sql != "select 2" || rows[1].AuditID != first {
 		t.Errorf("history = %+v, want select 2, select 1", rows)
 	}
-	page, _ := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Target: "staging/postgres", UserID: &f.user.ID, BeforeID: second, MaxRows: 10})
+	page, _ := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Service: "/postgres", UserID: &f.user.ID, BeforeID: second, MaxRows: 10})
 	if len(page) != 1 || page[0].AuditID != first {
 		t.Errorf("history before %d = %+v", second, page)
 	}
-	tok, _ := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Target: "staging/postgres", TokenID: &tokenID, BeforeID: math.MaxInt64, MaxRows: 10})
+	tok, _ := s.ListDataQueryHistory(ctx, ListDataQueryHistoryParams{EnvironmentID: &f.staging.ID, Service: "/postgres", TokenID: &tokenID, BeforeID: math.MaxInt64, MaxRows: 10})
 	if len(tok) != 1 || tok[0].AuditDetail.Sql != "select token" {
 		t.Errorf("token history = %+v", tok)
 	}
@@ -240,7 +243,7 @@ func TestDataQueryPlans(t *testing.T) {
 		{"ExpireServiceChangesets", expireServiceChangesets, []any{now, "r", 1}},
 		{"GetAuditDetail", getAuditDetail, []any{1}},
 		{"GetAuditEventByDetail", getAuditEventByDetail, []any{1}},
-		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "staging/postgres", 1, nil, math.MaxInt64, 50}},
+		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "/postgres", 1, nil, math.MaxInt64, 50}},
 		{"SetServiceDatabaseSettings", setServiceDatabaseSettings, []any{"", "", 1}},
 		{"ListOrgDataPolicyRules", listOrgDataPolicyRules, []any{1}},
 		{"ListOrgAgentTokens", listOrgAgentTokens, []any{1}},

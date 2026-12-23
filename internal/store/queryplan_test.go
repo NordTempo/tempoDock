@@ -36,6 +36,7 @@ var growingTables = map[string]bool{
 // with why that is fine. Keep it short: an index is almost always the fix.
 var scansAllowed = map[string]string{
 	"ListOpenAlerts":             "read once when the daemon starts",
+	"RenameEnvironmentAlerts":    "a rename, by hand; retention trims closed alerts",
 	"ListCarriedVariables":       "runs once per database, to reseal values",
 	"DetachBaseBackupsWAL":       "runs once after a backup move",
 	"ListOldestAuditEvents":      "reads in id order and stops at its LIMIT",

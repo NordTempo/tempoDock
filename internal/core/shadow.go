@@ -259,6 +259,7 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeAdmin, "removing log drains"}:                                 perms.EnvManage,
 	{apitypes.ScopeAdmin, "removing organization variables"}:                     perms.OrgVariables,
 	{apitypes.ScopeAdmin, "removing registry credentials"}:                       perms.ConnectionsManage,
+	{apitypes.ScopeAdmin, "renaming an environment"}:                             perms.ProjectManage,
 	{apitypes.ScopeAdmin, "renaming a project"}:                                  perms.ProjectManage,
 	{apitypes.ScopeAdmin, "renaming the organization"}:                           perms.OrgSettings,
 	{apitypes.ScopeDeploy, "resolving alerts"}:                                   perms.AlertsResolve,

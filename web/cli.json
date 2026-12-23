@@ -4396,6 +4396,20 @@
     "dock env previews set staging --sleep-after 1h --copy SENTRY_DSN"
    ]
   },
+  "environment rename": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment rename prod production -p shop"
+   ]
+  },
   "environment sleep": {
    "args": [
     0,

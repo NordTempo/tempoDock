@@ -13,7 +13,7 @@ const listAuditEventsByTarget = `-- name: ListAuditEventsByTarget :many
 SELECT id, actor, actor_kind, user_id, token_id, "action", project_id, environment_id, target, summary, created_at, detail_id, org_id FROM audit_events
 WHERE project_id = +?1
   AND environment_id = +?2
-  AND substr(target, instr(target, '/') + 1) = +?3
+  AND substr(substr(target, instr(target, '/') + 1), instr(substr(target, instr(target, '/') + 1), '/')) = +?3
   AND ((action >= +?4 AND action < +?5) OR ?4 IS NULL)
   AND (id < +?6 OR ?6 IS NULL)
 ORDER BY id DESC
@@ -23,7 +23,7 @@ LIMIT +?7
 type ListAuditEventsByTargetParams struct {
 	ProjectID     *int64
 	EnvironmentID *int64
-	Target        string
+	Service       string
 	ActionFrom    *string
 	ActionTo      *string
 	BeforeID      *int64
@@ -32,13 +32,13 @@ type ListAuditEventsByTargetParams struct {
 
 // One target's events in an environment, newest first. A service's events
 // (releases, settings, variables, volumes, domains) target
-// "project/environment/service". Match the environment/service suffix so
-// historical targets remain readable after a project rename.
+// "project/environment/service". Match the "/service" end so historical
+// targets remain readable after a project or environment rename.
 func (q *Queries) ListAuditEventsByTarget(ctx context.Context, arg ListAuditEventsByTargetParams) ([]AuditEvent, error) {
 	rows, err := q.db.QueryContext(ctx, listAuditEventsByTarget,
 		arg.ProjectID,
 		arg.EnvironmentID,
-		arg.Target,
+		arg.Service,
 		arg.ActionFrom,
 		arg.ActionTo,
 		arg.BeforeID,

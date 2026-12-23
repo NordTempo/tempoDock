@@ -67,6 +67,9 @@ type Cause struct {
 type Host interface {
 	// ProjectName is a project's current name, name when it is unknown.
 	ProjectName(projectID int64, name string) string
+	// EnvironmentName is the current name of a service's environment, name
+	// when it is unknown.
+	EnvironmentName(serviceID int64, name string) string
 	// Muted is the maintenance window holding a new alert from the
 	// channels (ADR 0073), 0 for none.
 	Muted(s Signal) int64

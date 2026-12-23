@@ -134,6 +134,9 @@ UPDATE projects SET archived_at = ? WHERE id = +? AND archived_at IS NULL;
 -- name: RenameProject :one
 UPDATE projects SET name = ? WHERE id = +? RETURNING *;
 
+-- name: RenameEnvironment :one
+UPDATE environments SET name = ? WHERE id = +? RETURNING *;
+
 -- ListEnvironmentLocks lists every locked environment of a live project
 -- with its org, for refusing tokens account changes while one holds (ADR
 -- 0044). Rare admin calls on a small table: a scan, no index.

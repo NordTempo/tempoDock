@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -87,7 +88,8 @@ type bus struct {
 	mu   sync.RWMutex
 	subs map[*subscription]struct{}
 
-	names map[int64]string
+	names    map[int64]string
+	envNames map[int64]string
 	// statusGen counts events that may change what a status page says
 	// (uptime, alert and sleep events) and the pages' own changes
 	// (ADR 0073): a page rendered under an older count is stale.
@@ -107,7 +109,9 @@ type subscription struct {
 
 const subscriptionBuffer = 256
 
-func newBus() *bus { return &bus{subs: map[*subscription]struct{}{}, names: map[int64]string{}} }
+func newBus() *bus {
+	return &bus{subs: map[*subscription]struct{}{}, names: map[int64]string{}, envNames: map[int64]string{}}
+}
 
 func (b *bus) subscribe(match func(busEvent) bool) *subscription {
 	return b.subscribeAs(nil, match)
@@ -148,6 +152,7 @@ func (b *bus) publish(e busEvent) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	e.ev = currentProjectEvent(e.ev, b.names[e.projectID])
+	e.ev = currentEnvironmentEvent(e.ev, b.envNames[e.envID])
 	live := newLiveEvent(e.ev)
 	live.signal, live.projectID, live.serviceID = e.alert, e.projectID, e.serviceID
 	for s := range b.subs {
@@ -213,6 +218,47 @@ func (b *bus) projectName(id int64, fallback string) string {
 		return name
 	}
 	return fallback
+}
+
+func (b *bus) renameEnvironment(id int64, name string) {
+	b.mu.Lock()
+	b.envNames[id] = name
+	b.mu.Unlock()
+}
+
+func (b *bus) environmentName(id int64, fallback string) string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return cmp.Or(b.envNames[id], fallback)
+}
+
+func (b *bus) renamedEnvironments() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.envNames) > 0
+}
+
+func currentEnvironmentEvent(ev apitypes.Event, name string) apitypes.Event {
+	if name == "" || name == ev.Environment {
+		return ev
+	}
+	ev.Environment = name
+	if ev.Release != nil {
+		r := *ev.Release
+		r.Environment = name
+		ev.Release = &r
+	}
+	if ev.Domain != nil {
+		d := *ev.Domain
+		d.Environment = name
+		ev.Domain = &d
+	}
+	if ev.Audit != nil {
+		a := *ev.Audit
+		a.Environment = name
+		ev.Audit = &a
+	}
+	return ev
 }
 
 func currentProjectEvent(ev apitypes.Event, name string) apitypes.Event {

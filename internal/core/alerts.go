@@ -679,6 +679,17 @@ type alertsHost struct{ c *Core }
 
 func (h alertsHost) ProjectName(id int64, name string) string { return h.c.bus.projectName(id, name) }
 
+func (h alertsHost) EnvironmentName(serviceID int64, name string) string {
+	if serviceID == 0 || !h.c.bus.renamedEnvironments() {
+		return name
+	}
+	ss, err := h.c.scopeOf(h.c.ctx, serviceID)
+	if err != nil {
+		return name
+	}
+	return ss.env.Name
+}
+
 func (h alertsHost) Muted(s alerts.Signal) int64 { return h.c.maint.MutedBy(s) }
 
 func (h alertsHost) Publish(a store.Alert) { h.c.publishAlert(a) }

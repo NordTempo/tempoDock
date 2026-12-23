@@ -267,7 +267,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 			return err
 		}
 
-		if err := unchangedSince(ctx, q, es.env.ID, svcs); err != nil {
+		if err := unchangedSince(ctx, q, es, svcs); err != nil {
 			return err
 		}
 		for _, s := range svcs {
@@ -340,8 +340,8 @@ func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release f
 	return release, nil
 }
 
-func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []movingService) error {
-	now, err := q.ListServices(ctx, env)
+func unchangedSince(ctx context.Context, q *store.Queries, es envScope, svcs []movingService) error {
+	now, err := q.ListServices(ctx, es.env.ID)
 	if err != nil {
 		return err
 	}
@@ -349,7 +349,7 @@ func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []mov
 	for _, svc := range now {
 		stopped[svc.ID] = svc.StoppedAt != nil
 	}
-	actives, err := q.ListEnvironmentActiveReleases(ctx, env)
+	actives, err := q.ListEnvironmentActiveReleases(ctx, es.env.ID)
 	if err != nil {
 		return err
 	}
@@ -366,7 +366,7 @@ func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []mov
 			return busy("%s changed while the move was being checked; move the environment again", s.ss)
 		}
 	}
-	return nil
+	return stillNamed(ctx, q, es)
 }
 
 func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Server) ([]movingService, node.Runtime, node.Runtime, error) {

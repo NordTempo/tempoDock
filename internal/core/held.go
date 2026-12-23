@@ -187,7 +187,11 @@ func (c *Core) endHeldPush(ctx context.Context, r store.AccessRequest, why strin
 		c.log.Error("held push status", "request", r.ID, "err", err)
 		return
 	}
-	ss, err := c.serviceFor(ctx, System.InOrg(r.OrgID), h.ref(), apitypes.ScopeDeploy, "deploying")
+	es, err := c.requestScope(ctx, r)
+	if err != nil {
+		return
+	}
+	ss, err := c.serviceFor(ctx, System.InOrg(r.OrgID), ServiceRef{es.project.Name, es.env.Name, h.Service}, apitypes.ScopeDeploy, "deploying")
 	if err != nil {
 		return
 	}

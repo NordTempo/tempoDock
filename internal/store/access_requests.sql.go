@@ -189,21 +189,24 @@ func (q *Queries) DecideAccessRequest(ctx context.Context, arg DecideAccessReque
 	return i, err
 }
 
-const endOrphanedAccessRequests = `-- name: EndOrphanedAccessRequests :many
-UPDATE access_requests SET status = 'rejected', decided_by = 'system', decided_at = ?1, finished_at = ?1,
-    comment = CASE WHEN project_id IN (SELECT id FROM projects WHERE archived_at IS NOT NULL)
-        THEN 'its project was archived' ELSE 'the token that asked was revoked' END
-WHERE status = 'pending' AND (
-    token_id IN (SELECT id FROM tokens WHERE revoked_at IS NOT NULL)
-    OR project_id IN (SELECT id FROM projects WHERE archived_at IS NOT NULL))
+const endEnvironmentAccessRequests = `-- name: EndEnvironmentAccessRequests :many
+UPDATE access_requests SET status = 'expired', finished_at = ?1, comment = ?2
+WHERE status IN ('pending', 'approved') AND status = 'pending' AND expires_at > +?1 AND environment_id = +?3
 RETURNING id, nonce, org_id, project_id, environment_id, status, via, operation, title, "action", args, fingerprint, reason, token_id, requested_by, audit_mark, upload, created_at, expires_at, decided_by, decided_at, comment, result, error, finished_at, ask_user_id, user_id
 `
 
-// EndOrphanedAccessRequests rejects, for the system, pending requests
-// that can no longer run: their token was revoked or their project
-// archived. The revoke and archive paths call it.
-func (q *Queries) EndOrphanedAccessRequests(ctx context.Context, now *time.Time) ([]AccessRequest, error) {
-	rows, err := q.db.QueryContext(ctx, endOrphanedAccessRequests, now)
+type EndEnvironmentAccessRequestsParams struct {
+	Now           *time.Time
+	Comment       string
+	EnvironmentID int64
+}
+
+// EndEnvironmentAccessRequests expires an environment's pending requests
+// once it is unlocked or opened (the calls need no approval now) or renamed
+// (they name it as it was), so the tokens call again. The comment says why.
+// Through access_requests_open, like ExpireAccessRequests.
+func (q *Queries) EndEnvironmentAccessRequests(ctx context.Context, arg EndEnvironmentAccessRequestsParams) ([]AccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, endEnvironmentAccessRequests, arg.Now, arg.Comment, arg.EnvironmentID)
 	if err != nil {
 		return nil, err
 	}
@@ -253,24 +256,21 @@ func (q *Queries) EndOrphanedAccessRequests(ctx context.Context, now *time.Time)
 	return items, nil
 }
 
-const endUnlockedAccessRequests = `-- name: EndUnlockedAccessRequests :many
-UPDATE access_requests SET status = 'expired', finished_at = ?1, comment = ?2
-WHERE status IN ('pending', 'approved') AND status = 'pending' AND expires_at > +?1 AND environment_id = +?3
+const endOrphanedAccessRequests = `-- name: EndOrphanedAccessRequests :many
+UPDATE access_requests SET status = 'rejected', decided_by = 'system', decided_at = ?1, finished_at = ?1,
+    comment = CASE WHEN project_id IN (SELECT id FROM projects WHERE archived_at IS NOT NULL)
+        THEN 'its project was archived' ELSE 'the token that asked was revoked' END
+WHERE status = 'pending' AND (
+    token_id IN (SELECT id FROM tokens WHERE revoked_at IS NOT NULL)
+    OR project_id IN (SELECT id FROM projects WHERE archived_at IS NOT NULL))
 RETURNING id, nonce, org_id, project_id, environment_id, status, via, operation, title, "action", args, fingerprint, reason, token_id, requested_by, audit_mark, upload, created_at, expires_at, decided_by, decided_at, comment, result, error, finished_at, ask_user_id, user_id
 `
 
-type EndUnlockedAccessRequestsParams struct {
-	Now           *time.Time
-	Comment       string
-	EnvironmentID int64
-}
-
-// EndUnlockedAccessRequests expires an environment's pending requests
-// once it is unlocked or opened: the calls need no approval now, so the
-// tokens call again. The comment says why. Through access_requests_open,
-// like ExpireAccessRequests.
-func (q *Queries) EndUnlockedAccessRequests(ctx context.Context, arg EndUnlockedAccessRequestsParams) ([]AccessRequest, error) {
-	rows, err := q.db.QueryContext(ctx, endUnlockedAccessRequests, arg.Now, arg.Comment, arg.EnvironmentID)
+// EndOrphanedAccessRequests rejects, for the system, pending requests
+// that can no longer run: their token was revoked or their project
+// archived. The revoke and archive paths call it.
+func (q *Queries) EndOrphanedAccessRequests(ctx context.Context, now *time.Time) ([]AccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, endOrphanedAccessRequests, now)
 	if err != nil {
 		return nil, err
 	}

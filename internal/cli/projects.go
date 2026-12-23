@@ -325,8 +325,45 @@ server with --server instead.`,
 	createFlags.add(create, needProject)
 	create.Flags().StringVar(&kind, "kind", "", "production or non-production (default: from the name)")
 	create.Flags().StringVar(&server, "server", "", "put it on this server instead of placing it automatically (platform operators)")
-	cmd.AddCommand(list, create, newEnvironmentCloneCmd(g), newEnvironmentDeleteCmd(g), newEnvironmentLockCmd(g), newEnvironmentUnlockCmd(g), newPreviewsCmd(g), newEnvironmentMoveCmd(g),
+	cmd.AddCommand(list, create, newEnvironmentCloneCmd(g), newEnvironmentRenameCmd(g), newEnvironmentDeleteCmd(g), newEnvironmentLockCmd(g), newEnvironmentUnlockCmd(g), newPreviewsCmd(g), newEnvironmentMoveCmd(g),
 		newEnvironmentSleepCmd(g), newEnvironmentWakeCmd(g), newEnvironmentSleepAfterCmd(g))
+	return cmd
+}
+
+func newEnvironmentRenameCmd(g *globals) *cobra.Command {
+	var flags targetFlags
+	cmd := &cobra.Command{
+		Use:   "rename <current> <new>",
+		Short: "Rename an environment, keeping its services, data and domains unchanged",
+		Long: `Rename an environment. Its ID, kind, services, volumes, domains and history
+stay, and nothing is redeployed: DOCK_ENVIRONMENT has the new name from a
+service's next release on. Not a preview, and not while a service of it is
+deploying or it is moving to another server.`,
+		Example:           "  dock environment rename prod production -p shop",
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completeEnvironmentArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(flags, needProject)
+			if err != nil {
+				return err
+			}
+			t.Environment = args[0]
+			current, err := get[apitypes.Environment](cmd.Context(), s, t.envPath())
+			if err != nil {
+				return err
+			}
+			e, err := send[apitypes.Environment](cmd.Context(), s, http.MethodPatch, t.envPath(), apitypes.RenameEnvironmentRequest{Name: args[1], ID: current.ID})
+			if err != nil {
+				return err
+			}
+			return g.io.Print(e, func() error {
+				g.io.Successf("Renamed environment %s/%s to %s", e.Project, args[0], e.Name)
+				g.io.Progressf("Update explicit --environment flags and project files, and link directories linked to %s again with `dock link`. Services, data and domains are unchanged.", args[0])
+				return nil
+			})
+		},
+	}
+	flags.add(cmd, needProject)
 	return cmd
 }
 
