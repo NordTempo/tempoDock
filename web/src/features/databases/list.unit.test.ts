@@ -30,6 +30,7 @@ test("a database is found by its project, type and users", () => {
   });
   assert.equal(typeOf(cache), "Valkey");
   assert.equal(typeOf(database({ engine: "mysql" })), "MySQL or MariaDB");
+  assert.equal(typeOf(database({ template: "valkey" })), "Postgres");
   for (const text of ["SHOP", "valkey", " web "])
     assert.ok(matches(cache, text), text);
   assert.ok(!matches(cache, "postgres"));

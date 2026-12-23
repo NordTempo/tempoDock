@@ -338,7 +338,7 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 		return nil, err
 	}
 	rows = slices.DeleteFunc(rows, func(r store.ListOrgServicesRow) bool {
-		return !a.canSee(r.Project.OrgID, r.Project.ID, r.Environment.ID)
+		return a.checkEnv(apitypes.ScopeRead, "listing databases", r.Project, r.Environment) != nil
 	})
 	out := []apitypes.OrgDatabase{}
 	var ids, linkEnvs []int64
@@ -399,7 +399,7 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 }
 
 // databaseUsers says, for each of envs, which services point at each
-// service.
+// service. A shared variable counts for every service that gets it.
 func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int64][]store.Service) (map[int64]map[string][]string, error) {
 	domainRows, err := c.store.ListEnvironmentsDomains(ctx, envs)
 	if err != nil {
@@ -419,8 +419,16 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 	for _, d := range domainRows {
 		domains[envOf[d.ServiceID]] = append(domains[envOf[d.ServiceID]], d)
 	}
+	type own struct {
+		service int64
+		key     string
+	}
+	sets := map[own]bool{}
 	for _, v := range variableRows {
 		variables[v.EnvironmentID] = append(variables[v.EnvironmentID], v)
+		if v.ServiceID != nil && v.Value != nil {
+			sets[own{*v.ServiceID, v.Key}] = true
+		}
 	}
 	out := make(map[int64]map[string][]string, len(envs))
 	for _, env := range envs {
@@ -429,10 +437,24 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 			return nil, err
 		}
 		out[env] = map[string][]string{}
+		use := func(to, from string) {
+			if to != from && !slices.Contains(out[env][to], from) {
+				out[env][to] = append(out[env][to], from)
+			}
+		}
 		for _, l := range found {
 			if l.From != "" {
-				out[env][l.To] = append(out[env][l.To], l.From)
+				use(l.To, l.From)
+				continue
 			}
+			for _, s := range services[env] {
+				if s.ArchivedAt == nil && slices.ContainsFunc(l.Variables, func(key string) bool { return !sets[own{s.ID, key}] }) {
+					use(l.To, s.Name)
+				}
+			}
+		}
+		for _, users := range out[env] {
+			slices.Sort(users)
 		}
 	}
 	return out, nil

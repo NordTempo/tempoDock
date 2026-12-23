@@ -185,6 +185,18 @@ function Row({
             {project} / <span className="font-semibold">{service}</span>
           </Link>
         </span>
+        <span className="mt-0.5 flex flex-wrap gap-x-3 pl-[15px] text-xs text-mut @min-[960px]:hidden">
+          <span className="@min-[560px]:hidden">{typeOf(d)}</span>
+          <span className="@min-[800px]:hidden">
+            <MemoryUsage service={d} />
+          </span>
+          {d.server && <span className="font-mono">{d.server}</span>}
+          {!!d.used_by?.length && (
+            <span className="wrap-anywhere @min-[800px]:hidden">
+              used by {d.used_by.join(", ")}
+            </span>
+          )}
+        </span>
       </td>
       <td className="@max-[560px]:hidden">{typeOf(d)}</td>
       <td className="w-1/4 max-w-0 truncate text-mut @max-[800px]:hidden">

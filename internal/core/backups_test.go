@@ -272,9 +272,10 @@ func TestBackupFailureIsRecorded(t *testing.T) {
 	if run.Status != apitypes.BackupFailed || !strings.Contains(run.Error, "wrong password") {
 		t.Fatalf("run = %+v", run)
 	}
-	if evs, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "backup.failed"}); len(evs) != 1 {
-		t.Error("no backup.failed audit event")
-	}
+	eventually(t, "the backup.failed audit event", func() bool {
+		evs, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "backup.failed"})
+		return len(evs) == 1
+	})
 	if open, _ := h.c.ListAlerts(h.ctx, testSystem, false, false, 0, 0); len(open) != 1 || open[0].Kind != apitypes.AlertBackupFailed {
 		t.Fatalf("open alerts after a failed backup = %+v", open)
 	}

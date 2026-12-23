@@ -16,18 +16,27 @@ export const engineNames: Record<
   clickhouse: "ClickHouse",
 };
 
-const templateNames: Partial<Record<NonNullable<Service["template"]>, string>> =
-  {
-    mysql: "MySQL",
-    mariadb: "MariaDB",
-    redis: "Redis",
-    valkey: "Valkey",
-    pgvector: "pgvector",
-  };
+const products: Partial<
+  Record<
+    NonNullable<Service["template"]>,
+    { name: string; engine: OrgDatabase["engine"] }
+  >
+> = {
+  mysql: { name: "MySQL", engine: "mysql" },
+  mariadb: { name: "MariaDB", engine: "mysql" },
+  redis: { name: "Redis", engine: "redis" },
+  valkey: { name: "Valkey", engine: "redis" },
+  pgvector: { name: "pgvector", engine: "postgres" },
+};
 
-/** A database's type: the product when Dock made it, else its engine. */
-export const typeOf = (d: OrgDatabase) =>
-  (d.template && templateNames[d.template]) || engineNames[d.engine];
+/**
+ * A database's type: the product when Dock made it and it still runs that
+ * engine, else its engine.
+ */
+export function typeOf(d: OrgDatabase) {
+  const product = d.template && products[d.template];
+  return product?.engine === d.engine ? product.name : engineNames[d.engine];
+}
 
 /** Whether its latest backup failed. */
 export const backupFailed = (d: OrgDatabase) => d.backup?.status === "failed";

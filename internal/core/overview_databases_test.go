@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,5 +57,25 @@ func TestListDatabasesShowsWhatTheCallerMaySee(t *testing.T) {
 	viewer := grantedPerson(h, admin, "viewer@example.com", apitypes.GrantRequest{Role: "deploy:view", Project: db.Project})
 	if got, want := lines(viewer), strings.Replace(shop, "used by web", "used by ", 1); got != want {
 		t.Errorf("someone who sees one project and not its variables sees:\n%s\nwant:\n%s", got, want)
+	}
+	other := grantedPerson(h, admin, "other@example.com", apitypes.GrantRequest{Role: "deploy:view", Project: db.Project, Kinds: []string{"other"}})
+	if got := lines(other); got != "" {
+		t.Errorf("someone who sees only non-production sees:\n%s", got)
+	}
+}
+
+func TestListDatabasesCountsSharedVariables(t *testing.T) {
+	h := newHarness(t)
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.service("worker", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.set(db.Env(), "", map[string]string{"DATABASE_URL": "${{db.DATABASE_URL}}"}, true)
+	h.set(db.Env(), "worker", map[string]string{"DATABASE_URL": "postgres://elsewhere.example.com/app"}, true)
+	list, err := h.c.ListDatabases(h.ctx, testSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !slices.Equal(list[0].UsedBy, []string{"web"}) {
+		t.Errorf("databases = %+v, want db used by web alone", list)
 	}
 }

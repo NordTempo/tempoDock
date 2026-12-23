@@ -49,10 +49,6 @@ func printDatabases(g *globals, list []apitypes.OrgDatabase) error {
 	}
 	tbl := g.io.Table("database", "type", "state", "memory", "used by", "backup", "server")
 	for _, d := range list {
-		kind := string(d.Template)
-		if kind == "" {
-			kind = string(d.Engine)
-		}
 		memory := memText(d.EffectiveMemoryMB)
 		if d.Usage != nil {
 			memory = bytesize(d.Usage.MemoryBytes) + " of " + memory
@@ -64,7 +60,23 @@ func printDatabases(g *globals, list []apitypes.OrgDatabase) error {
 				backup += " " + ago(*b.FinishedAt)
 			}
 		}
-		tbl.Row(d.Project+"/"+d.Environment+"/"+d.Service, kind, runState(d.Status), memory, dash(strings.Join(d.UsedBy, ", ")), backup, dash(d.Server))
+		tbl.Row(d.Project+"/"+d.Environment+"/"+d.Service, databaseType(d), knownState(d.Status), memory, dash(strings.Join(d.UsedBy, ", ")), backup, dash(d.Server))
 	}
 	return tbl.Flush()
+}
+
+// templateEngines are the engines of the templates not called after theirs.
+var templateEngines = map[apitypes.Template]apitypes.DataEngine{
+	apitypes.TemplatePgvector: apitypes.EnginePostgres,
+	apitypes.TemplateMariaDB:  apitypes.EngineMySQL,
+	apitypes.TemplateValkey:   apitypes.EngineRedis,
+}
+
+// databaseType is the product when Dock made it and it still runs that
+// engine, else the engine.
+func databaseType(d apitypes.OrgDatabase) string {
+	if templateEngines[d.Template] == d.Engine {
+		return string(d.Template)
+	}
+	return string(d.Engine)
 }

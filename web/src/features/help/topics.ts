@@ -401,7 +401,7 @@ export const topics: Record<TopicId, Topic> = {
     what: "Postgres, MySQL and Redis services, browsed, queried and changed in the Data tab.",
     do: [
       {
-        what: "Every database, with its latest backup",
+        what: "Every database outside previews, with its latest backup",
         cli: "dock db list",
         at: { o: "databases" },
       },

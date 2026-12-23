@@ -118,9 +118,10 @@ func (s *Service) runBase(ctx context.Context, svc scope.Service, row store.Back
 	}
 	s.d.Runs.KeepLog(ctx, svc.Svc.ID, row.ID, log)
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
+	action, summary := "backup.succeeded", ""
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		s.d.Host.Audit(ctx, "backup.failed", svc, fmt.Sprintf("base backup %d failed: %v", row.ID, err))
+		action, summary = "backup.failed", fmt.Sprintf("base backup %d failed: %v", row.ID, err)
 		s.d.Host.BackupAlert(ctx, svc, row.ID, err)
 	} else {
 		s.d.Host.BackupAlert(ctx, svc, row.ID, nil)
@@ -134,12 +135,12 @@ func (s *Service) runBase(ctx context.Context, svc scope.Service, row store.Back
 		if res.Kept != nil {
 			s.d.Runs.Pruned(ctx, svc.Svc.ID, apitypes.BackupPITR, row.Repository, res.Kept)
 		}
-		s.d.Host.Audit(ctx, "backup.succeeded", svc,
-			fmt.Sprintf("base backup %d: snapshot %s, %s, restorable from %s", row.ID, res.SnapshotID[:min(8, len(res.SnapshotID))], backuprun.HumanBytes(res.Bytes), base.Consistent.UTC().Format(time.RFC3339)))
+		summary = fmt.Sprintf("base backup %d: snapshot %s, %s, restorable from %s", row.ID, res.SnapshotID[:min(8, len(res.SnapshotID))], backuprun.HumanBytes(res.Bytes), base.Consistent.UTC().Format(time.RFC3339))
 	}
 	if err := s.d.Store.FinishBackup(ctx, fin); err != nil {
 		s.d.Log.Error("record backup", "backup", row.ID, "err", err)
 	}
+	s.d.Host.Audit(ctx, action, svc, summary)
 	if err == nil {
 		s.PruneWAL(ctx, svc)
 	}
