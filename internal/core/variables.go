@@ -101,6 +101,10 @@ func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitype
 	if err != nil {
 		return nil, err
 	}
+	return c.findLinks(svcs, domains, rows)
+}
+
+func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, rows []store.Variable) ([]apitypes.ServiceLink, error) {
 	names, hosts := map[int64]string{}, map[string]string{}
 	for _, s := range svcs {
 		if s.ArchivedAt == nil {

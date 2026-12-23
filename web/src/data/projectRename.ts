@@ -2,6 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { RegisteredRouter } from "@tanstack/react-router";
 import { ApiError, api, body, currentOrg, isInConsole } from "../api/client";
 import type { components } from "../api/schema";
+import { databasesKey } from "../features/databases/data";
 import { lastProject, rememberProject } from "../shell/location";
 import { renameFeedProject } from "./feed";
 import { keys, queries } from "./queries";
@@ -118,7 +119,7 @@ export function followProjectRename(
       predicate: (q) => projectQuery(q.queryKey, previous),
     });
     await Promise.all(
-      [keys.tokens, keys.servers, ["audit"]].map((queryKey) =>
+      [keys.tokens, keys.servers, ["audit"], databasesKey].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );

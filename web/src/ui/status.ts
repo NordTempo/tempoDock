@@ -190,7 +190,12 @@ export function containerState({
  * serving, starting, stopped, or what's wrong with its container. A
  * release is "active" while its container crash loops; it isn't serving.
  */
-export function servingState(service: ServiceView["service"]): State {
+export function servingState(
+  service: Pick<
+    ServiceView["service"],
+    "status" | "active_release" | "stopped_at"
+  >,
+): State {
   if (service.stopped_at) return { tone: "mut", glyph: "○", label: "stopped" };
   const state = containerState(service);
   return state.tone === "ok" ? { ...state, label: "serving" } : state;

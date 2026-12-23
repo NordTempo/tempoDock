@@ -13,6 +13,8 @@ import { backupSettingsKey } from "../features/backups/settings";
 import { applyRedirectEvent, cloudflareKey } from "../features/cloudflare/data";
 import { applyEmailEvent } from "../features/console/email";
 import { featuresKey } from "../features/console/features";
+import { databasesKey } from "../features/databases/data";
+import type { OrgDatabase } from "../features/databases/list";
 import { applyScanEvent } from "../features/images/data";
 import { applyJobEvent, applyJobRunEvent } from "../features/jobs/data";
 import { applyMoveEvent } from "../features/move/data";
@@ -244,6 +246,19 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
           }),
         },
       }));
+      queryClient.setQueryData<OrgDatabase[]>(databasesKey, (list) =>
+        list?.map((d) =>
+          d.project === ref.project &&
+          d.environment === ref.environment &&
+          d.service === ref.service
+            ? {
+                ...d,
+                status,
+                ...(status.state !== "stopped" && { stopped_at: undefined }),
+              }
+            : d,
+        ),
+      );
       return;
     }
     case "domain": {
@@ -605,6 +620,15 @@ function applyUsage(queryClient: QueryClient, event: LiveEvent) {
         }),
       },
   );
+  queryClient.setQueryData<OrgDatabase[]>(databasesKey, (list) =>
+    list?.map((d) => {
+      const u =
+        d.project === project && d.environment === environment
+          ? byName.get(d.service)
+          : undefined;
+      return u ? { ...d, usage: u } : d;
+    }),
+  );
   if (!point) return;
   for (const [service, u] of byName) {
     for (const [range, ms] of minuteRanges) {
@@ -675,6 +699,7 @@ function invalidateForAudit(
   if (audit.action === "project.rename") return;
   if (audit.action === "server.rename") {
     queryClient.invalidateQueries({ queryKey: keys.servers, exact: true });
+    invalidate(databasesKey);
     // Host check results are listed by server name (ADR 0109).
     invalidate(hostChecksKey);
     queryClient.invalidateQueries({
@@ -781,6 +806,7 @@ function invalidateForAudit(
     );
   }
   if (!audit.project) return;
+  invalidate(databasesKey);
   if (audit.action === "service.auto_update") invalidate(["images"]);
   if (kind === "preview" || kind === "previews")
     invalidate(keys.previews(audit.project));

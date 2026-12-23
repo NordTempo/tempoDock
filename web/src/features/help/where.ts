@@ -22,6 +22,7 @@ const helpAt = {
   "/_app/$org/$project/$environment/$service/variables": "variables",
   "/_app/$org/$project/$environment/$service/settings": "services",
   "/_app/$org/$project/$environment/$service/releases": "deploying",
+  "/_app/$org/databases": "data",
   "/_app/$org/errors": "errors",
   "/_app/$org/errors_": "errors",
   "/_app/$org/requests": "requests",

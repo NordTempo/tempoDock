@@ -18,6 +18,13 @@ dock env set -s api DATABASE_URL='${{db.DATABASE_URL}}' --deploy
 In the UI: **New service › Template**, under Databases. Apps that need a
 database bring their own from a [template](templates.md).
 
+**Databases** in the left menu lists every database of the organization
+that you can see, one environment at a time: its type, the services that
+use it, its memory, its latest backup and its server. A backup that
+failed is marked, on the environment's name too. Databases of pull
+request previews are left out. `dock db list` prints the same
+(`-e staging` for one environment).
+
 | | Postgres 17 | Redis 8 |
 |---|---|---|
 | Others reference | `${{db.DATABASE_URL}}` | `${{cache.REDIS_URL}}` |

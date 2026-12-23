@@ -192,6 +192,7 @@ decided.
 | [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) | One side menu | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) |
 | [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
+| [2026-12-23-a-databases-page](2026-12-23-a-databases-page.md) | A page with every database | accepted |
 | [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) | A project's Activity is every environment's | accepted |
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
 | [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted |

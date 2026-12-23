@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -1106,6 +1107,67 @@ type ListServiceBackupsParams struct {
 
 func (q *Queries) ListServiceBackups(ctx context.Context, arg ListServiceBackupsParams) ([]Backup, error) {
 	rows, err := q.db.QueryContext(ctx, listServiceBackups, arg.ServiceID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Backup
+	for rows.Next() {
+		var i Backup
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Operation,
+			&i.Trigger,
+			&i.Status,
+			&i.Repository,
+			&i.SnapshotID,
+			&i.SizeBytes,
+			&i.Pruned,
+			&i.RestoredTo,
+			&i.Error,
+			&i.CreatedBy,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.WalGeneration,
+			&i.WalStart,
+			&i.WalSegmentBytes,
+			&i.ConsistentAt,
+			&i.RestoreToTime,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServicesLatestBackups = `-- name: ListServicesLatestBackups :many
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE id IN (
+    SELECT max(b.id) FROM backups b WHERE b.service_id IN (/*SLICE:ids*/?) AND b.operation = 'backup' GROUP BY b.service_id
+)
+`
+
+// The latest backup run of each of several services.
+func (q *Queries) ListServicesLatestBackups(ctx context.Context, ids []int64) ([]Backup, error) {
+	query := listServicesLatestBackups
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

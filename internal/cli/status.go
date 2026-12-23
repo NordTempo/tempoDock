@@ -63,15 +63,20 @@ service in the environment.`,
 }
 
 func serviceState(svc apitypes.Service) string {
-	switch {
-	case svc.ArchivedAt != nil:
+	if svc.ArchivedAt != nil {
 		return "archived"
-	case svc.Status.ServerOffline && svc.Status.UpdatedAt == nil:
-		return "unknown"
-	case svc.Status.ServerOffline:
-		return runState(svc.Status) + " (last known)"
 	}
-	return runState(svc.Status)
+	return knownState(svc.Status)
+}
+
+func knownState(s apitypes.ServiceStatus) string {
+	switch {
+	case s.ServerOffline && s.UpdatedAt == nil:
+		return "unknown"
+	case s.ServerOffline:
+		return runState(s) + " (last known)"
+	}
+	return runState(s)
 }
 
 func runState(s apitypes.ServiceStatus) string {

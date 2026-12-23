@@ -57,6 +57,7 @@ import { Route as AppOrgProjectCompareRouteImport } from './routes/_app.$org.$pr
 import { Route as AppOrgProjectProjectSettingsRouteImport } from './routes/_app.$org.$project.project-settings'
 import { Route as AppOrgProjectSettingsRouteImport } from './routes/_app.$org.$project.settings'
 import { Route as AppOrgAnalyticsIndexRouteImport } from './routes/_app.$org.analytics.index'
+import { Route as AppOrgDatabasesIndexRouteImport } from './routes/_app.$org.databases.index'
 import { Route as AppOrgErrorsIdRouteImport } from './routes/_app.$org.errors_.$id'
 import { Route as AppOrgHelpIndexRouteImport } from './routes/_app.$org.help.index'
 import { Route as AppOrgHelpTopicRouteImport } from './routes/_app.$org.help.$topic'
@@ -389,6 +390,11 @@ const AppOrgProjectSettingsRoute = AppOrgProjectSettingsRouteImport.update({
 const AppOrgAnalyticsIndexRoute = AppOrgAnalyticsIndexRouteImport.update({
   id: '/analytics/',
   path: '/analytics/',
+  getParentRoute: () => AppOrgRoute,
+} as any)
+const AppOrgDatabasesIndexRoute = AppOrgDatabasesIndexRouteImport.update({
+  id: '/databases/',
+  path: '/databases/',
   getParentRoute: () => AppOrgRoute,
 } as any)
 const AppOrgErrorsIdRoute = AppOrgErrorsIdRouteImport.update({
@@ -997,6 +1003,7 @@ export interface FileRoutesByFullPath {
   '/console/servers/$server': typeof AppConsoleServersServerRoute
   '/$org/$project/': typeof AppOrgProjectIndexRoute
   '/$org/analytics/': typeof AppOrgAnalyticsIndexRoute
+  '/$org/databases/': typeof AppOrgDatabasesIndexRoute
   '/$org/help/': typeof AppOrgHelpIndexRoute
   '/$org/images/': typeof AppOrgImagesIndexRoute
   '/$org/settings/': typeof AppOrgSettingsIndexRoute
@@ -1134,6 +1141,7 @@ export interface FileRoutesByTo {
   '/console/servers/$server': typeof AppConsoleServersServerRoute
   '/$org/$project': typeof AppOrgProjectIndexRoute
   '/$org/analytics': typeof AppOrgAnalyticsIndexRoute
+  '/$org/databases': typeof AppOrgDatabasesIndexRoute
   '/$org/help': typeof AppOrgHelpIndexRoute
   '/$org/images': typeof AppOrgImagesIndexRoute
   '/$org/settings': typeof AppOrgSettingsIndexRoute
@@ -1274,6 +1282,7 @@ export interface FileRoutesById {
   '/_app/console/servers_/$server': typeof AppConsoleServersServerRoute
   '/_app/$org/$project/': typeof AppOrgProjectIndexRoute
   '/_app/$org/analytics/': typeof AppOrgAnalyticsIndexRoute
+  '/_app/$org/databases/': typeof AppOrgDatabasesIndexRoute
   '/_app/$org/help/': typeof AppOrgHelpIndexRoute
   '/_app/$org/images/': typeof AppOrgImagesIndexRoute
   '/_app/$org/settings/': typeof AppOrgSettingsIndexRoute
@@ -1418,6 +1427,7 @@ export interface FileRouteTypes {
     | '/console/servers/$server'
     | '/$org/$project/'
     | '/$org/analytics/'
+    | '/$org/databases/'
     | '/$org/help/'
     | '/$org/images/'
     | '/$org/settings/'
@@ -1555,6 +1565,7 @@ export interface FileRouteTypes {
     | '/console/servers/$server'
     | '/$org/$project'
     | '/$org/analytics'
+    | '/$org/databases'
     | '/$org/help'
     | '/$org/images'
     | '/$org/settings'
@@ -1694,6 +1705,7 @@ export interface FileRouteTypes {
     | '/_app/console/servers_/$server'
     | '/_app/$org/$project/'
     | '/_app/$org/analytics/'
+    | '/_app/$org/databases/'
     | '/_app/$org/help/'
     | '/_app/$org/images/'
     | '/_app/$org/settings/'
@@ -2111,6 +2123,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/$org/analytics/'
       preLoaderRoute: typeof AppOrgAnalyticsIndexRouteImport
+      parentRoute: typeof AppOrgRoute
+    }
+    '/_app/$org/databases/': {
+      id: '/_app/$org/databases/'
+      path: '/databases'
+      fullPath: '/$org/databases/'
+      preLoaderRoute: typeof AppOrgDatabasesIndexRouteImport
       parentRoute: typeof AppOrgRoute
     }
     '/_app/$org/errors_/$id': {
@@ -3071,6 +3090,7 @@ interface AppOrgRouteChildren {
   AppOrgStatusPageRoute: typeof AppOrgStatusPageRoute
   AppOrgProjectIndexRoute: typeof AppOrgProjectIndexRoute
   AppOrgAnalyticsIndexRoute: typeof AppOrgAnalyticsIndexRoute
+  AppOrgDatabasesIndexRoute: typeof AppOrgDatabasesIndexRoute
   AppOrgImagesIndexRoute: typeof AppOrgImagesIndexRoute
   AppOrgStatusPagesIndexRoute: typeof AppOrgStatusPagesIndexRoute
   AppOrgStatusIndexRoute: typeof AppOrgStatusIndexRoute
@@ -3100,6 +3120,7 @@ const AppOrgRouteChildren: AppOrgRouteChildren = {
   AppOrgStatusPageRoute: AppOrgStatusPageRoute,
   AppOrgProjectIndexRoute: AppOrgProjectIndexRoute,
   AppOrgAnalyticsIndexRoute: AppOrgAnalyticsIndexRoute,
+  AppOrgDatabasesIndexRoute: AppOrgDatabasesIndexRoute,
   AppOrgImagesIndexRoute: AppOrgImagesIndexRoute,
   AppOrgStatusPagesIndexRoute: AppOrgStatusPagesIndexRoute,
   AppOrgStatusIndexRoute: AppOrgStatusIndexRoute,

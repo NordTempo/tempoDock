@@ -2946,6 +2946,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/org/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List databases
+         * @description Every database of the organization that you can see, by project, environment and name: its state, memory, the services that use it and its latest backup. Previews' databases are left out. Scope: read.
+         */
+        get: operations["list-databases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/org/environments": {
         parameters: {
             query?: never;
@@ -12035,6 +12055,36 @@ export interface components {
             role: "read" | "deploy" | "admin";
             /** @example acme */
             slug: string;
+        };
+        OrgDatabase: {
+            /** Format: int64 */
+            active_release?: number;
+            /** @description Its latest backup run; absent when it was never backed up */
+            backup?: components["schemas"]["BackupRun"];
+            cpus_from_default: boolean;
+            /** Format: double */
+            effective_cpus: number;
+            /** Format: int64 */
+            effective_memory_mb: number;
+            /** @enum {string} */
+            engine: "postgres" | "mysql" | "redis" | "mongodb" | "libsql" | "clickhouse";
+            environment: string;
+            /** @enum {string} */
+            environment_kind: "production" | "non_production";
+            memory_from_default: boolean;
+            project: string;
+            /** @description The server it runs on, for those who may see servers */
+            server?: string;
+            service: string;
+            status: components["schemas"]["ServiceStatus"];
+            /** Format: date-time */
+            stopped_at?: string;
+            /** @enum {string} */
+            template?: "postgres" | "redis" | "mysql" | "mariadb" | "valkey" | "pgvector" | "mongodb" | "clickhouse" | "libsql";
+            /** @description Its latest usage sample; absent when it isn't running */
+            usage?: components["schemas"]["ServiceUsage"];
+            /** @description The services of its environment whose variables point at it; empty when the caller may not list variables there */
+            used_by: string[] | null;
         };
         OrgEnvironment: {
             /** @description New ones go to any server the organization may use */
@@ -32165,6 +32215,83 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-databases": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDatabase"][] | null;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

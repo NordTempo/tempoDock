@@ -140,9 +140,10 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 	s.KeepLog(ctx, svc.Svc.ID, row.ID, log)
 
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
+	action, summary := "backup.succeeded", ""
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
-		s.d.Host.Audit(ctx, "backup.failed", svc, fmt.Sprintf("backup %d failed: %v", row.ID, err))
+		action, summary = "backup.failed", fmt.Sprintf("backup %d failed: %v", row.ID, err)
 		s.d.Host.Alert(ctx, svc, row.ID, err)
 	} else {
 		s.d.Host.Alert(ctx, svc, row.ID, nil)
@@ -155,12 +156,12 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 			defer s.d.Host.PruneWAL(ctx, svc)
 		}
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
-		s.d.Host.Audit(ctx, "backup.succeeded", svc,
-			fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, HumanBytes(res.Bytes), restic.Label(row.Repository)))
+		summary = fmt.Sprintf("backup %d: snapshot %s, %s, to %s", row.ID, short, HumanBytes(res.Bytes), restic.Label(row.Repository))
 	}
 	if err := s.d.Store.FinishBackup(ctx, fin); err != nil {
 		s.d.Log.Error("record backup", "backup", row.ID, "err", err)
 	}
+	s.d.Host.Audit(ctx, action, svc, summary)
 }
 
 // Forgotten marks the base backups a job was told to forget as pruned,

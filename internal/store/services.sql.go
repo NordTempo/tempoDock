@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -412,6 +413,208 @@ func (q *Queries) ListEnvironmentVolumes(ctx context.Context, environmentID int6
 			&i.MountPath,
 			&i.Pending,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnvironmentsDomains = `-- name: ListEnvironmentsDomains :many
+SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at FROM domains
+JOIN services ON services.id = domains.service_id
+WHERE services.environment_id IN (/*SLICE:ids*/?)
+`
+
+// Every domain of every service in several environments.
+func (q *Queries) ListEnvironmentsDomains(ctx context.Context, ids []int64) ([]Domain, error) {
+	query := listEnvironmentsDomains
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Domain
+	for rows.Next() {
+		var i Domain
+		if err := rows.Scan(
+			&i.ID,
+			&i.Hostname,
+			&i.ServiceID,
+			&i.Generated,
+			&i.RedirectTo,
+			&i.Status,
+			&i.StatusReason,
+			&i.CreatedAt,
+			&i.VerifyToken,
+			&i.VerifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnvironmentsVariables = `-- name: ListEnvironmentsVariables :many
+SELECT id, environment_id, service_id, "key", value, pending, pending_value, updated_at FROM variables WHERE environment_id IN (/*SLICE:ids*/?)
+`
+
+// The variables of several environments, live and staged (sqlc.slice: one
+// query for all).
+func (q *Queries) ListEnvironmentsVariables(ctx context.Context, ids []int64) ([]Variable, error) {
+	query := listEnvironmentsVariables
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Variable
+	for rows.Next() {
+		var i Variable
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ServiceID,
+			&i.Key,
+			&i.Value,
+			&i.Pending,
+			&i.PendingValue,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrgServices = `-- name: ListOrgServices :many
+SELECT projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, services.id, services.environment_id, services.name, services.image, services.port, services.health_check_path, services.health_check_timeout_seconds, services.start_command, services.dockerfile_path, services.build_command, services.memory_mb, services.cpus, services.pending_settings, services.created_at, services.archived_at, services.database_url_variable, services.health_check_interval_seconds, services.health_check_probe_timeout_seconds, services.health_check_retries, services.health_check_start_period_seconds, services.pre_deploy_command, services.pre_deploy_timeout_seconds, services.staged, services.stopped_at, services.stopped_by, services.pre_deploy_snapshot, services.from_template, services.from_template_revision, services.auto_update, services.security_headers, services.template, services."database", releases.number AS active_release
+FROM projects
+JOIN environments ON environments.project_id = projects.id AND environments.archived_at IS NULL AND environments.preview = 0
+JOIN services ON services.environment_id = environments.id AND services.archived_at IS NULL
+LEFT JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
+WHERE projects.org_id = +? AND projects.archived_at IS NULL
+ORDER BY projects.name, environments.name, services.name
+`
+
+type ListOrgServicesRow struct {
+	Project       Project
+	Environment   Environment
+	Service       Service
+	ActiveRelease *int64
+}
+
+// Every service of the org with its project, environment and active
+// release, for its Databases page; core picks the databases. Previews and
+// what is archived are left out.
+func (q *Queries) ListOrgServices(ctx context.Context, orgID int64) ([]ListOrgServicesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrgServices, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrgServicesRow
+	for rows.Next() {
+		var i ListOrgServicesRow
+		if err := rows.Scan(
+			&i.Project.ID,
+			&i.Project.OrgID,
+			&i.Project.Name,
+			&i.Project.CreatedAt,
+			&i.Project.ArchivedAt,
+			&i.Environment.ID,
+			&i.Environment.ProjectID,
+			&i.Environment.Name,
+			&i.Environment.ServerID,
+			&i.Environment.CreatedAt,
+			&i.Environment.Network,
+			&i.Environment.ApplyError,
+			&i.Environment.Kind,
+			&i.Environment.LockedAt,
+			&i.Environment.LockedBy,
+			&i.Environment.LockReason,
+			&i.Environment.OpenUntil,
+			&i.Environment.ArchivedAt,
+			&i.Environment.SleepAfterMinutes,
+			&i.Environment.AsleepAt,
+			&i.Environment.SleptBy,
+			&i.Environment.FreedBytes,
+			&i.Environment.WokeAt,
+			&i.Environment.WokeBy,
+			&i.Environment.Preview,
+			&i.Environment.LockPeople,
+			&i.Service.ID,
+			&i.Service.EnvironmentID,
+			&i.Service.Name,
+			&i.Service.Image,
+			&i.Service.Port,
+			&i.Service.HealthCheckPath,
+			&i.Service.HealthCheckTimeoutSeconds,
+			&i.Service.StartCommand,
+			&i.Service.DockerfilePath,
+			&i.Service.BuildCommand,
+			&i.Service.MemoryMb,
+			&i.Service.Cpus,
+			&i.Service.PendingSettings,
+			&i.Service.CreatedAt,
+			&i.Service.ArchivedAt,
+			&i.Service.DatabaseUrlVariable,
+			&i.Service.HealthCheckIntervalSeconds,
+			&i.Service.HealthCheckProbeTimeoutSeconds,
+			&i.Service.HealthCheckRetries,
+			&i.Service.HealthCheckStartPeriodSeconds,
+			&i.Service.PreDeployCommand,
+			&i.Service.PreDeployTimeoutSeconds,
+			&i.Service.Staged,
+			&i.Service.StoppedAt,
+			&i.Service.StoppedBy,
+			&i.Service.PreDeploySnapshot,
+			&i.Service.FromTemplate,
+			&i.Service.FromTemplateRevision,
+			&i.Service.AutoUpdate,
+			&i.Service.SecurityHeaders,
+			&i.Service.Template,
+			&i.Service.Database,
+			&i.ActiveRelease,
 		); err != nil {
 			return nil, err
 		}
