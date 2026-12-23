@@ -88,6 +88,45 @@ dock domain list --wide     # plus URL, last check and what it resolved to
 dock domain list --json     # everything, machine-readable
 ```
 
+## Paths
+
+`shop.example.com/api` can go to another service than the rest of
+`shop.example.com`. The hostname is added to one service, which gets
+everything; then a path is added to the service that should have it:
+
+```sh
+dock domain add shop.example.com -s web
+dock domain add shop.example.com/api -s api
+dock domain add shop.example.com/api/admin -s admin
+```
+
+| Request | Goes to |
+|---|---|
+| `/`, `/cart`, `/apix` | `web` |
+| `/api`, `/api/`, `/api/users` | `api` |
+| `/api/admin/login` | `admin` |
+
+- A path takes everything under it, so `/api/*` is saved as `/api`. The
+  longest path that fits wins, and upper and lower case are the same.
+- The service gets the URL as the visitor sent it, `/api/users`.
+  `--strip-prefix` gives it `/users`, with `X-Forwarded-Prefix: /api`.
+- A path has the [protection](access.md#access) of its service. When that
+  is open to anyone, the path asks for what the domain asks for, so
+  adding a path never opens part of a protected domain.
+- While its service is stopped or has no release, a path answers `503`. It
+  never falls back to the domain's service.
+- The domain goes with its service. Archive `web` and
+  `shop.example.com/api` stops too, though `api` still runs.
+- Requests and errors count for the service that answers. Visitors in
+  [Analytics](analytics.md) stay with the domain.
+- Both services are in the same environment. A path that goes to another
+  service already is refused; `--move` takes it from that one.
+- Redirects and [wildcards](generated-domains.md#wildcard-domains) have no
+  paths. `/_dock` is Dock's own. A domain has at most 100.
+- `dock domain remove shop.example.com/api -s api` gives the path back to
+  `web`; `/api/admin` would go to `api`. Removing the domain removes its
+  paths.
+
 ## Rules
 
 - A hostname belongs to at most one service. Adding a taken one fails with

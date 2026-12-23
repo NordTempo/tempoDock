@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,8 +31,11 @@ func newDomainListCmd(g *globals) *cobra.Command {
 		Short:   "List domains with their status and the DNS records to create",
 		Long: `List the service's domains with their status and the DNS record to create:
 the TXT record that proves you control a custom hostname first, while it
-isn't verified. --wide adds each domain's URL, when the server last checked its DNS, and
-what the hostname resolved to then.`,
+isn't verified. Under each domain are its paths that go to other services;
+paths of other services' domains that go to this one come last. --wide adds
+each domain's URL, when the server last checked its DNS, and what the
+hostname resolved to then. --json lists the service's own domains, each with
+its paths.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, t, err := g.open(f, needService)
@@ -42,8 +46,14 @@ what the hostname resolved to then.`,
 			if err != nil {
 				return err
 			}
+			var paths []apitypes.DomainPath
+			if !g.io.JSON {
+				if paths, err = pathsTo(cmd.Context(), s, t); err != nil {
+					return err
+				}
+			}
 			return g.io.Print(domains, func() error {
-				if len(domains) == 0 {
+				if len(domains)+len(paths) == 0 {
 					g.io.Successf("%s has no domains. Add one with `dock domain add <host>` or `dock domain generate`.", t)
 					return nil
 				}
@@ -52,6 +62,13 @@ what the hostname resolved to then.`,
 					headers = append(headers, "url", "checked", "resolves to")
 				}
 				tb := g.io.Table(headers...)
+				pathRow := func(name, words string, p apitypes.DomainPath) {
+					row := []string{name, words, "-", "-"}
+					if wide {
+						row = append(row, p.URL, "-", "-")
+					}
+					tb.Row(row...)
+				}
 				for _, d := range domains {
 					dns := "-"
 					switch {
@@ -73,6 +90,12 @@ what the hostname resolved to then.`,
 						row = append(row, d.URL, agoPtr(d.CheckedAt), dash(strings.Join(d.ResolvedIPs, ", ")))
 					}
 					tb.Row(row...)
+					for _, p := range d.Paths {
+						pathRow("  "+p.Path, pathWords("goes to "+p.Service, p), p)
+					}
+				}
+				for _, p := range paths {
+					pathRow(p.Hostname+p.Path, pathWords("path of "+p.DomainService+"'s domain", p), p)
 				}
 				return tb.Flush()
 			})
@@ -99,10 +122,10 @@ func (f *domainFlags) add(cmd *cobra.Command) {
 func newDomainAddCmd(g *globals) *cobra.Command {
 	var f domainFlags
 	var redirect string
-	var fromCloudflare, fromDNS bool
+	var fromCloudflare, fromDNS, strip, move bool
 	cmd := &cobra.Command{
-		Use:   "add <hostname> [--dns | --cloudflare]",
-		Short: "Add a hostname and wait for DNS and its certificate",
+		Use:   "add <hostname>[/path] [--dns | --cloudflare]",
+		Short: "Add a hostname, or a path of one, and wait for DNS and its certificate",
 		Long: `Add any hostname to the service. The exact DNS record to create is printed;
 DNS can be set up before or after. Unless --detach, waits (up to --timeout)
 while the server checks DNS and issues the certificate. Still waiting after
@@ -129,13 +152,29 @@ change. A record at that name that points elsewhere is refused.
 
 A wildcard, *.<zone>, serves every subdomain of a connected zone that no
 other domain names. It is always added from Cloudflare: one proxied
-wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.`,
+wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.
+
+With a path, that path of another service's domain in the same environment
+goes to this service, with everything under it: /api takes /api/users too.
+The domain's own service keeps the rest, and the longest path that fits
+wins. --strip-prefix gives the service the URL without the path in front;
+--move takes a path that goes to another service already.`,
 		Example: `  dock domain add shop.example.com -s web
   dock domain add shop.tempo.run -s web --cloudflare
   dock domain add shop.example.org -s web --dns
-  dock domain add '*.tempo.run' -s web`,
+  dock domain add '*.tempo.run' -s web
+  dock domain add shop.example.com/api -s api`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if host, path, ok := cutPath(args[0]); ok {
+				if redirect != "" || fromCloudflare || fromDNS {
+					return usageError("--redirect-to, --cloudflare and --dns are for a whole hostname, not a path", "Add "+host+" with them first, then the path to the service that gets it.")
+				}
+				return g.addPath(cmd.Context(), f, apitypes.SetPathRequest{Hostname: host, Path: path, StripPrefix: strip, Move: move})
+			}
+			if strip || move {
+				return usageError("--strip-prefix and --move are for a path", "Name one: `dock domain add "+args[0]+"/api`.")
+			}
 			return g.addDomain(cmd.Context(), f, "/domains", apitypes.AddDomainRequest{Hostname: args[0], RedirectTo: redirect, Cloudflare: fromCloudflare, DNS: fromDNS})
 		},
 	}
@@ -143,6 +182,8 @@ wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.`,
 	cmd.Flags().StringVar(&redirect, "redirect-to", "", "permanently redirect to this hostname instead of serving the service")
 	cmd.Flags().BoolVar(&fromCloudflare, "cloudflare", false, "add it from a connected Cloudflare zone: Dock routes it through the server's tunnel")
 	cmd.Flags().BoolVar(&fromDNS, "dns", false, "add it from any connected zone: Dock creates its records")
+	cmd.Flags().BoolVar(&strip, "strip-prefix", false, "with a path: give the service the URL without the path in front")
+	cmd.Flags().BoolVar(&move, "move", false, "with a path: take it from the service it goes to")
 	cmd.MarkFlagsMutuallyExclusive("cloudflare", "dns")
 	return cmd
 }
@@ -217,21 +258,11 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			}
 			_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s  →  %s\n", label, r.Type, r.Name, r.Value)
 		}
-		if dc.Release != nil {
-			g.io.Progressf("Redeploying %s to publish its port (release %d)", d.Service, dc.Release.Number)
-		}
 	}
 
-	if w != nil && dc.Release != nil {
-		rels, err := w.follow(ctx, []apitypes.Release{*dc.Release})
-		if err != nil {
-			return interrupted(err, rels)
-		}
-		if st := rels[0].Status; st == apitypes.ReleaseFailed || st == apitypes.ReleaseCanceled {
-			if !g.io.JSON {
-				g.printLastOutput(g.viewRelease(ctx, s, rels[0], defaultLogLines))
-			}
-			return releaseFailure(ctx, s, rels[0])
+	if dc.Release != nil {
+		if err := g.followPublish(ctx, s, w, d.Service, *dc.Release); err != nil {
+			return err
 		}
 	}
 
@@ -379,25 +410,32 @@ func newDomainRemoveCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var yes bool
 	cmd := &cobra.Command{
-		Use:     "remove <hostname>",
+		Use:     "remove <hostname>[/path]",
 		Aliases: []string{"rm"},
-		Short:   "Remove a hostname; it stops routing right away",
-		Args:    cobra.ExactArgs(1),
+		Short:   "Remove a hostname, or a path of one; it stops routing right away",
+		Long: `Remove a hostname from the service, with all its paths, or with a path stop
+sending that path to the service: a shorter path's service gets it, or the
+domain's own.`,
+		Example: `  dock domain remove shop.example.com -s web
+  dock domain remove shop.example.com/api -s api`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if host, path, ok := cutPath(args[0]); ok {
+				return g.removePath(cmd.Context(), f, host, path, yes)
+			}
 			s, t, err := g.open(f, needService)
 			if err != nil {
 				return err
 			}
 			host := args[0]
-			if !yes {
-				if err := g.io.Confirm(fmt.Sprintf("Remove %s from %s? It stops serving traffic immediately.", host, t), "yes"); err != nil {
-					return err
-				}
-			}
-
 			domains, err := get[[]apitypes.Domain](cmd.Context(), s, t.servicePath()+"/domains")
 			if err != nil {
 				return err
+			}
+			if !yes {
+				if err := g.io.Confirm(fmt.Sprintf("Remove %s from %s? It stops serving traffic immediately%s.", host, t, withItsPaths(domains, host)), "yes"); err != nil {
+					return err
+				}
 			}
 			left := redirectsTo(domains, host)
 			if err := del(cmd.Context(), s, t.servicePath()+"/domains/"+url.PathEscape(host)); err != nil {
@@ -427,7 +465,7 @@ func newDomainRemoveCmd(g *globals) *cobra.Command {
 // redirectsTo lists the hostnames among domains that redirect to host,
 // compared the way Dock stores hostnames (lower case, no trailing dot).
 func redirectsTo(domains []apitypes.Domain, host string) []string {
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = storedHost(host)
 	var out []string
 	for _, d := range domains {
 		if d.RedirectTo == host && d.Hostname != host {
@@ -435,6 +473,25 @@ func redirectsTo(domains []apitypes.Domain, host string) []string {
 		}
 	}
 	return out
+}
+
+// withItsPaths names the paths that stop when host is removed, for the
+// question that asks: ", and so do its paths: /api (api), /docs (docs)".
+func withItsPaths(domains []apitypes.Domain, host string) string {
+	i := slices.IndexFunc(domains, func(d apitypes.Domain) bool { return d.Hostname == storedHost(host) })
+	if i < 0 || len(domains[i].Paths) == 0 {
+		return ""
+	}
+	names := make([]string, len(domains[i].Paths))
+	for j, p := range domains[i].Paths {
+		names[j] = p.Path + " (" + p.Service + ")"
+	}
+	return ", and so do its paths: " + strings.Join(names, ", ")
+}
+
+// storedHost is host the way Dock stores hostnames.
+func storedHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 }
 
 // dnsWords describes how Dock routes a domain through its tunnel, for

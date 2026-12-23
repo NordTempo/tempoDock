@@ -45,7 +45,7 @@ instead ([Teach it the CLI](agents.md#teach-it-the-cli)).
 | Templates | `list_templates` (with `name`, its services and inputs), `use_template` (`plan` only says what it creates) |
 | Previews and sleep | `get_previews`, `get_preview`, `refresh_preview_data` (copy a preview's databases from its base again), `sleep_environment`, `wake_environment` |
 | Status pages | `status_incident_open` (a draft unless told to post), `status_incident_update` (post, publish a draft, resolve, or change a draft's words), `status_maintenance` (schedule, start, complete, extend, cancel), `outside_uptime_checks` (list, add, update or remove the organization's checks of sites outside Dock; admin) |
-| Configure | `create_service`, `update_service`, `set_pre_deploy_command`, `list_variables`, `set_variables`, `show_changes`, `apply_changes`, `discard_changes`, `list_domains`, `add_domain` (without hostname: a generated one), `check_domain`, `remove_domain` |
+| Configure | `create_service`, `update_service`, `set_pre_deploy_command`, `list_variables`, `set_variables`, `show_changes`, `apply_changes`, `discard_changes`, `list_domains`, `add_domain` (without hostname: a generated one; with `path`, that path of another service's domain), `check_domain`, `remove_domain` |
 | Volumes | `list_volumes`, `add_volume`, `list_snapshots`, `create_snapshot`, `restore_snapshot` (into a new service only), `restore_to_time` (a Postgres database as it was at a moment, into a new service) |
 | Project files | `plan_project_file`, `apply_project_file`, `import_compose` |
 | Analytics | `analytics`: a site's stats, a breakdown, browser errors, Web Vitals, replays (listed only; watched in the UI), goals or funnels, or the project's sites |

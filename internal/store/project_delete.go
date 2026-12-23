@@ -78,6 +78,7 @@ var projectDeletes = []rowDelete{
 	{"sensitive_columns", `service_id IN {services}`, ``},
 	{"sensitive_keys", `service_id IN {services}`, ``},
 	{"staged_domains", `service_id IN {services}`, ``},
+	{"domain_paths", `service_id IN {services} OR domain_id IN (SELECT id FROM domains WHERE service_id IN {services})`, ``},
 	{"domains", `service_id IN {services}`, ``},
 	{"git_connections", `service_id IN {services}`, ``},
 	{"compose_sources", `environment_id IN {envs}`, ``},

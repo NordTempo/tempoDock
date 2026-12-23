@@ -893,7 +893,7 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 		})
 
 	mcpkit.AddTool(s, "list_domains", "List domains",
-		"A service's domains, their status and the DNS records to create, with the TXT record proving control while unverified.",
+		"A service's domains, their status, the paths of them that go to other services and the DNS records to create, with the TXT record proving control while unverified. Also the paths of other services' domains that go to it.",
 		mcpkit.ReadOnly, func(ctx context.Context, c *call, in ServiceInput) (mcpkit.Reply, error) {
 			ref, err := serviceOf(c, in)
 			if err != nil {
@@ -903,24 +903,50 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}
+			ps, err := h.core.ListPaths(ctx, c.Actor, ref)
+			if err != nil {
+				return mcpkit.Reply{}, err
+			}
 			lines := make([]string, len(ds))
 			for i, d := range ds {
 				lines[i] = domainLine(d)
 			}
-			return mcpkit.Reply{Summary: fmt.Sprintf("%d domains of %s: %s.", len(ds), ref, list(lines)), Data: ds}, nil
+			summary := fmt.Sprintf("%d domains of %s: %s.", len(ds), ref, list(lines))
+			if len(ps) > 0 {
+				urls := make([]string, len(ps))
+				for i, p := range ps {
+					urls[i] = p.URL
+				}
+				summary += fmt.Sprintf(" It also gets %s.", list(urls))
+			}
+			return mcpkit.Reply{Summary: summary, Data: map[string]any{"domains": ds, "paths": ps}}, nil
 		})
 
 	mcpkit.AddTool(s, "add_domain", "Add a domain",
-		"Add a hostname to a service. Without hostname, a generated one under its server's base domain, which needs no DNS. A custom one's result has the DNS records the user must create, including a TXT record unless verified.",
+		"Add a hostname to a service. Without hostname, a generated one under its server's base domain, which needs no DNS. A custom one's result has the DNS records the user must create, including a TXT record unless verified. With path, that path of another service's domain, and everything under it, goes to this service instead.",
 		mcpkit.Mutating, func(ctx context.Context, c *call, in struct {
 			ServiceInput
 			Hostname   string `json:"hostname,omitempty"`
 			RedirectTo string `json:"redirect_to,omitempty" doc:"Redirect to this hostname instead of serving."`
 			DNS        bool   `json:"dns,omitempty" doc:"Hostname is in a connected zone: Dock creates its DNS records."`
+
+			Path        string `json:"path,omitempty" doc:"Like /api. Hostname is then a domain of a service in the same environment, which keeps the rest."`
+			StripPrefix bool   `json:"strip_prefix,omitempty" doc:"With path: the service gets the URL without it."`
+			Move        bool   `json:"move,omitempty" doc:"With path: take it from the service it goes to. Only when asked."`
 		}) (mcpkit.Reply, error) {
 			ref, err := serviceOf(c, in.ServiceInput)
 			if err != nil {
 				return mcpkit.Reply{}, err
+			}
+			if in.Path != "" {
+				if in.Hostname == "" || in.RedirectTo != "" || in.DNS {
+					return mcpkit.Reply{}, mcpkit.Invalid("path goes with hostname, and without redirect_to and dns")
+				}
+				pc, err := h.core.SetPath(ctx, c.Actor, ref, apitypes.SetPathRequest{Hostname: in.Hostname, Path: in.Path, StripPrefix: in.StripPrefix, Move: in.Move})
+				if err != nil {
+					return mcpkit.Reply{}, err
+				}
+				return h.pathReply(ctx, c, ref, pc)
 			}
 			var dc apitypes.DomainChange
 			if in.Hostname == "" {
@@ -970,9 +996,35 @@ func (h *handler) domainReply(ctx context.Context, c *call, ref core.ServiceRef,
 		}
 		summary += ". Create one of these DNS records: " + strings.Join(recs, "; ")
 	}
-	summary += "."
-	if dc.Release != nil {
-		vs, err := h.waitReleases(ctx, c, []apitypes.Release{*dc.Release}, defaultWait)
+	return h.publishReply(ctx, c, summary+".", out, dc.Release)
+}
+
+func (h *handler) pathReply(ctx context.Context, c *call, ref core.ServiceRef, pc apitypes.PathChange) (mcpkit.Reply, error) {
+	p := pc.Path
+	summary := fmt.Sprintf("%s and everything under it goes to %s; the rest of %s stays with %s.", p.URL, ref, p.Hostname, p.DomainService)
+	if !p.Running && pc.Release == nil {
+		summary += fmt.Sprintf(" %s isn't running, so it answers 503 until it is.", p.Service)
+	}
+	if p.DomainStatus != apitypes.DomainActive {
+		summary += fmt.Sprintf(" The domain isn't live yet (%s).", p.DomainStatus)
+	}
+	out := map[string]any{"path": p}
+	reply, err := h.publishReply(ctx, c, summary, out, pc.Release)
+	if err != nil || pc.Release == nil {
+		return reply, err
+	}
+	paths, err := h.core.ListPaths(ctx, c.Actor, ref)
+	if i := slices.IndexFunc(paths, func(x apitypes.DomainPath) bool { return x.URL == p.URL }); i >= 0 {
+		out["path"] = paths[i]
+	}
+	return reply, err
+}
+
+// publishReply waits for the release that publishes a service's port,
+// when a new domain or path needed one, and adds it to the reply.
+func (h *handler) publishReply(ctx context.Context, c *call, summary string, out map[string]any, rel *apitypes.Release) (mcpkit.Reply, error) {
+	if rel != nil {
+		vs, err := h.waitReleases(ctx, c, []apitypes.Release{*rel}, defaultWait)
 		if err != nil {
 			return mcpkit.Reply{}, err
 		}

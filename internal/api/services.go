@@ -109,6 +109,32 @@ func registerDomains(s *Server, a huma.API) {
 		return reply(s.core.AddDomain(ctx, actor, in.ref(), in.Body))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-paths", Method: http.MethodGet, Path: servicePathT + "/paths",
+		Summary: "List paths", Description: "The paths of other services' domains that go to this service. A domain's own paths are in its `paths`.", Tags: tags,
+	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[[]apitypes.DomainPath], error) {
+		return reply(s.core.ListPaths(ctx, actor, in.ref()))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "set-path", Method: http.MethodPut, Path: servicePathT + "/paths",
+		Summary: "Send a path of a domain to a service", Description: "example.com/api, with everything under it, goes to this service; the domain's own service keeps the rest. The longest path that fits a request wins. A path is protected as its service is, or as the domain's when that has no protection, and answers 503 while its service isn't running. Scope: deploy.",
+		Tags: tags,
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ServicePath
+		Body apitypes.SetPathRequest
+	}) (*out[apitypes.PathChange], error) {
+		return reply(s.core.SetPath(ctx, actor, in.ref(), in.Body))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "remove-path", Method: http.MethodDelete, Path: servicePathT + "/paths",
+		Summary: "Remove a path", Description: "Its requests go where a shorter path of the domain sends them, or to the domain's own service. Scope: deploy.", Tags: tags, DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ServicePath
+		Hostname string `query:"hostname" required:"true"`
+		Path     string `query:"path" required:"true" example:"/api"`
+	}) (*struct{}, error) {
+		return nil, s.core.RemovePath(ctx, actor, in.ref(), in.Hostname, in.Path)
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "generate-domain", Method: http.MethodPost, Path: servicePathT + "/domains/generate",
 		Summary: "Generate a domain", Description: "A hostname under the server's base domain; no DNS work needed. Scope: deploy.",
 		Tags: tags, DefaultStatus: http.StatusCreated,

@@ -315,7 +315,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 		c.audit(ctx, a, "analytics.enable", &ss.project, &ss.env, ss.String(), "analytics on for "+ss.svc.Name+" (site "+site.Name+")")
 	}
 
-	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
+	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	return c.GetSite(ctx, a, ss.project.Name, site.Name)
 }
 
@@ -339,7 +339,7 @@ func (c *Core) DisableServiceAnalytics(ctx context.Context, a Actor, ref Service
 		return err
 	}
 	c.analyticsSitesChanged(ctx)
-	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
+	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "analytics.disable", &ss.project, &ss.env, ss.String(), "analytics off for "+ss.svc.Name+" (site "+site.Name+")")
 	return nil
 }
@@ -412,7 +412,7 @@ func (c *Core) MoveSite(ctx context.Context, a Actor, project, name string, req 
 	if s.site.ServiceID != nil {
 		moved = append(moved, *s.site.ServiceID)
 	}
-	c.applySiteRoutes(ctx, []int64{s.env.ServerID, ts.env.ServerID}, moved...)
+	c.applyRoutesOf(ctx, []int64{s.env.ServerID, ts.env.ServerID}, moved...)
 	c.audit(ctx, a, "analytics.site_move", &ts.project, &ts.env, "site "+newName, "moved site "+s.site.Name+" from "+from+" to "+ts.String())
 	return c.GetSite(ctx, a, ts.project.Name, newName)
 }
@@ -588,7 +588,7 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 		if s.site.ServiceID != nil {
 			svc = append(svc, *s.site.ServiceID)
 		}
-		c.applySiteRoutes(ctx, []int64{s.env.ServerID}, svc...)
+		c.applyRoutesOf(ctx, []int64{s.env.ServerID}, svc...)
 	}
 	c.audit(ctx, a, "analytics.site", &s.project, &s.env, "site "+newName, "changed site "+newName)
 	return c.GetSite(ctx, a, project, newName)

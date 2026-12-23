@@ -37,7 +37,7 @@ const (
 )
 
 type trafficState struct {
-	hosts map[string]store.ListTrafficHostsRow
+	hosts map[trafficHost]store.ListTrafficHostsRow
 
 	changed uint64
 
@@ -45,6 +45,10 @@ type trafficState struct {
 
 	services map[int64]*serviceTraffic
 }
+
+// trafficHost is a hostname and, for a path of it that goes to another
+// service, that service's route key (node.HostTraffic.Key).
+type trafficHost struct{ name, key string }
 
 type serviceTraffic struct {
 	host   store.ListTrafficHostsRow
@@ -65,30 +69,34 @@ func (tr *trafficState) loadHosts(ctx context.Context, q *store.Queries) error {
 	if err != nil {
 		return err
 	}
-	tr.hosts = make(map[string]store.ListTrafficHostsRow, len(rows))
+	tr.hosts = make(map[trafficHost]store.ListTrafficHostsRow, len(rows))
 	for _, r := range rows {
-		tr.hosts[r.Hostname] = r
+		h := trafficHost{name: r.Hostname}
+		if r.ByPath {
+			h.key = routeKey(r.ServiceID)
+		}
+		tr.hosts[h] = r
 	}
 	return nil
 }
 
-func (tr *trafficState) lookup(host string) (store.ListTrafficHostsRow, bool) {
-	if row, ok := tr.hosts[host]; ok {
+func (tr *trafficState) lookup(host, key string) (store.ListTrafficHostsRow, bool) {
+	if row, ok := tr.hosts[trafficHost{host, key}]; ok {
 		return row, true
 	}
-	row, ok := tr.hosts[wildcardOf(host)]
+	row, ok := tr.hosts[trafficHost{wildcardOf(host), key}]
 	return row, ok
 }
 
 func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID int64, hosts []node.HostTraffic, reloaded *bool) error {
 	for _, h := range hosts {
-		row, ok := tr.lookup(h.Host)
+		row, ok := tr.lookup(h.Host, h.Key)
 		if !ok && !*reloaded {
 			*reloaded = true
 			if err := tr.loadHosts(ctx, q); err != nil {
 				return err
 			}
-			row, ok = tr.lookup(h.Host)
+			row, ok = tr.lookup(h.Host, h.Key)
 		}
 		if !ok || row.ServerID != serverID {
 			continue

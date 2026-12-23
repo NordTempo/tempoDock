@@ -490,6 +490,15 @@ type Domain struct {
 	VerifiedAt   *time.Time
 }
 
+type DomainPath struct {
+	ID          int64
+	DomainID    int64
+	Path        string
+	ServiceID   int64
+	StripPrefix bool
+	CreatedAt   time.Time
+}
+
 type EmailOutbox struct {
 	ID        int64
 	Kind      string

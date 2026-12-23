@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,7 +29,8 @@ type envOp struct {
 
 // envOps lists every operation of the API that changes something under
 // /projects/{project}/environments/{environment}: the paths are filled in
-// for shop/production/web, and request bodies made from their schemas.
+// for shop/production/web, and required query parameters and request
+// bodies made from their schemas.
 // New operations are picked up without listing them; project-level ones
 // that change environments are listed at the end.
 func envOps(t *testing.T) []envOp {
@@ -58,6 +60,15 @@ func envOps(t *testing.T) []envOp {
 				}
 				return "x"
 			})
+			query := url.Values{}
+			for _, in := range op.Parameters {
+				if in.In == "query" && in.Required {
+					query.Set(in.Name, fmt.Sprint(sample(reg, in.Schema)))
+				}
+			}
+			if len(query) > 0 {
+				p += "?" + query.Encode()
+			}
 			var body any
 			if rb := op.RequestBody; rb != nil {
 				if mt := rb.Content["application/json"]; mt != nil && mt.Schema != nil {

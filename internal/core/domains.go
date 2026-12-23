@@ -96,7 +96,7 @@ func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, e
 		c.withDNSRecord(&dom, dnsByDomain[d.ID], ing)
 		out = append(out, dom)
 	}
-	return out, nil
+	return out, c.withPaths(ctx, ss, out)
 }
 
 const maxRedirectHops = 8
@@ -396,25 +396,8 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 
 	var out apitypes.DomainChange
 
-	if active, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err == nil && active.HostPort == 0 && redirect == "" {
-		rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig})
-		switch {
-		case err == nil:
-			r, err := c.toRelease(ctx, ss, rel, false)
-			if err != nil {
-				return out, err
-			}
-			out.Release = &r
-		case CodeOf(err) == apitypes.CodeDeployInProgress:
-
-			if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-				c.log.Error("apply routes after adding domain", "domain", host, "err", err)
-			}
-		default:
-			return out, err
-		}
-	} else if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after adding domain", "domain", host, "err", err)
+	if out.Release, err = c.routeNew(ctx, a, ss, redirect == ""); err != nil {
+		return out, err
 	}
 	c.kickDomains()
 	if d.VerifiedAt != nil && redirect == "" {
@@ -435,8 +418,28 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	return out, nil
 }
 
+// routeNew routes a service's new address. A service that runs without a
+// published port needs one when serves (the address doesn't redirect):
+// it is deployed again, and that release's cutover routes it.
+func (c *Core) routeNew(ctx context.Context, a Actor, ss svcScope, serves bool) (*apitypes.Release, error) {
+	if active, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err == nil && active.HostPort == 0 && serves {
+		rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig})
+		if err == nil {
+			r, err := c.toRelease(ctx, ss, rel, false)
+			return &r, err
+		}
+		if CodeOf(err) != apitypes.CodeDeployInProgress {
+			return nil, err
+		}
+	}
+	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
+		c.log.Error("apply routes after adding an address", "service", ss.String(), "err", err)
+	}
+	return nil, nil
+}
+
 // RemoveDomain removes a hostname from a service and its routes, and the
-// DNS record Dock made for it.
+// DNS record Dock made for it. Its paths go with it.
 func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostname string) error {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "removing a domain")
 	if err != nil {
@@ -527,12 +530,8 @@ func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, err
 }
 
 func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, ing serverIngress) apitypes.Domain {
-	scheme := "https://"
-	if ing.plainHTTP {
-		scheme = "http://"
-	}
 	out := apitypes.Domain{
-		Hostname: d.Hostname, URL: scheme + d.Hostname, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
+		Hostname: d.Hostname, URL: ing.scheme() + d.Hostname, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		Generated: d.Generated, RedirectTo: d.RedirectTo, Status: apitypes.DomainStatus(d.Status),
 		StatusReason: d.StatusReason, DNSRecords: []apitypes.DNSRecord{}, CreatedAt: d.CreatedAt,
 		Verified: d.VerifiedAt != nil,
@@ -886,7 +885,11 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 			c.withDNSRecord(&dom, &r, ing)
 		}
 	}
-	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &dom})
+	doms := []apitypes.Domain{dom}
+	if err := c.withPaths(ctx, ss, doms); err != nil {
+		c.log.Error("read a domain's paths", "domain", d.Hostname, "err", err)
+	}
+	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &doms[0]})
 }
 
 func ipRecordType(ip string) string {
@@ -894,4 +897,49 @@ func ipRecordType(ip string) string {
 		return "AAAA"
 	}
 	return "A"
+}
+
+// reservedBaseLabels are the names directly under a server's base domain
+// that an organization can't take for a service or a status page: ones
+// Dock uses or may use for itself, and ones browsers, mail servers and
+// certificate authorities give a meaning to on any domain. Everything
+// under a base domain is trusted as the platform's (needsProof asks no
+// TXT record there), so whoever held one of these could pass for the
+// platform. Generated hostnames end in a random part (ADR 0087) and never
+// match. Operators may still use them: the base domain is theirs.
+//
+// Checked when a hostname is added or changed (reservedHostErr), never
+// for one already held, so nothing that works today stops.
+var reservedBaseLabels = map[string]bool{
+
+	"dock": true, "console": true, "registry": true, "api": true, "admin": true,
+	"hooks": true, "status": true, "stats": true, "analytics": true,
+	"auth": true, "login": true, "sso": true, "git": true, "preview": true, "previews": true,
+
+	"www": true, "localhost": true, "wpad": true, "isatap": true,
+
+	"mail": true, "smtp": true, "imap": true, "pop": true, "mx": true, "mta-sts": true,
+	"autoconfig": true, "autodiscover": true,
+
+	"ns": true, "ns1": true, "ns2": true, "_acme-challenge": true, "_dmarc": true, "_domainkey": true, "_mta-sts": true,
+}
+
+func (c *Core) reservedBases(ing serverIngress) []string {
+	return []string{ing.baseDomain, strings.TrimPrefix(c.cfg.BaseDomain, "*.")}
+}
+
+func reservedHostErr(a Actor, host string, bases ...string) error {
+	if a.Operator || a.userPlatform == apitypes.PlatformOperator {
+		return nil
+	}
+	label, rest, ok := strings.Cut(host, ".")
+	if !ok || !reservedBaseLabels[label] {
+		return nil
+	}
+	for _, base := range bases {
+		if base != "" && rest == base {
+			return errf(apitypes.CodeHostnameTaken, "%s is reserved for the platform under %s; pick another name, like %s-app.%s", host, base, label, base)
+		}
+	}
+	return nil
 }

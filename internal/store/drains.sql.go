@@ -652,6 +652,39 @@ func (q *Queries) ListServiceForwardServers(ctx context.Context, serviceID int64
 	return items, nil
 }
 
+const listServiceForwards = `-- name: ListServiceForwards :many
+SELECT server_id, host_port, service_id, move_id, created_at FROM server_forwards WHERE service_id = +? ORDER BY server_id
+`
+
+func (q *Queries) ListServiceForwards(ctx context.Context, serviceID int64) ([]ServerForward, error) {
+	rows, err := q.db.QueryContext(ctx, listServiceForwards, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ServerForward
+	for rows.Next() {
+		var i ServerForward
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.HostPort,
+			&i.ServiceID,
+			&i.MoveID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setServerDrainItem = `-- name: SetServerDrainItem :exec
 UPDATE server_drain_items SET status = ?, move_id = ?, error = ? WHERE drain_id = +? AND environment_id = +?
 `
