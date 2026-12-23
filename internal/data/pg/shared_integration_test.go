@@ -189,10 +189,10 @@ func TestShare(t *testing.T) {
 	do(own, "ROLLBACK")
 
 	// The owner leaves: its login ends at once, its tables stay. It can't
-	// put that off with a lock on its own login or database, nor with a
-	// session that hasn't started yet, which Postgres doesn't list.
+	// put that off with a lock on its own login or database or a friend's,
+	// nor with a session that hasn't started yet, which Postgres doesn't
+	// list, and leaves no setting that keeps the others out.
 	_ = spare.Close(ctx)
-	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
 	late := server
 	late.Database = "ledger"
 	lateDone := make(chan error, 1)
@@ -209,6 +209,13 @@ func TestShare(t *testing.T) {
 		t.Fatalf("the late session didn't wait: %v", err)
 	case <-time.After(time.Second):
 	}
+	do(own, "ALTER DATABASE ledger SET transaction_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger SET local_preload_libraries = 'nope'")
+	do(own, "ALTER DATABASE ledger CONNECTION LIMIT 0")
+	theirs := must(inbox, "in-box")
+	do(theirs, `GRANT CONNECT ON DATABASE "in-box" TO ledger_1`)
+	do(theirs, `BEGIN; GRANT TEMP ON DATABASE "in-box" TO docs_3`)
+	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
 	first.Logins = []data.SharedLogin{reader, writer}
 	share(first, second)
 	if _, err := own.Exec(ctx, "SELECT 1"); err == nil {
