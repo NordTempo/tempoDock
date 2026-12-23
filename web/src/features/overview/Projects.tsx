@@ -67,7 +67,7 @@ export function ProjectLines({ projects }: { projects: HomeProject[] }) {
   );
 }
 
-/** A project's status mark and its name, whose link covers the whole card or row. */
+/** A project's status mark and its name, whose link covers the rest of the card or row. */
 function Name({ project: p }: { project: HomeProject }) {
   const org = useOrg();
   return (
@@ -270,6 +270,9 @@ function CardMap({ project: p }: { project: HomeProject }) {
   const starts = new Set(lines.map((l) => l.from));
   const ends = new Set(lines.map((l) => l.to));
   const height = rows * rowHeight;
+  const leftToRight = [...places].sort(
+    ([, a], [, b]) => a.column - b.column || a.row - b.row,
+  );
 
   const cell = (name: string, at: MapPoint, content: ReactNode) => (
     <div
@@ -297,7 +300,7 @@ function CardMap({ project: p }: { project: HomeProject }) {
           .join(" minmax(16px, 1fr) "),
       }}
     >
-      {[...places].map(([name, at]) =>
+      {leftToRight.map(([name, at]) =>
         cell(
           name,
           at,

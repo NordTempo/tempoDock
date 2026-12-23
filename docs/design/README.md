@@ -156,8 +156,10 @@ it on its own, from when it also shipped as a standalone server.
   Each is a mark (a dot, or ▲ that shows why when pointed at or focused
   and opens the Inbox, or the failing service before its alert opens), the
   name, a small map of the services in the environment its page opens on
-  (production, if it has one) with each a link to its page, its address and its last deploy. Past three
-  services a card draws three and a line two, and how many more. Past 12 projects there is a filter and a sort; a project page
+  (production, if it has one), each a link to its page, then the
+  project's address and last deploy. Past three services a card draws
+  three and a line two, and how many more. Past 12 projects there is a
+  filter and a sort; a project page
   lists every environment, each a line that opens to its services
   (`features/overview/Environments.tsx`): production open, pull requests
   last and closed. What needs you has a yellow ▲ and no words; pointing
