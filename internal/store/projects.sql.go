@@ -679,21 +679,29 @@ SELECT
      WHERE e.server_id = servers.id AND sv.archived_at IS NULL) AS INTEGER) AS reserved_mb,
     CAST((SELECT count(DISTINCT pp.project_id)
      FROM project_placements pp JOIN projects p ON p.id = pp.project_id
-     WHERE pp.server_id = servers.id AND p.archived_at IS NULL) AS INTEGER) AS projects,
-    CAST((SELECT count(*) FROM environments e WHERE e.server_id = servers.id) AS INTEGER) AS environments
+     WHERE pp.server_id = servers.id AND p.archived_at IS NULL) AS INTEGER) AS placed_projects,
+    CAST((SELECT count(DISTINCT e.project_id)
+     FROM environments e JOIN projects p ON p.id = e.project_id
+     WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS projects,
+    CAST((SELECT count(*)
+     FROM environments e JOIN projects p ON p.id = e.project_id
+     WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments
 FROM servers ORDER BY servers.id
 `
 
 type ListServerLoadsRow struct {
-	Server       Server
-	ReservedMb   int64
-	Projects     int64
-	Environments int64
+	Server         Server
+	ReservedMb     int64
+	PlacedProjects int64
+	Projects       int64
+	Environments   int64
 }
 
 // ListServerLoads is everything placement weighs, for every server in one
 // query: memory reserved by its live services (their limit, or
-// default_memory_mb without one) and how many live projects are placed on it.
+// default_memory_mb without one) and how many live projects are placed on
+// it. environments and projects count what is live there now: archived
+// environments (closed previews) and archived projects aren't.
 func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface{}) ([]ListServerLoadsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listServerLoads, defaultMemoryMb)
 	if err != nil {
@@ -745,6 +753,7 @@ func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface
 			&i.Server.BuildsLimited,
 			&i.Server.Shell,
 			&i.ReservedMb,
+			&i.PlacedProjects,
 			&i.Projects,
 			&i.Environments,
 		); err != nil {
