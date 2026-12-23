@@ -28,7 +28,8 @@ SELECT * FROM uptime_checks WHERE service_id = +CAST(sqlc.arg(service_id) AS INT
 -- Every check the scheduler probes: those of live services in live
 -- projects, with where their service runs and its names for alerts and
 -- events, and the organizations' outside checks, with 0 and '' for the
--- service's part.
+-- service's part. An organization's cap counts these rows too, so a check
+-- that can't run never takes a place.
 SELECT uptime_checks.id, CAST(coalesce(uptime_checks.service_id, 0) AS INTEGER) AS service_id,
   uptime_checks.url, uptime_checks.expect_status, uptime_checks.interval_s, uptime_checks.timeout_ms,
   uptime_checks.failures, uptime_checks.retry_s, uptime_checks.slow_ms, uptime_checks.confirm,
@@ -138,16 +139,6 @@ FROM alerts
 WHERE alerts.key IN (SELECT 'uptime:' || uptime_checks.id FROM uptime_checks WHERE uptime_checks.service_id = +CAST(sqlc.arg(service_id) AS INTEGER))
   AND (SELECT count(*) FROM alerts AS newer WHERE newer.key = alerts.key AND newer.id > alerts.id) < CAST(sqlc.arg(per_check) AS INTEGER);
 
--- name: CountOrgUptimeChecks :one
--- An organization's uptime checks, its services' and its outside ones,
--- for its cap.
-SELECT (SELECT count(*) FROM uptime_checks
-  JOIN services ON services.id = uptime_checks.service_id
-  JOIN environments ON environments.id = services.environment_id
-  JOIN projects ON projects.id = environments.project_id
-  WHERE projects.org_id = +sqlc.arg(org_id))
-  + (SELECT count(*) FROM uptime_checks WHERE uptime_checks.org_id = +CAST(sqlc.arg(org_id) AS INTEGER));
-
 -- name: ListOutsideUptimeChecks :many
 -- An organization's outside checks (no service), oldest first.
 SELECT * FROM uptime_checks WHERE org_id = +CAST(sqlc.arg(org_id) AS INTEGER) ORDER BY id;
@@ -192,6 +183,11 @@ JOIN status_sources AS src ON src.check_id = c.id
 JOIN status_components AS sc ON sc.id = src.component_id
 JOIN status_pages AS sp ON sp.id = sc.page_id
 WHERE c.org_id = +CAST(sqlc.arg(org_id) AS INTEGER);
+
+-- name: DeleteEnvironmentUptimeChecks :exec
+-- Removes a closed preview's checks; their history goes with them.
+DELETE FROM uptime_checks
+WHERE service_id IN (SELECT id FROM services WHERE environment_id = +?);
 
 -- name: DeleteOrgUptimeChecks :exec
 -- An organization's outside checks, when it is deleted; their statistics

@@ -1,6 +1,6 @@
 # 0055: Uptime checks from another server
 
-Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days), [outside checks](#outside-checks) (2026-11-28) and [confirmed downtime](#confirmed-downtime) (2026-11-28)
+Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days), [outside checks](#outside-checks) (2026-11-28), [confirmed downtime](#confirmed-downtime) (2026-11-28) and [the organization's limit](#the-organizations-limit) (2026-12-23)
 
 ## Context
 
@@ -129,3 +129,22 @@ at the probing side. Only confirmed downtime counts now.
 | Idle | No new timer: a retry is the scheduler's one timer armed earlier, and exists only after a failure (performance.md) |
 | Migration | 0144: the four columns with their defaults (existing checks go from two failures to three), `uptime_events`, and a down per existing `uptime_down` alert of a check that still exists, from opening until `cleared_at` (alerts settle before resolving, ADR 0097) or `resolved_at`, so status pages recolour their history at once |
 | Not done | The 24-hour strip doesn't mark blips (they show in the history); a probe problem doesn't move the check to another prober |
+
+## The organization's limit
+
+Amendment, 2026-12-23 (asked by Saile). An organization with ten checks
+was told it had 50, the most it may have. The limit counted the checks of
+archived services and closed previews, which never run, and every
+preview's domain got a check of its own that stayed behind when the
+preview closed. At the limit a new domain got no check and nobody was
+told.
+
+| Topic | Decision |
+|---|---|
+| What counts | The checks the scheduler probes: the limit counts the rows of the scheduler's own query (`ListUptimeSchedule`), so the two can't disagree. A check whose environment sleeps counts, since it runs again on waking |
+| Archived services and projects | Their checks stay for the history status pages show, and don't count. Nothing brings an archived service, project or closed preview back, so there is no way to return over the limit |
+| Previews | No automatic checks. One added by hand works; closing the preview deletes its checks and their history, which nothing shows (status pages refuse previews). Migration 0170 deletes those closed previews left |
+| At the limit | "Check N more domains" adds as many as fit. While a domain has no check because of a limit, the service's Uptime checks say how many, which limit and where to remove one (`GET .../uptime-checks/domains`, also what `dock uptime domains` prints after adding). It is worked out when read, not stored |
+| The number | 100. The scarce thing is the organization's 2 probe slots, 120 probe-seconds a minute: 100 checks at the 30-second floor leave each probe 0.6 s, at the default minute 1.2 s, and a healthy site answers in a few hundred ms. The rest is small: 18 µs and one upsert per probe, about 2,250 rows per check, and the hourly rollup grows linearly (~4 ms per 50 checks). 200 at the floor would leave 0.3 s, too close to what a healthy probe takes |
+| Slots taken | A due check waits a second and tries again, the longest waiting first, instead of missing its round. Checks keep their phase, so the one that missed a round missed every round: in a simulated hour of 100 healthy checks every minute at 300 ms, the unluckiest was probed 10 times of 60, now 60. With 30 of the 100 hanging until their 10-second timeout it was 0 times, now 8. The slots stay 8 and 2 per organization, so one that probes sites that hang still can't take the others'. The timer wakes at most once a second more, only while slots are taken |
+| Not done | More slots: 2 are enough for 100 checks, and 4 would let two organizations with hanging sites take all 8 |

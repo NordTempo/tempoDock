@@ -34,9 +34,17 @@ func registerUptime(s *Server, a huma.API) {
 		return reply(s.core.AddUptimeCheck(ctx, actor, in.ref(), in.Body))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-unchecked-domains", Method: http.MethodGet, Path: servicePathT + "/uptime-checks/domains",
+		Summary:     "List domains without a check",
+		Description: "The service's verified domains that have no uptime check, and which limit keeps them from getting one, if any.",
+		Tags:        tags,
+	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.UncheckedDomains], error) {
+		return reply(s.core.UncheckedDomains(ctx, actor, in.ref()))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "check-domains", Method: http.MethodPost, Path: servicePathT + "/uptime-checks/domains",
 		Summary:     "Check every domain",
-		Description: "Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto, and returns the service's checks. Scope: admin.",
+		Description: "Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, as many as fit, marked auto, and returns the service's checks. Fails when none fit. Scope: admin.",
 		Tags:        tags,
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[[]apitypes.UptimeCheck], error) {
 		return reply(s.core.CheckDomains(ctx, actor, in.ref()))
@@ -74,7 +82,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "add-outside-uptime-check", Method: http.MethodPost, Path: Prefix + "/outside-uptime-checks",
 		Summary:     "Add an outside uptime check",
-		Description: "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.",
+		Description: "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 100 checks. Organization admins.",
 		Tags:        tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.AddUptimeCheckRequest

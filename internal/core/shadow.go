@@ -203,6 +203,7 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeRead, "listing sites"}:                                                perms.AnalyticsRead,
 	{apitypes.ScopeRead, "listing snapshots"}:                                            perms.EnvView,
 	{apitypes.ScopeRead, "listing uptime checks"}:                                        perms.EnvView,
+	{apitypes.ScopeRead, "listing domains without an uptime check"}:                      perms.EnvView,
 	{apitypes.ScopeRead, "listing variables"}:                                            perms.VariablesRead,
 	{apitypes.ScopeRead, "listing volumes"}:                                              perms.EnvView,
 	{apitypes.ScopeAdmin, "locking an environment"}:                                      perms.EnvManage,

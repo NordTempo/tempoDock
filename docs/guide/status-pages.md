@@ -71,7 +71,7 @@ Or in the UI: **Check a URL** under **Outside checks** on Status, or
 **+ Check a URL** in a component's dialog, which adds the check when the
 component saves. Organization admins add them. Only public sites on
 ports 80 and 443, probed every 60 s or more; they count toward the
-organization's 50 uptime checks.
+organization's 100 uptime checks.
 
 An outside check is down by the same rules as a service's (3 failures in
 a row by default, retried and confirmed from a second server), and then

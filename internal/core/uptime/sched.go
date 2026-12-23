@@ -28,6 +28,8 @@ type entry struct {
 	due       time.Time
 
 	retry time.Time
+
+	waiting time.Time
 }
 
 func (e *entry) next() time.Time {
@@ -37,12 +39,26 @@ func (e *entry) next() time.Time {
 	return e.due
 }
 
+// since is when the check first wanted the probe it is waiting for: of
+// checks due at the same time, the longest waiting goes first.
+func (e *entry) since() time.Time {
+	if !e.waiting.IsZero() {
+		return e.waiting
+	}
+	return e.next()
+}
+
 type entries []*entry
 
-func (h entries) Len() int           { return len(h) }
-func (h entries) Less(i, j int) bool { return h[i].next().Before(h[j].next()) }
-func (h entries) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
-func (h *entries) Push(x any)        { *h = append(*h, x.(*entry)) }
+func (h entries) Len() int      { return len(h) }
+func (h entries) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h entries) Less(i, j int) bool {
+	if c := h[i].next().Compare(h[j].next()); c != 0 {
+		return c < 0
+	}
+	return h[i].since().Before(h[j].since())
+}
+func (h *entries) Push(x any) { *h = append(*h, x.(*entry)) }
 func (h *entries) Pop() any {
 	old := *h
 	e := old[len(old)-1]
@@ -57,9 +73,9 @@ func (h *entries) Pop() any {
 // kick (a check added or removed, a service archived) or a server event
 // (one joined, connected, left) reloads the checks and servers. A due
 // check is probed in its own
-// goroutine (at most 8 at once and 2 per organization; past that it is
-// skipped that round) and is next due an interval after it was due, so a
-// slow probe doesn't drift its schedule; a check whose probe still runs
+// goroutine (at most 8 at once and 2 per organization; past that it waits
+// a second and tries again) and is next due an interval after it was due,
+// so a slow probe doesn't drift its schedule; a check whose probe still runs
 // when it is due again is skipped that once. A check whose probe failed
 // and isn't down yet is retried retry_s later (the wake channel hands the
 // time over), on the same timer: retries exist only after a failure, so
@@ -90,23 +106,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 		now := time.Now()
-		for len(h) > 0 && !h[0].next().After(now) {
-			e := h[0]
-			if e.next() != e.due {
-				e.retry = time.Time{}
-				s.startProbe(ctx, e, servers, false)
-				heap.Fix(&h, 0)
-				continue
-			}
-			e.retry = time.Time{}
-			s.startProbe(ctx, e, servers, true)
-			e.due = e.due.Add(e.interval)
-			if !e.due.After(now) {
-
-				e.due = e.due.Add((now.Sub(e.due)/e.interval + 1) * e.interval)
-			}
-			heap.Fix(&h, 0)
-		}
+		s.probeDue(ctx, h, servers, now)
 		switch {
 		case len(h) > 0 && stop == nil:
 			changed, stop = s.d.Host.WatchServers()
@@ -142,6 +142,32 @@ func (s *Service) Run(ctx context.Context) {
 			reload = true
 		case <-wake:
 		}
+	}
+}
+
+func (s *Service) probeDue(ctx context.Context, h entries, servers []store.Server, now time.Time) {
+	for len(h) > 0 && !h[0].next().After(now) {
+		e := h[0]
+		at, regular := e.next(), e.next() == e.due
+		started := s.startProbe(ctx, e, servers, regular)
+		e.retry = time.Time{}
+		if started {
+			e.waiting = time.Time{}
+		} else if e.waiting.IsZero() {
+			e.waiting = at
+		}
+		switch {
+		case !started && regular:
+			e.due = now.Add(s.d.Second)
+		case !started:
+			e.retry = now.Add(s.d.Second)
+		case regular:
+			e.due = e.due.Add(e.interval)
+			if !e.due.After(now) {
+				e.due = e.due.Add((now.Sub(e.due)/e.interval + 1) * e.interval)
+			}
+		}
+		heap.Fix(&h, 0)
 	}
 }
 
@@ -197,7 +223,7 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 			}
 		}
 		if p, ok := prev[r.ID]; ok && p.interval == e.interval {
-			e.due, e.retry = p.due, p.retry
+			e.due, e.retry, e.waiting = p.due, p.retry, p.waiting
 		} else {
 			e.due = now.Add(spread(r.ID, e.interval))
 		}
@@ -246,14 +272,20 @@ func spread(id int64, interval time.Duration) time.Duration {
 	return time.Duration(uint64(id) * 0x9E3779B97F4A7C15 % uint64(interval))
 }
 
-func (s *Service) startProbe(ctx context.Context, e *entry, servers []store.Server, regular bool) {
+// startProbe starts a due check's probe, or passes over a check that is
+// asleep or whose last probe still runs. False means every slot is taken:
+// try again soon.
+func (s *Service) startProbe(ctx context.Context, e *entry, servers []store.Server, regular bool) bool {
 	chk := e.chk
 	s.mu.Lock()
 	st := s.checks[chk.ID]
-	if st == nil || st.running || s.inFlight >= maxProbes || s.orgInFlight[chk.OrgID] >= orgProbes || s.d.Host.Asleep(chk.EnvironmentID) {
-
+	if st == nil || st.running || s.d.Host.Asleep(chk.EnvironmentID) {
 		s.mu.Unlock()
-		return
+		return true
+	}
+	if s.inFlight >= maxProbes || s.orgInFlight[chk.OrgID] >= orgProbes {
+		s.mu.Unlock()
+		return false
 	}
 	st.running, st.probeGen = true, st.gen
 	s.inFlight++
@@ -261,6 +293,7 @@ func (s *Service) startProbe(ctx context.Context, e *entry, servers []store.Serv
 	s.mu.Unlock()
 	srv := s.prober(servers, chk.ID, chk.ServerID, e.access != "")
 	s.d.Host.Go("probing an uptime check", func() { s.runProbe(ctx, e, srv, servers, regular) })
+	return true
 }
 
 // probeCookie is the session a probe of e's check carries through its

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,8 +166,49 @@ func TestStep(t *testing.T) {
 // A wildcard domain names no page to check, so it gets no auto check.
 func TestDomainChecksSkipWildcards(t *testing.T) {
 	at := time.Now()
-	if got := domainChecks(scope.Service{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
+	if got := uncheckedHosts([]store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil); len(got) != 0 {
 		t.Errorf("uptime checks of a wildcard: %+v", got)
+	}
+}
+
+// slotHost starts probes that never end by themselves.
+type slotHost struct{ fakeHost }
+
+func (slotHost) Go(string, func()) {}
+
+// With an organization's slots taken, its due checks wait and try again a
+// second later instead of missing the round, so however many are due
+// each gets its turn, even when they never catch up.
+func TestDueChecksWaitForASlot(t *testing.T) {
+	const checks = 9
+	s := New(Deps{Host: slotHost{}, Log: discard()})
+	at := time.Now()
+	probes := map[int64]int{}
+	var h entries
+	for id := range int64(checks) {
+		h = append(h, &entry{chk: store.ListUptimeScheduleRow{ID: id, OrgID: 1}, interval: 3 * time.Second, due: at})
+		s.checks[id] = &checkState{}
+	}
+	for range 30 {
+		s.probeDue(t.Context(), h, []store.Server{{Local: true}}, at)
+		if s.inFlight != orgProbes {
+			t.Fatalf("%d probes run, want %d", s.inFlight, orgProbes)
+		}
+		// Every probe ends before the next second.
+		for id, st := range s.checks {
+			if st.running {
+				st.running = false
+				probes[id]++
+			}
+		}
+		s.inFlight = 0
+		clear(s.orgInFlight)
+		at = at.Add(time.Second)
+	}
+	for id := range int64(checks) {
+		if probes[id] < 4 {
+			t.Errorf("check %d was probed %d times in 30 seconds, want about 6: %v", id, probes[id], probes)
+		}
 	}
 }
 
@@ -300,5 +342,77 @@ func TestRollsUpHoursAndTrims(t *testing.T) {
 	}
 	if hours := rows(Hour); len(hours) != 2 || hours[day-3600] != [2]int64{1, 1} {
 		t.Fatalf("hour rows at 00:01:30 = %v", hours)
+	}
+}
+
+// fill gives web's environment a service named name with n checks, more
+// than its own limit: only the organization's counts here.
+func (f *fixture) fill(name string, n int) store.Service {
+	f.t.Helper()
+	svc, err := f.st.CreateService(f.ctx, store.CreateServiceParams{EnvironmentID: f.web.Env.ID, Name: name, Image: name, Port: 3000})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	p := createParams(defaultSettings())
+	p.ServiceID, p.Url, p.CreatedAt, p.CreatedBy = &svc.ID, "https://"+name+".example.com/", now(), "test"
+	err = f.st.Tx(f.ctx, func(q *store.Queries) error {
+		for range n {
+			if _, err := q.CreateUptimeCheck(f.ctx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return svc
+}
+
+// An organization's limit counts the checks that run, not those of
+// archived services. Checking domains with room for only some adds
+// those, and Unchecked names the rest and the limit.
+func TestOrganizationLimit(t *testing.T) {
+	f := newFixture(t)
+	archive := func(svc store.Service) {
+		t.Helper()
+		at := now()
+		if err := f.st.ArchiveService(f.ctx, store.ArchiveServiceParams{ArchivedAt: &at, ID: svc.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive(f.fill("old", orgMaxChecks))
+	other := f.fill("other", orgMaxChecks-2)
+	at := now()
+	for _, host := range []string{"a.example.com", "b.example.com", "c.example.com", "d.example.com", "e.example.com"} {
+		if _, err := f.st.CreateDomain(f.ctx, store.CreateDomainParams{Hostname: host, ServiceID: f.web.Svc.ID, VerifiedAt: &at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unchecked := func(hosts int, full string) {
+		t.Helper()
+		got, err := f.s.Unchecked(f.ctx, f.web)
+		if err != nil || len(got.Hostnames) != hosts || !strings.Contains(got.Full, full) || (full == "") != (got.Full == "") {
+			t.Fatalf("unchecked = %+v, %v; want %d domains, %q", got, err, hosts, full)
+		}
+	}
+
+	unchecked(5, "")
+	if added, err := f.s.CheckDomains(f.ctx, f.web, "test"); err != nil || len(added) != 2 {
+		t.Fatalf("added %d checks, %v; want the 2 that fit", len(added), err)
+	}
+	unchecked(3, "at its limit of 100 uptime checks")
+	if _, err := f.s.CheckDomains(f.ctx, f.web, "test"); err == nil || !strings.Contains(err.Error(), "at its limit of 100 uptime checks") {
+		t.Fatalf("checking domains with no room = %v", err)
+	}
+	if _, err := f.s.AddOutside(f.ctx, 1, "test", apitypes.AddUptimeCheckRequest{URL: "https://vendor.example/"}); err == nil || !strings.Contains(err.Error(), "at its limit of 100 uptime checks") {
+		t.Fatalf("an outside check with no room = %v", err)
+	}
+
+	archive(other)
+	unchecked(3, "")
+	f.fill("more", orgMaxChecks-3)
+	if added, err := f.s.CheckDomains(f.ctx, f.web, "test"); err != nil || len(added) != 1 {
+		t.Fatalf("added %d checks, %v; want the 1 that fits", len(added), err)
 	}
 }

@@ -5,7 +5,7 @@ import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { ago, clock, isWildcard, plural } from "../../ui/format";
+import { ago, clock, plural } from "../../ui/format";
 import { focusOnMount } from "../../ui/hooks";
 import {
   Act,
@@ -27,6 +27,7 @@ import {
   downOf,
   type NewUptimeCheck,
   type UptimeCheck,
+  uncheckedDomains,
   uptimeChecks,
   useAddUptimeCheck,
   useCheckDomains,
@@ -89,14 +90,9 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const checks = useSuspenseQuery(uptimeChecks(ref)).data;
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
-  const checked = new Set(checks.map((c) => new URL(c.url).hostname));
-  const unchecked = domains.filter(
-    (d) =>
-      d.verified &&
-      !d.redirect_to &&
-      !isWildcard(d.hostname) &&
-      !checked.has(d.hostname),
-  );
+  const { hostnames: unchecked, full } = useSuspenseQuery(
+    uncheckedDomains(ref),
+  ).data;
   return (
     <div className="mt-6 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -112,11 +108,8 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         )}
         {domains.length > 0 && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
-            {unchecked.length > 0 && (
-              <CheckDomains
-                serviceRef={ref}
-                hosts={unchecked.map((d) => d.hostname)}
-              />
+            {unchecked.length > 0 && !full && (
+              <CheckDomains serviceRef={ref} hosts={unchecked} />
             )}
             {!adding && (
               <Button onClick={() => setAdding(true)}>Add check</Button>
@@ -124,6 +117,11 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           </span>
         )}
       </div>
+      {unchecked.length > 0 && full && (
+        <p className="text-warn-text" title={unchecked.join(", ")}>
+          {plural(unchecked.length, "domain")} without a check: {full}
+        </p>
+      )}
       {checks.length > 0 && <AlertSetupHint about="down" />}
       <datalist id="uptime-statuses">
         <option value="200" />

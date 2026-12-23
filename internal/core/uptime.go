@@ -36,9 +36,20 @@ func (c *Core) auditUptimeAdds(ctx context.Context, a Actor, ss svcScope, rows [
 	}
 }
 
+// UncheckedDomains returns a service's verified domains without an uptime
+// check and the limit that keeps them from getting one, if any.
+func (c *Core) UncheckedDomains(ctx context.Context, a Actor, ref ServiceRef) (apitypes.UncheckedDomains, error) {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "listing domains without an uptime check")
+	if err != nil {
+		return apitypes.UncheckedDomains{}, err
+	}
+	return c.uptime.Unchecked(ctx, ss.public())
+}
+
 // CheckDomains adds an auto check (ADR 0059) for each of a service's
-// verified domains without a check, the Uptime tab's "Check all
-// domains", and returns the service's checks. Project admins only.
+// verified domains without a check, as many as fit ("Check N more
+// domains" in Settings), and returns the service's checks;
+// UncheckedDomains says which are left. Project admins only.
 func (c *Core) CheckDomains(ctx context.Context, a Actor, ref ServiceRef) ([]apitypes.UptimeCheck, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeAdmin, "adding uptime checks")
 	if err != nil {

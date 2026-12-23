@@ -249,12 +249,12 @@ next success resolves it. Failures that stop sooner are a blip, and one the
 second server doesn't share a probe problem: in the check's history, never
 in its uptime or on status pages. --slow fails answers slower than that.
 The URL's host must be one of the service's domains. Project admins only;
-at most 10 per service.
+at most 10 per service, and 100 per organization with its outside checks.
 
 With --outside the check is the organization's, of a public site outside
 Dock (ports 80 and 443, every 60s or more), for status page components:
 its alerts go to the organization's channels whether or not a page shows
-it. Organization admins only. An organization has at most 50 checks.`,
+it. Organization admins only.`,
 		Example: `  dock uptime add https://shop.example.com/health -s web
   dock uptime add https://shop.example.com/ --status 3xx --interval 5m
   dock uptime add https://shop.example.com/ --failures 5 --slow 2s
@@ -304,8 +304,9 @@ func newUptimeDomainsCmd(g *globals) *cobra.Command {
 		Use:   "domains",
 		Short: "Check every verified domain that has no uptime check",
 		Long: `Add an uptime check of https://<domain>/ for each of the service's verified
-domains that has none. Dock adds these by itself when a domain is verified
-and removes them with the domain; this catches up domains from before.`,
+domains that has none, as many as the service and its organization have room
+for. Dock adds these by itself when a domain is verified (not in previews)
+and removes them with the domain; this catches up the rest.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, t, err := g.open(f, needService)
@@ -318,6 +319,13 @@ and removes them with the domain; this catches up domains from before.`,
 			}
 			return g.io.Print(checks, func() error {
 				g.io.Successf("%s has %s; `dock uptime list` shows them", t, plural(len(checks), "uptime check"))
+				left, err := get[apitypes.UncheckedDomains](cmd.Context(), s, t.servicePath()+"/uptime-checks/domains")
+				if err != nil {
+					return err
+				}
+				if len(left.Hostnames) > 0 && left.Full != "" {
+					g.io.Warnf("%s without a check: %s", plural(len(left.Hostnames), "domain"), left.Full)
+				}
 				return nil
 			})
 		},

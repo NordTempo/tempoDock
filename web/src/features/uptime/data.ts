@@ -90,7 +90,19 @@ export const useAddUptimeCheck = (ref: ServiceRef) =>
     () => [uptimeKey(ref), keys.overview(ref.project)],
   );
 
-/** Checks every verified domain without a check (ADR 0059). */
+/** The verified domains without a check, and the limit in the way, if any. */
+export const uncheckedDomains = (ref: ServiceRef) =>
+  queryOptions({
+    queryKey: [...uptimeKey(ref), "unchecked"],
+    queryFn: () =>
+      body(
+        api.GET(`${path}/domains` as const, {
+          params: { path: servicePath(ref) },
+        }),
+      ).then((d) => ({ ...d, hostnames: d.hostnames ?? [] })),
+  });
+
+/** Checks the verified domains without a check, as many as fit. */
 export const useCheckDomains = (ref: ServiceRef) =>
   useAction(
     () =>

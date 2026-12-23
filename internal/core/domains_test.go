@@ -60,7 +60,7 @@ type fakeDNS struct {
 	ip map[string][]netip.Addr
 }
 
-// setIP gives name the address addr.
+// setIP gives name (or every name under *.parent) the address addr.
 func (f *fakeDNS) setIP(name, addr string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -75,6 +75,10 @@ func (f *fakeDNS) lookupIP(_ context.Context, name string) ([]netip.Addr, error)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ip, ok := f.ip[name]; ok {
+		return ip, nil
+	}
+	_, parent, _ := strings.Cut(name, ".")
+	if ip, ok := f.ip["*."+parent]; ok {
 		return ip, nil
 	}
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}

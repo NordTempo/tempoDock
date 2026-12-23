@@ -52,7 +52,7 @@ const (
 )
 
 const (
-	orgMaxChecks    = 50
+	orgMaxChecks    = 100
 	orgProbes       = 2
 	maxProbes       = 8
 	minInterval     = 30 * time.Second

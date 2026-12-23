@@ -3433,7 +3433,7 @@ export interface paths {
         put?: never;
         /**
          * Add an outside uptime check
-         * @description A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.
+         * @description A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 100 checks. Organization admins.
          */
         post: operations["add-outside-uptime-check"];
         delete?: never;
@@ -5834,11 +5834,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List domains without a check
+         * @description The service's verified domains that have no uptime check, and which limit keeps them from getting one, if any.
+         */
+        get: operations["list-unchecked-domains"];
         put?: never;
         /**
          * Check every domain
-         * @description Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto, and returns the service's checks. Scope: admin.
+         * @description Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, as many as fit, marked auto, and returns the service's checks. Fails when none fit. Scope: admin.
          */
         post: operations["check-domains"];
         delete?: never;
@@ -15241,6 +15245,10 @@ export interface components {
             reauth_until?: string;
             /** Format: int64 */
             recovery_codes: number;
+        };
+        UncheckedDomains: {
+            full?: string;
+            hostnames: string[] | null;
         };
         UnlockEnvironmentRequest: {
             /**
@@ -50287,6 +50295,102 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-unchecked-domains": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+                /** @description Service name */
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UncheckedDomains"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
