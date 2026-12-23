@@ -114,12 +114,6 @@ type Org struct {
 	RequireTwoFactor bool `json:"require_two_factor"`
 }
 
-// CreateOrgRequest creates an org with the caller as its admin.
-type CreateOrgRequest struct {
-	Slug string `json:"slug" minLength:"1" maxLength:"32" doc:"Lowercase letters, digits and dashes"`
-	Name string `json:"name,omitempty" maxLength:"100" doc:"Defaults to the slug"`
-}
-
 // UpdateOrgRequest renames an org, changes its slug (its address), or
 // both; an empty field stays as it is. The old slug keeps naming the org
 // until another org takes it (ADR 0064).

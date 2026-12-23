@@ -1243,7 +1243,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization with no members
-         * @description For the operator to invite its people into: it has no admin until someone accepts an admin invite. Audited in its log and the platform's. Operators only.
+         * @description For the operator to invite its people into: it has no admin until someone accepts an admin invite. Its environments run on the servers they name, which must be open to every organization. Audited in its log and the platform's. Operators only.
          */
         post: operations["create-console-org"];
         delete?: never;
@@ -3409,7 +3409,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization
-         * @description With you as its admin. Users only.
+         * @description With you as its admin, and the environments listed on the servers they name, which must be open to every organization. Users only.
          */
         post: operations["create-org"];
         delete?: never;
@@ -9561,6 +9561,8 @@ export interface components {
             role: "read" | "deploy" | "admin";
         };
         CreateOrgRequest: {
+            /** @description Its environments and where they run; production and previews run on any server unless listed */
+            environments?: components["schemas"]["NewOrgEnvironment"][] | null;
             /** @description Defaults to the slug */
             name?: string;
             /** @description Lowercase letters, digits and dashes */
@@ -12104,6 +12106,12 @@ export interface components {
         };
         MyEmail: {
             access_requests: boolean;
+        };
+        NewOrgEnvironment: {
+            any_server?: boolean;
+            /** @description previews stands for the previews of pull requests */
+            name: string;
+            servers?: string[] | null;
         };
         OpenIncidentRequest: {
             components?: components["schemas"]["StatusImpact"][] | null;

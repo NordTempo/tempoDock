@@ -31,6 +31,10 @@ import {
   useValidation,
 } from "../create/form";
 import {
+  NewOrgEnvironments,
+  useNewOrgEnvironments,
+} from "../create/OrgServers";
+import {
   InviteLink,
   type InviteLinkInfo,
   LocalLinkNote,
@@ -380,6 +384,7 @@ function CreateOrg({
   const create = useCreateConsoleOrg();
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
+  const envs = useNewOrgEnvironments();
   const v = useValidation();
   const problem = nameProblem("org", slug, taken);
   const slugError = problem ?? v.required(!slug, "Enter a slug, like acme.");
@@ -390,9 +395,13 @@ function CreateOrg({
         aria-label="New organization"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!v.check(!!slug && !problem)) return;
+          if (!v.check(!!slug && !problem && !envs.wrong)) return;
           create.mutate(
-            { slug, ...(name.trim() && { name: name.trim() }) },
+            {
+              slug,
+              ...(name.trim() && { name: name.trim() }),
+              environments: envs.request,
+            },
             { onSuccess: (o) => onCreated(o.slug) },
           );
         }}
@@ -424,13 +433,14 @@ function CreateOrg({
             />
           </Field>
         </Fields>
+        {envs.show && <NewOrgEnvironments {...envs} />}
         <p className="mt-3 text-xs text-mut">
           Nobody is in it yet, not even you. Invite its admin next.
         </p>
         <Footer
           submit="Create organization"
           pending={create.isPending}
-          problem={v.problem([!slug && "a slug"], !!problem)}
+          problem={v.problem([!slug && "a slug"], !!problem || envs.wrong)}
           error={create.error}
           cli={[]}
           onClose={onClose}

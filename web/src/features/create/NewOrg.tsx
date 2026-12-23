@@ -14,6 +14,7 @@ import {
   useValidation,
 } from "./form";
 import { useCreateOrg } from "./mutations";
+import { NewOrgEnvironments, useNewOrgEnvironments } from "./OrgServers";
 
 /**
  * `dock org create`: a slug for its address and an optional display name,
@@ -25,6 +26,7 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
+  const envs = useNewOrgEnvironments();
   const v = useValidation();
   const problem = nameProblem(
     "org",
@@ -38,9 +40,13 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
       aria-label="New organization"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!v.check(!!slug && !problem)) return;
+        if (!v.check(!!slug && !problem && !envs.wrong)) return;
         create.mutate(
-          { slug, ...(name.trim() && { name: name.trim() }) },
+          {
+            slug,
+            ...(name.trim() && { name: name.trim() }),
+            environments: envs.request,
+          },
           {
             onSuccess: async (o) => {
               await navigate({ to: "/$org", params: { org: o.slug } });
@@ -77,13 +83,15 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
           />
         </Field>
       </Fields>
+      {envs.show && <NewOrgEnvironments {...envs} />}
       <Footer
         submit="Create organization"
         pending={create.isPending}
-        problem={v.problem([!slug && "a slug"], !!problem)}
+        problem={v.problem([!slug && "a slug"], !!problem || envs.wrong)}
         error={create.error}
         cli={[
           `dock org create ${slug || "<slug>"}${name.trim() ? ` --name ${shellQuote(name.trim())}` : ""}`,
+          ...envs.cli(slug || "<slug>"),
         ]}
         onClose={onClose}
       />

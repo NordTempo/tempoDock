@@ -3,7 +3,9 @@ package core
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -48,7 +50,7 @@ func (c *Core) CreateOrg(ctx context.Context, a Actor, req apitypes.CreateOrgReq
 	var org store.Org
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
-		if org, err = createOrgTx(ctx, q, req.Slug, req.Name); err != nil {
+		if org, err = c.createOrgWith(ctx, q, req); err != nil {
 			return err
 		}
 		return joinOrgMember(ctx, q, org.ID, a.UserID, apitypes.ScopeAdmin)
@@ -59,8 +61,37 @@ func (c *Core) CreateOrg(ctx context.Context, a Actor, req apitypes.CreateOrgReq
 	if err != nil {
 		return apitypes.Org{}, err
 	}
-	c.audit(ctx, a.member(org, string(apitypes.ScopeAdmin), apitypes.ScopeAdmin), "org.create", nil, nil, org.Slug, "created organization "+org.Slug)
+	c.audit(ctx, a.member(org, string(apitypes.ScopeAdmin), apitypes.ScopeAdmin), "org.create", nil, nil, org.Slug, createdOrg(req))
 	return toOrg(org, apitypes.ScopeAdmin), nil
+}
+
+// createOrgWith creates the org with the environments asked for, on the
+// servers they run on.
+func (c *Core) createOrgWith(ctx context.Context, q *store.Queries, req apitypes.CreateOrgRequest) (store.Org, error) {
+	org, err := createOrgTx(ctx, q, req.Slug, strings.TrimSpace(req.Name))
+	if err != nil {
+		return org, err
+	}
+	seen := map[string]bool{}
+	for _, e := range req.Environments {
+		if seen[e.Name] {
+			return org, invalid("environment %s is listed twice", e.Name)
+		}
+		seen[e.Name] = true
+		if err := c.defineEnvironment(ctx, q, org.ID, e.Name, e.SetOrgEnvironmentRequest); err != nil {
+			return org, err
+		}
+	}
+	return org, nil
+}
+
+// createdOrg says in the audit log what was created.
+func createdOrg(req apitypes.CreateOrgRequest) string {
+	s := "created organization " + req.Slug
+	for _, e := range req.Environments {
+		s += fmt.Sprintf("; new %s environments go to %s", e.Name, whereWords(e.SetOrgEnvironmentRequest))
+	}
+	return s
 }
 
 func createOrgTx(ctx context.Context, q *store.Queries, slug, name string) (store.Org, error) {

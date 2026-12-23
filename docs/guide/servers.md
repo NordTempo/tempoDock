@@ -50,7 +50,9 @@ servers that accept the kind and why each is out (offline or disabled).
 
 An organization defines the environments its projects can have, and can
 name the servers each of them runs on. It starts with `production` and
-the previews of pull requests; a name it doesn't have is refused.
+the previews of pull requests; a name it doesn't have is refused. An
+operator creating an organization can add more and choose the servers
+right there, when there are several servers open to every organization.
 Its admins see the servers it may use (their names, and whether they are
 online), and choose among them in the organization's settings, under
 Environments, or from the CLI:

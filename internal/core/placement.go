@@ -468,55 +468,12 @@ func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req 
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing the organization's environments"); err != nil {
 		return apitypes.OrgEnvironment{}, err
 	}
-	if err := validName("environment", name); err != nil {
+	if err := c.store.Tx(ctx, func(q *store.Queries) error {
+		return c.defineEnvironment(ctx, q, a.OrgID, name, req)
+	}); err != nil {
 		return apitypes.OrgEnvironment{}, err
 	}
-	if req.AnyServer == (len(req.Servers) > 0) {
-		return apitypes.OrgEnvironment{}, invalid("name the servers environment %s runs on, or let it run on any server", name)
-	}
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
-		loads, err := c.orgServerLoads(ctx, q, a.OrgID)
-		if err != nil {
-			return err
-		}
-		used, err := q.ListOrgEnvironments(ctx, a.OrgID)
-		if err != nil {
-			return err
-		}
-		named, err := q.ListOrgEnvironmentServers(ctx, a.OrgID)
-		if err != nil {
-			return err
-		}
-		if err := q.UpsertOrgEnvironment(ctx, store.UpsertOrgEnvironmentParams{OrgID: a.OrgID, Name: name, AnyServer: req.AnyServer}); err != nil {
-			return err
-		}
-		if err := q.ClearOrgEnvironmentServers(ctx, store.ClearOrgEnvironmentServersParams{OrgID: a.OrgID, Name: name}); err != nil {
-			return err
-		}
-		for _, server := range uniqueNames(req.Servers) {
-			i := slices.IndexFunc(loads, func(l serverLoad) bool { return l.server.Name == server && l.server.RevokedAt == nil })
-			if i < 0 {
-				return notFound("this organization has no server %q to use; `dock org environment list` shows the ones it has", server)
-			}
-			srv := loads[i].server
-			listed := slices.Contains(named, store.OrgEnvironmentServer{OrgID: a.OrgID, Name: name, ServerID: srv.ID})
-			if !listed && !acceptsEnvironment(srv, name, used) {
-				return invalid("server %s doesn't accept %s environments, which new %s ones are; a platform operator has to allow them on it", srv.Name, kindWords(kindIn(used, name)), name)
-			}
-			if err := q.AddOrgEnvironmentServer(ctx, store.AddOrgEnvironmentServerParams{OrgID: a.OrgID, Name: name, ServerID: srv.ID}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return apitypes.OrgEnvironment{}, err
-	}
-	where := "any server"
-	if !req.AnyServer {
-		where = count(len(uniqueNames(req.Servers)), "chosen server")
-	}
-	c.audit(ctx, a, "org.environment_set", nil, nil, name, fmt.Sprintf("new %s environments go to %s", name, where))
+	c.audit(ctx, a, "org.environment_set", nil, nil, name, fmt.Sprintf("new %s environments go to %s", name, whereWords(req)))
 	envs, err := c.ListOrgEnvironments(ctx, a)
 	if err != nil {
 		return apitypes.OrgEnvironment{}, err
@@ -526,6 +483,57 @@ func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req 
 		return apitypes.OrgEnvironment{}, notFound("environment %q was removed meanwhile", name)
 	}
 	return envs[i], nil
+}
+
+// defineEnvironment is SetOrgEnvironment in q, for an org that may still
+// be being created.
+func (c *Core) defineEnvironment(ctx context.Context, q *store.Queries, orgID int64, name string, req apitypes.SetOrgEnvironmentRequest) error {
+	if err := validName("environment", name); err != nil {
+		return err
+	}
+	if req.AnyServer == (len(req.Servers) > 0) {
+		return invalid("name the servers environment %s runs on, or let it run on any server", name)
+	}
+	loads, err := c.orgServerLoads(ctx, q, orgID)
+	if err != nil {
+		return err
+	}
+	used, err := q.ListOrgEnvironments(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	named, err := q.ListOrgEnvironmentServers(ctx, orgID)
+	if err != nil {
+		return err
+	}
+	if err := q.UpsertOrgEnvironment(ctx, store.UpsertOrgEnvironmentParams{OrgID: orgID, Name: name, AnyServer: req.AnyServer}); err != nil {
+		return err
+	}
+	if err := q.ClearOrgEnvironmentServers(ctx, store.ClearOrgEnvironmentServersParams{OrgID: orgID, Name: name}); err != nil {
+		return err
+	}
+	for _, server := range uniqueNames(req.Servers) {
+		i := slices.IndexFunc(loads, func(l serverLoad) bool { return l.server.Name == server && l.server.RevokedAt == nil })
+		if i < 0 {
+			return notFound("this organization has no server %q to use; `dock org environment list` shows the ones it has", server)
+		}
+		srv := loads[i].server
+		listed := slices.Contains(named, store.OrgEnvironmentServer{OrgID: orgID, Name: name, ServerID: srv.ID})
+		if !listed && !acceptsEnvironment(srv, name, used) {
+			return invalid("server %s doesn't accept %s environments, which new %s ones are; a platform operator has to allow them on it", srv.Name, kindWords(kindIn(used, name)), name)
+		}
+		if err := q.AddOrgEnvironmentServer(ctx, store.AddOrgEnvironmentServerParams{OrgID: orgID, Name: name, ServerID: srv.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func whereWords(req apitypes.SetOrgEnvironmentRequest) string {
+	if req.AnyServer {
+		return "any server"
+	}
+	return count(len(uniqueNames(req.Servers)), "chosen server")
 }
 
 func uniqueNames(names []string) []string {

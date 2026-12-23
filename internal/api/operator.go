@@ -124,7 +124,7 @@ func registerOperator(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "create-console-org", Method: http.MethodPost, Path: Prefix + "/console/orgs",
 		Summary: "Create an organization with no members", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "For the operator to invite its people into: it has no admin until someone accepts an admin invite. Audited in its log and the platform's. Operators only.",
+		Description: "For the operator to invite its people into: it has no admin until someone accepts an admin invite. Its environments run on the servers they name, which must be open to every organization. Audited in its log and the platform's. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct{ Body apitypes.CreateOrgRequest }) (*out[apitypes.OperatorOrg], error) {
 		return reply(s.core.OperatorCreateOrg(ctx, actor, in.Body))
 	})

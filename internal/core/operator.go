@@ -328,7 +328,7 @@ func (c *Core) OperatorCreateOrg(ctx context.Context, a Actor, req apitypes.Crea
 	var o store.Org
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
-		o, err = createOrgTx(ctx, q, req.Slug, strings.TrimSpace(req.Name))
+		o, err = c.createOrgWith(ctx, q, req)
 		return err
 	})
 	if store.IsUnique(err) {
@@ -337,7 +337,7 @@ func (c *Core) OperatorCreateOrg(ctx context.Context, a Actor, req apitypes.Crea
 	if err != nil {
 		return apitypes.OperatorOrg{}, err
 	}
-	c.auditBoth(ctx, a, o, "org.create", "the platform's operator created organization "+o.Slug)
+	c.auditBoth(ctx, a, o, "org.create", "the platform's operator "+createdOrg(req))
 	return c.operatorOrgView(ctx, a, o.Slug)
 }
 

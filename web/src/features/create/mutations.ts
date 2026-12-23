@@ -13,7 +13,7 @@ export type GitConnected = Schemas["GitConnectResult"];
 /** Creates an organization with the caller as its admin. */
 export function useCreateOrg() {
   return useAction(
-    (req: { slug: string; name?: string }) =>
+    (req: Schemas["CreateOrgRequest"]) =>
       body(api.POST("/api/v1/orgs", { body: req })),
     () => [keys.orgs],
   );

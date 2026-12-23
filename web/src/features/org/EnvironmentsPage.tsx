@@ -5,17 +5,7 @@ import { useOrgAdmin } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import {
-  Button,
-  Check,
-  Confirm,
-  ErrorText,
-  Glyph,
-  Long,
-  Menu,
-  Page,
-  Panel,
-} from "../../ui/kit";
+import { Button, Confirm, Long, Page, Panel } from "../../ui/kit";
 import {
   Field,
   Fields,
@@ -32,15 +22,18 @@ import {
   useRemoveOrgEnvironment,
   useSetOrgEnvironment,
 } from "./data";
+import {
+  previews,
+  RunsOnPicker,
+  ServerTicks,
+  setCli,
+  type Ticks,
+} from "./RunsOn";
 import { OrgSettingsBar } from "./SettingsBar";
 
 type Environment = components["schemas"]["OrgEnvironment"];
 
-const previews = "previews";
 const fixed = ["production", previews];
-
-const setCli = (name: string, { any_server, servers }: RunsOn) =>
-  `dock org environment set ${name || "NAME"} ${any_server ? "--any-server" : servers.map((s) => `--server ${s}`).join(" ")}`;
 
 /**
  * The organization's environments and the servers each runs on (`dock org
@@ -132,93 +125,28 @@ function EnvironmentRow({ env }: { env: Environment }) {
 
 function RunsOnMenu({ env }: { env: Environment }) {
   const set = useSetOrgEnvironment();
-  const servers = env.servers ?? [];
-  const names = servers.map((s) => s.name);
-  const what = env.name === previews ? "PR previews" : env.name;
-  const none = servers.length === 0;
+  const names = (env.servers ?? []).map((s) => s.name);
   return (
-    <Menu
-      dialog
-      label={`${what}: runs on ${env.any_server ? "any server" : names.join(", ") || "no server"}`}
-      popupClassName="min-w-52 max-w-[calc(100vw-1rem)] p-3"
-      button={
-        <span className="flex w-max max-w-[min(24rem,45vw)] items-center gap-2 rounded-ctl border border-edge px-2 py-1 text-left hover:bg-hover">
-          {none ? (
-            <span className="text-warn-text">
-              <Glyph char="▲" /> no server
-            </span>
-          ) : env.any_server ? (
-            "any server"
-          ) : (
-            <span className="font-mono wrap-anywhere">{names.join(", ")}</span>
-          )}
-          <span aria-hidden className="text-faint">
-            ▾
-          </span>
-        </span>
-      }
+    <RunsOnPicker
+      what={env.name === previews ? "PR previews" : env.name}
+      value={{
+        any_server: env.any_server,
+        servers: env.any_server ? [] : names,
+      }}
+      none={names.length === 0}
+      disabled={set.isPending}
+      error={set.error}
+      onChange={(to) => set.mutate({ name: env.name, ...to })}
     >
-      {() => (
-        <div className="flex flex-col gap-2">
-          <ServerTicks
-            value={{
-              any_server: env.any_server,
-              servers: env.any_server ? [] : names,
-            }}
-            disabled={set.isPending}
-            onChange={(to) => set.mutate({ name: env.name, ...to })}
-          />
-          <ErrorText error={set.error} />
-        </div>
-      )}
-    </Menu>
+      {(ticks) => <OrgServerTicks {...ticks} />}
+    </RunsOnPicker>
   );
 }
 
-function ServerTicks({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: RunsOn;
-  disabled?: boolean;
-  onChange: (value: RunsOn) => void;
-}) {
+/** ServerTicks for the servers the organization may use. */
+function OrgServerTicks(props: Omit<Ticks, "servers">) {
   const servers = useSuspenseQuery(orgQueries.servers()).data;
-  return (
-    <>
-      <Check
-        label="any server"
-        checked={value.any_server}
-        disabled={disabled || value.any_server}
-        onChange={() => onChange({ any_server: true, servers: [] })}
-      />
-      {servers.map(({ name, online }) => {
-        const on = value.servers.includes(name);
-        return (
-          <Check
-            key={name}
-            label={
-              <>
-                <span className="font-mono">{name}</span>
-                {!online && <span className="text-mut"> offline</span>}
-              </>
-            }
-            checked={on}
-            disabled={disabled || (on && value.servers.length === 1)}
-            onChange={(tick) =>
-              onChange({
-                any_server: false,
-                servers: tick
-                  ? [...value.servers, name]
-                  : value.servers.filter((s) => s !== name),
-              })
-            }
-          />
-        );
-      })}
-    </>
-  );
+  return <ServerTicks {...props} servers={servers} />;
 }
 
 function Remove({ env: { name, projects } }: { env: Environment }) {
@@ -298,7 +226,7 @@ function AddEnvironment({
             />
           </Field>
           <Group label="Runs on">
-            <ServerTicks value={runsOn} onChange={setRunsOn} />
+            <OrgServerTicks value={runsOn} onChange={setRunsOn} />
           </Group>
         </Fields>
         <Footer
