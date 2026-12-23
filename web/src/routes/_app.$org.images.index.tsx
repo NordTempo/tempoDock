@@ -297,7 +297,7 @@ function Row({ item }: { item: ImageListItem }) {
               {scan.base?.moved && <UpdateCell item={item} />}
             </>
           ) : (
-            why
+            <span className="wrap-anywhere">{why}</span>
           )}
         </span>
       </td>
@@ -323,7 +323,10 @@ function Row({ item }: { item: ImageListItem }) {
           </td>
         </>
       ) : (
-        <td colSpan={5} className="text-faint @max-[720px]:hidden">
+        <td
+          colSpan={5}
+          className="wrap-anywhere text-faint @max-[720px]:hidden"
+        >
           {why}
         </td>
       )}

@@ -1,6 +1,6 @@
 // Open /tests/images.html under Vite at 320, 390, 768, 1024, 1280, 1400
 // and 1920px; no backend. The real Images page over a fetch fixture: long
-// image names and an image a dozen services use must not squeeze another
+// image names, an image a dozen services use and a failed pull must not squeeze another
 // image's name, cut a column off or make a row tall.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -81,7 +81,7 @@ const list: ImageList = {
     item("notifications/mailer r3", [use("notifications", "mailer")], {
       state: "failed",
       scanned_at: undefined,
-      error: "the builder could not pull the image: connection refused",
+      error: `pull ghcr.io/acme/notifications/mailer@${digest}: error from registry: denied`,
     }),
   ],
 };

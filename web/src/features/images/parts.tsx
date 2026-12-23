@@ -121,7 +121,7 @@ export function notScanned(scan: ImageScan | undefined) {
 }
 
 /**
- * An image's name in a list: it wraps after a "/", ":" or "@", with
+ * An image's name in a list: it wraps after a "/" or ":" and before the "@", with
  * digests and commit hashes shortened and the full name on hover, in a
  * row's main link too. Its cell needs a width of its own (w-full max-w-0 whitespace-normal).
  */
