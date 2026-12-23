@@ -53,6 +53,9 @@ type Spec struct {
 	// HostTCP and HostUDP are ports on the server itself that containers may
 	// reach: Caddy's, so apps can call each other through their domains.
 	HostTCP, HostUDP []int
+	// HostAddrs are TCP ports they may reach on one of its addresses only:
+	// on tunnel servers the trace ingest's.
+	HostAddrs []netip.AddrPort
 }
 
 const (
@@ -191,6 +194,11 @@ func (s Spec) rules(f family) string {
 	}
 	if len(s.HostUDP) > 0 {
 		add(chainHost, "-p udp -m multiport --dports", ports(s.HostUDP), "-j RETURN")
+	}
+	for _, a := range s.HostAddrs {
+		if len(f.addrs([]netip.Addr{a.Addr()})) > 0 {
+			add(chainHost, "-d", host(a.Addr()), "-p tcp --dport", strconv.Itoa(int(a.Port())), "-j RETURN")
+		}
 	}
 	for _, p := range f.prefixes(s.Allow) {
 		add(chainHost, "-d", p.String(), "-j RETURN")

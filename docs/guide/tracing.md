@@ -41,8 +41,17 @@ backend (it sets `OTEL_EXPORTER_OTLP_ENDPOINT`, for example) gets none of
 Dock's, so it keeps doing that and `dock traces` says so.
 `OTEL_SDK_DISABLED=true` turns an app's SDK off.
 
-Services on a server behind a Cloudflare Tunnel don't get the variables
-yet.
+On a server behind a Cloudflare Tunnel, apps send to port 4318 (that of
+`[traces] ingest_listen`) on the server's own address on Docker's bridge,
+which takes connections from Dock's containers only. When a server's
+`[ingress] mode` changes, a running app sends traces again after its next
+deploy or `dock restart`.
+If ufw is on there, let them in (the range is `pool` in `[network]`, the
+port as above):
+
+```sh
+sudo ufw allow proto tcp from 10.213.0.0/16 to any port 4318
+```
 
 Requests to a service's domains are traced from Dock's proxy too, so a
 trace starts where the request reached the server, and an app with no

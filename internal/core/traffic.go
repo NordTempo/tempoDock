@@ -486,10 +486,10 @@ func (c *Core) ServiceOutgoing(ctx context.Context, a Actor, ref ServiceRef, q O
 		out.Tracing = apitypes.OutgoingTracingOff
 	case live.tracesElsewhere != "":
 		out.Tracing, out.ExportsElsewhere = apitypes.OutgoingElsewhere, live.tracesElsewhere
-	case !reachable:
-		out.Tracing = apitypes.OutgoingUnreachable
 	case old:
 		out.Tracing = apitypes.OutgoingOldServer
+	case !reachable:
+		out.Tracing = apitypes.OutgoingUnreachable
 	default:
 		out.Tracing = apitypes.OutgoingSilent
 	}

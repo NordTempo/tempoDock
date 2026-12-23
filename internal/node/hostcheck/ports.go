@@ -143,7 +143,7 @@ func (c Checker) openPorts(ssh sshSettings, containers []Container, containersEr
 	bound := map[int][]string{}
 	var ports []int
 	for _, l := range ls {
-		if !public(l.addr) && (!l.addr.IsPrivate() || onTailnet(l.addr)) || slices.Contains(known, l.port) {
+		if !public(l.addr) && (!l.addr.IsPrivate() || onTailnet(l.addr)) || slices.Contains(known, l.port) || l.port == c.BridgePort && !public(l.addr) {
 			continue
 		}
 		ct, ok := publisher(l)

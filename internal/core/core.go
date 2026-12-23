@@ -131,6 +131,9 @@ type Options struct {
 	// tests point them at fakes.
 	DNSProviderAPI string
 	NewDNSProvider func(dnsprovider.Kind, dnsprovider.Credentials) (dnsprovider.Provider, error)
+	// OTLPPort is the port containers on the control plane's own server
+	// reach its trace ingest on, 0 when they can't; nil is the config's.
+	OTLPPort *int
 	// FirewallApplied reports whether the app firewall's rules are in on
 	// the control plane's own server (firewall.Applied); Start asks once
 	// and raises an alert when they aren't. Nil where no firewall is
@@ -174,6 +177,7 @@ type Core struct {
 	configPath string
 
 	firewallApplied func() (bool, error)
+	otlp            *int
 	store           *store.Store
 	box             *secrets.Box
 	rt              node.Runtime
@@ -397,6 +401,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		cfg:             o.Config,
 		configPath:      o.ConfigPath,
 		firewallApplied: o.FirewallApplied,
+		otlp:            o.OTLPPort,
 		store:           o.Store,
 		box:             o.Secrets,
 		rt:              o.Runtime,

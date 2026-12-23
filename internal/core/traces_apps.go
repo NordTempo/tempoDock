@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -87,18 +86,24 @@ func (c *Core) addTracing(spec *node.ContainerSpec, ss svcScope, rel store.Relea
 	spec.ExtraHosts = append(spec.ExtraHosts, node.TraceIngestHost+":host-gateway")
 }
 
-// otlpPort is the port apps on serverID reach its Caddy on for dock-otlp,
-// and whether they can: a direct server (in tunnel mode Caddy listens only
-// on loopback) on a protocol with the route, with its trace ingest on for
-// the control plane's own server.
+// otlpPort is the port apps on serverID reach its trace ingest on
+// (config.OTLPPort), and whether they can. Older nodes don't report it:
+// there it is Caddy's, on direct servers only.
 func (c *Core) otlpPort(serverID int64) (int, bool) {
 	if serverID == c.localID {
-		return c.cfg.Caddy.HTTPPort, c.cfg.Ingress.Mode != config.IngressCloudflareTunnel && c.cfg.Traces.IngestListen != ""
+		port := c.cfg.OTLPPort()
+		if c.otlp != nil {
+			port = *c.otlp
+		}
+		return port, port != 0
 	}
 	if c.nodes == nil {
 		return 0, false
 	}
 	h := c.nodes.State(serverID).Hello
+	if h.OTLPPort != nil {
+		return *h.OTLPPort, *h.OTLPPort != 0
+	}
 	if h.Protocol < remote.TraceAppsProtocol || h.Ingress != remote.IngressDirect {
 		return 0, false
 	}

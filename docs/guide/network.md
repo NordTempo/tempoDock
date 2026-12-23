@@ -58,8 +58,10 @@ IPv4 address some other way (`64:ff9b:1::/48`, `2001::/32`, `::/96`,
 
 Exceptions: containers in one environment reach each other (different
 environments are isolated by Docker), they reach Caddy's ports 80/443 on the
-server so apps can call each other by domain, and port 53 on the server's DNS
-servers (Docker forwards container DNS to them). If the server's resolver is
+server so apps can call each other by domain, port 4318 (that of
+`[traces] ingest_listen`) to send Dock their [traces](tracing.md) on a tunnel
+server, and port 53 on the server's DNS servers (Docker forwards container
+DNS to them). If the server's resolver is
 Tailscale's MagicDNS (`100.100.100.100`), apps can resolve tailnet names but
 still can't connect to them.
 

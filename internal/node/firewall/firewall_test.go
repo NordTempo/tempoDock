@@ -15,6 +15,7 @@ var spec = Spec{
 	Resolvers: []netip.Addr{netip.MustParseAddr("192.168.10.1")},
 	HostTCP:   []int{443, 80, 80},
 	HostUDP:   []int{443},
+	HostAddrs: []netip.AddrPort{netip.MustParseAddrPort("172.17.0.1:4318")},
 }
 
 // lines returns the rules of chain, without the "-A chain " prefix.
@@ -62,6 +63,7 @@ func TestRulesIPv4(t *testing.T) {
 		"-m conntrack --ctstate RELATED,ESTABLISHED -j RETURN",
 		"-p tcp -m multiport --dports 443,80 -j RETURN",
 		"-p udp -m multiport --dports 443 -j RETURN",
+		"-d 172.17.0.1/32 -p tcp --dport 4318 -j RETURN",
 		"-d 192.168.10.20/32 -j RETURN",
 		"-d 192.168.10.1/32 -p udp --dport 53 -j RETURN",
 		"-d 192.168.10.1/32 -p tcp --dport 53 -j RETURN",

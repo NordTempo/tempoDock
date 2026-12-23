@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/traces"
 )
@@ -452,5 +453,74 @@ func TestTracingOffIsNotUndoneByARetry(t *testing.T) {
 	})
 	if st, err := h.c.DisableTraces(h.ctx, testSystem); err != nil || st.Enabled || st.Error != "" || h.rt.TraceStoreSpec() != nil {
 		t.Fatalf("off = %+v, %v; store %+v", st, err, h.rt.TraceStoreSpec())
+	}
+}
+
+// Apps on a server get the port it says its trace ingest is on; an older
+// node says nothing, and there only a direct server's Caddy has it.
+func TestOTLPPort(t *testing.T) {
+	p, _ := labPool(t)
+	lab := p.ids["homelab"]
+	for name, c := range map[string]struct {
+		hello remote.Hello
+		want  int
+	}{
+		"tunnel":        {remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressCloudflareTunnel, OTLPPort: new(4318)}, 4318},
+		"off":           {remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressDirect, HTTPPort: 80, OTLPPort: new(0)}, 0},
+		"older tunnel":  {remote.Hello{Protocol: remote.OutgoingProtocol, Ingress: remote.IngressCloudflareTunnel, HTTPPort: 80}, 0},
+		"older direct":  {remote.Hello{Protocol: remote.OutgoingProtocol, Ingress: remote.IngressDirect, HTTPPort: 8080}, 8080},
+		"before traces": {remote.Hello{Protocol: remote.TraceAppsProtocol - 1, Ingress: remote.IngressDirect}, 0},
+	} {
+		p.nodes.add(lab, p.rts[lab], c.hello)
+		if port, ok := p.c.otlpPort(lab); port != c.want || ok != (c.want != 0) {
+			t.Errorf("%s: port %d, %v; want %d", name, port, ok, c.want)
+		}
+	}
+	p.c.otlp = new(0)
+	if port, ok := p.c.otlpPort(p.c.localID); ok {
+		t.Errorf("nothing listens on this server, but its apps get port %d", port)
+	}
+}
+
+// Without counts the page says why: a server that only lost its link isn't
+// one to update.
+func TestOutgoingSaysWhyAServerCountsNothing(t *testing.T) {
+	p, _ := labPool(t)
+	ref := p.createService("staging", "web", apitypes.CreateServiceRequest{Image: "app:1"})
+	if _, err := p.c.EnableTraces(p.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	lab := p.ids["homelab"]
+	for name, c := range map[string]struct {
+		protocol int
+		offline  bool
+		want     apitypes.OutgoingTracing
+	}{
+		"older":   {remote.OutgoingProtocol - 1, false, apitypes.OutgoingOldServer},
+		"offline": {remote.Protocol, true, apitypes.OutgoingUnreachable},
+		"current": {remote.Protocol, false, apitypes.OutgoingSilent},
+	} {
+		p.nodes.add(lab, p.rts[lab], remote.Hello{Protocol: c.protocol, Ingress: remote.IngressDirect, HTTPPort: 80})
+		p.nodes.setOffline(lab, c.offline)
+		got, err := p.c.ServiceOutgoing(p.ctx, testSystem, ref, OutgoingQuery{})
+		if err != nil || got.Tracing != c.want {
+			t.Errorf("%s: %q, %v; want %q", name, got.Tracing, err, c.want)
+		}
+	}
+
+	// Also for a service that sent traces where it ran before.
+	ss, err := p.c.loadService(p.ctx, 1, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.c.store.SetOutgoingTraced(p.ctx, store.SetOutgoingTracedParams{ServiceID: ss.svc.ID, At: now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	p.nodes.setOffline(lab, false)
+	for protocol, want := range map[int]apitypes.OutgoingTracing{remote.OutgoingProtocol - 1: apitypes.OutgoingOldServer, remote.Protocol: apitypes.OutgoingTraced} {
+		p.nodes.add(lab, p.rts[lab], remote.Hello{Protocol: protocol, Ingress: remote.IngressDirect, HTTPPort: 80})
+		if got, err := p.c.ServiceOutgoing(p.ctx, testSystem, ref, OutgoingQuery{}); err != nil || got.Tracing != want {
+			t.Errorf("traced before, protocol %d: %q, %v; want %q", protocol, got.Tracing, err, want)
+		}
 	}
 }

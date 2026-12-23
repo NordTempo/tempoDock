@@ -77,6 +77,9 @@ func TestLinkSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cfg.OTLPPort() != 80 {
+		t.Errorf("containers send traces to port %d, want Caddy's", cfg.OTLPPort())
+	}
 	if cfg.Node.Listen != "" || cfg.Registry.Enabled || cfg.Ingress.Mode != IngressDirect {
 		t.Errorf("node %+v, registry %+v, ingress %+v: want today's single-server defaults", cfg.Node, cfg.Registry, cfg.Ingress)
 	}
@@ -99,6 +102,13 @@ tunnel_hostname = "6ff42ae2-765d-4adf-8112-31c55c1551ef.cfargotunnel.com"
 	if cfg.Ingress.Mode != IngressCloudflareTunnel || cfg.Registry.Listen != "127.0.0.1:5000" || cfg.Node.Listen != "100.64.0.10:7443" {
 		t.Errorf("got ingress %+v, registry %+v, node %+v", cfg.Ingress, cfg.Registry, cfg.Node)
 	}
+	if cfg.OTLPPort() != 4318 {
+		t.Errorf("on a tunnel server containers send traces to port %d, want the ingest's", cfg.OTLPPort())
+	}
+	cfg.Traces.IngestListen = ""
+	if cfg.OTLPPort() != 0 {
+		t.Errorf("the ingest is off, but has port %d", cfg.OTLPPort())
+	}
 }
 
 func TestLinkSectionsInvalid(t *testing.T) {
@@ -107,6 +117,7 @@ func TestLinkSectionsInvalid(t *testing.T) {
 		`node.control_plane = "cp.example.dev:http"`,                     // port not numeric
 		`node.addrs = [":7443"]`,                                         // nodes would dial themselves
 		`node.addrs = ["0.0.0.0:7443"]`,                                  // same
+		`traces.ingest_listen = "127.0.0.1:otlp"`,                        // port not numeric
 		`registry.enabled = true`,                                        // no public_name
 		`ingress.mode = "tunnel"`,                                        // unknown mode
 		"ingress.mode = \"cloudflare_tunnel\"\ncaddy.disable_tls = true", // apps would show http:// URLs

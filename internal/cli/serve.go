@@ -155,6 +155,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string, logTo io.W
 		defer func() { _ = ln.Close() }()
 		held[addr] = ln
 	}
+	opts.OTLPPort = new(serveContainers(ctx, cfg, in, log))
 	c, hub, err := startCore(ctx, opts, linkID)
 	if err != nil {
 		return err

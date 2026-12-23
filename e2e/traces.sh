@@ -70,9 +70,10 @@ send lab "$SLOT-node1"
 # The trace store answers on its port on the control plane, with the
 # install's analytics token (its container's environment).
 TOKEN=$(docker exec "$SLOT-cp" docker inspect dock-traces --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^DOCK_ANALYTICS_TOKEN=//p')
-spans() { # spans SERVICE_ID: how many of the service's traces the store has in the last 10 minutes
+spans() { # spans SERVICE_ID [FROM]: how many of the service's traces the store has since FROM (Unix seconds), or in the last 10 minutes
 	local to from
 	to=$(($(date +%s) * 1000000 + 60000000)) from=$((to - 660000000))
+	[[ -z ${2:-} ]] || from=$(($2 * 1000000))
 	docker exec "$SLOT-cp" curl -fsS -H "Authorization: Bearer $TOKEN" \
 		-d "{\"org\":1,\"services\":[$1],\"from\":$from,\"to\":$to,\"limit\":200}" http://127.0.0.1:7080/v1/traces |
 		jq '.traces | length'
@@ -98,4 +99,20 @@ detail=$(docker exec "$SLOT-cp" curl -fsS -H "Authorization: Bearer $TOKEN" -d "
 jq -e '.spans[0].attrs["db.password"] == "*****" and .spans[0].route == "/e2e" and .spans[0].entry' <<<"$detail" >/dev/null ||
 	{ echo "FAIL: the stored span: $detail" >&2; exit 1; }
 say "ok: stored spans are masked and attributed"
+
+say "the node goes behind a tunnel: its Caddy is on loopback, and apps send to the ingest itself"
+docker exec "$SLOT-node1" bash -c '
+	sed -i "s/^mode *=.*/mode = \"cloudflare_tunnel\"/; s/^disable_tls *=.*/disable_tls = false/" /etc/dock/config.toml
+	systemctl restart dock-firewall dock-node'
+wait_for "the node in tunnel mode" 60 sh -c "./bin/dock server show $SLOT-node1 --json | jq -e '.server.ingress == \"cloudflare_tunnel\" and .server.status == \"online\"'"
+dock restart -s sender -p lab -e production >/dev/null
+wait_for "the sender's new address" 120 sh -c "./bin/dock exec -p lab -e production -s sender -- printenv OTEL_EXPORTER_OTLP_TRACES_ENDPOINT | grep -q ':4318/'"
+since=$(date +%s)
+for _ in $(seq 60); do
+	n=$(spans "$lab" "$since")
+	[[ $n -gt 3 ]] && break
+	sleep 1
+done
+[[ $n -gt 3 ]] || { echo "FAIL: $n spans from the server behind a tunnel" >&2; exit 1; }
+say "ok: a server behind a tunnel sends its apps' spans"
 say "passed"
