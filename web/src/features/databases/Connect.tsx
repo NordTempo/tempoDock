@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { flushSync } from "react-dom";
 import { queries, useProjectTree } from "../../data/queries";
 import type { EnvironmentView, EnvRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
@@ -246,7 +247,13 @@ function ConnectForm({
 
   const place = `${db.project}/${db.environment} ${project}/${environment}`;
   const [edited, setEdited] = useState<{ place: string; edits: Edits }>();
+  const [open, setOpen] = useState(false);
   const edits = edited?.place === place ? edited.edits : {};
+  const tried = connect.variables;
+  const failed =
+    tried?.database === db.project &&
+    tried.project === project &&
+    tried.environment === environment;
   const edit = (change: Edits) => {
     connect.reset();
     setEdited({ place, edits: { ...edits, ...change } });
@@ -286,6 +293,7 @@ function ConnectForm({
     .join("");
 
   const submit = async () => {
+    if (wrong) flushSync(() => setOpen(true));
     if (!service || !v.check(!wrong)) return;
     await connect.mutateAsync({
       database: db.project,
@@ -318,15 +326,23 @@ function ConnectForm({
             onChange={(e) => edit({ data: e.target.value })}
           >
             <option value="">New, only {project}'s</option>
-            {others.map(({ data, owner }) => (
+            {others.map(({ data, owner, readers }) => (
               <option key={data} value={data}>
-                {owner ? `${data}, shared with ${owner}` : `${data}, not used`}
+                {owner
+                  ? `${data}, shared with ${owner}`
+                  : readers
+                    ? `${data}, no owner, used by ${readers.join(", ")}`
+                    : `${data}, not used`}
               </option>
             ))}
           </select>
         </Field>
       </Fields>
-      <details className="mt-3">
+      <details
+        className="mt-3"
+        open={open}
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+      >
         <summary className="cursor-pointer text-xs text-mut hover:text-fg">
           More settings
         </summary>
@@ -405,7 +421,7 @@ function ConnectForm({
         disabled={!service}
         reason="Create a service first."
         problem={v.problem([], wrong)}
-        error={connect.error ?? shared.error}
+        error={(failed && connect.error) || shared.error}
         cli={[`dock db connect ${db.project} -p ${project}${flags}`]}
         onClose={onClose}
       />

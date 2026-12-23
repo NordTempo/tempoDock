@@ -95,14 +95,18 @@ export function sharedFor(
   });
 }
 
-/** The databases a new connection can use: those of others, and unused ones. */
+/**
+ * The databases a new connection can use: those of others, and those
+ * nobody owns, which the project that connects then does. `readers` are
+ * the projects that use one nobody owns.
+ */
 export function dataToShare(
   {
     connections,
     unused,
   }: { connections: readonly DatabaseConnection[]; unused: readonly string[] },
   to: { project: string; environment: string },
-): { data: string; owner?: string }[] {
+): { data: string; owner?: string; readers?: string[] }[] {
   const has = (data: string) =>
     connections.some(
       (c) =>
@@ -110,10 +114,18 @@ export function dataToShare(
         c.project === to.project &&
         c.environment === to.environment,
     );
+  const owned = connections.filter((c) => c.access === "owner");
+  const orphans = connections.filter(
+    (c) => !owned.some((o) => o.data === c.data) && !has(c.data),
+  );
   return [
-    ...connections
-      .filter((c) => c.access === "owner" && !has(c.data))
+    ...owned
+      .filter((c) => !has(c.data))
       .map((c) => ({ data: c.data, owner: c.project })),
+    ...[...new Set(orphans.map((c) => c.data))].map((data) => ({
+      data,
+      readers: orphans.flatMap((c) => (c.data === data ? [c.project] : [])),
+    })),
     ...unused.map((data) => ({ data })),
   ];
 }
@@ -135,6 +147,7 @@ export const accessText = {
 
 /** The variable a new connection gets: the first of the usual names free. */
 export function freeVariable(taken: readonly string[], database: string) {
-  const own = `${database.toUpperCase().replaceAll("-", "_")}_DATABASE_URL`;
+  const name = database.toUpperCase().replaceAll("-", "_");
+  const own = `${/^\d/.test(name) ? "_" : ""}${name}_DATABASE_URL`;
   return taken.includes("DATABASE_URL") ? own : "DATABASE_URL";
 }

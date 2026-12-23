@@ -105,6 +105,8 @@ test("a project can share others' databases, not the ones it has", () => {
     connection({ project: "blog", data: "blog" }),
     connection({ project: "docs", data: "docs" }),
     connection({ project: "docs", data: "blog", access: "read" }),
+    connection({ project: "docs", data: "alpha", access: "read" }),
+    connection({ project: "stats", data: "alpha", access: "read" }),
   ];
   const to = (project: string) =>
     dataToShare(
@@ -115,6 +117,7 @@ test("a project can share others' databases, not the ones it has", () => {
   assert.deepEqual(to("shop"), [
     { data: "blog", owner: "blog" },
     { data: "docs", owner: "docs" },
+    { data: "alpha", readers: ["docs", "stats"] },
     { data: "old" },
   ]);
 });
@@ -122,4 +125,8 @@ test("a project can share others' databases, not the ones it has", () => {
 test("a second database's variable is named after it", () => {
   assert.equal(freeVariable(["PORT"], "main"), "DATABASE_URL");
   assert.equal(freeVariable(["DATABASE_URL"], "my-app"), "MY_APP_DATABASE_URL");
+  assert.equal(
+    freeVariable(["DATABASE_URL"], "9lives"),
+    "_9LIVES_DATABASE_URL",
+  );
 });

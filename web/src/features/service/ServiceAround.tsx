@@ -16,6 +16,7 @@ import { isWildcard } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { Glyph } from "../../ui/kit";
 import { serviceState } from "../../ui/status";
+import { DatabaseLink } from "../databases/DatabaseLink";
 import { serviceIcon } from "../overview/MapDrawing";
 import { type Around, around, curves, rowHeight, type Side } from "./around";
 
@@ -218,21 +219,14 @@ function SharedDatabase({
 }: {
   row: Extract<Around, { kind: "database" }>;
 }) {
-  const org = useOrg();
   return (
-    <Link
-      to="/$org/$project/$environment/$service"
-      params={{
-        org,
-        project: d.database,
-        environment: d.environment,
-        service: d.database,
-      }}
+    <DatabaseLink
+      database={d}
       title={`${d.name}: shared database\nThrough ${variables.join(", ")}`}
-      className={`${nameLook(false)} no-underline hover:underline`}
+      className={`${nameLook(false)} no-underline`}
     >
       <Name icon="database" text={d.name} trouble={undefined} />
-    </Link>
+    </DatabaseLink>
   );
 }
 

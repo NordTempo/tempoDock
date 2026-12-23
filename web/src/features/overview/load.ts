@@ -61,11 +61,16 @@ export function defaultEnvironment(overview: ProjectOverview) {
 export function toSharedDatabase(
   org: string,
   overview: ProjectOverview,
-  named = defaultEnvironment(overview),
+  named?: string,
 ) {
   const { name, kind, archived_at } = overview.project;
-  const live = overview.environments.find(
-    (e) => e.environment.name === named && e.services.length > 0,
+  const environments = overview.environments.filter(
+    (e) => e.services.length > 0,
+  );
+  const live = environments.find(
+    (e) =>
+      e.environment.name ===
+      (named ?? defaultEnvironment({ ...overview, environments })),
   );
   if (kind === "database" && !archived_at && live)
     throw redirect({

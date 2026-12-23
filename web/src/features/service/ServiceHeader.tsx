@@ -64,7 +64,9 @@ import {
   shortImage,
 } from "./releases";
 import { UptimeFact, VisitorsFact } from "./Signals";
+import { serviceTabs } from "./tabs";
 import { CpuUsage, MemoryUsage } from "./Usage";
+import { useServicePlace } from "./useServicePlace";
 
 /**
  * The Overview's facts, a row each: one thing about the service that its
@@ -413,6 +415,8 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const denied = useWhyNot("deploy", ref);
   const mayDeploy = denied === undefined;
   const sharing = useIsSharedDatabase(ref.project) && isAdmin;
+  // Other pages have an N of their own.
+  const connectKey = useServicePlace() === serviceTabs[0];
   const connectProject = () =>
     openCreate({
       kind: "connect",
@@ -502,7 +506,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const canStart = !busy && !start.isPending;
 
   const shortcuts: Shortcut[] = [
-    ...(sharing
+    ...(sharing && connectKey
       ? [{ key: "n", label: "connect project", run: connectProject }]
       : []),
     {
@@ -662,7 +666,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             cli={`dock db connect ${ref.project} -p <project>`}
             onClick={connectProject}
           >
-            Connect project <kbd>N</kbd>
+            Connect project {connectKey && <kbd>N</kbd>}
           </Act>
         )}
         {stopped ? (

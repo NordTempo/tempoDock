@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useProjects, useServersIfOperator } from "../../data/queries";
 import { useOrg } from "../../shell/location";
+import { useOrgEnvironments } from "../create/environments";
 import {
   autofocus,
   Choice,
@@ -47,7 +48,10 @@ export function AddDatabase({
   const [name, setName] = useState("");
   const [template, setTemplate] =
     useState<(typeof types)[number][0]>("postgres");
-  const [environment, setEnvironment] = useState(initial);
+  const environments = useOrgEnvironments().map((e) => e.name);
+  const [picked, setPicked] = useState(initial);
+  const environment =
+    environments.find((e) => e === picked) ?? environments[0] ?? "production";
   const [server, setServer] = useState("");
 
   const exists = databases.some(
@@ -62,18 +66,16 @@ export function AddDatabase({
     (exists
       ? `${name} already has a database for ${environment}.`
       : v.required(!name, "Enter a name, like main."));
-  const environmentError =
-    nameProblem("environment", environment) ??
-    v.required(!environment, "Enter an environment, like production.");
-  const wrong = !!(nameError || environmentError);
   const flags = [
     template === "postgres" ? "" : ` --type ${template}`,
-    environment === "production" ? "" : ` -e ${environment || "<name>"}`,
+    environment === "production" ? "" : ` -e ${environment}`,
     server && ` --server ${server}`,
-  ].join("");
+  ]
+    .filter(Boolean)
+    .join("");
 
   const submit = async () => {
-    if (!v.check(!!name && !!environment && !wrong)) return;
+    if (!v.check(!!name && !nameError)) return;
     await create.mutateAsync({
       name,
       template,
@@ -121,17 +123,16 @@ export function AddDatabase({
         <Field
           label="Environment"
           note="Projects connect from their environment of this name."
-          error={environmentError}
         >
-          <input
+          <select
             value={environment}
-            onChange={(e) => setEnvironment(toName(e.target.value))}
-            placeholder="production"
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={!!environmentError}
-            className={`${input} ${invalid(environmentError)}`}
-          />
+            onChange={(e) => setPicked(e.target.value)}
+            className="field py-[5px] font-mono"
+          >
+            {environments.map((e) => (
+              <option key={e}>{e}</option>
+            ))}
+          </select>
         </Field>
         {servers.length > 1 && (
           <Field
@@ -156,7 +157,7 @@ export function AddDatabase({
       <Footer
         submit="Add database"
         pending={create.isPending}
-        problem={v.problem([!name && "a name"], wrong)}
+        problem={v.problem([!name && "a name"], !!nameError)}
         error={create.error}
         cli={[`dock db create ${name || "<name>"}${flags}`]}
         onClose={onClose}

@@ -418,28 +418,29 @@ function Services({
     ...queries.serviceLinks(ref),
     enabled: view.services.length + view.databases.length > 1,
   });
-  if (view.services.length === 0)
-    return (
-      <p className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-soft pt-3 text-mut">
-        No services in {name} yet.
-        {canDeploy && (
-          <Button
-            small
-            primary
-            onClick={() => openCreate({ kind: "service", env: ref })}
-          >
-            New service
-          </Button>
-        )}
-        <span>
-          {canDeploy ? "or deploy a directory with" : "Deploy one with"}{" "}
-          <code className="font-mono text-fg">dock deploy -e {name}</code>
-        </span>
-      </p>
-    );
+  const empty = view.services.length === 0 && (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-soft pt-3 text-mut">
+      No services in {name} yet.
+      {canDeploy && (
+        <Button
+          small
+          primary
+          onClick={() => openCreate({ kind: "service", env: ref })}
+        >
+          New service
+        </Button>
+      )}
+      <span>
+        {canDeploy ? "or deploy a directory with" : "Deploy one with"}{" "}
+        <code className="font-mono text-fg">dock deploy -e {name}</code>
+      </span>
+    </p>
+  );
   const hidden = error instanceof ApiError && error.status === 403;
+  if (empty && databases.length === 0) return empty;
   return (
     <>
+      {empty}
       <ul>
         {services.map((s) => (
           <ServiceRow

@@ -11,6 +11,7 @@ import { ago } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { serviceState } from "../../ui/status";
 import { Spark } from "../analytics/parts";
+import { DatabaseLink } from "../databases/DatabaseLink";
 import {
   deployedAt,
   factOf,
@@ -132,7 +133,7 @@ export function ServiceRow({
 
 /**
  * A shared database an open environment is connected to, a row like a
- * service's: the whole row opens the database's page.
+ * service's: the whole row opens the database's page, for who may see it.
  */
 export function DatabaseRow({
   database: d,
@@ -141,20 +142,17 @@ export function DatabaseRow({
   database: ConnectedDatabase;
   roomy: boolean;
 }) {
-  const org = useOrg();
-  const { database, environment } = d;
   return (
     <li className={rowLook(roomy)}>
       <span className="flex min-w-0 items-center gap-[8px] pl-[14px]">
         <Icon name={kindIcon.data} size={15} />
-        <Link
-          to="/$org/$project/$environment/$service"
-          params={{ org, project: database, environment, service: database }}
+        <DatabaseLink
+          database={d}
           title={`Connected ${new Date(d.created_at).toLocaleString()}`}
           className={nameLook}
         >
           {d.name}
-        </Link>
+        </DatabaseLink>
       </span>
       <span className="truncate text-mut max-md:order-1 max-md:col-span-2 max-md:pl-[20px] max-md:text-xs">
         {d.access === "owner"
