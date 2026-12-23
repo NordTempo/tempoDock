@@ -49,3 +49,11 @@ over a fetch fixture with ten admins, a long organization name and an
 organization with no admin: every column fits, and neither the details
 nor People grow wider than their space. The title says
 `PASS: organizations` or the failed assertion.
+
+# Memory table
+
+Open `/tests/memory.html` under `pnpm dev`; no backend. It re-sorts a
+server's memory table over a few live updates, with two organizations that
+have the same project, environment and service, and a database with its
+backup helper: one row per part, and no two rows read the same. The title
+says `PASS: memory table` or the failed assertion.

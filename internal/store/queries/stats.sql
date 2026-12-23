@@ -14,13 +14,14 @@ ORDER BY environments.server_id, services.environment_id;
 -- ListStatsNames names the services ListStatsTargets lists, with their
 -- org and project, for usage events and memory breakdowns. The collector
 -- reads them only when its set of services changes; the bus has the names
--- of projects renamed since.
+-- of projects renamed since, and a changed org slug has them read again.
 -- name: ListStatsNames :many
-SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
+SELECT services.id, projects.org_id, orgs.slug AS org_slug, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
+JOIN orgs ON orgs.id = projects.org_id
 WHERE releases.status = 'active' AND releases.container_id != '' AND environments.asleep_at IS NULL;
 
 -- name: AddServerStats :exec

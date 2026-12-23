@@ -41,13 +41,20 @@ const (
 // cache), so an app's part is smaller than its usage, which counts
 // active page cache like docker stats does.
 type MemoryPart struct {
+	// ID names the part among the server's, the same in every reading.
+	ID    string      `json:"id" doc:"Unique among the server's parts, and the same in every reading"`
 	Group MemoryGroup `json:"group" enum:"apps,platform,kernel,system"`
 	// Name is an app's service, a part of Dock (BuildKit, Caddy, ...), a
 	// systemd unit or a kind of kernel memory.
 	Name string `json:"name"`
 	// Environment is project/environment, for an app's service.
 	Environment string `json:"environment,omitempty"`
-	Bytes       int64  `json:"bytes"`
+	// Org is the slug of the organization Environment is in.
+	Org string `json:"org,omitempty"`
+	// Backup: the helper that backs the service up continuously
+	// (point-in-time restore), not the service itself.
+	Backup bool  `json:"backup,omitempty" doc:"The helper that keeps the service's point-in-time backup, not the service itself"`
+	Bytes  int64 `json:"bytes"`
 }
 
 // DiskUsage is one filesystem dock uses.

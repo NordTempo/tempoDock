@@ -196,17 +196,19 @@ func (q *Queries) ListServiceStats(ctx context.Context, arg ListServiceStatsPara
 }
 
 const listStatsNames = `-- name: ListStatsNames :many
-SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
+SELECT services.id, projects.org_id, orgs.slug AS org_slug, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
+JOIN orgs ON orgs.id = projects.org_id
 WHERE releases.status = 'active' AND releases.container_id != '' AND environments.asleep_at IS NULL
 `
 
 type ListStatsNamesRow struct {
 	ID              int64
 	OrgID           int64
+	OrgSlug         string
 	ProjectID       int64
 	ProjectName     string
 	EnvironmentID   int64
@@ -217,7 +219,7 @@ type ListStatsNamesRow struct {
 // ListStatsNames names the services ListStatsTargets lists, with their
 // org and project, for usage events and memory breakdowns. The collector
 // reads them only when its set of services changes; the bus has the names
-// of projects renamed since.
+// of projects renamed since, and a changed org slug has them read again.
 func (q *Queries) ListStatsNames(ctx context.Context) ([]ListStatsNamesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listStatsNames)
 	if err != nil {
@@ -230,6 +232,7 @@ func (q *Queries) ListStatsNames(ctx context.Context) ([]ListStatsNamesRow, erro
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrgID,
+			&i.OrgSlug,
 			&i.ProjectID,
 			&i.ProjectName,
 			&i.EnvironmentID,

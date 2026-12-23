@@ -87,6 +87,7 @@ func (c *Core) RenameOrg(ctx context.Context, a Actor, req apitypes.UpdateOrgReq
 		c.audit(ctx, a, "org.rename", nil, nil, o.Slug, "renamed the organization to "+o.Name)
 	}
 	if o.Slug != old.Slug {
+		c.stats.staleNames.Store(true)
 		c.audit(ctx, a, "org.slug", nil, nil, o.Slug, fmt.Sprintf("moved the organization's address from /%s to /%s; the old one keeps working", old.Slug, o.Slug))
 	}
 	return toOrg(o, a.Scope), nil
