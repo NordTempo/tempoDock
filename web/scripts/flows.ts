@@ -160,17 +160,20 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
   },
 
   async path(page) {
-    const goes = async (service: string) => {
+    const goes = async (service: string, env = shop) => {
       const { data } = await api.GET(
         "/api/v1/projects/{project}/environments/{environment}/services/{service}/paths",
-        { params: { path: { ...shop, service } } },
+        { params: { path: { ...env, service } } },
       );
       return data?.find((p) => p.path === "/flows");
     };
     await open(page, "/acme/shop/production/web/settings");
     await page.click(button("Add path to shop.example.com"));
     await page.fill(field("Path"), "/Flows/*");
-    await page.choose({ role: "combobox", name: "Goes to" }, "api");
+    await page.choose(
+      { role: "combobox", name: "Goes to" },
+      "shop/production/api",
+    );
     await page.click(button("Add path", "Add a path to shop.example.com"));
     await until("the path goes to api", async () => !!(await goes("api")));
 
@@ -197,6 +200,29 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await until(
       "the path goes to worker",
       async () => !!(await goes("worker")),
+    );
+
+    await open(page, "/acme/shop/production/web/settings");
+    await page.click(button("shop.example.com/flows actions"));
+    await page.click(menuitem("Change /flows…"));
+    await page.choose(
+      { role: "combobox", name: "Goes to" },
+      "blog/production/ghost",
+    );
+    await page.click(button("Move /flows to ghost"));
+    const ghost = { project: "blog", environment: "production" };
+    await until(
+      "the path goes to the blog",
+      async () => !!(await goes("ghost", ghost)),
+    );
+
+    await open(page, "/acme/blog/production/ghost/settings");
+    await page.click(button("shop.example.com/flows actions"));
+    await page.click(menuitem("Remove /flows…"));
+    await page.click(button("Remove shop.example.com/flows"));
+    await until(
+      "the blog's path is gone",
+      async () => !(await goes("ghost", ghost)),
     );
   },
 

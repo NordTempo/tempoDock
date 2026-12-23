@@ -265,6 +265,11 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
       const domain = event.domain;
       if (!ref || !domain) return;
       const removed = event.message === "removed";
+      // Events leave out the names of other projects, which you may see.
+      if (!removed && domain.paths?.some((p) => p.other_project)) {
+        queryClient.invalidateQueries({ queryKey: keys.overview(ref.project) });
+        return;
+      }
       patchService(queryClient, ref, (s) => {
         const rest = s.domains.filter((d) => d.hostname !== domain.hostname);
         return { ...s, domains: removed ? rest : [...rest, domain] };

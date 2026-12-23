@@ -1,4 +1,10 @@
-import type { Domain, DomainPath, ServiceView } from "../../data/types";
+import type {
+  Domain,
+  DomainPath,
+  ProjectOverview,
+  ServiceRef,
+  ServiceView,
+} from "../../data/types";
 import { domainState, type State, serviceState } from "../../ui/status.ts";
 
 /**
@@ -28,12 +34,64 @@ export function splitAddress(text: string) {
   };
 }
 
-/** The paths of other services' domains that go to a service. */
-export const pathsTo = (services: readonly ServiceView[], service: string) =>
-  services
+/**
+ * The paths of other services' domains that go to a service, those of
+ * other projects last.
+ */
+export const pathsTo = (services: readonly ServiceView[], service: string) => [
+  ...services
+    .filter((s) => s.service.name !== service)
     .flatMap((s) => s.domains)
     .flatMap((d) => d.paths ?? [])
-    .filter((p) => p.service === service);
+    .filter((p) => !p.other_project && p.service === service),
+  ...(services.find((s) => s.service.name === service)?.paths ?? []),
+];
+
+/** Every service of some projects, for a path that goes between two. */
+export const servicesOf = (projects: readonly ProjectOverview[]) =>
+  projects.flatMap((p) => p.environments).flatMap((e) => e.services);
+
+/**
+ * The service a path of a domain in `here` goes to; undefined for one of a
+ * project you can't see.
+ */
+export function goesTo(
+  path: DomainPath,
+  here: Pick<ServiceRef, "project" | "environment">,
+): ServiceRef | undefined {
+  if (!path.other_project)
+    return {
+      project: here.project,
+      environment: here.environment,
+      service: path.service,
+    };
+  return path.project && path.environment
+    ? {
+        project: path.project,
+        environment: path.environment,
+        service: path.service,
+      }
+    : undefined;
+}
+
+/** Whether two refs are the same service. */
+export const same = (a: ServiceRef | undefined, b: ServiceRef | undefined) =>
+  !!a &&
+  !!b &&
+  a.project === b.project &&
+  a.environment === b.environment &&
+  a.service === b.service;
+
+const named = (other: boolean, service: string, project?: string) =>
+  !other ? service : project ? `${service} in ${project}` : "another project";
+
+/** The service a path goes to in words: "api", "ghost in blog". */
+export const toName = (p: DomainPath) =>
+  named(!!p.other_project, p.service, p.project);
+
+/** The service a path's domain belongs to in words, as toName. */
+export const ofName = (p: DomainPath) =>
+  named(!!p.other_project, p.domain_service, p.domain_project);
 
 /** All paths of a domain in an environment. */
 export const pathsOf = (services: readonly ServiceView[], hostname: string) =>
@@ -51,7 +109,8 @@ export const pathAbove = (path: string, paths: readonly DomainPath[]) =>
 
 /**
  * A path's one status: its domain's while that isn't live, else the state
- * of the service it goes to.
+ * of the service it goes to. One of a project you can't see says only
+ * whether it runs.
  */
 export function pathState(
   path: DomainPath,
@@ -59,7 +118,10 @@ export function pathState(
 ): State {
   if (path.domain_status !== "active")
     return domainState({ status: path.domain_status });
-  return to ? serviceState(to) : { tone: "mut", glyph: "?", label: "unknown" };
+  if (to) return serviceState(to);
+  return path.running
+    ? { tone: "ok", glyph: "●", label: "running" }
+    : { tone: "mut", glyph: "○", label: "not running" };
 }
 
 const asks: Record<DomainPath["access"], string> = {
@@ -81,8 +143,8 @@ export const ownAccess = (
 export function takenDown(domains: readonly Domain[], service: string) {
   const names = domains
     .flatMap((d) => d.paths ?? [])
-    .filter((p) => p.service !== service)
-    .map((p) => `${p.hostname}${p.path} (${p.service})`);
+    .filter((p) => p.other_project || p.service !== service)
+    .map((p) => `${p.hostname}${p.path} (${toName(p)})`);
   return names.length < 2
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;

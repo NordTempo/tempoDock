@@ -1,16 +1,24 @@
 import { type ReactNode, useState } from "react";
-import { isDatabase, listenPort, useEnvironment } from "../../data/queries";
-import type { DomainPath, EnvRef } from "../../data/types";
+import {
+  canDeploy,
+  isDatabase,
+  listenPort,
+  useEnvironment,
+  useProjectTree,
+  useSession,
+} from "../../data/queries";
+import type { DomainPath, EnvRef, ServiceRef } from "../../data/types";
 import { useMountEffect } from "../../ui/hooks";
 import { Act, Button, ErrorText } from "../../ui/kit";
 import { invalid, useValidation } from "../create/form";
 import { useSetPath } from "./pathActions";
-import { normalizePath, pathAbove } from "./paths";
+import { goesTo, normalizePath, pathAbove, same, toName } from "./paths";
 
 /**
  * Adds a path to a domain, or changes one (`path`): which service gets it
- * and whether that sees the path itself. `to` keeps the service as it is,
- * for the page of the one that gets it. A path that goes to another
+ * and whether that sees the path itself. That is a service of the domain's
+ * environment, or of another project on the same server you can deploy to.
+ * `to` keeps the service as it is, for the page of the one that gets it. A path that goes to another
  * service is moved, which the button says.
  */
 export function PathForm({
@@ -22,19 +30,24 @@ export function PathForm({
   to,
   onDone,
 }: {
+  /** The environment the domain is in. */
   env: EnvRef;
   hostname: string;
   /** The service the domain belongs to. */
   owner: string;
   paths: readonly DomainPath[];
   path?: DomainPath;
-  to?: string;
+  to?: ServiceRef;
   onDone: (saved?: DomainPath) => void;
 }) {
   const save = useSetPath();
-  const { services } = useEnvironment(env);
+  const here = useEnvironment(env);
+  const tree = useProjectTree();
+  const session = useSession();
   const [typed, setTyped] = useState(changing?.path ?? "");
-  const [picked, setPicked] = useState(changing?.service ?? "");
+  const [picked, setPicked] = useState(
+    () => (changing && goesTo(changing, env)) || undefined,
+  );
   const [stripped, setStripped] = useState<boolean>();
   const v = useValidation();
   useMountEffect(() =>
@@ -44,15 +57,42 @@ export function PathForm({
   const path = normalizePath(typed);
   const taken = paths.find((p) => p.path === path);
   const strip = stripped ?? taken?.strip_prefix ?? false;
-  const choices = services.filter(
-    ({ service: s }) =>
-      s.staged !== "create" &&
-      !isDatabase(s) &&
-      (s.name !== owner || pathAbove(path, paths)),
+  const own = here.services.filter(
+    ({ service: s }) => s.name !== owner || pathAbove(path, paths),
   );
-  const service =
-    to ?? (choices.some((c) => c.service.name === picked) ? picked : "");
-  const moves = !!taken && !!service && taken.service !== service;
+  const others = tree
+    .filter((p) => p.project.name !== env.project)
+    .flatMap((p) => p.environments)
+    .filter(
+      ({ environment: e }) =>
+        e.server === here.environment.server &&
+        canDeploy(session, { project: e.project, environment: e.name }),
+    );
+  const groups = [
+    { label: "", services: own },
+    ...others.map(({ environment: e, services }) => ({
+      label: `${e.project} / ${e.name}`,
+      services,
+    })),
+  ]
+    .map((g) => ({
+      label: g.label,
+      choices: g.services
+        .filter(({ service: s }) => s.staged !== "create" && !isDatabase(s))
+        .map(({ service: s }) => ({
+          ref: {
+            project: s.project,
+            environment: s.environment,
+            service: s.name,
+          },
+          port: listenPort(s),
+        })),
+    }))
+    .filter((g) => g.choices.length > 0);
+  const choices = groups.flatMap((g) => g.choices);
+  const target = to ?? choices.find((c) => same(c.ref, picked))?.ref;
+  const service = target?.service ?? "";
+  const moves = !!taken && !!target && !same(goesTo(taken, env), target);
   const pathError = v.required(!path, "Enter a path, like /api.");
   const serviceError = v.required(!service, "Choose a service.");
   return (
@@ -67,10 +107,11 @@ export function PathForm({
       onKeyDown={(e) => e.key === "Escape" && onDone()}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!v.check(!!path && !!service)) return;
+        if (!v.check(!!path && !!target) || !target) return;
         save.mutate(
           {
-            ref: { ...env, service },
+            ref: target,
+            domainProject: env.project,
             hostname,
             path,
             strip_prefix: strip,
@@ -98,18 +139,31 @@ export function PathForm({
           <select
             aria-label="Goes to"
             aria-invalid={!!serviceError}
-            value={service}
-            onChange={(e) => setPicked(e.target.value)}
+            value={target ? address(target) : ""}
+            onChange={(e) =>
+              setPicked(
+                choices.find((c) => address(c.ref) === e.target.value)?.ref,
+              )
+            }
             className={`field ${invalid(serviceError)}`}
           >
             <option value="" disabled>
               choose a service…
             </option>
-            {choices.map(({ service: s }) => (
-              <option key={s.name} value={s.name}>
-                {s.name} :{listenPort(s)}
-              </option>
-            ))}
+            {groups.map((g) => {
+              const options = g.choices.map((c) => (
+                <option key={c.ref.service} value={address(c.ref)}>
+                  {c.ref.service} :{c.port}
+                </option>
+              ));
+              return g.label ? (
+                <optgroup key={g.label} label={g.label}>
+                  {options}
+                </optgroup>
+              ) : (
+                options
+              );
+            })}
           </select>
         </div>
       )}
@@ -127,13 +181,20 @@ export function PathForm({
           onChange={setStripped}
         />
       )}
-      {moves && <Moving path={path} from={taken.service} to={service} />}
+      {moves && <Moving path={path} from={toName(taken)} to={service} />}
       <div className="flex flex-wrap items-center gap-2">
         <Act
           small
           primary
           type="submit"
-          cli={pathCli({ env, hostname, path, service, strip, moves })}
+          cli={pathCli({
+            to: target ?? { ...env, service: "<service>" },
+            here: env.project,
+            hostname,
+            path,
+            strip,
+            moves,
+          })}
           disabled={save.isPending}
         >
           {moves
@@ -151,23 +212,28 @@ export function PathForm({
   );
 }
 
-/** The `dock domain add` command that sends a path to a service. */
+const address = (s: ServiceRef) => `${s.project}/${s.environment}/${s.service}`;
+
+/**
+ * The `dock domain add` command that sends a path to a service, naming its
+ * project when that isn't `here`.
+ */
 export const pathCli = ({
-  env,
+  to,
+  here,
   hostname,
   path,
-  service,
   strip,
   moves,
 }: {
-  env: EnvRef;
+  to: ServiceRef;
+  here: string;
   hostname: string;
   path: string;
-  service: string;
   strip: boolean;
   moves: boolean;
 }) =>
-  `dock domain add ${hostname}${path || "/<path>"}${strip ? " --strip-prefix" : ""}${moves ? " --move" : ""} -s ${service || "<service>"} -e ${env.environment}`;
+  `dock domain add ${hostname}${path || "/<path>"}${strip ? " --strip-prefix" : ""}${moves ? " --move" : ""} -s ${to.service} -e ${to.environment}${to.project === here ? "" : ` -p ${to.project}`}`;
 
 /** Says what moving a path from one service to another does. */
 export const Moving = ({

@@ -195,6 +195,7 @@ func (s *seeder) shop() {
 func (s *seeder) blog() {
 	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "blog", Environments: []string{"production", "staging"}}, nil)
 	s.service("blog", "production", apitypes.CreateServiceRequest{Name: "ghost", Image: "ghost:5", Port: 2368})
+	s.call(http.MethodPut, svc("blog", "production", "ghost")+"/paths", apitypes.SetPathRequest{Hostname: shopHost, Path: "/blog"}, nil)
 	s.service("blog", "production", apitypes.CreateServiceRequest{Name: "mysql", Template: apitypes.TemplateMySQL})
 	s.service("blog", "staging", apitypes.CreateServiceRequest{Name: "ghost", Image: "ghost:5", Port: 2368})
 	ghost := svc("blog", "production", "ghost")
