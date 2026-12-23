@@ -475,7 +475,20 @@ const prelude = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_S
 unstale "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
 `
 
-const initRepo = `[ "$rc" = 0 ] || $R init >/dev/null
+// RepoMissing is what FindScript prints when the repository isn't there.
+const RepoMissing = "dock-repository-missing"
+
+// FindScript prints RepoMissing unless the job's repository can be opened.
+// It runs in the restic image.
+const FindScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_STORAGE:-}"
+[ "$rc" = 0 ] || echo ` + RepoMissing + `
+`
+
+// CreateScript creates the job's repository unless it exists. Two at once
+// on a new one break it, so jobs that back up go through jobrun's
+// Runner.Backup, which runs it one at a time. It runs in the restic image.
+const CreateScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_STORAGE:-}"
+[ "$rc" = 0 ] || $R init >/dev/null
 `
 
 const retention = `if ! $R forget --quiet --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY" --keep-weekly "$DOCK_KEEP_WEEKLY" --keep-monthly "$DOCK_KEEP_MONTHLY" --prune >/dev/null; then
@@ -548,7 +561,7 @@ $R backup ` + backupFlags + ` .
 	default:
 		return "", fmt.Errorf("unknown backup kind %q", kind)
 	}
-	return prelude + initRepo + run + forget + retention, nil
+	return prelude + run + forget + retention, nil
 }
 
 // Restic names of the control plane's own backups (ADR 0021).
@@ -564,7 +577,7 @@ const (
 // archive (internal/cpbackup) arrives on stdin and is stored as one file,
 // then retention runs as for services. It runs in the restic image.
 func ControlPlaneScript() string {
-	return prelude + initRepo + `$R backup ` + backupFlags + ` --stdin --stdin-filename ` + ControlPlaneFile + `
+	return prelude + `$R backup ` + backupFlags + ` --stdin --stdin-filename ` + ControlPlaneFile + `
 ` + retention
 }
 

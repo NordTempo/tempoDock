@@ -285,7 +285,7 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 		Script: script, Network: svc.Network(), Mounts: mounts,
 	}
 	spec.Env["DOCK_FORGET"] = strings.Join(forget, " ")
-	out, err := s.d.Jobs.Restic(ctx, svc.Env.ServerID, rt, repo, spec)
+	out, err := s.d.Jobs.Backup(ctx, svc.Env.ServerID, rt, repo, spec)
 	log = JobLog(spec.Env, out)
 	if err != nil {
 		return restic.Result{}, log, err

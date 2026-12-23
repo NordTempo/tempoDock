@@ -69,6 +69,45 @@ func TestIntegrationTemplateBackupRestore(t *testing.T) {
 	}
 }
 
+// First backups of a server that start at the same moment share one working
+// repository, and so do the ones after them.
+func TestIntegrationFirstBackupsAtOnce(t *testing.T) {
+	t.Parallel()
+	c := dockerHarness(t)
+	ctx := context.Background()
+	project := fmt.Sprintf("fb-%d", time.Now().UnixNano()%1_000_000)
+	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
+		t.Fatal(err)
+	}
+	refs := make([]ServiceRef, 4)
+	for i := range refs {
+		refs[i] = ServiceRef{project, "production", fmt.Sprintf("cache%d", i)}
+		if _, err := c.CreateService(ctx, testSystem, refs[i].Env(), apitypes.CreateServiceRequest{Name: refs[i].Service, Template: apitypes.TemplateRedis}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ref := range refs {
+		if r := waitRelease(t, c, ref, 1); r.Status != apitypes.ReleaseActive {
+			t.Fatalf("%s: %s %s", ref.Service, r.Status, r.Error)
+		}
+	}
+	for _, round := range []string{"first", "second"} {
+		ids := make([]int64, len(refs))
+		for i, ref := range refs {
+			run, err := c.RunBackup(ctx, testSystem, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = run.ID
+		}
+		for i, ref := range refs {
+			if run := waitBackupRun(t, c, ref, ids[i]); run.Status != apitypes.BackupSucceeded {
+				t.Errorf("%s backup of %s: %+v", round, ref.Service, run)
+			}
+		}
+	}
+}
+
 // A Postgres backup carries the server's roles: a table policy TO a role
 // made inside the server restores into a new service, where the role is
 // created (without its password) before pg_restore needs it.

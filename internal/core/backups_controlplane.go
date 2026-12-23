@@ -135,7 +135,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 		Env:    restic.ControlPlaneEnv(repo, restic.Retention{Daily: int(set.KeepDaily), Weekly: int(set.KeepWeekly), Monthly: int(set.KeepMonthly)}),
 		Script: restic.ControlPlaneScript(), Stdin: pr,
 	}
-	out, jobErr := c.jobrun.Restic(ctx, c.localID, c.rt, repo, spec)
+	out, jobErr := c.jobrun.Backup(ctx, c.localID, c.rt, repo, spec)
 	_ = pr.CloseWithError(errJobEnded)
 	if werr := <-written; werr != nil && !errors.Is(werr, errJobEnded) {
 		return restic.Result{}, fmt.Errorf("write the control plane archive: %w", werr)
