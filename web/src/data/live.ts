@@ -36,6 +36,7 @@ import { refetchedOnSettle } from "./action";
 import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
 import { signedOut } from "./mutations";
+import { orgVisit } from "./orgVisit";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
 import type {
@@ -890,12 +891,14 @@ function invalidateForData(
 
 /**
  * Keeps the cache live while the app shell is mounted. The stream carries
- * one organization's events, so it reconnects when the org changes.
+ * one organization's events, so it reconnects when the org changes, and
+ * those of an organization already left are ignored.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const org = useOrg();
+  const [visit] = useState(orgVisit);
   const recoverOnce = useEffectEvent(async () => {
     await reconcileProjectNames(queryClient, router, org);
     if (org !== currentOrg()) return;
@@ -926,6 +929,7 @@ export function useLiveUpdates() {
     `/api/v1/events${streamQuery(org, attempt)}`,
     busEvents,
     (_, event) => {
+      if (visit !== orgVisit()) return;
       if (event.type === "project_renamed" && event.project_renamed) {
         void followProjectRename(
           queryClient,

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { plural } from "../ui/format";
+import { onLeaveOrg } from "./orgVisit";
 import type { LiveEvent, ServiceRef } from "./types";
 
 // What happened while this tab was open: deploy progress lines, crashes
@@ -20,6 +21,9 @@ const CAP = 60;
 let items: FeedItem[] = [];
 const listeners = new Set<() => void>();
 let seq = 0;
+onLeaveOrg(() => {
+  items = [];
+});
 
 function push(item: Omit<FeedItem, "id">) {
   items = [{ ...item, id: String(seq++) }, ...items].slice(0, CAP);

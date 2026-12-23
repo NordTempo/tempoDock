@@ -1,4 +1,5 @@
 import { lazy, Suspense, useSyncExternalStore } from "react";
+import { onLeaveOrg } from "../data/orgVisit";
 import type { ServiceRef } from "../data/types";
 
 /**
@@ -16,6 +17,7 @@ function set(request: ConfirmRequest | null) {
   current = request;
   for (const listener of listeners) listener();
 }
+onLeaveOrg(() => set(null));
 
 /** Opens the confirm for a palette action; its code loads on first use. */
 export const openConfirm = (request: ConfirmRequest) => set(request);

@@ -1,6 +1,7 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useMatch, useRouterState } from "@tanstack/react-router";
 import { useLiveUpdates } from "../data/live";
 import { useLogout } from "../data/mutations";
+import { orgVisit } from "../data/orgVisit";
 import { useSession } from "../data/queries";
 import { HelpHost } from "../features/help/open";
 import { QueueHost } from "../features/queue/open";
@@ -28,12 +29,18 @@ import {
  * with the way back. A person whose org needs a
  * second factor (ADR 0057) or single sign-on (ADR 0058) they didn't sign
  * in with acts in none: they get their account page alone, with the way
- * back.
+ * back. Moving to another organization mounts the shell and its page
+ * afresh.
  */
 export function Shell() {
   const session = useSession();
+  const visit = useMatch({
+    from: "/_app/$org",
+    shouldThrow: false,
+    select: (m) => m.context.orgVisit,
+  });
   if (session?.kind === "user" && !session.org) return <AccountOnly />;
-  return <OrgShell />;
+  return <OrgShell key={visit ?? orgVisit()} />;
 }
 
 function OrgShell() {

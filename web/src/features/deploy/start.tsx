@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
+import { onLeaveOrg } from "../../data/orgVisit";
 import type { ServiceRef } from "../../data/types";
 import { useEventListener } from "../../ui/hooks";
 
@@ -27,6 +28,7 @@ function set(next: Open | null) {
   current = next;
   for (const listener of listeners) listener();
 }
+onLeaveOrg(() => set(null));
 
 /** Opens the Deploy window for a service; each call opens a fresh one. */
 export const openDeploy = (serviceRef: ServiceRef, start: DeployStart = {}) =>
