@@ -53,7 +53,7 @@ func checkClaims(claims []store.ListHostnameClaimsRow, org int64, host string) e
 	for _, cl := range claims {
 		switch {
 		case cl.OrgID == org:
-			return errf(apitypes.CodeHostnameTaken, "%s is already in use by a service; a hostname can belong to only one service", host)
+			return errf(apitypes.CodeHostnameTaken, "%s is already in use by a service; a hostname can belong to only one service. One of its paths can go to another: add %s/<path>", host, host)
 		case cl.VerifiedAt != nil:
 			return errf(apitypes.CodeHostnameTaken, "%s belongs to another organization, which proved it controls it; use another hostname", host)
 		}

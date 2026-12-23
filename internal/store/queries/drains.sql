@@ -45,6 +45,9 @@ INSERT INTO server_forwards (server_id, host_port, service_id, move_id, created_
 -- name: ListServerForwards :many
 SELECT * FROM server_forwards WHERE server_id = +? ORDER BY host_port;
 
+-- name: ListServiceForwards :many
+SELECT * FROM server_forwards WHERE service_id = +? ORDER BY server_id;
+
 -- name: ListServerForwardDetails :many
 -- A server's forwards with the service, environment and project they
 -- stand for and the server the environment is on now, for the console.

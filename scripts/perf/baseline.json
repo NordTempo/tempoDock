@@ -65,9 +65,9 @@
       "allocs_op": 43
     },
     "api.BenchmarkNewAPI": {
-      "ns_op": 35964013.1,
-      "bytes_op": 15957149,
-      "allocs_op": 164903
+      "ns_op": 42287981.6,
+      "bytes_op": 16532272,
+      "allocs_op": 169935
     },
     "api.BenchmarkPublicPage": {
       "ns_op": 4753,
@@ -224,11 +224,6 @@
       "bytes_op": 254500,
       "allocs_op": 3141
     },
-    "core/diagnosis.BenchmarkDiagnoseRules": {
-      "ns_op": 14543,
-      "bytes_op": 2145,
-      "allocs_op": 38
-    },
     "core.BenchmarkErrorFollowerLine": {
       "ns_op": 73.42,
       "bytes_op": 0,
@@ -258,41 +253,6 @@
       "ns_op": 447894,
       "bytes_op": 138313,
       "allocs_op": 2131
-    },
-    "core/redact.BenchmarkNew/values=20": {
-      "ns_op": 13100.6,
-      "bytes_op": 21955,
-      "allocs_op": 30
-    },
-    "core/redact.BenchmarkNew/values=20020": {
-      "ns_op": 13295030.9,
-      "bytes_op": 16325049,
-      "allocs_op": 75
-    },
-    "core/redact.BenchmarkBuildLog": {
-      "ns_op": 1310557,
-      "bytes_op": 82591,
-      "allocs_op": 6
-    },
-    "core/redact.BenchmarkLine": {
-      "ns_op": 169.2,
-      "bytes_op": 1,
-      "allocs_op": 0
-    },
-    "core/redact.BenchmarkLineValues/values=1020": {
-      "ns_op": 309.1,
-      "bytes_op": 1,
-      "allocs_op": 0
-    },
-    "core/redact.BenchmarkLineValues/values=20": {
-      "ns_op": 118.4,
-      "bytes_op": 1,
-      "allocs_op": 0
-    },
-    "core/redact.BenchmarkLineValues/values=20020": {
-      "ns_op": 309,
-      "bytes_op": 1,
-      "allocs_op": 0
     },
     "core.BenchmarkRetentionPass": {
       "ns_op": 152505,
@@ -324,6 +284,11 @@
       "bytes_op": 4121500,
       "allocs_op": 39490
     },
+    "core/diagnosis.BenchmarkDiagnoseRules": {
+      "ns_op": 14543,
+      "bytes_op": 2145,
+      "allocs_op": 38
+    },
     "core/logdrains.BenchmarkDrainEncodeHTTP": {
       "ns_op": 130109,
       "bytes_op": 0,
@@ -343,6 +308,41 @@
       "ns_op": 6.696,
       "bytes_op": 0,
       "allocs_op": 0
+    },
+    "core/redact.BenchmarkBuildLog": {
+      "ns_op": 1310557,
+      "bytes_op": 82591,
+      "allocs_op": 6
+    },
+    "core/redact.BenchmarkLine": {
+      "ns_op": 169.2,
+      "bytes_op": 1,
+      "allocs_op": 0
+    },
+    "core/redact.BenchmarkLineValues/values=1020": {
+      "ns_op": 309.1,
+      "bytes_op": 1,
+      "allocs_op": 0
+    },
+    "core/redact.BenchmarkLineValues/values=20": {
+      "ns_op": 118.4,
+      "bytes_op": 1,
+      "allocs_op": 0
+    },
+    "core/redact.BenchmarkLineValues/values=20020": {
+      "ns_op": 309,
+      "bytes_op": 1,
+      "allocs_op": 0
+    },
+    "core/redact.BenchmarkNew/values=20": {
+      "ns_op": 13100.6,
+      "bytes_op": 21955,
+      "allocs_op": 30
+    },
+    "core/redact.BenchmarkNew/values=20020": {
+      "ns_op": 13295030.9,
+      "bytes_op": 16325049,
+      "allocs_op": 75
     },
     "core/scans.BenchmarkScanBusy": {
       "ns_op": 51.2,

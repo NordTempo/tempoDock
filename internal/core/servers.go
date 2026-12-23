@@ -805,6 +805,13 @@ type serverIngress struct {
 	listener bool
 }
 
+func (i serverIngress) scheme() string {
+	if i.plainHTTP {
+		return "http://"
+	}
+	return "https://"
+}
+
 func (c *Core) ingressOf(s store.Server) serverIngress {
 	ing := c.installedIngress(s)
 	if s.ThroughTunnel && ing.mode == apitypes.IngressDirect && c.managedTunnel(s.ID) != "" {

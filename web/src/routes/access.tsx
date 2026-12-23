@@ -17,6 +17,7 @@ export const Route = createFileRoute("/access")({
     host: typeof search.host === "string" ? search.host : "",
     to: typeof search.to === "string" ? search.to : "/",
     n: typeof search.n === "string" ? search.n : undefined,
+    path: typeof search.path === "string" ? search.path : undefined,
   }),
   beforeLoad: async ({ context, location }) => {
     const session = await context.queryClient.ensureQueryData(
@@ -30,15 +31,15 @@ export const Route = createFileRoute("/access")({
 });
 
 function Access() {
-  const { host, to, n } = Route.useSearch();
+  const { host, to, n, path } = Route.useSearch();
   const session = useSession();
   const logout = useLogout();
   const grant = useQuery({
-    queryKey: ["access-grant", host, to, n],
+    queryKey: ["access-grant", host, to, n, path],
     queryFn: async ({ signal }) => {
       const grant = await body(
         api.POST("/api/v1/access/grants", {
-          body: { hostname: host, to, nonce: n },
+          body: { hostname: host, to, nonce: n, path },
           signal,
         }),
       );

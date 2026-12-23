@@ -160,17 +160,27 @@ func (q *Queries) AddTrafficPath(ctx context.Context, arg AddTrafficPathParams) 
 }
 
 const listTrafficHosts = `-- name: ListTrafficHosts :many
-SELECT domains.hostname, domains.service_id, services.environment_id, environments.server_id, environments.project_id,
+SELECT domains.hostname, CAST(0 AS BOOLEAN) AS by_path, domains.service_id, services.environment_id, environments.server_id, environments.project_id,
        projects.org_id, projects.name AS project_name, environments.name AS environment_name, services.name AS service_name
 FROM domains
 JOIN services ON services.id = domains.service_id
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
 WHERE domains.redirect_to = '' AND domains.verified_at IS NOT NULL
+UNION ALL
+SELECT domains.hostname, CAST(1 AS BOOLEAN), domain_paths.service_id, services.environment_id, environments.server_id, environments.project_id,
+       projects.org_id, projects.name, environments.name, services.name
+FROM domain_paths
+JOIN domains ON domains.id = domain_paths.domain_id
+JOIN services ON services.id = domain_paths.service_id
+JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
+WHERE domains.verified_at IS NOT NULL
 `
 
 type ListTrafficHostsRow struct {
 	Hostname        string
+	ByPath          bool
 	ServiceID       int64
 	EnvironmentID   int64
 	ServerID        int64
@@ -196,6 +206,7 @@ func (q *Queries) ListTrafficHosts(ctx context.Context) ([]ListTrafficHostsRow, 
 		var i ListTrafficHostsRow
 		if err := rows.Scan(
 			&i.Hostname,
+			&i.ByPath,
 			&i.ServiceID,
 			&i.EnvironmentID,
 			&i.ServerID,

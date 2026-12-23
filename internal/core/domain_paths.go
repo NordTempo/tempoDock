@@ -1,0 +1,356 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+// Paths on a domain (ADR 2026-12-23-paths-on-a-domain). A domain belongs
+// to one service, which gets every request but those under a path that
+// goes to another: example.com/api to api, the rest to web. The path
+// belongs to the service that gets it, is protected as that service is
+// (as the domain's when it has no protection of its own), and counts for
+// it in the numbers. A path whose service doesn't run answers 503; it
+// never falls through to the domain's.
+
+const maxDomainPaths = 100
+
+// ListPaths returns the paths of other services' domains that go to a
+// service.
+func (c *Core) ListPaths(ctx context.Context, a Actor, ref ServiceRef) ([]apitypes.DomainPath, error) {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "listing domains")
+	if err != nil {
+		return nil, err
+	}
+	rows, ing, err := c.pathsOf(ctx, ss)
+	if err != nil {
+		return nil, err
+	}
+	out := []apitypes.DomainPath{}
+	for _, r := range rows {
+		if r.ServiceID == ss.svc.ID {
+			out = append(out, toDomainPath(r, ing))
+		}
+	}
+	return out, nil
+}
+
+func (c *Core) pathsOf(ctx context.Context, ss svcScope) ([]store.ListProjectDomainPathsRow, serverIngress, error) {
+	rows, err := c.store.ListProjectDomainPaths(ctx, ss.project.ID)
+	if err != nil {
+		return nil, serverIngress{}, err
+	}
+	ing, err := c.envIngress(ctx, ss.envScope)
+	return rows, ing, err
+}
+
+// withPaths sets the paths of doms, domains of ss.
+func (c *Core) withPaths(ctx context.Context, ss svcScope, doms []apitypes.Domain) error {
+	rows, ing, err := c.pathsOf(ctx, ss)
+	if err != nil {
+		return err
+	}
+	for i := range doms {
+		for _, r := range rows {
+			if r.DomainServiceID == ss.svc.ID && r.Hostname == doms[i].Hostname {
+				doms[i].Paths = append(doms[i].Paths, toDomainPath(r, ing))
+			}
+		}
+	}
+	return nil
+}
+
+func toDomainPath(r store.ListProjectDomainPathsRow, ing serverIngress) apitypes.DomainPath {
+	return apitypes.DomainPath{
+		Hostname: r.Hostname, Path: r.Path, URL: ing.scheme() + r.Hostname + r.Path, Service: r.ServiceName, StripPrefix: r.StripPrefix, Running: r.Running,
+		DomainService: r.DomainServiceName, DomainStatus: apitypes.DomainStatus(r.DomainStatus), Access: apitypes.AccessMode(r.AccessMode), CreatedAt: r.CreatedAt,
+	}
+}
+
+// SetPath sends a path of a domain, with everything under it, to a
+// service: example.com/api to api. The domain is another service's in the
+// same environment. A path that goes to another service already is
+// refused, unless req.Move takes it from that one. A service that never
+// had a published port is deployed again to get one.
+func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPathRequest) (apitypes.PathChange, error) {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "adding a domain")
+	if err != nil {
+		return apitypes.PathChange{}, err
+	}
+	if ss.svc.ArchivedAt != nil {
+		return apitypes.PathChange{}, invalid("service %s is archived", ss)
+	}
+	path, err := node.NormalizePath(req.Path)
+	if err != nil {
+		return apitypes.PathChange{}, invalid("%v", err)
+	}
+	owner, d, err := c.pathDomain(ctx, ss, req.Hostname)
+	if err != nil {
+		return apitypes.PathChange{}, err
+	}
+	forwards, err := c.store.ListServiceForwards(ctx, owner.svc.ID)
+	if err != nil {
+		return apitypes.PathChange{}, err
+	}
+	if err := c.pathsSupported(ss.env.ServerID); err != nil {
+		return apitypes.PathChange{}, err
+	}
+	for _, f := range forwards {
+		if err := c.pathsSupported(f.ServerID); err != nil {
+			return apitypes.PathChange{}, fmt.Errorf("%s still comes in through a server it moved away from: %w", d.Hostname, err)
+		}
+	}
+	var from string
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		rows, err := q.ListProjectDomainPaths(ctx, ss.project.ID)
+		if err != nil {
+			return err
+		}
+		n, exists := 0, false
+		for _, r := range rows {
+			if r.Hostname != d.Hostname || r.DomainServiceID != d.ServiceID {
+				continue
+			}
+			n++
+			if r.Path != path {
+				continue
+			}
+			if exists = true; r.ServiceID == ss.svc.ID {
+				continue
+			}
+			if !req.Move {
+				return errf(apitypes.CodeHostnameTaken, "%s%s goes to %s already; move it to %s (--move), or use another path", d.Hostname, path, r.ServiceName, ss.svc.Name)
+			}
+			from = r.ServiceName
+		}
+		if n >= maxDomainPaths && !exists {
+			return conflict("%s has %d paths already, the most it may have", d.Hostname, maxDomainPaths)
+		}
+		if err := c.forwardPath(ctx, q, ss.svc.ID, forwards); err != nil {
+			return err
+		}
+		return q.SaveDomainPath(ctx, store.SaveDomainPathParams{DomainID: d.ID, Path: path, ServiceID: ss.svc.ID, StripPrefix: req.StripPrefix, CreatedAt: now()})
+	})
+	if err != nil {
+		return apitypes.PathChange{}, err
+	}
+	summary := fmt.Sprintf("sent %s%s to %s", d.Hostname, path, ss.svc.Name)
+	if from != "" {
+		summary = fmt.Sprintf("moved %s%s from %s to %s", d.Hostname, path, from, ss.svc.Name)
+	}
+	c.audit(ctx, a, "domain.path", &ss.project, &ss.env, ss.String(), summary)
+	for _, f := range forwards {
+		c.ensureForwards(ctx, f.ServerID)
+	}
+	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
+	var out apitypes.PathChange
+	if out.Release, err = c.routeNew(ctx, a, ss, true); err != nil {
+		return out, err
+	}
+	paths, err := c.publishPaths(ctx, owner, d.Hostname)
+	if i := slices.IndexFunc(paths, func(p apitypes.DomainPath) bool { return p.Path == path }); i >= 0 {
+		out.Path = paths[i]
+	}
+	return out, err
+}
+
+// RemovePath ends a path that goes to a service: its requests go where a
+// shorter path of the domain sends them, or to the domain's own service.
+func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname, path string) error {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "removing a domain")
+	if err != nil {
+		return err
+	}
+	if path, err = node.NormalizePath(path); err != nil {
+		return invalid("%v", err)
+	}
+	owner, d, err := c.pathDomain(ctx, ss, hostname)
+	if err != nil {
+		return err
+	}
+	n, err := c.store.DeleteDomainPath(ctx, store.DeleteDomainPathParams{DomainID: d.ID, Path: path, ServiceID: ss.svc.ID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return notFound("%s%s doesn't go to %s", d.Hostname, path, ss)
+	}
+	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
+	paths, err := c.publishPaths(ctx, owner, d.Hostname)
+	next, longest := owner.svc.Name, 0
+	for _, p := range paths {
+		if strings.HasPrefix(path, p.Path+"/") && len(p.Path) > longest {
+			next, longest = p.Service, len(p.Path)
+		}
+	}
+	c.audit(ctx, a, "domain.path_remove", &ss.project, &ss.env, ss.String(), fmt.Sprintf("removed %s%s, which goes to %s now", d.Hostname, path, next))
+	return err
+}
+
+// forwardPath has the servers that forward a domain's service since it
+// moved away forward one that gets a path of the domain too.
+func (c *Core) forwardPath(ctx context.Context, q *store.Queries, serviceID int64, domain []store.ServerForward) error {
+	if len(domain) == 0 {
+		return nil
+	}
+	have, err := q.ListServiceForwardServers(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, f := range domain {
+		if slices.Contains(have, f.ServerID) {
+			continue
+		}
+		port, err := c.allocateHostPort(ctx, q, f.ServerID)
+		if err != nil {
+			return err
+		}
+		if err := q.CreateServerForward(ctx, store.CreateServerForwardParams{ServerID: f.ServerID, HostPort: port, ServiceID: serviceID, MoveID: f.MoveID, CreatedAt: now()}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pathDomain is the domain a path of hostname to ss is on, and the
+// service it belongs to.
+func (c *Core) pathDomain(ctx context.Context, ss svcScope, hostname string) (svcScope, store.Domain, error) {
+	host, err := normalizeDomain(hostname)
+	if err != nil {
+		return svcScope{}, store.Domain{}, err
+	}
+	if _, wild := wildcardParent(host); wild {
+		return svcScope{}, store.Domain{}, invalid("a wildcard domain has no paths; add the hostname the path is on first")
+	}
+	of, err := c.store.DomainScope(ctx, store.DomainScopeParams{Hostname: host, OrgID: ss.project.OrgID})
+	switch {
+	case store.IsNotFound(err):
+		return svcScope{}, store.Domain{}, notFound("%s is not a domain in Dock; add it to the service that gets everything else on it first", host)
+	case err != nil:
+		return svcScope{}, store.Domain{}, err
+	case of.EnvironmentID != ss.env.ID:
+		return svcScope{}, store.Domain{}, invalid("%s isn't a domain of %s; a path goes to a service in the environment of its domain", host, ss.envScope)
+	case of.RedirectTo != "":
+		return svcScope{}, store.Domain{}, invalid("%s redirects to %s, so it has no paths; add the path to %s", host, of.RedirectTo, of.RedirectTo)
+	}
+	owner, err := c.scopeOf(ctx, of.ServiceID)
+	if err != nil {
+		return svcScope{}, store.Domain{}, err
+	}
+	d, err := c.store.GetServiceDomain(ctx, store.GetServiceDomainParams{Hostname: host, ServiceID: of.ServiceID})
+	return owner, d, err
+}
+
+func (c *Core) pathsSupported(serverID int64) error {
+	if serverID == c.localID || c.nodes == nil || c.nodes.State(serverID).Hello.Protocol >= remote.PathProtocol {
+		return nil
+	}
+	return invalid("the server runs an older dock, or hasn't connected yet, and can't send a path to another service; a platform operator has to update it")
+}
+
+// publishPaths tells open pages about the paths of owner's domain, and
+// returns them.
+func (c *Core) publishPaths(ctx context.Context, owner svcScope, hostname string) ([]apitypes.DomainPath, error) {
+	doms, err := c.domainsOf(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(doms, func(d apitypes.Domain) bool { return d.Hostname == hostname })
+	if i < 0 {
+		return nil, nil
+	}
+	c.publish(owner, apitypes.Event{Type: apitypes.EventDomain, Domain: &doms[i]})
+	return doms[i].Paths, nil
+}
+
+// accessOwner is the service whose protection a visitor of d signs in to,
+// and the path in front of its sign-in callback: d's own service, or for
+// a path of d the one it goes to, if that has a protection of its own.
+func (c *Core) accessOwner(ctx context.Context, d store.Domain, path string) (service int64, prefix string, err error) {
+	if path == "" {
+		return d.ServiceID, "", nil
+	}
+	id, err := c.store.GetPathOfHostname(ctx, store.GetPathOfHostnameParams{Hostname: d.Hostname, Path: path})
+	if store.IsNotFound(err) {
+		return 0, "", notFound("%s%s doesn't go to another service any more; open it again", d.Hostname, path)
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	switch _, err := c.store.GetServiceAccess(ctx, id); {
+	case store.IsNotFound(err):
+		return d.ServiceID, path, nil
+	case err != nil:
+		return 0, "", err
+	}
+	return id, path, nil
+}
+
+// pathRow is a path to route: the service it goes to, and the routed row
+// of the domain it is on.
+type pathRow struct {
+	owner store.ListRoutableDomainsRow
+	to    store.ListRoutableDomainsRow
+	path  string
+	strip bool
+}
+
+// routablePaths are the paths of the domains in rows, which a server
+// routes. It adds the services that moved away from it to held.
+func (c *Core) routablePaths(ctx context.Context, serverID int64, rows []store.ListRoutableDomainsRow, held map[int64]bool) ([]pathRow, error) {
+	paths, err := c.store.ListRoutablePaths(ctx, serverID)
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	owners := make(map[string]store.ListRoutableDomainsRow, len(rows))
+	for _, d := range rows {
+		owners[d.Hostname] = d
+	}
+	var out []pathRow
+	for _, p := range paths {
+		owner, ok := owners[p.Hostname]
+		if !ok {
+			continue
+		}
+		if p.Forwarded && p.HostPort != 0 {
+			held[p.ServiceID] = true
+		}
+		out = append(out, pathRow{owner: owner, path: p.Path, strip: p.StripPrefix, to: store.ListRoutableDomainsRow{
+			Hostname: p.Hostname, ServiceID: p.ServiceID, ServiceName: p.ServiceName, Stopped: p.Stopped,
+			EnvironmentID: p.EnvironmentID, ProjectID: p.ProjectID, OrgID: p.OrgID, Asleep: p.Asleep, Sleepable: p.Sleepable,
+			HostPort: p.HostPort, ReleaseID: p.ReleaseID, SecurityHeaders: p.SecurityHeaders,
+			AccessMode: p.AccessMode, AccessUsername: p.AccessUsername, AccessPasswordHash: p.AccessPasswordHash, AccessKey: p.AccessKey,
+		}})
+	}
+	return out, nil
+}
+
+// path is the route of a path. It always is one: a path that can't be
+// served says so instead of going to the domain's own service.
+func (b routeBuilder) path(p pathRow, tunnelOnly bool) node.Route {
+	d := b.live(p.to)
+	if d.HostPort == 0 || d.ReleaseID == 0 {
+		d.Stopped = true
+	}
+	acc, err := b.c.routeAccess(d)
+	if acc == nil && err == nil {
+		acc, err = b.c.routeAccess(p.owner)
+	} else if acc != nil && !acc.Login() {
+		acc.Realm = d.ServiceName
+	}
+	if err != nil {
+		b.c.log.Error("path left out of routing", "domain", d.Hostname, "path", p.path, "err", err)
+		d.Stopped, acc = true, nil
+	}
+	r := b.service(d, acc, tunnelOnly)
+	r.Hostnames, r.Path, r.StripPath = []string{d.Hostname}, p.path, p.strip && !d.Stopped
+	b.count(&r, d.Hostname, p.owner.ServiceID, d)
+	return r
+}

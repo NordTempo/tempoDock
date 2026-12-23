@@ -835,6 +835,17 @@ func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its paths come along to each of them.
+	api := p.createService("staging", "api", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
+	p.deploy(api, "app:1")
+	first, err := p.store.ListDomainsByService(p.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := first[slices.IndexFunc(first, func(d store.Domain) bool { return d.Generated })].Hostname
+	if _, err := p.c.SetPath(p.ctx, testSystem, api, apitypes.SetPathRequest{Hostname: host, Path: "/api", StripPrefix: true}); err != nil {
+		t.Fatal(err)
+	}
 	generated := func() []string {
 		t.Helper()
 		doms, err := p.store.ListDomainsByService(p.ctx, ss.svc.ID)
@@ -881,6 +892,10 @@ func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 		}
 		if !slices.Equal(got, both) {
 			t.Fatalf("after move %d (to %s): generated domains %v, want %v", i+1, to, got, both)
+		}
+		paths, err := p.c.ListPaths(p.ctx, testSystem, api)
+		if err != nil || len(paths) != 2 || !paths[0].StripPrefix || !paths[1].StripPrefix || paths[0].Hostname == paths[1].Hostname {
+			t.Errorf("after move %d: api's paths = %+v, %v", i+1, paths, err)
 		}
 		if notes := strings.Join(m.Notes, "\n"); strings.Contains(notes, "point the DNS of web-shop-staging") {
 			t.Errorf("move %d asks to repoint a generated domain: %s", i+1, notes)

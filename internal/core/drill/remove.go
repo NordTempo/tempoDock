@@ -64,6 +64,7 @@ var deletes = []struct{ table, where string }{
 	{"sensitive_columns", `service_id = +?1`},
 	{"sensitive_keys", `service_id = +?1`},
 	{"staged_domains", `service_id = +?1`},
+	{"domain_paths", `service_id = +?1 OR domain_id IN (SELECT id FROM domains WHERE service_id = +?1)`},
 	{"domains", `service_id = +?1`},
 	{"git_connections", `service_id = +?1`},
 	{"ensure_running", `service_id = +?1`},

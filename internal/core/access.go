@@ -166,7 +166,8 @@ func (c *Core) loginSupported(serverID int64) error {
 // nonce hash the domain's server sent along, the grant works only in the
 // browser that server sent (access.SignBound). The caller
 // needs read access to the service's environment, in its org whichever
-// org they are acting in.
+// org they are acting in. With req.Path it is the service that path goes
+// to, or the domain's own when that one has no protection (accessOwner).
 func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGrantRequest) (apitypes.AccessGrant, error) {
 
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.Hostname)), ".")
@@ -184,7 +185,11 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 	if err != nil {
 		return apitypes.AccessGrant{}, err
 	}
-	ss, err := c.scopeOf(ctx, d.ServiceID)
+	owner, path, err := c.accessOwner(ctx, d, req.Path)
+	if err != nil {
+		return apitypes.AccessGrant{}, err
+	}
+	ss, err := c.scopeOf(ctx, owner)
 	if err != nil {
 		return apitypes.AccessGrant{}, err
 	}
@@ -227,7 +232,7 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 	q := url.Values{"grant": {grant}, "to": {access.LocalPath(req.To)}}
 	return apitypes.AccessGrant{
 
-		URL:      strings.TrimSuffix(c.toDomain(ss, d, nil, ing).URL, d.Hostname) + host + access.CallbackPath + "?" + q.Encode(),
+		URL:      strings.TrimSuffix(c.toDomain(ss, d, nil, ing).URL, d.Hostname) + host + path + access.CallbackPath + "?" + q.Encode(),
 		Hostname: host, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 	}, nil
 }

@@ -151,6 +151,8 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "dns.connection_update": ["update DNS connection", "updated DNS connection"],
   "domain.add": ["add domain", "added a domain to"],
   "domain.lost": ["lose domain", "lost a domain of"],
+  "domain.path": ["send path", "sent a path to"],
+  "domain.path_remove": ["remove path", "removed a path from"],
   "domain.remove": ["remove domain", "removed a domain from"],
   "domain.verify": ["verify domain", "verified a domain of"],
   "environment.clone": ["clone environment", "cloned an environment into"],

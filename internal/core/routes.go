@@ -23,7 +23,8 @@ import (
 // is off, the script added to their pages (ADR 0106), and the active
 // release's security headers (ADR 0107); services that moved away are
 // forwarded with their domains, except generated ones under another
-// server's base (ADR 0063); redirect domains redirect, and
+// server's base (ADR 0063); a domain's paths go to their own services
+// (domain_paths.go); redirect domains redirect, and
 // those of a stopped service answer 503 saying so (ADR 0050), uncounted
 // (2026-12-17-dock-answers-are-not-traffic.md). Those of an
 // asleep environment ask the wake check first, and in environments that
@@ -87,13 +88,6 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	// pages get the script from Caddy (ADR 0106), and its crawler rules
 	// (ADR 0123). A service this server forwards since it moved away
 	// keeps its crawler rules here, but is counted where it runs.
-	type countedSite struct {
-		id        int64
-		script    bool
-		downloads []string
-		crawlers  bots.Rules
-		forwarded bool
-	}
 	siteOf := make(map[int64]countedSite, len(counted))
 	if len(counted) > 0 {
 		defaults, err := c.sites.Defaults(ctx)
@@ -111,10 +105,19 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			siteOf[*s.ServiceID] = countedSite{s.SiteID, sites.AddsScript(set), *set.Downloads, sites.CrawlerRules(set), s.Forwarded}
 		}
 	}
-	traced, err := c.edgeTraced(ctx, rows, override)
+	paths, err := c.routablePaths(ctx, serverID, rows, held)
 	if err != nil {
 		return err
 	}
+	all := slices.Clone(rows)
+	for _, p := range paths {
+		all = append(all, p.to)
+	}
+	traced, err := c.edgeTraced(ctx, all, override)
+	if err != nil {
+		return err
+	}
+	b := routeBuilder{c: c, override: override, held: held, holdPorts: holdPorts, sites: siteOf, traced: traced}
 	routes := []node.Route{}
 
 	type svcRoute struct {
@@ -124,52 +127,33 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	bySvc := map[svcRoute]int{}
 	for _, d := range rows {
 		tunnelOnly := viaTunnel[d.Hostname]
-		port, release, stopped, asleep, headers := d.HostPort, d.ReleaseID, d.Stopped, d.Asleep, d.SecurityHeaders
-		if o, ok := override[d.ServiceID]; ok {
-
-			port, release, stopped, asleep, headers = o.port, o.release, false, false, o.headers
-		}
-		switch {
-		case d.RedirectTo != "":
+		if d.RedirectTo != "" {
 			routes = append(routes, node.Route{Hostnames: []string{d.Hostname}, RedirectTo: d.RedirectTo, TunnelOnly: tunnelOnly})
-		case port == 0:
-
-		default:
-			key := svcRoute{d.ServiceID, tunnelOnly}
-			i, ok := bySvc[key]
-			if !ok {
-				acc, err := c.routeAccess(d)
-				if err != nil {
-
-					c.log.Error("service left out of routing", "domain", d.Hostname, "err", err)
-					continue
-				}
-				i = len(routes)
-				bySvc[key] = i
-				if p, ok := holdPorts[d.ServiceID]; ok && held[d.ServiceID] {
-
-					port = p
-				}
-				routes = append(routes, node.Route{Upstream: fmt.Sprintf("127.0.0.1:%d", port), Key: routeKey(d.ServiceID), Access: acc, Traffic: !stopped, TunnelOnly: tunnelOnly, Hold: held[d.ServiceID], QuietProbes: d.Sleepable,
-					SecurityHeaders: headers})
-				routes[i].Trace = traced[d.ServiceID]
-				switch {
-				case stopped:
-					routes[i].Stopped = d.ServiceName
-				case asleep && !held[d.ServiceID]:
-					routes[i].Wake = strconv.FormatInt(d.EnvironmentID, 10)
-				}
-			}
-			r := &routes[i]
-			r.Hostnames = append(r.Hostnames, d.Hostname)
-
-			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
-				if !site.forwarded {
-					addAnalyticsHost(r, d.Hostname, node.AnalyticsHosts{Tag: fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), Script: site.script, Downloads: site.downloads})
-				}
-				r.Crawlers = site.crawlers
-			}
+			continue
 		}
+		d = b.live(d)
+		if d.HostPort == 0 {
+			continue
+		}
+		key := svcRoute{d.ServiceID, tunnelOnly}
+		i, ok := bySvc[key]
+		if !ok {
+			acc, err := c.routeAccess(d)
+			if err != nil {
+
+				c.log.Error("service left out of routing", "domain", d.Hostname, "err", err)
+				continue
+			}
+			i = len(routes)
+			bySvc[key] = i
+			routes = append(routes, b.service(d, acc, tunnelOnly))
+		}
+		r := &routes[i]
+		r.Hostnames = append(r.Hostnames, d.Hostname)
+		b.count(r, d.Hostname, d.ServiceID, d)
+	}
+	for _, p := range paths {
+		routes = append(routes, b.path(p, viaTunnel[p.owner.Hostname]))
 	}
 	wild, err := c.serverCertificates(ctx, serverID)
 	if err != nil {
@@ -234,6 +218,63 @@ func (c *Core) tunnelOnlyHosts(ctx context.Context, serverID int64) (map[string]
 	return hosts, nil
 }
 
+type countedSite struct {
+	id        int64
+	script    bool
+	downloads []string
+	crawlers  bots.Rules
+	forwarded bool
+}
+
+// routeBuilder makes the routes of a server's services from what
+// applyRoutesLocked read about all of them.
+type routeBuilder struct {
+	c         *Core
+	override  map[int64]routeOverride
+	held      map[int64]bool
+	holdPorts map[int64]int64
+	sites     map[int64]countedSite
+	traced    map[int64]string
+}
+
+// live is d with the release its service switches to, when it does.
+func (b routeBuilder) live(d store.ListRoutableDomainsRow) store.ListRoutableDomainsRow {
+	if o, ok := b.override[d.ServiceID]; ok {
+		d.HostPort, d.ReleaseID, d.Stopped, d.Asleep, d.SecurityHeaders = o.port, o.release, false, false, o.headers
+	}
+	return d
+}
+
+// service is the route to d's service, without hostnames yet.
+func (b routeBuilder) service(d store.ListRoutableDomainsRow, acc *node.Access, tunnelOnly bool) node.Route {
+	held, port := b.held[d.ServiceID], d.HostPort
+	if p, ok := b.holdPorts[d.ServiceID]; ok && held {
+		port = p
+	}
+	r := node.Route{Upstream: fmt.Sprintf("127.0.0.1:%d", port), Key: routeKey(d.ServiceID), Access: acc, Traffic: !d.Stopped, TunnelOnly: tunnelOnly, Hold: held, QuietProbes: d.Sleepable,
+		SecurityHeaders: d.SecurityHeaders, Trace: b.traced[d.ServiceID]}
+	switch {
+	case d.Stopped:
+		r.Stopped = d.ServiceName
+	case d.Asleep && !held:
+		r.Wake = strconv.FormatInt(d.EnvironmentID, 10)
+	}
+	return r
+}
+
+// count has r's requests on hostname collect analytics for the site of
+// the service the hostname belongs to, and follow its crawler rules.
+func (b routeBuilder) count(r *node.Route, hostname string, of int64, d store.ListRoutableDomainsRow) {
+	site, ok := b.sites[of]
+	if !ok || d.Stopped {
+		return
+	}
+	if !site.forwarded {
+		addAnalyticsHost(r, hostname, node.AnalyticsHosts{Tag: fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, d.ReleaseID), Script: site.script, Downloads: site.downloads})
+	}
+	r.Crawlers = site.crawlers
+}
+
 func addAnalyticsHost(r *node.Route, hostname string, group node.AnalyticsHosts) {
 	for i := range r.Analytics {
 		if r.Analytics[i].Tag == group.Tag {
@@ -245,7 +286,9 @@ func addAnalyticsHost(r *node.Route, hostname string, group node.AnalyticsHosts)
 	r.Analytics = append(r.Analytics, group)
 }
 
-func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int64) {
+// applyRoutesOf applies the routes of the servers in on, and of those that
+// still forward one of services since it moved away.
+func (c *Core) applyRoutesOf(ctx context.Context, on []int64, services ...int64) {
 	servers := slices.Clone(on)
 	for _, id := range services {
 		fwd, err := c.store.ListServiceForwardServers(ctx, id)
@@ -258,7 +301,7 @@ func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int6
 	slices.Sort(servers)
 	for _, srv := range slices.Compact(servers) {
 		if err := c.applyRoutes(ctx, srv); err != nil {
-			c.log.Error("apply routes after changing sites", "server", srv, "err", err)
+			c.log.Error("apply routes", "server", srv, "err", err)
 		}
 	}
 }

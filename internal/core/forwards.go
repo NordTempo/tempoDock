@@ -3,10 +3,12 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -352,4 +354,184 @@ func closeWrite(conn net.Conn) {
 		return
 	}
 	_ = conn.Close()
+}
+
+// moveDomains follows a moved environment's domains. A service keeps one
+// generated domain per server that can serve it (ADR 0063): the one under
+// the base domain of the server it is on now, made if it has none there,
+// and one under the base of each server that still forwards it; the
+// clean-up removes any other (pruneGeneratedDomains). On a tunnel
+// target, one it kept gets a record to the tunnel (routeGeneratedDomains),
+// and one it makes gets it from GenerateDomain. The other domains
+// that Dock doesn't route through Cloudflare are listed with the DNS
+// records they need now.
+func (c *Core) moveDomains(ctx context.Context, es envScope, from, to store.Server) ([]string, error) {
+	doms, err := c.store.ListEnvironmentDomains(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	fromBase, toIng := c.ingressOf(from).baseDomain, c.ingressOf(to)
+	toBase := toIng.baseDomain
+	a := System.InOrg(es.project.OrgID)
+
+	paths, err := c.store.ListProjectDomainPaths(ctx, es.project.ID)
+	if err != nil {
+		return nil, err
+	}
+	uses, hasTo := map[int64]bool{}, map[int64]bool{}
+	for _, d := range doms {
+		if d.Generated {
+			uses[d.ServiceID] = true
+			hasTo[d.ServiceID] = hasTo[d.ServiceID] || underBase(d.Hostname, toBase)
+		}
+	}
+	var notes, dns []string
+	if toIng.mode == apitypes.IngressCloudflareTunnel {
+
+		if _, err := c.routeGeneratedDomains(ctx, to); err != nil {
+			return nil, err
+		}
+	}
+	for _, svc := range svcs {
+		if svc.ArchivedAt != nil || !uses[svc.ID] {
+			continue
+		}
+		var made string
+		switch {
+		case hasTo[svc.ID]:
+		case toBase == "":
+			made = fmt.Sprintf("server %s has no base domain, so %s got no generated domain there", to.Name, svc.Name)
+		default:
+			ref := ServiceRef{es.project.Name, es.env.Name, svc.Name}
+			if ch, err := c.GenerateDomain(ctx, a, ref); err != nil {
+				made = fmt.Sprintf("%s's generated domain on %s couldn't be made: %v", svc.Name, to.Name, err)
+			} else {
+				made = fmt.Sprintf("%s serves %s's generated domain %s", to.Name, svc.Name, ch.Domain.Hostname)
+			}
+		}
+		if err := c.copyGeneratedPaths(ctx, svc.ID, toBase, paths); err != nil {
+			return nil, err
+		}
+		pruned, err := c.pruneGeneratedDomains(ctx, es, svc)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, pruned...)
+		if made != "" {
+			notes = append(notes, made)
+		}
+	}
+	if len(paths) > 0 {
+		if err := c.applyRoutes(ctx, to.ID); err != nil {
+			c.log.Warn("apply the routes of paths after a move", "server", to.ID, "err", err)
+		}
+	}
+	for _, d := range doms {
+		if d.Generated {
+			if fromBase != toBase && underBase(d.Hostname, fromBase) {
+				notes = append(notes, fmt.Sprintf("generated domain %s works while server %s forwards it", d.Hostname, from.Name))
+			}
+			continue
+		}
+		if _, err := c.store.GetCloudflareRecord(ctx, d.Hostname); err == nil {
+			continue
+		} else if !store.IsNotFound(err) {
+			return nil, err
+		}
+		dns = append(dns, d.Hostname)
+	}
+	if len(dns) > 0 {
+		var records []string
+		if toIng.mode == apitypes.IngressCloudflareTunnel {
+			if toIng.tunnel != "" {
+				records = append(records, "CNAME "+toIng.tunnel)
+			}
+		} else {
+			for _, ip := range toIng.publicIPs {
+				records = append(records, ipRecordType(ip)+" "+ip)
+			}
+		}
+		where := "server " + to.Name
+		if len(records) > 0 {
+			where = strings.Join(records, " or ")
+		}
+		notes = append(notes, fmt.Sprintf("point the DNS of %s at %s: until then server %s forwards them, so they keep working while it is there", strings.Join(dns, ", "), where, from.Name))
+	}
+	return notes, nil
+}
+
+// copyGeneratedPaths gives a service's generated domain under base the
+// paths its other generated ones have among paths.
+func (c *Core) copyGeneratedPaths(ctx context.Context, serviceID int64, base string, paths []store.ListProjectDomainPathsRow) error {
+	doms, err := c.store.ListDomainsByService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	generated := func(host string) (store.Domain, bool) {
+		i := slices.IndexFunc(doms, func(d store.Domain) bool { return d.Generated && d.Hostname == host })
+		if i < 0 {
+			return store.Domain{}, false
+		}
+		return doms[i], true
+	}
+	for _, to := range doms {
+		if !to.Generated || !underBase(to.Hostname, base) {
+			continue
+		}
+		for _, p := range paths {
+			if from, ok := generated(p.Hostname); !ok || from.ID == to.ID {
+				continue
+			}
+			if err := c.store.SaveDomainPath(ctx, store.SaveDomainPathParams{DomainID: to.ID, Path: p.Path, ServiceID: p.ServiceID, StripPrefix: p.StripPrefix, CreatedAt: now()}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func underBase(host, base string) bool {
+	label, ok := strings.CutSuffix(host, "."+base)
+
+	return base != "" && ok && label != "" && !strings.Contains(label, ".")
+}
+
+// pruneGeneratedDomains removes a service's generated domains that no
+// server serves any more: the ones under neither the base domain of the
+// server its environment is on, nor that of a server still forwarding it
+// (ADR 0063). It returns what it removed, as notes.
+func (c *Core) pruneGeneratedDomains(ctx context.Context, es envScope, svc store.Service) ([]string, error) {
+	doms, err := c.store.ListDomainsByService(ctx, svc.ID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := c.store.ListServiceForwardServers(ctx, svc.ID)
+	if err != nil {
+		return nil, err
+	}
+	var bases []string
+	for _, id := range append(ids, es.env.ServerID) {
+		srv, err := c.store.GetServer(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		bases = append(bases, c.ingressOf(srv).baseDomain)
+	}
+	var notes []string
+	for _, d := range doms {
+		if !d.Generated || slices.ContainsFunc(bases, func(b string) bool { return underBase(d.Hostname, b) }) {
+			continue
+		}
+		ref := ServiceRef{es.project.Name, es.env.Name, svc.Name}
+		if err := c.RemoveDomain(ctx, System.InOrg(es.project.OrgID), ref, d.Hostname); err != nil {
+			notes = append(notes, fmt.Sprintf("generated domain %s, which no server serves any more, couldn't be removed: %v", d.Hostname, err))
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("removed generated domain %s: no server serves it any more", d.Hostname))
+	}
+	return notes, nil
 }
