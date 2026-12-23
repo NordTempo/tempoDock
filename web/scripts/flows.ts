@@ -219,6 +219,34 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await until("it is off the list", async () => !(await listed()));
   },
 
+  async "server-orgs"(page) {
+    const { data: servers } = await api.GET("/api/v1/servers");
+    const server = servers?.[0]?.name;
+    if (!server) throw new Error("the seed has no server");
+    const allowed = async () => {
+      const { data } = await api.GET("/api/v1/servers");
+      return data?.find((s) => s.name === server);
+    };
+    const every: Target = { role: "checkbox", name: "every organization" };
+    await open(page, `/console/servers/${server}#organizations`);
+    await page.click(every);
+    await page.click({ role: "checkbox", name: "Side projects" });
+    await page.click(button("Save"));
+    await page.click(button("Take it away"));
+    await until("the server is closed to one organization", async () => {
+      const now = await allowed();
+      return (
+        now?.all_orgs === false &&
+        now.orgs?.includes(seedOrg) &&
+        !now.orgs.includes("side-projects")
+      );
+    });
+    await page.sees(button(/^Organizations acme/));
+    await page.click(every);
+    await page.click(button("Save"));
+    await until("it is open to all", async () => (await allowed())?.all_orgs);
+  },
+
   async approve(page) {
     const requests = async () => (await api.GET("/api/v1/requests")).data ?? [];
     const pending = (await requests()).find((r) => r.status === "pending");

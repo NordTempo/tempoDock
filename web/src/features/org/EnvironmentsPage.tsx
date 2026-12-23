@@ -139,7 +139,7 @@ function RunsOnMenu({ env }: { env: Environment }) {
       label={`${what}: runs on ${env.any_server ? "any server" : names.join(", ") || "no server"}`}
       popupClassName="min-w-52 max-w-[calc(100vw-1rem)] p-3"
       button={
-        <span className="flex items-center gap-2 rounded-ctl border border-edge px-2 py-1 text-left hover:bg-hover">
+        <span className="flex w-max max-w-[min(24rem,45vw)] items-center gap-2 rounded-ctl border border-edge px-2 py-1 text-left hover:bg-hover">
           {none ? (
             <span className="text-warn-text">
               <Glyph char="▲" /> no server
@@ -147,7 +147,7 @@ function RunsOnMenu({ env }: { env: Environment }) {
           ) : env.any_server ? (
             "any server"
           ) : (
-            <span className="font-mono">{names.join(", ")}</span>
+            <span className="font-mono wrap-anywhere">{names.join(", ")}</span>
           )}
           <span aria-hidden className="text-faint">
             ▾
