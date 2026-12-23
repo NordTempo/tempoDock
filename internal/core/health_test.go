@@ -65,6 +65,21 @@ func (h *harness) healthSettled() {
 	})
 }
 
+// deployHealthy deploys ref and has its container report healthy, once the
+// deploy, which ends by taking over the container's health, is through.
+func (h *harness) deployHealthy(ref ServiceRef) svcScope {
+	h.t.Helper()
+	h.deploy(ref, "nginx:1")
+	ss, err := h.c.loadService(h.ctx, 1, ref)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.until("the deploy to follow its health", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthStarting })
+	h.rt.SetHealth(h.ctrID(ref, 1), node.HealthHealthy, "")
+	h.until("healthy", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
+	return ss
+}
+
 // healthOf is a service's current health status.
 func (h *harness) healthOf(id int64) apitypes.ServiceStatus { return h.c.getStatus(id) }
 
@@ -125,14 +140,7 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
-	h.deploy(web, "nginx:1")
-	ss, err := h.c.loadService(h.ctx, 1, web)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := h.ctrID(web, 1)
-	h.rt.SetHealth(id, node.HealthHealthy, "")
-	h.until("healthy", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
+	ss, id := h.deployHealthy(web), h.ctrID(web, 1)
 	h.c.health.mu.Lock()
 	s := h.c.health.state(ss.svc.ID, id)
 	s.streak, s.healthyAt, s.last = 1, time.Now().Add(-5*time.Hour), time.Now().Add(-6*time.Hour)
@@ -145,6 +153,33 @@ func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
 	if a := h.openAlert(healthAlertKey(ss.svc.ID), true); a.Severity != string(apitypes.SeverityWarning) {
 		t.Fatalf("alert = %+v, want a first failure's warning", a)
 	}
+}
+
+// An unhealthy alert from before a daemon restart follows what happened
+// meanwhile: it resolves when its service turned healthy, and says why the
+// check fails now when it still does.
+func TestUnhealthyAlertAcrossDaemonRestart(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	api := h.service("api", apitypes.CreateServiceRequest{Port: 3001})
+	key := map[ServiceRef]string{}
+	for _, ref := range []ServiceRef{web, api} {
+		key[ref] = healthAlertKey(h.deployHealthy(ref).svc.ID)
+		h.rt.SetHealth(h.ctrID(ref, 1), node.HealthUnhealthy, "GET /: returned 500")
+		h.openAlert(key[ref], true)
+		h.until("restart", func() bool { return h.restarts(h.ctr(ref, 1)) == 1 })
+	}
+	h.healthSettled()
+
+	h.c.Close()
+	h.rt.SetHealth(h.ctrID(web, 1), node.HealthHealthy, "")
+	h.rt.SetHealth(h.ctrID(api, 1), node.HealthUnhealthy, "GET /: timed out")
+	h.c = h.start()
+
+	h.openAlert(key[web], false)
+	h.until("api's alert to be updated", func() bool {
+		return strings.Contains(h.openAlert(key[api], true).Message, "GET /: timed out")
+	})
 }
 
 // A service with a deploy in flight isn't restarted: the deploy replaces
