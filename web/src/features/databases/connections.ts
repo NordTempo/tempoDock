@@ -85,27 +85,42 @@ export const useDisconnectDatabase = (database: string) =>
 
 /**
  * Gives a project a new password and deploys what uses it. The old one
- * ends once nothing runs with it, or at once with `now`.
+ * ends once nothing runs with it.
  */
 export const useNewDatabasePassword = (database: string) =>
   useAction(
-    ({ now, ...c }: DatabaseConnection & { now: boolean }) =>
+    (c: DatabaseConnection) =>
       body(
         api.POST(
           "/api/v1/org/databases/{database}/connections/{project}/{environment}/password",
-          { ...place(database, c), body: { now } },
+          place(database, c),
         ),
       ),
     touched,
-    ({ project, now }, { left }) =>
-      now
-        ? `Ended ${project}'s old password for ${database}`
-        : left && left.length > 0
-          ? [
-              `${project} has a new password, ${left.join(", ")} still the old one: start or deploy it`,
-              "info",
-            ]
-          : `${project} has a new password for ${database}`,
+    ({ project }, { made, left }) => {
+      if (left && left.length > 0)
+        return [
+          `${left.join(", ")} in ${project} still has the old password: start or deploy it`,
+          "info",
+        ];
+      return made
+        ? `${project} has a new password for ${database}`
+        : `${project} is still changing to its latest password for ${database}`;
+    },
+  );
+
+/** Ends the password a project had before its latest new one. */
+export const useEndDatabasePassword = (database: string) =>
+  useAction(
+    (c: DatabaseConnection) =>
+      body(
+        api.DELETE(
+          "/api/v1/org/databases/{database}/connections/{project}/{environment}/password",
+          place(database, c),
+        ),
+      ),
+    touched,
+    ({ project }) => `Ended ${project}'s old password for ${database}`,
   );
 
 /** Deletes data of a shared database that no project is connected to. */

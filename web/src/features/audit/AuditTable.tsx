@@ -146,6 +146,10 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "database.create": ["create shared database", "created the shared database"],
   "database.delete_data": ["delete a database's data", "deleted data from"],
   "database.disconnect": ["disconnect from a shared database", "disconnected"],
+  "database.end_password": [
+    "end an old password for a shared database",
+    "ended the old database password of",
+  ],
   "database.import": ["import dump", "imported a dump into"],
   "database.import_failed": ["import failed", "failed to import a dump into"],
   "database.password": [

@@ -7332,7 +7332,7 @@
             "type": "string"
           },
           "old_password": {
-            "description": "The services that still run with the password before the latest; it works until none does",
+            "description": "The services that something still runs of with the password before the latest, a command or a job too; it works until none does",
             "items": {
               "type": "string"
             },
@@ -13435,7 +13435,7 @@
             ]
           },
           "left": {
-            "description": "The services that have to be deployed by hand, as they are stopped or deploying: the old password works until they are",
+            "description": "The services that have to be started or deployed by hand: the old password works until they are",
             "items": {
               "type": "string"
             },
@@ -13443,22 +13443,17 @@
               "array",
               "null"
             ]
-          }
-        },
-        "required": [
-          "deploying",
-          "left"
-        ],
-        "type": "object"
-      },
-      "NewDatabasePasswordRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "now": {
-            "description": "End the old password at once, before the services have the new one",
+          },
+          "made": {
+            "description": "False while services still have the password before the latest: no other one was made, and they deploy",
             "type": "boolean"
           }
         },
+        "required": [
+          "made",
+          "deploying",
+          "left"
+        ],
         "type": "object"
       },
       "NewOrgEnvironment": {
@@ -49008,8 +49003,155 @@
       }
     },
     "/api/v1/org/databases/{database}/connections/{project}/{environment}/password": {
+      "delete": {
+        "description": "Ends the password from before the latest new one now. What still runs with it loses the database until it deploys. Refused when no old one works any more. Scope: admin.",
+        "operationId": "end-database-password",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The shared database's name",
+            "in": "path",
+            "name": "database",
+            "required": true,
+            "schema": {
+              "description": "The shared database's name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which database's connection, when the project has several here",
+            "explode": false,
+            "in": "query",
+            "name": "data",
+            "schema": {
+              "description": "Which database's connection, when the project has several here",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "End a project's old password for a shared database",
+        "tags": [
+          "databases"
+        ]
+      },
       "post": {
-        "description": "Makes a new login beside the old one and deploys the services that use it. The old one ends once they all run with the new one, or at once with now. Asked again before that, it deploys those that are left. Scope: admin.",
+        "description": "Makes a new login beside the old one and deploys the services that use it. The old one ends once nothing runs with it. Asked again before that, it makes no other one and deploys those that are left. Scope: admin.",
         "operationId": "renew-database-password",
         "parameters": [
           {
@@ -49057,16 +49199,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewDatabasePasswordRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {

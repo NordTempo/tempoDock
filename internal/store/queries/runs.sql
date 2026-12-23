@@ -23,6 +23,13 @@ WHERE r.service_id = +? AND r.job_id IS NULL ORDER BY r.id DESC LIMIT +?;
 -- Runs still marked running: at start, the ones a restart cut short.
 SELECT * FROM service_runs WHERE status = 'running';
 
+-- name: ListRunningRunReleases :many
+-- The releases an environment's runs that go on now started from.
+SELECT DISTINCT releases.* FROM service_runs
+JOIN releases ON releases.id = service_runs.release_id
+JOIN services ON services.id = service_runs.service_id
+WHERE service_runs.status = 'running' AND services.environment_id = +?;
+
 -- name: TrimServiceRuns :exec
 -- Deletes a service's finished one-off commands older than its newest
 -- `keep` (jobs keep their own, TrimJobRuns).

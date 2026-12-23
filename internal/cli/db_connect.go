@@ -181,31 +181,46 @@ func connectionPath(database string, t target, sub, data string) string {
 func newDBPasswordCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var data string
-	var req apitypes.NewDatabasePasswordRequest
+	var endOld bool
 	cmd := &cobra.Command{
 		Use:   "password <database>",
 		Short: "Give a project a new password for a shared database",
 		Long: `Makes a new password beside the old one and deploys the services that use
-it. The old one stops working once they all run with the new one. Run it
-again to deploy those that are left, or with --now to end the old one at
-once: what still runs with it loses the database until it deploys.`,
+it. The old one ends by itself once nothing runs with it: neither a service
+nor a command or job. Run it again to deploy the services that are left; no
+other password is made until the old one ended.
+
+With --end-old it only ends the old one, now: what still runs with it loses
+the database until it deploys.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, t, err := g.open(f, needProject)
 			if err != nil {
 				return err
 			}
-			out, err := send[apitypes.NewDatabasePassword](cmd.Context(), s, http.MethodPost, connectionPath(args[0], t, "/password", data), req)
+			path := connectionPath(args[0], t, "/password", data)
+			if endOld {
+				if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, path, nil); err != nil {
+					return err
+				}
+				g.io.Successf("%s's old password for %s no longer works", t.Project, args[0])
+				return nil
+			}
+			out, err := send[apitypes.NewDatabasePassword](cmd.Context(), s, http.MethodPost, path, nil)
 			if err != nil {
 				return err
 			}
 			return g.io.Print(out, func() error {
-				g.io.Successf("%s has a new password for %s", t.Project, args[0])
+				if out.Made {
+					g.io.Successf("%s has a new password for %s", t.Project, args[0])
+				} else {
+					g.io.Successf("%s still has the password from before its latest new one, so no other was made", t.Project)
+				}
 				if len(out.Deploying) > 0 {
-					g.io.Detail("Deploying " + strings.Join(out.Deploying, ", ") + " with it.")
+					g.io.Detail("Deploying with the new one: " + strings.Join(out.Deploying, ", "))
 				}
 				if len(out.Left) > 0 {
-					g.io.Warnf("%s still has the old one: start or deploy it, then run this again", strings.Join(out.Left, ", "))
+					g.io.Warnf("%s still has the old one, which works until it is started or deployed", strings.Join(out.Left, ", "))
 				}
 				return nil
 			})
@@ -213,7 +228,7 @@ once: what still runs with it loses the database until it deploys.`,
 	}
 	f.add(cmd, needEnvironment)
 	cmd.Flags().StringVar(&data, "data", "", "which database's connection, when the project has several")
-	cmd.Flags().BoolVar(&req.Now, "now", false, "end the old password at once")
+	cmd.Flags().BoolVar(&endOld, "end-old", false, "only end the old password, now")
 	return cmd
 }
 

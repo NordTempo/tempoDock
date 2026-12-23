@@ -86,6 +86,14 @@ func (r *deployRun) switching() bool {
 	return true
 }
 
+// going reports whether the deploy still has something to do: stopping the
+// release before it, for one that is live.
+func (r *deployRun) going() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.state != runFinished
+}
+
 func (r *deployRun) finish() (by string, canceled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

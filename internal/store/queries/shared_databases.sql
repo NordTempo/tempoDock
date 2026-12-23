@@ -62,15 +62,23 @@ RETURNING *;
 DELETE FROM database_connections WHERE id = +?;
 
 -- name: RenewDatabaseLogin :execrows
--- Gives a connection a new login and keeps the old one's name, unless one
--- is kept already.
+-- Gives a connection a new login beside the one it has, unless there is an
+-- old one already.
 UPDATE database_connections SET old_login = login, login = sqlc.arg(login), password = sqlc.arg(password), password_set_at = sqlc.arg(password_set_at)
 WHERE id = sqlc.arg(id) AND old_login = '';
 
--- name: SetDatabaseLogin :exec
-UPDATE database_connections SET login = ?, password = ?, password_set_at = ?, old_login = '' WHERE id = ?;
+-- name: AddReplacedDatabaseLogin :exec
+INSERT INTO replaced_database_logins (connection_id, login, password) VALUES (?, ?, ?);
 
--- name: ForgetOldDatabaseLogin :exec
+-- name: ListReplacedDatabaseLogins :many
+-- The logins an environment's connections had before the ones they have.
+SELECT replaced_database_logins.login, replaced_database_logins.password, sqlc.embed(database_connections)
+FROM replaced_database_logins
+JOIN database_connections ON database_connections.id = replaced_database_logins.connection_id
+WHERE database_connections.environment_id = +?
+ORDER BY replaced_database_logins.id;
+
+-- name: ForgetOldDatabaseLogin :execrows
 UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = sqlc.arg(login);
 
 -- name: ListOldDatabaseLogins :many

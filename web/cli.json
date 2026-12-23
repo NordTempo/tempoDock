@@ -2897,13 +2897,13 @@
     "data": {
      "type": "string"
     },
+    "end-old": {
+     "type": "bool",
+     "bare": "true"
+    },
     "environment": {
      "short": "e",
      "type": "string"
-    },
-    "now": {
-     "type": "bool",
-     "bare": "true"
     },
     "project": {
      "short": "p",

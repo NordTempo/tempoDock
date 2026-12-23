@@ -1168,6 +1168,13 @@ type ReleaseEvent struct {
 	CreatedAt time.Time
 }
 
+type ReplacedDatabaseLogin struct {
+	ID           int64
+	ConnectionID int64
+	Login        string
+	Password     []byte
+}
+
 type Role struct {
 	ID          int64
 	OrgID       int64

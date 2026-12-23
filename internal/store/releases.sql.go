@@ -339,6 +339,49 @@ func (q *Queries) GetReleaseByNumber(ctx context.Context, arg GetReleaseByNumber
 	return i, err
 }
 
+const getReplacedRelease = `-- name: GetReplacedRelease :one
+SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE service_id = +? AND status = 'superseded' ORDER BY number DESC LIMIT 1
+`
+
+// The release that served before a service's active one.
+func (q *Queries) GetReplacedRelease(ctx context.Context, serviceID int64) (Release, error) {
+	row := q.db.QueryRowContext(ctx, getReplacedRelease, serviceID)
+	var i Release
+	err := row.Scan(
+		&i.ID,
+		&i.ServiceID,
+		&i.Number,
+		&i.Status,
+		&i.Source,
+		&i.FromRelease,
+		&i.ImageRef,
+		&i.ImageID,
+		&i.Config,
+		&i.ContainerID,
+		&i.HostPort,
+		&i.Error,
+		&i.ErrorCode,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.FinishedAt,
+		&i.Carried,
+		&i.ImageDigest,
+		&i.BuiltOnServerID,
+		&i.PromotedFromReleaseID,
+		&i.CommitSha,
+		&i.CommitMessage,
+		&i.CommitAuthor,
+		&i.HistoryTrimmed,
+		&i.LogsServerID,
+		&i.ImageScanID,
+		&i.PinnedRef,
+		&i.BaseImage,
+		&i.BaseDigest,
+		&i.SecurityHeaders,
+	)
+	return i, err
+}
+
 const listActiveReleases = `-- name: ListActiveReleases :many
 SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE status = 'active'
 `

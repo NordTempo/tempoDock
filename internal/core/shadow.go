@@ -243,7 +243,6 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeDeploy, "giving a project a new password"}:                    perms.VariablesWrite,
 	{apitypes.ScopeAdmin, "deleting data of a shared database"}:                  perms.DatabasesManage,
 	{apitypes.ScopeRead, "deleting data of a shared database"}:                   perms.EnvView,
-	{apitypes.ScopeDeploy, "deleting data of a shared database"}:                 perms.VariablesWrite,
 	{apitypes.ScopeDeploy, "connecting a project to a shared database"}:          perms.VariablesWrite,
 	{apitypes.ScopeDeploy, "disconnecting a project from a shared database"}:     perms.VariablesWrite,
 	{apitypes.ScopeRead, "listing databases"}:                                    perms.EnvView,

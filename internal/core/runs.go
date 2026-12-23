@@ -425,6 +425,7 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 		c.log.Error("record the end of a run", "run", r.row.ID, "err", err)
 	}
 	r.row.Status, r.row.ExitCode, r.row.Error, r.row.Output, r.row.Cause, r.row.FinishedAt = string(status), code, msg, output, cause, &at
+	c.endOldPasswords(ctx)
 
 	r.release()
 	if r.job != nil {

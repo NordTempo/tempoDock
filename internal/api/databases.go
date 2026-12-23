@@ -63,15 +63,26 @@ func registerDatabases(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "renew-database-password", Method: http.MethodPost, Path: one + "/connections/{project}/{environment}/password",
 		Summary: "Give a project a new password for a shared database", Tags: []string{"databases"},
-		Description: "Makes a new login beside the old one and deploys the services that use it. The old one ends once they all run with the new one, or at once with now. Asked again before that, it deploys those that are left. Scope: admin.",
+		Description: "Makes a new login beside the old one and deploys the services that use it. The old one ends once nothing runs with it. Asked again before that, it makes no other one and deploys those that are left. Scope: admin.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SharedDatabasePath
 		Project     string `path:"project"`
 		Environment string `path:"environment"`
 		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
-		Body        apitypes.NewDatabasePasswordRequest
 	}) (*out[apitypes.NewDatabasePassword], error) {
-		return reply(s.core.NewDatabasePassword(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data, in.Body))
+		return reply(s.core.NewDatabasePassword(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "end-database-password", Method: http.MethodDelete, Path: one + "/connections/{project}/{environment}/password",
+		Summary: "End a project's old password for a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusNoContent,
+		Description: "Ends the password from before the latest new one now. What still runs with it loses the database until it deploys. Refused when no old one works any more. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Project     string `path:"project"`
+		Environment string `path:"environment"`
+		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
+	}) (*struct{}, error) {
+		return nil, s.core.EndDatabasePassword(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data)
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "delete-shared-data", Method: http.MethodDelete, Path: one + "/data/{data}",

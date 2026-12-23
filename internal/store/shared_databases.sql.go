@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+const addReplacedDatabaseLogin = `-- name: AddReplacedDatabaseLogin :exec
+INSERT INTO replaced_database_logins (connection_id, login, password) VALUES (?, ?, ?)
+`
+
+type AddReplacedDatabaseLoginParams struct {
+	ConnectionID int64
+	Login        string
+	Password     []byte
+}
+
+func (q *Queries) AddReplacedDatabaseLogin(ctx context.Context, arg AddReplacedDatabaseLoginParams) error {
+	_, err := q.db.ExecContext(ctx, addReplacedDatabaseLogin, arg.ConnectionID, arg.Login, arg.Password)
+	return err
+}
+
 const countDataConnections = `-- name: CountDataConnections :one
 SELECT COUNT(*) FROM database_connections WHERE database_id = +?
 `
@@ -111,7 +126,7 @@ func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) erro
 	return err
 }
 
-const forgetOldDatabaseLogin = `-- name: ForgetOldDatabaseLogin :exec
+const forgetOldDatabaseLogin = `-- name: ForgetOldDatabaseLogin :execrows
 UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = ?2
 `
 
@@ -120,9 +135,12 @@ type ForgetOldDatabaseLoginParams struct {
 	Login string
 }
 
-func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatabaseLoginParams) error {
-	_, err := q.db.ExecContext(ctx, forgetOldDatabaseLogin, arg.ID, arg.Login)
-	return err
+func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatabaseLoginParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, forgetOldDatabaseLogin, arg.ID, arg.Login)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listConnectedProjects = `-- name: ListConnectedProjects :many
@@ -478,6 +496,60 @@ func (q *Queries) ListProjectConnections(ctx context.Context, projectID int64) (
 	return items, nil
 }
 
+const listReplacedDatabaseLogins = `-- name: ListReplacedDatabaseLogins :many
+SELECT replaced_database_logins.login, replaced_database_logins.password, database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at
+FROM replaced_database_logins
+JOIN database_connections ON database_connections.id = replaced_database_logins.connection_id
+WHERE database_connections.environment_id = +?
+ORDER BY replaced_database_logins.id
+`
+
+type ListReplacedDatabaseLoginsRow struct {
+	Login              string
+	Password           []byte
+	DatabaseConnection DatabaseConnection
+}
+
+// The logins an environment's connections had before the ones they have.
+func (q *Queries) ListReplacedDatabaseLogins(ctx context.Context, environmentID int64) ([]ListReplacedDatabaseLoginsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacedDatabaseLogins, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReplacedDatabaseLoginsRow
+	for rows.Next() {
+		var i ListReplacedDatabaseLoginsRow
+		if err := rows.Scan(
+			&i.Login,
+			&i.Password,
+			&i.DatabaseConnection.ID,
+			&i.DatabaseConnection.DatabaseID,
+			&i.DatabaseConnection.EnvironmentID,
+			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
+			&i.DatabaseConnection.Access,
+			&i.DatabaseConnection.Login,
+			&i.DatabaseConnection.Password,
+			&i.DatabaseConnection.ConnectionLimit,
+			&i.DatabaseConnection.CreatedAt,
+			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSharedDatabases = `-- name: ListSharedDatabases :many
 SELECT id, service_id, name, created_at FROM shared_databases WHERE service_id = +? ORDER BY name
 `
@@ -555,8 +627,8 @@ type RenewDatabaseLoginParams struct {
 	ID            int64
 }
 
-// Gives a connection a new login and keeps the old one's name, unless one
-// is kept already.
+// Gives a connection a new login beside the one it has, unless there is an
+// old one already.
 func (q *Queries) RenewDatabaseLogin(ctx context.Context, arg RenewDatabaseLoginParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, renewDatabaseLogin,
 		arg.Login,
@@ -568,25 +640,4 @@ func (q *Queries) RenewDatabaseLogin(ctx context.Context, arg RenewDatabaseLogin
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const setDatabaseLogin = `-- name: SetDatabaseLogin :exec
-UPDATE database_connections SET login = ?, password = ?, password_set_at = ?, old_login = '' WHERE id = ?
-`
-
-type SetDatabaseLoginParams struct {
-	Login         string
-	Password      []byte
-	PasswordSetAt *time.Time
-	ID            int64
-}
-
-func (q *Queries) SetDatabaseLogin(ctx context.Context, arg SetDatabaseLoginParams) error {
-	_, err := q.db.ExecContext(ctx, setDatabaseLogin,
-		arg.Login,
-		arg.Password,
-		arg.PasswordSetAt,
-		arg.ID,
-	)
-	return err
 }

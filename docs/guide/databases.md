@@ -141,10 +141,10 @@ rest.
   it. So does archiving or deleting the project. The data stays; the next
   project connected to it owns it.
 - `dock db password` makes a new login beside the old one and deploys the
-  services that use it. The old one ends once they all run with the new
-  one; `--now` ends it at once. Until then both count towards the
-  server's connections. A rollback to a release from before it gets the
-  new one.
+  services that use it. The old one ends by itself once nothing runs with
+  it, a command or job included; `--end-old` ends it now. A stopped
+  service keeps the old one alive until it starts. A rollback to a release
+  from before gets the new one.
 - `dock db delete-data` deletes a database no project is connected to,
   with all in it. Backups keep it for as long as they are kept.
 - A shared database can't be archived or deleted while a project uses it.

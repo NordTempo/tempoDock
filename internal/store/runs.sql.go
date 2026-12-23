@@ -205,6 +205,68 @@ func (q *Queries) InsertSkippedRun(ctx context.Context, arg InsertSkippedRunPara
 	return i, err
 }
 
+const listRunningRunReleases = `-- name: ListRunningRunReleases :many
+SELECT DISTINCT releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers FROM service_runs
+JOIN releases ON releases.id = service_runs.release_id
+JOIN services ON services.id = service_runs.service_id
+WHERE service_runs.status = 'running' AND services.environment_id = +?
+`
+
+// The releases an environment's runs that go on now started from.
+func (q *Queries) ListRunningRunReleases(ctx context.Context, environmentID int64) ([]Release, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningRunReleases, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Release
+	for rows.Next() {
+		var i Release
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Number,
+			&i.Status,
+			&i.Source,
+			&i.FromRelease,
+			&i.ImageRef,
+			&i.ImageID,
+			&i.Config,
+			&i.ContainerID,
+			&i.HostPort,
+			&i.Error,
+			&i.ErrorCode,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.FinishedAt,
+			&i.Carried,
+			&i.ImageDigest,
+			&i.BuiltOnServerID,
+			&i.PromotedFromReleaseID,
+			&i.CommitSha,
+			&i.CommitMessage,
+			&i.CommitAuthor,
+			&i.HistoryTrimmed,
+			&i.LogsServerID,
+			&i.ImageScanID,
+			&i.PinnedRef,
+			&i.BaseImage,
+			&i.BaseDigest,
+			&i.SecurityHeaders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningServiceRuns = `-- name: ListRunningServiceRuns :many
 SELECT id, service_id, release_id, "trigger", command, tty, volumes, timeout_seconds, status, exit_code, error, output, actor, actor_kind, user_id, token_id, started_at, finished_at, job_id, snapshot_id, cause FROM service_runs WHERE status = 'running'
 `

@@ -386,9 +386,9 @@ func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, 
 
 // NewDatabasePassword gives a project a new login to a shared database
 // and deploys the services that use it. The old one works until they all
-// run with the new one, or with now, until the answer comes. Asked again
+// run with the new one (EndDatabasePassword ends it at once). Asked again
 // before that, it deploys those that are left.
-func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of EnvRef, databaseName string, req apitypes.NewDatabasePasswordRequest) (apitypes.NewDatabasePassword, error) {
+func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of EnvRef, databaseName string) (apitypes.NewDatabasePassword, error) {
 	out := apitypes.NewDatabasePassword{Deploying: []string{}, Left: []string{}}
 	es, ss, row, err := c.connectionFor(ctx, a, "giving a project a new password", name, of, databaseName)
 	if err != nil {
@@ -397,37 +397,30 @@ func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of
 	if err := c.canDeploy(es.env); err != nil {
 		return out, err
 	}
-	conn := row.DatabaseConnection
-	if err := c.shared.Renew(ctx, ss.public(), es.public(), conn); err != nil {
-		return out, err
-	}
-	did := "gave it a new password for the shared database " + name
-	if conn.OldLogin != "" {
-		did = "deployed what still had the old password for the shared database " + name
-	}
-	if req.Now {
-		did += ", and ended the old one"
-	}
-	c.audit(ctx, a, "database.password", &es.project, &es.env, es.String(), did)
-	conns, err := c.store.ListOldDatabaseLogins(ctx)
+	conn, made, err := c.shared.Renew(ctx, ss.public(), es.public(), row.DatabaseConnection.ID)
 	if err != nil {
 		return out, err
 	}
-	i := slices.IndexFunc(conns, func(o store.ListOldDatabaseLoginsRow) bool { return o.DatabaseConnection.ID == conn.ID })
-	if i < 0 {
-		return out, nil
+	out.Made = made
+	if made {
+		c.audit(ctx, a, "database.password", &es.project, &es.env, es.String(), "gave it a new password for the shared database "+name)
 	}
-	conn = conns[i].DatabaseConnection
-	left, err := c.runWith(ctx, es, conn.OldLogin)
+	uses, err := c.runWith(ctx, es, conn.OldLogin)
 	if err != nil {
 		return out, err
 	}
-	for _, s := range left {
-		if s.StoppedAt != nil {
-			out.Left = append(out.Left, s.Name)
+	for _, u := range uses {
+		switch {
+		case u.replacing:
+			out.Deploying = append(out.Deploying, u.svc.Name)
+			continue
+		case !u.newest:
+			continue
+		case u.svc.StoppedAt != nil:
+			out.Left = append(out.Left, u.svc.Name)
 			continue
 		}
-		at, spec := svcScope{es, s}, releaseSpec{source: apitypes.SourceConfig}
+		at, spec := svcScope{es, u.svc}, releaseSpec{source: apitypes.SourceConfig}
 		var rel store.Release
 		err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
 			at, rel, err = c.createRelease(ctx, q, a, at, spec)
@@ -435,97 +428,119 @@ func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of
 		})
 		if err != nil {
 			c.log.Warn("deploy a service with its new database password", "service", at.String(), "err", err)
-			out.Left = append(out.Left, s.Name)
+			out.Left = append(out.Left, u.svc.Name)
 			continue
 		}
 		c.launch(ctx, a, at, rel, spec)
-		out.Deploying = append(out.Deploying, s.Name)
-	}
-	if req.Now {
-		return out, c.shared.EndOld(ctx, ss.svc.ID, conn)
+		out.Deploying = append(out.Deploying, u.svc.Name)
 	}
 	c.endOldPasswords(ctx)
 	return out, nil
 }
 
-// runWith are the services of an environment whose release, live or
-// deploying, has login in a variable.
-func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]store.Service, error) {
+// EndDatabasePassword ends the password a project had before its latest
+// new one: what still runs with it loses the database until it deploys.
+func (c *Core) EndDatabasePassword(ctx context.Context, a Actor, name string, of EnvRef, databaseName string) error {
+	es, ss, row, err := c.connectionFor(ctx, a, "giving a project a new password", name, of, databaseName)
+	if err != nil {
+		return err
+	}
+	if row.DatabaseConnection.OldLogin == "" {
+		return conflict("%s has no older password for %s that still works", es, name)
+	}
+	return c.endOldPassword(ctx, a, es, ss.svc.ID, row.DatabaseConnection)
+}
+
+func (c *Core) endOldPassword(ctx context.Context, a Actor, es envScope, serviceID int64, conn store.DatabaseConnection) error {
+	ended, err := c.shared.EndOld(ctx, serviceID, conn)
+	if ended {
+		c.audit(ctx, a, "database.end_password", &es.project, &es.env, es.String(), "ended its old password for "+conn.Name)
+	}
+	return err
+}
+
+// loginUse is a service that something runs of with a login: a release
+// that serves, deploys or is on its way out, or a command or job.
+type loginUse struct {
+	svc store.Service
+	// newest says its newest release has the login, so it takes a deploy to
+	// be rid of it; replacing, that one is on its way.
+	newest, replacing bool
+}
+
+// runWith are the services of an environment that something runs of with
+// login in a variable.
+func (c *Core) runWith(ctx context.Context, es envScope, login string) ([]loginUse, error) {
+	has := func(rel store.Release, err error) (bool, error) {
+		if store.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		cfg, err := c.openConfig(rel)
+		return slices.ContainsFunc(slices.Collect(maps.Values(cfg.Env)), func(v string) bool { return strings.Contains(v, login) }), err
+	}
+	runs, err := c.store.ListRunningRunReleases(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
 	svcs, err := c.store.ListServices(ctx, es.env.ID)
 	if err != nil {
 		return nil, err
 	}
-	var out []store.Service
+	var out []loginUse
 	for _, s := range svcs {
 		if s.ArchivedAt != nil {
 			continue
 		}
-		for _, release := range []func(context.Context, int64) (store.Release, error){c.store.GetActiveRelease, c.store.GetInFlightRelease} {
-			rel, err := release(ctx, s.ID)
-			if store.IsNotFound(err) {
+		active, err := c.store.GetActiveRelease(ctx, s.ID)
+		live, err := has(active, err)
+		if err != nil {
+			return nil, err
+		}
+		u, uses := loginUse{svc: s, newest: live}, live
+		next, err := c.store.GetInFlightRelease(ctx, s.ID)
+		deploying := err == nil
+		if u.newest, err = has(next, err); err != nil {
+			return nil, err
+		}
+		if deploying {
+			u.replacing, uses = live && !u.newest, uses || u.newest
+		} else {
+			u.newest = live
+		}
+		if run := c.deploys.get(active.ID); run != nil && run.going() {
+			draining, err := has(c.store.GetReplacedRelease(ctx, s.ID))
+			if err != nil {
+				return nil, err
+			}
+			uses = uses || draining
+		}
+		for _, rel := range runs {
+			if rel.ServiceID != s.ID || uses {
 				continue
 			}
-			if err != nil {
+			if uses, err = has(rel, nil); err != nil {
 				return nil, err
 			}
-			cfg, err := c.openConfig(rel)
-			if err != nil {
-				return nil, err
-			}
-			if slices.ContainsFunc(slices.Collect(maps.Values(cfg.Env)), func(v string) bool { return strings.Contains(v, login) }) {
-				out = append(out, s)
-				break
-			}
+		}
+		if uses {
+			out = append(out, u)
 		}
 	}
 	return out, nil
 }
 
-// renewLogins gives a config from an earlier release of ss the logins to
-// shared databases that new passwords replaced since.
+// renewLogins gives a config from an earlier release the logins to shared
+// databases that its environment has now, for those it had then.
 func (c *Core) renewLogins(ctx context.Context, q *store.Queries, ss svcScope, cfg *relconfig.Config) error {
-	conns, err := q.ListEnvironmentConnections(ctx, ss.env.ID)
-	if err != nil {
+	current, err := c.shared.Current(ctx, q, ss.env.ID)
+	if err != nil || current == nil {
 		return err
 	}
-	replaced := func(o store.ListEnvironmentConnectionsRow) bool {
-		for _, v := range cfg.Env {
-			for _, login := range shareddb.LoginsLike(o.DatabaseConnection.Login, v) {
-				if !slices.ContainsFunc(conns, func(o store.ListEnvironmentConnectionsRow) bool { return o.DatabaseConnection.Login == login }) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	conns = slices.DeleteFunc(slices.Clone(conns), func(o store.ListEnvironmentConnectionsRow) bool { return !replaced(o) })
-	if len(conns) == 0 {
-		return nil
-	}
-	svcs, err := q.ListServices(ctx, ss.env.ID)
-	if err != nil {
-		return err
-	}
-	names := map[int64]string{}
-	for _, s := range svcs {
-		names[s.ID] = s.Name
-	}
-	vars, err := q.ListVariables(ctx, ss.env.ID)
-	if err != nil {
-		return err
-	}
-	reach, err := c.reachShared(conns, vars, names)
-	if err != nil {
-		return err
-	}
-	live, err := c.resolveConfig(ctx, q, ss, cfg.Repo)
-	if err != nil {
-		return err
-	}
-	for k := range cfg.Env {
-		if v, ok := live.Env[k]; ok && (reach[ss.svc.Name+"."+k] || reach["shared."+k]) {
-			cfg.Env[k] = v
-		}
+	for k, v := range cfg.Env {
+		cfg.Env[k] = current.Replace(v)
 	}
 	return nil
 }
@@ -547,9 +562,9 @@ func (c *Core) endOldPasswords(ctx context.Context) {
 		}
 		left, err := c.runWith(ctx, es, conn.OldLogin)
 		if err == nil && len(left) == 0 {
-			err = c.shared.EndOld(ctx, o.ServiceID, conn)
+			err = c.endOldPassword(ctx, System, es, o.ServiceID, conn)
 		}
-		if err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+		if err != nil {
 			c.log.Warn("end an old login to a shared database", "login", conn.OldLogin, "err", err)
 		}
 	}
@@ -561,7 +576,7 @@ func (c *Core) DeleteSharedData(ctx context.Context, a Actor, name, environment,
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "deleting data of a shared database"); err != nil {
 		return err
 	}
-	ss, err := c.sharedIn(ctx, a, name, environment, apitypes.ScopeDeploy, "deleting data of a shared database")
+	ss, err := c.sharedIn(ctx, a, name, environment, apitypes.ScopeRead, "deleting data of a shared database")
 	if err != nil {
 		return err
 	}
@@ -777,8 +792,8 @@ func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([
 			if err != nil {
 				return nil, err
 			}
-			for _, s := range left {
-				d.OldPassword = append(d.OldPassword, s.Name)
+			for _, u := range left {
+				d.OldPassword = append(d.OldPassword, u.svc.Name)
 			}
 		}
 		if d.Services == nil {

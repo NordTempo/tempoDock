@@ -152,6 +152,9 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 	if err != nil {
 		return err
 	}
+	if err := server.dropGrants(ctx, t, owner, database); err != nil {
+		return err
+	}
 	if len(have) > 0 {
 		for _, sql := range []string{"ALTER DATABASE " + ident(database) + " WITH IS_TEMPLATE false", "DROP DATABASE " + ident(database) + " WITH (FORCE)"} {
 			if err := server.force(ctx, sql); err != nil {
@@ -169,6 +172,41 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		}
 		if err := server.force(ctx, "DROP OWNED BY "+ident(role)+";\nDROP ROLE "+ident(role)); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// dropGrants takes from the roles of a database what other databases'
+// owners granted them, which would keep the roles from being dropped.
+func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
+	var roles []string
+	for _, role := range sharedRoles(database) {
+		roles = append(roles, role)
+	}
+	others, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
+WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname <> $2`, roles, database)
+	if err != nil {
+		return err
+	}
+	for _, other := range others {
+		t.Database = other
+		pg, err := s.e.sharedConn(ctx, t, owner)
+		if err != nil {
+			return err
+		}
+		for _, role := range roles {
+			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
+			if err = nerr; err == nil && len(have) > 0 {
+				err = s.forceOn(ctx, pg, "DROP OWNED BY "+ident(role))
+			}
+			if err != nil {
+				break
+			}
+		}
+		_ = pg.Close(context.Background())
+		if err != nil {
+			return fmt.Errorf("take the grants of %s in %s: %w", database, other, err)
 		}
 	}
 	return nil

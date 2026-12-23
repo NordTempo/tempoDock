@@ -104,7 +104,7 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := c.NewDatabasePassword(ctx, testSystem, name, ledger.Env(), "", apitypes.NewDatabasePasswordRequest{}); err != nil || !slices.Equal(out.Deploying, []string{"app"}) {
+	if out, err := c.NewDatabasePassword(ctx, testSystem, name, ledger.Env(), ""); err != nil || !slices.Equal(out.Deploying, []string{"app"}) {
 		t.Fatalf("new password: %+v, %v", out, err)
 	}
 	ready(ledger, 3)

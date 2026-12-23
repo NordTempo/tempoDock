@@ -10,6 +10,7 @@ import {
   sharedDatabaseQuery,
   useDeleteSharedData,
   useDisconnectDatabase,
+  useEndDatabasePassword,
   useNewDatabasePassword,
 } from "./connections";
 import { accessText, type DatabaseConnection } from "./list";
@@ -138,12 +139,17 @@ export function SharedProjects({
           connection={asking.connection}
           onClose={() => setAsking(undefined)}
         />
+      ) : asking?.kind === "end old" ? (
+        <EndPassword
+          database={database}
+          connection={asking.connection}
+          onClose={() => setAsking(undefined)}
+        />
       ) : (
         asking && (
           <NewPassword
             database={database}
             connection={asking.connection}
-            now={asking.kind === "end old"}
             onClose={() => setAsking(undefined)}
           />
         )
@@ -211,7 +217,7 @@ function Row({
             {(close) => (
               <>
                 <MoreItem close={close} onClick={() => ask("password")}>
-                  New password
+                  {old.length > 0 ? "Finish new password" : "New password"}
                 </MoreItem>
                 {old.length > 0 && (
                   <MoreItem close={close} danger onClick={() => ask("end old")}>
@@ -233,47 +239,64 @@ function Row({
 function NewPassword({
   database,
   connection: c,
-  now,
   onClose,
 }: {
   database: string;
   connection: DatabaseConnection;
-  now: boolean;
   onClose: () => void;
 }) {
   const renew = useNewDatabasePassword(database);
-  const old = c.old_password ?? [];
-  const services = (old.length > 0 ? old : (c.services ?? [])).join(", ");
+  const { old_password: old } = c;
+  const services = (old ?? c.services ?? []).join(", ");
   return (
     <Confirm
       title={
-        now
-          ? `End ${c.project}'s old password for ${database}?`
+        old
+          ? `Finish ${c.project}'s new password for ${database}?`
           : `Give ${c.project} a new password for ${database}?`
       }
-      action={now ? "End old password" : "New password"}
-      cli={`dock db password ${database} -p ${c.project} -e ${c.environment} --data ${c.data}${now ? " --now" : ""}`}
-      danger={now}
+      action={old ? "Deploy" : "New password"}
+      cli={`dock db password ${database} -p ${c.project} -e ${c.environment} --data ${c.data}`}
       pending={renew.isPending}
       error={renew.error}
-      onConfirm={() => renew.mutate({ ...c, now }, { onSuccess: onClose })}
+      onConfirm={() => renew.mutate(c, { onSuccess: onClose })}
       onCancel={onClose}
     >
-      {now ? (
-        <b>
-          {services} can't reach the database until it has deployed with the new
-          one.
-        </b>
-      ) : (
-        <>
-          <b>
-            {services
-              ? `${services} in ${c.project} ${c.environment} deploys with it.`
-              : "No service uses it now."}
-          </b>{" "}
-          The old one works until then.
-        </>
-      )}
+      <b>
+        {services
+          ? `${services} in ${c.project} ${c.environment} deploys with it.`
+          : "No service uses it now."}
+      </b>{" "}
+      The old one works until then.
+    </Confirm>
+  );
+}
+
+function EndPassword({
+  database,
+  connection: c,
+  onClose,
+}: {
+  database: string;
+  connection: DatabaseConnection;
+  onClose: () => void;
+}) {
+  const end = useEndDatabasePassword(database);
+  return (
+    <Confirm
+      title={`End ${c.project}'s old password for ${database}?`}
+      action="End old password"
+      cli={`dock db password ${database} -p ${c.project} -e ${c.environment} --data ${c.data} --end-old`}
+      danger
+      pending={end.isPending}
+      error={end.error}
+      onConfirm={() => end.mutate(c, { onSuccess: onClose })}
+      onCancel={onClose}
+    >
+      <b>
+        {(c.old_password ?? []).join(", ")} can't reach the database until it
+        has deployed with the new one.
+      </b>
     </Confirm>
   );
 }

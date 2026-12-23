@@ -114,7 +114,7 @@ func TestShare(t *testing.T) {
 	own := must(ledger, "ledger")
 	do(own, "CREATE TABLE before (id serial PRIMARY KEY, v text); INSERT INTO before (v) VALUES ('a')")
 	do(own, "CREATE SCHEMA more; CREATE TABLE more.t (id int)")
-	do(must(inbox, "in-box"), "CREATE TABLE mine (id int)")
+	do(must(inbox, "in-box"), "CREATE TABLE mine (id int); GRANT SELECT ON mine TO ledger_read, ledger_owner")
 
 	// Each project's login opens its own database and no other.
 	for _, database := range []string{"in-box", "app", "postgres", "template1"} {
