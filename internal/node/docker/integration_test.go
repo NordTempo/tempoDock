@@ -75,9 +75,14 @@ func (e *testEnv) removeAll() {
 		client.Filters{}.Add("label", node.LabelControlPlane+"="+e.prefix),
 	}
 	for _, f := range mine {
-		list, _ := e.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
+		list, err := e.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
+		if err != nil {
+			e.t.Errorf("list the test's containers: %v", err)
+		}
 		for _, c := range list.Items {
-			_, _ = e.cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			if _, err := e.cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !cerrdefs.IsNotFound(err) {
+				e.t.Logf("remove container %v: %v", c.Names, err)
+			}
 		}
 	}
 	for _, f := range mine {
