@@ -9001,6 +9001,7 @@ export interface components {
             /** Format: date-time */
             consistent_at?: string;
             created_by: string;
+            database?: string;
             error?: string;
             /** Format: date-time */
             finished_at?: string;
@@ -13409,6 +13410,7 @@ export interface components {
         };
         RestoreBackupRequest: {
             as?: string;
+            database?: string;
             in_place?: boolean;
             snapshot?: string;
             to_latest?: boolean;

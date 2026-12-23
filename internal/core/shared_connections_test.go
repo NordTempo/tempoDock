@@ -20,6 +20,10 @@ type shareEngine struct {
 	plan map[int64][]data.SharedDatabase
 	// dropped are the databases it was asked to delete.
 	dropped []string
+	// swapped are the swaps it did, "docs<-docs_restoring kept"; swapErr
+	// fails them.
+	swapped []string
+	swapErr error
 	err     error
 }
 
@@ -53,6 +57,15 @@ func (e *shareEngine) DropShared(_ context.Context, _ data.Target, _ data.Creden
 		e.dropped = append(e.dropped, database)
 	}
 	return e.err
+}
+
+func (e *shareEngine) SwapShared(_ context.Context, _ data.Target, _ data.Credentials, database, with, kept string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.swapErr == nil {
+		e.swapped = append(e.swapped, database+"<-"+with+" "+kept)
+	}
+	return e.swapErr
 }
 
 func (e *shareEngine) fail(err error) {

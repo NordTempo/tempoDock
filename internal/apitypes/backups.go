@@ -88,6 +88,9 @@ type BackupRun struct {
 	NotRestorable string `json:"not_restorable,omitempty"`
 	// RestoredTo is the service a restore created (or restored in place).
 	RestoredTo string `json:"restored_to,omitempty"`
+	// Database is the one database of a shared database that a restore
+	// brought back; empty for any other run.
+	Database string `json:"database,omitempty"`
 	// ConsistentAt is when a base backup (kind pitr) became consistent:
 	// the earliest time it restores to.
 	ConsistentAt *time.Time `json:"consistent_at,omitempty"`
@@ -226,6 +229,10 @@ type RestoreBackupRequest struct {
 	// keeps what it holds, and it starts on the restored data. Not with
 	// As.
 	InPlace bool `json:"in_place,omitempty"`
+	// Database restores Snapshot's copy of one database inside a shared
+	// database, in place, while the others go on. What it holds now is kept
+	// as data no project uses. Not with As.
+	Database string `json:"database,omitempty"`
 }
 
 // PITR is a Postgres database's point-in-time restore (ADR 0093).

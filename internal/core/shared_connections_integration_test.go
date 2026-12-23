@@ -115,6 +115,28 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 	})
 	must(stats, "SELECT sum(n) FROM entries", "7")
 
+	// Its data comes back from a backup without the other projects'.
+	run, err := c.RunBackup(ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run = waitBackupRun(t, c, db, run.ID); run.Status != apitypes.BackupSucceeded || run.Error != "" {
+		t.Fatalf("backup: %+v", run)
+	}
+	must(ledger, "DELETE FROM entries; CREATE TABLE later (n int)", "DELETE 3\nCREATE TABLE")
+	must(docs, "CREATE TABLE since (n int)", "CREATE TABLE")
+	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: run.Snapshot, Database: own.Data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	must(ledger, "SELECT sum(n), to_regclass('later') IS NULL FROM entries", "7|t")
+	must(ledger, "CREATE TABLE later (n int); DROP TABLE later", "CREATE TABLE\nDROP TABLE")
+	must(stats, "SELECT sum(n) FROM entries", "7")
+	must(docs, "SELECT count(*) FROM since", "0")
+
 	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), ""); err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +145,13 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	sd, err := c.SharedDatabase(ctx, testSystem, name, "")
-	if err != nil || len(sd.Connections) != 1 || len(sd.Unused) != 1 || sd.Trouble != "" {
+	if err != nil || len(sd.Connections) != 1 || len(sd.Unused) != 2 || sd.Trouble != "" {
 		t.Fatalf("after disconnecting: %+v, %v", sd, err)
 	}
-	if err := c.DeleteSharedData(ctx, testSystem, name, "", sd.Unused[0]); err != nil {
-		t.Fatal(err)
+	for _, unused := range sd.Unused {
+		if err := c.DeleteSharedData(ctx, testSystem, name, "", unused); err != nil {
+			t.Fatal(err)
+		}
 	}
-	must(ledger, "SELECT count(*) FROM pg_database WHERE datname = '"+sd.Unused[0]+"'", "0")
+	must(ledger, "SELECT count(*) FROM pg_database WHERE datname LIKE 'ledger%' OR datname LIKE 'docs%'", "1")
 }

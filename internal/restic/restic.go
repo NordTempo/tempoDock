@@ -334,7 +334,7 @@ SQL
   esac
   P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
   psql -Xq -v ON_ERROR_STOP=1 -v db="$2" -v owner="$3" -v role="$4" -v pw="$P" >/dev/null <<'SQL'
-CREATE DATABASE :"db" OWNER :"owner";
+SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'owner') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
 SQL
@@ -352,7 +352,42 @@ SQL
 
 const pgAllSeconds = "600"
 
-const pgAllLoad = pgLoad + `D=` + pgAllDir + `
+// pgUnload defines unload ROLE, which ends what load's ROLE still does and
+// drops it.
+const pgUnload = `unload() {
+  psql -Xq -v role="$1" >/dev/null <<'SQL'
+SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
+  format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
+SQL
+}
+`
+
+// RestoreDatabaseScript is the job script that loads one database of a
+// shared Postgres's snapshot, DOCK_DATABASE, into another one of the
+// running server, DOCK_INTO, which is empty and DOCK_OWNER's
+// (RestoreDatabaseEnv).
+const RestoreDatabaseScript = prelude + pgLoad + pgUnload + `D=` + pgAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" --include "/$DOCK_DATABASE.dump" >/dev/null
+role="dock_restore_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+set +e
+(set -e; load "$D/$DOCK_DATABASE.dump" "$DOCK_INTO" "$DOCK_OWNER" "$role") </dev/null
+code=$?
+set -e
+unload "$role"
+exit "$code"
+`
+
+// RestoreDatabaseEnv is the job environment of RestoreDatabaseScript:
+// RestoreEnv's, with the database in the snapshot and where it goes.
+func RestoreDatabaseEnv(snapshot string, target Source, repo Repo, database, into, owner string) map[string]string {
+	env := RestoreEnv(snapshot, target, repo)
+	env["DOCK_DATABASE"], env["DOCK_INTO"], env["DOCK_OWNER"] = database, into, owner
+	return env
+}
+
+const pgAllLoad = pgLoad + pgUnload + `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
@@ -365,10 +400,7 @@ while IFS='|' read -r db owner; do
   (set -e; load "$D/$db.dump" "$db" "$owner" "${role}_$n") </dev/null
   code=$?
   set -e
-  psql -Xq -v role="${role}_$n" >/dev/null <<'SQL'
-SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
-  format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
-SQL
+  unload "${role}_$n"
   if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
 done < "$D/` + pgAllOwners + `"
 echo "` + NotRestored + `${failed:- -}" >&2

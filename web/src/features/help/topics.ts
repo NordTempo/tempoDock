@@ -416,6 +416,11 @@ export const topics: Record<TopicId, Topic> = {
         at: { o: "databases" },
       },
       {
+        what: "Restore one project's data in it (its ··· menu)",
+        cli: "dock backup restore main -p main --snapshot <id> --database {project}",
+        at: { o: "databases" },
+      },
+      {
         what: "Give a project a new password for it (its ··· menu)",
         cli: "dock db password main -p {project} -e {env}",
         at: { o: "databases" },

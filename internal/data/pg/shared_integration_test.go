@@ -259,6 +259,51 @@ func TestShare(t *testing.T) {
 	last := must(newer, "ledger")
 	do(last, "SET default_transaction_read_only = off; DROP TABLE old_made")
 
+	// Another copy takes a database's place at once, with its settings, its
+	// owner and what each login may do; what there was goes on beside it.
+	do(last, "DROP TABLE IF EXISTS kept; CREATE TABLE kept (v text); INSERT INTO kept VALUES ('before')")
+	do(last, `ALTER DATABASE ledger SET search_path = more, "it's", public`)
+	do(last, "ALTER DATABASE ledger SET timezone = 'Europe/Oslo'")
+	copied := data.SharedDatabase{Name: "ledger_restoring"}
+	first.Logins = []data.SharedLogin{newer, reader}
+	share(first, second, copied)
+	maker := login("maker_1", data.SharedOwner)
+	copied.Logins = []data.SharedLogin{maker}
+	share(first, second, copied)
+	do(must(maker, copied.Name), "CREATE TABLE kept (v text); INSERT INTO kept VALUES ('restored')")
+	copied.Logins = nil
+	share(first, second, copied)
+	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
+	beside := must(inbox, "in-box")
+	if err := e.SwapShared(ctx, server, serverOwner, "ledger", copied.Name, "ledger_1999"); err != nil {
+		t.Fatal(err)
+	}
+	do(beside, "SELECT * FROM mine")
+	_ = beside.Close(ctx)
+	copied.Name = "ledger_1999"
+	share(first, second, copied)
+	for l, want := range map[*data.SharedLogin]string{&newer: "restored", &reader: "restored"} {
+		var got, path, set string
+		if err := must(*l, "ledger").QueryRow(ctx, "SELECT v, current_setting('search_path'), (SELECT array_to_string(setconfig, ';') FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = 'ledger' AND s.setrole = 0) FROM public.kept").Scan(&got, &path, &set); err != nil || got != want || path != `more, "it's", public` || !strings.HasSuffix(set, "TimeZone=Europe/Oslo") {
+			t.Fatalf("%s reads %q with search_path %q and settings %q, %v", l.User, got, path, set, err)
+		}
+		if _, err := open(*l, copied.Name); err == nil {
+			t.Fatalf("%s opens what was replaced", l.User)
+		}
+	}
+	last = must(newer, "ledger")
+	do(last, "ALTER TABLE public.kept ADD x int")
+	r = must(reader, "ledger")
+	do(r, "SET default_transaction_read_only = off")
+	refused(r, "INSERT INTO public.kept VALUES ('x')")
+	copied.Logins = []data.SharedLogin{maker}
+	share(first, second, copied)
+	do(must(maker, copied.Name), "ALTER TABLE public.kept ADD x int; DROP TABLE public.kept")
+	share(first, second, data.SharedDatabase{Name: copied.Name})
+	if err := e.DropShared(ctx, server, serverOwner, copied.Name); err != nil {
+		t.Fatal(err)
+	}
+
 	// Deleting a database takes its roles along, whatever its settings,
 	// and leaves the others.
 	do(last, "ALTER DATABASE ledger WITH IS_TEMPLATE true")

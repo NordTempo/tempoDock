@@ -14,11 +14,14 @@ import {
   useNewDatabasePassword,
 } from "./connections";
 import { accessText, type DatabaseConnection } from "./list";
+import { RestoreData } from "./RestoreData";
+
+type RowAction = "password" | "end old" | "restore" | "remove";
 
 /** What a row's menu asks to confirm. */
 type Asking =
   | {
-      kind: "password" | "end old" | "remove";
+      kind: RowAction;
       connection: DatabaseConnection;
     }
   | { kind: "delete"; data: string };
@@ -133,6 +136,14 @@ export function SharedProjects({
           data={asking.data}
           onClose={() => setAsking(undefined)}
         />
+      ) : asking?.kind === "restore" ? (
+        <RestoreData
+          database={database}
+          environment={environment}
+          data={asking.connection.data}
+          users={d.connections.filter((c) => c.data === asking.connection.data)}
+          onClose={() => setAsking(undefined)}
+        />
       ) : asking?.kind === "remove" ? (
         <RemoveAccess
           database={database}
@@ -166,7 +177,7 @@ function Row({
   connection: DatabaseConnection;
   /** The database's environment; a connection from another one names its own. */
   environment: string;
-  ask: ((kind: "password" | "end old" | "remove") => void) | undefined;
+  ask: ((kind: RowAction) => void) | undefined;
 }) {
   const org = useOrg();
   const services = (c.services ?? []).join(", ");
@@ -224,6 +235,9 @@ function Row({
                     End old password
                   </MoreItem>
                 )}
+                <MoreItem close={close} onClick={() => ask("restore")}>
+                  Restore its data
+                </MoreItem>
                 <MoreItem close={close} danger onClick={() => ask("remove")}>
                   Remove access
                 </MoreItem>

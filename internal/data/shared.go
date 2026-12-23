@@ -16,6 +16,10 @@ type Sharer interface {
 	SharedUsage(ctx context.Context, t Target, owner Credentials) (SharedUsage, error)
 	// DropShared deletes one of t's databases, as owner, with all in it.
 	DropShared(ctx context.Context, t Target, owner Credentials, database string) error
+	// SwapShared puts one of t's databases, with, in the place of another,
+	// which goes on as kept: all at once, or not at all. It ends every
+	// session in both, and no login opens either until the next Share.
+	SwapShared(ctx context.Context, t Target, owner Credentials, database, with, kept string) error
 }
 
 // SharedUsage is what a shared server's databases take, by name, and how
@@ -59,6 +63,10 @@ const (
 	SharedWrite SharedAccess = "write"
 	SharedRead  SharedAccess = "read"
 )
+
+// SharedOwnerRole is the role a shared server's database, and all in it,
+// belongs to. Nobody logs in as it.
+func SharedOwnerRole(database string) string { return database + "_owner" }
 
 // SharedLogin is a login that reaches one database of a shared server.
 // Without a Password it keeps the one it has.

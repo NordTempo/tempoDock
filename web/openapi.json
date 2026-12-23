@@ -2140,6 +2140,9 @@
           "created_by": {
             "type": "string"
           },
+          "database": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -16943,6 +16946,9 @@
         "additionalProperties": false,
         "properties": {
           "as": {
+            "type": "string"
+          },
+          "database": {
             "type": "string"
           },
           "in_place": {

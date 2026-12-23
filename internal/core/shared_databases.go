@@ -720,7 +720,7 @@ func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment st
 		MaxConnections: shareddb.MaxConnections(ss.svc), ConnectionsLeft: shareddb.ConnectionsLeft(ss.svc, all),
 	}
 	for _, d := range databases {
-		if !slices.ContainsFunc(all, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.DatabaseID == d.ID }) {
+		if !c.shared.Busy(ss.svc.ID, d.Name) && !slices.ContainsFunc(all, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.DatabaseID == d.ID }) {
 			out.Unused = append(out.Unused, d.Name)
 		}
 	}

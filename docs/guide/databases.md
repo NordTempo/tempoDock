@@ -158,6 +158,21 @@ other](restore.md#restore); the projects stay connected to the one they
 use. When one database can't be backed up or read back, Dock names it and
 keeps the others. Restoring to a time is not available for it.
 
+One project's data comes back by itself, in place, while the others go on
+(its ··· menu, or):
+
+```sh
+dock backup list -p main -s main
+dock backup restore main -p main --snapshot 4cf53263 --database docs
+```
+
+Dock names the projects that use it first: with the same tables, all of
+them get the restored data. It loads beside the present data and takes its
+place at once when it is complete, which cuts those projects' connections
+for a moment; when anything fails, nothing changes. What it held before
+stays as data no project uses, `docs_20261223_2115`: connect a project to it
+with `--data`, or delete it.
+
 ## Snapshots
 
 A snapshot is a quick copy of a service's volumes on its own server, for
@@ -214,7 +229,7 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
-| Create a database several projects can use, connect and disconnect projects, give them new passwords, delete unused data | admin, or a role with *Shared databases* |
+| Create a database several projects can use, connect and disconnect projects, give them new passwords, restore a project's data, delete unused data | admin, or a role with *Shared databases* |
 | Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

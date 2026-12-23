@@ -141,8 +141,8 @@ func RepoWords(repository string) string {
 	return repository
 }
 
-// Run is one restore, recorded as running. Exactly one of IntoNew, IntoCopy
-// and InPlace runs it.
+// Run is one restore, recorded as running. Exactly one of IntoNew, IntoCopy,
+// InPlace and Database runs it.
 type Run struct {
 	// Row is its record.
 	Row store.Backup
@@ -167,6 +167,36 @@ func (s *Service) Start(ctx context.Context, from, to scope.Service, backup stor
 		r.fill = func(ctx context.Context) (string, error) { return s.Fill(ctx, to, row) }
 	}
 	return r.started(err)
+}
+
+// StartDatabase is Start for one database of the shared database svc, in
+// place: Database runs it.
+func (s *Service) StartDatabase(ctx context.Context, svc scope.Service, backup store.Backup, database, by string) (*Run, error) {
+	row, err := s.d.Store.CreateDatabaseRestore(ctx, store.CreateDatabaseRestoreParams{
+		ServiceID: svc.Svc.ID, Kind: backup.Kind, Repository: backup.Repository, SnapshotID: backup.SnapshotID,
+		Database: database, CreatedBy: by, StartedAt: now(),
+	})
+	r := &Run{Row: row, s: s, from: svc, to: svc}
+	return r.started(err)
+}
+
+// Database restores one database of a shared one while the others go on.
+// replace makes an empty database, has load fill it and puts it in the
+// place of the one there was, whose new name it answers with.
+func (r *Run) Database(replace func(ctx context.Context, load func(ctx context.Context, into, owner string) error) (kept string, err error)) {
+	s := r.s
+	what := fmt.Sprintf("restore of %s from backup %s", r.Row.Database, short(r.Row.SnapshotID))
+	s.d.Go("restoring one database of a shared one", func() {
+		log, kept := "", ""
+		err := s.d.Caught("restoring one database of a shared one", func() (err error) {
+			kept, err = replace(s.d.Ctx, func(ctx context.Context, into, owner string) (err error) {
+				log, err = s.LoadDatabase(ctx, r.to, r.Row, into, owner)
+				return err
+			})
+			return err
+		})
+		r.finish(log, err, what, fmt.Sprintf("restored %s from backup %s; what it held before is kept as %s", r.Row.Database, short(r.Row.SnapshotID), kept))
+	})
 }
 
 // Point is a moment a database is restored to: At, from base backup Base.

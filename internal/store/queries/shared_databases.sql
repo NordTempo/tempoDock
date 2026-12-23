@@ -5,6 +5,9 @@ SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 -- name: CreateSharedDatabase :one
 INSERT INTO shared_databases (service_id, name) VALUES (?, ?) RETURNING *;
 
+-- name: RenameSharedDatabase :exec
+UPDATE shared_databases SET name = ? WHERE id = +?;
+
 -- name: DeleteUnusedSharedDatabase :exec
 DELETE FROM shared_databases
 WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id);

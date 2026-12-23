@@ -41,6 +41,11 @@ func (e *Postgres) DropShared(_ context.Context, t data.Target, _ data.Credentia
 	return nil
 }
 
+// SwapShared implements data.Sharer.
+func (e *Postgres) SwapShared(context.Context, data.Target, data.Credentials, string, string, string) error {
+	return nil
+}
+
 // SharedUsage implements data.Sharer, with numbers made up from the names.
 func (e *Postgres) SharedUsage(_ context.Context, t data.Target, _ data.Credentials) (data.SharedUsage, error) {
 	e.mu.Lock()

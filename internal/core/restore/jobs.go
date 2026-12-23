@@ -105,6 +105,18 @@ func (s *Service) Fill(ctx context.Context, svc scope.Service, row store.Backup)
 	return s.job(ctx, svc, row, restic.Source{}, mounts)
 }
 
+// LoadDatabase loads one database of the shared Postgres backup restore
+// row names into another of svc's, into, whose tables become owner's.
+func (s *Service) LoadDatabase(ctx context.Context, svc scope.Service, row store.Backup, into, owner string) (log string, err error) {
+	target, err := s.d.Host.Postgres(ctx, svc)
+	if err != nil {
+		return "", err
+	}
+	return s.run(ctx, svc, row, dbtemplates.JobImage(svc.Svc), restic.RestoreDatabaseScript, nil, func(repo restic.Repo) map[string]string {
+		return restic.RestoreDatabaseEnv(row.SnapshotID, target, repo, row.Database, into, owner)
+	})
+}
+
 func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, target restic.Source, mounts []node.Mount) (log string, err error) {
 	image, script := s.d.ResticImage, restic.VolumeRestoreScript
 	if t, ok := dbtemplates.Of(svc.Svc); ok {
@@ -113,6 +125,12 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 			return "", err
 		}
 	}
+	return s.run(ctx, svc, row, image, script, mounts, func(repo restic.Repo) map[string]string {
+		return restic.RestoreEnv(row.SnapshotID, target, repo)
+	})
+}
+
+func (s *Service) run(ctx context.Context, svc scope.Service, row store.Backup, image, script string, mounts []node.Mount, env func(restic.Repo) map[string]string) (log string, err error) {
 	rt, err := s.d.Host.Runtime(svc.Env.ServerID)
 	if err != nil {
 		return "", err
@@ -127,7 +145,7 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 	}
 	spec := node.JobSpec{
 		Name: svc.DockerName(fmt.Sprintf("restore%d", row.ID)), Image: image, Labels: svc.Labels(s.d.Install, 0),
-		Env: restic.RestoreEnv(row.SnapshotID, target, repo), Script: script, Network: svc.Network(), Mounts: mounts,
+		Env: env(repo), Script: script, Network: svc.Network(), Mounts: mounts,
 	}
 	out, err := s.d.Jobs.Restic(ctx, svc.Env.ServerID, rt, repo, spec)
 	if err == nil {

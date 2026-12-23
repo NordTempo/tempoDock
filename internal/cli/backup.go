@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -394,7 +396,7 @@ func waitRun(ctx context.Context, s *session, t target, id int64) (apitypes.Back
 
 func newBackupRestoreCmd(g *globals) *cobra.Command {
 	var f targetFlags
-	var snapshot, as, toTime string
+	var snapshot, as, toTime, database string
 	var detach, inPlace, yes bool
 	cmd := &cobra.Command{
 		Use:   "restore [service] --snapshot ID | --to-time TIME",
@@ -419,23 +421,30 @@ starts again. A volume added since the backup is left as it is.
 With --as NAME instead of --in-place, the backup goes into a copy: a new
 service with the settings, variables and volumes of the first and no
 domains, its volumes filled from the backup before it starts on the image
-the first runs. Nothing stops; it is the way to look at old data.`,
+the first runs. Nothing stops; it is the way to look at old data.
+
+With --database NAME, one database inside a shared database comes back from
+the snapshot while the others go on. The projects that use it are cut off
+for a moment, and what it held is kept beside it, as data no project uses.`,
 		Example: `  dock backup restore postgres --snapshot 4cf53263 --as postgres-old
   dock backup restore postgres --to-time 2026-11-17T14:01Z
   dock backup restore postgres --to-time 2026-11-17T15:01+01:00 --in-place
   dock backup restore postgres --to-time latest --as postgres-now
   dock backup restore uploads --snapshot 9d2c11f0 --in-place
-  dock backup restore uploads --snapshot 9d2c11f0 --as uploads-old`,
+  dock backup restore uploads --snapshot 9d2c11f0 --as uploads-old
+  dock backup restore main -p main --snapshot 4cf53263 --database docs`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeServiceArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serviceArg(&f, args)
-			req := apitypes.RestoreBackupRequest{Snapshot: snapshot, As: as, InPlace: inPlace}
+			req := apitypes.RestoreBackupRequest{Snapshot: snapshot, As: as, InPlace: inPlace, Database: database}
 			switch {
 			case snapshot == "" && toTime == "":
 				return usageError("--snapshot or --to-time is required", "Pick a snapshot from `dock backup list`, or a time in its restorable window.")
 			case snapshot != "" && toTime != "":
 				return usageError("pass --snapshot or --to-time, not both", "")
+			case database != "" && (snapshot == "" || as != "" || inPlace):
+				return usageError("--database goes with --snapshot alone", "It puts the restored data in the place of what there is, and keeps that beside it.")
 			case inPlace && as != "":
 				return usageError("--as names a new service, and an in-place restore keeps the service", "Leave out --as or --in-place.")
 			}
@@ -452,6 +461,15 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 			s, t, err := g.open(f, needService)
 			if err != nil {
 				return err
+			}
+			if database != "" && !yes {
+				who, err := usersOf(cmd.Context(), s, t, database)
+				if err != nil {
+					return err
+				}
+				if err := g.io.Confirm(fmt.Sprintf("Restore %s in %s from backup %s? %s What it holds now is kept beside it.", database, t.Service, snapshot, who), "yes"); err != nil {
+					return err
+				}
 			}
 			if inPlace && !yes {
 				q := fmt.Sprintf("Restore backup %s of %s in place? It stops and its volumes are replaced; a safety snapshot keeps what they hold now.", snapshot, t)
@@ -474,6 +492,9 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 			if at := res.Restore.ToTime; at != nil {
 				what = t.Service + " as of " + at.UTC().Format(time.RFC3339)
 			}
+			if database != "" {
+				what = database + " from " + what
+			}
 			if !detach {
 				g.io.Progressf("Restoring %s into %s...", what, res.Service.Name)
 				if res.Restore, err = waitRun(cmd.Context(), s, t, res.Restore.ID); err != nil {
@@ -487,6 +508,8 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 					g.io.Successf("Restored %s into %s", what, res.Service.Name)
 				}
 				switch {
+				case database != "":
+					g.io.Detail("What it held is kept as data no project uses; `dock db connections " + t.Service + "` shows it.")
 				case inPlace:
 					g.io.Detail("A safety snapshot holds the data it replaced; `dock volume snapshot list " + t.flags() + "` shows it.")
 				case res.Restore.Kind == apitypes.BackupVolume:
@@ -503,9 +526,29 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 	cmd.Flags().StringVar(&toTime, "to-time", "", "restore the database as it was at this time (point-in-time restore): 2026-11-17T14:01Z, UTC unless it has an offset; or latest, the newest moment archived")
 	cmd.Flags().StringVar(&as, "as", "", "name of the new service (default <service>-restored; a copy of a service that isn't a template database needs one)")
 	cmd.Flags().BoolVar(&inPlace, "in-place", false, "restore into the service itself, after a safety snapshot: a --to-time, or a volume backup")
+	cmd.Flags().StringVar(&database, "database", "", "restore one database inside a shared database, in place")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	cmd.Flags().BoolVar(&detach, "detach", false, "return once the restore started")
 	return cmd
+}
+
+// usersOf says which projects use a database inside the shared database t.
+func usersOf(ctx context.Context, s *session, t target, database string) (string, error) {
+	path := sharedDatabasePath(t.Project) + "?environment=" + url.QueryEscape(cmp.Or(t.Environment, "production"))
+	d, err := get[apitypes.SharedDatabase](ctx, s, path)
+	if err != nil {
+		return "", err
+	}
+	var who []string
+	for _, c := range d.Connections {
+		if c.Data == database {
+			who = append(who, c.Project+"/"+c.Environment)
+		}
+	}
+	if len(who) == 0 {
+		return "No project uses it.", nil
+	}
+	return strings.Join(who, " and ") + " will use the restored data.", nil
 }
 
 func newBackupPITRCmd(g *globals) *cobra.Command {

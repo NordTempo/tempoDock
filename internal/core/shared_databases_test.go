@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -141,6 +142,70 @@ func TestSharedDatabaseRestoredInPart(t *testing.T) {
 	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, ServiceRef{"main", "production", "main-restored"})
 	if err != nil || ss.svc.ArchivedAt != nil {
 		t.Errorf("the restored service is gone: %v", err)
+	}
+}
+
+// One project's data comes back while the others go on: loaded beside what
+// there is, which stays, and is as it was when anything fails.
+func TestRestoreOneProjectsData(t *testing.T) {
+	h := newSharedHarness(t)
+	for _, project := range []string{"docs", "blog"} {
+		ref := h.app(project)
+		h.connect(apitypes.ConnectDatabaseRequest{Project: project})
+		h.waitStatus(ref, 2, apitypes.ReleaseActive)
+	}
+	unused := func() []string {
+		t.Helper()
+		sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", "")
+		if err != nil || len(sd.Connections) != 2 {
+			t.Errorf("%+v, %v", sd, err)
+		}
+		return sd.Unused
+	}
+	var loaded map[string]string
+	jobErr := errors.New("the disk is full")
+	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+		if !strings.Contains(spec.Name, "_restore") {
+			return node.JobResult{Output: resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
+		}
+		loaded = spec.Env
+		if len(unused()) != 0 {
+			t.Error("the database being filled is offered as unused")
+		}
+		return node.JobResult{}, jobErr
+	})
+	snapshot := h.runBackup(h.db).Snapshot
+	req := apitypes.RestoreBackupRequest{Snapshot: snapshot, Database: "docs"}
+	restore := func() apitypes.BackupRun {
+		t.Helper()
+		res, err := h.c.RestoreBackup(h.ctx, testSystem, h.db, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.waitRun(h.db, res.Restore.ID)
+	}
+	if run := restore(); run.Status != apitypes.BackupFailed || len(unused()) != 0 || len(h.engine.swapped) != 0 {
+		t.Errorf("a load that fails: %+v, unused %q, swapped %q", run, unused(), h.engine.swapped)
+	}
+	jobErr, h.engine.swapErr = nil, errors.New("too slow")
+	if run := restore(); run.Status != apitypes.BackupFailed || len(unused()) != 0 {
+		t.Errorf("a swap that fails: %+v, unused %q", run, unused())
+	}
+	h.engine.swapErr = nil
+	if run := restore(); run.Status != apitypes.BackupSucceeded || run.Database != "docs" {
+		t.Errorf("restore: %+v", run)
+	}
+	if loaded["DOCK_DATABASE"] != "docs" || loaded["DOCK_INTO"] != "docs_restoring" || loaded["DOCK_OWNER"] != "docs_restoring_owner" {
+		t.Errorf("loaded: %q", loaded)
+	}
+	kept := unused()
+	if len(kept) != 1 || !strings.HasPrefix(kept[0], "docs_2") || !slices.Equal(h.engine.swapped, []string{"docs<-docs_restoring " + kept[0]}) {
+		t.Errorf("kept %q, swapped %q", kept, h.engine.swapped)
+	}
+
+	req.Database = "nobody"
+	if _, err := h.c.RestoreBackup(h.ctx, testSystem, h.db, req); CodeOf(err) != apitypes.CodeNotFound {
+		t.Errorf("restore a database that isn't there: %v", err)
 	}
 }
 

@@ -67,6 +67,12 @@ INSERT INTO backups (service_id, operation, kind, trigger, status, repository, s
 VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
 RETURNING *;
 
+-- name: CreateDatabaseRestore :one
+-- A restore of one database inside a shared database, in place.
+INSERT INTO backups (service_id, operation, kind, trigger, status, repository, snapshot_id, restored_to, database, created_by, started_at)
+VALUES (sqlc.arg(service_id), 'restore', sqlc.arg(kind), 'manual', 'running', sqlc.arg(repository), sqlc.arg(snapshot_id), sqlc.arg(service_id), sqlc.arg(database), sqlc.arg(created_by), sqlc.arg(started_at))
+RETURNING *;
+
 -- name: FinishBackup :exec
 UPDATE backups SET status = ?, snapshot_id = ?, size_bytes = ?, error = ?, finished_at = ? WHERE id = +?;
 
@@ -106,9 +112,10 @@ WHERE status = 'running' AND operation = 'restore' AND restored_to IS NOT NULL A
 -- In-place restores a restart cut short (a volume backup's, or to a
 -- time): the service is its own target. Run before FailRunningBackups,
 -- with what to do about the data. Once at start-up: a scan of the running
--- rows.
+-- rows. One of a single database leaves the data there is until its last
+-- step, and fails like any other run.
 UPDATE backups SET status = 'failed', error = ?, finished_at = ?
-WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id;
+WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id AND database = '';
 
 -- name: FailRunningBackups :execrows
 -- Runs a restart cut short.

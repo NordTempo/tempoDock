@@ -44,6 +44,16 @@ const backupState = (r: BackupRun): PointState =>
 /** A point-in-time base backup (ADR 0093), not a dump. */
 export const isBaseRun = (r: BackupRun) => r.kind === "pitr";
 
+/** The backups of runs that can be restored, newest first. */
+export const restorable = (runs: readonly BackupRun[]) =>
+  runs.filter(
+    (r) =>
+      r.operation === "backup" &&
+      !isBaseRun(r) &&
+      backupState(r) === "ready" &&
+      !r.not_restorable,
+  );
+
 /** A restore of a backup, listed among the points it restored from. */
 export const isRestoreRun = (p: RestorePoint) =>
   p.kind === "backup" && p.run.operation === "restore";
@@ -119,12 +129,12 @@ export const isEmpty = (p: RestorePoint) =>
 const restoredFromRun = (r: BackupRun) =>
   r.to_time
     ? `${r.service} as of ${day(r.to_time)} ${clockSec(r.to_time)}`
-    : `backup ${r.snapshot?.slice(0, 8) ?? ""}`.trim();
+    : `${r.database ? `${r.database} from ` : ""}backup ${r.snapshot?.slice(0, 8) ?? ""}`.trim();
 
 /**
  * "backup 9d03b7a1", "base backup 412", "snapshot 2": a point by kind and
- * id. A restore reads "restore of backup 9d03b7a1 in place", or "into
- * db-restored".
+ * id. A restore reads "restore of backup 9d03b7a1 in place", "restore of
+ * docs from backup 9d03b7a1 in place", or "into db-restored".
  */
 export function pointName(p: RestorePoint) {
   if (p.kind === "snapshot") return `snapshot ${p.snapshot.id}`;

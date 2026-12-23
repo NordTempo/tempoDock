@@ -1734,6 +1734,9 @@
     "as": {
      "type": "string"
     },
+    "database": {
+     "type": "string"
+    },
     "detach": {
      "type": "bool",
      "bare": "true"
@@ -1772,7 +1775,8 @@
     "dock backup restore postgres --to-time 2026-11-17T15:01+01:00 --in-place",
     "dock backup restore postgres --to-time latest --as postgres-now",
     "dock backup restore uploads --snapshot 9d2c11f0 --in-place",
-    "dock backup restore uploads --snapshot 9d2c11f0 --as uploads-old"
+    "dock backup restore uploads --snapshot 9d2c11f0 --as uploads-old",
+    "dock backup restore main -p main --snapshot 4cf53263 --database docs"
    ]
   },
   "backup run": {

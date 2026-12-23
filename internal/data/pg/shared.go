@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -236,6 +237,101 @@ WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname
 	return nil
 }
 
+// swapSettings are a database's settings that SwapShared leaves behind:
+// they would have to be in force to be copied, which takes the superuser's
+// powers from it.
+var swapSettings = []string{"role", "session_authorization", "local_preload_libraries", "session_preload_libraries"}
+
+// SwapShared implements data.Sharer. The roles that own the databases and
+// hold what others may do in them change names along, so what is in each
+// stays its own.
+func (e *Engine) SwapShared(ctx context.Context, t data.Target, owner data.Credentials, database, with, kept string) error {
+	server, err := e.shareServer(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer server.close()
+	both := []string{database, with}
+	opened := func(yes bool) error {
+		var errs []error
+		for _, name := range both {
+			errs = append(errs, server.force(context.WithoutCancel(ctx), "ALTER DATABASE "+ident(name)+" WITH ALLOW_CONNECTIONS "+strconv.FormatBool(yes)))
+		}
+		return errors.Join(errs...)
+	}
+	if err := server.copySettings(ctx, database, with); err != nil {
+		return err
+	}
+	var sql string
+	old, fresh, left := sharedRoles(database), sharedRoles(with), sharedRoles(kept)
+	for access, role := range old {
+		members, err := names(ctx, server.pg, `SELECT l.rolname::text FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles l ON l.oid = m.member
+WHERE g.rolname = $1 AND shobj_description(l.oid, 'pg_authid') = $2`, role, sharedMark)
+		if err != nil {
+			return err
+		}
+		for _, login := range members {
+			sql += "REVOKE " + ident(role) + " FROM " + ident(login) + ";\n"
+		}
+		sql += "ALTER ROLE " + ident(role) + " RENAME TO " + ident(left[access]) + ";\n" +
+			"ALTER ROLE " + ident(fresh[access]) + " RENAME TO " + ident(role) + ";\n"
+	}
+	sql += "ALTER DATABASE " + ident(database) + " RENAME TO " + ident(kept) + ";\n" +
+		"ALTER DATABASE " + ident(with) + " RENAME TO " + ident(database) + ";\n" +
+		"ALTER DATABASE " + ident(kept) + " WITH ALLOW_CONNECTIONS true;\n" +
+		"ALTER DATABASE " + ident(database) + " WITH ALLOW_CONNECTIONS true"
+	if err := opened(false); err != nil {
+		return errors.Join(err, opened(true))
+	}
+	if err := emptyOut(ctx, server.pg, both); err != nil {
+		return errors.Join(err, opened(true))
+	}
+	if err := server.force(ctx, sql); err != nil {
+		return errors.Join(err, opened(true))
+	}
+	return nil
+}
+
+// emptyOut ends every session in the databases, those too that are still
+// starting, and waits for them to be gone.
+func emptyOut(ctx context.Context, pg *pgx.Conn, databases []string) error {
+	_, err := pg.Exec(ctx, `SELECT pg_terminate_backend(pid, 5000) FROM (
+	SELECT pid FROM pg_stat_activity WHERE datname = ANY($1)
+	UNION
+	SELECT l.pid FROM pg_locks l JOIN pg_database d ON d.oid = l.objid
+	WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass AND d.datname = ANY($1)
+) inside WHERE pid IS NOT NULL AND pid <> pg_backend_pid()`, databases)
+	return err
+}
+
+// copySettings gives database to the settings that database from has.
+func (s *shareServer) copySettings(ctx context.Context, from, to string) error {
+	set, err := names(ctx, s.pg, `SELECT c FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase, unnest(s.setconfig) c
+WHERE s.setrole = 0 AND d.datname = $1`, from)
+	if err != nil {
+		return err
+	}
+	for _, c := range set {
+		name, value, _ := strings.Cut(c, "=")
+		if slices.Contains(swapSettings, name) {
+			continue
+		}
+		// In force for this one transaction only.
+		sql := "SELECT pg_catalog.set_config(" + quoteLiteral(name) + ", " + quoteLiteral(value) + ", true);\n" +
+			"ALTER DATABASE " + ident(to) + " SET " + settingName(name) + " FROM CURRENT"
+		if err := s.force(ctx, sql); err != nil {
+			return fmt.Errorf("copy the setting %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// settingName quotes a setting's name, which has a dot in an extension's.
+func settingName(name string) string {
+	parts := strings.Split(name, ".")
+	return pgx.Identifier(parts).Sanitize()
+}
+
 // counts reads rows of a name and its number.
 func counts[N int | int64](ctx context.Context, pg *pgx.Conn, sql string) (map[string]N, error) {
 	rows, err := pg.Query(ctx, sql)
@@ -462,7 +558,7 @@ WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oi
 
 func sharedRoles(database string) map[data.SharedAccess]string {
 	return map[data.SharedAccess]string{
-		data.SharedOwner: database + "_owner", data.SharedWrite: database + "_write", data.SharedRead: database + "_read",
+		data.SharedOwner: data.SharedOwnerRole(database), data.SharedWrite: database + "_write", data.SharedRead: database + "_read",
 	}
 }
 

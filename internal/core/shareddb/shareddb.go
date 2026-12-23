@@ -548,8 +548,8 @@ func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string
 	return s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), databases[i].ID)
 }
 
-// busy marks a database that is being deleted: nobody can connect to it
-// until release.
+// busy marks a database that is being deleted or filled: nobody can connect
+// to it until release.
 func (s *Service) busy(serviceID int64, name string) (release func()) {
 	at := place{serviceID, name}
 	s.mu.Lock()
@@ -569,6 +569,103 @@ func (s *Service) Busy(serviceID int64, name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.taken[place{serviceID, name}] > 0
+}
+
+// restoring ends the name of the database a restore fills.
+const restoring = "_restoring"
+
+// Restore replaces what database name of a shared one holds. load fills
+// into, a new and empty database whose tables are owner's; then it takes
+// the place of the one there is, which goes on under the name Restore
+// answers with, as data no project uses. When anything fails, all stays as
+// it was.
+func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, owner string) error) (kept string, err error) {
+	into := fmt.Sprintf("%.46s%s", name, restoring)
+	defer s.busy(svc.Svc.ID, into)()
+	fresh, err := s.emptyDatabase(ctx, svc, into)
+	if err != nil {
+		return "", err
+	}
+	if err = load(ctx, into, data.SharedOwnerRole(into)); err == nil {
+		kept, err = s.swap(ctx, svc, name, fresh)
+	}
+	if err != nil {
+		if derr := s.DeleteData(context.WithoutCancel(ctx), svc, into); derr != nil {
+			s.Log.Warn("delete what a failed restore loaded", "database", into, "err", derr)
+		}
+		return "", err
+	}
+	// Run tries again what fails here.
+	if err := s.Sync(ctx, svc.Svc.ID); err != nil {
+		s.Log.Warn("let the projects into a restored database", "database", svc.String(), "err", err)
+	}
+	return kept, nil
+}
+
+// emptyDatabase makes a database no project uses, after deleting what a
+// restore that was cut short left of it.
+func (s *Service) emptyDatabase(ctx context.Context, svc scope.Service, name string) (store.SharedDatabase, error) {
+	var none store.SharedDatabase
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return none, err
+	}
+	if slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name }) {
+		err = s.DeleteData(ctx, svc, name)
+	} else {
+		err = s.drop(ctx, svc, name)
+	}
+	if err != nil {
+		return none, err
+	}
+	db, err := s.Store.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: name})
+	if err != nil {
+		return none, err
+	}
+	if err := s.Sync(ctx, svc.Svc.ID); err != nil && !othersOnly(err, name) {
+		if derr := s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), db.ID); derr != nil {
+			s.Log.Warn("forget a database that couldn't be made", "database", name, "err", derr)
+		}
+		return none, err
+	}
+	return db, nil
+}
+
+// drop deletes a database of the server that the store doesn't know.
+func (s *Service) drop(ctx context.Context, svc scope.Service, name string) error {
+	defer s.hold(svc.Svc.ID)()
+	server, err := s.Host.Open(ctx, svc)
+	if err != nil {
+		return err
+	}
+	return server.Engine.DropShared(ctx, server.Target, server.Owner, name)
+}
+
+func (s *Service) swap(ctx context.Context, svc scope.Service, name string, fresh store.SharedDatabase) (kept string, err error) {
+	defer s.hold(svc.Svc.ID)()
+	server, err := s.Host.Open(ctx, svc)
+	if err != nil {
+		return "", err
+	}
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return "", err
+	}
+	base := fmt.Sprintf("%.40s_%s", name, time.Now().UTC().Format("20060102_1504"))
+	kept = base
+	for n := 2; slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == kept }); n++ {
+		kept = base + "_" + strconv.Itoa(n)
+	}
+	if err := s.Store.RenameSharedDatabase(ctx, store.RenameSharedDatabaseParams{Name: kept, ID: fresh.ID}); err != nil {
+		return "", err
+	}
+	if err := server.Engine.SwapShared(ctx, server.Target, server.Owner, name, fresh.Name, kept); err != nil {
+		if rerr := s.Store.RenameSharedDatabase(context.WithoutCancel(ctx), store.RenameSharedDatabaseParams{Name: fresh.Name, ID: fresh.ID}); rerr != nil {
+			s.Log.Error("take back the name of a restore that failed", "database", kept, "err", rerr)
+		}
+		return "", fmt.Errorf("put the restored %s in its place: %w", name, err)
+	}
+	return kept, nil
 }
 
 // othersOnly reports whether err is only about databases other than name.

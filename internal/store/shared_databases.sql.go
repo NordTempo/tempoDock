@@ -631,6 +631,20 @@ func (q *Queries) ListSharedServices(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const renameSharedDatabase = `-- name: RenameSharedDatabase :exec
+UPDATE shared_databases SET name = ? WHERE id = +?
+`
+
+type RenameSharedDatabaseParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) RenameSharedDatabase(ctx context.Context, arg RenameSharedDatabaseParams) error {
+	_, err := q.db.ExecContext(ctx, renameSharedDatabase, arg.Name, arg.ID)
+	return err
+}
+
 const renewDatabaseLogin = `-- name: RenewDatabaseLogin :execrows
 UPDATE database_connections SET old_login = login, login = ?1, password = ?2, password_set_at = ?3
 WHERE id = ?4 AND old_login = ''
