@@ -116,10 +116,12 @@ jobs:
     # One tag's release job at a time, so a re-run of an older release
     # can't pass Publish's latest check and then write after a newer one.
     # Dry runs (by hand, on main) stay out of the group, so they never
-    # replace a tag's pending job.
+    # hold up a tag's. The queue keeps every waiting tag: by default a
+    # nightly's job would replace a release's that was still waiting.
     concurrency:
       group: ${{ github.ref_type == 'tag' && 'release-publish' || format('release-dry-run-{0}', github.run_id) }}
       cancel-in-progress: false
+      queue: max
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     # The signing key lives in this environment's secrets.
     environment: release

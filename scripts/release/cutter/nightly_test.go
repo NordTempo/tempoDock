@@ -150,7 +150,8 @@ func TestNightlySpacesThemOut(t *testing.T) {
 	if got := s.remoteTag(t, thirdTag); got != "" {
 		t.Errorf("a minute after the last nightly: tag on %q\n%s", got, out.String())
 	}
-	if err := s.cutter(&out).nightly(options{}, nightlyNow.Add(61*time.Minute)); err != nil {
+	// By hand, even when the last tag's clock ran ahead of this one.
+	if err := s.cutter(&out).nightly(options{}, nightlyNow.Add(59*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.remoteTag(t, thirdTag); got != third {

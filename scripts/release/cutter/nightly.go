@@ -11,9 +11,9 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// nightlyKeep is how many nightlies stay published, newest first: four
-// days of seventeen, so a server's nightly keeps its assets that long, and
-// few enough that the releases stay among the 100 the updater lists.
+// nightlyKeep is how many nightlies stay published, newest first: three
+// days of one an hour, and few enough that the releases stay among the 100
+// the updater lists.
 const nightlyKeep = 70
 
 // nightly publishes main's newest commit that passed ci as a pre-release
@@ -91,13 +91,15 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		c.printf("note: release.yml never ran on %s; starting it\n", name)
 		return c.startRelease(name, o.dryRun)
 	}
-	at, err := c.lastNightly()
-	if err != nil {
-		return err
-	}
-	if wait := o.every - now.Sub(at); wait > 0 {
-		c.ok("the last nightly is under %s old: %.9s can go out in %s", o.every, sha, wait.Round(time.Minute))
-		return nil
+	if o.every > 0 {
+		at, err := c.lastNightly()
+		if err != nil {
+			return err
+		}
+		if wait := o.every - now.Sub(at); wait > 0 {
+			c.ok("the last nightly is under %s old: %.9s can go out in %s", o.every, sha, wait.Round(time.Minute))
+			return nil
+		}
 	}
 	commits, err := c.commitsSince(last, sha)
 	if err != nil {
