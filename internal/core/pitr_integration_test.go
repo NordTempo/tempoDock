@@ -42,10 +42,7 @@ func buildDock(t *testing.T) string {
 // archive still reaches.
 func TestIntegrationPointInTimeRestore(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarnessWithTools(t, buildProbe(t), buildDock(t))
-	install = c.install
 	ctx := context.Background()
 	docker, err := client.New(client.FromEnv)
 	if err != nil {

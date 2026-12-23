@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -173,20 +174,73 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 			time.Sleep(200 * time.Millisecond)
 		}
 		c.Close()
-		if cli, err := client.New(client.FromEnv); err == nil {
-			for _, p := range ps {
-				envs, _ := c.ListEnvironments(ctx, testSystem, p.Name)
-				for _, e := range envs {
-					es, _ := c.loadEnv(ctx, 1, EnvRef{p.Name, e.Name})
-					_, _ = cli.NetworkRemove(ctx, es.public().Network(), client.NetworkRemoveOptions{})
-				}
-			}
-			_ = cli.Close()
-		}
+		removeInstall(t, c.install)
 		_ = st.Close()
 		_ = rt.Close()
 	})
 	return c
+}
+
+// removeInstall removes every container, network and volume labelled with
+// install, a test harness's own install ID, and fails the test when one
+// stays behind.
+func removeInstall(t *testing.T, install string) {
+	t.Helper()
+	cli, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Errorf("clean up install %s: %v", install, err)
+		return
+	}
+	defer func() { _ = cli.Close() }()
+	ctx := context.Background()
+	mine := client.Filters{}.Add("label", node.LabelControlPlane+"="+install)
+	ctrs, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: mine})
+	if err != nil {
+		t.Errorf("list containers of install %s: %v", install, err)
+	}
+	for _, ct := range ctrs.Items {
+		removeResource(t, "container "+ct.ID, func() error {
+			_, err := cli.ContainerRemove(ctx, ct.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+			return err
+		})
+	}
+	nets, err := cli.NetworkList(ctx, client.NetworkListOptions{Filters: mine})
+	if err != nil {
+		t.Errorf("list networks of install %s: %v", install, err)
+	}
+	for _, n := range nets.Items {
+		removeResource(t, "network "+n.Name, func() error {
+			_, err := cli.NetworkRemove(ctx, n.ID, client.NetworkRemoveOptions{})
+			return err
+		})
+	}
+	vols, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: mine})
+	if err != nil {
+		t.Errorf("list volumes of install %s: %v", install, err)
+	}
+	for _, v := range vols.Items {
+		removeResource(t, "volume "+v.Name, func() error {
+			_, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true})
+			return err
+		})
+	}
+}
+
+// removeResource calls remove until what is gone, and fails the test if
+// it isn't within ten seconds: Docker stops listing a container before it
+// lets go of the container's networks and volumes.
+func removeResource(t *testing.T, what string, remove func() error) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		err := remove()
+		if err == nil || cerrdefs.IsNotFound(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("%s is left behind: %v", what, err)
+			return
+		}
+	}
 }
 
 func parseID(s string) int64 {
@@ -272,17 +326,6 @@ func TestIntegrationOwnRemovalsAreNotDrift(t *testing.T) {
 	vols, _ := c.store.ListVolumes(ctx, ss.svc.ID)
 	if _, err := cli.VolumeInspect(ctx, vols[0].DockerName, client.VolumeInspectOptions{}); err != nil {
 		t.Fatalf("volume gone: %v", err)
-	}
-	// Test cleanup: the platform never removes volumes.
-	for start := time.Now(); ; time.Sleep(200 * time.Millisecond) {
-		_, err := cli.VolumeRemove(ctx, vols[0].DockerName, client.VolumeRemoveOptions{})
-		if err == nil {
-			break
-		}
-		if time.Since(start) > 30*time.Second {
-			t.Errorf("remove test volume: %v", err)
-			break
-		}
 	}
 }
 

@@ -67,10 +67,7 @@ func (c cutReader) Read(p []byte) (int, error) {
 
 func TestIntegrationImportPostgres(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	db := importDatabase(t, c, apitypes.TemplatePostgres)
 	psql := func(sql string) string {
@@ -158,10 +155,7 @@ func TestIntegrationImportPostgres(t *testing.T) {
 
 func TestIntegrationImportOthers(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 
 	t.Run("mysql", func(t *testing.T) {

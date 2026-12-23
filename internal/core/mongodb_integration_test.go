@@ -20,10 +20,7 @@ import (
 // behind, and a preview's database starts with a copy of the base's.
 func TestIntegrationMongoDB(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	project := fmt.Sprintf("it-%d", time.Now().UnixNano()%1_000_000)
 	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {

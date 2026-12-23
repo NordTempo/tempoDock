@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moby/moby/client"
-
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -28,11 +26,7 @@ import (
 // TestIntegrationMoveBackups.
 func TestIntegrationTemplateBackupRestore(t *testing.T) {
 	t.Parallel()
-	// Registered first, so it runs after the harness removed the containers.
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	project := fmt.Sprintf("it-%d", time.Now().UnixNano()%1_000_000)
 	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
@@ -80,10 +74,7 @@ func TestIntegrationTemplateBackupRestore(t *testing.T) {
 // created (without its password) before pg_restore needs it.
 func TestIntegrationPostgresRolesRestore(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	project := fmt.Sprintf("pr-%d", time.Now().UnixNano()%1_000_000)
 	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
@@ -156,10 +147,7 @@ func TestIntegrationPostgresRolesRestore(t *testing.T) {
 // reads back with restic dump.
 func TestIntegrationControlPlaneBackup(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(c.cfg.DataDir, cpbackup.SecretKeyFile), bytes.Repeat([]byte{7}, 32), 0o600); err != nil {
 		t.Fatal(err)
@@ -263,27 +251,5 @@ func waitBackupRun(t *testing.T, c *Core, ref ServiceRef, id int64) apitypes.Bac
 			t.Fatalf("run %d of %s still running", id, ref.Service)
 		}
 		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-// removeInstallVolumes removes the volumes a test install created (its
-// services', the restic binary and the local repository), all labelled
-// with its install ID.
-func removeInstallVolumes(t *testing.T, install string) {
-	cli, err := client.New(client.FromEnv)
-	if err != nil {
-		return
-	}
-	defer func() { _ = cli.Close() }()
-	ctx := context.Background()
-	res, err := cli.VolumeList(ctx, client.VolumeListOptions{Filters: client.Filters{}.Add("label", "dock.control_plane="+install)})
-	if err != nil {
-		t.Logf("list volumes: %v", err)
-		return
-	}
-	for _, v := range res.Items {
-		if _, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true}); err != nil {
-			t.Logf("remove volume %s: %v", v.Name, err)
-		}
 	}
 }

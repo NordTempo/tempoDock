@@ -25,10 +25,7 @@ import (
 // from it. A pinned host key that no longer matches is refused.
 func TestIntegrationSFTPWebDAVBackups(t *testing.T) {
 	t.Parallel()
-	var install string
-	t.Cleanup(func() { removeInstallVolumes(t, install) })
 	c := dockerHarness(t)
-	install = c.install
 	ctx := context.Background()
 	docker, err := client.New(client.FromEnv)
 	if err != nil {
