@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,15 +11,16 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// nightlyKeep is how many nightlies stay published, newest first: a week
-// of six a day, so a server's nightly keeps its assets that long, and few
-// enough that the releases stay among the 100 the updater lists.
-const nightlyKeep = 42
+// nightlyKeep is how many nightlies stay published, newest first: three
+// days of one an hour, and few enough that the releases stay among the 100
+// the updater lists.
+const nightlyKeep = 70
 
 // nightly publishes main's newest commit that passed ci as a pre-release
 // on the nightly channel: vX.Y.Z-nightly.YYYYMMDD, where vX.Y.Z is the
 // version the next release would get. A commit a release or nightly
-// already has, or no commit since the last release, publishes nothing.
+// already has, or none since the last release that passed ci, publishes
+// nothing, and neither does a run within o.every of the last nightly.
 // It pushes the tag, which starts release.yml when pushed with a deploy
 // key, and starts release.yml itself when no run shows up; a nightly tag
 // release.yml never ran on gets its run. Every run but a dry run
@@ -61,6 +63,10 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		}
 	}
 	sha, err := c.pickSHA(o, last)
+	if errors.Is(err, errNoneGreen) {
+		c.ok("%v: no nightly", err)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -84,6 +90,16 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		}
 		c.printf("note: release.yml never ran on %s; starting it\n", name)
 		return c.startRelease(name, o.dryRun)
+	}
+	if o.every > 0 {
+		at, err := c.lastNightly()
+		if err != nil {
+			return err
+		}
+		if wait := o.every - now.Sub(at); wait > 0 {
+			c.ok("the last nightly is under %s old: %.9s can go out in %s", o.every, sha, wait.Round(time.Minute))
+			return nil
+		}
 	}
 	commits, err := c.commitsSince(last, sha)
 	if err != nil {
@@ -113,6 +129,19 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		}
 	}
 	return c.startRelease(tag, false)
+}
+
+// lastNightly is when the newest nightly was tagged, zero without one.
+func (c *cutter) lastNightly() (time.Time, error) {
+	out, err := c.git("for-each-ref", "--sort=-creatordate", "--count=1", "--format=%(creatordate:unix)", "refs/tags/*-nightly.*")
+	if err != nil || out == "" {
+		return time.Time{}, err
+	}
+	at, err := strconv.ParseInt(out, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the last nightly's date: %w", err)
+	}
+	return time.Unix(at, 0), nil
 }
 
 const (

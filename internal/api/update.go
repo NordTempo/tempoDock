@@ -25,7 +25,7 @@ func registerUpdate(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-update-channel", Method: http.MethodPut, Path: Prefix + "/update/channel",
 		Summary: "Choose which releases updates offer", Tags: tags,
-		Description: "stable offers releases only; nightly offers pre-releases too, main's builds every 4 hours when it changed, to try changes before they are released. Answers as get-update does. Operators only.",
+		Description: "stable offers releases only; nightly offers pre-releases too, main's builds, up to one an hour when it changed, to try changes before they are released. Answers as get-update does. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.SetUpdateChannelRequest
 	}) (*out[apitypes.UpdateStatus], error) {

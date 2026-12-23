@@ -1,16 +1,21 @@
 name: nightly
 
-# The nightly channel: every 4 hours main's newest commit that passed ci
-# is published as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
-# `scripts/release/cut --nightly`. The tag it pushes starts release.yml,
-# which builds, signs and publishes it as any release
-# but leaves the tap, the demo and the action alone. A commit already
-# released or published, or nothing new since the last release, publishes
-# nothing, so a quiet day costs a few seconds a run. All but the newest
-# 20 nightlies are deleted. Servers on
+# The nightly channel: main's newest commit that passed ci is published
+# as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
+# `scripts/release/cut --nightly`, at most one an hour. It runs when ci
+# passes on main, and twice an hour for what the hour held back and for
+# runs GitHub drops. The tag it pushes starts release.yml, which builds,
+# signs and publishes it as any release but leaves the tap, the demo and
+# the action alone. A commit already released or published, or nothing new
+# since the last release, publishes nothing, so a quiet day costs a few
+# seconds a run. All but the newest 70 nightlies are deleted. Servers on
 # `dock update channel nightly` are offered them; install.sh, the CLI's
 # self-update and every other server only see releases. Run it by hand
-# (on main) to publish one now.
+# (on main) to publish one now, whatever the hour.
+#
+# `branches` filters by a run's branch name, which a fork's pull request
+# picks itself, so the job also asks for a push to this repository. It
+# checks out main, never the commit ci ran on.
 #
 # Only admins may make v* tags (the release-tags ruleset) and a
 # workflow's token can't get past a ruleset, so the tag goes out with a
@@ -20,8 +25,12 @@ name: nightly
 # can make, move or delete a nightly tag, so a branch's workflow can't
 # get a build signed by tagging it.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   schedule:
-    - cron: '0 */4 * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -30,10 +39,16 @@ permissions:
 concurrency:
   group: nightly
   cancel-in-progress: false
+  queue: max
 
 jobs:
   nightly:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     environment: nightly
@@ -54,6 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_KEY: ${{ secrets.NIGHTLY_DEPLOY_KEY }}
+          EVERY: ${{ github.event_name == 'workflow_dispatch' && '0s' || '1h' }}
         run: |
           key="$RUNNER_TEMP/deploy-key"
           (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$key")
@@ -62,4 +78,4 @@ jobs:
           git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          scripts/release/cut --nightly
+          scripts/release/cut --nightly --every "$EVERY"

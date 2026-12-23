@@ -248,7 +248,7 @@ func (s *Service) SetChannel(ctx context.Context, by string, ch apitypes.UpdateC
 	switch ch {
 	case apitypes.UpdateChannelStable, apitypes.UpdateChannelNightly:
 	default:
-		return "", invalid("the update channel is stable (releases) or nightly (each night's build too), not %q", ch)
+		return "", invalid("the update channel is stable (releases) or nightly (main's builds too), not %q", ch)
 	}
 	if was, err = s.channel(ctx); err != nil {
 		return "", err

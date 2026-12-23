@@ -4,7 +4,7 @@
 //
 //	scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--dry-run]
 //	scripts/release/cut --version vX.Y.Z --sha SHA --notes FILE [--dry-run]
-//	scripts/release/cut --nightly [--sha SHA] [--dry-run]
+//	scripts/release/cut --nightly [--every 1h] [--sha SHA] [--dry-run]
 //
 // The first run fetches every tag (other sessions release too), picks the
 // commit (main's newest whose ci run on main passed, by
@@ -49,6 +49,7 @@ import (
 type options struct {
 	version, sha, notes string
 	dryRun, nightly     bool
+	every               time.Duration // least time between nightlies
 }
 
 type cutter struct {
@@ -57,7 +58,7 @@ type cutter struct {
 	git  func(args ...string) (string, error)
 	gh   func(args ...string) (string, error)
 
-	ciPassed func(sha string) (string, error)
+	ciPassed func(sha string) (string, error) // errNotPassed when ci hasn't passed for sha
 	sleep    func(time.Duration)
 	failures int
 }
@@ -78,13 +79,14 @@ func main() {
 	flag.StringVar(&o.notes, "notes", "", "the release notes, rewritten from the draft; without it the run stops after the draft")
 	flag.BoolVar(&o.dryRun, "dry-run", false, "check everything and change nothing on GitHub")
 	flag.BoolVar(&o.nightly, "nightly", false, "publish main's newest green commit as a nightly pre-release")
+	flag.DurationVar(&o.every, "every", 0, "with --nightly: publish nothing this soon after the last nightly")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--notes FILE] [--dry-run]")
-		fmt.Fprintln(os.Stderr, "       scripts/release/cut --nightly [--sha SHA] [--dry-run]")
+		fmt.Fprintln(os.Stderr, "       scripts/release/cut --nightly [--every 1h] [--sha SHA] [--dry-run]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 0 || o.nightly && (o.version != "" || o.notes != "") {
+	if flag.NArg() > 0 || o.nightly && (o.version != "" || o.notes != "") || !o.nightly && o.every != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -122,7 +124,11 @@ func main() {
 		cmd.Env = append(os.Environ(), "GITHUB_REPOSITORY="+c.repo)
 		out, err := cmd.CombinedOutput()
 
-		line, _, _ := strings.Cut(strings.TrimPrefix(string(out), "::error::"), "\n")
+		verdict, notPassed := strings.CutPrefix(string(out), "::error::")
+		if err != nil && notPassed {
+			err = errNotPassed
+		}
+		line, _, _ := strings.Cut(verdict, "\n")
 		line, _, _ = strings.Cut(line, ". ")
 		return line, err
 	}
@@ -338,6 +344,13 @@ func remoteTags(refs string) map[string]string {
 	return tags
 }
 
+var (
+	// errNotPassed is a commit whose ci is running, failed or never ran.
+	errNotPassed = errors.New("ci has not passed")
+	// errNoneGreen is pickSHA finding no commit whose ci passed.
+	errNoneGreen = errors.New("no commit on main has passed ci")
+)
+
 func (c *cutter) pickSHA(o options, last version) (string, error) {
 	if o.sha != "" {
 		sha, err := c.git("rev-parse", "--verify", o.sha+"^{commit}")
@@ -367,9 +380,12 @@ func (c *cutter) pickSHA(o options, last version) (string, error) {
 			c.ok("%s", report)
 			return sha, nil
 		}
+		if !errors.Is(err, errNotPassed) {
+			return "", fmt.Errorf("looking up ci for %.9s: %s (%w)", sha, report, err)
+		}
 		c.printf("skipped %.9s: %s\n", sha, report)
 	}
-	return "", fmt.Errorf("no commit on main since %s (newest 30) has passed ci", last)
+	return "", fmt.Errorf("%w since %s (newest 30)", errNoneGreen, last)
 }
 
 func (c *cutter) assets(sha string, v version) ([]string, error) {

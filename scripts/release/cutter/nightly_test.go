@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,6 +113,52 @@ func startedRelease(calls [][]string) bool {
 	return slices.ContainsFunc(calls, func(a []string) bool { return a[0] == "workflow" && a[1] == "run" })
 }
 
+// With --every, a new commit waits until the last nightly is that old; a
+// run by hand (no --every) publishes it at once.
+func TestNightlySpacesThemOut(t *testing.T) {
+	s := newScratch(t)
+	var out bytes.Buffer
+	t.Setenv("GIT_COMMITTER_DATE", nightlyNow.Format(time.RFC3339))
+	if err := s.cutter(&out).nightly(options{every: time.Hour}, nightlyNow); err != nil {
+		t.Fatalf("the first nightly: %v\n%s", err, out.String())
+	}
+	push := func() string {
+		s.must(t, s.dir, "commit", "-q", "--allow-empty", "-m", "fix: more")
+		s.must(t, s.dir, "push", "-q", "origin", "main")
+		return s.must(t, s.dir, "rev-parse", "HEAD")
+	}
+	second := push()
+	const secondTag, thirdTag = "v0.2.0-nightly.20261212.2", "v0.2.0-nightly.20261212.3"
+	if err := s.cutter(&out).nightly(options{every: time.Hour}, nightlyNow.Add(40*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.remoteTag(t, secondTag); got != "" || !strings.Contains(out.String(), "can go out in 20m") {
+		t.Errorf("40 minutes after the last nightly: tag on %q\n%s", got, out.String())
+	}
+	t.Setenv("GIT_COMMITTER_DATE", nightlyNow.Add(time.Hour).Format(time.RFC3339))
+	if err := s.cutter(&out).nightly(options{every: time.Hour}, nightlyNow.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.remoteTag(t, secondTag); got != second {
+		t.Errorf("an hour after the last nightly: tag on %q, want %s\n%s", got, second, out.String())
+	}
+	// The newest nightly counts, not the first.
+	third := push()
+	if err := s.cutter(&out).nightly(options{every: time.Hour}, nightlyNow.Add(61*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.remoteTag(t, thirdTag); got != "" {
+		t.Errorf("a minute after the last nightly: tag on %q\n%s", got, out.String())
+	}
+	// By hand, even when the last tag's clock ran ahead of this one.
+	if err := s.cutter(&out).nightly(options{}, nightlyNow.Add(59*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.remoteTag(t, thirdTag); got != third {
+		t.Errorf("by hand: tag on %q, want %s\n%s", got, third, out.String())
+	}
+}
+
 func TestNightlyRefusesAnOldSha(t *testing.T) {
 	s := newScratch(t)
 	var out bytes.Buffer
@@ -136,13 +183,32 @@ func TestNightlyWithNothingSinceTheRelease(t *testing.T) {
 	}
 }
 
+// Right after a release ci still runs on what follows it: no failure. A
+// lookup that fails is one.
+func TestNightlyWithNoGreenCommit(t *testing.T) {
+	s := newScratch(t)
+	var out bytes.Buffer
+	c := s.cutter(&out)
+	c.ciPassed = func(string) (string, error) { return "ci is still running", errNotPassed }
+	if err := c.nightly(options{}, nightlyNow); err != nil {
+		t.Fatal(err)
+	}
+	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "no commit on main has passed ci") {
+		t.Errorf("published without a green commit: %v\n%s", s.ghCalls, out.String())
+	}
+	c.ciPassed = func(string) (string, error) { return "HTTP 502", errors.New("exit status 1") }
+	if err := c.nightly(options{}, nightlyNow); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Errorf("a failed ci lookup: %v", err)
+	}
+}
+
 func TestPruneNightliesKeepsTheNewest(t *testing.T) {
-	// 45 nightlies and a release. By version the oldest three go: an older
+	// 73 nightlies and a release. By version the oldest three go: an older
 	// minor's despite its later date, then the first day's base and .2
 	// (its .10 sorts above them). A newer minor's earlier date stays.
 	old, day1, day1second := "v0.84.1-nightly.20261230", "v0.85.0-nightly.20261201", "v0.85.0-nightly.20261201.2"
 	tags := []string{old, "v0.86.0-nightly.20261201", day1, day1second, day1 + ".10"}
-	for d := 2; d <= 21; d++ {
+	for d := 2; d <= 35; d++ {
 		day := fmt.Sprintf("v0.85.0-nightly.202612%02d", d)
 		tags = append(tags, day, day+".2")
 	}
