@@ -91,7 +91,7 @@ export function homeProject({
     name: overview.project.name,
     overview,
     environment,
-    needs,
+    needs: [...new Set(needs)],
     failing,
     trouble,
     address,

@@ -99,7 +99,6 @@ function Mark({ project: p }: { project: HomeProject }) {
     const state = states.find((s) => s.tone === "ok") ?? states[0];
     return (
       <span
-        title={state?.label}
         className={`${markBox} ${state ? toneText[state.tone] : "text-mut"}`}
       >
         <Glyph char={state?.glyph ?? "○"} />
@@ -147,7 +146,7 @@ function Mark({ project: p }: { project: HomeProject }) {
 function When({ project: p }: { project: HomeProject }) {
   const at = p.last > 0 ? new Date(p.last) : undefined;
   return (
-    <span title={at?.toLocaleString()} className="flex-none whitespace-nowrap">
+    <span className="flex-none whitespace-nowrap">
       {p.deploying ? (
         <span className="text-fg">deploying</span>
       ) : at ? (
@@ -208,7 +207,6 @@ function Service({
 }) {
   return (
     <span
-      title={name}
       className={`flex min-w-0 items-center gap-[8px] ${trouble ? "text-warn" : ""}`}
     >
       <Icon name={icon} size={15} />
