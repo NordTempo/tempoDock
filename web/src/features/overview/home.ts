@@ -45,13 +45,13 @@ const hostnameOf = ({ domains }: ServiceView) => {
     .sort((a, b) => a.length - b.length)[0];
 };
 
-/** The alerts that say a service is failing, as `failure` does. */
-const failureAlerts: ReadonlySet<string> = new Set(["crash_loop", "unhealthy"]);
+/** How a service is failing, and the kind of alert that reports it. */
+export type Failure = { how: string; alert: "crash_loop" | "unhealthy" };
 
 /**
  * A project for the Projects page. `alerts` are its open ones, and
- * `failure` says how a service is failing, if it is: a crashed service
- * counts before its alert opens.
+ * `failure` says how a service is failing, if it is: it counts before
+ * the alert that reports it opens, whatever else is open.
  */
 export function homeProject({
   overview,
@@ -62,7 +62,7 @@ export function homeProject({
   overview: ProjectOverview;
   environment: EnvironmentView | undefined;
   alerts: readonly Alert[];
-  failure: (s: ServiceView) => string | undefined;
+  failure: (s: ServiceView) => Failure | undefined;
 }): HomeProject {
   const all = overview.environments.flatMap((e) => e.services);
   const shown = environment?.environment.name;
@@ -79,19 +79,19 @@ export function homeProject({
   for (const s of all) {
     const at = (s.deploying ?? s.latest_release)?.created_at;
     if (at) last = Math.max(last, Date.parse(at));
-    const how = failure(s);
-    if (!how) continue;
+    const failed = failure(s);
+    if (!failed) continue;
     const { project, environment: where, name: service } = s.service;
     if (where === shown) trouble.add(service);
     const covered = alerts.some(
       (a) =>
-        failureAlerts.has(a.kind) &&
+        a.kind === failed.alert &&
         a.environment === where &&
         a.service === service,
     );
     if (covered) continue;
     failing ??= { project, environment: where, service };
-    needs.push(`${where}/${service}: ${how}`);
+    needs.push(`${where}/${service}: ${failed.how}`);
   }
   const [address] = (environment?.services ?? [])
     .flatMap((s) => {

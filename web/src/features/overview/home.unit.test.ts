@@ -66,7 +66,9 @@ const project = (
     environment: environments.at(-1),
     alerts,
     failure: (s) =>
-      s.service.status.state === "crashed" ? "crashed, exit 1" : undefined,
+      s.service.status.state === "crashed"
+        ? { how: "crashed, exit 1", alert: "crash_loop" }
+        : undefined,
   });
 
 const names = (ps: readonly HomeProject[]) => ps.map((p) => p.name);
@@ -108,14 +110,16 @@ test("a crashed service counts before its alert opens, and once after", () => {
     environment: "production",
     service: "web",
   });
-  const drill = alert("Restore drill of shop/production/web failed", {
-    kind: "backup_failed",
-    environment: "production",
-    service: "web",
-  });
-  const beside = project("shop", envs, [drill]);
-  assert.equal(beside.failing?.service, "web");
-  assert.equal(beside.needs.length, 2);
+  for (const kind of ["backup_failed", "unhealthy"] as const) {
+    const other = alert(`shop/production/web: ${kind}`, {
+      kind,
+      environment: "production",
+      service: "web",
+    });
+    const beside = project("shop", envs, [other]);
+    assert.equal(beside.failing?.service, "web", kind);
+    assert.equal(beside.needs.length, 2, kind);
+  }
   const after = project("shop", envs, [
     alert("shop/production/web crashed", {
       kind: "crash_loop",
@@ -138,6 +142,14 @@ test("the address is the shortest hostname and its service", () => {
     ]),
   ]);
   assert.deepEqual(p.address, { service: "web", hostname: "shop.example.com" });
+  const waiting = project("shop", [
+    env("production", [
+      service("production", "web", {
+        pending: ["www.shop.example.com", "shop.example.com"],
+      }),
+    ]),
+  ]);
+  assert.equal(waiting.address?.hostname, "shop.example.com");
 });
 
 test("a project without environments or deploys is calm", () => {

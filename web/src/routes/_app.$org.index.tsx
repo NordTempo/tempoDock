@@ -15,6 +15,7 @@ import { useOrgOpenAlerts } from "../features/alerts/data";
 import { canCreateProject } from "../features/create/access";
 import { openCreate } from "../features/create/open";
 import {
+  type Failure,
   type HomeSort,
   homeProject,
   homeSorts,
@@ -29,7 +30,7 @@ import { plural } from "../ui/format";
 import { useChanged } from "../ui/hooks";
 import { Icon } from "../ui/icons";
 import { Button, CopyButton, Page, PageBar } from "../ui/kit";
-import { containerState } from "../ui/status";
+import { containerState, isCrashLooping, isUnhealthy } from "../ui/status";
 
 // An organization's home ("/" lands here too), Projects in the menu: every
 // project as a card with a small map of its services, or as a line, those
@@ -63,8 +64,17 @@ const shownEnvironment = (o: ProjectOverview) => {
   return o.environments.find((e) => e.environment.name === name);
 };
 
-const failure = (s: ServiceView) =>
-  isFailing(s) ? containerState(s.service).label : undefined;
+function failure(s: ServiceView): Failure | undefined {
+  if (!isFailing(s)) return undefined;
+  const { status } = s.service;
+  return {
+    how: containerState(s.service).label,
+    alert:
+      isUnhealthy(status) && !isCrashLooping(status)
+        ? "unhealthy"
+        : "crash_loop",
+  };
+}
 
 /** More projects than this get a filter and a sort. */
 const toolsPast = 12;
