@@ -182,6 +182,32 @@ func TestUnhealthyAlertAcrossDaemonRestart(t *testing.T) {
 	})
 }
 
+// A container whose health changes while the daemon starts, after it read
+// the containers, is followed too.
+func TestHealthChangeDuringDaemonStart(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	id := h.deployHealthy(web).svc.ID
+	h.rt.SetHealth(h.ctrID(web, 1), node.HealthUnhealthy, "GET /: returned 500")
+	h.openAlert(healthAlertKey(id), true)
+	h.until("restart", func() bool { return h.restarts(h.ctr(web, 1)) == 1 })
+	h.healthSettled()
+
+	h.c.Close()
+	ctr := h.ctrID(web, 1)
+	held, release := h.rt.HoldApplyRoutes(func([]node.Route) bool { return true })
+	defer release()
+	go func() {
+		<-held
+		h.rt.SetHealth(ctr, node.HealthHealthy, "")
+		release()
+	}()
+	h.c = h.start()
+
+	h.openAlert(healthAlertKey(id), false)
+	h.until("healthy", func() bool { return h.healthOf(id).Health == apitypes.HealthHealthy })
+}
+
 // A service with a deploy in flight isn't restarted: the deploy replaces
 // its container (for a stateful service, after stopping this one).
 func TestUnhealthyServiceDuringDeployIsLeftToTheDeploy(t *testing.T) {

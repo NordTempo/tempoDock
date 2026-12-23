@@ -703,6 +703,12 @@ func (c *Core) Start(ctx context.Context) error {
 
 		c.log.Error("turn the backup repository into a storage connection", "err", err)
 	}
+	// Subscribed before the containers are read, so no change in between is
+	// missed. They wait in the stream until watchRuntime runs, below.
+	events, err := c.rt.Events(c.ctx)
+	if err != nil {
+		return fmt.Errorf("runtime events: %w", err)
+	}
 	if err := c.reconcileServer(ctx, c.localID, c.rt, !c.Recovering()); err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
@@ -720,11 +726,6 @@ func (c *Core) Start(ctx context.Context) error {
 
 		c.log.Error("apply routes on start", "err", err)
 	}
-	events, err := c.rt.Events(c.ctx)
-	if err != nil {
-		return fmt.Errorf("runtime events: %w", err)
-	}
-
 	if err := c.startAlerts(ctx); err != nil {
 		return err
 	}
