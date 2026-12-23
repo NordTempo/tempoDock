@@ -116,22 +116,30 @@ func TestSleepAndWake(t *testing.T) {
 	}
 }
 
+// sleepWithoutContainer puts ref's environment to sleep with the container
+// of its release 1 removed outside Dock, and returns that container's ID.
+func (h *harness) sleepWithoutContainer(ref ServiceRef) (gone string) {
+	h.t.Helper()
+	gone = h.ctrID(ref, 1)
+	if err := h.rt.Stop(h.ctx, gone, time.Second); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := h.rt.Remove(h.ctx, gone, node.RemoveOptions{}); err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, EnvRef{ref.Project, ref.Environment}); err != nil {
+		h.t.Fatal(err)
+	}
+	return gone
+}
+
 // A container that is gone by the time its environment wakes is made again
 // from its release.
 func TestWakeStartsAGoneContainerAgain(t *testing.T) {
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	staging := EnvRef{"shop", "staging"}
-	gone := h.ctrID(web, 1)
-	if err := h.rt.Stop(h.ctx, gone, time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.rt.Remove(h.ctx, gone, node.RemoveOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, staging); err != nil {
-		t.Fatal(err)
-	}
+	gone := h.sleepWithoutContainer(web)
 	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, staging); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +157,89 @@ func TestWakeStartsAGoneContainerAgain(t *testing.T) {
 	if ct, err := h.rt.Inspect(h.ctx, rel.ContainerID); err != nil || ct.State != node.StateRunning || ct.HostPort != int(rel.HostPort) {
 		t.Fatalf("its container = %+v, %v", ct, err)
 	}
+}
+
+// A service stopped while a wake is about to make its container again stays
+// stopped, without one.
+func TestWakeLeavesAServiceStoppedMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	h.sleepWithoutContainer(web)
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := h.startWaits()
+	release, ok := h.c.volumes.TryHoldStart(ss.svc.ID)
+	if !ok {
+		t.Fatal("web's start hold is taken")
+	}
+	woke := make(chan error, 1)
+	go func() {
+		_, err := h.c.WakeEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"})
+		woke <- err
+	}()
+	waitedFor(t, waits, ss.svc.ID)
+	_, err = h.store.StopService(h.ctx, store.StopServiceParams{StoppedAt: new(now()), StoppedBy: "ada", ID: ss.svc.ID})
+	release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-woke; err != nil {
+		t.Fatal(err)
+	}
+	if ctrs := h.ctrsOf(ss); len(ctrs) != 0 {
+		t.Fatalf("the stopped service has containers %+v", ctrs)
+	}
+}
+
+// A container a wake made but couldn't record is the release's after the
+// next start of the daemon, not a second one next to it.
+func TestWakeRecoversAnUnrecordedContainer(t *testing.T) {
+	h := newHarness(t)
+	_, web := h.sleepEnv()
+	h.sleepWithoutContainer(web)
+	ss, err := h.c.loadService(h.ctx, 1, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `CREATE TRIGGER no_container BEFORE UPDATE OF container_id ON releases
+		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	made := h.ctrsOf(ss)
+	if len(made) != 1 {
+		t.Fatalf("containers after the wake = %+v, want one", made)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `DROP TRIGGER no_container`); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	h.until("web to run", func() bool { return h.state(web) == apitypes.ServiceRunning })
+	rel, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+	if err != nil || rel.ContainerID != made[0].ID {
+		t.Fatalf("release 1 is on container %s, %v; want %s", rel.ContainerID, err, made[0].ID)
+	}
+	if ctrs := h.ctrsOf(ss); len(ctrs) != 1 {
+		t.Fatalf("containers after the restart = %+v, want one", ctrs)
+	}
+}
+
+// ctrsOf is the containers of ss's active release.
+func (h *harness) ctrsOf(ss svcScope) []node.Container {
+	h.t.Helper()
+	rel, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	ctrs, err := h.rt.List(h.ctx)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return h.c.ofRelease(ctrs, ss, rel.ID)
 }
 
 // An environment idle for its setting goes to sleep on the tick, unless

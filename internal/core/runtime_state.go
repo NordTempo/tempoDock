@@ -560,6 +560,14 @@ func (c *Core) ensureRunning(ctx context.Context, ss svcScope, active store.Rele
 		c.log.Warn("list containers", "err", err)
 		return err
 	}
+	if err := c.startActive(ctx, ss, active, ctrs); err != nil {
+		c.drift(ctx, &ss, fmt.Sprintf("could not start release %d of %s again: %v", active.Number, ss, err))
+		return err
+	}
+	return nil
+}
+
+func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Release, ctrs []node.Container) error {
 	var stopped []node.Container
 	for _, ct := range c.ofRelease(ctrs, ss, active.ID) {
 		if ct.State != node.StateRunning && ct.State != node.StateRestarting {
@@ -573,15 +581,11 @@ func (c *Core) ensureRunning(ctx context.Context, ss svcScope, active store.Rele
 		}
 		return nil
 	}
-	err = c.removeContainers(ctx, ss.env.ServerID, stopped, keepData)
-	if err == nil {
-		c.releaseEvent(ctx, ss, active, fmt.Sprintf("Starting release %d again", active.Number))
-		err = c.restartRelease(ctx, ss, active)
+	if err := c.removeContainers(ctx, ss.env.ServerID, stopped, keepData); err != nil {
+		return err
 	}
-	if err != nil {
-		c.drift(ctx, &ss, fmt.Sprintf("could not start release %d of %s again: %v", active.Number, ss, err))
-	}
-	return err
+	c.releaseEvent(ctx, ss, active, fmt.Sprintf("Starting release %d again", active.Number))
+	return c.restartRelease(ctx, ss, active)
 }
 
 func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runtime, report bool) error {

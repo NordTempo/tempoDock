@@ -485,9 +485,9 @@ func (c *Core) endOpState(envID int64) {
 func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release, cfg relconfig.Config) error {
 	err := rt.Resume(ctx, rel.ContainerID)
 	if errors.Is(err, node.ErrNotFound) {
-		c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Starting release %d again: its container was gone", rel.Number))
-		if err = c.restartRelease(ctx, ss, rel); err == nil {
-			rel, err = c.store.GetRelease(ctx, rel.ID)
+		var started bool
+		if rel, started, err = c.startGone(ctx, rt, ss, rel); err == nil && !started {
+			return nil
 		}
 	}
 	if err != nil {
@@ -509,6 +509,38 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
 	c.adoptHealth(ctx, ss, rel.ContainerID)
 	return nil
+}
+
+func (c *Core) startGone(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release) (current store.Release, started bool, err error) {
+	release, ok := c.volumes.HoldStartSoon(ctx, ss.svc.ID)
+	if !ok {
+		return rel, false, conflict("%s is being deployed or started again", ss)
+	}
+	defer release()
+	svc, err := c.store.GetService(ctx, ss.svc.ID)
+	if err != nil {
+		return rel, false, err
+	}
+	active, err := c.store.GetActiveRelease(ctx, svc.ID)
+	if err != nil {
+		return rel, false, err
+	}
+	if svc.StoppedAt != nil || svc.ArchivedAt != nil || active.ID != rel.ID {
+		return rel, false, nil
+	}
+	if err := c.volumes.RestoreWriting(ss.public(), "start it"); err != nil {
+		return rel, false, err
+	}
+	ctrs, err := rt.List(ctx)
+	if err == nil {
+		err = c.startActive(ctx, ss, active, ctrs)
+	}
+	if err != nil {
+		c.ensureLater(ctx, svc.ID)
+		return rel, false, err
+	}
+	rel, err = c.store.GetRelease(ctx, rel.ID)
+	return rel, true, err
 }
 
 func (c *Core) settleSleep(ctx context.Context, serverID int64) {
