@@ -223,7 +223,7 @@ func TestSetPathRefuses(t *testing.T) {
 	if _, err := h.c.CreateService(h.ctx, testSystem, staging.Env(), apitypes.CreateServiceRequest{Name: "web", Image: "app:1"}); err != nil {
 		t.Fatal(err)
 	}
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
