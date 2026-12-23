@@ -73,8 +73,8 @@ func TestClosedPreviewUptimeChecksMigration(t *testing.T) {
 		`INSERT INTO servers (id, name, local, accepts_production, accepts_non_production) VALUES (1, 'local', 1, 1, 1)`,
 		`INSERT INTO projects (id, org_id, name) VALUES (1, 1, 'shop')`,
 		`INSERT INTO environments (id, project_id, name, server_id, archived_at) VALUES (1, 1, 'staging', 1, NULL), (2, 1, 'pr-1~2', 1, '2026-12-01'), (3, 1, 'pr-2', 1, NULL)`,
-		`INSERT INTO previews (project_id, environment_id, base_environment_id, repo, number, pr_updated_at, created_at, updated_at, closed_at)
-		   VALUES (1, 2, 1, 'acme/shop', 1, '2026-12-01', '2026-12-01', '2026-12-01', '2026-12-01'), (1, 3, 1, 'acme/shop', 2, '2026-12-01', '2026-12-01', '2026-12-01', NULL)`,
+		`INSERT INTO previews (project_id, environment_id, base_environment_id, repo, number, head_branch, head_sha, pr_updated_at, created_at, updated_at, closed_at)
+		   VALUES (1, 2, 1, 'acme/shop', 1, 'fix', 'a', '2026-12-01', '2026-12-01', '2026-12-01', '2026-12-01'), (1, 3, 1, 'acme/shop', 2, 'fix', 'a', '2026-12-01', '2026-12-01', '2026-12-01', NULL)`,
 		`INSERT INTO services (id, environment_id, name, image, archived_at) VALUES (1, 1, 'web', 'app:1', '2026-12-01'), (2, 2, 'web', 'app:1', '2026-12-01'), (3, 3, 'web', 'app:1', NULL)`,
 		check+`(1, 1, 'https://a.example.com/', 200, 60, 10000, '2026-12-01', 'a'), (2, 2, 'https://b.example.com/', 200, 60, 10000, '2026-12-01', 'a'), (3, 3, 'https://c.example.com/', 200, 60, 10000, '2026-12-01', 'a')`,
 	)

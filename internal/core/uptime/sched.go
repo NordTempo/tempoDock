@@ -148,7 +148,8 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) probeDue(ctx context.Context, h entries, servers []store.Server, now time.Time) {
 	for len(h) > 0 && !h[0].next().After(now) {
 		e := h[0]
-		at, regular := e.next(), e.next() == e.due
+		at := e.next()
+		regular := at.Equal(e.due)
 		started := s.startProbe(ctx, e, servers, regular)
 		e.retry = time.Time{}
 		if started {
