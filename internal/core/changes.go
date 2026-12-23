@@ -622,15 +622,18 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 
 func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, domains []store.ListEnvironmentStagedDomainsRow, out *apitypes.AppliedChanges) int {
 	n := 0
-	// A path needs its domain, so it comes after new ones and goes before.
+	// Another service gets a hostname once the one that has it gave it up,
+	// and a path needs its domain.
 	turn := func(d store.ListEnvironmentStagedDomainsRow) int {
 		switch path := strings.Contains(d.Hostname, "/"); {
 		case path && d.Action == "remove":
 			return 0
+		case d.Action == "remove":
+			return 1
 		case path:
-			return 2
+			return 3
 		}
-		return 1
+		return 2
 	}
 	slices.SortStableFunc(domains, func(x, y store.ListEnvironmentStagedDomainsRow) int { return cmp.Compare(turn(x), turn(y)) })
 	for _, d := range domains {

@@ -172,11 +172,6 @@ func prBody(ev prEvent) []byte {
 	return body
 }
 
-// A pull request gets a preview cloned from staging: its web builds the
-// head commit, api runs staging's image, web gets an address, and only
-// the listed literal is copied. One comment says where it is, edited as
-// it changes; replays and stale events change nothing; closing archives
-// it and frees its volumes and hostname.
 // A preview's address has the paths its base's domains have, to the
 // preview's own services.
 func TestPreviewPaths(t *testing.T) {
@@ -198,6 +193,11 @@ func TestPreviewPaths(t *testing.T) {
 	}
 }
 
+// A pull request gets a preview cloned from staging: its web builds the
+// head commit, api runs staging's image, web gets an address, and only
+// the listed literal is copied. One comment says where it is, edited as
+// it changes; replays and stale events change nothing; closing archives
+// it and frees its volumes and hostname.
 func TestPreviewLifecycle(t *testing.T) {
 	h, gh, pc, appHook := previewHarness(t)
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)

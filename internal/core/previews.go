@@ -726,7 +726,8 @@ func (c *Core) previewDomains(ctx context.Context, a Actor, base, dst envScope) 
 		// The service's one address there has the paths of all it has here.
 		have := map[string]bool{}
 		for _, p := range paths {
-			if p.DomainServiceID != svcs[i].ID || p.EnvironmentID != base.env.ID || have[p.Path] {
+			if p.DomainServiceID != svcs[i].ID || have[p.Path] ||
+				!slices.ContainsFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID && s.ArchivedAt == nil }) {
 				continue
 			}
 			have[p.Path] = true

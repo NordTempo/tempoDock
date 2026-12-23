@@ -378,31 +378,62 @@ func (b routeBuilder) path(p pathRow, tunnelOnly bool) node.Route {
 	return r
 }
 
+// hostsAfter says which hostnames take paths once all that is staged and
+// planned is applied, and which leave the service they are on, with their
+// paths.
+func (ep *envPlan) hostsAfter(le *liveEnv) (takes, freed map[string]bool) {
+	type at struct{ service, host string }
+	live, added := map[at]bool{}, map[at]bool{}
+	freed = map[string]bool{}
+	plain := func(host, redirect string) bool {
+		_, wild := wildcardParent(host)
+		return redirect == "" && !wild
+	}
+	for name, ls := range le.svcs {
+		for _, d := range ls.domains {
+			live[at{name, d.Hostname}] = plain(d.Hostname, d.RedirectTo)
+		}
+		for host, d := range ls.stagedDomains {
+			if d.Action == "remove" {
+				freed[host] = true
+			} else {
+				added[at{name, host}] = plain(host, d.RedirectTo)
+			}
+		}
+	}
+	for _, d := range ep.domains {
+		here := at{d.service, d.host}
+		_, isLive := live[here]
+		switch {
+		case d.cancel && isLive:
+			delete(freed, d.host)
+		case d.cancel:
+			delete(added, here)
+		case d.remove:
+			freed[d.host] = true
+		default:
+			added[here] = plain(d.host, d.redirect)
+		}
+	}
+	takes = map[string]bool{}
+	stays := func(service string) bool {
+		ls := le.svcs[service]
+		return !slices.Contains(ep.archive, service) && (ls == nil || ls.row.Staged != "archive" || slices.Contains(ep.unarchive, service))
+	}
+	for d, ok := range live {
+		takes[d.host] = takes[d.host] || ok && !freed[d.host] && stays(d.service)
+	}
+	for d, ok := range added {
+		takes[d.host] = takes[d.host] || ok && stays(d.service)
+	}
+	return takes, freed
+}
+
 // planPaths plans the paths services of a file get, once the file's
 // domains are planned: the file decides, so one that goes to another
 // service is moved.
 func (ep *envPlan) planPaths(line func(*[]apitypes.PlanChange, apitypes.PlanChange), services []apitypes.ServiceExport, le *liveEnv, pr pruning) error {
-	takes, freed := map[string]bool{}, map[string]bool{}
-	for name, ls := range le.svcs {
-		for _, d := range ls.domains {
-			_, wild := wildcardParent(d.Hostname)
-			takes[d.Hostname] = d.RedirectTo == "" && !wild && !slices.Contains(ep.archive, name)
-		}
-	}
-	for _, ls := range le.svcs {
-		for host, d := range ls.stagedDomains {
-			takes[host] = d.Action == "add" && d.RedirectTo == ""
-		}
-	}
-	for _, d := range ep.domains {
-		freed[d.host] = freed[d.host] || d.remove
-		takes[d.host] = d.cancel || !d.remove && d.redirect == ""
-	}
-	for _, d := range ep.domains {
-		if !d.remove && !d.cancel && d.redirect == "" {
-			takes[d.host] = true
-		}
-	}
+	takes, freed := ep.hostsAfter(le)
 	live := map[string]store.ListProjectDomainPathsRow{}
 	for _, r := range le.paths {
 		if !freed[r.Hostname] {
@@ -471,6 +502,13 @@ func (ep *envPlan) planPaths(line func(*[]apitypes.PlanChange, apitypes.PlanChan
 				stage(set, apitypes.PlanChange{Action: apitypes.ChangeAdd, New: prefix(d.StripPrefix), Note: "goes to " + r.ServiceName + " now"})
 			default:
 				stage(set, apitypes.PlanChange{Action: apitypes.ChangeAdd, New: prefix(d.StripPrefix)})
+			}
+		}
+	}
+	for name, ls := range le.svcs {
+		for address, d := range ls.stagedDomains {
+			if pr.items && planned[name] && d.Action == "add" && strings.Contains(address, "/") && !inFile[address] {
+				stage(domainStage{service: name, host: address, cancel: true}, apitypes.PlanChange{Action: apitypes.ChangeUpdate, Note: "drops its staged change"})
 			}
 		}
 	}

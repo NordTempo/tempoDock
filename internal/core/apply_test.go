@@ -140,6 +140,10 @@ func TestApplyPaths(t *testing.T) {
 	if got := stage(file("", docs+", "+v1)).Domains; len(got) != 1 || got[0].Service != "docs" || got[0].Hostname != "shop.example.com/api" {
 		t.Errorf("a file that sends a staged path to another service leaves %+v", got)
 	}
+	res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file("", docs), Prune: true})
+	if err != nil || len(res.Staged) != 1 || len(res.Staged[0].Domains) != 0 {
+		t.Errorf("a pruned path that was staged stays staged: %+v, %v", res.Staged, err)
+	}
 	if _, err := h.c.DiscardChanges(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.DiscardChangesRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +159,43 @@ func TestApplyPaths(t *testing.T) {
 	}
 	if _, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file(v1, v1)}); err == nil || !strings.Contains(err.Error(), "goes to two services") {
 		t.Errorf("a path on two services: %v", err)
+	}
+}
+
+// A domain that goes to another service takes its paths along, to one
+// that sorts before it too, and staging the file again changes nothing.
+func TestApplyMovesADomainWithPaths(t *testing.T) {
+	file := func(app, web string) string {
+		svc := func(name, domains string) string {
+			return "[[environments.services]]\nname = \"" + name + "\"\nimage = \"app:1\"\nport = 3000\ndomains = [" + domains + "]\n"
+		}
+		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
+			svc("api", `{ hostname = "shop.example.com", path = "/api" }`) + svc("app", app) + svc("web", web) + svc("web2", "")
+	}
+	const host = `{ hostname = "shop.example.com" }`
+	for _, tc := range []struct{ from, to, service string }{
+		{file("", host), file(host, ""), "app"},
+		{file(host, ""), file("", host), "web"},
+	} {
+		h := newHarness(t)
+		apply := func(f string, deploy bool) apitypes.ApplyResult {
+			t.Helper()
+			res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: f, Prune: true, Deploy: deploy})
+			if err != nil || len(res.Applied) == 1 && len(res.Applied[0].Failed) > 0 {
+				t.Fatalf("applying: %+v, %v", res.Applied, err)
+			}
+			return res
+		}
+		apply(tc.from, true)
+		apply(tc.to, false)
+		if again := apply(tc.to, false); len(again.Unchanged) != 1 {
+			t.Errorf("staging the file again staged %+v", again.Staged)
+		}
+		apply(tc.to, true)
+		ds, err := h.c.ListDomains(h.ctx, testSystem, ServiceRef{"shop", "production", tc.service})
+		if err != nil || len(ds) != 1 || len(ds[0].Paths) != 1 || ds[0].Paths[0].Service != "api" {
+			t.Errorf("%s has %+v, %v", tc.service, ds, err)
+		}
 	}
 }
 

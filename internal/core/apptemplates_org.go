@@ -122,7 +122,7 @@ func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTe
 		if s.Image == "" && s.Template == apitypes.TemplateNone {
 			return t, invalid("%s builds from source, so it can't be saved this way: deploy it from an image, leave it out (services), or write it in a template file with git and commit", name)
 		}
-		if len(s.Domains) > 0 && t.Main == "" {
+		if hasDomain(s) && t.Main == "" {
 			t.Main = name
 		}
 		svc := apptemplates.Service{ServiceExport: s}
@@ -139,7 +139,7 @@ func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTe
 		return t, invalid("main is %s, which isn't one of the services saved", t.Main)
 	}
 	i := slices.IndexFunc(fe.Services, func(s apitypes.ServiceExport) bool { return s.Name == t.Main })
-	t.Domain = len(fe.Services[i].Domains) > 0
+	t.Domain = hasDomain(fe.Services[i])
 	parts := partNames(t.Main, pick)
 	for i, in := range t.Inputs {
 		t.Inputs[i].Service = parts[in.Service]
@@ -235,4 +235,10 @@ func (c *Core) AppTemplateFile(ctx context.Context, a Actor, name string) (strin
 		return "", notFound("there's no template %q; list them with `dock template list`", name)
 	}
 	return row.Body, err
+}
+
+// hasDomain says whether an exported service has a domain of its own,
+// which a path of another service's isn't.
+func hasDomain(s apitypes.ServiceExport) bool {
+	return slices.ContainsFunc(s.Domains, func(d apitypes.DomainExport) bool { return d.Path == "" })
 }
