@@ -527,7 +527,7 @@ func TestGitAppConnectAndPush(t *testing.T) {
 // can't connect its repositories, and unassigning it stops fetches.
 func TestGitAppStaysInItsOrg(t *testing.T) {
 	h, _, _ := appHarness(t)
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestGitAppAdoptsStaleConnections(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, "DELETE FROM github_installations"); err != nil {
 		t.Fatal(err)
 	}
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -883,7 +883,7 @@ func TestGitHubOrgApp(t *testing.T) {
 		t.Fatalf("the org App's installations: %+v", own)
 	}
 
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

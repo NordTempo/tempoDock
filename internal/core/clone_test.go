@@ -40,6 +40,7 @@ func cloneSource(h *harness) {
 // deployed; domains, staged changes, releases and backups stay behind.
 func TestCloneEnvironment(t *testing.T) {
 	h := newHarness(t)
+	h.define("prod-2")
 	cloneSource(h)
 
 	res, err := h.c.CloneEnvironment(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.CloneEnvironmentRequest{Name: "prod-2", Kind: apitypes.KindProduction})
@@ -125,6 +126,7 @@ func TestCloneEnvironment(t *testing.T) {
 // environment-limited tokens can't clone. No value reaches the result.
 func TestCloneFollowsPermissions(t *testing.T) {
 	h := newHarness(t)
+	h.define("preview-agent", "preview-system")
 	cloneSource(h)
 	prod := EnvRef{"shop", "production"}
 	p, _ := h.store.GetProjectByName(h.ctx, store.GetProjectByNameParams{OrgID: 1, Name: "shop"})
@@ -234,6 +236,7 @@ func TestClonePlacement(t *testing.T) {
 	)
 	cpName := p.c.localName()
 	p.project("shop")
+	p.define("dev", "prod-eu")
 	p.createService("production", "web", apitypes.CreateServiceRequest{Image: "web:1"})
 	prod := EnvRef{"shop", "production"}
 	clone := func(name string, kind apitypes.EnvironmentKind) (apitypes.CloneResult, error) {
@@ -284,6 +287,7 @@ func TestClonePlacement(t *testing.T) {
 // left out and the result names it.
 func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
 	h := newHarness(t)
+	h.define("staging-2")
 	h.enforce()
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetOrgVariable(h.ctx, testSystem, "STRIPE_KEY", "sk_live_x"); err != nil {
@@ -335,6 +339,7 @@ func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
 func TestCloneDeploy(t *testing.T) {
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
+	p.define("prod-eu")
 	staging := EnvRef{"shop", "staging"}
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	db := p.createService("staging", "db", apitypes.CreateServiceRequest{})

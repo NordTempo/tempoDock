@@ -32,7 +32,10 @@ or UI, under the same permissions, environment locks and audit log. New
 services are staged too (they run nothing until applied); a new image or
 database service gets its first release when the environment's changes
 are applied. `--deploy` applies right after staging. A project or
-environment the file names that doesn't exist is created, empty.
+environment the file names that doesn't exist is created, empty, and a
+new project gets only the environments in the file. The organization must
+have them ([its environments](servers.md#which-servers-an-environment-runs-on)):
+a file with another one is refused.
 
 - **Nothing is removed by default.** Variables, domains and services the
   file doesn't mention are listed as kept. `--prune` stages their removal

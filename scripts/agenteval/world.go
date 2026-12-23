@@ -70,8 +70,9 @@ func (w *World) token(scope apitypes.Scope, project, env string, data ...string)
 
 func (w *World) seedShop() error {
 	if err := w.runAll(
-		"project create shop",
-		"environment create staging -p shop",
+		"org environment set staging --any-server",
+		"org environment set qa --any-server",
+		"project create shop -e production -e staging",
 	); err != nil {
 		return err
 	}

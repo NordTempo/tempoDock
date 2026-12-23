@@ -6478,6 +6478,16 @@
   "project create": {
    "args": [
     1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "stringSlice"
+    }
+   },
+   "examples": [
+    "dock project create shop",
+    "dock project create shop --environment production --environment staging"
    ]
   },
   "project delete": {

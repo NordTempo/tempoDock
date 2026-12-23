@@ -13,8 +13,9 @@ dock server update vps-2 --disable-placement            # nothing new lands here
 dock server show homelab                                # what's placed there, current CPU, memory, disk
 ```
 
-An environment's kind comes from its name (`production` is production,
-everything else non-production) unless `dock environment create --kind`
+An environment's kind comes from its name (`production` is production, and
+so is a name the organization already runs production under; everything
+else is non-production) unless `dock environment create --kind`
 says otherwise, and never changes. A project keeps all its environments of
 one kind on one server: the first one picks the online server accepting the
 kind with the most memory left after limits (the server's total, less the
@@ -37,8 +38,9 @@ online and not be disabled for placement, unless it is the project's
 server for the kind anyway:
 
 ```sh
+dock org environment set load-test --any-server       # the organization's environments, below
 dock environment create load-test --server homelab-2
-dock environment clone staging staging-2 --server homelab-2
+dock environment clone production staging --server homelab-2
 ```
 
 When no server can take an environment, creating it fails and names the
@@ -46,7 +48,9 @@ servers that accept the kind and why each is out (offline or disabled).
 
 ### Which servers an environment runs on
 
-An organization can name the servers each of its environments runs on.
+An organization defines the environments its projects can have, and can
+name the servers each of them runs on. It starts with `production` and
+the previews of pull requests; a name it doesn't have is refused.
 Its admins see the servers it may use (their names, and whether they are
 online), and choose among them in the organization's settings, under
 Environments, or from the CLI:
@@ -63,8 +67,8 @@ project already runs, or else to the one with the most memory left after
 limits. The
 servers still have to accept the environment's kind and take new
 placements. When none of them can, creating it is refused. Environments
-that exist stay where they are. An environment on any server, and one the
-organization hasn't listed, is placed by its kind as above. A pin, and a
+that exist stay where they are. An environment on any server is placed by
+its kind as above. A pin, and a
 server an operator names, come before the list.
 
 Every organization may use every server until an operator says which may,

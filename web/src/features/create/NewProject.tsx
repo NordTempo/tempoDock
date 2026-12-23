@@ -1,9 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useProjects } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { FromTemplate } from "../templates/FromTemplate";
+import { EnvironmentTicks } from "./environments";
 import {
   autofocus,
   Choice,
@@ -28,11 +29,11 @@ const starts = [
 ] as const;
 
 /**
- * New project, in its own dialog: `dock project create` (a name, and the
- * project starts with a production environment), the same and then
- * `dock template use` in its production environment, or `dock import
- * compose` from a docker-compose.yml. Opens the new project (a template:
- * its main service).
+ * New project, in its own dialog: `dock project create` with a name and
+ * the organization's environments it starts with; the same and then
+ * `dock template use` in the first of them, or `dock import compose` from
+ * a docker-compose.yml into it. Opens the new project (a template: its
+ * main service).
  */
 export function NewProject({ onClose }: { onClose: () => void }) {
   const org = useOrg();
@@ -40,29 +41,28 @@ export function NewProject({ onClose }: { onClose: () => void }) {
   const create = useCreateProject();
   const navigate = useNavigate();
   const [name, setName] = useState("");
+  const [envs, setEnvs] = useState(["production"]);
   const [start, setStart] = useState<(typeof starts)[number][0]>("empty");
   const v = useValidation();
   const problem = nameProblem(
     "project",
     name,
-    projects.map((p) => p.name),
+    projects.map((p) => p.name).filter((n) => n !== create.data?.name),
   );
   const nameError = problem ?? v.required(!name, "Enter a name, like my-app.");
-  const created = useRef("");
+  const cli = `dock project create ${name || "<name>"}${envs.join() === "production" ? "" : envs.map((e) => ` --environment ${e}`).join("")}`;
+  const createOnce = async () => {
+    if (create.data) return;
+    await create.mutateAsync({ name, environments: envs });
+  };
+  const target = envs[0] ?? "production";
   const fields = (
     <Fields>
-      <Field
-        label="Name"
-        error={nameError}
-        note={
-          start === "empty"
-            ? "Starts with a production environment."
-            : undefined
-        }
-      >
+      <Field label="Name" error={nameError}>
         <input
           ref={autofocus}
           value={name}
+          disabled={!!create.data}
           onChange={(e) => setName(toName(e.target.value))}
           placeholder="my-app"
           spellCheck={false}
@@ -71,6 +71,11 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           className={`${input} ${invalid(nameError)}`}
         />
       </Field>
+      <EnvironmentTicks
+        value={envs}
+        disabled={!!create.data}
+        onChange={setEnvs}
+      />
       <Group label="Start">
         <Choice
           label="Start"
@@ -90,16 +95,12 @@ export function NewProject({ onClose }: { onClose: () => void }) {
         className="m-auto max-w-[900px]"
       >
         <FromTemplate
-          env={{ project: name, environment: "production" }}
+          env={{ project: name, environment: target }}
           taken={[]}
           head={fields}
           missing={(!name || !!problem) && "a project name"}
-          beforeCli={[`dock project create ${name || "<name>"}`]}
-          before={async () => {
-            if (created.current === name) return;
-            await create.mutateAsync(name);
-            created.current = name;
-          }}
+          beforeCli={[cli]}
+          before={createOnce}
           onClose={onClose}
         />
       </Dialog>
@@ -114,15 +115,15 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           e.preventDefault();
           if (start !== "empty") return;
           if (!v.check(!!name && !problem)) return;
-          create.mutate(name, {
-            onSuccess: async (p) => {
-              await navigate({
-                to: "/$org/$project",
-                params: { org, project: p.name },
-              });
-              onClose();
-            },
-          });
+          const open = async () => {
+            await navigate({
+              to: "/$org/$project",
+              params: { org, project: name },
+            });
+            onClose();
+          };
+          if (create.data) void open();
+          else create.mutate({ name, environments: envs }, { onSuccess: open });
         }}
       >
         {fields}
@@ -132,13 +133,16 @@ export function NewProject({ onClose }: { onClose: () => void }) {
             pending={create.isPending}
             problem={v.problem([!name && "a name"], !!problem)}
             error={create.error}
-            cli={[`dock project create ${name || "<name>"}`]}
+            cli={[cli]}
             onClose={onClose}
           />
         ) : (
           <Suspense fallback={null}>
             <ComposeImport
               project={name}
+              environment={target}
+              before={envs.length > 1 ? createOnce : undefined}
+              beforeCli={envs.length > 1 ? cli : undefined}
               ready={!!name && !problem}
               onClose={onClose}
             />

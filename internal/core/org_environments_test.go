@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -108,7 +109,7 @@ func TestServerLimitedToOrgs(t *testing.T) {
 	if _, err := p.c.PinPlacement(p.ctx, testSystem, "pinned", apitypes.KindNonProduction, "big"); err != nil {
 		t.Fatal(err)
 	}
-	other, err := p.store.CreateOrg(p.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	other, err := createOrgTx(p.ctx, p.store.Queries, "other", "Other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +288,117 @@ func TestSetAndRemoveOrgEnvironment(t *testing.T) {
 	} {
 		if err := p.c.RemoveOrgEnvironment(p.ctx, testSystem, name); CodeOf(err) != code {
 			t.Errorf("remove %s: %v, want %s", name, err, code)
+		}
+	}
+}
+
+// Projects have only the environments their organization defined, however
+// one is made: with the project, on its own, as a clone, by a rename or
+// from a project file.
+func TestProjectsPickFromTheOrgsEnvironments(t *testing.T) {
+	h := newHarness(t)
+	names := func(project string) []string {
+		t.Helper()
+		envs, err := h.c.ListEnvironments(h.ctx, testSystem, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range envs {
+			out = append(out, e.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	create := func(name string, envs ...string) error {
+		_, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: name, Environments: envs})
+		return err
+	}
+	if err := create("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names("shop"); !slices.Equal(got, []string{"production"}) {
+		t.Fatalf("a project without a choice has %v", got)
+	}
+	if err := create("tool", "staging", "production"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names("tool"); !slices.Equal(got, []string{"production", "staging"}) {
+		t.Fatalf("tool has %v", got)
+	}
+
+	const file = "version = 1\nproject = %q\n[[environments]]\nname = %q\n"
+	prod := EnvRef{"shop", "production"}
+	for what, err := range map[string]error{
+		"with a project": create("blog", "production", "qa"),
+		"twice":          create("blog", "staging", "staging"),
+		"on its own": func() error {
+			_, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "qa"})
+			return err
+		}(),
+		"as a clone": func() error {
+			_, err := h.c.CloneEnvironment(h.ctx, testSystem, prod, apitypes.CloneEnvironmentRequest{Name: "qa"})
+			return err
+		}(),
+		"by a rename": func() error {
+			_, err := h.c.RenameEnvironment(h.ctx, testSystem, prod, apitypes.RenameEnvironmentRequest{Name: "qa"})
+			return err
+		}(),
+		"in a plan": func() error {
+			_, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: fmt.Sprintf(file, "shop", "qa")})
+			return err
+		}(),
+		"in a new project's file": func() error {
+			_, err := h.c.ApplyProject(h.ctx, testSystem, "blog", apitypes.ApplyRequest{File: fmt.Sprintf(file, "blog", "qa")})
+			return err
+		}(),
+	} {
+		if CodeOf(err) != apitypes.CodeValidation {
+			t.Errorf("%s: %v, want it refused", what, err)
+		}
+	}
+	if _, err := h.c.GetProject(h.ctx, testSystem, "blog"); CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("a refused project exists: %v", err)
+	}
+
+	// A file creates the environments it lists, no others.
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "blog", apitypes.ApplyRequest{File: fmt.Sprintf(file, "blog", "staging")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names("blog"); !slices.Equal(got, []string{"staging"}) {
+		t.Fatalf("a file listing staging made %v", got)
+	}
+
+	h.define("qa")
+	if _, err := h.c.RenameEnvironment(h.ctx, testSystem, prod, apitypes.RenameEnvironmentRequest{Name: "qa"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Where an org runs production under another name, new environments of
+// that name are production too, however they are made.
+func TestNewEnvironmentsKeepTheirNamesKind(t *testing.T) {
+	h := newHarness(t)
+	h.define("prod")
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "prod", Kind: apitypes.KindProduction}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog", Environments: []string{"prod", "staging"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "wiki", apitypes.ApplyRequest{File: "version = 1\nproject = \"wiki\"\n[[environments]]\nname = \"prod\"\n"}); err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[EnvRef]apitypes.EnvironmentKind{
+		{"blog", "prod"}: apitypes.KindProduction, {"wiki", "prod"}: apitypes.KindProduction,
+		{"blog", "staging"}: apitypes.KindNonProduction,
+	} {
+		e, err := h.c.GetEnvironment(h.ctx, testSystem, ref)
+		if err != nil || e.Kind != want {
+			t.Errorf("%s is %s (%v), want %s", ref, e.Kind, err, want)
 		}
 	}
 }

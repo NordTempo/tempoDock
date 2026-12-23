@@ -43,8 +43,8 @@ func (s *seeder) stress() {
 	registry := "registry.engineering.customer-platforms.example.com"
 	// ghcr.io, as acme's: a deploy looks its registry's host up.
 	image := "ghcr.io/" + stressOrg + "/" + stressProject + "/" + stressService
-	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: stressProject}, nil)
-	s.call(http.MethodPost, "/projects/"+stressProject+"/environments", apitypes.CreateEnvironmentRequest{Name: stressEnv, Kind: apitypes.KindNonProduction}, nil)
+	s.call(http.MethodPut, "/org/environments/"+stressEnv, apitypes.SetOrgEnvironmentRequest{AnyServer: true}, nil)
+	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: stressProject, Environments: []string{"production", stressEnv}}, nil)
 	s.service(stressProject, "production", apitypes.CreateServiceRequest{Name: stressService, Image: image + ":2026.12.20", Port: 3000})
 	s.service(stressProject, stressEnv, apitypes.CreateServiceRequest{Name: stressService, Image: image + ":2026.12.20-acceptance", Port: 3000, StartCommand: "node --enable-source-maps dist/consumers/payment-gateway-webhooks.js --concurrency 16"})
 	for i := range 12 {

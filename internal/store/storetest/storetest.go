@@ -19,9 +19,9 @@ import (
 )
 
 // Open opens the database at path (which must not exist yet) with every
-// migration applied, the test org (ID 1, slug "test") in it and the
-// permission model in shadow, as on an install from before it. Like
-// store.Open, the caller closes it.
+// migration applied, the test org (ID 1, slug "test", with environments
+// production and staging) in it and the permission model in shadow, as on
+// an install from before it. Like store.Open, the caller closes it.
 func Open(t testing.TB, path string) *store.Store {
 	t.Helper()
 	image, err := migrated()
@@ -53,6 +53,9 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
 	org, err := st.CreateOrg(ctx, store.CreateOrgParams{Slug: "test", Name: "test"})
 	if err == nil {
 		err = st.SeedOrgEnvironments(ctx, org.ID)
+	}
+	if err == nil {
+		err = st.UpsertOrgEnvironment(ctx, store.UpsertOrgEnvironmentParams{OrgID: org.ID, Name: "staging", AnyServer: true})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create the test org: %w", err)

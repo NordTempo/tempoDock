@@ -144,6 +144,17 @@ func listEnvironments(ctx context.Context, s *session, t target, _ []string) ([]
 	return listNames(ctx, s, t.projectPath()+"/environments", func(e apitypes.Environment) string { return e.Name })
 }
 
+// listOrgEnvironments lists the environments the organization's projects
+// can have.
+func listOrgEnvironments(ctx context.Context, s *session, _ target, _ []string) ([]cobra.Completion, error) {
+	envs, err := get[[]apitypes.OrgEnvironment](ctx, s, apiPrefix+"/org/environments")
+	if err != nil {
+		return nil, err
+	}
+	envs = slices.DeleteFunc(envs, func(e apitypes.OrgEnvironment) bool { return e.Name == "previews" })
+	return names(envs, func(e apitypes.OrgEnvironment) string { return e.Name }), nil
+}
+
 // listServices lists the names of t's environment's live services.
 func listServices(ctx context.Context, s *session, t target, _ []string) ([]cobra.Completion, error) {
 	svcs, err := get[[]apitypes.Service](ctx, s, t.envPath()+"/services")

@@ -40,6 +40,7 @@ func lines(chs []apitypes.PlanChange) []string {
 // the live state, sorted, and the plan finds no difference.
 func TestApplyExportRoundTrip(t *testing.T) {
 	h := newHarness(t)
+	h.define("dev")
 	cloneSource(h)
 	web := ServiceRef{"shop", "production", "web"}
 	if _, err := h.c.AddVolume(h.ctx, testSystem, web, apitypes.AddVolumeRequest{Name: "uploads", MountPath: "/uploads", Apply: true}); err != nil {
@@ -687,6 +688,7 @@ func TestPlanHidesSecretEquality(t *testing.T) {
 // file naming others is refused rather than partly applied.
 func TestApplyEnvironmentLimitedToken(t *testing.T) {
 	h := newHarness(t)
+	h.define("dev")
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "dev"}); err != nil {
 		t.Fatal(err)
@@ -783,6 +785,7 @@ func TestApplyRejectsBadFiles(t *testing.T) {
 // are reads and stay allowed.
 func TestApplyLockedEnvironment(t *testing.T) {
 	h := newHarness(t)
+	h.define("dev")
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "dev"}); err != nil {
 		t.Fatal(err)

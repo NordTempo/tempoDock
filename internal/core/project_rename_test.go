@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // A rename preserves runtime resources, tokens and pre-rename service history.
@@ -76,7 +75,7 @@ func TestRenameProjectValidationAndScope(t *testing.T) {
 	h.service("web", apitypes.CreateServiceRequest{})
 	p, _ := h.c.GetProject(h.ctx, testSystem, "shop")
 	e, _ := h.c.GetEnvironment(h.ctx, testSystem, EnvRef{"shop", "production"})
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "Other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +192,7 @@ func TestRenameProjectPreservesOpenAlerts(t *testing.T) {
 	h.deploy(web, "app:bad")
 	before := h.openAlert("deploy:service:1", true)
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "Other")
 	if err != nil {
 		t.Fatal(err)
 	}

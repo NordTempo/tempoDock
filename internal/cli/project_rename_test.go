@@ -44,6 +44,9 @@ func TestEnvironmentRename(t *testing.T) {
 	t.Setenv(clientconfig.EnvURL, srv.url)
 	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeAdmin])
 	ok[apitypes.Project](t, "project", "create", "shop")
+	for _, name := range []string{"prod", "live"} {
+		ok[apitypes.OrgEnvironment](t, "org", "environment", "set", name, "--any-server")
+	}
 	before := ok[apitypes.Environment](t, "environment", "create", "prod", "-p", "shop", "--kind", "production")
 	if code, _, stderr := exec(t, "environment", "rename", "prod", "production", "-p", "shop"); code == 0 || !strings.Contains(stderr, "already exists") {
 		t.Fatalf("taken name: %d %s", code, stderr)

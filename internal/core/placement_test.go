@@ -189,8 +189,13 @@ func (p *pool) project(name string) {
 	}
 }
 
-// env creates an environment and returns the server it was placed on.
+// env creates an environment, on any server unless runsOn said where, and
+// returns the server it was placed on.
 func (p *pool) env(project, name string, kind apitypes.EnvironmentKind) (string, error) {
+	p.t.Helper()
+	if _, err := definedEnvironment(p.ctx, p.store.Queries, testSystem.OrgID, name); err != nil {
+		p.runsOn(name)
+	}
 	e, err := p.c.CreateEnvironment(p.ctx, testSystem, project, apitypes.CreateEnvironmentRequest{Name: name, Kind: kind})
 	return e.Server, err
 }
@@ -524,6 +529,7 @@ func TestChooseServer(t *testing.T) {
 	)
 	p.setOffline("off", true)
 	p.project("shop")
+	p.define("load", "staging-2", "demo", "x", "by-login", "no-factor", "with-factor")
 	create := func(a Actor, name, server string) (string, error) {
 		e, err := p.c.CreateEnvironment(p.ctx, a, "shop", apitypes.CreateEnvironmentRequest{Name: name, Server: server})
 		return e.Server, err

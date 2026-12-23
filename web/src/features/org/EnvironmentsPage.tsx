@@ -11,6 +11,7 @@ import {
   Confirm,
   ErrorText,
   Glyph,
+  Long,
   Menu,
   Page,
   Panel,
@@ -111,7 +112,9 @@ function EnvironmentRow({ env }: { env: Environment }) {
         {env.name === previews ? (
           "PR previews"
         ) : (
-          <span className="font-mono font-medium">{env.name}</span>
+          <Long className="max-w-80">
+            <span className="font-mono font-medium">{env.name}</span>
+          </Long>
         )}
       </td>
       <td className="py-1.5 whitespace-normal">
@@ -120,7 +123,7 @@ function EnvironmentRow({ env }: { env: Environment }) {
       <td className="py-2 text-right tabular-nums max-sm:hidden">
         {env.projects}
       </td>
-      <td className="w-full py-1.5 text-right">
+      <td className="py-1.5 text-right sm:w-full">
         {!fixed.includes(env.name) && <Remove env={env} />}
       </td>
     </tr>
@@ -245,7 +248,7 @@ function Remove({ env: { name, projects } }: { env: Environment }) {
         >
           {projects > 0 &&
             `${plural(projects, "project")} ${projects === 1 ? "has" : "have"} it and will keep it. `}
-          A new one can then land on any server.
+          Projects can no longer add it.
         </Confirm>
       )}
     </>

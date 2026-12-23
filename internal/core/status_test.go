@@ -116,10 +116,11 @@ func TestStatusComponentStatus(t *testing.T) {
 // another org's service or a check of one.
 func TestStatusComponentSources(t *testing.T) {
 	h, checks := statusHarness(t)
+	h.define("pr-7")
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
 		t.Fatal(err)
 	}
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ func TestStatusPagePublished(t *testing.T) {
 	if ok, _ := h.c.AllowCertificate(h.ctx, host); ok {
 		t.Error("an unpublished page gets a certificate")
 	}
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestStatusPageRename(t *testing.T) {
 	}
 	// Another org's page may have the name, and its old name is no
 	// business of ours.
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "elsewhere", Name: "elsewhere"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "elsewhere", "elsewhere")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +399,7 @@ func TestStatusPageFromBeforeKeys(t *testing.T) {
 		t.Fatal("the page isn't served at its old address")
 	}
 	// Saile's report: another org names its page the same.
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

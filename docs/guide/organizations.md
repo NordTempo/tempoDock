@@ -2,8 +2,9 @@
 
 An organization owns projects, members, tokens and settings. One person
 can belong to several and switch between them in the menu's switcher
-or with `dock org use`. Servers are the operators': an organization says
-whether an environment is production or not, and Dock places it.
+or with `dock org use`. Servers are the operators': an organization
+defines its environments and
+[which servers each runs on](servers.md#which-servers-an-environment-runs-on).
 
 ```sh
 dock org list               # yours, the current one marked
@@ -91,7 +92,7 @@ stopped. See [Agents](agents.md).
 | Setting | What |
 |---|---|
 | Variables | Values every project's services can reference as `${{org.KEY}}` (`dock org env set`) |
-| Environments | The environments its projects use and the servers new ones are created on (`dock org environment set`, [guide](servers.md#which-servers-an-environment-runs-on)) |
+| Environments | The environments its projects can have and the servers new ones are created on (`dock org environment set`, [guide](servers.md#which-servers-an-environment-runs-on)) |
 | Alerts | Where the organization's alerts go (`dock alerts channel`) |
 | GitHub | The organization's own GitHub Apps and its installations of the platform's, for deploys on push and previews (`dock github app create`, `dock github install`) |
 | DNS | Connections that create DNS records: Cloudflare (tunnels and redirects too, `dock cloudflare add`) and other providers (`dock dns add`) |

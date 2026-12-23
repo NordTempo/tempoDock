@@ -31,6 +31,7 @@ func TestPreviewOnlyWhenItsDirectoryChanges(t *testing.T) {
 // requests needs a GitHub source, and disconnecting turns them off.
 func TestServicePreviewRules(t *testing.T) {
 	h, _, _, _ := previewHarness(t)
+	h.define("dev")
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "dev"}); err != nil {
 		t.Fatal(err)
 	}

@@ -69,6 +69,7 @@ curl -fsS -o /dev/null "$url/api/v1/health" || {
 admin="$(HOME="$dir" "$dock" admin bootstrap --config "$dir/config.toml" 2> /dev/null)"
 as_admin() { HOME="$dir" DOCK_URL="$url" DOCK_TOKEN="$admin" "$dock" "$@"; }
 as_admin project create shop --json > /dev/null
+as_admin org environment set staging --any-server --json > /dev/null 2>&1 || true # not in older versions
 as_admin environment create staging -p shop --json > /dev/null
 token="$(as_admin token create github-shop-staging --scope deploy --project shop --environment staging --json | jq -r .secret)"
 

@@ -47,6 +47,9 @@ func (d *daemon) seed() error {
 	}
 	for _, env := range seedEnvs {
 		if env != "production" {
+			if err := d.call(http.MethodPut, "/org/environments/"+env, map[string]bool{"any_server": true}, nil); err != nil {
+				return err
+			}
 			if err := d.call(http.MethodPost, "/projects/big/environments", map[string]string{"name": env}, nil); err != nil {
 				return err
 			}

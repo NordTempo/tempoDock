@@ -156,6 +156,9 @@ func TestZoneOnSeveralConnections(t *testing.T) {
 		}
 	}
 
+	if _, err := p.c.SetOrgEnvironment(p.ctx, bob, "staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); err != nil {
+		t.Fatal(err)
+	}
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	if _, err := p.c.CreateProject(p.ctx, bob, apitypes.CreateProjectRequest{Name: "shop"}); err != nil {
 		t.Fatal(err)

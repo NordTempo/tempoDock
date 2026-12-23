@@ -160,6 +160,7 @@ scenario_diagnose() {
 
 scenario_sleep() {
 	local h code t0 ENV_NAME=staging E2E_PROXY=${E2E_PROXY:-}
+	dk org environment set staging --any-server >/dev/null 2>&1
 	dk environment clone production staging -p "$P" >/dev/null 2>&1
 	dk service create web -p "$P" -e staging >/dev/null 2>&1 # when staging was cloned before web existed
 	(cd "$E2E_DIR/apps/node-otel" && dk deploy -p "$P" -e staging -s web >/dev/null 2>&1) || { fail "deploying web to staging"; return; }

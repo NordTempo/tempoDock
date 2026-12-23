@@ -17,6 +17,7 @@ import (
 // their environment only.
 func TestExportProject(t *testing.T) {
 	h := newHarness(t)
+	h.define("dev")
 	cloneSource(h) // web, postgres, archived old; a domain; a staged variable
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "dev"}); err != nil {
 		t.Fatal(err)

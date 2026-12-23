@@ -551,6 +551,7 @@ scenario_nodedown() {
 	# Its staging environment goes on the node: pinned before it exists.
 	local ENV_NAME=staging
 	check "pin the project's non-production to $node" api PUT "/projects/$p/placements/non_production" "{\"server\":\"$node\"}"
+	check "the organization has staging" dk org environment set staging --any-server
 	check "create staging" dk environment create staging -p $p
 	if [[ $(env_server $p) != "$node" ]]; then fail "staging is on $(env_server $p), not $node"; return; fi
 	use_proxy_of $p
@@ -576,6 +577,7 @@ on_node() {
 	local node=${E2E_NODE_CONTAINER:-$SLOT-node1}
 	ENV_NAME=staging
 	api PUT "/projects/$1/placements/non_production" "{\"server\":\"$node\"}" >/dev/null &&
+		dk org environment set staging --any-server >/dev/null 2>&1 &&
 		dk environment create staging -p "$1" >/dev/null 2>&1 &&
 		[[ $(env_server "$1") == "$node" ]] || { fail "$1: staging is not on $node"; return 1; }
 	use_proxy_of "$1"

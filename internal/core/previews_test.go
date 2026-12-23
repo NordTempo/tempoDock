@@ -404,6 +404,7 @@ func TestPreviewPermissions(t *testing.T) {
 // nor close a preview.
 func TestPreviewWebhookOnlyFromBase(t *testing.T) {
 	h, _ := gitHarness(t)
+	h.define("dev")
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "shop"}); err != nil {
 		t.Fatal(err)
 	}

@@ -63,7 +63,7 @@ func registerProjects(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "create-project", Method: http.MethodPost, Path: projectsPath,
-		Summary: "Create a project", Description: "Creates the project with a `production` environment. Scope: deploy, unlimited.",
+		Summary: "Create a project", Description: "Creates the project with `environments`, each one the organization has (`production` without any). Scope: deploy, unlimited.",
 		Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct{ Body apitypes.CreateProjectRequest }) (*out[apitypes.Project], error) {
 		return reply(s.core.CreateProject(ctx, actor, in.Body))
@@ -127,7 +127,7 @@ func registerProjects(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "create-environment", Method: http.MethodPost, Path: envsPath,
-		Summary: "Create an environment", Description: "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most memory left after limits. A platform operator may name the `server` instead. Scope: deploy.",
+		Summary: "Create an environment", Description: "One of the organization's environments the project doesn't have yet, created on one of the servers the organization chose for it, or on any that takes its kind. A platform operator may name the `server` instead. Scope: deploy.",
 		Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ProjectPath

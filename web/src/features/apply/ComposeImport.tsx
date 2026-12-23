@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { useAction } from "../../data/action";
 import { useOrg } from "../../shell/location";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 import {
@@ -22,12 +23,21 @@ import { intoView, Plan } from "./PlanView";
  */
 export default function ComposeImport({
   project,
+  environment,
   ready,
+  before,
+  beforeCli,
   onClose,
 }: {
   /** The project's name as typed; `ready` says whether it is usable. */
   project: string;
+  /** The environment the services go in. */
+  environment: string;
   ready: boolean;
+  /** Runs before the import, to create the project with more environments than this one. */
+  before?: () => Promise<void>;
+  /** The command `before` amounts to. */
+  beforeCli?: string;
   onClose: () => void;
 }) {
   const org = useOrg();
@@ -38,11 +48,19 @@ export default function ComposeImport({
   const [values, setValues] = useState<Record<string, string>>({});
   const preview = useImportCompose();
   const create = useImportCompose();
-  const busy = preview.isPending || create.isPending;
+  const creating = useAction(
+    async (request: Parameters<typeof create.mutateAsync>[0]) => {
+      await before?.();
+      return create.mutateAsync(request);
+    },
+    () => [],
+  );
+  const busy = preview.isPending || creating.isPending;
 
   const last = preview.variables;
   const shown =
     last?.project === project &&
+    last.environment === environment &&
     last.compose === compose &&
     last.env_files === envFiles
       ? preview.data
@@ -50,6 +68,7 @@ export default function ComposeImport({
   const secrets = shown?.secrets ?? [];
   const request = (files: EnvFiles) => ({
     project,
+    environment,
     compose,
     env_files: files,
     values: secretValues(secrets, values),
@@ -62,7 +81,7 @@ export default function ComposeImport({
     await navigate({ to: "/$org/$project", params: { org, project } });
     onClose();
   };
-  const cli = `dock import compose ${fileName} -p ${project || "<name>"}`;
+  const cli = `dock import compose ${fileName} -p ${project || "<name>"}${environment === "production" ? "" : ` -e ${environment}`}`;
 
   return (
     <div className="mt-2.5 flex flex-col gap-3.5">
@@ -93,7 +112,7 @@ export default function ComposeImport({
           <ConversionNotes
             shown={shown}
             project={project}
-            environment="production"
+            environment={environment}
             values={values}
             onValues={setValues}
             onAddFile={(path, text) => {
@@ -120,10 +139,14 @@ export default function ComposeImport({
           </details>
         </div>
       )}
-      <ErrorText error={preview.error ?? create.error} />
+      <ErrorText error={preview.error ?? creating.error} />
       <DialogFoot
         className="sticky bottom-0 bg-panel"
-        cli={shown ? `${cli} --apply` : cli}
+        cli={
+          shown
+            ? [beforeCli, `${cli} --apply`].filter(Boolean).join(" && ")
+            : cli
+        }
       >
         <Button onClick={onClose}>
           {create.isSuccess ? "Close" : "Cancel"}
@@ -133,7 +156,7 @@ export default function ComposeImport({
             primary
             disabled={!ready || busy || create.isSuccess}
             onClick={() =>
-              create.mutate(
+              creating.mutate(
                 { ...request(envFiles), apply: true },
                 {
                   onSuccess: (r) => {

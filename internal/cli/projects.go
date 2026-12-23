@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -54,27 +55,44 @@ func newProjectCmd(g *globals) *cobra.Command {
 		newProjectRenameCmd(g),
 		newProjectPinCmd(g),
 		newProjectExportCmd(g),
-		&cobra.Command{
-			Use:   "create <name>",
-			Short: "Create a project (with a production environment)",
-			Args:  cobra.ExactArgs(1),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				s, err := g.connect()
-				if err != nil {
-					return err
-				}
-				p, err := send[apitypes.Project](cmd.Context(), s, http.MethodPost, apiPrefix+"/projects", apitypes.CreateProjectRequest{Name: args[0]})
-				if err != nil {
-					return err
-				}
-				return g.io.Print(p, func() error {
-					g.io.Successf("Created project %s with environment production", p.Name)
-					g.io.Progressf("Link a directory to it with `dock link -p %s`.", p.Name)
-					return nil
-				})
-			},
-		},
+		newProjectCreateCmd(g),
 	)
+	return cmd
+}
+
+func newProjectCreateCmd(g *globals) *cobra.Command {
+	var envs []string
+	cmd := &cobra.Command{
+		Use:   "create <name> [--environment <name>...]",
+		Short: "Create a project (with a production environment, or the ones named)",
+		Long: `Create a project. It starts with an environment production, or with the
+ones --environment names, each one the organization has
+(` + "`dock org environment list`" + `).`,
+		Example: `  dock project create shop
+  dock project create shop --environment production --environment staging`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			p, err := send[apitypes.Project](cmd.Context(), s, http.MethodPost, apiPrefix+"/projects", apitypes.CreateProjectRequest{Name: args[0], Environments: envs})
+			if err != nil {
+				return err
+			}
+			return g.io.Print(p, func() error {
+				with := envs
+				if len(with) == 0 {
+					with = []string{"production"}
+				}
+				g.io.Successf("Created project %s with %s", p.Name, strings.Join(with, ", "))
+				g.io.Progressf("Link a directory to it with `dock link -p %s`.", p.Name)
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringSliceVarP(&envs, "environment", "e", nil, "an environment it starts with, repeatable (default production)")
+	_ = cmd.RegisterFlagCompletionFunc("environment", completion(needServer, 0, listOrgEnvironments))
 	return cmd
 }
 
@@ -296,13 +314,16 @@ func newEnvironmentCmd(g *globals) *cobra.Command {
 	create := &cobra.Command{
 		Use:   "create <name> [--kind production|non-production] [--server <server>]",
 		Short: "Create an environment; it is placed on a server automatically",
-		Long: `Create an environment. Its kind (production or non-production) never
-changes: an environment named production is production unless --kind says
-otherwise, every other one non-production. It goes to the server the
-project's environments of that kind are on; the first of a kind goes to the
-eligible server with the most memory left after limits. A platform operator may pick the
-server with --server instead.`,
-		Args: cobra.ExactArgs(1),
+		Long: `Create an environment, one of those the organization has
+(` + "`dock org environment list`" + `). It runs on one of the servers
+the organization chose for it, or on any that takes its kind; a platform
+operator may pick one with --server.
+
+Its kind (production or non-production) never changes. Without --kind it
+is production when named production, or when the organization already runs
+production under that name.`,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completion(needServer, 1, listOrgEnvironments),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := parseKind(kind)
 			if err != nil {
@@ -336,7 +357,8 @@ func newEnvironmentRenameCmd(g *globals) *cobra.Command {
 		Use:   "rename <current> <new>",
 		Short: "Rename an environment, keeping its services, data and domains unchanged",
 		Long: `Rename an environment. Its ID, kind, services, volumes, domains and history
-stay, and nothing is redeployed: DOCK_ENVIRONMENT has the new name from a
+stay, and nothing is redeployed. The new name is one the organization has
+(` + "`dock org environment list`" + `). DOCK_ENVIRONMENT has the new name from a
 service's next release on. Not a preview, and not while a service of it is
 deploying or it is moving to another server.`,
 		Example:           "  dock environment rename prod production -p shop",

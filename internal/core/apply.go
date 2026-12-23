@@ -83,8 +83,13 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 	if err != nil {
 		return out, waiting, err
 	}
-	if p == nil {
-		if _, err := c.CreateProject(ctx, a, apitypes.CreateProjectRequest{Name: project}); err != nil {
+	newProject := p == nil
+	if newProject {
+		envs := make([]newEnv, len(f.envs))
+		for i, fe := range f.envs {
+			envs[i] = newEnv{name: fe.Name, kind: fe.Kind}
+		}
+		if _, err := c.createProject(ctx, a, project, envs); err != nil {
 			return out, waiting, err
 		}
 		out.Plan.Changes = append(out.Plan.Changes, apitypes.PlanChange{Kind: apitypes.PlanProject, Action: apitypes.ChangeAdd, Name: project})
@@ -93,13 +98,9 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 	for _, fe := range f.envs {
 		ref := EnvRef{project, fe.Name}
 		es, err := c.envFor(ctx, a, ref, apitypes.ScopeDeploy, "applying a project file")
-		created := false
+		created := newProject
 		if CodeOf(err) == apitypes.CodeNotFound {
-			kind := fe.Kind
-			if kind == "" {
-				kind = defaultKind(fe.Name)
-			}
-			if _, err := c.CreateEnvironment(ctx, a, project, apitypes.CreateEnvironmentRequest{Name: fe.Name, Kind: kind}); err != nil {
+			if _, err := c.CreateEnvironment(ctx, a, project, apitypes.CreateEnvironmentRequest{Name: fe.Name, Kind: fe.Kind}); err != nil {
 				return out, waiting, err
 			}
 			es, err = c.envFor(ctx, a, ref, apitypes.ScopeDeploy, "applying a project file")
@@ -204,6 +205,17 @@ type parsedFile struct {
 
 type varKey struct{ env, service, key string }
 
+// newFileEnv checks that the org has an environment a file would create,
+// and fills in the kind it gets.
+func (c *Core) newFileEnv(ctx context.Context, orgID int64, fe *apitypes.EnvironmentExport) error {
+	if _, err := definedEnvironment(ctx, c.store.Queries, orgID, fe.Name); err != nil {
+		return err
+	}
+	kind, err := c.kindFor(ctx, orgID, fe.Name, fe.Kind)
+	fe.Kind = kind
+	return err
+}
+
 func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apitypes.ApplyRequest, need apitypes.Scope, pr pruning) (parsedFile, *store.Project, error) {
 	var out parsedFile
 	f, err := projectfile.Parse([]byte(req.File))
@@ -265,6 +277,11 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 		if err := a.requireUnlimited(need, "applying a project file to a new project"); err != nil {
 			return out, nil, err
 		}
+		for i := range out.envs {
+			if err := c.newFileEnv(ctx, a.OrgID, &out.envs[i]); err != nil {
+				return out, nil, err
+			}
+		}
 		return out, nil, nil
 	}
 	if err != nil {
@@ -281,12 +298,15 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 	if err != nil {
 		return out, nil, err
 	}
-	for _, fe := range out.envs {
+	for n, fe := range out.envs {
 		i := slices.IndexFunc(envs, func(e store.Environment) bool { return e.Name == fe.Name })
 		if i < 0 {
 
 			if a.limited() && a.EnvironmentID != 0 {
 				return out, nil, errf(apitypes.CodeForbidden, "this token is limited to %s and can't create environment %s; apply only its environment with --environment", a.limitName(), fe.Name)
+			}
+			if err := c.newFileEnv(ctx, a.OrgID, &out.envs[n]); err != nil {
+				return out, nil, err
 			}
 			continue
 		}
