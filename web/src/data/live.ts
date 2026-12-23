@@ -763,6 +763,7 @@ function invalidateForAudit(
   if (
     kind === "uptime" ||
     kind === "preview" ||
+    audit.action === "environment.delete" ||
     audit.action.endsWith(".archive")
   )
     queryClient.invalidateQueries({

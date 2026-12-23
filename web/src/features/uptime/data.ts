@@ -94,6 +94,7 @@ export const useAddUptimeCheck = (ref: ServiceRef) =>
 export const uncheckedDomains = (ref: ServiceRef) =>
   queryOptions({
     queryKey: [...uptimeKey(ref), "unchecked"],
+    staleTime: 0,
     queryFn: () =>
       body(
         api.GET(`${path}/domains` as const, {

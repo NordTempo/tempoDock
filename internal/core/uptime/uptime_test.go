@@ -247,6 +247,19 @@ func TestDueChecksWaitInLine(t *testing.T) {
 	t.Logf("%d probes, %d wake-ups, longest %s", probes, wakes, longest)
 }
 
+// A retry that waited in line past its check's next due time is that
+// round's probe, so it counts in the statistics.
+func TestLateRetryIsTheRegularProbe(t *testing.T) {
+	s := New(Deps{Host: slotHost{}, Log: discard()})
+	at := time.Now()
+	e := &entry{chk: store.ListUptimeScheduleRow{ID: 1, OrgID: 1}, interval: time.Minute, retry: at.Add(-time.Minute), due: at.Add(-time.Second)}
+	s.checks[1] = &checkState{}
+	var h entries
+	if left := s.probeDue(t.Context(), &h, []*entry{e}, []store.Server{{Local: true}}, at); len(left) != 0 || !h[0].next().Equal(at.Add(59*time.Second)) {
+		t.Fatalf("%d waiting, next probe in %s, want the round after in 59s", len(left), h[0].next().Sub(at))
+	}
+}
+
 // A probe that ends wakes the scheduler when a check waits for its slot,
 // and only then.
 func TestEndedProbeWakesTheLine(t *testing.T) {

@@ -143,7 +143,7 @@ func (s *Service) probeDue(ctx context.Context, h *entries, waiting []*entry, se
 	}
 	waiting = nil
 	for _, e := range due {
-		regular := e.next().Equal(e.due)
+		regular := !e.due.After(now)
 		if !s.startProbe(ctx, e, servers, regular) {
 			waiting = append(waiting, e)
 			continue
