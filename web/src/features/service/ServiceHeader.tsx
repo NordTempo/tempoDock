@@ -22,7 +22,7 @@ import { watchQuery } from "../../data/watch";
 import { type Shortcut, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
-import { ago, isWildcard, plural, since } from "../../ui/format";
+import { ago, plural, since } from "../../ui/format";
 import {
   Act,
   Confirm,
@@ -65,11 +65,12 @@ import { UptimeFact, VisitorsFact } from "./Signals";
 import { CpuUsage, MemoryUsage } from "./Usage";
 
 /**
- * The Overview's facts, two columns of rows: each says one thing about
- * the service and opens its one home (ADR 0099): the image and the
- * domains open their Settings sections, resources and uptime open
- * Monitor's Resources, visitors open the site in Analytics. No buttons of their own; the row is
- * the target, with a chevron.
+ * The Overview's facts, a row each: one thing about the service that its
+ * graphs and connections don't say, opening its one home (ADR 0099): the
+ * image, backups and server open their Settings sections, resources and
+ * uptime Resources, visitors the site in Analytics. No buttons of their
+ * own; the row is the target, with a chevron. Two columns when nothing is
+ * beside them.
  */
 export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
@@ -81,8 +82,6 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const running = view.active_release
     ? imageLabel(view.active_release)
     : service.image;
-  const domain =
-    view.domains.find((d) => d.status === "active") ?? view.domains[0];
   const settings = "/$org/$project/$environment/$service/settings" as const;
   const params = { org, ...ref };
   const server = environment.server;
@@ -91,7 +90,7 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       ? envServerState(environment)
       : undefined;
   return (
-    <div className="grid gap-x-12 border-b border-soft @3xl:grid-cols-2">
+    <div className="grid content-start gap-x-12 @3xl:only:grid-cols-2 @4xl:only:col-span-full @4xl:not-only:*:pl-7">
       <Link to={settings} params={params} hash="source" className={factRow}>
         <FactLabel>{running ? "Image" : "Source"}</FactLabel>
         <span className="flex min-w-0 flex-col">
@@ -109,20 +108,6 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             </span>
           )}
         </span>
-        <Chevron />
-      </Link>
-      <Link to={settings} params={params} hash="domains" className={factRow}>
-        <FactLabel>Domains</FactLabel>
-        {domain ? (
-          <span className="truncate">
-            <span className="font-mono">{domain.hostname}</span>
-            {view.domains.length > 1 && (
-              <span className="text-mut"> +{view.domains.length - 1}</span>
-            )}
-          </span>
-        ) : (
-          <span className="text-mut">none yet</span>
-        )}
         <Chevron />
       </Link>
       {service.stateful && (
@@ -348,9 +333,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
       </>
     );
   } else {
-    const domain = view.domains.find(
-      (d) => d.status === "active" && !isWildcard(d.hostname),
-    );
     const starting = status.health === "starting";
     sentence = (
       <>
@@ -371,18 +353,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
                 : `, up ${since(status.started_at)}`)}
             .
           </>
-        )}{" "}
-        {domain && (
-          <span className="text-mut">
-            At{" "}
-            <a
-              href={`https://${domain.hostname}`}
-              className="text-inherit underline decoration-faint underline-offset-2 hover:decoration-current"
-            >
-              {domain.hostname}
-            </a>
-            .
-          </span>
         )}{" "}
         {!!status.health_restarts &&
           mut(

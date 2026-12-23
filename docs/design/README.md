@@ -198,8 +198,10 @@ it on its own, from when it also shipped as a standalone server.
   works and how that environment's settings differ, and the fix that
   fits, then what else needs attention (first a release that made
   requests fail), the signals compared with before the newest release,
-  facts (each a row into its home in Settings or Monitor), the deploy in flight, the three
-  newest releases. All
+  the service in the middle of its domains and the services it is
+  connected to (two lists on a phone) beside facts (each a row into its
+  home in Settings or Monitor), the deploy in flight, the three newest
+  releases. All
   releases are on History; Connect from your machine is in the header's
   `···`.
 - **Width.** Every page sits in one centered column, at most 1400px
