@@ -164,6 +164,25 @@ func TestTraceStoreOverTheLink(t *testing.T) {
 		t.Fatalf("removing the trace store took the binary (%v) or the analytics store (%+v)", err, fk.AnalyticsStoreSpec())
 	}
 
+	// Removing the analytics store leaves the binary to a trace store that
+	// runs from it.
+	if err := h.client.EnsureAnalyticsStore(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.RemoveAnalyticsStore(ctx, node.StoreAnalytics); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(onNode); err != nil {
+		t.Fatalf("removing the analytics store took the trace store's binary: %v", err)
+	}
+	if err := h.client.RemoveAnalyticsStore(ctx, node.StoreTraces); err != nil {
+		t.Fatal(err)
+	}
+	spec.Kind = node.StoreAnalytics
+	if err := h.client.EnsureAnalyticsStore(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
 	h.stopNode()
 	h.startNode(func(n *Node) { n.protocol = TraceStoreProtocol - 1 })
 	waitFor(t, "the older node", func() bool { return h.hub.State(h.id).Hello.Protocol == TraceStoreProtocol-1 && h.client.Online() })
@@ -205,4 +224,86 @@ func TestTraceIngestOverTheLink(t *testing.T) {
 	if _, err := h.client.TailSpool(ctx, node.SpoolSpans, 0); err == nil || !strings.Contains(err.Error(), "take spans") {
 		t.Fatalf("tailing spans on an older node = %v", err)
 	}
+}
+
+// receiveHalf starts receiving bin on n and returns once half of it is
+// there; finish sends the rest and returns the receive's error.
+func receiveHalf(t *testing.T, n *Node, bin string) (finish func() error) {
+	t.Helper()
+	sum := sha256.Sum256([]byte(bin))
+	r, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- n.receiveAnalyticsBinary(putAnalyticsBinaryRequest{SHA256: hex.EncodeToString(sum[:]), Size: int64(len(bin))}, r)
+	}()
+	send := func(s string) {
+		if _, err := io.WriteString(w, s); err != nil {
+			t.Errorf("send the binary: %v", err)
+		}
+	}
+	send(bin[:len(bin)/2])
+	return func() error {
+		send(bin[len(bin)/2:])
+		_ = w.Close()
+		return <-done
+	}
+}
+
+// The analytics and the trace store start at once after an update, and
+// each may send the binary they share: both sends work, and starting a
+// store meanwhile leaves the one under way alone.
+func TestAnalyticsBinaryReceivedTwiceAtOnce(t *testing.T) {
+	n := &Node{DataDir: t.TempDir(), Runtime: newTestRuntime()}
+	if err := receiveHalf(t, n, "the old store")(); err != nil {
+		t.Fatal(err)
+	}
+	first, second := receiveHalf(t, n, "the new store"), receiveHalf(t, n, "the new store")
+	ensure := func(bin string) string {
+		t.Helper()
+		sum := sha256.Sum256([]byte(bin))
+		spec := wireAnalyticsStoreSpec{SHA256: hex.EncodeToString(sum[:]), Token: strings.Repeat("t", 32), MemoryBytes: 512 << 20}
+		if err := n.ensureAnalyticsStore(t.Context(), spec); err != nil {
+			t.Fatalf("ensure %s: %v", bin, err)
+		}
+		return n.analyticsBinary(spec.SHA256)
+	}
+	ensure("the old store")
+	if err := first(); err != nil {
+		t.Errorf("the first receive: %v", err)
+	}
+	if err := second(); err != nil {
+		t.Errorf("the second receive: %v", err)
+	}
+	path := ensure("the new store")
+	if b, err := os.ReadFile(path); err != nil || string(b) != "the new store" {
+		t.Errorf("the binary is %q, %v", b, err)
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o555 != 0o555 {
+		t.Errorf("the store's user can't run the binary: %v, %v", st, err)
+	}
+	if entries, err := os.ReadDir(n.analyticsBinDir()); err != nil || len(entries) != 1 {
+		t.Errorf("left in the folder: %v, %v", entries, err)
+	}
+}
+
+// A receive cut off by a crash leaves its file behind; the node removes
+// it when it starts.
+func TestAnalyticsBinaryLeftoversGoAtStart(t *testing.T) {
+	h := newHarness(t)
+	h.stopNode()
+	dir := filepath.Join(h.dataDir, "analytics", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(dir, analyticsBinaryPrefix+strings.Repeat("a", 64))
+	for _, f := range []string{kept, kept + ".partial", kept + ".123.partial"} {
+		if err := os.WriteFile(f, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.startNode()
+	waitFor(t, "the leftovers to go and the binary to stay", func() bool {
+		left, err := filepath.Glob(filepath.Join(dir, "*"))
+		return err == nil && len(left) == 1 && left[0] == kept
+	})
 }

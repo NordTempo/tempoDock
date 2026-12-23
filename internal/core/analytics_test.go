@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics/fakestore"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
@@ -265,6 +266,27 @@ func TestAnalyticsMoveThatFailsStays(t *testing.T) {
 	eventually(t, "forwarding to the old store again", func() bool { return len(cp.AnalyticsStore().Events()) == 1 })
 }
 
+// A retry of an update that failed leaves why a move failed on the page.
+func TestAnalyticsMoveErrorOutlivesARetry(t *testing.T) {
+	h := newHarness(t)
+	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	waitStoreStarted(t, h.c, h.c.localName())
+	h.c.setStoreErr(errors.New("the move failed"))
+	h.c.analytics.mu.Lock()
+	h.c.analytics.ended(errors.New("disk full"))
+	h.c.analytics.endedAt = now().Add(-time.Hour)
+	h.c.analytics.mu.Unlock()
+	h.c.retryStores()
+	waitStoreStarted(t, h.c, h.c.localName())
+	h.c.analytics.mu.Lock()
+	defer h.c.analytics.mu.Unlock()
+	if h.c.analytics.failures != 0 || h.c.analytics.storeErr != "the move failed" {
+		t.Errorf("after the retry: %d failures, error %q", h.c.analytics.failures, h.c.analytics.storeErr)
+	}
+}
+
 // The old server offline: its data can't be copied, so the move needs
 // --start-empty; the old store goes once that server is back.
 func TestAnalyticsMoveFromAnOfflineServer(t *testing.T) {
@@ -294,7 +316,7 @@ func TestAnalyticsMoveFromAnOfflineServer(t *testing.T) {
 }
 
 // A store that fails to start says why, and starts once the status is
-// read again after the cause is gone: nothing retries on a timer.
+// read again after the cause is gone.
 func TestAnalyticsStoreStartsAgain(t *testing.T) {
 	h := newHarness(t)
 	h.rt.FailEnsureAnalyticsStore(errors.New("pull access denied"))
@@ -316,10 +338,112 @@ func TestAnalyticsStoreStartsAgain(t *testing.T) {
 		t.Error("reading the status started the store again right after it failed")
 	}
 	h.c.analytics.mu.Lock()
-	h.c.analytics.startedAt = h.c.analytics.startedAt.Add(-storeRetryAfter)
+	h.c.analytics.endedAt = h.c.analytics.endedAt.Add(-storeRetryAfter)
 	h.c.analytics.mu.Unlock()
 	eventually(t, "the store started by reading the status", func() bool {
 		st, _ = h.c.AnalyticsStatus(h.ctx, testSystem)
 		return st.StoreRunning && st.Error == ""
 	})
+}
+
+// An update of a store that fails while the old one still answers says so
+// in plain words, and is tried again without anyone asking: by the
+// statistics tick, waiting longer after each failure, and by reading the
+// status. Once it works the error is gone.
+func TestStoreUpdateIsTriedAgain(t *testing.T) {
+	type status struct {
+		running, starting bool
+		err               string
+	}
+	for _, s := range []struct {
+		name, works string
+		enable      func(*harness) error
+		update      func(*Core)
+		start       func(*Core) *storeStart
+		status      func(*harness) (status, error)
+	}{
+		{
+			"analytics", "Analytics still counts on the previous version",
+			func(h *harness) error { return h.c.EnableAnalytics(h.ctx, testSystem) },
+			func(c *Core) { c.ensureAnalyticsStore(c.localID) },
+			func(c *Core) *storeStart { return &c.analytics.storeStart },
+			func(h *harness) (status, error) {
+				st, err := h.c.AnalyticsStatus(h.ctx, testSystem)
+				return status{st.StoreRunning, st.Starting, st.Error}, err
+			},
+		},
+		{
+			"traces", "Tracing still works on the previous version",
+			func(h *harness) error { _, err := h.c.EnableTraces(h.ctx, testSystem); return err },
+			func(c *Core) { c.ensureTraceStore(c.localID) },
+			func(c *Core) *storeStart { return &c.traces.storeStart },
+			func(h *harness) (status, error) {
+				var st apitypes.TracingStatus
+				st, err := h.c.TracingStatus(h.ctx, testSystem)
+				return status{st.StoreRunning, st.Starting, st.Error}, err
+			},
+		},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			h := newHarness(t)
+			locked := func(f func(*storeStart)) {
+				h.c.analytics.mu.Lock()
+				defer h.c.analytics.mu.Unlock()
+				h.c.traces.mu.Lock()
+				defer h.c.traces.mu.Unlock()
+				f(s.start(h.c))
+			}
+			failures := func() (n int) {
+				locked(func(st *storeStart) { n = st.failures })
+				return n
+			}
+			rest := func(d time.Duration) { locked(func(st *storeStart) { st.endedAt = now().Add(-d) }) }
+			settled := func(what string, ok func(status) bool) {
+				t.Helper()
+				eventually(t, what, func() bool {
+					st, err := s.status(h)
+					return err == nil && st.running && !st.starting && ok(st)
+				})
+			}
+
+			if err := s.enable(h); err != nil {
+				t.Fatal(err)
+			}
+			settled("the store to run", func(st status) bool { return st.err == "" })
+			h.rt.FailEnsureAnalyticsStore(errors.New("rename /var/lib/dock/x.partial: no such file or directory"))
+			s.update(h.c)
+			settled("the update to fail in plain words", func(st status) bool {
+				return strings.Contains(st.err, s.works) && !strings.Contains(st.err, "/var/lib")
+			})
+
+			h.c.retryStores()
+			if n := failures(); n != 1 {
+				t.Fatalf("tried again at once: %d failures", n)
+			}
+			rest(2 * storeRetryAfter)
+			h.c.retryStores()
+			eventually(t, "the second failure", func() bool { return failures() == 2 })
+			rest(2 * storeRetryAfter)
+			h.c.retryStores()
+			if locked(func(st *storeStart) {
+				if st.starting || st.failures != 2 {
+					t.Errorf("the second retry waited no longer than the first: %+v", *st)
+				}
+			}); t.Failed() {
+				return
+			}
+
+			h.rt.FailEnsureAnalyticsStore(nil)
+			rest(4 * storeRetryAfter)
+			h.c.retryStores()
+			settled("the tick's retry to clear the error", func(st status) bool { return st.err == "" })
+
+			h.rt.FailEnsureAnalyticsStore(errors.New("disk full"))
+			s.update(h.c)
+			settled("the next update to fail", func(st status) bool { return st.err != "" })
+			h.rt.FailEnsureAnalyticsStore(nil)
+			rest(storeRetryAfter)
+			settled("reading the status to try again", func(st status) bool { return st.err == "" })
+		})
+	}
 }

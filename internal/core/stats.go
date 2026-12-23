@@ -274,6 +274,7 @@ func untilNextMinute(now time.Time) time.Duration {
 
 func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	c.rotateSalts(ctx, now)
+	c.retryStores()
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
 		c.log.Warn("stats: list servers", "err", err)

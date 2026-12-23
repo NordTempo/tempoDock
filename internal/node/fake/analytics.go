@@ -32,6 +32,8 @@ type fakeAnalytics struct {
 
 	failEnsure error
 
+	onRemove func(node.StoreKind) error
+
 	traces     *node.AnalyticsStoreSpec
 	traceStore *fakestore.Traces
 	traceLn    net.Listener
@@ -165,6 +167,14 @@ func (r *Runtime) FailSetAnalytics(err error) {
 func (r *Runtime) FailEnsureAnalyticsStore(err error) {
 	r.analytics.mu.Lock()
 	r.analytics.failEnsure = err
+	r.analytics.mu.Unlock()
+}
+
+// OnRemoveAnalyticsStore runs fn before a store is removed; an error from
+// it fails the removal, which then does nothing (nil fn: work again).
+func (r *Runtime) OnRemoveAnalyticsStore(fn func(node.StoreKind) error) {
+	r.analytics.mu.Lock()
+	r.analytics.onRemove = fn
 	r.analytics.mu.Unlock()
 }
 
@@ -317,6 +327,13 @@ func (r *Runtime) EnsureAnalyticsStore(_ context.Context, spec node.AnalyticsSto
 func (r *Runtime) RemoveAnalyticsStore(_ context.Context, kind node.StoreKind) error {
 	op := "remove-analytics-store"
 	r.analytics.mu.Lock()
+	if fn := r.analytics.onRemove; fn != nil {
+		r.analytics.mu.Unlock()
+		if err := fn(kind); err != nil {
+			return err
+		}
+		r.analytics.mu.Lock()
+	}
 	if kind == node.StoreTraces {
 		op = "remove-trace-store"
 		r.analytics.stopTraces()

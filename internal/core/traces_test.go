@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -413,4 +414,43 @@ func tokenOf(endpoint string) (string, bool) {
 	_, rest, ok := strings.Cut(endpoint, "/t/")
 	tok, _, _ := strings.Cut(rest, "/")
 	return tok, ok && tok != ""
+}
+
+// Turning tracing off while its store fails to update: a retry due during
+// the removal doesn't bring the store back, and a removal that fails
+// leaves tracing on with its store.
+func TestTracingOffIsNotUndoneByARetry(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
+		t.Fatal(err)
+	}
+	waitTraceStore(t, h.c, h.c.localName())
+	h.rt.OnRemoveAnalyticsStore(func(node.StoreKind) error { return errors.New("docker is busy") })
+	if _, err := h.c.DisableTraces(h.ctx, testSystem); err == nil || !strings.Contains(err.Error(), "docker is busy") {
+		t.Fatalf("a failed removal: %v", err)
+	}
+	waitTraceStore(t, h.c, h.c.localName())
+
+	h.c.traces.mu.Lock()
+	h.c.traces.starting = true
+	h.c.traces.mu.Unlock()
+	if _, err := h.c.DisableTraces(h.ctx, testSystem); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("off while the store starts: %v", err)
+	}
+	h.c.traces.mu.Lock()
+	h.c.traces.ended(errors.New("disk full"))
+	h.c.traces.endedAt = now().Add(-time.Hour)
+	h.c.traces.mu.Unlock()
+	h.rt.OnRemoveAnalyticsStore(func(node.StoreKind) error {
+		h.c.retryStores()
+		h.c.traces.mu.Lock()
+		defer h.c.traces.mu.Unlock()
+		if h.c.traces.starting {
+			t.Error("a retry started the store while it was being removed")
+		}
+		return nil
+	})
+	if st, err := h.c.DisableTraces(h.ctx, testSystem); err != nil || st.Enabled || st.Error != "" || h.rt.TraceStoreSpec() != nil {
+		t.Fatalf("off = %+v, %v; store %+v", st, err, h.rt.TraceStoreSpec())
+	}
 }

@@ -954,7 +954,7 @@ func (c *Client) putAnalyticsBinary(ctx context.Context, path, sum string) error
 
 // RemoveAnalyticsStore implements node.Analytics: the node removes the
 // container of kind and its data, and for the analytics store the
-// binaries it received.
+// binaries it received, unless its trace store runs from them.
 func (c *Client) RemoveAnalyticsStore(ctx context.Context, kind node.StoreKind) error {
 	if err := c.needStoreKind(ctx, kind, AnalyticsBinaryProtocol, "remove the analytics store"); err != nil {
 		return err

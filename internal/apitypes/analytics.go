@@ -28,7 +28,9 @@ type AnalyticsStatus struct {
 	// while it moves.
 	MovingTo string `json:"moving_to,omitempty"`
 	// Error is why the store last failed to start, or a move failed, and
-	// what to do; empty once it starts.
+	// what to do; empty once it starts. While the version before an
+	// update that failed still answers, it says that instead, and the
+	// daemon's log has the reason.
 	Error string `json:"error,omitempty"`
 }
 

@@ -1371,10 +1371,11 @@ type Analytics interface {
 	EnsureAnalyticsStore(ctx context.Context, spec AnalyticsStoreSpec) error
 	// RemoveAnalyticsStore removes the store of kind from this server:
 	// its container and its data, and for the analytics store the binary
-	// too. Dock calls it once the analytics store moved to another server
-	// and the copy there was checked, on a server that holds a store it
-	// shouldn't (a move that stopped), and for the trace store when
-	// tracing is turned off or the analytics server changes.
+	// too, unless the trace store runs from it. Dock calls it once the
+	// analytics store moved to another server and the copy there was
+	// checked, on a server that holds a store it shouldn't (a move that
+	// stopped), and for the trace store when tracing is turned off or the
+	// analytics server changes.
 	RemoveAnalyticsStore(ctx context.Context, kind StoreKind) error
 	// StopAnalyticsStore stops and removes the container of the store of
 	// kind and keeps its data, for analytics turned off with its data

@@ -19,6 +19,8 @@ import (
 type tracesState struct {
 	mu sync.Mutex
 
+	switching sync.Mutex
+
 	client   *analytics.Client
 	serverID int64
 
@@ -31,9 +33,7 @@ type tracesState struct {
 
 	forwarding map[spoolOf]bool
 
-	starting  bool
-	startedAt time.Time
-	storeErr  string
+	storeStart
 }
 
 const traceStoreTimeout = storeStartTimeout
@@ -112,11 +112,11 @@ func (c *Core) ensureTraceStore(serverID int64) {
 		return
 	}
 	c.traces.mu.Lock()
-	if c.traces.starting {
+	if c.traces.starting || c.traces.client != cl {
 		c.traces.mu.Unlock()
 		return
 	}
-	c.traces.starting, c.traces.startedAt = true, now()
+	c.traces.starting = true
 	c.traces.mu.Unlock()
 	c.goCounted("starting the trace store", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, traceStoreTimeout)
@@ -124,10 +124,7 @@ func (c *Core) ensureTraceStore(serverID int64) {
 
 		err := caughtErr(c.log, "starting the trace store", func() error { return c.startTraceStore(ctx, serverID, cl.Token) })
 		c.traces.mu.Lock()
-		c.traces.starting, c.traces.storeErr = false, ""
-		if err != nil {
-			c.traces.storeErr = err.Error()
-		}
+		c.traces.ended(err)
 		c.traces.mu.Unlock()
 		if c.ctx.Err() != nil {
 			return
@@ -214,8 +211,8 @@ func (c *Core) pruneTraces() {
 }
 
 // TracingStatus is tracing's state, for operators. A trace store that
-// should run but doesn't answer is started again, in the background, as
-// the analytics store is.
+// didn't start or update is started again, in the background, as the
+// analytics store is.
 func (c *Core) TracingStatus(ctx context.Context, a Actor) (apitypes.TracingStatus, error) {
 	if err := a.requirePlatform(PlatformView, "reading the tracing status"); err != nil {
 		return apitypes.TracingStatus{}, err
@@ -244,20 +241,18 @@ func (c *Core) TracingStatus(ctx context.Context, a Actor) (apitypes.TracingStat
 		defer cancel()
 		if h, err := cl.Health(hctx); err == nil {
 			out.StoreRunning, out.StoreVersion, out.StoreBytes = true, h.Version, h.FileBytes
-		} else if c.retryTraceStart() {
+		}
+		c.traces.mu.Lock()
+		retry := c.traces.failures > 0 && c.traces.rested(storeRetryAfter)
+		c.traces.mu.Unlock()
+		if retry {
 			c.ensureTraceStore(serverID)
 		}
 	}
 	c.traces.mu.Lock()
-	out.Starting, out.Error = c.traces.starting, c.traces.storeErr
+	out.Starting, out.Error = c.traces.starting, c.traces.problem("trace store", "Tracing still works", out.StoreVersion)
 	c.traces.mu.Unlock()
 	return out, nil
-}
-
-func (c *Core) retryTraceStart() bool {
-	c.traces.mu.Lock()
-	defer c.traces.mu.Unlock()
-	return c.traces.storeErr != "" && now().Sub(c.traces.startedAt) >= storeRetryAfter
 }
 
 // EnableTraces turns tracing on: the trace store starts on the analytics
@@ -267,6 +262,8 @@ func (c *Core) EnableTraces(ctx context.Context, a Actor) (apitypes.TracingStatu
 	if err := a.requirePlatform(PlatformSettings, "turning tracing on"); err != nil {
 		return apitypes.TracingStatus{}, err
 	}
+	c.traces.switching.Lock()
+	defer c.traces.switching.Unlock()
 	if cl, _ := c.tracesClient(); cl == nil {
 		sealed, err := c.box.Seal([]byte(newAnalyticsToken()), analyticsTokenAAD)
 		if err != nil {
@@ -323,26 +320,38 @@ func (c *Core) RotateTraceKey(ctx context.Context, a Actor) (apitypes.TracingSta
 }
 
 // DisableTraces turns tracing off: the trace store and every span it
-// holds are removed from the analytics server, which must be online.
+// holds are removed from the analytics server, which must be online. It
+// is a conflict while the store starts, and a removal that fails leaves
+// tracing on.
 func (c *Core) DisableTraces(ctx context.Context, a Actor) (apitypes.TracingStatus, error) {
 	if err := a.requirePlatform(PlatformSettings, "turning tracing off"); err != nil {
 		return apitypes.TracingStatus{}, err
 	}
+	c.traces.switching.Lock()
+	defer c.traces.switching.Unlock()
 	if cl, serverID := c.tracesClient(); cl != nil {
 		if !c.online(serverID) {
 			return apitypes.TracingStatus{}, errf(apitypes.CodeServerOffline, "the analytics server is offline; turn tracing off once it is back, so its spans go with the trace store")
 		}
-		rctx, cancel := context.WithTimeout(ctx, traceStoreTimeout)
-		defer cancel()
-		if err := c.runtime(serverID).RemoveAnalyticsStore(rctx, node.StoreTraces); err != nil {
-			return apitypes.TracingStatus{}, fmt.Errorf("remove the trace store: %w", err)
+		c.traces.mu.Lock()
+		if c.traces.starting {
+			c.traces.mu.Unlock()
+			return apitypes.TracingStatus{}, conflict("the trace store is starting; turn tracing off once that is done (`dock tracing`)")
 		}
-		if err := c.store.SetTracesEnabled(ctx, store.SetTracesEnabledParams{TracesEnabled: false, UpdatedBy: a.Name, UpdatedAt: now()}); err != nil {
+		c.traces.client = nil
+		c.newTracesRun()
+		c.traces.mu.Unlock()
+		if err := c.removeTraces(ctx, a, serverID); err != nil {
+			c.traces.mu.Lock()
+			c.traces.client = cl
+			c.newTracesRun()
+			c.traces.mu.Unlock()
+			c.ensureTraceStore(serverID)
+			c.wakeForwarders()
 			return apitypes.TracingStatus{}, err
 		}
 		c.traces.mu.Lock()
-		c.traces.client, c.traces.storeErr = nil, ""
-		c.newTracesRun()
+		c.traces.forget()
 		c.traces.mu.Unlock()
 		c.wakeForwarders()
 		c.pushAnalyticsToAll(ctx)
@@ -351,4 +360,13 @@ func (c *Core) DisableTraces(ctx context.Context, a Actor) (apitypes.TracingStat
 		c.publishAnalytics()
 	}
 	return c.TracingStatus(ctx, a)
+}
+
+func (c *Core) removeTraces(ctx context.Context, a Actor, serverID int64) error {
+	ctx, cancel := context.WithTimeout(ctx, traceStoreTimeout)
+	defer cancel()
+	if err := c.runtime(serverID).RemoveAnalyticsStore(ctx, node.StoreTraces); err != nil {
+		return fmt.Errorf("remove the trace store: %w", err)
+	}
+	return c.store.SetTracesEnabled(ctx, store.SetTracesEnabledParams{TracesEnabled: false, UpdatedBy: a.Name, UpdatedAt: now()})
 }
