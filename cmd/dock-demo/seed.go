@@ -166,6 +166,8 @@ func (s *seeder) shop() {
 	s.call(http.MethodPost, web+"/domains", apitypes.AddDomainRequest{Hostname: "www." + shopHost, RedirectTo: shopHost}, nil)
 	s.call(http.MethodPost, web+"/domains/generate", nil, nil)
 	s.call(http.MethodPost, api+"/domains", apitypes.AddDomainRequest{Hostname: "api." + shopHost}, nil)
+	s.call(http.MethodPut, api+"/paths", apitypes.SetPathRequest{Hostname: shopHost, Path: "/api"}, nil)
+	s.call(http.MethodPut, api+"/paths", apitypes.SetPathRequest{Hostname: shopHost, Path: "/feeds", StripPrefix: true}, nil)
 	s.call(http.MethodPost, web+"/uptime-checks", apitypes.AddUptimeCheckRequest{URL: "https://" + shopHost + "/healthz", IntervalSeconds: 60}, nil)
 	s.call(http.MethodPost, api+"/uptime-checks", apitypes.AddUptimeCheckRequest{URL: "https://api." + shopHost + "/health", IntervalSeconds: 30, ExpectStatus: "200"}, nil)
 	off := false

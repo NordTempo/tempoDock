@@ -85,6 +85,12 @@ func TestPathGoesToItsService(t *testing.T) {
 	if len(ds) != 1 || len(ds[0].Paths) != 2 || ds[0].Paths[0].Path != "/api" || !ds[0].Paths[0].StripPrefix || ds[0].Paths[1].Service != "jobs" {
 		t.Fatalf("web's domains = %+v", ds)
 	}
+	o, err := h.c.Overview(h.ctx, testSystem, "shop")
+	if err != nil || !slices.ContainsFunc(o.Environments[0].Services, func(s apitypes.ServiceOverview) bool {
+		return s.Service.Name == "web" && len(s.Domains) == 1 && len(s.Domains[0].Paths) == 2
+	}) {
+		t.Errorf("the project's overview has no paths: %+v, %v", o.Environments, err)
+	}
 	if ps, _ := h.c.ListPaths(h.ctx, testSystem, api); len(ps) != 1 || ps[0].Hostname != pathHost || ps[0].Path != "/api" {
 		t.Fatalf("api's paths = %+v", ps)
 	}

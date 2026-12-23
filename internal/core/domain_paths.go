@@ -58,13 +58,19 @@ func (c *Core) withPaths(ctx context.Context, ss svcScope, doms []apitypes.Domai
 		return err
 	}
 	for i := range doms {
-		for _, r := range rows {
-			if r.DomainServiceID == ss.svc.ID && r.Hostname == doms[i].Hostname {
-				doms[i].Paths = append(doms[i].Paths, toDomainPath(r, ing))
-			}
-		}
+		doms[i].Paths = pathsOn(rows, ss.svc.ID, doms[i].Hostname, ing)
 	}
 	return nil
+}
+
+func pathsOn(rows []store.ListProjectDomainPathsRow, domainService int64, hostname string, ing serverIngress) []apitypes.DomainPath {
+	var out []apitypes.DomainPath
+	for _, r := range rows {
+		if r.DomainServiceID == domainService && r.Hostname == hostname {
+			out = append(out, toDomainPath(r, ing))
+		}
+	}
+	return out
 }
 
 func toDomainPath(r store.ListProjectDomainPathsRow, ing serverIngress) apitypes.DomainPath {

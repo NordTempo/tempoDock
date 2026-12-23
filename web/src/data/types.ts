@@ -76,6 +76,9 @@ export type EnvRef = { project: string; environment: string };
 /** A service, addressed by name. Route params have exactly this shape. */
 export type ServiceRef = EnvRef & { service: string };
 
+/** A path of a domain that goes to a service of its own. */
+export type DomainPath = Schemas["DomainPath"];
+
 /** A service with its live state, as on the project overview. */
 export type ServiceView = Omit<Schemas["ServiceOverview"], "domains"> & {
   domains: Domain[];
