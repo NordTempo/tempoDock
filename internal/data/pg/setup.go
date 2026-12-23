@@ -100,16 +100,20 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 }
 
 func (e *Engine) ownerConn(ctx context.Context, t data.Target, owner data.Credentials) (*pgx.Conn, data.ServerInfo, error) {
+	return e.ownerConnWith(ctx, t, owner, nil)
+}
+
+func (e *Engine) ownerConnWith(ctx context.Context, t data.Target, owner data.Credentials, settings map[string]string) (*pgx.Conn, data.ServerInfo, error) {
 	if owner.User == "" || t.Dial == nil {
 		return nil, data.ServerInfo{}, fmt.Errorf("%w: no owner credentials", data.ErrLoginFailed)
 	}
-	pg, err := e.connect(ctx, t, owner)
+	pg, err := e.connectWith(ctx, t, owner, settings)
 	if err != nil {
 		return nil, data.ServerInfo{}, loginError(ctx, err, data.ErrLoginFailed)
 	}
 	e.bound(ctx, pg)
 	var num int
-	if err := pg.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&num); err != nil {
+	if err := pg.QueryRow(ctx, "SELECT pg_catalog.current_setting('server_version_num')::pg_catalog.int4").Scan(&num); err != nil {
 		_ = pg.Close(context.Background())
 		return nil, data.ServerInfo{}, fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 	}

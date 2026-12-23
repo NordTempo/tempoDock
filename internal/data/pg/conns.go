@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"strconv"
 	"strings"
@@ -169,6 +170,12 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 // session settings pin the text output that apitypes.DataRow promises
 // (ISO dates in UTC, hex bytea).
 func (e *Engine) connect(ctx context.Context, t data.Target, cred data.Credentials) (*pgx.Conn, error) {
+	return e.connectWith(ctx, t, cred, nil)
+}
+
+// connectWith is connect with settings of the session's own. They hold from
+// its start, over those a database's or a role's owner gave it.
+func (e *Engine) connectWith(ctx context.Context, t data.Target, cred data.Credentials, settings map[string]string) (*pgx.Conn, error) {
 	cfg, err := pgx.ParseConfig("host=dock port=5432 user=dock sslmode=disable")
 	if err != nil {
 		return nil, err
@@ -186,6 +193,7 @@ func (e *Engine) connect(ctx context.Context, t data.Target, cred data.Credentia
 		"TimeZone":         "UTC",
 		"bytea_output":     "hex",
 	}
+	maps.Copy(cfg.RuntimeParams, settings)
 
 	cfg.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {
 		return &pgconn.CancelRequestContextWatcherHandler{Conn: pc, DeadlineDelay: cancelGrace}

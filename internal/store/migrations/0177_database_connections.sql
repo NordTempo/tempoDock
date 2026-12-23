@@ -14,6 +14,9 @@ CREATE TABLE database_connections (
     database_id      INTEGER NOT NULL REFERENCES shared_databases (id) ON DELETE CASCADE,
     environment_id   INTEGER NOT NULL REFERENCES environments (id) ON DELETE CASCADE,
     name             TEXT NOT NULL,
+    -- What the server is called in the environment's network: the name of
+    -- the environment's first connection to it.
+    host             TEXT NOT NULL,
     access           TEXT NOT NULL CHECK (access IN ('owner', 'write', 'read')),
     login            TEXT NOT NULL,
     password         BLOB NOT NULL,

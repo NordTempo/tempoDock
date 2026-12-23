@@ -10,15 +10,16 @@ import (
 )
 
 const createDatabaseConnection = `-- name: CreateDatabaseConnection :one
-INSERT INTO database_connections (database_id, environment_id, name, access, login, password, connection_limit, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, database_id, environment_id, name, access, login, password, connection_limit, created_at, created_by
+INSERT INTO database_connections (database_id, environment_id, name, host, access, login, password, connection_limit, created_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, database_id, environment_id, name, host, access, login, password, connection_limit, created_at, created_by
 `
 
 type CreateDatabaseConnectionParams struct {
 	DatabaseID      int64
 	EnvironmentID   int64
 	Name            string
+	Host            string
 	Access          string
 	Login           string
 	Password        []byte
@@ -31,6 +32,7 @@ func (q *Queries) CreateDatabaseConnection(ctx context.Context, arg CreateDataba
 		arg.DatabaseID,
 		arg.EnvironmentID,
 		arg.Name,
+		arg.Host,
 		arg.Access,
 		arg.Login,
 		arg.Password,
@@ -43,6 +45,7 @@ func (q *Queries) CreateDatabaseConnection(ctx context.Context, arg CreateDataba
 		&i.DatabaseID,
 		&i.EnvironmentID,
 		&i.Name,
+		&i.Host,
 		&i.Access,
 		&i.Login,
 		&i.Password,
@@ -83,17 +86,18 @@ func (q *Queries) DeleteDatabaseConnection(ctx context.Context, id int64) error 
 	return err
 }
 
-const deleteSharedDatabase = `-- name: DeleteSharedDatabase :exec
-DELETE FROM shared_databases WHERE id = +?
+const deleteUnusedSharedDatabase = `-- name: DeleteUnusedSharedDatabase :exec
+DELETE FROM shared_databases
+WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id)
 `
 
-func (q *Queries) DeleteSharedDatabase(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteSharedDatabase, id)
+func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteUnusedSharedDatabase, id)
 	return err
 }
 
 const listDatabaseConnections = `-- name: ListDatabaseConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
 FROM shared_databases
 JOIN database_connections ON database_connections.database_id = shared_databases.id
 JOIN environments ON environments.id = database_connections.environment_id
@@ -125,6 +129,7 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 			&i.DatabaseConnection.DatabaseID,
 			&i.DatabaseConnection.EnvironmentID,
 			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
 			&i.DatabaseConnection.Access,
 			&i.DatabaseConnection.Login,
 			&i.DatabaseConnection.Password,
@@ -174,7 +179,7 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 }
 
 const listEnvironmentConnections = `-- name: ListEnvironmentConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, services.id, services.environment_id, services.name, services.image, services.port, services.health_check_path, services.health_check_timeout_seconds, services.start_command, services.dockerfile_path, services.build_command, services.memory_mb, services.cpus, services.pending_settings, services.created_at, services.archived_at, services.database_url_variable, services.health_check_interval_seconds, services.health_check_probe_timeout_seconds, services.health_check_retries, services.health_check_start_period_seconds, services.pre_deploy_command, services.pre_deploy_timeout_seconds, services.staged, services.stopped_at, services.stopped_by, services.pre_deploy_snapshot, services.from_template, services.from_template_revision, services.auto_update, services.security_headers, services.template, services."database"
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, shared_databases.name AS data, services.id, services.environment_id, services.name, services.image, services.port, services.health_check_path, services.health_check_timeout_seconds, services.start_command, services.dockerfile_path, services.build_command, services.memory_mb, services.cpus, services.pending_settings, services.created_at, services.archived_at, services.database_url_variable, services.health_check_interval_seconds, services.health_check_probe_timeout_seconds, services.health_check_retries, services.health_check_start_period_seconds, services.pre_deploy_command, services.pre_deploy_timeout_seconds, services.staged, services.stopped_at, services.stopped_by, services.pre_deploy_snapshot, services.from_template, services.from_template_revision, services.auto_update, services.security_headers, services.template, services."database"
 FROM database_connections
 JOIN shared_databases ON shared_databases.id = database_connections.database_id
 JOIN services ON services.id = shared_databases.service_id
@@ -204,6 +209,7 @@ func (q *Queries) ListEnvironmentConnections(ctx context.Context, environmentID 
 			&i.DatabaseConnection.DatabaseID,
 			&i.DatabaseConnection.EnvironmentID,
 			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
 			&i.DatabaseConnection.Access,
 			&i.DatabaseConnection.Login,
 			&i.DatabaseConnection.Password,

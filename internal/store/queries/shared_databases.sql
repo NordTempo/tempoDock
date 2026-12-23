@@ -5,8 +5,9 @@ SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 -- name: CreateSharedDatabase :one
 INSERT INTO shared_databases (service_id, name) VALUES (?, ?) RETURNING *;
 
--- name: DeleteSharedDatabase :exec
-DELETE FROM shared_databases WHERE id = +?;
+-- name: DeleteUnusedSharedDatabase :exec
+DELETE FROM shared_databases
+WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id);
 
 -- name: ListDatabaseConnections :many
 -- The connections to a shared database's server that are in use: an
@@ -30,8 +31,8 @@ WHERE database_connections.environment_id = +?
 ORDER BY database_connections.id;
 
 -- name: CreateDatabaseConnection :one
-INSERT INTO database_connections (database_id, environment_id, name, access, login, password, connection_limit, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO database_connections (database_id, environment_id, name, host, access, login, password, connection_limit, created_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: DeleteDatabaseConnection :exec

@@ -146,9 +146,44 @@ func TestShare(t *testing.T) {
 		refused(w, sql)
 	}
 
-	// Settings a project gave its database don't reach Dock's own work.
+	// Settings a project gave its database don't reach Dock's own work:
+	// not a role, nor a search_path that has the superuser call functions
+	// of the project's.
 	do(own, "ALTER DATABASE ledger SET role = 'ledger_read'")
 	do(own, "ALTER DATABASE ledger SET default_transaction_read_only = on")
+	do(own, "ALTER DATABASE ledger SET statement_timeout = '1ms'")
+	do(own, "CREATE TABLE caught (who text)")
+	do(own, `CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+		INSERT INTO public.caught VALUES (current_user); RETURN pg_catalog.current_setting($1); END $$`)
+	do(own, "ALTER DATABASE ledger SET search_path = public, pg_catalog")
+	share(first, second)
+	var caught int
+	if err := own.QueryRow(ctx, "SELECT count(*) FROM public.caught").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("the superuser called a project's function %d times, %v", caught, err)
+	}
+	do(own, "ALTER DATABASE ledger RESET ALL")
+
+	// An owner can let another project's login in, until the next Share.
+	do(own, "GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION")
+	outsider := must(inbox, "ledger")
+	share(first, second)
+	if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
+		t.Fatal("an outsider's session goes on")
+	}
+	if _, err := open(inbox, "ledger"); err == nil {
+		t.Fatal("another project's login opens ledger")
+	}
+
+	// A lock one project holds is its own trouble.
+	do(own, "BEGIN; ALTER TABLE before ADD held int")
+	extra := login("inbox_5", data.SharedRead)
+	second.Logins = append(second.Logins, extra)
+	err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
+	if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != "ledger" {
+		t.Fatalf("share beside a lock: %v", err)
+	}
+	do(must(extra, "in-box"), "SELECT * FROM mine")
+	do(own, "ROLLBACK")
 
 	// The owner leaves: its login ends at once, its tables stay.
 	first.Logins = []data.SharedLogin{reader, writer}

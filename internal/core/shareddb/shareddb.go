@@ -230,8 +230,7 @@ func (s *Service) join(ctx context.Context, svc scope.Service, server Server, co
 			continue
 		}
 		network := scope.Env{Project: c.Project, Env: c.Environment}.Network()
-		if i := slices.IndexFunc(joins, func(j node.NetworkJoin) bool { return j.Network == network }); i >= 0 {
-			joins[i].Aliases = append(joins[i].Aliases, c.DatabaseConnection.Name)
+		if slices.ContainsFunc(joins, func(j node.NetworkJoin) bool { return j.Network == network }) {
 			continue
 		}
 		if err := server.Runtime.EnsureNetwork(ctx, network, node.Labels{
@@ -239,7 +238,7 @@ func (s *Service) join(ctx context.Context, svc scope.Service, server Server, co
 		}); err != nil {
 			return fmt.Errorf("the network of %s/%s: %w", c.Project.Name, c.Environment.Name, err)
 		}
-		joins = append(joins, node.NetworkJoin{Network: network, Aliases: []string{c.DatabaseConnection.Name}})
+		joins = append(joins, node.NetworkJoin{Network: network, Aliases: []string{c.DatabaseConnection.Host}})
 	}
 	return server.Runtime.JoinNetworks(ctx, server.Container, joins)
 }
@@ -263,7 +262,7 @@ func (s *Service) Variables(conns []store.ListEnvironmentConnectionsRow) (map[st
 		if err != nil {
 			return nil, err
 		}
-		u := url.URL{Scheme: "postgres", User: url.UserPassword(c.Login, password), Host: c.Name + ":" + strconv.Itoa(dbtemplates.PostgresPort), Path: "/" + row.Data}
+		u := url.URL{Scheme: "postgres", User: url.UserPassword(c.Login, password), Host: c.Host + ":" + strconv.Itoa(dbtemplates.PostgresPort), Path: "/" + row.Data}
 		out[c.Name] = map[string]string{
 			"DATABASE_URL": u.String(), "POSTGRES_USER": c.Login, "POSTGRES_PASSWORD": password, "POSTGRES_DB": row.Data,
 		}
@@ -291,6 +290,7 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 		req.Limit = DefaultLimit
 	}
 	var c store.DatabaseConnection
+	var database string
 	err := s.Store.Tx(ctx, func(q *store.Queries) error {
 		conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
 		if err != nil {
@@ -312,7 +312,7 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 		} else {
 			i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Data })
 			if i < 0 {
-				return refuse(apitypes.CodeNotFound, "%s holds no database named %s%s", svc.Svc.Name, req.Data, listed(databases))
+				return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
 			}
 			db = databases[i]
 			for _, o := range conns {
@@ -330,24 +330,29 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 				access = apitypes.DatabaseRead
 			}
 		}
+		database = db.Name
 		name, err := connectionName(ctx, q, svc.Svc.Name, db.Name, to)
 		if err != nil {
 			return err
+		}
+		host := name
+		if i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.EnvironmentID == to.Env.ID }); i >= 0 {
+			host = conns[i].DatabaseConnection.Host
 		}
 		password, err := s.Box.Seal([]byte(rand.Text()+rand.Text()[:6]), s.Sealed.AAD(strconv.FormatInt(to.Env.ID, 10), name))
 		if err != nil {
 			return err
 		}
 		c, err = q.CreateDatabaseConnection(ctx, store.CreateDatabaseConnectionParams{
-			DatabaseID: db.ID, EnvironmentID: to.Env.ID, Name: name, Access: string(access),
-			Login: fmt.Sprintf("%.32s_%s", to.Project.Name, strings.ToLower(rand.Text()[:6])), Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
+			DatabaseID: db.ID, EnvironmentID: to.Env.ID, Name: name, Host: host, Access: string(access),
+			Login: fmt.Sprintf("%.32s_%s", roleName(to.Project), strings.ToLower(rand.Text()[:6])), Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
 		})
 		return err
 	})
 	if err != nil {
 		return c, err
 	}
-	if err := s.Sync(ctx, svc.Svc.ID); err != nil {
+	if err := s.Sync(ctx, svc.Svc.ID); err != nil && !othersOnly(err, database) {
 		if uerr := s.undo(context.WithoutCancel(ctx), svc, c, req.Data == ""); uerr != nil {
 			s.Log.Error("undo a connection to a shared database that failed", "database", svc.String(), "err", uerr)
 		}
@@ -359,12 +364,21 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 	return c, nil
 }
 
+// othersOnly reports whether err is only about databases other than name.
+func othersOnly(err error, name string) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return !slices.ContainsFunc(joined.Unwrap(), func(e error) bool { return !othersOnly(e, name) })
+	}
+	about, ok := errors.AsType[*data.SharedDatabaseError](err)
+	return ok && about.Database != name
+}
+
 func (s *Service) undo(ctx context.Context, svc scope.Service, c store.DatabaseConnection, made bool) error {
 	err := s.Store.Tx(ctx, func(q *store.Queries) error {
-		if made {
-			return q.DeleteSharedDatabase(ctx, c.DatabaseID)
+		if err := q.DeleteDatabaseConnection(ctx, c.ID); err != nil || !made {
+			return err
 		}
-		return q.DeleteDatabaseConnection(ctx, c.ID)
+		return q.DeleteUnusedSharedDatabase(ctx, c.DatabaseID)
 	})
 	if err == nil {
 		_ = s.Sync(ctx, svc.Svc.ID)
@@ -429,19 +443,17 @@ func refuse(code apitypes.ErrorCode, format string, args ...any) error {
 	return datapanel.Errorf(code, format, args...)
 }
 
-func listed(databases []store.SharedDatabase) string {
-	if len(databases) == 0 {
-		return ""
-	}
-	names := make([]string, len(databases))
-	for i, d := range databases {
-		names[i] = d.Name
-	}
-	return "; it holds " + strings.Join(names, ", ")
-}
-
 // serverNames are the databases a Postgres server has of its own.
 var serverNames = []string{"app", "postgres", "template0", "template1"}
+
+// roleName is what a project's roles and databases start with. Postgres
+// keeps names that start with pg_ for itself.
+func roleName(p store.Project) string {
+	if p.Name == "pg" {
+		return "project-pg"
+	}
+	return p.Name
+}
 
 // freeName names a project's own database: the project, and its
 // environment too when that is taken.
@@ -449,16 +461,21 @@ func freeName(to scope.Env, have []store.SharedDatabase) string {
 	free := func(name string) bool {
 		return !slices.Contains(serverNames, name) && !slices.ContainsFunc(have, func(d store.SharedDatabase) bool { return d.Name == name })
 	}
-	if free(to.Project.Name) {
-		return to.Project.Name
+	project := roleName(to.Project)
+	if free(project) {
+		return project
 	}
-	base := fmt.Sprintf("%.48s", to.Project.Name+"_"+to.Env.Name)
+	base := fmt.Sprintf("%.48s", project+"_"+to.Env.Name)
 	name := base
 	for n := 2; !free(name); n++ {
 		name = base + "_" + strconv.Itoa(n)
 	}
 	return name
 }
+
+// Named reports whether a connection has a name in its environment, as the
+// scope of its variables or as the server's address: no service may have it.
+func Named(c store.DatabaseConnection, name string) bool { return c.Name == name || c.Host == name }
 
 // connectionName is what an environment calls a connection: the shared
 // database's name, with the data's for a second one.
@@ -473,7 +490,7 @@ func connectionName(ctx context.Context, q *store.Queries, server, database stri
 	}
 	taken := func(name string) bool {
 		return slices.ContainsFunc(svcs, func(v store.Service) bool { return v.Name == name }) ||
-			slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return c.DatabaseConnection.Name == name })
+			slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return Named(c.DatabaseConnection, name) })
 	}
 	if !taken(server) {
 		return server, nil

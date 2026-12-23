@@ -433,6 +433,7 @@ type DatabaseConnection struct {
 	DatabaseID      int64
 	EnvironmentID   int64
 	Name            string
+	Host            string
 	Access          string
 	Login           string
 	Password        []byte

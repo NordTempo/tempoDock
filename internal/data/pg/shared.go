@@ -40,13 +40,15 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 	}
 	var errs []error
 	for _, d := range plan {
+		e.bound(ctx, pg)
 		if err := e.shareDatabase(ctx, pg, t, owner, d, gone); err != nil {
-			errs = append(errs, fmt.Errorf("database %s: %w", d.Name, err))
+			errs = append(errs, &data.SharedDatabaseError{Database: d.Name, Err: err})
 		}
 	}
+	e.bound(ctx, pg)
 	for _, login := range gone {
 		if _, err := pg.Exec(ctx, "DROP ROLE "+ident(login)); err != nil {
-			errs = append(errs, fmt.Errorf("remove the login %s, which no longer works: %w", login, err))
+			errs = append(errs, &data.SharedDatabaseError{Err: fmt.Errorf("remove the login %s, which no longer works: %w", login, err)})
 		}
 	}
 	return errors.Join(errs...)
@@ -54,18 +56,25 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 
 func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
 
-// sharedConn connects as the server's owner. A database's own settings,
-// which the project it belongs to can change, don't apply.
+// sharedSettings stand over a database's own settings, which the project it
+// belongs to can change: with another search_path the superuser would call
+// that project's functions. A lock a project holds is not waited for long.
+var sharedSettings = map[string]string{
+	"search_path":                         "pg_catalog",
+	"role":                                "none",
+	"client_encoding":                     "UTF8",
+	"standard_conforming_strings":         "on",
+	"default_transaction_read_only":       "off",
+	"row_security":                        "off",
+	"statement_timeout":                   "30s",
+	"lock_timeout":                        "5s",
+	"idle_in_transaction_session_timeout": "0",
+}
+
+// sharedConn connects as the server's owner, with sharedSettings.
 func (e *Engine) sharedConn(ctx context.Context, t data.Target, owner data.Credentials) (*pgx.Conn, error) {
-	pg, _, err := e.ownerConn(ctx, t, owner)
-	if err != nil {
-		return nil, err
-	}
-	if err := simpleExec(ctx, pg, "SET ROLE NONE; SET search_path = pg_catalog; SET default_transaction_read_only = off; SET row_security = off"); err != nil {
-		_ = pg.Close(context.Background())
-		return nil, err
-	}
-	return pg, nil
+	pg, _, err := e.ownerConnWith(ctx, t, owner, sharedSettings)
+	return pg, err
 }
 
 func names(ctx context.Context, pg *pgx.Conn, sql string, args ...any) ([]string, error) {
@@ -132,13 +141,14 @@ func (e *Engine) shareDatabase(ctx context.Context, server *pgx.Conn, t data.Tar
 	}
 	for _, sql := range []string{
 		"ALTER DATABASE " + db + " OWNER TO " + ownerRole,
-		"REVOKE ALL ON DATABASE " + db + " FROM PUBLIC",
-		"GRANT CONNECT ON DATABASE " + db + " TO " + read,
 		"GRANT " + read + " TO " + write,
 	} {
 		if _, err := server.Exec(ctx, sql); err != nil {
 			return err
 		}
+	}
+	if err := closeToOutsiders(ctx, server, d, ownerRole, read); err != nil {
+		return err
 	}
 
 	t.Database = d.Name
@@ -150,7 +160,11 @@ func (e *Engine) shareDatabase(ctx context.Context, server *pgx.Conn, t data.Tar
 	if len(made) == 0 {
 		for _, ext := range d.Extensions {
 			if _, err := pg.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(ext)+" SCHEMA public"); err != nil {
-				return err
+				// Only a new database gets them: once a project can make
+				// things in one, no superuser runs their scripts there.
+				_ = pg.Close(context.Background())
+				_, dropErr := server.Exec(ctx, "DROP DATABASE "+db)
+				return errors.Join(err, dropErr)
 			}
 		}
 	}
@@ -175,6 +189,32 @@ func (e *Engine) shareDatabase(ctx context.Context, server *pgx.Conn, t data.Tar
 		}
 	}
 	return nil
+}
+
+// closeToOutsiders leaves a database to the logins of its plan: whoever
+// owned it could let any other login of the server in. It ends the
+// sessions such a login has.
+func closeToOutsiders(ctx context.Context, server *pgx.Conn, d data.SharedDatabase, ownerRole, read string) error {
+	granted, err := names(ctx, server, `SELECT DISTINCT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
+WHERE d.datname = $1 AND a.grantee <> d.datdba`, d.Name)
+	if err != nil {
+		return err
+	}
+	db := ident(d.Name)
+	sql := "REVOKE ALL ON DATABASE " + db + " FROM PUBLIC CASCADE;\n"
+	for _, role := range granted {
+		sql += "REVOKE ALL ON DATABASE " + db + " FROM " + ident(role) + " CASCADE;\n"
+	}
+	if err := simpleExec(ctx, server, sql+"GRANT ALL ON DATABASE "+db+" TO "+ownerRole+";\nGRANT CONNECT ON DATABASE "+db+" TO "+read); err != nil {
+		return err
+	}
+	logins := make([]string, len(d.Logins))
+	for i, l := range d.Logins {
+		logins[i] = l.User
+	}
+	_, err = server.Exec(ctx, `SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
+WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oid, 'pg_authid') = $3`, d.Name, logins, sharedMark)
+	return err
 }
 
 func sharedRoles(database string) map[data.SharedAccess]string {

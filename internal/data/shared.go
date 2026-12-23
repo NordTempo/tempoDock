@@ -9,9 +9,26 @@ type Sharer interface {
 	// owner (a superuser): databases and logins that are missing are
 	// made, a login the plan leaves out stops working at once and is
 	// removed. A database it leaves out is left alone. What fails for one
-	// database doesn't stop the others.
+	// database is a SharedDatabaseError and doesn't stop the others; all of
+	// them come joined.
 	Share(ctx context.Context, t Target, owner Credentials, plan []SharedDatabase) error
 }
+
+// SharedDatabaseError is what failed for one database of a shared server,
+// or, without a Database, for a login that is gone.
+type SharedDatabaseError struct {
+	Database string
+	Err      error
+}
+
+func (e *SharedDatabaseError) Error() string {
+	if e.Database == "" {
+		return e.Err.Error()
+	}
+	return "database " + e.Database + ": " + e.Err.Error()
+}
+
+func (e *SharedDatabaseError) Unwrap() error { return e.Err }
 
 // SharedDatabase is one database of a shared server and who may log in.
 type SharedDatabase struct {
