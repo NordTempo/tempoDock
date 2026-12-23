@@ -67,7 +67,7 @@ export function ProjectLines({ projects }: { projects: HomeProject[] }) {
   );
 }
 
-/** A project's status mark and its name, whose link covers the whole card or row. */
+/** A project's status mark and its name, whose link covers the rest of the card or row. */
 function Name({ project: p }: { project: HomeProject }) {
   const org = useOrg();
   return (
@@ -196,22 +196,32 @@ function useDrawn(p: HomeProject) {
   };
 }
 
-/** A service's icon and name, amber when it's in trouble. */
+/** A link to a service: its icon and name, amber when it's in trouble. */
 function Service({
+  project: { name: project, environment },
   name,
   icon,
   trouble,
   uses,
 }: {
+  project: HomeProject;
   name: string;
   icon: IconName;
   trouble: boolean;
   /** What it uses, which a line shows and a screen reader hears. */
   uses: readonly string[];
 }) {
+  const org = useOrg();
   return (
-    <span
-      className={`flex min-w-0 items-center gap-[8px] ${trouble ? "text-warn" : ""}`}
+    <Link
+      to="/$org/$project/$environment/$service"
+      params={{
+        org,
+        project,
+        environment: environment?.environment.name ?? "",
+        service: name,
+      }}
+      className={`relative z-10 flex h-[28px] min-w-0 items-center gap-[8px] no-underline before:absolute before:inset-y-0 before:-inset-x-[8px] before:content-[''] hover:underline ${trouble ? "text-warn" : ""}`}
     >
       <Icon name={icon} size={15} />
       <span className="truncate">{name}</span>
@@ -219,7 +229,7 @@ function Service({
         {trouble && ", needs you"}
         {uses.length > 0 && `, uses ${uses.join(" and ")}`}
       </span>
-    </span>
+    </Link>
   );
 }
 
@@ -260,6 +270,9 @@ function CardMap({ project: p }: { project: HomeProject }) {
   const starts = new Set(lines.map((l) => l.from));
   const ends = new Set(lines.map((l) => l.to));
   const height = rows * rowHeight;
+  const leftToRight = [...places].sort(
+    ([, a], [, b]) => a.column - b.column || a.row - b.row,
+  );
 
   const cell = (name: string, at: MapPoint, content: ReactNode) => (
     <div
@@ -287,11 +300,12 @@ function CardMap({ project: p }: { project: HomeProject }) {
           .join(" minmax(16px, 1fr) "),
       }}
     >
-      {[...places].map(([name, at]) =>
+      {leftToRight.map(([name, at]) =>
         cell(
           name,
           at,
           <Service
+            project={p}
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
@@ -362,6 +376,7 @@ function Chain({ project: p }: { project: HomeProject }) {
             />
           )}
           <Service
+            project={p}
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
