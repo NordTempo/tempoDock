@@ -27,6 +27,7 @@ func (healthHost) HealthPath(store.Release) string { return "/health" }
 type alertHost struct{}
 
 func (alertHost) ProjectName(_ int64, name string) string                { return name }
+func (alertHost) EnvironmentName(_ int64, name string) string            { return name }
 func (alertHost) Muted(alerts.Signal) int64                              { return 0 }
 func (alertHost) Publish(store.Alert)                                    {}
 func (alertHost) Opened(context.Context, store.Alert)                    {}
