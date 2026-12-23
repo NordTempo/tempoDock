@@ -690,18 +690,28 @@ SELECT
     CAST((SELECT count(*)
      FROM environments e JOIN projects p ON p.id = e.project_id
      WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments,
+    CAST((SELECT count(*)
+     FROM environments e JOIN services sv ON sv.environment_id = e.id
+     JOIN releases r ON r.service_id = sv.id AND r.status = 'active'
+     WHERE e.server_id = servers.id AND e.asleep_at IS NULL AND sv.archived_at IS NULL AND sv.stopped_at IS NULL) AS INTEGER) AS running_services,
+    CAST((SELECT coalesce(sum(CASE WHEN sv.memory_mb > 0 THEN sv.memory_mb ELSE ?1 END), 0)
+     FROM environments e JOIN services sv ON sv.environment_id = e.id
+     JOIN releases r ON r.service_id = sv.id AND r.status = 'active'
+     WHERE e.server_id = servers.id AND e.asleep_at IS NULL AND sv.archived_at IS NULL AND sv.stopped_at IS NULL) AS INTEGER) AS running_limits_mb,
     CAST((SELECT coalesce(group_concat(o.slug), '') FROM server_orgs so JOIN orgs o ON o.id = so.org_id
      WHERE so.server_id = servers.id) AS TEXT) AS orgs
 FROM servers ORDER BY servers.id
 `
 
 type ListServerLoadsRow struct {
-	Server         Server
-	ReservedMb     int64
-	PlacedProjects int64
-	Projects       int64
-	Environments   int64
-	Orgs           string
+	Server          Server
+	ReservedMb      int64
+	PlacedProjects  int64
+	Projects        int64
+	Environments    int64
+	RunningServices int64
+	RunningLimitsMb int64
+	Orgs            string
 }
 
 // ListServerLoads is everything placement weighs, for every server in one
@@ -710,6 +720,8 @@ type ListServerLoadsRow struct {
 // it. environments and projects count what is live there now: archived
 // environments (closed previews) and archived projects aren't. orgs is the
 // slugs of the organizations the server is limited to, comma-separated.
+// running_services and running_limits_mb are what people see: services
+// with a live release that aren't stopped or asleep, and their limits.
 func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface{}) ([]ListServerLoadsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listServerLoads, defaultMemoryMb)
 	if err != nil {
@@ -765,6 +777,8 @@ func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface
 			&i.PlacedProjects,
 			&i.Projects,
 			&i.Environments,
+			&i.RunningServices,
+			&i.RunningLimitsMb,
 			&i.Orgs,
 		); err != nil {
 			return nil, err

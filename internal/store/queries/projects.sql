@@ -50,6 +50,8 @@ UPDATE servers SET memory_bytes = ? WHERE id = +? AND memory_bytes != +?;
 -- it. environments and projects count what is live there now: archived
 -- environments (closed previews) and archived projects aren't. orgs is the
 -- slugs of the organizations the server is limited to, comma-separated.
+-- running_services and running_limits_mb are what people see: services
+-- with a live release that aren't stopped or asleep, and their limits.
 -- name: ListServerLoads :many
 SELECT
     sqlc.embed(servers),
@@ -65,6 +67,14 @@ SELECT
     CAST((SELECT count(*)
      FROM environments e JOIN projects p ON p.id = e.project_id
      WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments,
+    CAST((SELECT count(*)
+     FROM environments e JOIN services sv ON sv.environment_id = e.id
+     JOIN releases r ON r.service_id = sv.id AND r.status = 'active'
+     WHERE e.server_id = servers.id AND e.asleep_at IS NULL AND sv.archived_at IS NULL AND sv.stopped_at IS NULL) AS INTEGER) AS running_services,
+    CAST((SELECT coalesce(sum(CASE WHEN sv.memory_mb > 0 THEN sv.memory_mb ELSE sqlc.arg(default_memory_mb) END), 0)
+     FROM environments e JOIN services sv ON sv.environment_id = e.id
+     JOIN releases r ON r.service_id = sv.id AND r.status = 'active'
+     WHERE e.server_id = servers.id AND e.asleep_at IS NULL AND sv.archived_at IS NULL AND sv.stopped_at IS NULL) AS INTEGER) AS running_limits_mb,
     CAST((SELECT coalesce(group_concat(o.slug), '') FROM server_orgs so JOIN orgs o ON o.id = so.org_id
      WHERE so.server_id = servers.id) AS TEXT) AS orgs
 FROM servers ORDER BY servers.id;

@@ -748,7 +748,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
 		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds), Shell: s.Shell,
-		DisabledForPlacement: s.DisabledForPlacement, AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
+		DisabledForPlacement: s.DisabledForPlacement, AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, RunningServices: int(r.RunningServices), RunningLimitBytes: r.RunningLimitsMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}
 	if usage {

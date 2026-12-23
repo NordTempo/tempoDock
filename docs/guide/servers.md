@@ -6,7 +6,7 @@ needs no setup. More servers [join as nodes](#add-a-server); then an admin
 decides which kinds go where:
 
 ```sh
-dock server list                                       # status, version, accepted kinds, builds, memory reserved
+dock server list                                       # status, version, accepted kinds, builds, memory used
 dock server update vps --no-non-production              # production only from now on
 dock server update homelab --non-production --no-production
 dock server update vps-2 --disable-placement            # nothing new lands here
@@ -76,6 +76,19 @@ An organization that no longer may use a server keeps what it runs there,
 but its environments no longer list it, its projects' pins to it end, and
 nothing new of the organization's goes or moves there. A move already
 running finishes.
+
+## How full a server is
+
+The console's Servers page and `dock server list` show the memory each
+server uses now. The console marks a server amber while its memory alert
+is open: over 90% for five minutes, unless you changed `[alerts]`
+`memory_warning_percent` and `memory_minutes`.
+
+A service's memory limit is the most it may use, and nothing is set aside
+for it. So the limits on a server can add up to more than it has, which is
+fine while most services use far less. If too many grow at once, the
+server runs out and services get killed. `dock server show` and Memory on
+the server's page show what the limits of its running services add up to.
 
 ## Moving environments and draining a server
 

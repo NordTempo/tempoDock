@@ -13246,10 +13246,12 @@ export interface components {
             projects: number;
             /** @description What DNS records point at (direct ingress) */
             public_ips: string[] | null;
-            /** Format: int64 */
-            reserved_memory_bytes: number;
             /** Format: date-time */
             revoked_at?: string;
+            /** Format: int64 */
+            running_limit_bytes: number;
+            /** Format: int64 */
+            running_services: number;
             scans_non_production: boolean;
             scans_production: boolean;
             shell: boolean;

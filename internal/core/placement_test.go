@@ -278,7 +278,7 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range servers {
-		if s.Name == "vps2" && (s.Projects != 1 || s.Environments != 2 || s.ReservedMemoryBytes != 12*gib || s.MemoryBytes != 16*gib || s.Status != "online") {
+		if s.Name == "vps2" && (s.Projects != 1 || s.Environments != 2 || s.MemoryBytes != 16*gib || s.Status != "online") {
 			t.Errorf("vps2 = %+v", s)
 		}
 	}
@@ -329,6 +329,30 @@ func TestServerCountsLeaveOutArchived(t *testing.T) {
 	}
 	counts("lab", 1, 1)
 	counts(cpName, 2, 2)
+}
+
+// The limits a server shows are those of the services that run: deployed,
+// not stopped and not asleep.
+func TestServerRunningLimits(t *testing.T) {
+	h := newHarness(t)
+	db, _ := h.sleepEnv() // db and web run in staging, api was never deployed
+	limit := int64(h.c.cfg.Defaults.MemoryMB) << 20
+	want := func(when string, services int) {
+		t.Helper()
+		all, err := h.c.ListServers(h.ctx, testSystem)
+		if err != nil || len(all) != 1 || all[0].RunningServices != services || all[0].RunningLimitBytes != int64(services)*limit {
+			t.Fatalf("%s: %+v, %v; want %d services at %d bytes each", when, all, err, services, limit)
+		}
+	}
+	want("deployed", 2)
+	if _, err := h.c.StopService(h.ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	want("db stopped", 1)
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	want("asleep", 0)
 }
 
 func TestPinPlacement(t *testing.T) {

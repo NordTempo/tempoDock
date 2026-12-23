@@ -276,7 +276,7 @@ it on its own, from when it also shipped as a standalone server.
   default; in tables with a tooltip.
 - **Words.** Plain words over product terms ("Going live", "Before it goes
   live", "Wait after start"): replaced (not superseded),
-  traffic moved, downtime, waiting to apply, reached at, memory reserved,
+  traffic moved, downtime, waiting to apply, reached at, memory limits (not reserved),
   "1 CPU (default)".
 
 ## Fonts and performance

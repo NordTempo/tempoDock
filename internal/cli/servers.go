@@ -41,9 +41,9 @@ func newServerListCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.io.Print(servers, func() error {
-				t := g.io.Table("name", "status", "version", "ingress", "accepts", "builds", "memory reserved", "projects", "environments")
+				t := g.io.Table("name", "status", "version", "ingress", "accepts", "builds", "memory", "projects", "environments")
 				for _, sv := range servers {
-					t.Row(sv.Name, serverStatus(sv), dash(sv.Version), dash(ingressWords(sv.Ingress)), accepts(sv), dash(builds(sv)), reserved(sv),
+					t.Row(sv.Name, serverStatus(sv), dash(sv.Version), dash(ingressWords(sv.Ingress)), accepts(sv), dash(builds(sv)), memoryUse(sv),
 						strconv.Itoa(sv.Projects), strconv.Itoa(sv.Environments))
 				}
 				return t.Flush()
@@ -384,11 +384,19 @@ func serverOrgs(s apitypes.Server) string {
 	return cmp.Or(strings.Join(s.Orgs, ", "), "none")
 }
 
-func reserved(s apitypes.Server) string {
-	if s.MemoryBytes == 0 {
-		return bytesize(s.ReservedMemoryBytes) + " of ?"
+func memoryUse(s apitypes.Server) string {
+	total := s.MemoryBytes
+	if s.Usage == nil {
+		if total == 0 {
+			return "-"
+		}
+		return "? of " + bytesize(total)
 	}
-	return bytesize(s.ReservedMemoryBytes) + " of " + bytesize(s.MemoryBytes)
+	total = cmp.Or(s.Usage.MemoryTotalBytes, total)
+	if total == 0 {
+		return bytesize(s.Usage.MemoryUsedBytes)
+	}
+	return fmt.Sprintf("%s of %s (%.0f%%)", bytesize(s.Usage.MemoryUsedBytes), bytesize(total), 100*float64(s.Usage.MemoryUsedBytes)/float64(total))
 }
 
 func newServerShowCmd(g *globals) *cobra.Command {
@@ -407,7 +415,10 @@ func newServerShowCmd(g *globals) *cobra.Command {
 			}
 			return g.io.Print(d, func() error {
 				sv := d.Server
-				_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s\naccepts %s\nmemory reserved %s\n", sv.Name, serverStatus(sv), dash(sv.Version), accepts(sv), reserved(sv))
+				_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s\naccepts %s\n", sv.Name, serverStatus(sv), dash(sv.Version), accepts(sv))
+				if sv.RunningServices > 0 {
+					_, _ = fmt.Fprintf(g.io.Out, "memory limits of its %s add up to %s\n", plural(sv.RunningServices, "running service"), bytesize(sv.RunningLimitBytes))
+				}
 				_, _ = fmt.Fprintf(g.io.Out, "organizations %s\n", serverOrgs(sv))
 				switched := ""
 				if sv.ThroughTunnel {

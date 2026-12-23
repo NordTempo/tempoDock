@@ -167,7 +167,7 @@ export function NewEnvironment({
                 const why = placement.unfit(s);
                 return (
                   <option key={s.id} value={s.name} disabled={!!why}>
-                    {s.name} · {why || `${bytes(free(s))} free`}
+                    {[s.name, why || free(s)].filter(Boolean).join(" · ")}
                   </option>
                 );
               })}
@@ -242,8 +242,8 @@ export function NewEnvironment({
   );
 }
 
-const free = (s: Server) =>
-  Math.max(0, s.memory_bytes - s.reserved_memory_bytes);
+const free = ({ usage: u }: Server) =>
+  u && `${bytes(u.memory_total_bytes - u.memory_used_bytes)} free`;
 
 /**
  * Where a new environment of kind goes, for operators (the only ones who

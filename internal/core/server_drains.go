@@ -229,7 +229,7 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 	}
 	l, err := pickServer(kind, eligible)
 	if err != nil {
-		return store.Server{}, conflict("no other online server takes %s environments of organization %s with %d MB free; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
+		return store.Server{}, conflict("no other online server takes %s environments of organization %s with %d MB left after its services' memory limits; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
 			kindWords(kind), e.OrgSlug, mem, kindWords(kind), e.OrgSlug)
 	}
 	return l.server, nil

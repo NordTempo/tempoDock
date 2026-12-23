@@ -929,7 +929,7 @@ export const topics: Record<TopicId, Topic> = {
       { what: "Update Dock", cli: "dock update apply" },
     ],
     watch: [
-      "Reserved memory is what the services on a server may use at most, added up.",
+      "The memory limits on a server can add up to more than it has. Nothing is set aside for them.",
       "A project keeps each kind of environment, production or not, on one server.",
     ],
     related: ["backups", "deploying", "access"],
