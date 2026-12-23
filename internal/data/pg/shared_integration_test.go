@@ -296,12 +296,23 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	do(super, "CREATE ROLE stand_in; COMMENT ON ROLE stand_in IS '"+data.RestoreMark+"'")
 	do(loader, "GRANT SELECT ON kept TO stand_in, ledger_read")
 	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
+	// Another project gets in the way, as far as it can.
 	beside := must(inbox, "in-box")
+	do(beside, `GRANT SELECT (id) ON mine TO "in-box_read" WITH GRANT OPTION; CREATE FUNCTION f(int) RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION f TO "in-box_read" WITH GRANT OPTION`)
+	inside := postgres
+	inside.Database = "in-box"
+	theReader, err := e.sharedConn(ctx, inside, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(theReader, `SET ROLE "in-box_read"; GRANT SELECT (id) ON public.mine TO stand_in; GRANT EXECUTE ON FUNCTION public.f TO stand_in`)
+	_ = theReader.Close(ctx)
+	do(beside, `GRANT SELECT ON mine TO stand_in; ALTER DATABASE "in-box" SET transaction_timeout = '1ms'`)
+	do(super, `ALTER DATABASE "in-box" WITH ALLOW_CONNECTIONS false`)
 	if err := e.FinishRestore(ctx, server, serverOwner, "ledger", "ledger_1999"); err != nil {
 		t.Fatal(err)
 	}
 	do(beside, "SELECT * FROM mine")
-	_ = beside.Close(ctx)
 	restored := func() {
 		t.Helper()
 		for l, as := range map[*data.SharedLogin]string{&newer: "ledger_owner", &reader: reader.User} {
@@ -322,11 +333,18 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	if err != nil || !slices.Equal(replaced, []string{"ledger_1999"}) {
 		t.Fatalf("replaced databases: %q, %v", replaced, err)
 	}
+	do(beside, `ALTER DATABASE "in-box" RESET transaction_timeout`)
+	_ = beside.Close(ctx)
 	old := data.SharedDatabase{Name: "ledger_1999"}
 	share(first, second, old)
 	restored()
 	if err := super.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname = 'stand_in'").Scan(&caught); err != nil || caught > 0 {
 		t.Fatalf("a restore's own role is still there, %v", err)
+	}
+	var foreign int
+	if err := super.QueryRow(ctx, `SELECT count(*) FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
+WHERE d.datname = 'ledger_1999' AND r.rolname = 'ledger_owner' AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass`).Scan(&foreign); err != nil || foreign > 0 {
+		t.Fatalf("%d things in what was replaced belong to the restored database, %v", foreign, err)
 	}
 	last = must(newer, "ledger")
 	do(last, "SET transaction_read_only = off; ALTER TABLE public.kept ADD x int")

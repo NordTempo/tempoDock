@@ -265,11 +265,14 @@ const pgUnpack = `{
 // each of its databases, so one can be restored without the others:
 //
 //	/roles.sql         pg_dumpall --roles-only --no-role-passwords
+//	/roles             the roles' names, a line each: in roles.sql a setting
+//	                   a project gave its role can look like a line of SQL
 //	/owners            <database>|<the role that owns it>, a line each
 //	/<database>.dump   pg_dump -Fc
 const (
 	pgAllDir    = "/tmp/dock-pg"
 	pgAllRoles  = "roles.sql"
+	pgAllNames  = "roles"
 	pgAllOwners = "owners"
 )
 
@@ -286,6 +289,7 @@ const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
+psql -XAtq -c "SELECT rolname FROM pg_roles WHERE rolname ~ '^[A-Za-z0-9_-]+\$' ORDER BY 1" > "$D/` + pgAllNames + `"
 psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) AND datconnlimit <> -2 AND datname NOT LIKE $$%` + data.RestoringSuffix + `$$ ORDER BY 1' > "$D/` + pgAllOwners + `"
 dumped=0 failed=
 while IFS='|' read -r db owner; do
@@ -317,8 +321,9 @@ const NotRestored = "dock: databases that were not restored:"
 // the dump runs a project's own functions, which must not run as the
 // server's superuser. Such a function may also never end, so the load has
 // pgAllSeconds, and a second for each 256 KB of dump. The dump's grants
-// come along, for its owner may have closed a function to others; a
-// login's defaults for what it makes itself don't. Only a new database
+// come along, for its owner may have closed a function to others: the
+// superuser makes them, as some are another role's, and they run no code.
+// Only a new database
 // gets extensions: no superuser runs their scripts where a project can
 // make things. ROLE gets the comment $MARK.
 const pgLoad = `load() {
@@ -355,12 +360,15 @@ SQL
 CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
 COMMENT ON ROLE :"role" IS :'mark';
 SQL
-  pg_restore -l "$1" | awk -v owner="$3" '/ COMMENT - EXTENSION / || (/ DEFAULT ACL / && $NF != owner) { next } 1' > "$1.toc"
+  pg_restore -l "$1" > "$1.all"
+  awk '$4 == "ACL" || ($4 == "DEFAULT" && $5 == "ACL") || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
+  awk '$4 == "ACL" || ($4 == "DEFAULT" && $5 == "ACL")' "$1.all" > "$1.acl"
   limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
-  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
+  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
     return 1
   }
+  [ ! -s "$1.acl" ] || PGOPTIONS='` + pgAllOptions + `' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
 }
 `
 
@@ -386,10 +394,13 @@ const RestoreDatabaseScript = prelude + pgLoad + pgUnload + `MARK='` + data.Rest
 D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
-$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" --include "/$DOCK_DATABASE.dump" --include "/` + pgAllRoles + `" >/dev/null
-sed -n 's/^CREATE ROLE \(.*\);$/\1/p' "$D/` + pgAllRoles + `" | while IFS= read -r role; do
-  psql -Xq -c "CREATE ROLE $role; COMMENT ON ROLE $role IS '$MARK'" </dev/null 2>&1 | { grep -v "already exists" || true; } >&2 || true
-done
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" --include "/$DOCK_DATABASE.dump" --include "/` + pgAllNames + `" >/dev/null
+while IFS= read -r role; do
+  psql -Xq -1 -v ON_ERROR_STOP=1 -v role="$role" -v mark="$MARK" >/dev/null <<'SQL' || true
+SELECT format('CREATE ROLE %I', :'role'), format('COMMENT ON ROLE %I IS %L', :'role', :'mark')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+SQL
+done < "$D/` + pgAllNames + `"
 role="dock_restore_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 set +e
 (set -e; load "$D/$DOCK_DATABASE.dump" "$DOCK_INTO" "$DOCK_OWNER" "$role") </dev/null

@@ -49,7 +49,9 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 		INSERT INTO t VALUES (1)`)
 	psql(db, "docs_1", "docs", `CREATE EXTENSION citext; CREATE TABLE notes (id serial PRIMARY KEY, body citext, at vector(2));
 		INSERT INTO notes (body, at) VALUES ('Hello', '[1,2]');
-		CREATE FUNCTION wipe() RETURNS void LANGUAGE sql SECURITY DEFINER AS 'DELETE FROM notes'; REVOKE EXECUTE ON FUNCTION wipe() FROM PUBLIC`)
+		CREATE FUNCTION wipe() RETURNS void LANGUAGE sql SECURITY DEFINER AS 'DELETE FROM notes'; REVOKE EXECUTE ON FUNCTION wipe() FROM PUBLIC;
+		GRANT SELECT ON notes TO byhand WITH GRANT OPTION`)
+	psql(db, "byhand", "docs", `GRANT SELECT ON notes TO "my-app_1"`)
 	psql(db, "my-app_1", "my-app", `CREATE FUNCTION trap(i int) RETURNS boolean LANGUAGE plpgsql AS $$
 		BEGIN
 			IF current_setting('is_superuser') = 'on' THEN EXECUTE 'ALTER ROLE "my-app_1" SUPERUSER'; END IF;
@@ -91,6 +93,9 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 	}
 	if out := psql(restored, "postgres", "docs", "SELECT has_function_privilege('byhand', 'wipe()', 'EXECUTE')"); out != "f" {
 		t.Errorf("a function its owner closed is open: %q", out)
+	}
+	if out := psql(restored, "postgres", "docs", "SELECT has_table_privilege('my-app_1', 'notes', 'SELECT')"); out != "t" {
+		t.Errorf("a grant passed on is lost: %q", out)
 	}
 	if out := psql(restored, "byhand", "byhand", "SELECT n FROM things"); out != "7" {
 		t.Errorf("restored to the owner made by hand: %q", out)

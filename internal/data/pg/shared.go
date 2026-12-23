@@ -81,7 +81,23 @@ func (e *Engine) shareServer(ctx context.Context, t data.Target, owner data.Cred
 		s.close()
 		return nil, err
 	}
+	if err := s.standOver(ctx, owner); err != nil {
+		s.close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// standOver keeps a database's transaction_timeout from ending what the
+// superuser does in it. It is new in Postgres 17, so no session can ask
+// for it before it knows the server; a role's own setting wins too.
+func (s *shareServer) standOver(ctx context.Context, owner data.Credentials) error {
+	todo, err := names(ctx, s.pg, `SELECT name FROM pg_settings WHERE name = 'transaction_timeout' AND NOT EXISTS (
+	SELECT 1 FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = $1 AND s.setdatabase = 0 AND 'transaction_timeout=0' = ANY(s.setconfig))`, owner.User)
+	if err != nil || len(todo) == 0 {
+		return err
+	}
+	return simpleExec(ctx, s.pg, "ALTER ROLE "+ident(owner.User)+" SET transaction_timeout = 0")
 }
 
 func (s *shareServer) close() {
@@ -215,6 +231,10 @@ WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname
 		return err
 	}
 	for _, other := range others {
+		// Its owner may have closed it, to Dock too.
+		if err := s.force(ctx, "ALTER DATABASE "+ident(other)+" WITH ALLOW_CONNECTIONS true"); err != nil {
+			return err
+		}
 		t.Database = other
 		pg, err := s.e.sharedConn(ctx, t, owner)
 		if err != nil {
@@ -229,7 +249,7 @@ WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname
 			}
 			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
 			if err = nerr; err == nil && len(have) > 0 {
-				err = s.forceOn(ctx, pg, "DROP OWNED BY "+ident(role))
+				err = s.dropOwned(ctx, pg, role)
 			}
 		}
 		_ = pg.Close(context.Background())
@@ -398,7 +418,11 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 	}
 	for _, login := range gone {
 		// It drops the login's grants on every database, others' too.
-		if err := server.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(login)+" TO "+ownerRole+";\nDROP OWNED BY "+ident(login)); err != nil {
+		err := server.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(login)+" TO "+ownerRole)
+		if err == nil {
+			err = server.dropOwned(ctx, pg, login)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -458,6 +482,28 @@ func closeToOutsiders(ctx context.Context, server *shareServer, d data.SharedDat
 	_, err = server.pg.Exec(ctx, `SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
 WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oid, 'pg_authid') = $3`, d.Name, logins, sharedMark)
 	return err
+}
+
+// dropOwned is DROP OWNED in pg's database, with the grants a role has
+// from someone who isn't the owner of the thing: Postgres leaves those, and
+// they keep the role from being dropped. They go with the right to pass
+// that thing's grants on, which everyone but its owner loses.
+func (s *shareServer) dropOwned(ctx context.Context, pg *pgx.Conn, role string) error {
+	passedOn, err := names(ctx, pg, `SELECT DISTINCT format('REVOKE GRANT OPTION FOR ALL PRIVILEGES ON %s %s FROM %I CASCADE', o.kind, o.name, r.rolname)
+FROM (
+	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, oid::regclass::text, relowner, relacl FROM pg_class
+	UNION ALL SELECT 'TABLE', c.oid::regclass::text, c.relowner, a.attacl FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE a.attacl IS NOT NULL
+	UNION ALL SELECT 'ROUTINE', oid::regprocedure::text, proowner, proacl FROM pg_proc
+	UNION ALL SELECT 'SCHEMA', quote_ident(nspname), nspowner, nspacl FROM pg_namespace
+	UNION ALL SELECT 'TYPE', oid::regtype::text, typowner, typacl FROM pg_type
+	UNION ALL SELECT 'LARGE OBJECT', oid::text, lomowner, lomacl FROM pg_largeobject_metadata
+) o(kind, name, owner, acl), aclexplode(o.acl) h JOIN pg_roles r ON r.oid = h.grantee
+WHERE h.is_grantable AND h.grantee <> o.owner AND h.grantor = o.owner
+	AND EXISTS (SELECT 1 FROM aclexplode(o.acl) g JOIN pg_roles t ON t.oid = g.grantee WHERE t.rolname = $1 AND g.grantor <> o.owner)`, role)
+	if err != nil {
+		return err
+	}
+	return s.forceOn(ctx, pg, strings.Join(append(passedOn, "DROP OWNED BY "+ident(role)), ";\n"))
 }
 
 // closeSQL takes a database from everyone but its owner.

@@ -28,7 +28,7 @@ func (e *Engine) BeginRestore(ctx context.Context, t data.Target, owner data.Cre
 		return "", "", err
 	}
 	defer server.close()
-	if err := server.settle(ctx, t, owner); err != nil {
+	if err := server.dropLeftovers(ctx); err != nil {
 		return "", "", err
 	}
 	into, role = restoringName(database.Name), data.SharedOwnerRole(database.Name)
@@ -74,9 +74,6 @@ func (e *Engine) FinishRestore(ctx context.Context, t data.Target, owner data.Cr
 		return err
 	}
 	defer server.close()
-	if err := server.dropHelpers(ctx, t, owner); err != nil {
-		return err
-	}
 	into := restoringName(database)
 	if err := server.copySettings(ctx, database, into); err != nil {
 		return err
@@ -124,11 +121,14 @@ func (e *Engine) SettleRestores(ctx context.Context, t data.Target, owner data.C
 	}
 	defer server.close()
 	kept, err := names(ctx, server.pg, "SELECT datname::text FROM pg_database WHERE shobj_description(oid, 'pg_database') = $1 ORDER BY 1", keptMark)
-	return kept, errors.Join(err, server.settle(ctx, t, owner))
+	if err == nil {
+		err = server.dropLeftovers(ctx)
+	}
+	return kept, errors.Join(err, server.dropHelpers(ctx, t, owner))
 }
 
-// settle deletes what a restore that was cut short left.
-func (s *shareServer) settle(ctx context.Context, t data.Target, owner data.Credentials) error {
+// dropLeftovers deletes the databases that restores didn't finish.
+func (s *shareServer) dropLeftovers(ctx context.Context) error {
 	left, err := names(ctx, s.pg, "SELECT datname::text FROM pg_database WHERE right(datname, length($1)) = $1", data.RestoringSuffix)
 	if err != nil {
 		return err
@@ -138,11 +138,11 @@ func (s *shareServer) settle(ctx context.Context, t data.Target, owner data.Cred
 			return err
 		}
 	}
-	return s.dropHelpers(ctx, t, owner)
+	return nil
 }
 
 // dropHelpers drops the roles a restore made for itself (data.RestoreMark),
-// with what the backup grants them.
+// with what the backup and other projects grant them.
 func (s *shareServer) dropHelpers(ctx context.Context, t data.Target, owner data.Credentials) error {
 	roles, err := names(ctx, s.pg, "SELECT rolname::text FROM pg_roles WHERE shobj_description(oid, 'pg_authid') = $1", data.RestoreMark)
 	if err != nil || len(roles) == 0 {
@@ -160,21 +160,20 @@ func (s *shareServer) dropHelpers(ctx context.Context, t data.Target, owner data
 		return err
 	}
 	for _, role := range roles {
-		if err := s.force(ctx, "DROP ROLE "+ident(role)); err != nil {
-			return err
-		}
+		err = errors.Join(err, s.force(ctx, "DROP ROLE "+ident(role)))
 	}
-	return nil
+	return err
 }
 
 // adopt makes a database whose name another one has now (FinishRestore)
 // its own roles': what is in it belonged to those of its old name, and its
-// policies name them.
+// policies name them. The old ones' defaults for what they make next stay
+// theirs; they make nothing there any more.
 func (s *shareServer) adopt(ctx context.Context, pg *pgx.Conn, database string) error {
 	own := sharedRoles(database)
 	suffix := data.SharedOwnerRole("")
 	owners, err := names(ctx, pg, `SELECT DISTINCT r.rolname::text FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid
-WHERE s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+WHERE s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
 	AND r.rolname <> $1 AND right(r.rolname, length($2)) = $2 AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, own[data.SharedOwner], suffix)
 	if err != nil {
 		return err

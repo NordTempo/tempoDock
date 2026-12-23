@@ -128,6 +128,14 @@ CREATE FUNCTION peek() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT max
 GRANT INSERT ON entries TO "%s"`, own.Data, reader)); err != nil {
 		t.Fatalf("%s, %v", out, err)
 	}
+	// A setting that reads like SQL in the backup, and a grant passed on.
+	if out, err := sql(ledger, fmt.Sprintf(`ALTER ROLE "%s_owner" SET search_path = E'"\nCREATE ROLE planted; ALTER ROLE "%s" SUPERUSER; --\n"';
+GRANT SELECT ON entries TO "%s_read" WITH GRANT OPTION`, own.Data, own.Data+"_owner", own.Data)); err != nil {
+		t.Fatalf("%s, %v", out, err)
+	}
+	if out, err := sql(stats, fmt.Sprintf(`SET TRANSACTION READ WRITE; SET ROLE "%s_read"; GRANT SELECT ON entries TO "%s"`, own.Data, reader)); err != nil {
+		t.Fatalf("%s, %v", out, err)
+	}
 	limited := func() {
 		t.Helper()
 		must(stats, "SELECT string_agg(v, ' ') FROM notes", "shown")
@@ -165,7 +173,7 @@ GRANT INSERT ON entries TO "%s"`, own.Data, reader)); err != nil {
 	must(stats, "SELECT sum(n) FROM entries", "7")
 	limited()
 	must(docs, "SELECT count(*) FROM since", "0")
-	must(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"' OR rolname LIKE 'dock_restore%'", "0")
+	must(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"' OR rolname LIKE 'dock_restore%' OR rolname = 'planted' OR rolsuper", "1")
 
 	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), ""); err != nil {
 		t.Fatal(err)
