@@ -1055,6 +1055,42 @@ func TestContainerIsRemovedOnce(t *testing.T) {
 	h.settleEvents()
 }
 
+// A second claim on a container's removal waits while the first stops it
+// and keeps its logs, however long both may take, and is the next to remove
+// it only if the first failed.
+func TestRemovalClaimWaitsForTheFirst(t *testing.T) {
+	for _, removed := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			c := &Core{removing: map[string]chan struct{}{}}
+			finish, err := c.claimRemoval(t.Context(), "c1")
+			if err != nil || finish == nil {
+				t.Fatalf("first claim: %v", err)
+			}
+			answered, ours := false, false
+			go func() {
+				second, err := c.claimRemoval(t.Context(), "c1")
+				if err != nil {
+					t.Errorf("second claim: %v", err)
+				}
+				if answered = true; second != nil {
+					ours = true
+					second(true)
+				}
+			}()
+			time.Sleep(stopTimeout + archiveTimeout)
+			synctest.Wait()
+			if answered {
+				t.Fatal("the second claim didn't wait")
+			}
+			finish(removed)
+			synctest.Wait()
+			if !answered || ours == removed {
+				t.Errorf("first removed it: %t; second answered: %t, and removes it: %t", removed, answered, ours)
+			}
+		})
+	}
+}
+
 // A stateful deploy waits while recovery starts its service's active
 // release again (startInterrupted, on a remote server's reconnect), then
 // replaces it: it never starts its container next to the one recovery

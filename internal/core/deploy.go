@@ -909,7 +909,7 @@ func (c *Core) removeContainer(ctx context.Context, serverID int64, id string, o
 }
 
 func (c *Core) claimRemoval(ctx context.Context, id string) (finish func(removed bool), err error) {
-	ctx, cancel := context.WithTimeout(ctx, stopTimeout+30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout+archiveTimeout+30*time.Second)
 	defer cancel()
 	var waited chan struct{}
 	for {
