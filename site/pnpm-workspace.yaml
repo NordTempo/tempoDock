@@ -1,5 +1,11 @@
 # @astrojs/check's TSX converter runs on @napi-rs/wasm-runtime, whose open
 # peer range resolves @emnapi/runtime to a 2.0 beta that crashes with
 # @emnapi/core 1.x ("this.bridge.setLastError is not a function").
+#
+# svgo (pulled in by Astro) pins css-select 6 and css-what 7, which have
+# denial-of-service advisories (GHSA-67qx-9g9r-35qr, GHSA-4x64-245j-54h4)
+# fixed only in the next majors. svgo runs at build time only.
 overrides:
   '@emnapi/runtime': 1.11.3
+  'svgo>css-select': ^7.0.0
+  'svgo>css-what': ^8.1.0
