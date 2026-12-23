@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "../../api/schema";
-import { useIsAdmin } from "../../data/queries";
+import { useOrgAdmin } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
@@ -46,7 +46,7 @@ const setCli = (name: string, { any_server, servers }: RunsOn) =>
  * environment`). Admins only: nobody else sees server names.
  */
 export function EnvironmentsPage() {
-  if (!useIsAdmin()) {
+  if (!useOrgAdmin()) {
     return (
       <>
         <OrgSettingsBar />

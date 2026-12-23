@@ -66,7 +66,7 @@ SELECT
      FROM environments e JOIN projects p ON p.id = e.project_id
      WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS environments,
     CAST((SELECT coalesce(group_concat(o.slug), '') FROM server_orgs so JOIN orgs o ON o.id = so.org_id
-     WHERE so.server_id = servers.id) AS TEXT) AS orgs
+     WHERE so.server_id = servers.id AND o.deleted_at IS NULL) AS TEXT) AS orgs
 FROM servers ORDER BY servers.id;
 
 -- name: GetPlacement :one

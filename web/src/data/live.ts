@@ -707,6 +707,8 @@ function invalidateForAudit(
         root === "project" && (part === "overview" || part === "placements"),
     });
     invalidate(["builders"]);
+    invalidate(["org", "environments"]);
+    invalidate(["org", "servers"]);
     return;
   }
   if (audit.action.startsWith("job.")) return;
@@ -723,6 +725,8 @@ function invalidateForAudit(
     });
   if (kind === "user") invalidate(keys.users);
   if (kind === "org") invalidate(["console", "orgs"]);
+  if (audit.action === "org.slug" || audit.action === "org.delete")
+    invalidate(keys.servers);
   if (audit.action === "org.rename" || audit.action === "org.slug") {
     invalidate(keys.orgs);
     queryClient.invalidateQueries({ queryKey: ["org"], exact: true });

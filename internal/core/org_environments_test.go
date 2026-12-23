@@ -227,6 +227,33 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 	}
 }
 
+// A server that was revoked, or stopped accepting the environment, doesn't
+// stop its list from changing.
+func TestChangeEnvironmentWithClosedServers(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"web1", true, true, 8}, poolServer{"web2", true, true, 8})
+	p.runsOn("production", "web1", "web2")
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "web1", apitypes.UpdateServerRequest{AcceptsProduction: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	p.runsOn("production", "web1", "web2", p.c.localName())
+
+	if _, err := p.c.RevokeServer(p.ctx, testSystem, "web2"); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := p.c.ListOrgEnvironments(p.ctx, testSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range envs[0].Servers {
+		names = append(names, s.Name)
+	}
+	if want := []string{p.c.localName(), "web1"}; !slices.Equal(names, want) {
+		t.Fatalf("production lists %v, want %v without the revoked server", names, want)
+	}
+	p.runsOn("production", names...)
+}
+
 func TestSetAndRemoveOrgEnvironment(t *testing.T) {
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8}, poolServer{"prod", true, false, 64})
 	for _, tc := range []struct {

@@ -322,15 +322,17 @@ function ServerPage() {
             <ErrorText error={error} />
             <Placements detail={detail} />
           </Fold>
-          <Fold
-            id="organizations"
-            label="Organizations"
-            summary={serverOrgsSummary(server)}
-            open={open.has("organizations")}
-            onToggle={() => toggle("organizations")}
-          >
-            <ServerOrgs server={server} />
-          </Fold>
+          {server.id > 0 && (
+            <Fold
+              id="organizations"
+              label="Organizations"
+              summary={serverOrgsSummary(server)}
+              open={open.has("organizations")}
+              onToggle={() => toggle("organizations")}
+            >
+              <ServerOrgs key={server.id} server={server} />
+            </Fold>
+          )}
           <ContainersFold
             detail={detail}
             open={open.has("containers")}

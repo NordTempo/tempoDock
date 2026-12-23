@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { queries } from "../data/queries";
+import { isOrgAdmin, queries } from "../data/queries";
 import { orgQueries } from "../features/org/data";
 import { EnvironmentsPage } from "../features/org/EnvironmentsPage";
 
@@ -7,7 +7,7 @@ import { EnvironmentsPage } from "../features/org/EnvironmentsPage";
 export const Route = createFileRoute("/_app/$org/settings/environments")({
   loader: async ({ context: { queryClient } }) => {
     const session = await queryClient.ensureQueryData(queries.session());
-    if (session?.scope === "admin") {
+    if (session && isOrgAdmin(session)) {
       await Promise.all([
         queryClient.ensureQueryData(orgQueries.environments()),
         queryClient.ensureQueryData(orgQueries.servers()),

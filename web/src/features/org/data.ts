@@ -325,7 +325,7 @@ export const useSetOrgEnvironment = () =>
           body: any_server ? { any_server } : { servers },
         }),
       ),
-    () => [orgKeys.environments, ["audit"]],
+    () => [orgKeys.environments, orgKeys.servers, ["audit"]],
   );
 
 export const useRemoveOrgEnvironment = () =>
