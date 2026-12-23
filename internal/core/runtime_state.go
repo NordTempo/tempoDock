@@ -588,6 +588,20 @@ func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Releas
 	return c.restartRelease(ctx, ss, active)
 }
 
+// adoptContainer shows a service as ct, its active release's container, is
+// now, and handles it being unhealthy: for when its events weren't followed.
+func (c *Core) adoptContainer(ss svcScope, rel store.Release, ct node.Container) {
+	s := statusOf(ct)
+	if s.OOMKilled {
+		s.MemoryLimitMB = c.memoryLimitMB(rel)
+	}
+	s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
+	if s.Health == apitypes.HealthUnhealthy && ct.State == node.StateRunning {
+		c.onHealth(ss, ct.ID, ct.Health, time.Now())
+	}
+	c.setStatus(ss, s)
+}
+
 func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runtime, report bool) error {
 	ctrs, err := rt.List(ctx)
 	if err != nil {
@@ -629,16 +643,7 @@ func (c *Core) reconcileServer(ctx context.Context, serverID int64, rt node.Runt
 			}
 			continue
 		}
-		s := statusOf(ct)
-		if s.OOMKilled {
-			s.MemoryLimitMB = c.memoryLimitMB(r)
-		}
-		s.HealthRestarts = c.health.restarts(ss.svc.ID, ct.ID)
-		if s.Health == apitypes.HealthUnhealthy && ct.State == node.StateRunning {
-
-			c.onHealth(ss, ct.ID, ct.Health, time.Now())
-		}
-		c.setStatus(ss, s)
+		c.adoptContainer(ss, r, ct)
 	}
 	if !report {
 		return nil

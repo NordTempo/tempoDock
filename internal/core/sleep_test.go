@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"strconv"
@@ -240,6 +241,63 @@ func (h *harness) ctrsOf(ss svcScope) []node.Container {
 		h.t.Fatal(err)
 	}
 	return h.c.ofRelease(ctrs, ss, rel.ID)
+}
+
+// Services that fail their health check as they wake are followed like any
+// running ones: a slow one shows as running and turns healthy, and one
+// Docker found unhealthy during the wake is alerted on and restarted.
+func TestWakeFollowsServicesThatFailTheirCheck(t *testing.T) {
+	h := newHarness(t)
+	db, web := h.sleepEnv()
+	// With a volume, web starts next to db instead of after it.
+	if _, err := h.c.AddVolume(h.ctx, testSystem, web, apitypes.AddVolumeRequest{Name: "files", MountPath: "/files"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(web, "app:2")
+	api := ServiceRef{"shop", "production", "api"}
+	h.deploy(api, "app:1")
+	id := func(ref ServiceRef) int64 {
+		ss, err := h.c.loadService(h.ctx, 1, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ss.svc.ID
+	}
+	dbID, webID, apiID := id(db), id(web), id(api)
+	staging := EnvRef{"shop", "staging"}
+	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+
+	h.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
+	release := h.rt.HoldHealthChecks()
+	defer release()
+	woke := make(chan error, 1)
+	go func() {
+		_, err := h.c.WakeEnvironment(h.ctx, testSystem, staging)
+		woke <- err
+	}()
+	h.until("db and web to start", func() bool {
+		ops := h.rt.Ops()
+		return slices.Contains(ops, "resume "+h.ctr(db, 1)) && slices.Contains(ops, "resume "+h.ctr(web, 2))
+	})
+	h.rt.SetHealth(h.ctrID(db, 1), node.HealthUnhealthy, "connection refused")
+	// Events come in order: once api's is in, db's was handled too.
+	h.rt.SetHealth(h.ctrID(api, 1), node.HealthHealthy, "")
+	h.until("the events during the wake", func() bool { return h.healthOf(apiID).Health == apitypes.HealthHealthy })
+	release()
+	if err := <-woke; err != nil {
+		t.Fatal(err)
+	}
+
+	if s := h.healthOf(webID); s.State != apitypes.ServiceRunning || s.StartedAt == nil {
+		t.Errorf("web after the wake = %+v, want running", s)
+	}
+	h.rt.SetHealth(h.ctrID(web, 2), node.HealthHealthy, "")
+	h.until("web to be healthy", func() bool { return h.healthOf(webID).Health == apitypes.HealthHealthy })
+
+	h.until("db to be restarted", func() bool { return h.restarts(h.ctr(db, 1)) == 1 })
+	h.openAlert(healthAlertKey(dbID), true)
 }
 
 // An environment idle for its setting goes to sleep on the tick, unless

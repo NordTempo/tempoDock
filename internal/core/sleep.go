@@ -28,7 +28,7 @@ import (
 // environments had requests and puts the ones idle for long enough to
 // sleep, after asking Caddy whether requests (websockets, streams) are
 // still open. environments.asleep_at is the target state: set before
-// anything stops and cleared once every service is back, so recovery
+// anything stops and cleared once every service is back or failed, so recovery
 // converges to it after a crash (settleSleep).
 //
 // While an environment is asleep its routes carry a wake check
@@ -468,9 +468,43 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	if err := c.applyRoutes(ctx, env.ServerID); err != nil {
 		c.log.Error("apply routes after wake", "environment", es.String(), "err", err)
 	}
+	c.followWoken(ctx, rt, env.ID)
 	c.endOpState(es.env.ID)
 	c.publishSleep(es, apitypes.SleepAwake)
 	return nil
+}
+
+// followWoken takes over from a wake: each service shows as its container
+// is, and one Docker found unhealthy meanwhile is handled, since container
+// events don't count while an environment sleeps or wakes (followsRelease).
+func (c *Core) followWoken(ctx context.Context, rt node.Runtime, envID int64) {
+	rows, err := c.store.ListEnvironmentServiceReleases(ctx, envID)
+	if err != nil {
+		c.log.Error("wake: follow the services", "environment", envID, "err", err)
+		return
+	}
+	for _, r := range rows {
+		ss, err := c.scopeOf(ctx, r.ServiceID)
+		if err != nil {
+			continue
+		}
+		rel, err := c.store.GetRelease(ctx, r.ReleaseID)
+		if err != nil {
+			continue
+		}
+		ct, err := rt.Inspect(ctx, r.ContainerID)
+		if err != nil || movedPort(rel, ct) {
+			c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
+			continue
+		}
+		c.adoptContainer(ss, rel, ct)
+	}
+}
+
+// movedPort reports whether ct came back on another host port than the one
+// its release's routes go to.
+func movedPort(rel store.Release, ct node.Container) bool {
+	return rel.HostPort != 0 && ct.State == node.StateRunning && ct.HostPort != int(rel.HostPort)
 }
 
 func (c *Core) endOpState(envID int64) {
@@ -491,19 +525,16 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 		}
 	}
 	if err != nil {
-		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
 	}
 	ct, err := rt.Inspect(ctx, rel.ContainerID)
-	if err == nil && rel.HostPort != 0 && ct.HostPort != int(rel.HostPort) {
-
+	if err == nil && movedPort(rel, ct) {
 		err = fmt.Errorf("its container came back on port %d instead of %d; redeploy it", ct.HostPort, rel.HostPort)
 	}
 	if err == nil {
 		err = rt.HealthCheck(ctx, ct, cfg.HealthCheck(healthGrace))
 	}
 	if err != nil {
-		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
 		return err
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
