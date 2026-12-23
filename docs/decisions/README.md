@@ -124,7 +124,7 @@ decided.
 | [0096](0096-checked-backups.md) | Checked backups: a weekly repository check and restore drill | accepted |
 | [0097](0097-outside-heartbeat-and-calmer-alerts.md) | An outside heartbeat and calmer alerts | accepted |
 | [0098](0098-recovering-a-lost-server.md) | Recovering a lost server in one flow | accepted |
-| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md), [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md); amended by [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) |
+| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md), [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md), [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md); amended by [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) |
 | [0100](0100-public-demo.md) | A public demo | accepted |
 | [0101](0101-features-on-and-off.md) | Features on and off | accepted |
 | [0102](0102-nodes-over-any-network.md) | Nodes over any network | accepted |
@@ -192,6 +192,7 @@ decided.
 | [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) | One side menu | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
 | [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) | The project follows you | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-22-one-side-menu](2026-12-22-one-side-menu.md) |
 | [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
+| [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md) | Projects as joined cards | accepted |
 
 ## Template
 

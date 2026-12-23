@@ -33,7 +33,7 @@ type ServiceTraffic struct {
 }
 
 // ProjectsTraffic is every project's requests per hour over the last
-// 24 hours, for the Projects page's traffic lines.
+// 24 hours, for the Projects page's order by traffic.
 type ProjectsTraffic struct {
 	Since    time.Time        `json:"since" doc:"Start of the first hour"`
 	Projects []ProjectTraffic `json:"projects" doc:"Projects with requests in the last 24 hours, by name"`

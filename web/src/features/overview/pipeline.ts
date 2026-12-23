@@ -4,25 +4,17 @@ import type {
   ServiceView,
 } from "../../data/types";
 
-// A project as a pipeline (ADR 0099): its environments in the order a
-// release goes through them (previews apart, then the others, production
-// last), and for each service what lies between two of them: the same
-// image, a newer or older one, an image that failed in the later one, or
-// settings that differ. The Projects page's grid reads it; everything
-// comes from the project overview, nothing more is fetched.
+// A project's environments in the order a release goes through them
+// (ADR 0099), and what a failed one's settings differ in from where the
+// same image works. Everything comes from the project overview.
 
-/**
- * A project's environments in pipeline order: `previews` (one per pull
- * request, ADR 0056) apart, and `lanes`, the others with production last.
- */
-export function stages(envs: readonly EnvironmentView[]) {
-  const previews = envs.filter((e) => e.environment.preview);
+/** A project's environments without its previews (ADR 0056), production last. */
+function lanes(envs: readonly EnvironmentView[]) {
   const rest = envs.filter((e) => !e.environment.preview);
-  const lanes = [
+  return [
     ...rest.filter((e) => e.environment.kind !== "production"),
     ...rest.filter((e) => e.environment.kind === "production"),
   ];
-  return { previews, lanes };
 }
 
 /** One setting that differs: its name and the value on each side. */
@@ -70,39 +62,6 @@ export function failedNews(view: ServiceView): ReleaseSummary | undefined {
 }
 
 /**
- * What lies between one service in two environments, `from` the earlier
- * one (staging) and `to` the later (production):
- * - failed: `to`'s failed deploy (still the news) tried the image `from`
- *   serves, so that image failed there;
- * - ahead: `from` serves a newer image than `to`;
- * - behind: `from` serves an older one (production got a fix first);
- * - same: the same image.
- * `diffs` are the settings that differ either way. Undefined when the
- * service isn't serving on both sides.
- */
-export type Step =
-  | { kind: "failed"; release: ReleaseSummary; diffs: SettingDiff[] }
-  | { kind: "ahead" | "behind" | "same"; diffs: SettingDiff[] };
-
-/** The Step from one environment's service to the next one's. */
-export function step(
-  from: ServiceView | undefined,
-  to: ServiceView | undefined,
-): Step | undefined {
-  const a = from?.active_release;
-  if (!from || !to || !a) return undefined;
-  const diffs = settingDiffs(from, to);
-  const failed = failedNews(to);
-  if (failed && failed.image_id === a.image_id) {
-    return { kind: "failed", release: failed, diffs };
-  }
-  const b = to.active_release;
-  if (!b) return { kind: "ahead", diffs };
-  if (a.image_id === b.image_id) return { kind: "same", diffs };
-  return { kind: a.created_at > b.created_at ? "ahead" : "behind", diffs };
-}
-
-/**
  * The other environment that serves the image a failed release tried,
  * and how its settings differ from this one's: the "works in staging"
  * line on a failed deploy. Pipeline order, the nearest lane first.
@@ -112,8 +71,7 @@ export function servedElsewhere(
   here: ServiceView,
   failed: ReleaseSummary,
 ) {
-  const { lanes } = stages(envs);
-  for (const e of lanes) {
+  for (const e of lanes(envs)) {
     if (e.environment.name === here.service.environment) continue;
     const there = e.services.find((s) => s.service.name === here.service.name);
     if (there?.active_release?.image_id === failed.image_id) {

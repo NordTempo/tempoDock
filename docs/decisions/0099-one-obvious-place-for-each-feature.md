@@ -11,7 +11,9 @@ the save model's place stays) and [0062](0062-org-alerts-and-operators.md)
 (the settings column's groups); superseded in part by
 [2026-12-13-no-promote](2026-12-13-no-promote.md) (no promote line or
 Promote buttons) and [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md)
-(no `···` on the project row).
+(no `···` on the project row) and
+[2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md)
+(the home as a pipeline per project).
 
 ## Context
 
