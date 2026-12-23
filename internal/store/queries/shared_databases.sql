@@ -6,9 +6,9 @@ SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 INSERT INTO shared_databases (service_id, name, preview) VALUES (?, ?, ?) RETURNING *;
 
 -- name: ListEndedPreviewDatabases :many
--- The databases of a shared database's server whose preview is closed.
+-- The databases inside shared ones whose preview is closed.
 SELECT * FROM shared_databases
-WHERE service_id = +? AND preview = 1 AND NOT EXISTS (
+WHERE preview = 1 AND NOT EXISTS (
     SELECT 1 FROM database_connections JOIN environments ON environments.id = database_connections.environment_id
     WHERE database_connections.database_id = shared_databases.id AND environments.archived_at IS NULL
 );

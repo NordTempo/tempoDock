@@ -327,15 +327,15 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 
 const listEndedPreviewDatabases = `-- name: ListEndedPreviewDatabases :many
 SELECT id, service_id, name, created_at, preview FROM shared_databases
-WHERE service_id = +? AND preview = 1 AND NOT EXISTS (
+WHERE preview = 1 AND NOT EXISTS (
     SELECT 1 FROM database_connections JOIN environments ON environments.id = database_connections.environment_id
     WHERE database_connections.database_id = shared_databases.id AND environments.archived_at IS NULL
 )
 `
 
-// The databases of a shared database's server whose preview is closed.
-func (q *Queries) ListEndedPreviewDatabases(ctx context.Context, serviceID int64) ([]SharedDatabase, error) {
-	rows, err := q.db.QueryContext(ctx, listEndedPreviewDatabases, serviceID)
+// The databases inside shared ones whose preview is closed.
+func (q *Queries) ListEndedPreviewDatabases(ctx context.Context) ([]SharedDatabase, error) {
+	rows, err := q.db.QueryContext(ctx, listEndedPreviewDatabases)
 	if err != nil {
 		return nil, err
 	}

@@ -18,8 +18,10 @@ type shareEngine struct {
 	drillEngine
 	mu   sync.Mutex
 	plan map[int64][]data.SharedDatabase
-	// dropped are the databases it was asked to delete.
+	// dropped are the databases it was asked to delete. drop, when set, is
+	// called before that.
 	dropped []string
+	drop    func()
 	// restoring are the servers that hold a database a restore fills, and
 	// kept the databases that restores replaced. finish, when set, stands
 	// in for a restore's last step.
@@ -53,6 +55,9 @@ func (e *shareEngine) SharedUsage(_ context.Context, t data.Target, _ data.Crede
 }
 
 func (e *shareEngine) DropShared(_ context.Context, t data.Target, _ data.Credentials, database string) error {
+	if e.drop != nil {
+		e.drop()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.err == nil {
@@ -499,7 +504,17 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "shop", Environment: "copy", Service: "web", Variable: "OTHER_URL", Data: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("connect to a preview's data: %v", err)
 	}
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, ""); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("disconnect a preview: %v", err)
+	}
+	// Deleting it may take long, and holds up nobody.
+	drop := make(chan struct{})
+	engine.drop = func() { <-drop }
 	pull("d2", prEvent{action: "closed"})
+	if err := h.c.shared.Sync(h.ctx, ss.svc.ID); err != nil || engine.logins(ss.svc.ID) != "shop: owner, shop_copy: owner" {
+		t.Errorf("while the preview's data is deleted: %s, %v", engine.logins(ss.svc.ID), err)
+	}
+	close(drop)
 	eventually(t, "the preview's data to go", func() bool {
 		return engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner" && slices.Equal(engine.deleted(), []string{"shop_pr-7"})
 	})

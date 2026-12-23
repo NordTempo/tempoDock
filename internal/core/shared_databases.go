@@ -224,7 +224,7 @@ func (c *Core) copyConnection(ctx context.Context, q *store.Queries, dst envScop
 	if err != nil {
 		return ss, none, err
 	}
-	if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
+	if err := notMovingIn(ctx, q, ss.envScope, "connect to it"); err != nil {
 		return ss, none, err
 	}
 	conn, err := c.shared.Copy(ctx, q, ss.public(), dst.public(), from.DatabaseConnection, by)
@@ -390,6 +390,9 @@ func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, fro
 	es, ss, found, err := c.connectionFor(ctx, a, "disconnecting a project from a shared database", name, from, databaseName)
 	if err != nil {
 		return out, err
+	}
+	if es.env.Preview {
+		return out, invalid("%s is a pull request's environment: its database goes when that closes", es)
 	}
 	conn := found.DatabaseConnection
 	switch err := c.shared.Disconnect(ctx, ss.public(), conn); {

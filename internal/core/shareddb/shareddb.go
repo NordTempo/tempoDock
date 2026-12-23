@@ -84,7 +84,7 @@ type place struct {
 }
 
 // Service connects and disconnects projects. Make one with New, and keep
-// Run going.
+// Run and DropPreviews going.
 type Service struct {
 	Deps
 
@@ -94,12 +94,13 @@ type Service struct {
 	taken     map[place]int
 	restoring map[int64]bool
 	kick      chan struct{}
+	ended     chan struct{}
 }
 
 // New returns a Service. Every shared database is brought up to date once
 // Run starts.
 func New(d Deps) *Service {
-	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, restoring: map[int64]bool{}, kick: make(chan struct{}, 1)}
+	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, restoring: map[int64]bool{}, kick: make(chan struct{}, 1), ended: make(chan struct{}, 1)}
 }
 
 // Run brings every shared database up to date, and tries again those that
@@ -214,31 +215,67 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 	if errors.Is(settled, datapanel.ErrNotRunning) {
 		return settled
 	}
-	return errors.Join(settled, s.share(ctx, svc, conns), s.dropPreviews(ctx, svc))
+	return errors.Join(settled, s.share(ctx, svc, conns))
 }
 
-// dropPreviews deletes the databases whose preview is closed.
-func (s *Service) dropPreviews(ctx context.Context, svc scope.Service) error {
-	ended, err := s.Store.ListEndedPreviewDatabases(ctx, svc.Svc.ID)
-	if err != nil || len(ended) == 0 {
+// DropPreviews deletes the databases of closed previews, and tries again
+// those it can't, until ctx ends. It isn't part of Sync, as one may take
+// minutes, which nobody else should wait for.
+func (s *Service) DropPreviews(ctx context.Context) {
+	wait := retryMin
+	for {
+		var again <-chan time.Time
+		if err := s.dropPreviews(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Warn("delete the data of closed previews", "err", err)
+			again = time.After(wait)
+			wait = min(wait*2, retryMax)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-again:
+		case <-s.ended:
+			wait = retryMin
+		}
+	}
+}
+
+func (s *Service) dropPreviews(ctx context.Context) error {
+	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, d := range ended {
+		// Its next Sync comes back to one that is being restored, or whose
+		// server doesn't run.
+		if s.Busy(d.ServiceID, d.Name) {
+			continue
+		}
+		if err := s.dropPreview(ctx, d); err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+			errs = append(errs, fmt.Errorf("%s: %w", d.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) dropPreview(ctx context.Context, d store.SharedDatabase) error {
+	defer s.busy(d.ServiceID, d.Name)()
+	svc, err := s.Host.Service(ctx, d.ServiceID)
+	if err != nil {
 		return err
 	}
 	server, err := s.Host.Open(ctx, svc)
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, d := range ended {
-		if s.Busy(svc.Svc.ID, d.Name) {
-			continue
-		}
-		if err := server.Engine.DropShared(ctx, server.Target, server.Owner, d.Name); err != nil {
-			errs = append(errs, &data.SharedDatabaseError{Database: d.Name, Err: fmt.Errorf("delete a closed preview's data: %w", err)})
-			continue
-		}
-		errs = append(errs, s.Store.DeletePreviewDatabase(ctx, d.ID))
+	// After a share that began while the preview was open, and would make
+	// the database again; later ones leave it out.
+	s.hold(d.ServiceID)()
+	if err := server.Engine.DropShared(ctx, server.Target, server.Owner, d.Name); err != nil {
+		return err
 	}
-	return errors.Join(errs...)
+	return s.Store.DeletePreviewDatabase(ctx, d.ID)
 }
 
 // share makes svc's server and networks what conns say.
@@ -247,6 +284,19 @@ func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.Li
 	if err != nil {
 		return err
 	}
+	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
+	if err != nil {
+		return err
+	}
+	if len(ended) > 0 {
+		select {
+		case s.ended <- struct{}{}:
+		default:
+		}
+	}
+	databases = slices.DeleteFunc(databases, func(d store.SharedDatabase) bool {
+		return slices.ContainsFunc(ended, func(e store.SharedDatabase) bool { return e.ID == d.ID })
+	})
 	limits := limitsOf(svc.Svc, conns)
 	plan := make([]data.SharedDatabase, len(databases))
 	for i, d := range databases {
@@ -290,7 +340,11 @@ func (s *Service) join(ctx context.Context, svc scope.Service, server Server, co
 			continue
 		}
 		network := scope.Env{Project: c.Project, Env: c.Environment}.Network()
-		if slices.ContainsFunc(joins, func(j node.NetworkJoin) bool { return j.Network == network }) {
+		if i := slices.IndexFunc(joins, func(j node.NetworkJoin) bool { return j.Network == network }); i >= 0 {
+			// Copies of connections to two servers can be to one.
+			if !slices.Contains(joins[i].Aliases, c.DatabaseConnection.Host) {
+				joins[i].Aliases = append(joins[i].Aliases, c.DatabaseConnection.Host)
+			}
 			continue
 		}
 		if err := server.Runtime.EnsureNetwork(ctx, network, node.Labels{
