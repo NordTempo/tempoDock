@@ -537,9 +537,9 @@ function UpdateBadge() {
   if (st?.running) return <span className="text-2xs text-prog">updating</span>;
   if (!st?.available) return null;
   return (
-    <span className="font-mono text-2xs text-warn">
-      {st.latest}
-      <span className="sr-only"> available</span>
+    <span className="text-2xs text-warn" title={`${st.latest} is available`}>
+      new
+      <span className="sr-only">: {st.latest} is available</span>
     </span>
   );
 }
