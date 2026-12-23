@@ -21,16 +21,15 @@ import (
 // pass WebSockets on and drop other upgrades. CLIs up to v0.85 send a bare
 // `Upgrade: <protocol>` instead, and get raw bytes after the 101.
 
-// socketKeepAlive is how often an open socket gets an empty binary
-// message, which adds no bytes to the session and needs no answer, so
-// that a proxy doesn't close a quiet one as idle.
-const socketKeepAlive = 30 * time.Second
-
 func asksFor(r *http.Request, protocol string) bool {
 	if r.ProtoMajor != 1 || !headerHas(r.Header, "Connection", "upgrade") {
 		return false
 	}
-	return strings.EqualFold(r.Header.Get("Upgrade"), protocol) || isWebSocket(r) && headerHas(r.Header, "Sec-WebSocket-Protocol", protocol)
+	if isWebSocket(r) {
+		return headerHas(r.Header, "Sec-WebSocket-Protocol", protocol) &&
+			r.Header.Get("Sec-WebSocket-Version") == "13" && r.Header.Get("Sec-WebSocket-Key") != ""
+	}
+	return strings.EqualFold(r.Header.Get("Upgrade"), protocol)
 }
 
 func isWebSocket(r *http.Request) bool {
@@ -97,22 +96,6 @@ func acceptSocket(w http.ResponseWriter, r *http.Request, protocol string) (net.
 	if err != nil {
 		return nil, nil, false
 	}
-	go keepOpen(r.Context(), ws, socketKeepAlive)
 	conn := websocket.NetConn(context.WithoutCancel(r.Context()), ws, websocket.MessageBinary)
 	return conn, bufio.NewReader(conn), true
-}
-
-func keepOpen(ctx context.Context, ws *websocket.Conn, every time.Duration) {
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			if ws.Write(ctx, websocket.MessageBinary, nil) != nil {
-				return
-			}
-		}
-	}
 }

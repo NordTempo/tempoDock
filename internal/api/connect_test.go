@@ -105,6 +105,7 @@ func TestTunnel(t *testing.T) {
 		status       int
 	}{
 		{"no upgrade", bearer("admin"), http.StatusUpgradeRequired},
+		{"half a WebSocket handshake", "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: dock-tunnel\r\n" + bearer("admin"), http.StatusUpgradeRequired},
 		{"no token", upgrade, http.StatusUnauthorized},
 		{"session cookie only", upgrade + "Cookie: dock_session=x\r\n", http.StatusUnauthorized},
 		{"deploy token", upgrade + bearer("deploy"), http.StatusForbidden},

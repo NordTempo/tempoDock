@@ -5,12 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
+
+// keepAlive is how often an open session sends an empty binary message,
+// so that a proxy doesn't close a quiet one as idle. It adds no bytes to
+// the session and needs no answer. The client sends it, not the server: a
+// connection with nothing in flight is one the server's TCP keep-alive
+// ends when the client is gone.
+const keepAlive = 30 * time.Second
 
 // Upgrade opens path as a WebSocket speaking the subprotocol protocol and
 // returns it as a stream of bytes both ways, carried in binary messages;
@@ -42,7 +51,34 @@ func (c *Client) Upgrade(ctx context.Context, path, protocol string) (io.ReadWri
 		_ = ws.CloseNow()
 		return nil, notSwitched("101 without "+protocol, protocol)
 	}
-	return websocket.NetConn(context.WithoutCancel(ctx), ws, websocket.MessageBinary), nil
+	open, stop := context.WithCancel(context.WithoutCancel(ctx))
+	go keepOpen(open, ws, keepAlive)
+	return session{websocket.NetConn(open, ws, websocket.MessageBinary), stop}, nil
+}
+
+type session struct {
+	net.Conn
+	stop context.CancelFunc
+}
+
+func (s session) Close() error {
+	defer s.stop()
+	return s.Conn.Close()
+}
+
+func keepOpen(ctx context.Context, ws *websocket.Conn, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if ws.Write(ctx, websocket.MessageBinary, nil) != nil {
+				return
+			}
+		}
+	}
 }
 
 // upgradeTransport makes an answer other than 101 the error Do gives for

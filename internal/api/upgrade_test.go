@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -31,11 +30,14 @@ func TestSessionsOverWebSocket(t *testing.T) {
 	cookie := f.login()
 	dial := func(path, protocol, token string) (net.Conn, int) {
 		t.Helper()
+		if !strings.HasPrefix(path, "/") {
+			path = shopStaging + "/services/cache/" + path
+		}
 		header := http.Header{"Authorization": {"Bearer " + f.tokens[token]}}
 		if token == "cookie" {
 			header = http.Header{"Cookie": {cookie.String()}, "Origin": {f.srv.URL}}
 		}
-		ws, resp, err := websocket.Dial(ctx, f.srv.URL+shopStaging+"/services/cache/"+path, &websocket.DialOptions{
+		ws, resp, err := websocket.Dial(ctx, f.srv.URL+path, &websocket.DialOptions{
 			Subprotocols: []string{protocol}, HTTPHeader: header,
 		})
 		if resp == nil {
@@ -61,6 +63,8 @@ func TestSessionsOverWebSocket(t *testing.T) {
 		{"cookie for exec", "exec", apitypes.ExecProtocol, "cookie", http.StatusUnauthorized},
 		{"cookie for run", "run?command=cat", apitypes.RunProtocol, "cookie", http.StatusUnauthorized},
 		{"cookie for tunnel", "tunnel", apitypes.TunnelProtocol, "cookie", http.StatusUnauthorized},
+		{"cookie for a root shell", "/api/v1/servers/local/shell?tty=true&stdin=true", apitypes.HostShellProtocol, "cookie", http.StatusUnauthorized},
+		{"org token for a root shell", "/api/v1/servers/local/shell?tty=true&stdin=true", apitypes.HostShellProtocol, "admin", http.StatusForbidden},
 		{"read token", "run?command=cat", apitypes.RunProtocol, "read", http.StatusForbidden},
 	} {
 		if _, status := dial(tc.path, tc.protocol, tc.token); status != tc.status {
@@ -135,44 +139,5 @@ func TestSessionsOverWebSocket(t *testing.T) {
 		if out.String() != "hello" || end.ExitCode == nil || *end.ExitCode != 0 {
 			t.Errorf("%s: output %q, end %+v", path, out.String(), end)
 		}
-	}
-}
-
-// TestKeepOpen: a quiet socket gets empty messages until its session
-// ends, also while the client's own writes are held up.
-func TestKeepOpen(t *testing.T) {
-	stopped := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		keepOpen(r.Context(), ws, time.Millisecond)
-		close(stopped)
-	}))
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	ws, resp, err := websocket.Dial(ctx, srv.URL, &websocket.DialOptions{OnPingReceived: func(context.Context, []byte) bool {
-		t.Error("a ping: its pong can't pass writes that are held up")
-		return false
-	}})
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = ws.Write(ctx, websocket.MessageBinary, make([]byte, 64<<20)) }()
-	for range 3 {
-		if typ, p, err := ws.Read(ctx); err != nil || typ != websocket.MessageBinary || len(p) != 0 {
-			t.Fatalf("got %v %q %v, want an empty binary message", typ, p, err)
-		}
-	}
-	_ = ws.CloseNow()
-	select {
-	case <-stopped:
-	case <-ctx.Done():
-		t.Fatal("still writing to a closed socket")
 	}
 }

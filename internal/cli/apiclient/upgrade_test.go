@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -99,5 +100,48 @@ func TestUpgrade(t *testing.T) {
 	_, err = c.Upgrade(ctx, "/echo?cmd=printenv", "dock-echo")
 	if output.ExitCodeOf(err) != output.ExitUnreachable || !strings.Contains(err.Error(), "refused") || strings.Contains(err.Error(), "printenv") {
 		t.Errorf("a stopped server: %v", err)
+	}
+}
+
+// TestKeepOpen: a quiet session sends empty messages until it ends, also
+// while the server's own writes are held up.
+func TestKeepOpen(t *testing.T) {
+	got := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OnPingReceived: func(context.Context, []byte) bool {
+			t.Error("a ping: its pong can't pass writes that are held up")
+			return false
+		}})
+		if err != nil {
+			got <- err
+			return
+		}
+		go func() { _ = ws.Write(r.Context(), websocket.MessageBinary, make([]byte, 64<<20)) }()
+		for range 3 {
+			typ, p, err := ws.Read(r.Context())
+			if err == nil && (typ != websocket.MessageBinary || len(p) != 0) {
+				err = fmt.Errorf("got %v %q, want an empty binary message", typ, p)
+			}
+			if err != nil {
+				got <- err
+				return
+			}
+		}
+		got <- nil
+		_ = ws.CloseNow()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, srv.URL, nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	keepOpen(ctx, ws, time.Millisecond)
+	if err := <-got; err != nil || ctx.Err() != nil {
+		t.Fatalf("messages: %v, after the session ended: %v", err, ctx.Err())
 	}
 }
