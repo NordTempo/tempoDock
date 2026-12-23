@@ -41,7 +41,7 @@ project. A disconnected service builds no more pull requests.
 | Kind and server | Always non-production, on the servers the organization chose for `previews` (`dock org environment set previews`), or without a choice on the project's non-production server. A server that only accepts production never runs one |
 | Services and settings | The base's, like [`dock env clone`](environments.md#clone-an-environment) |
 | Code | Services with previews on that deploy the pull request's repository and branch build its head commit. Other services run the base's current image |
-| Addresses | Each service with a domain in the base gets a generated one, `web-shop-pr-12.<base domain>` |
+| Addresses | Each service with a domain in the base gets a generated one, `web-shop-pr-12.<base domain>`, with the [paths](domains.md#paths) its domains have, to the preview's services |
 | Volumes | New, and empty unless the service's data setting copies its base's ([below](#data-in-previews)). Never backed up, and removed when the preview closes |
 | Variables | See below |
 | Domains, backups, releases | Its own; nothing of the base's |

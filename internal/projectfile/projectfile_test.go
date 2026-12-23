@@ -5,6 +5,23 @@ import (
 	"testing"
 )
 
+// A path of a domain is a domain with a path.
+func TestParseDomainPaths(t *testing.T) {
+	const head = "version = 1\n[[environments]]\nname = \"production\"\n[[environments.services]]\nname = \"api\"\ndomains = "
+	const path = `hostname = "shop.example.com", path = "/api"`
+	for domains, want := range map[string]string{
+		"[{ " + path + ", strip_prefix = true }, { hostname = \"shop.example.com\" }]": "",
+		"[{ " + path + " }, { " + path + " }]":                                         "shop.example.com/api of",
+		"[{ " + path + ", redirect_to = \"example.com\" }]":                            "can't also be",
+		"[{ " + path + ", generated = true }]":                                         "can't also be",
+		"[{ hostname = \"shop.example.com\", strip_prefix = true }]":                   "without a path",
+	} {
+		if _, err := Parse([]byte(head + domains)); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v, want %q", domains, err, want)
+		}
+	}
+}
+
 // Jobs parse from TOML and JSON, and their structure is checked.
 func TestParseJobs(t *testing.T) {
 	const head = "version = 1\n[[environments]]\nname = \"production\"\n[[environments.services]]\nname = \"web\"\n"

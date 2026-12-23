@@ -8308,8 +8308,14 @@
           "hostname": {
             "type": "string"
           },
+          "path": {
+            "type": "string"
+          },
           "redirect_to": {
             "type": "string"
+          },
+          "strip_prefix": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8420,6 +8426,9 @@
           },
           "service": {
             "type": "string"
+          },
+          "strip_prefix": {
+            "type": "boolean"
           }
         },
         "required": [

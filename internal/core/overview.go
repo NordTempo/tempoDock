@@ -438,7 +438,7 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 	}
 	out := make(map[int64]map[string][]string, len(envs))
 	for _, env := range envs {
-		found, err := c.findLinks(services[env], domains[env], variables[env])
+		found, err := c.findLinks(services[env], domains[env], nil, variables[env])
 		if err != nil {
 			return nil, err
 		}

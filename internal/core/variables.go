@@ -97,14 +97,18 @@ func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitype
 	if err != nil {
 		return nil, err
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, es.project.ID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := c.store.ListVariables(ctx, es.env.ID)
 	if err != nil {
 		return nil, err
 	}
-	return c.findLinks(svcs, domains, rows)
+	return c.findLinks(svcs, domains, paths, rows)
 }
 
-func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, rows []store.Variable) ([]apitypes.ServiceLink, error) {
+func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, paths []store.ListProjectDomainPathsRow, rows []store.Variable) ([]apitypes.ServiceLink, error) {
 	names, hosts := map[int64]string{}, map[string]string{}
 	for _, s := range svcs {
 		if s.ArchivedAt == nil {
@@ -114,6 +118,11 @@ func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, rows []st
 	for _, d := range domains {
 		if name, ok := names[d.ServiceID]; ok {
 			hosts[d.Hostname] = name
+		}
+	}
+	for _, p := range paths {
+		if name, ok := names[p.ServiceID]; ok {
+			hosts[p.Hostname+p.Path] = name
 		}
 	}
 	vars := make([]links.Variable, 0, len(rows))

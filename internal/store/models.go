@@ -1461,13 +1461,14 @@ type SsoReseal struct {
 }
 
 type StagedDomain struct {
-	ID         int64
-	ServiceID  int64
-	Hostname   string
-	Action     string
-	Generated  bool
-	RedirectTo string
-	CreatedAt  time.Time
+	ID          int64
+	ServiceID   int64
+	Hostname    string
+	Action      string
+	Generated   bool
+	RedirectTo  string
+	CreatedAt   time.Time
+	StripPrefix bool
 }
 
 type StatusComponent struct {

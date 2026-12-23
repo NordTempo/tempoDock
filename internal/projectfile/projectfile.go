@@ -121,14 +121,18 @@ func Check(f apitypes.ProjectExport) error {
 			generated := 0
 			for _, d := range s.Domains {
 				switch {
+				case d.Path != "" && (d.Generated || d.RedirectTo != ""):
+					return fmt.Errorf("%s%s of %s can't also be generated or a redirect; those are for a whole domain", d.Hostname, d.Path, where)
+				case d.StripPrefix && d.Path == "":
+					return fmt.Errorf("domain %s of %s has strip_prefix without a path", d.Hostname, where)
 				case d.Generated:
 					generated++
 				case d.Hostname == "":
 					return fmt.Errorf("a domain of %s has no hostname; write generated = true for a generated one", where)
-				case hosts[d.Hostname]:
-					return fmt.Errorf("domain %s of %s is in the file twice", d.Hostname, where)
+				case hosts[d.Hostname+d.Path]:
+					return fmt.Errorf("domain %s of %s is in the file twice", d.Hostname+d.Path, where)
 				}
-				hosts[d.Hostname] = true
+				hosts[d.Hostname+d.Path] = true
 			}
 			if generated > 1 {
 				return fmt.Errorf("%s has %d generated domains; a service gets one", where, generated)

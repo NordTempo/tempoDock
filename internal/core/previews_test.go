@@ -177,6 +177,27 @@ func prBody(ev prEvent) []byte {
 // the listed literal is copied. One comment says where it is, edited as
 // it changes; replays and stale events change nothing; closing archives
 // it and frees its volumes and hostname.
+// A preview's address has the paths its base's domains have, to the
+// preview's own services.
+func TestPreviewPaths(t *testing.T) {
+	h, _, _, appHook := previewHarness(t)
+	staging := func(name string) ServiceRef { return ServiceRef{"shop", "staging", name} }
+	if _, err := h.c.AddDomain(h.ctx, testSystem, staging("web"), apitypes.AddDomainRequest{Hostname: pathHost}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPath(h.ctx, testSystem, staging("api"), apitypes.SetPathRequest{Hostname: pathHost, Path: "/api", StripPrefix: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	host := h.generatedHost(ServiceRef{"shop", "pr-7", "web"})
+	ps, err := h.c.ListPaths(h.ctx, testSystem, ServiceRef{"shop", "pr-7", "api"})
+	if err != nil || len(ps) != 1 || ps[0].Hostname != host || ps[0].Path != "/api" || !ps[0].StripPrefix {
+		t.Fatalf("the preview's api has %+v on %s, %v", ps, host, err)
+	}
+}
+
 func TestPreviewLifecycle(t *testing.T) {
 	h, gh, pc, appHook := previewHarness(t)
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)

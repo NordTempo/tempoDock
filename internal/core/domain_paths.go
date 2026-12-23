@@ -377,3 +377,116 @@ func (b routeBuilder) path(p pathRow, tunnelOnly bool) node.Route {
 	b.count(&r, d.Hostname, p.owner.ServiceID, d)
 	return r
 }
+
+// planPaths plans the paths services of a file get, once the file's
+// domains are planned: the file decides, so one that goes to another
+// service is moved.
+func (ep *envPlan) planPaths(line func(*[]apitypes.PlanChange, apitypes.PlanChange), services []apitypes.ServiceExport, le *liveEnv, pr pruning) error {
+	takes, freed := map[string]bool{}, map[string]bool{}
+	for name, ls := range le.svcs {
+		for _, d := range ls.domains {
+			_, wild := wildcardParent(d.Hostname)
+			takes[d.Hostname] = d.RedirectTo == "" && !wild && !slices.Contains(ep.archive, name)
+		}
+	}
+	for _, ls := range le.svcs {
+		for host, d := range ls.stagedDomains {
+			takes[host] = d.Action == "add" && d.RedirectTo == ""
+		}
+	}
+	for _, d := range ep.domains {
+		freed[d.host] = freed[d.host] || d.remove
+		takes[d.host] = d.cancel || !d.remove && d.redirect == ""
+	}
+	for _, d := range ep.domains {
+		if !d.remove && !d.cancel && d.redirect == "" {
+			takes[d.host] = true
+		}
+	}
+	live := map[string]store.ListProjectDomainPathsRow{}
+	for _, r := range le.paths {
+		if !freed[r.Hostname] {
+			live[r.Hostname+r.Path] = r
+		}
+	}
+	stage := func(d domainStage, change apitypes.PlanChange) {
+		change.Service, change.Kind, change.Name = d.service, apitypes.PlanDomain, d.host
+		line(&ep.changes, change)
+		ep.domains = append(ep.domains, d)
+		if !d.cancel {
+			ep.staged++
+		}
+	}
+	prefix := func(strip bool) string {
+		if strip {
+			return "without the path in front"
+		}
+		return "with the path in front"
+	}
+
+	inFile, planned := map[string]bool{}, map[string]bool{}
+	for _, fs := range services {
+		ls := le.svcs[fs.Name]
+		planned[fs.Name] = ls != nil
+		for _, d := range fs.Domains {
+			if d.Path == "" {
+				continue
+			}
+			host, err := normalizeDomain(d.Hostname)
+			if err != nil {
+				return invalid("service %s: %v", fs.Name, err)
+			}
+			path, err := node.NormalizePath(d.Path)
+			if err != nil {
+				return invalid("service %s: %v", fs.Name, err)
+			}
+			address := host + path
+			if inFile[address] {
+				return invalid("%s goes to two services in the file", address)
+			}
+			inFile[address] = true
+			for other, o := range le.svcs {
+				if s := o.stagedDomains[address]; other != fs.Name && s.Action == "add" {
+					stage(domainStage{service: other, host: address, cancel: true}, apitypes.PlanChange{Action: apitypes.ChangeUpdate, Note: "drops its staged change"})
+				}
+			}
+			var staged store.ListEnvironmentStagedDomainsRow
+			if ls != nil {
+				staged = ls.stagedDomains[address]
+			}
+			r, isLive := live[address]
+			set := domainStage{service: fs.Name, host: address, strip: d.StripPrefix}
+			switch {
+			case ls == nil && le.archived[fs.Name]:
+			case !takes[host]:
+				line(&ep.manual, apitypes.PlanChange{Service: fs.Name, Kind: apitypes.PlanDomain, Action: apitypes.ChangeAdd, Name: address,
+					Note: fmt.Sprintf("%s isn't a domain here that takes paths; add it to a service first", host)})
+			case isLive && r.ServiceName == fs.Name && r.StripPrefix == d.StripPrefix:
+				if staged.ID != 0 {
+					stage(domainStage{service: fs.Name, host: address, cancel: true}, apitypes.PlanChange{Action: apitypes.ChangeUpdate, Note: "drops its staged change"})
+				}
+			case isLive && r.ServiceName == fs.Name:
+				stage(set, apitypes.PlanChange{Action: apitypes.ChangeUpdate, Old: prefix(r.StripPrefix), New: prefix(d.StripPrefix)})
+			case isLive:
+				stage(set, apitypes.PlanChange{Action: apitypes.ChangeAdd, New: prefix(d.StripPrefix), Note: "goes to " + r.ServiceName + " now"})
+			default:
+				stage(set, apitypes.PlanChange{Action: apitypes.ChangeAdd, New: prefix(d.StripPrefix)})
+			}
+		}
+	}
+	for _, r := range le.paths {
+		address := r.Hostname + r.Path
+		if _, ok := live[address]; !ok || inFile[address] || !planned[r.ServiceName] {
+			continue
+		}
+		switch staged := le.svcs[r.ServiceName].stagedDomains[address]; {
+		case pr.items && staged.Action == "remove":
+		case pr.items:
+			stage(domainStage{service: r.ServiceName, host: address, remove: true}, apitypes.PlanChange{Action: apitypes.ChangeRemove})
+		case pr.compose:
+		default:
+			line(&ep.kept, apitypes.PlanChange{Service: r.ServiceName, Kind: apitypes.PlanDomain, Action: apitypes.ChangeRemove, Name: address, Note: pr.keptNote("removes")})
+		}
+	}
+	return nil
+}

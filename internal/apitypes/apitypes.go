@@ -793,13 +793,15 @@ type ServiceStaging struct {
 }
 
 // DomainStaging is a staged domain addition or removal. A generated domain
-// to add has no hostname yet.
+// to add has no hostname yet; a path of a domain is a hostname with a path,
+// shop.example.com/api.
 type DomainStaging struct {
-	Service    string       `json:"service"`
-	Hostname   string       `json:"hostname,omitempty"`
-	Action     ChangeAction `json:"action" enum:"add,remove"`
-	Generated  bool         `json:"generated,omitempty"`
-	RedirectTo string       `json:"redirect_to,omitempty"`
+	Service     string       `json:"service"`
+	Hostname    string       `json:"hostname,omitempty"`
+	Action      ChangeAction `json:"action" enum:"add,remove"`
+	Generated   bool         `json:"generated,omitempty"`
+	RedirectTo  string       `json:"redirect_to,omitempty"`
+	StripPrefix bool         `json:"strip_prefix,omitempty"`
 }
 
 // DiscardChangesRequest picks staged changes to discard. Without any

@@ -622,10 +622,26 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 
 func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, domains []store.ListEnvironmentStagedDomainsRow, out *apitypes.AppliedChanges) int {
 	n := 0
+	// A path needs its domain, so it comes after new ones and goes before.
+	turn := func(d store.ListEnvironmentStagedDomainsRow) int {
+		switch path := strings.Contains(d.Hostname, "/"); {
+		case path && d.Action == "remove":
+			return 0
+		case path:
+			return 2
+		}
+		return 1
+	}
+	slices.SortStableFunc(domains, func(x, y store.ListEnvironmentStagedDomainsRow) int { return cmp.Compare(turn(x), turn(y)) })
 	for _, d := range domains {
 		ref := ServiceRef{es.project.Name, es.env.Name, d.ServiceName}
+		host, path, isPath := strings.Cut(d.Hostname, "/")
 		var err error
 		switch {
+		case isPath && d.Action == "remove":
+			err = c.RemovePath(ctx, a, ref, host, path)
+		case isPath:
+			_, err = c.SetPath(ctx, a, ref, apitypes.SetPathRequest{Hostname: host, Path: path, StripPrefix: d.StripPrefix, Move: true})
 		case d.Action == "remove":
 			err = c.RemoveDomain(ctx, a, ref, d.Hostname)
 		case d.Generated:
@@ -727,7 +743,7 @@ func (c *Core) stagedChanges(ctx context.Context, q *store.Queries, es envScope,
 	}
 	for _, d := range domains {
 		out.Domains = append(out.Domains, apitypes.DomainStaging{
-			Service: d.ServiceName, Hostname: d.Hostname, Action: apitypes.ChangeAction(d.Action), Generated: d.Generated, RedirectTo: d.RedirectTo,
+			Service: d.ServiceName, Hostname: d.Hostname, Action: apitypes.ChangeAction(d.Action), Generated: d.Generated, RedirectTo: d.RedirectTo, StripPrefix: d.StripPrefix,
 		})
 	}
 	out.Count = len(out.Variables) + len(out.Settings) + len(out.Volumes) + len(out.Services) + len(out.Domains)

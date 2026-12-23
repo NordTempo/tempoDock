@@ -17,10 +17,11 @@ DELETE FROM variables WHERE environment_id = +sqlc.arg(environment_id)
 DELETE FROM volumes WHERE service_id = +? AND pending = 1;
 
 -- name: InsertStagedDomain :exec
--- Stages a domain change; staging the same hostname again replaces it.
-INSERT INTO staged_domains (service_id, hostname, action, generated, redirect_to) VALUES (?, ?, ?, ?, ?)
+-- Stages a domain change, of a path of one as shop.example.com/api;
+-- staging the same hostname again replaces it.
+INSERT INTO staged_domains (service_id, hostname, action, generated, redirect_to, strip_prefix) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, hostname) DO UPDATE SET action = excluded.action, generated = excluded.generated,
-    redirect_to = excluded.redirect_to;
+    redirect_to = excluded.redirect_to, strip_prefix = excluded.strip_prefix;
 
 -- name: ListEnvironmentStagedDomains :many
 -- An environment's staged domain changes, by service name and hostname.

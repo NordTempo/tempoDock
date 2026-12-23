@@ -380,6 +380,8 @@ type liveEnv struct {
 	hostFree func(host string) error
 
 	drains map[string]store.LogDrain
+
+	paths []store.ListProjectDomainPathsRow
 }
 
 type liveSvc struct {
@@ -477,6 +479,12 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 			ls.stagedDomains[d.Hostname] = d
 		}
 	}
+	if le.paths, err = q.ListProjectDomainPaths(ctx, e.ProjectID); err != nil {
+		return nil, err
+	}
+	le.paths = slices.DeleteFunc(le.paths, func(r store.ListProjectDomainPathsRow) bool {
+		return r.EnvironmentID != e.ID || byID[r.DomainServiceID] == nil
+	})
 	drains, err := q.ListLogDrains(ctx, e.ID)
 	if err != nil {
 		return nil, err
@@ -552,6 +560,7 @@ type volAdd struct{ service, name, mount string }
 type domainStage struct {
 	service, host, redirect string
 	generated, remove       bool
+	strip                   bool
 	cancel                  bool
 }
 
@@ -661,7 +670,10 @@ func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, valu
 			line(&ep.kept, ch)
 		}
 	}
-	return ep, ep.planTakenHosts(a, le)
+	if err := ep.planTakenHosts(a, le); err != nil {
+		return ep, err
+	}
+	return ep, ep.planPaths(line, fe.Services, le, pr)
 }
 
 func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apitypes.PlanChange), fs apitypes.ServiceExport, le *liveEnv, given map[string]string, pr pruning) error {
@@ -1008,6 +1020,9 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 	inFile := map[string]bool{}
 	wantGen := false
 	for _, d := range fs.Domains {
+		if d.Path != "" {
+			continue
+		}
 		if d.Generated {
 			wantGen = true
 			if d.Hostname != "" {
@@ -1274,7 +1289,7 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 			action = "remove"
 		}
 		if err := q.InsertStagedDomain(ctx, store.InsertStagedDomainParams{
-			ServiceID: s.ID, Hostname: d.host, Action: action, Generated: d.generated, RedirectTo: d.redirect,
+			ServiceID: s.ID, Hostname: d.host, Action: action, Generated: d.generated, RedirectTo: d.redirect, StripPrefix: d.strip,
 		}); err != nil {
 			return err
 		}

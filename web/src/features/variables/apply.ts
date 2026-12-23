@@ -29,7 +29,8 @@ export const nextRelease = (s: ServiceView) =>
 
 /**
  * A staged domain in words: "shop.example.com", "domain (generated)" for
- * one still to be generated, with "redirects to X" for a redirect.
+ * one still to be generated, with "redirects to X" for a redirect and
+ * "without the path in front" for a path whose service doesn't get it.
  */
 export const stagedDomain = (d: DomainStaging) =>
-  `${d.generated || !d.hostname ? "domain (generated)" : `domain ${d.hostname}`}${d.redirect_to ? ` redirects to ${d.redirect_to}` : ""}`;
+  `${d.generated || !d.hostname ? "domain (generated)" : `domain ${d.hostname}`}${d.redirect_to ? ` redirects to ${d.redirect_to}` : ""}${d.strip_prefix ? " without the path in front" : ""}`;

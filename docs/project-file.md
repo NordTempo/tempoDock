@@ -60,7 +60,7 @@ project = "shop"
 | `values` | service | Variables with their value in the file: literals and references |
 | `depends_on` | service | Services of the same environment that start first when an apply creates them. Not stored |
 | `volumes` | service | `{ name, mount_path }` |
-| `domains` | service | `{ hostname }`, `{ hostname, redirect_to }` or `{ generated = true }` (any generated domain of the service matches) |
+| `domains` | service | `{ hostname }`, `{ hostname, redirect_to }` or `{ generated = true }` (any generated domain of the service matches). `{ hostname, path, strip_prefix }` is a [path](guide/domains.md#paths) of another service's domain in the same environment that goes to this one; the file decides, so a path that goes elsewhere is moved |
 | `git` | service | `{ repository, provider, host, branch, directory, statuses, watch }`: `owner/repo` on GitHub, else the repository's address and `provider` (`gitlab` or `gitea`), plus `host` for a host served under a path; `watch` lists the [watch paths](guide/git-push.md#monorepos-watch-paths); compared, connected with `dock git connect` |
 | `jobs` | service | `{ name, schedule, command, timezone, timeout_seconds, overlap, concurrency, enabled }`: scheduled jobs, set at once rather than staged, like `dock job set`. A service the apply creates gets them once it exists (with `--deploy`, or by applying again). Jobs the file leaves out are kept, and removed with `--prune`; a service's dock.toml jobs are never changed by a file |
 | `stopped` | service | `true` for a service stopped on purpose. Compared, but stopping and starting act at once: the plan names `dock service stop` / `start` |

@@ -75,20 +75,22 @@ func (q *Queries) DeleteStagedService(ctx context.Context, id int64) error {
 }
 
 const insertStagedDomain = `-- name: InsertStagedDomain :exec
-INSERT INTO staged_domains (service_id, hostname, action, generated, redirect_to) VALUES (?, ?, ?, ?, ?)
+INSERT INTO staged_domains (service_id, hostname, action, generated, redirect_to, strip_prefix) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, hostname) DO UPDATE SET action = excluded.action, generated = excluded.generated,
-    redirect_to = excluded.redirect_to
+    redirect_to = excluded.redirect_to, strip_prefix = excluded.strip_prefix
 `
 
 type InsertStagedDomainParams struct {
-	ServiceID  int64
-	Hostname   string
-	Action     string
-	Generated  bool
-	RedirectTo string
+	ServiceID   int64
+	Hostname    string
+	Action      string
+	Generated   bool
+	RedirectTo  string
+	StripPrefix bool
 }
 
-// Stages a domain change; staging the same hostname again replaces it.
+// Stages a domain change, of a path of one as shop.example.com/api;
+// staging the same hostname again replaces it.
 func (q *Queries) InsertStagedDomain(ctx context.Context, arg InsertStagedDomainParams) error {
 	_, err := q.db.ExecContext(ctx, insertStagedDomain,
 		arg.ServiceID,
@@ -96,6 +98,7 @@ func (q *Queries) InsertStagedDomain(ctx context.Context, arg InsertStagedDomain
 		arg.Action,
 		arg.Generated,
 		arg.RedirectTo,
+		arg.StripPrefix,
 	)
 	return err
 }
@@ -155,7 +158,7 @@ func (q *Queries) ListEnvironmentGitConnections(ctx context.Context, environment
 }
 
 const listEnvironmentStagedDomains = `-- name: ListEnvironmentStagedDomains :many
-SELECT staged_domains.id, staged_domains.service_id, staged_domains.hostname, staged_domains."action", staged_domains."generated", staged_domains.redirect_to, staged_domains.created_at, services.name AS service_name FROM staged_domains
+SELECT staged_domains.id, staged_domains.service_id, staged_domains.hostname, staged_domains."action", staged_domains."generated", staged_domains.redirect_to, staged_domains.created_at, staged_domains.strip_prefix, services.name AS service_name FROM staged_domains
 JOIN services ON services.id = staged_domains.service_id
 WHERE services.environment_id = +?
 ORDER BY services.name, staged_domains.hostname
@@ -169,6 +172,7 @@ type ListEnvironmentStagedDomainsRow struct {
 	Generated   bool
 	RedirectTo  string
 	CreatedAt   time.Time
+	StripPrefix bool
 	ServiceName string
 }
 
@@ -190,6 +194,7 @@ func (q *Queries) ListEnvironmentStagedDomains(ctx context.Context, environmentI
 			&i.Generated,
 			&i.RedirectTo,
 			&i.CreatedAt,
+			&i.StripPrefix,
 			&i.ServiceName,
 		); err != nil {
 			return nil, err
