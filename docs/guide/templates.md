@@ -26,6 +26,10 @@ for a project of its own. Pick the app, fill in its inputs, Create.
 - It waits for the first deploys (`-d` doesn't). Other staged changes in
   the environment stay staged.
 
+An app that publishes no image, such as Doop, is built from its public
+GitHub repository on your server, at the version the template names. The
+first deploy takes a few minutes longer; `show` says `builds owner/repo@v1.2.3`.
+
 ## Afterwards
 
 The services are ordinary: change settings, variables and volumes, roll
@@ -34,6 +38,15 @@ admins reveal them on the Variables tab. The service page says which
 template made it (`dock service show`), and a newer template never changes
 it. Each template's notes say what to do first, such as creating the
 admin account.
+
+An app built from its repository is connected to it like any
+[repository source](git-push.md), with no webhook set up, so a new
+version deploys only when you ask:
+
+```sh
+dock git connect doop-design/doop --branch v0.20.0 -s doop -e production
+dock git deploy -s doop -e production
+```
 
 Apps whose first visitor becomes the admin, that come with a default
 password, or that have no sign-in of their own start behind your Dock
@@ -72,7 +85,16 @@ jobs and the references between the services are kept, a service
 deploys after those it references, parts named after the main service
 (`shop-db`) lose its name (`db`), and database templates stay templates. Variables that aren't references become inputs
 the form asks for: a template never carries a value someone set. Services
-that build from source can't be in one; deploy them from an image first.
+that build from source aren't saved this way: deploy them from an image
+first, or write the service in a template file with a public GitHub
+repository and the commit to build:
+
+```toml
+[[services]]
+  name = "app"
+  git = { repository = "acme/shop", branch = "v1.4.0" }
+  commit = "<the tag's full 40-character commit>"
+```
 
 ## For agents
 

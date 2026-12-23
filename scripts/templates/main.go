@@ -2,15 +2,16 @@
 // (internal/apptemplates/catalog, ADR 0083) and of the database templates
 // (internal/core/dbtemplates/dbtemplates.go, ADR 0019).
 //
-//	go run ./scripts/templates pin [name...]   pin each image's tag to its current digest
+//	go run ./scripts/templates pin [name...]   pin each image's tag to its current digest, and each git tag to its commit
 //	go run ./scripts/templates pin-db          the same for the database templates
-//	go run ./scripts/templates bump [name...]  move each image to the newest tag on its track, then pin
+//	go run ./scripts/templates bump [name...]  move each image and git tag to the newest on its track, then pin
 //	go run ./scripts/templates tags IMAGE      list an image's tags, to choose a track
 //
 // An image is pinned as repo:tag@sha256:<index digest>, and the index must
-// have linux/amd64 and linux/arm64. A file whose image changes gets its
-// revision raised. It edits the image and revision lines in place, so the
-// rest of a file keeps its layout. Run it by hand before a release, then
+// have linux/amd64 and linux/arm64. A service that builds a GitHub
+// repository names its tag as git's branch and that tag's commit. A file
+// whose image or commit changes gets its revision raised. It edits those
+// lines in place, so the rest of a file keeps its layout. Run it by hand before a release, then
 // e2e/templates.sh for the templates it changed. A database template's
 // tag is its line (17-alpine), never bumped here: a running Dock follows
 // it (ADR 0074, amendment 2026-11-25), and the pin is where it starts.
@@ -24,9 +25,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -92,6 +95,8 @@ func main() {
 
 var (
 	imageLine    = regexp.MustCompile(`(?m)^(\s*image\s*=\s*")([^"]+)(")`)
+	gitLine      = regexp.MustCompile(`^\s*git\s*=\s*\{.*\brepository\s*=\s*"([^"]+)".*\bbranch\s*=\s*"([^"]+)"`)
+	commitLine   = regexp.MustCompile(`^\s*commit\s*=\s*"([^"]*)"`)
 	trackLine    = regexp.MustCompile(`^\s*track\s*=\s*["']([^"']+)["']`)
 	revisionLine = regexp.MustCompile(`(?m)^revision\s*=\s*(\d+)`)
 )
@@ -128,22 +133,30 @@ func update(ctx context.Context, path string, bump bool) (bool, error) {
 	lines := strings.Split(string(b), "\n")
 	changed := false
 	for i, line := range lines {
+		if m := gitLine.FindStringSubmatchIndex(line); m != nil {
+			repo, tag := line[m[2]:m[3]], line[m[4]:m[5]]
+			_, track := below(lines, i, trackLine)
+			at, commit := below(lines, i, commitLine)
+			if at < 0 {
+				return false, fmt.Errorf("%s: no commit line below git", repo)
+			}
+			next, sha, err := resolveGit(ctx, repo, tag, track, bump)
+			if err != nil {
+				return false, fmt.Errorf("%s: %w", repo, err)
+			}
+			if next != tag || sha != commit {
+				lines[i] = line[:m[4]] + next + line[m[5]:]
+				lines[at] = strings.Replace(lines[at], `"`+commit+`"`, `"`+sha+`"`, 1)
+				changed = true
+			}
+			continue
+		}
 		m := imageLine.FindStringSubmatchIndex(line)
 		if m == nil {
 			continue
 		}
 		cur := line[m[4]:m[5]]
-		track := ""
-
-		for _, next := range lines[i+1:] {
-			if strings.Contains(next, "[[services]]") {
-				break
-			}
-			if t := trackLine.FindStringSubmatch(next); t != nil {
-				track = t[1]
-				break
-			}
-		}
+		_, track := below(lines, i, trackLine)
 		next, err := resolve(ctx, cur, track, bump)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", cur, err)
@@ -164,6 +177,54 @@ func update(ctx context.Context, path string, bump bool) (bool, error) {
 	return true, os.WriteFile(path, []byte(out), 0o644)
 }
 
+func below(lines []string, i int, re *regexp.Regexp) (int, string) {
+	for j := i + 1; j < len(lines) && !strings.Contains(lines[j], "[[services]]"); j++ {
+		if m := re.FindStringSubmatch(lines[j]); m != nil {
+			return j, m[1]
+		}
+	}
+	return -1, ""
+}
+
+func newest(tags []string, track string) (string, error) {
+	if track == "" {
+		return "", errors.New("no track to bump along")
+	}
+	re, err := regexp.Compile(track)
+	if err != nil {
+		return "", fmt.Errorf("track: %w", err)
+	}
+	on := slices.DeleteFunc(slices.Clone(tags), func(t string) bool { return !re.MatchString(t) })
+	if len(on) == 0 {
+		return "", fmt.Errorf("no tag matches %s", track)
+	}
+	return slices.MaxFunc(on, compareVersions), nil
+}
+
+func resolveGit(ctx context.Context, repo, tag, track string, bump bool) (string, string, error) {
+	out, err := exec.CommandContext(ctx, "git", "ls-remote", "--tags", "https://github.com/"+repo).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("git ls-remote: %w", err)
+	}
+	commits := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		sha, ref, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		name, peeled := strings.CutSuffix(strings.TrimPrefix(ref, "refs/tags/"), "^{}")
+		if _, ok := commits[name]; !ok || peeled {
+			commits[name] = sha
+		}
+	}
+	if bump {
+		if tag, err = newest(slices.Collect(maps.Keys(commits)), track); err != nil {
+			return "", "", err
+		}
+	}
+	if commits[tag] == "" {
+		return "", "", fmt.Errorf("no tag %s", tag)
+	}
+	return tag, commits[tag], nil
+}
+
 func resolve(ctx context.Context, ref, track string, bump bool) (string, error) {
 	name, _, _ := strings.Cut(ref, "@")
 	repo, tag := name, "latest"
@@ -173,28 +234,13 @@ func resolve(ctx context.Context, ref, track string, bump bool) (string, error) 
 	host, path := registryOf(repo)
 	r := &registry{host: host, repo: path}
 	if bump {
-		if track == "" {
-			return "", errors.New("no track to bump along")
-		}
-		re, err := regexp.Compile(track)
-		if err != nil {
-			return "", fmt.Errorf("track: %w", err)
-		}
 		tags, err := r.tags(ctx)
 		if err != nil {
 			return "", err
 		}
-		var on []string
-		for _, t := range tags {
-			if re.MatchString(t) {
-				on = append(on, t)
-			}
+		if tag, err = newest(tags, track); err != nil {
+			return "", err
 		}
-		if len(on) == 0 {
-			return "", fmt.Errorf("no tag matches %s", track)
-		}
-		slices.SortFunc(on, compareVersions)
-		tag = on[len(on)-1]
 	}
 	digest, err := r.index(ctx, tag)
 	if err != nil {

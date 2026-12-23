@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/apptemplates"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/repohost"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -172,14 +174,21 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		ep, err := c.planEnv(a, fe, le, values, pruning{})
 
 		ep.kept = nil
-		for _, m := range ep.manual {
+		manual := ep.manual
+		ep.manual = nil
+		for _, m := range manual {
 
 			switch {
+			case m.Kind == apitypes.PlanGit:
+				m.Note = ""
+				ep.changes = append(ep.changes, m)
+				continue
 			case m.Kind == apitypes.PlanDomain && m.Name == "":
 				return nil, ep, invalid("%s's server has no base domain to generate a hostname for %s from; give it a hostname (--domain app.example.com, with an A record to the server), or give the server a base domain with wildcard DNS for every app (`dock server update <server> --base-domain apps.example.com`)", es, ex.Main)
 			case m.Kind == apitypes.PlanDomain:
 				return nil, ep, errf(apitypes.CodeHostnameTaken, "%s; give %s another hostname with --domain", strings.TrimSuffix(m.Note, "; use another hostname"), ex.Main)
 			}
+			ep.manual = append(ep.manual, m)
 		}
 		return le, ep, err
 	}
@@ -258,13 +267,26 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	c.applyStagedDomains(ctx, a, es, domains, &applied)
 	out.Failed = append(out.Failed, applied.Failed...)
 
-	rels, failed := c.deployInOrder(ctx, a, es, created, deps, !req.Detach)
+	for _, s := range ex.Services {
+		if s.Git == nil {
+			continue
+		}
+		i := slices.IndexFunc(created, func(c store.Service) bool { return c.Name == s.Name })
+		if _, err := c.connectGit(ctx, a, svcScope{es, created[i]}, apitypes.GitConnectRequest{
+			Mode: apitypes.GitModeWebhook, Repo: s.Git.Repository, Branch: s.Git.Branch, Dir: s.Git.Directory, Watch: &s.Git.Watch,
+		}, nil); err != nil {
+			delete(ex.Commits, s.Name)
+			out.Failed = append(out.Failed, fmt.Sprintf("couldn't connect %s to %s: %v. Connect it with `dock git connect %s --branch %s -s %s -e %s`, then `dock git deploy`", s.Name, s.Git.Repository, err, s.Git.Repository, s.Git.Branch, s.Name, es.env.Name))
+		}
+	}
+
+	rels, failed := c.deployInOrder(ctx, a, es, created, deps, ex.Commits, !req.Detach)
 	out.Releases = append(out.Releases, rels...)
 	out.Failed = append(out.Failed, failed...)
 	return out, nil
 }
 
-func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []store.Service, deps map[string][]string, wait bool) ([]apitypes.Release, []string) {
+func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []store.Service, deps map[string][]string, commits map[string]string, wait bool) ([]apitypes.Release, []string) {
 	type result struct {
 		rels   []apitypes.Release
 		failed []string
@@ -283,7 +305,8 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 
 		finished := map[string]chan bool{}
 		for _, s := range firstDeployOrder(svcs, deps) {
-			if s.Image == "" && s.Template == "" {
+			sha := commits[s.Name]
+			if s.Image == "" && s.Template == "" && sha == "" {
 				continue
 			}
 			for _, d := range deps[s.Name] {
@@ -298,13 +321,23 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 			}
 			ss := svcScope{es, s}
 			ch := make(chan bool, 1)
-			rel, err := c.startRelease(c.ctx, a, ss, releaseSpec{source: apitypes.SourceImage, done: func(ok bool) { ch <- ok }})
+			var rel store.Release
+			var err error
+			done := func(ok bool) { ch <- ok }
+			from, retry := "", "dock deploy"
+			if sha != "" {
+				rel, err = c.deployCommit(c.ctx, a, ss, sha, done)
+				from, retry = "commit "+repohost.ShortSHA(sha), "dock git deploy --ref "+sha
+			} else {
+				rel, err = c.startRelease(c.ctx, a, ss, releaseSpec{source: apitypes.SourceImage, done: done})
+				from = "image " + rel.ImageRef
+			}
 			if err != nil {
-				r.failed = append(r.failed, fmt.Sprintf("couldn't deploy %s: %v. Deploy it once that's fixed: dock deploy -s %s -e %s", s.Name, err, s.Name, es.env.Name))
+				r.failed = append(r.failed, fmt.Sprintf("couldn't deploy %s: %v. Deploy it once that's fixed: %s -s %s -e %s", s.Name, err, retry, s.Name, es.env.Name))
 				continue
 			}
 			finished[s.Name] = ch
-			c.audit(c.ctx, a, "release.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("release %d from image %s", rel.Number, rel.ImageRef))
+			c.audit(c.ctx, a, "release.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("release %d from %s", rel.Number, from))
 			if rr, err := c.toRelease(c.ctx, ss, rel, false); err == nil {
 				r.rels = append(r.rels, rr)
 			}
@@ -319,4 +352,25 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 	case <-ctx.Done():
 		return nil, []string{"stopped waiting while the services deploy in order; follow them with `dock status -e " + es.env.Name + "`"}
 	}
+}
+
+func (c *Core) deployCommit(ctx context.Context, a Actor, ss svcScope, sha string, done func(ok bool)) (store.Release, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitFetchTimeout)
+	defer cancel()
+	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
+	if err != nil {
+		return store.Release{}, err
+	}
+	cred, err := c.gitCred(ctx, ss, conn)
+	if err != nil {
+		return store.Release{}, err
+	}
+	commit, err := c.hostOf(conn).Commit(ctx, conn.Repo, sha, cred)
+	if err != nil {
+		return store.Release{}, err
+	}
+	open := func() (io.ReadCloser, error) {
+		return c.hostOf(conn).Tarball(ctx, conn.Repo, commit.SHA, cred, conn.Dir)
+	}
+	return c.deploySource(ctx, a, ss, open, int64(c.cfg.MaxUploadMB)<<20, releaseSpec{commit: &commit, done: done})
 }

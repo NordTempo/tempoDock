@@ -116,6 +116,9 @@ save as the organization's own with ` + "`dock template save --file`" + `.`,
 					if sv.Template != "" {
 						what = string(sv.Template) + " template"
 					}
+					if sv.Source != "" {
+						what = "builds " + sv.Source
+					}
 					rows.Row("  "+name, what, memText(sv.MemoryMB))
 				}
 				_ = rows.Flush()

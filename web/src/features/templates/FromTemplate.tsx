@@ -459,7 +459,9 @@ export function FromTemplate({
                     {[
                       s.template
                         ? `${s.template} template`
-                        : shortImage(s.image ?? ""),
+                        : s.source
+                          ? `builds ${s.source}`
+                          : shortImage(s.image ?? ""),
                       s.port && `port ${s.port}`,
                       memText(s.memory_mb),
                       ...(s.volumes ?? []).map((p) => `volume ${p}`),

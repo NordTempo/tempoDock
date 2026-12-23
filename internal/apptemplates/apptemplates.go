@@ -55,13 +55,18 @@ type Template struct {
 }
 
 // Service is one service of a template: the project file's service, plus
-// what Dock generates for it and how its image is bumped.
+// what Dock generates for it and how its image or version is bumped.
 type Service struct {
 	apitypes.ServiceExport
+	// Commit is the full commit the first deploy builds, for a service
+	// with git: a public GitHub repository, whose branch is usually the
+	// release tag the commit is.
+	Commit string `toml:"commit,omitempty"`
 	// Generate are variables Dock fills once, by kind: password, hex:N,
 	// base64:N (N random bytes) or uuid.
 	Generate map[string]string `toml:"generate,omitempty,inline"`
-	// Track is the tag pattern scripts/templates bumps the image along.
+	// Track is the tag pattern scripts/templates bumps the image, or the
+	// git tag, along.
 	Track string `toml:"track,omitempty"`
 }
 
@@ -167,7 +172,11 @@ func Parse(b []byte) (Template, error) {
 	return t, t.check()
 }
 
-var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
+var (
+	nameRe   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	repoRe   = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`)
+	commitRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 func (t Template) check() error {
 	if !nameRe.MatchString(t.Name) {
@@ -200,12 +209,20 @@ func (t Template) check() error {
 	}
 	for _, s := range t.Services {
 		switch {
-		case s.Image == "" && s.Template == apitypes.TemplateNone:
-			return fmt.Errorf("service %s needs an image or a database template", s.Name)
+		case s.Git == nil && s.Commit != "":
+			return fmt.Errorf("service %s: commit is the version of a git repository, and it has no git", s.Name)
+		case s.Git == nil && s.Image == "" && s.Template == apitypes.TemplateNone:
+			return fmt.Errorf("service %s needs an image, a database template or a git repository to build", s.Name)
+		case s.Git != nil && (s.Image != "" || s.Template != apitypes.TemplateNone):
+			return fmt.Errorf("service %s builds its git repository, so it can't have an image or a database template too", s.Name)
+		case s.Git != nil && (!repoRe.MatchString(s.Git.Repository) || s.Git.Provider != "" || s.Git.Host != "" || s.Git.Statuses):
+			return fmt.Errorf("service %s: git is a public GitHub repository, as owner/name, without provider, host or statuses", s.Name)
+		case s.Git != nil && (s.Git.Branch == "" || !commitRe.MatchString(s.Commit)):
+			return fmt.Errorf("service %s: git needs a branch (or tag) and, next to it, commit: the full 40-character commit to build", s.Name)
 		case len(s.Domains) > 0:
 			return fmt.Errorf("service %s: domains come from the template's domain setting", s.Name)
-		case s.Git != nil || s.Stopped:
-			return fmt.Errorf("service %s: a template can't set git or stopped", s.Name)
+		case s.Stopped:
+			return fmt.Errorf("service %s: a template can't set stopped", s.Name)
 		case len(s.Variables) > 0:
 			return fmt.Errorf("service %s: secrets are inputs (kind secret) or generated, not variables", s.Name)
 		case s.Access != "" && s.Access != apitypes.AccessLogin:
@@ -279,6 +296,9 @@ func (t Template) Info() apitypes.AppTemplate {
 			Name: s.Name, Main: s.Name == t.Main, Image: s.Image, Template: s.Template, Port: s.Port, MemoryMB: s.MemoryMB,
 			Generated: slices.Sorted(maps.Keys(s.Generate)),
 		}
+		if s.Git != nil {
+			svc.Source = s.Git.Repository + "@" + s.Git.Branch
+		}
 		for _, v := range s.Volumes {
 			svc.Volumes = append(svc.Volumes, v.MountPath)
 		}
@@ -310,6 +330,8 @@ type Use struct {
 type Expanded struct {
 	Services []apitypes.ServiceExport
 	Values   []apitypes.VariableValue
+	// Commits are the commits the services with git build first, by name.
+	Commits map[string]string
 	// Main is the main service's name.
 	Main string
 }
@@ -347,7 +369,7 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 			return Expanded{}, fmt.Errorf("%s has no input %s; its inputs are %s", t.Title, k, t.inputKeys())
 		}
 	}
-	out := Expanded{Main: main, Services: make([]apitypes.ServiceExport, 0, len(t.Services))}
+	out := Expanded{Main: main, Commits: map[string]string{}, Services: make([]apitypes.ServiceExport, 0, len(t.Services))}
 	byLocal := map[string]int{}
 	for _, s := range t.Services {
 		fs := s.ServiceExport
@@ -355,6 +377,9 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 		fs.Values = map[string]string{}
 		for k, v := range s.Values {
 			fs.Values[k] = rename(v)
+		}
+		if s.Commit != "" {
+			out.Commits[fs.Name] = s.Commit
 		}
 		fs.DependsOn = nil
 		for _, d := range s.DependsOn {

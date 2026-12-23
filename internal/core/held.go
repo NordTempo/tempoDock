@@ -145,7 +145,7 @@ func (c *Core) replaySource(ctx context.Context, a Actor, _ string, raw json.Raw
 	}
 	path := filepath.Join(c.requestsDir(), filepath.Base(h.Upload))
 	open := func() (io.ReadCloser, error) { return os.Open(path) }
-	rel, err := c.deploySource(ctx, a, ss, open, int64(c.cfg.MaxUploadMB)<<20, nil)
+	rel, err := c.deploySource(ctx, a, ss, open, int64(c.cfg.MaxUploadMB)<<20, releaseSpec{})
 	if err != nil {
 		return nil, err
 	}
