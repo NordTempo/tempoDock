@@ -4,9 +4,9 @@ import "time"
 
 // Shells in a service's running container (`dock exec`, ADR 0111).
 
-// ExecProtocol is the Upgrade token of an exec session: `GET .../exec`
-// with `Connection: Upgrade` and `Upgrade: dock-exec`, then runframe
-// frames both ways, as for RunProtocol.
+// ExecProtocol is the WebSocket subprotocol of an exec session: `GET
+// .../exec`, whose binary messages carry runframe frames both ways, as
+// for RunProtocol.
 const ExecProtocol = "dock-exec"
 
 // ExecEnd is an exec session's Exit frame: the command's exit code, or

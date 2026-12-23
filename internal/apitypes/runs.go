@@ -4,9 +4,8 @@ import "time"
 
 // One-off commands in a service's active image (`dock run`, ADR 0048).
 
-// RunProtocol is the Upgrade token of a streamed command: `GET
-// .../run` with `Connection: Upgrade` and `Upgrade: dock-run`, then
-// runframe frames both ways.
+// RunProtocol is the WebSocket subprotocol of a streamed command: `GET
+// .../run`, whose binary messages carry runframe frames both ways.
 const RunProtocol = "dock-run"
 
 // RunVolumes is how a command gets its service's volumes.

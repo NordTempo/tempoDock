@@ -3,10 +3,10 @@ package apitypes
 // `dock connect` (ADR 0023): a local port tunnelled to a service's private
 // port. GET /projects/{p}/environments/{e}/services/{s}/connect checks
 // access and describes the target; each tunnelled TCP connection is one
-// GET .../services/{s}/tunnel with `Connection: Upgrade` and
-// `Upgrade: dock-tunnel`, answered with 101 and then raw bytes both ways.
+// GET .../services/{s}/tunnel as a WebSocket with the subprotocol
+// `dock-tunnel`, whose binary messages carry the raw bytes both ways.
 
-// TunnelProtocol is the Upgrade token of a tunnel request.
+// TunnelProtocol is the WebSocket subprotocol of a tunnel.
 const TunnelProtocol = "dock-tunnel"
 
 // TunnelsPerActor is the most tunnel connections one user or token may

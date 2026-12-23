@@ -1,7 +1,7 @@
 // Package runframe is the framing of a one-off command's streams (`dock
 // run`, ADR 0048): its input, terminal size, output and end travel as
 // frames over one connection, both between the CLI and the control plane
-// (an HTTP/1.1 upgrade to apitypes.RunProtocol) and between the control
+// (a WebSocket with the subprotocol apitypes.RunProtocol) and between the control
 // plane and a remote server (the node link's run-job-stream call).
 //
 // A frame is one type byte, a big-endian uint32 payload length and the

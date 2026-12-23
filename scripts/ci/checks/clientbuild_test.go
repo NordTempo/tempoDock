@@ -24,6 +24,7 @@ var clientDeps = []string{
 	"github.com/NordTempo/tempoDock/internal/runframe",
 	"github.com/NordTempo/tempoDock/internal/update",
 	"github.com/NordTempo/tempoDock/internal/version",
+	"github.com/coder/websocket",     // `dock exec`, `run`, `connect` and `server shell`
 	"github.com/moby/patternmatcher", // .dockerignore rules in pack
 	"github.com/pelletier/go-toml",
 	"github.com/spf13/cobra",

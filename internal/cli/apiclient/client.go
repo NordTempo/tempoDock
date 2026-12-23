@@ -48,9 +48,6 @@ type Client struct {
 	// it runs the platform (ADR 0080): the context's platform login.
 	platformToken string
 	http          *http.Client
-
-	upgrades     *http.Client
-	upgradesOnce sync.Once
 }
 
 // New returns a client for server (an http or https URL, optionally with a
@@ -144,12 +141,7 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 		if ctxErr := req.Context().Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, &output.Error{
-			Exit:    output.ExitUnreachable,
-			Message: fmt.Sprintf("could not reach %s", c.base.Redacted()),
-			Hint:    "Check that the server is running and the URL is right: `dock context current`.",
-			Err:     err,
-		}
+		return nil, c.unreachable(err)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil
@@ -164,6 +156,19 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 		return c.Do(retry)
 	}
 	return nil, perr
+}
+
+func (c *Client) unreachable(err error) error {
+	cause := err
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		cause = ue.Err
+	}
+	return &output.Error{
+		Exit:    output.ExitUnreachable,
+		Message: fmt.Sprintf("could not reach %s: %v", c.base.Redacted(), cause),
+		Hint:    "Check that the server is running and the URL is right: `dock context current`.",
+		Err:     err,
+	}
 }
 
 // SetPlatformToken gives the client the context's platform token: a

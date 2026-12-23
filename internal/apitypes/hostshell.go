@@ -4,9 +4,9 @@ import "time"
 
 // Root shells on servers (`dock server shell`).
 
-// HostShellProtocol is the Upgrade token of a root shell session: `GET
-// /servers/{server}/shell` with `Connection: Upgrade` and `Upgrade:
-// dock-shell`, then runframe frames both ways, as for ExecProtocol.
+// HostShellProtocol is the WebSocket subprotocol of a root shell session:
+// `GET /servers/{server}/shell`, whose binary messages carry runframe
+// frames both ways, as for ExecProtocol.
 const HostShellProtocol = "dock-shell"
 
 // HostShellEnd is a root shell session's Exit frame: the shell's exit

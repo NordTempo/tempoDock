@@ -1,14 +1,11 @@
 package api
 
 import (
-	"bufio"
 	"context"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
-	"github.com/coder/websocket"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -58,13 +55,13 @@ func (s *Server) streamExec(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, s.problem(err))
 		return
 	}
-	conn, brw, ok := s.switchProtocols(w, apitypes.ExecProtocol)
+	conn, br, ok := s.switchProtocols(w, r, apitypes.ExecProtocol)
 	if !ok {
 		ex.Abandon()
 		return
 	}
 	defer func() { _ = conn.Close() }()
-	serveFrames(r.Context(), conn, brw, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
+	serveFrames(r.Context(), conn, br, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
 }
 
 func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
@@ -104,20 +101,13 @@ func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(time.Time{})
-	_ = rc.SetWriteDeadline(time.Time{})
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{apitypes.ExecProtocol}, CompressionMode: websocket.CompressionDisabled})
-	if err != nil {
+	conn, br, ok := acceptSocket(w, r, apitypes.ExecProtocol)
+	if !ok {
 		ex.Abandon()
 		return
 	}
-	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
-	defer cancel()
-	conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	defer func() { _ = conn.Close() }()
-	rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
-	serveFrames(ctx, conn, rw, true, size, true, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
+	serveFrames(r.Context(), conn, br, true, size, true, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
 }
 
 func sameOrigin(origin, host string) bool {

@@ -48,7 +48,7 @@ decided.
 | [0020](0020-retention-and-alerts.md) | Retention, disk pruning and alerts | accepted; superseded in part by [0062](0062-org-alerts-and-operators.md), [0078](0078-deleting-archived-projects.md), [0079](0079-dock-sends-its-own-email.md); amended by [0043](0043-ongoing-health-checks.md) |
 | [0021](0021-control-plane-backup-and-move.md) | Control plane backup, restore and move | accepted; amended by [0034](0034-registry-object-storage.md) |
 | [0022](0022-clone-and-export.md) | Clone an environment, export a project's config | accepted; superseded in part by [0049](0049-apply-and-compose-import.md) |
-| [0023](0023-connect-tunnels.md) | `dock connect` tunnels | accepted |
+| [0023](0023-connect-tunnels.md) | `dock connect` tunnels | accepted; amended by [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) |
 | [0024](0024-tempobase-standalone.md) | tempoBase, a standalone build of the Data panel | superseded by [0114](0114-remove-standalone-tempobase.md) |
 | [0025](0025-platform-console.md) | The platform console is Dock's admin panel | accepted; superseded in part by [0027](0027-organizations.md), [0038](0038-own-tokens.md), [0062](0062-org-alerts-and-operators.md) |
 | [0026](0026-ui-cli-parity.md) | Everything the CLI does, the UI does | accepted |
@@ -73,7 +73,7 @@ decided.
 | [0045](0045-pre-deploy-command.md) | Pre-deploy command | accepted |
 | [0046](0046-log-history-and-drains.md) | Log history past the container, and log drains | accepted; superseded in part by [0062](0062-org-alerts-and-operators.md) |
 | [0047](0047-volume-snapshots.md) | Volume snapshots | accepted; superseded in part by [0061](0061-one-restore-model.md), [0063](0063-moves-without-downtime-and-server-drains.md) |
-| [0048](0048-one-off-commands.md) | One-off commands (`dock run`) | accepted |
+| [0048](0048-one-off-commands.md) | One-off commands (`dock run`) | accepted; amended by [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) |
 | [0049](0049-apply-and-compose-import.md) | Config as code with `dock apply FILE`, and importing Compose files | accepted |
 | [0050](0050-stop-start-service.md) | Stopping and starting a service | accepted; amended by [2026-12-17-dock-answers-are-not-traffic](2026-12-17-dock-answers-are-not-traffic.md) |
 | [0051](0051-registry-credentials.md) | Pull credentials for private registries | accepted |
@@ -136,7 +136,7 @@ decided.
 | [0108](0108-following-a-compose-file.md) | An environment follows a Compose file in its repository | accepted |
 | [0109](0109-host-security-checks.md) | Read-only security checks of each server's host | accepted |
 | [0110](0110-mongodb.md) | MongoDB as a first-class database | accepted |
-| [0111](0111-shells-in-running-containers.md) | Shells in running containers (`dock exec`) | accepted; superseded in part by [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) |
+| [0111](0111-shells-in-running-containers.md) | Shells in running containers (`dock exec`) | accepted; superseded in part by [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md); amended by [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) |
 | [0112](0112-uploaded-certificates.md) | Uploaded certificates | accepted |
 | [0113](0113-builders-set-from-dock.md) | Builders set from Dock | accepted |
 | [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase | accepted |
@@ -167,7 +167,7 @@ decided.
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
 | [2026-12-16-clickhouse-and-libsql](2026-12-16-clickhouse-and-libsql.md) | ClickHouse and libSQL as database templates | accepted |
 | [2026-12-16-dns-providers](2026-12-16-dns-providers.md) | DNS providers besides Cloudflare | accepted |
-| [2026-12-16-host-shell](2026-12-16-host-shell.md) | A root shell on a server (`dock server shell`) | accepted |
+| [2026-12-16-host-shell](2026-12-16-host-shell.md) | A root shell on a server (`dock server shell`) | accepted; amended by [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) |
 | [2026-12-16-import-a-dump](2026-12-16-import-a-dump.md) | Import a dump into a database | accepted |
 | [2026-12-16-larger-app-catalog](2026-12-16-larger-app-catalog.md) | A larger app catalog | accepted |
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
@@ -194,6 +194,7 @@ decided.
 | [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) | The project page is a map | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-23-a-databases-page](2026-12-23-a-databases-page.md) | A page with every database | accepted |
 | [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) | A project's Activity is every environment's | accepted |
+| [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) | CLI sessions over WebSocket | accepted |
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
 | [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted |
 | [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) | Monitor is back, and no More menu | accepted |
