@@ -148,7 +148,7 @@ func (c *Core) memoryParts(parts []node.MemoryPart) []apitypes.MemoryPart {
 		id, err := strconv.ParseInt(p.Service, 10, 64)
 		if n, ok := names[id]; ok && err == nil {
 			out[i].Name = n.ServiceName
-			out[i].Environment = c.bus.projectName(n.ProjectID, n.ProjectName) + "/" + n.EnvironmentName
+			out[i].Environment = c.bus.projectName(n.ProjectID, n.ProjectName) + "/" + c.bus.environmentName(n.EnvironmentID, n.EnvironmentName)
 		}
 	}
 	return out

@@ -109,8 +109,8 @@ A running container keeps the name it was deployed with, in
 `DOCK_ENVIRONMENT` and on its drained logs, until the service's next
 release. The old name doesn't redirect and may be reused, so update
 `--environment` flags, API paths and [project files](config-as-code.md),
-and run `dock link` again in directories linked to it. An access request
-that was waiting under the old name has to be made again.
+and run `dock link` again in directories linked to it. Access requests
+waiting for it end, since they name it as it was: make them again.
 
 ## Delete an environment
 

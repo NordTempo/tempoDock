@@ -48,6 +48,11 @@ func (s *Service) Raise(ctx context.Context, sig Signal, now time.Time) {
 		sig.Command = strings.Replace(sig.Command, "-p "+sig.Project+" ", "-p "+name+" ", 1)
 		sig.Project = name
 	}
+	if name := s.d.Host.EnvironmentName(sig.ServiceID, sig.Environment); name != sig.Environment {
+		sig.Title = strings.Replace(sig.Title, sig.Project+"/"+sig.Environment+"/", sig.Project+"/"+name+"/", 1)
+		sig.Command = strings.Replace(sig.Command, "-e "+sig.Environment+" ", "-e "+name+" ", 1)
+		sig.Environment = name
+	}
 	s.mu.Lock()
 	if cs, ok := s.causes[sig.Key]; ok {
 		sig = withCause(sig, cs)

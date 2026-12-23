@@ -77,11 +77,11 @@ func (c *Core) dataDetailAccess(ctx context.Context, a Actor, ev store.AuditEven
 	if own = ownEvent(a, ev); perm.Sensitive == apitypes.SensitiveVisible || own {
 		return "", perm, own, false, nil
 	}
-	name, ok := strings.CutPrefix(ev.Target, es.String()+"/")
-	if !ok {
+	target := strings.SplitN(ev.Target, "/", 3)
+	if len(target) != 3 {
 		return "", perm, false, true, nil
 	}
-	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: env.ID, Name: name})
+	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: env.ID, Name: target[2]})
 	if store.IsNotFound(err) {
 		return "", perm, false, true, nil
 	}

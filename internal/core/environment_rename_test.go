@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // A rename keeps the environment's runtime, kind, tokens, history and open
@@ -137,4 +138,74 @@ func TestRenameEnvironmentRefusesPreview(t *testing.T) {
 	h.previewLive("pr-7")
 	_, err := h.c.RenameEnvironment(h.ctx, testSystem, EnvRef{"shop", "pr-7"}, apitypes.RenameEnvironmentRequest{Name: "live"})
 	wantCode(t, "a preview", err, apitypes.CodeValidation)
+}
+
+// A waiting request names the environment as it was, so a rename ends it:
+// approving it later must not reach an environment that took the old name.
+func TestRenameEnvironmentEndsWaitingRequests(t *testing.T) {
+	h := newRequestHarness(t)
+	r := h.ask("1", "")
+	if _, err := h.c.RenameEnvironment(h.ctx, h.admin, EnvRef{"shop", "production"}, apitypes.RenameEnvironmentRequest{Name: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.c.GetRequest(h.ctx, h.admin, r.Request)
+	if err != nil || got.Status != apitypes.RequestExpired || got.Comment != renamedComment {
+		t.Fatalf("request after rename: %+v, %v", got, err)
+	}
+	h.openAlert(requestAlertKey(r.Request), false)
+	_, err = h.c.DecideRequest(h.ctx, h.admin, r.Request, true, apitypes.DecideAccessRequest{})
+	wantCode(t, "approving it", err, apitypes.CodeConflict)
+}
+
+// Work that loaded the environment before a rename (a backup, the stats
+// collector) reports under its new name, so an environment that takes the
+// old one never gets its alerts or events.
+func TestRenameEnvironmentWithWorkRunning(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.RenameEnvironment(h.ctx, testSystem, web.Env(), apitypes.RenameEnvironmentRequest{Name: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventUsage && e.envID == ss.env.ID })
+	defer sub.close()
+	h.c.bus.publish(busEvent{orgID: 1, projectID: ss.project.ID, envID: ss.env.ID, ev: apitypes.Event{Type: apitypes.EventUsage, Project: "shop", Environment: "production"}})
+	if ev := <-sub.ch; ev.Environment != "live" {
+		t.Errorf("event names %q, want live", ev.Environment)
+	}
+	signal := deployFailed("shop", "production", "web", 1, "failure", "", ss.svc.ID, true)
+	signal.ProjectID = ss.project.ID
+	h.c.alerting.Raise(h.ctx, signal, now())
+	if a := h.openAlert(signal.Key, true); a.Environment != "live" || !strings.Contains(a.Title, "shop/live/web") {
+		t.Errorf("alert = %+v, want it in live", a)
+	}
+}
+
+// A rename waits for a delete in the project, and a delete or move that
+// loaded the environment under its old name stops before it changes anything.
+func TestRenameEnvironmentAndDelete(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	es, err := h.c.envFor(h.ctx, testSystem, web.Env(), apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := apitypes.RenameEnvironmentRequest{Name: "live"}
+	h.c.envDeletes.Store(es.project.ID, true)
+	if _, err := h.c.RenameEnvironment(h.ctx, testSystem, web.Env(), live); err == nil {
+		t.Fatal("renamed while an environment of the project is being deleted")
+	}
+	h.c.envDeletes.Delete(es.project.ID)
+	if _, err := h.c.RenameEnvironment(h.ctx, testSystem, web.Env(), live); err != nil {
+		t.Fatal(err)
+	}
+	err = h.store.Tx(h.ctx, func(q *store.Queries) error { return unchangedSince(h.ctx, q, es, nil) })
+	wantCode(t, "a move by the old name", err, apitypes.CodeConflict)
+	wantCode(t, "a delete by the old name", h.c.holdEnvDelete(h.ctx, es), apitypes.CodeConflict)
+	if _, held := h.c.envDeletes.Load(es.project.ID); held {
+		t.Fatal("the refused delete still holds the project")
+	}
 }

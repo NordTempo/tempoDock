@@ -167,6 +167,9 @@ func (c *Core) holdEnvDelete(ctx context.Context, es envScope) error {
 			return conflict("another environment of project %s is being deleted; delete %s once that finishes", es.project.Name, es.env.Name)
 		}
 		held = true
+		if err := stillNamed(ctx, q, es); err != nil {
+			return err
+		}
 
 		moves, err := q.ListOpenEnvironmentMoves(ctx)
 		if err != nil || len(moves) == 0 {

@@ -22,10 +22,12 @@ type host struct {
 }
 
 func (h *host) ProjectName(_ int64, name string) string { return name }
-func (h *host) Muted(Signal) int64                      { return 0 }
-func (h *host) Publish(store.Alert)                     {}
-func (h *host) Opened(context.Context, store.Alert)     {}
-func (h *host) Resolved(context.Context, store.Alert)   {}
+
+func (h *host) EnvironmentName(_ int64, name string) string { return name }
+func (h *host) Muted(Signal) int64                          { return 0 }
+func (h *host) Publish(store.Alert)                         {}
+func (h *host) Opened(context.Context, store.Alert)         {}
+func (h *host) Resolved(context.Context, store.Alert)       {}
 
 func (h *host) Notify(_ context.Context, _ store.Alert, event string, _ time.Time) {
 	h.mu.Lock()

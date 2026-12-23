@@ -496,8 +496,9 @@ func (c *Core) GetProjectByID(ctx context.Context, a Actor, id int64) (apitypes.
 // RenameEnvironment changes only an environment's name and address. Its ID,
 // kind, running services, domains and release snapshots stay unchanged. It
 // takes an admin of the whole project, and refuses a preview and an
-// environment that is deploying or moving, whose work in progress goes by
-// the name it started with.
+// environment that is deploying, moving or being deleted, whose work in
+// progress goes by the name it started with. Access requests waiting for it
+// end: their calls name it as it was.
 func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req apitypes.RenameEnvironmentRequest) (apitypes.Environment, error) {
 	const action = "renaming an environment"
 	if _, err := c.projectFor(ctx, a, ref.Project, apitypes.ScopeAdmin, action); err != nil {
@@ -519,9 +520,6 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if err := notArchived(es.project); err != nil {
 		return apitypes.Environment{}, err
 	}
-	if err := c.notMoving(ctx, es, "rename it"); err != nil {
-		return apitypes.Environment{}, err
-	}
 	if req.Name == es.env.Name {
 		return c.GetEnvironment(ctx, a, ref)
 	}
@@ -530,22 +528,31 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 
 	unlock := c.alerting.Exclusive()
 	var renamed []store.Alert
+	var ended []store.AccessRequest
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err := q.GetEnvironment(ctx, es.env.ID)
-		if store.IsNotFound(err) || (err == nil && e.Name != es.env.Name) {
-			return conflict("environment %s changed; refresh it before renaming", es)
+		if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
+			return busy("an environment of project %s is being deleted; rename %s once that finishes", es.project.Name, es.env.Name)
 		}
-		if err != nil {
+		if err := stillNamed(ctx, q, es); err != nil {
 			return err
 		}
-		n, err := q.CountEnvironmentInFlight(ctx, e.ID)
+		if _, err := q.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
+			return conflict("%s is moving to another server; rename it once the move ends (`dock env move %s --status`)", es, es.env.Name)
+		} else if !store.IsNotFound(err) {
+			return err
+		}
+		n, err := q.CountEnvironmentInFlight(ctx, es.env.ID)
 		if err != nil {
 			return err
 		}
 		if n > 0 {
 			return conflict("%s is deploying; rename it once that finishes", es)
 		}
-		if e, err = q.RenameEnvironment(ctx, store.RenameEnvironmentParams{Name: req.Name, ID: e.ID}); err != nil {
+		e, err := q.RenameEnvironment(ctx, store.RenameEnvironmentParams{Name: req.Name, ID: es.env.ID})
+		if err != nil {
+			return err
+		}
+		if ended, err = q.EndEnvironmentAccessRequests(ctx, store.EndEnvironmentAccessRequestsParams{Now: new(now()), Comment: renamedComment, EnvironmentID: e.ID}); err != nil {
 			return err
 		}
 		rows, err := q.RenameEnvironmentAlerts(ctx, store.RenameEnvironmentAlertsParams{Name: req.Name, OldName: es.env.Name, ProjectID: &es.project.ID})
@@ -562,6 +569,7 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	})
 	if err == nil {
 		c.alerting.Put(renamed...)
+		c.bus.renameEnvironment(es.env.ID, es.env.Name)
 	}
 	unlock()
 	if store.IsUnique(err) {
@@ -571,10 +579,19 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		return apitypes.Environment{}, err
 	}
 	c.audit(ctx, a, "environment.rename", &es.project, &es.env, es.String(), fmt.Sprintf("renamed environment %s to %s", ref.Environment, es.env.Name))
+	c.endedRequests(ctx, ended)
 	for _, row := range renamed {
 		c.publishAlert(row)
 	}
 	return c.GetEnvironment(ctx, a, EnvRef{es.project.Name, es.env.Name})
+}
+
+func stillNamed(ctx context.Context, q *store.Queries, es envScope) error {
+	e, err := q.GetEnvironment(ctx, es.env.ID)
+	if store.IsNotFound(err) || (err == nil && e.Name != es.env.Name) {
+		return conflict("environment %s was renamed or deleted; refresh it and try again", es)
+	}
+	return err
 }
 
 // RenameProject changes only a project's name/address. IDs, running services,

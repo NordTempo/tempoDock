@@ -812,10 +812,13 @@ func (c *Core) expireRequests(ctx context.Context, t time.Time) error {
 	return nil
 }
 
-const unlockedComment = "the environment was unlocked, so the call needs no approval now: call again"
+const (
+	unlockedComment = "the environment was unlocked, so the call needs no approval now: call again"
+	renamedComment  = "the environment was renamed, and the call names it as it was: call again with the new name"
+)
 
 func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {
-	rows, err := c.store.EndUnlockedAccessRequests(ctx, store.EndUnlockedAccessRequestsParams{Now: new(now()), Comment: unlockedComment, EnvironmentID: envID})
+	rows, err := c.store.EndEnvironmentAccessRequests(ctx, store.EndEnvironmentAccessRequestsParams{Now: new(now()), Comment: unlockedComment, EnvironmentID: envID})
 	if err != nil {
 		c.log.Error("end an unlocked environment's access requests", "environment", envID, "err", err)
 		return

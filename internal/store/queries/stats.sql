@@ -16,7 +16,7 @@ ORDER BY environments.server_id, services.environment_id;
 -- reads them only when its set of services changes; the bus has the names
 -- of projects renamed since.
 -- name: ListStatsNames :many
-SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.name AS environment_name, services.name AS service_name
+SELECT services.id, projects.org_id, projects.id AS project_id, projects.name AS project_name, environments.id AS environment_id, environments.name AS environment_name, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
 JOIN environments ON environments.id = services.environment_id
