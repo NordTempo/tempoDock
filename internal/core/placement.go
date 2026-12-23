@@ -128,7 +128,7 @@ func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad,
 	}
 	out := make([]serverLoad, len(rows))
 	for i, r := range rows {
-		out[i] = serverLoad{server: r.Server, online: c.online(r.Server.ID), reserved: r.ReservedMb << 20, projects: int(r.Projects)}
+		out[i] = serverLoad{server: r.Server, online: c.online(r.Server.ID), reserved: r.ReservedMb << 20, projects: int(r.PlacedProjects)}
 	}
 	return out, nil
 }

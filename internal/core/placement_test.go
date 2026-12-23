@@ -288,6 +288,49 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 	}
 }
 
+// A server's counts are of what is live on it: not closed previews
+// (archived environments), a project with nothing else there, or archived
+// projects.
+func TestServerCountsLeaveOutArchived(t *testing.T) {
+	p := newPool(t,
+		poolServer{"cp", true, false, 8},
+		poolServer{"lab", false, true, 16},
+	)
+	for _, name := range []string{"shop", "blog", "wiki"} {
+		p.project(name)
+	}
+	p.mustEnv("shop", "staging", "", "lab")
+	p.mustEnv("shop", "pr-1", "", "lab")
+	p.mustEnv("blog", "pr-2", "", "lab")
+	p.mustEnv("wiki", "staging", "", "lab")
+	cpName := p.c.localName()
+	counts := func(server string, projects, environments int) {
+		t.Helper()
+		d, err := p.c.GetServer(p.ctx, testSystem, server)
+		if err != nil || d.Server.Projects != projects || d.Server.Environments != environments {
+			t.Fatalf("%s has %d environments of %d projects, %v; want %d of %d", server, d.Server.Environments, d.Server.Projects, err, environments, projects)
+		}
+	}
+	counts("lab", 3, 4)
+	counts(cpName, 3, 3)
+
+	for _, ref := range []EnvRef{{"shop", "pr-1"}, {"blog", "pr-2"}} {
+		es, err := p.c.loadEnv(p.ctx, testSystem.OrgID, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.store.ArchiveEnvironment(p.ctx, store.ArchiveEnvironmentParams{ArchivedAt: new(now()), Name: ref.Environment + "~1", ID: es.env.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts("lab", 2, 2)
+	if _, err := p.c.ArchiveProject(p.ctx, testSystem, "wiki"); err != nil {
+		t.Fatal(err)
+	}
+	counts("lab", 1, 1)
+	counts(cpName, 2, 2)
+}
+
 func TestPinPlacement(t *testing.T) {
 	p := newPool(t,
 		poolServer{"cp", true, true, 8},
