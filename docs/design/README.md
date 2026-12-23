@@ -130,7 +130,7 @@ it on its own, from when it also shipped as a standalone server.
 - **The path bar.** Everything inside a project has one bar along the top
   (`ui/PathBar.tsx`): `project / service / environment`, each part a switch
   (the last two keep the page and Monitor's time), then the pages there,
-  then the actions. A service's pages used less sit under More (`serviceBar` in
+  then the actions. A project's bar has the environment only on Activity. A service's pages used less sit under More (`serviceBar` in
   `features/service/tabs.ts`). Under 1320px the pages get their own row.
 - **Help.** `?` (the key, or Help in the account menu) opens a panel at the
   right edge, beside the page, on the topic for where you are: one line
@@ -158,12 +158,14 @@ it on its own, from when it also shipped as a standalone server.
   name, a small map of the services in the environment its page opens on
   (production, if it has one), its address and its last deploy. Past three
   services a card draws three and a line two, and how many more. Past 12 projects there is a filter and a sort; a project page
-  shows one environment at a time (the switch in its header): its
-  problems, then a map of its services with a line from each to the ones
-  it uses, only what needs a look coloured and named; on a phone a list.
+  lists every environment, each a line that opens to its services
+  (`features/overview/Environments.tsx`): production open, pull requests
+  last and closed. What needs you has a yellow ▲ and no words; pointing
+  at it says why, pressing it opens what helps. Everything about one
+  environment (lock, move, sleep, changes to apply) is inside it.
   Activity, Compare (two environments side by side, once there are two)
   and Settings are pages under it; an environment's address
-  (`/org/project/env`) is the project's page with it picked. A
+  (`/org/project/env`) is the project's page with it open. A
   service's pages are in `web/src/features/service/tabs.ts`. Uptime checks
   are set up in Settings. Jobs is one-off commands and scheduled jobs;
   History is releases and activity, and a release opens under it.

@@ -1,48 +1,48 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { queries } from "../../data/queries";
 import type { ProjectOverview } from "../../data/types";
+import { startOpen } from "./startOpen";
 
 // Kept apart from ProjectView: route loaders aren't code-split, so what
 // they import lands in the first page load.
 
 /**
  * Loads what ProjectView reads: the overview and the project's activity,
- * plus the staged changes of environments that have some (their problems
- * say which releases applying creates). The palette loads release history
- * for rollbacks itself, once opened. The map's links load with the
- * environment the page opens on, so it doesn't push the services down
- * later; someone who can't read them gets the page without. Answers the
+ * and for the environments that start open (`named` is the address's)
+ * their changes to apply and what uses what, so nothing moves the rows
+ * later; someone who can't read those gets the page without. Answers the
  * overview.
  */
 export async function loadProject(
   queryClient: QueryClient,
   project: string,
-  opens?: string,
+  named?: string,
 ) {
   const [overview] = await Promise.all([
     queryClient.ensureQueryData(queries.overview(project)),
     queryClient.ensureQueryData(queries.audit({ project })),
   ]);
+  const open = startOpen(overview.environments, named);
   await Promise.all(
     overview.environments
-      .filter((e) => e.pending_changes > 0)
-      .map((e) =>
-        queryClient.ensureQueryData(
-          queries.changes({ project, environment: e.environment.name }),
-        ),
-      ),
+      .filter((e) => open.has(e.environment.name))
+      .flatMap((e) => {
+        const env = { project, environment: e.environment.name };
+        return [
+          e.pending_changes > 0 &&
+            queryClient.ensureQueryData(queries.changes(env)),
+          e.services.length > 1 &&
+            queryClient.prefetchQuery(queries.serviceLinks(env)),
+        ];
+      }),
   );
-  const environment = opens ?? defaultEnvironment(overview);
-  if (environment)
-    await queryClient.prefetchQuery(
-      queries.serviceLinks({ project, environment }),
-    );
   return overview;
 }
 
 /**
- * The environment a project's page opens on when its address names none:
- * the first production one, else the first that isn't a preview.
+ * The environment a project's activity and settings show when the address
+ * names none: the first production one, else the first that isn't a
+ * preview.
  */
 export function defaultEnvironment(overview: ProjectOverview) {
   const envs = overview.environments;

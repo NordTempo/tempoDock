@@ -16,9 +16,9 @@ import {
   useRefreshPreviewData,
 } from "./data";
 
-// A preview environment's parts on the project overview (ADR 0056): its
-// pull request, status and addresses, its databases' copies of the base
-// (ADR 0092), and closing it.
+// A preview environment's parts on the project page (ADR 0056): its pull
+// request, branch, its databases' copies of the base (ADR 0092), and
+// closing it.
 
 export const previewStates: Record<Preview["status"], State> = {
   waiting: { tone: "mut", glyph: "○", label: "waiting" },
@@ -28,18 +28,17 @@ export const previewStates: Record<Preview["status"], State> = {
   closed: { tone: "mut", glyph: "–", label: "closed" },
 };
 
-/** "PR #12 Fix checkout · alice", linking to the pull request on GitHub. */
+/** "PR #12 · alice", linking to the pull request on GitHub. */
 export function PullRequestLink({ pr }: { pr: PullRequestRef }) {
   return (
     <a
       href={httpsHref(pr.url)}
       target="_blank"
       rel="noreferrer"
-      title={`${pr.repo}#${pr.number}`}
+      title={`${pr.repo}#${pr.number}: ${pr.title}`}
       className="text-mut no-underline hover:text-fg"
     >
-      <span className="font-mono text-info">PR #{pr.number}</span>{" "}
-      <span className="text-sec">{pr.title}</span> · {pr.author}
+      <span className="font-mono text-info">PR #{pr.number}</span> · {pr.author}
     </a>
   );
 }
@@ -75,8 +74,9 @@ export function PreviewAddress({
 }
 
 /**
- * The preview's status, addresses and head, from the project's previews;
- * releases and domains of the environment refetch them (data/live.ts).
+ * The preview's branch and head, from the project's previews; releases of
+ * the environment refetch them (data/live.ts). Its services say how they
+ * are and where.
  */
 export function PreviewLine({ env }: { env: EnvRef }) {
   const preview = useQuery({
@@ -85,18 +85,14 @@ export function PreviewLine({ env }: { env: EnvRef }) {
   }).data;
   if (!preview) return null;
   return (
-    <p className="-mt-1 mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-mut">
-      <StateText state={previewStates[preview.status]} />
-      {preview.urls.map((u) => (
-        <PreviewAddress key={u.service} url={u} className="text-info" />
-      ))}
+    <span className="contents">
       <span className="font-mono">
         {preview.branch}
         {preview.commit && ` at ${shortId(preview.commit)}`}
       </span>
       {preview.fork && <span className="text-warn">fork</span>}
       {preview.event && <span className="text-faint">{preview.event}</span>}
-    </p>
+    </span>
   );
 }
 
@@ -140,7 +136,7 @@ export function PreviewData({
   if (!dbs || dbs.length === 0) return null;
   const copying = dbs.some((d) => d.status === "copying");
   return (
-    <div className="-mt-1 mb-2.5 flex flex-col gap-0.5 text-xs">
+    <div className="flex flex-col gap-0.5 text-xs">
       {dbs.map((d, i) => (
         <p key={d.service} className="flex flex-wrap items-baseline gap-x-1.5">
           <span className="w-10 text-mut">{i === 0 ? "Data" : ""}</span>

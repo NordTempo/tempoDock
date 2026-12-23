@@ -1,7 +1,7 @@
 # Locked environments
 
 An admin can lock an environment, typically production once people use it
-(`dock environment lock production`, or Lock in the `···` of the project page). Tokens
+(`dock environment lock production`, or Lock in its `···` on the project page). Tokens
 can still read everything there, but every change they try (deploys,
 rollbacks, restarts, variables, settings, domains, volumes) fails with
 `environment_locked` (HTTP 423, exit code 5) and becomes an **access

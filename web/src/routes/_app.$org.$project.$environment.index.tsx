@@ -2,8 +2,8 @@ import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { loadProject } from "../features/overview/load";
 import { ProjectView } from "../features/overview/ProjectView";
 
-// An environment's address: the project's page with this environment
-// picked: its services, or its activity with ?tab=activity. Its shared
+// An environment's address: the project's page with this environment open
+// and in view, or its activity with ?tab=activity. Its shared
 // variables, log drains and placement are in the project's Settings
 // (ADR 0059), and ?service=web, what one service sees, is the service's
 // Variables tab.

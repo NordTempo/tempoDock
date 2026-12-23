@@ -51,7 +51,6 @@ export function AlertLink({
   className?: string;
   /** A hover note, such as the CLI command the message named. */
   title?: string;
-  "data-problem"?: number;
 }) {
   const org = useOrg();
   const props = { className, ...rest };
