@@ -229,7 +229,7 @@ func (q *Queries) ListConnectedProjects(ctx context.Context, orgID int64) ([]Lis
 }
 
 const listDatabaseConnections = `-- name: ListDatabaseConnections :many
-SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.name AS data, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
+SELECT database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at, shared_databases.name AS data, shared_databases.created_at AS data_created_at, environments.id, environments.project_id, environments.name, environments.server_id, environments.created_at, environments.network, environments.apply_error, environments.kind, environments.locked_at, environments.locked_by, environments.lock_reason, environments.open_until, environments.archived_at, environments.sleep_after_minutes, environments.asleep_at, environments.slept_by, environments.freed_bytes, environments.woke_at, environments.woke_by, environments.preview, environments.lock_people, projects.id, projects.org_id, projects.name, projects.created_at, projects.archived_at, projects.kind
 FROM shared_databases
 JOIN database_connections ON database_connections.database_id = shared_databases.id
 JOIN environments ON environments.id = database_connections.environment_id
@@ -241,6 +241,7 @@ ORDER BY database_connections.id
 type ListDatabaseConnectionsRow struct {
 	DatabaseConnection DatabaseConnection
 	Data               string
+	DataCreatedAt      time.Time
 	Environment        Environment
 	Project            Project
 }
@@ -271,6 +272,7 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 			&i.DatabaseConnection.OldLogin,
 			&i.DatabaseConnection.PasswordSetAt,
 			&i.Data,
+			&i.DataCreatedAt,
 			&i.Environment.ID,
 			&i.Environment.ProjectID,
 			&i.Environment.Name,
@@ -629,20 +631,6 @@ func (q *Queries) ListSharedServices(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const renameSharedDatabase = `-- name: RenameSharedDatabase :exec
-UPDATE shared_databases SET name = ? WHERE id = +?
-`
-
-type RenameSharedDatabaseParams struct {
-	Name string
-	ID   int64
-}
-
-func (q *Queries) RenameSharedDatabase(ctx context.Context, arg RenameSharedDatabaseParams) error {
-	_, err := q.db.ExecContext(ctx, renameSharedDatabase, arg.Name, arg.ID)
-	return err
 }
 
 const renewDatabaseLogin = `-- name: RenewDatabaseLogin :execrows

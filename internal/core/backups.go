@@ -453,7 +453,8 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 	}
 
 	const inPlace = "the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore in place again, or restore the snapshot taken before it (`dock volume snapshot list`) to undo"
-	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, FinishedAt: new(now())}); err != nil {
+	const inPart = "the daemon restarted during the restore: if what it was to replace is there under a new name, as data no project uses, it is done; if not, nothing changed, and you can run it again"
+	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, DatabaseError: inPart, FinishedAt: new(now())}); err != nil {
 		return err
 	}
 	n, err := c.store.FailRunningBackups(ctx, store.FailRunningBackupsParams{Error: msg, FinishedAt: new(now())})

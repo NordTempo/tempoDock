@@ -115,7 +115,27 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 	})
 	must(stats, "SELECT sum(n) FROM entries", "7")
 
-	// Its data comes back from a backup without the other projects'.
+	// Its data comes back from a backup without the other projects', and
+	// with what its owner lets the others do, though one of their logins
+	// is another one by then.
+	reader, err := sql(stats, "SELECT session_user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := sql(ledger, fmt.Sprintf(`CREATE TABLE notes (v text); INSERT INTO notes VALUES ('shown'), ('hidden');
+ALTER TABLE notes ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON notes TO "%s_read" USING (v <> 'hidden');
+CREATE FUNCTION peek() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT max(v) FROM notes'; REVOKE EXECUTE ON FUNCTION peek() FROM PUBLIC;
+GRANT INSERT ON entries TO "%s"`, own.Data, reader)); err != nil {
+		t.Fatalf("%s, %v", out, err)
+	}
+	limited := func() {
+		t.Helper()
+		must(stats, "SELECT string_agg(v, ' ') FROM notes", "shown")
+		if out, err := sql(stats, "SELECT peek()"); err == nil || !strings.Contains(out, "permission denied for function") {
+			t.Fatalf("a reader calls a function closed to it: %s, %v", out, err)
+		}
+	}
+	limited()
 	run, err := c.RunBackup(ctx, testSystem, db)
 	if err != nil {
 		t.Fatal(err)
@@ -125,17 +145,27 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 	}
 	must(ledger, "DELETE FROM entries; CREATE TABLE later (n int)", "DELETE 3\nCREATE TABLE")
 	must(docs, "CREATE TABLE since (n int)", "CREATE TABLE")
+	if _, err := c.NewDatabasePassword(ctx, testSystem, name, stats.Env(), ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the reader's old login gone", func() bool {
+		out, err := sql(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"'")
+		return err == nil && out == "0"
+	})
 	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: run.Snapshot, Database: own.Data})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
-		t.Fatalf("restore: %+v", r)
+		log, err := c.BackupLog(ctx, testSystem, db, r.ID)
+		t.Fatalf("restore: %+v\n%+v, %v", r, log, err)
 	}
 	must(ledger, "SELECT sum(n), to_regclass('later') IS NULL FROM entries", "7|t")
 	must(ledger, "CREATE TABLE later (n int); DROP TABLE later", "CREATE TABLE\nDROP TABLE")
 	must(stats, "SELECT sum(n) FROM entries", "7")
+	limited()
 	must(docs, "SELECT count(*) FROM since", "0")
+	must(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"' OR rolname LIKE 'dock_restore%'", "0")
 
 	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), ""); err != nil {
 		t.Fatal(err)

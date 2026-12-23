@@ -112,10 +112,10 @@ WHERE status = 'running' AND operation = 'restore' AND restored_to IS NOT NULL A
 -- In-place restores a restart cut short (a volume backup's, or to a
 -- time): the service is its own target. Run before FailRunningBackups,
 -- with what to do about the data. Once at start-up: a scan of the running
--- rows. One of a single database leaves the data there is until its last
--- step, and fails like any other run.
-UPDATE backups SET status = 'failed', error = ?, finished_at = ?
-WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id AND database = '';
+-- rows. One of a single database changes nothing before its last step.
+UPDATE backups SET status = 'failed', finished_at = sqlc.arg(finished_at),
+    error = CASE WHEN database = '' THEN sqlc.arg(error) ELSE sqlc.arg(database_error) END
+WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id;
 
 -- name: FailRunningBackups :execrows
 -- Runs a restart cut short.

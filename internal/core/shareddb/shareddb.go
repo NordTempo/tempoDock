@@ -88,17 +88,18 @@ type place struct {
 type Service struct {
 	Deps
 
-	mu      sync.Mutex
-	locks   map[int64]*sync.Mutex
-	failing map[int64]error
-	taken   map[place]int
-	kick    chan struct{}
+	mu        sync.Mutex
+	locks     map[int64]*sync.Mutex
+	failing   map[int64]error
+	taken     map[place]int
+	restoring map[int64]bool
+	kick      chan struct{}
 }
 
 // New returns a Service. Every shared database is brought up to date once
 // Run starts.
 func New(d Deps) *Service {
-	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, kick: make(chan struct{}, 1)}
+	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, restoring: map[int64]bool{}, kick: make(chan struct{}, 1)}
 }
 
 // Run brings every shared database up to date, and tries again those that
@@ -209,7 +210,11 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 	if err != nil {
 		return err
 	}
-	return s.share(ctx, svc, conns)
+	settled := s.settle(ctx, svc)
+	if errors.Is(settled, datapanel.ErrNotRunning) {
+		return settled
+	}
+	return errors.Join(settled, s.share(ctx, svc, conns))
 }
 
 // share makes svc's server and networks what conns say.
@@ -366,7 +371,10 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 			}
 		} else {
 			i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Data })
-			if i < 0 || s.Busy(svc.Svc.ID, req.Data) {
+			if s.Busy(svc.Svc.ID, req.Data) {
+				return beingChanged(req.Data)
+			}
+			if i < 0 {
 				return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
 			}
 			db = databases[i]
@@ -530,6 +538,9 @@ func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string
 	if err != nil {
 		return err
 	}
+	if s.Busy(svc.Svc.ID, name) {
+		return beingChanged(name)
+	}
 	defer s.busy(svc.Svc.ID, name)()
 	// After whoever is connecting now.
 	err = s.Store.Tx(ctx, func(q *store.Queries) error {
@@ -548,8 +559,12 @@ func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string
 	return s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), databases[i].ID)
 }
 
-// busy marks a database that is being deleted or filled: nobody can connect
-// to it until release.
+func beingChanged(name string) error {
+	return refuse(apitypes.CodeConflict, "%s is being restored or deleted; try again when that is done", name)
+}
+
+// busy marks a database that is being deleted or restored: nobody can
+// connect to it until release.
 func (s *Service) busy(serviceID int64, name string) (release func()) {
 	at := place{serviceID, name}
 	s.mu.Lock()
@@ -571,80 +586,51 @@ func (s *Service) Busy(serviceID int64, name string) bool {
 	return s.taken[place{serviceID, name}] > 0
 }
 
-// restoring ends the name of the database a restore fills.
-const restoring = "_restoring"
-
 // Restore replaces what database name of a shared one holds. load fills
-// into, a new and empty database whose tables are owner's; then it takes
+// into, a new and empty database, with what belongs to role; then it takes
 // the place of the one there is, which goes on under the name Restore
 // answers with, as data no project uses. When anything fails, all stays as
-// it was.
-func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, owner string) error) (kept string, err error) {
-	into := fmt.Sprintf("%.46s%s", name, restoring)
-	defer s.busy(svc.Svc.ID, into)()
-	fresh, err := s.emptyDatabase(ctx, svc, into)
+// it was. Run one at a time for a shared database.
+func (s *Service) Restore(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, role string) error) (kept string, err error) {
+	defer s.busy(svc.Svc.ID, name)()
+	kept, err = s.replace(ctx, svc, name, load)
+	ctx = context.WithoutCancel(ctx)
+	// It takes in what was replaced, or deletes what was loaded. Run tries
+	// again what fails here.
+	if serr := s.Sync(ctx, svc.Svc.ID); serr != nil {
+		s.Log.Warn("bring a shared database up to date after a restore", "database", svc.String(), "err", serr)
+	}
+	if err == nil {
+		return kept, nil
+	}
+	// The server may have done it and lost the connection.
+	databases, lerr := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if lerr == nil && slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == kept }) {
+		return kept, nil
+	}
+	if kept != "" {
+		err = fmt.Errorf("%w (if %s turns up as data no project uses, it was restored after all)", err, kept)
+	}
+	return "", err
+}
+
+func (s *Service) replace(ctx context.Context, svc scope.Service, name string, load func(ctx context.Context, into, role string) error) (kept string, err error) {
+	defer s.restore(svc.Svc.ID)()
+	server, err := s.Host.Open(ctx, svc)
 	if err != nil {
 		return "", err
 	}
-	if err = load(ctx, into, data.SharedOwnerRole(into)); err == nil {
-		kept, err = s.swap(ctx, svc, name, fresh)
-	}
+	release := s.hold(svc.Svc.ID)
+	into, role, err := server.Engine.BeginRestore(ctx, server.Target, server.Owner, data.SharedDatabase{Name: name, Extensions: extensions[apitypes.Template(svc.Svc.Template)]})
+	release()
 	if err != nil {
-		if derr := s.DeleteData(context.WithoutCancel(ctx), svc, into); derr != nil {
-			s.Log.Warn("delete what a failed restore loaded", "database", into, "err", derr)
-		}
+		return "", fmt.Errorf("make a database to restore %s into: %w", name, err)
+	}
+	if err := load(ctx, into, role); err != nil {
 		return "", err
 	}
-	// Run tries again what fails here.
-	if err := s.Sync(ctx, svc.Svc.ID); err != nil {
-		s.Log.Warn("let the projects into a restored database", "database", svc.String(), "err", err)
-	}
-	return kept, nil
-}
-
-// emptyDatabase makes a database no project uses, after deleting what a
-// restore that was cut short left of it.
-func (s *Service) emptyDatabase(ctx context.Context, svc scope.Service, name string) (store.SharedDatabase, error) {
-	var none store.SharedDatabase
-	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
-	if err != nil {
-		return none, err
-	}
-	if slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name }) {
-		err = s.DeleteData(ctx, svc, name)
-	} else {
-		err = s.drop(ctx, svc, name)
-	}
-	if err != nil {
-		return none, err
-	}
-	db, err := s.Store.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: name})
-	if err != nil {
-		return none, err
-	}
-	if err := s.Sync(ctx, svc.Svc.ID); err != nil && !othersOnly(err, name) {
-		if derr := s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), db.ID); derr != nil {
-			s.Log.Warn("forget a database that couldn't be made", "database", name, "err", derr)
-		}
-		return none, err
-	}
-	return db, nil
-}
-
-// drop deletes a database of the server that the store doesn't know.
-func (s *Service) drop(ctx context.Context, svc scope.Service, name string) error {
 	defer s.hold(svc.Svc.ID)()
-	server, err := s.Host.Open(ctx, svc)
-	if err != nil {
-		return err
-	}
-	return server.Engine.DropShared(ctx, server.Target, server.Owner, name)
-}
-
-func (s *Service) swap(ctx context.Context, svc scope.Service, name string, fresh store.SharedDatabase) (kept string, err error) {
-	defer s.hold(svc.Svc.ID)()
-	server, err := s.Host.Open(ctx, svc)
-	if err != nil {
+	if server, err = s.Host.Open(ctx, svc); err != nil {
 		return "", err
 	}
 	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
@@ -656,16 +642,56 @@ func (s *Service) swap(ctx context.Context, svc scope.Service, name string, fres
 	for n := 2; slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == kept }); n++ {
 		kept = base + "_" + strconv.Itoa(n)
 	}
-	if err := s.Store.RenameSharedDatabase(ctx, store.RenameSharedDatabaseParams{Name: kept, ID: fresh.ID}); err != nil {
-		return "", err
-	}
-	if err := server.Engine.SwapShared(ctx, server.Target, server.Owner, name, fresh.Name, kept); err != nil {
-		if rerr := s.Store.RenameSharedDatabase(context.WithoutCancel(ctx), store.RenameSharedDatabaseParams{Name: fresh.Name, ID: fresh.ID}); rerr != nil {
-			s.Log.Error("take back the name of a restore that failed", "database", kept, "err", rerr)
-		}
-		return "", fmt.Errorf("put the restored %s in its place: %w", name, err)
+	if err := server.Engine.FinishRestore(ctx, server.Target, server.Owner, name, kept); err != nil {
+		return kept, fmt.Errorf("put the restored %s in its place: %w", name, err)
 	}
 	return kept, nil
+}
+
+// restore marks a shared database as being restored in part, until release.
+func (s *Service) restore(serviceID int64) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restoring[serviceID] = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.restoring, serviceID)
+	}
+}
+
+// settle makes the store and the server agree on the restores that ran:
+// one that was cut short leaves nothing, and what a finished one replaced
+// is in the store.
+func (s *Service) settle(ctx context.Context, svc scope.Service) error {
+	s.mu.Lock()
+	restoring := s.restoring[svc.Svc.ID]
+	s.mu.Unlock()
+	if restoring {
+		return nil
+	}
+	server, err := s.Host.Open(ctx, svc)
+	if err != nil {
+		return err
+	}
+	kept, serr := server.Engine.SettleRestores(ctx, server.Target, server.Owner)
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
+	for _, name := range kept {
+		if slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name }) {
+			continue
+		}
+		if _, err := s.Store.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: name}); err != nil {
+			return err
+		}
+	}
+	if serr != nil {
+		// It is about no project's database.
+		return &data.SharedDatabaseError{Err: fmt.Errorf("clean up after a restore: %w", serr)}
+	}
+	return nil
 }
 
 // othersOnly reports whether err is only about databases other than name.

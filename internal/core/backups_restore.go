@@ -119,7 +119,8 @@ func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req 
 	if err != nil {
 		return none, err
 	}
-	if !slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Database }) {
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Database })
+	if i < 0 {
 		return none, notFound("%s holds no database named %s (`dock db connections %s` lists them)", ss.svc.Name, req.Database, ss.svc.Name)
 	}
 	conns, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
@@ -137,6 +138,9 @@ func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req 
 	from, err := c.restores.Backup(ctx, ss.public(), req.Snapshot)
 	if err != nil {
 		return none, err
+	}
+	if from.StartedAt.Before(databases[i].CreatedAt) {
+		return none, invalid("backup %s doesn't hold %s, which was made after it; pick a newer one", short(from.SnapshotID), req.Database)
 	}
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return none, err
@@ -156,7 +160,7 @@ func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req 
 	}
 	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring %s from snapshot %s", req.Database, short(from.SnapshotID)))
-	run.Database(func(ctx context.Context, load func(ctx context.Context, into, owner string) error) (string, error) {
+	run.Database(func(ctx context.Context, load func(ctx context.Context, into, role string) error) (string, error) {
 		return c.shared.Restore(ctx, ss.public(), req.Database, load)
 	})
 	svc, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})

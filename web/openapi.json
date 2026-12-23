@@ -7324,6 +7324,11 @@
             "description": "The database it opens",
             "type": "string"
           },
+          "data_created_at": {
+            "description": "When that database was made: no backup from before holds it",
+            "format": "date-time",
+            "type": "string"
+          },
           "environment": {
             "type": "string"
           },
@@ -7382,6 +7387,7 @@
           "environment",
           "services",
           "data",
+          "data_created_at",
           "access",
           "login",
           "connection_limit",

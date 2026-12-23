@@ -291,22 +291,23 @@ func (q *Queries) FailRunningBackups(ctx context.Context, arg FailRunningBackups
 }
 
 const failRunningInPlaceRestores = `-- name: FailRunningInPlaceRestores :execrows
-UPDATE backups SET status = 'failed', error = ?, finished_at = ?
-WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id AND database = ''
+UPDATE backups SET status = 'failed', finished_at = ?1,
+    error = CASE WHEN database = '' THEN ?2 ELSE ?3 END
+WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id
 `
 
 type FailRunningInPlaceRestoresParams struct {
-	Error      string
-	FinishedAt *time.Time
+	FinishedAt    *time.Time
+	Error         string
+	DatabaseError string
 }
 
 // In-place restores a restart cut short (a volume backup's, or to a
 // time): the service is its own target. Run before FailRunningBackups,
 // with what to do about the data. Once at start-up: a scan of the running
-// rows. One of a single database leaves the data there is until its last
-// step, and fails like any other run.
+// rows. One of a single database changes nothing before its last step.
 func (q *Queries) FailRunningInPlaceRestores(ctx context.Context, arg FailRunningInPlaceRestoresParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failRunningInPlaceRestores, arg.Error, arg.FinishedAt)
+	result, err := q.db.ExecContext(ctx, failRunningInPlaceRestores, arg.FinishedAt, arg.Error, arg.DatabaseError)
 	if err != nil {
 		return 0, err
 	}

@@ -169,8 +169,12 @@ func TestRestoreOneProjectsData(t *testing.T) {
 			return node.JobResult{Output: resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
 		}
 		loaded = spec.Env
-		if len(unused()) != 0 {
-			t.Error("the database being filled is offered as unused")
+		// The others go on, and nobody gets in the way of the restore.
+		if err := h.c.shared.Sync(h.ctx, h.id); err != nil || !h.engine.loading(h.id) {
+			t.Errorf("the database being filled is gone: %v", err)
+		}
+		if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "blog", Data: "docs"}); CodeOf(err) != apitypes.CodeConflict {
+			t.Errorf("connect to data that is being restored: %v", err)
 		}
 		return node.JobResult{}, jobErr
 	})
@@ -184,23 +188,40 @@ func TestRestoreOneProjectsData(t *testing.T) {
 		}
 		return h.waitRun(h.db, res.Restore.ID)
 	}
-	if run := restore(); run.Status != apitypes.BackupFailed || len(unused()) != 0 || len(h.engine.swapped) != 0 {
-		t.Errorf("a load that fails: %+v, unused %q, swapped %q", run, unused(), h.engine.swapped)
+	fails := func(what string) {
+		t.Helper()
+		if run := restore(); run.Status != apitypes.BackupFailed || len(unused()) != 0 || h.engine.loading(h.id) {
+			t.Errorf("%s: %+v, unused %q", what, run, unused())
+		}
 	}
-	jobErr, h.engine.swapErr = nil, errors.New("too slow")
-	if run := restore(); run.Status != apitypes.BackupFailed || len(unused()) != 0 {
-		t.Errorf("a swap that fails: %+v, unused %q", run, unused())
-	}
-	h.engine.swapErr = nil
+	fails("a load that fails")
+	jobErr = nil
+	h.engine.finish = func(func()) error { return errors.New("too slow") }
+	fails("a last step that fails")
+	h.engine.finish = nil
 	if run := restore(); run.Status != apitypes.BackupSucceeded || run.Database != "docs" {
 		t.Errorf("restore: %+v", run)
 	}
-	if loaded["DOCK_DATABASE"] != "docs" || loaded["DOCK_INTO"] != "docs_restoring" || loaded["DOCK_OWNER"] != "docs_restoring_owner" {
+	if loaded["DOCK_DATABASE"] != "docs" || loaded["DOCK_INTO"] != "docs~restoring" || loaded["DOCK_OWNER"] != "docs_owner" {
 		t.Errorf("loaded: %q", loaded)
 	}
+	h.engine.finish = func(done func()) error {
+		done()
+		return errors.New("the connection was lost")
+	}
+	if run := restore(); run.Status != apitypes.BackupSucceeded {
+		t.Errorf("a restore whose answer was lost: %+v", run)
+	}
 	kept := unused()
-	if len(kept) != 1 || !strings.HasPrefix(kept[0], "docs_2") || !slices.Equal(h.engine.swapped, []string{"docs<-docs_restoring " + kept[0]}) {
-		t.Errorf("kept %q, swapped %q", kept, h.engine.swapped)
+	if len(kept) != 2 || !strings.HasPrefix(kept[0], "docs_2") || !strings.HasPrefix(kept[1], "docs_2") {
+		t.Errorf("kept %q", kept)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE backups SET started_at = datetime('now', '-1 hour') WHERE operation = 'backup'"); err != nil {
+		t.Fatal(err)
+	}
+	req.Database = kept[0]
+	if _, err := h.c.RestoreBackup(h.ctx, testSystem, h.db, req); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("restore a database the backup is too old for: %v", err)
 	}
 
 	req.Database = "nobody"

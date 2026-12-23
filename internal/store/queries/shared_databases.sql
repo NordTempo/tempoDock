@@ -5,9 +5,6 @@ SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 -- name: CreateSharedDatabase :one
 INSERT INTO shared_databases (service_id, name) VALUES (?, ?) RETURNING *;
 
--- name: RenameSharedDatabase :exec
-UPDATE shared_databases SET name = ? WHERE id = +?;
-
 -- name: DeleteUnusedSharedDatabase :exec
 DELETE FROM shared_databases
 WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connections WHERE database_connections.database_id = shared_databases.id);
@@ -15,7 +12,7 @@ WHERE shared_databases.id = +? AND NOT EXISTS (SELECT 1 FROM database_connection
 -- name: ListDatabaseConnections :many
 -- The connections to a shared database's server that are in use: an
 -- archived project's or environment's are not.
-SELECT sqlc.embed(database_connections), shared_databases.name AS data, sqlc.embed(environments), sqlc.embed(projects)
+SELECT sqlc.embed(database_connections), shared_databases.name AS data, shared_databases.created_at AS data_created_at, sqlc.embed(environments), sqlc.embed(projects)
 FROM shared_databases
 JOIN database_connections ON database_connections.database_id = shared_databases.id
 JOIN environments ON environments.id = database_connections.environment_id

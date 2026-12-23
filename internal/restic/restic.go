@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/data"
 )
 
 const (
@@ -285,7 +286,7 @@ const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
-psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) AND datconnlimit <> -2 ORDER BY 1' > "$D/` + pgAllOwners + `"
+psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) AND datconnlimit <> -2 AND datname NOT LIKE $$%` + data.RestoringSuffix + `$$ ORDER BY 1' > "$D/` + pgAllOwners + `"
 dumped=0 failed=
 while IFS='|' read -r db owner; do
   case "$db" in
@@ -315,9 +316,13 @@ const NotRestored = "dock: databases that were not restored:"
 // filled by ROLE, a login that is only its owner's: a check or an index in
 // the dump runs a project's own functions, which must not run as the
 // server's superuser. Such a function may also never end, so the load has
-// pgAllSeconds, and a second for each 256 KB of dump.
+// pgAllSeconds, and a second for each 256 KB of dump. The dump's grants
+// come along, for its owner may have closed a function to others; a
+// login's defaults for what it makes itself don't. Only a new database
+// gets extensions: no superuser runs their scripts where a project can
+// make things. ROLE gets the comment $MARK.
 const pgLoad = `load() {
-  [ -f "$1" ] || { echo "dock: the backup has no \"$2\": it couldn't be dumped then" >&2; return 1; }
+  [ -f "$1" ] || { echo "dock: the backup holds no \"$(basename "$1" .dump)\": it wasn't there yet, or couldn't be dumped" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
 SELECT rolsuper FROM pg_roles WHERE rolname = :'owner';
 SQL
@@ -333,17 +338,26 @@ SQL
   *) echo "dock: the role \"$3\", which owns \"$2\", isn't there" >&2; return 1 ;;
   esac
   P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
-  psql -Xq -v ON_ERROR_STOP=1 -v db="$2" -v owner="$3" -v role="$4" -v pw="$P" >/dev/null <<'SQL'
-SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'owner') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
-REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
-CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
+  there="$(psql -XAtq -v ON_ERROR_STOP=1 -v db="$2" <<'SQL'
+SELECT 1 FROM pg_database WHERE datname = :'db';
 SQL
-  psql -Xq -v ON_ERROR_STOP=1 -d "$2" >/dev/null <<'SQL'
+)"
+  if [ -z "$there" ]; then
+    psql -Xq -v ON_ERROR_STOP=1 -v db="$2" -v owner="$3" >/dev/null <<'SQL'
+CREATE DATABASE :"db" OWNER :"owner";
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+SQL
+    psql -Xq -v ON_ERROR_STOP=1 -d "$2" >/dev/null <<'SQL'
 SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
 SQL
-  pg_restore -l "$1" | grep -v ' COMMENT - EXTENSION ' > "$1.toc"
+  fi
+  psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v pw="$P" -v mark="$MARK" >/dev/null <<'SQL'
+CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
+COMMENT ON ROLE :"role" IS :'mark';
+SQL
+  pg_restore -l "$1" | awk -v owner="$3" '/ COMMENT - EXTENSION / || (/ DEFAULT ACL / && $NF != owner) { next } 1' > "$1.toc"
   limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
-  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
+  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
     return 1
   }
@@ -365,11 +379,17 @@ SQL
 // RestoreDatabaseScript is the job script that loads one database of a
 // shared Postgres's snapshot, DOCK_DATABASE, into another one of the
 // running server, DOCK_INTO, which is empty and DOCK_OWNER's
-// (RestoreDatabaseEnv).
-const RestoreDatabaseScript = prelude + pgLoad + pgUnload + `D=` + pgAllDir + `
+// (RestoreDatabaseEnv). Roles that the snapshot has and the server doesn't,
+// which the data's grants may name, are made too; all the roles it makes
+// bear data.RestoreMark, for data.Sharer to drop.
+const RestoreDatabaseScript = prelude + pgLoad + pgUnload + `MARK='` + data.RestoreMark + `'
+D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
-$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" --include "/$DOCK_DATABASE.dump" >/dev/null
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" --include "/$DOCK_DATABASE.dump" --include "/` + pgAllRoles + `" >/dev/null
+sed -n 's/^CREATE ROLE \(.*\);$/\1/p' "$D/` + pgAllRoles + `" | while IFS= read -r role; do
+  psql -Xq -c "CREATE ROLE $role; COMMENT ON ROLE $role IS '$MARK'" </dev/null 2>&1 | { grep -v "already exists" || true; } >&2 || true
+done
 role="dock_restore_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 set +e
 (set -e; load "$D/$DOCK_DATABASE.dump" "$DOCK_INTO" "$DOCK_OWNER" "$role") </dev/null
@@ -387,7 +407,8 @@ func RestoreDatabaseEnv(snapshot string, target Source, repo Repo, database, int
 	return env
 }
 
-const pgAllLoad = pgLoad + pgUnload + `D=` + pgAllDir + `
+const pgAllLoad = pgLoad + pgUnload + `MARK=
+D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
 $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null

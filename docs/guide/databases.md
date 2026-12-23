@@ -169,9 +169,11 @@ dock backup restore main -p main --snapshot 4cf53263 --database docs
 Dock names the projects that use it first: with the same tables, all of
 them get the restored data. It loads beside the present data and takes its
 place at once when it is complete, which cuts those projects' connections
-for a moment; when anything fails, nothing changes. What it held before
+for a moment; when anything fails, nothing changes. What its owner lets the
+others see and do comes back with it, as it was then. What it held before
 stays as data no project uses, `docs_20261223_2115`: connect a project to it
-with `--data`, or delete it.
+with `--data`, or delete it. A backup from before that database was made
+doesn't hold it, so it isn't offered.
 
 ## Snapshots
 
@@ -229,7 +231,7 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
-| Create a database several projects can use, connect and disconnect projects, give them new passwords, restore a project's data, delete unused data | admin, or a role with *Shared databases* |
+| Create a database several projects can use, connect and disconnect projects, give them new passwords, restore a project's data, delete unused data | admin, or a role with *Shared databases* that may also change services in the shared database's project, and variables in the project it connects |
 | Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

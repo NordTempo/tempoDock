@@ -18,6 +18,7 @@ export function RestoreData({
   database,
   environment,
   data,
+  since,
   users,
   onClose,
 }: {
@@ -25,6 +26,8 @@ export function RestoreData({
   environment: string;
   /** The database inside the shared one. */
   data: string;
+  /** When that database was made: earlier backups don't hold it. */
+  since: string;
   /** The connections to it. */
   users: readonly DatabaseConnection[];
   onClose: () => void;
@@ -33,7 +36,9 @@ export function RestoreData({
   const { data: backups, error } = useQuery(queries.backups(ref));
   const restore = useRestoreBackup();
   const [picked, setPicked] = useState<string>();
-  const from = restorable(backups?.runs ?? []);
+  const from = restorable(backups?.runs ?? []).filter(
+    (r) => Date.parse(r.started_at) >= Date.parse(since),
+  );
   const snapshot = picked ?? from[0]?.snapshot;
   const names = [
     ...new Set(
@@ -70,7 +75,7 @@ export function RestoreData({
       onCancel={onClose}
     >
       {backups && !snapshot ? (
-        `${database} has no backup to restore from yet.`
+        `${database} has no backup of ${data} yet.`
       ) : (
         <div className="flex flex-col gap-3">
           <Fields>

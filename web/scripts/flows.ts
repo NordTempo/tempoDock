@@ -387,7 +387,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     );
     await page.click(button("Actions for flows-app"));
     await page.click(menuitem("Restore its data"));
-    await page.sees("flows-db has no backup to restore from yet.");
+    await page.sees("flows-db has no backup of flows-app yet.");
     await page.click(button("Cancel"));
     const [{ login } = {}] = (await connections()) ?? [];
     await page.click(button("Actions for flows-app"));

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,25 +170,14 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		return err
 	}
 	defer server.close()
-	have, err := server.inServer(ctx, database)
-	half := errors.Is(err, errHalfDropped)
-	if err != nil && !half {
+	roles := slices.Collect(maps.Values(sharedRoles(database)))
+	if err := server.dropGrants(ctx, t, owner, roles, database); err != nil {
 		return err
 	}
-	if err := server.dropGrants(ctx, t, owner, database); err != nil {
+	if err := server.dropDatabase(ctx, database); err != nil {
 		return err
 	}
-	if have && !half {
-		if err := server.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false"); err != nil {
-			return err
-		}
-	}
-	if have {
-		if err := server.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)"); err != nil {
-			return err
-		}
-	}
-	for _, role := range sharedRoles(database) {
+	for _, role := range roles {
 		have, err := names(ctx, server.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
 		if err != nil {
 			return err
@@ -202,13 +192,23 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 	return nil
 }
 
-// dropGrants takes from the roles of a database what other databases'
-// owners granted them, which would keep the roles from being dropped.
-func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
-	var roles []string
-	for _, role := range sharedRoles(database) {
-		roles = append(roles, role)
+// dropDatabase deletes a database if the server has it.
+func (s *shareServer) dropDatabase(ctx context.Context, database string) error {
+	have, err := s.inServer(ctx, database)
+	if errors.Is(err, errHalfDropped) {
+		err = nil
+	} else if have && err == nil {
+		err = s.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false")
 	}
+	if err != nil || !have {
+		return err
+	}
+	return s.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)")
+}
+
+// dropGrants takes from roles what the owners of databases other than
+// database granted them, which would keep the roles from being dropped.
+func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, roles []string, database string) error {
 	others, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
 WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname <> $2`, roles, database)
 	if err != nil {
@@ -220,116 +220,24 @@ WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname
 		if err != nil {
 			return err
 		}
+		// What a replaced database holds is still another one's roles'
+		// until it adopts it, and would go with them.
+		err = s.adopt(ctx, pg, other)
 		for _, role := range roles {
+			if err != nil {
+				break
+			}
 			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
 			if err = nerr; err == nil && len(have) > 0 {
 				err = s.forceOn(ctx, pg, "DROP OWNED BY "+ident(role))
 			}
-			if err != nil {
-				break
-			}
 		}
 		_ = pg.Close(context.Background())
 		if err != nil {
-			return fmt.Errorf("take the grants of %s in %s: %w", database, other, err)
+			return fmt.Errorf("take the grants of %s in %s: %w", strings.Join(roles, ", "), other, err)
 		}
 	}
 	return nil
-}
-
-// swapSettings are a database's settings that SwapShared leaves behind:
-// they would have to be in force to be copied, which takes the superuser's
-// powers from it.
-var swapSettings = []string{"role", "session_authorization", "local_preload_libraries", "session_preload_libraries"}
-
-// SwapShared implements data.Sharer. The roles that own the databases and
-// hold what others may do in them change names along, so what is in each
-// stays its own.
-func (e *Engine) SwapShared(ctx context.Context, t data.Target, owner data.Credentials, database, with, kept string) error {
-	server, err := e.shareServer(ctx, t, owner)
-	if err != nil {
-		return err
-	}
-	defer server.close()
-	both := []string{database, with}
-	opened := func(yes bool) error {
-		var errs []error
-		for _, name := range both {
-			errs = append(errs, server.force(context.WithoutCancel(ctx), "ALTER DATABASE "+ident(name)+" WITH ALLOW_CONNECTIONS "+strconv.FormatBool(yes)))
-		}
-		return errors.Join(errs...)
-	}
-	if err := server.copySettings(ctx, database, with); err != nil {
-		return err
-	}
-	var sql string
-	old, fresh, left := sharedRoles(database), sharedRoles(with), sharedRoles(kept)
-	for access, role := range old {
-		members, err := names(ctx, server.pg, `SELECT l.rolname::text FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles l ON l.oid = m.member
-WHERE g.rolname = $1 AND shobj_description(l.oid, 'pg_authid') = $2`, role, sharedMark)
-		if err != nil {
-			return err
-		}
-		for _, login := range members {
-			sql += "REVOKE " + ident(role) + " FROM " + ident(login) + ";\n"
-		}
-		sql += "ALTER ROLE " + ident(role) + " RENAME TO " + ident(left[access]) + ";\n" +
-			"ALTER ROLE " + ident(fresh[access]) + " RENAME TO " + ident(role) + ";\n"
-	}
-	sql += "ALTER DATABASE " + ident(database) + " RENAME TO " + ident(kept) + ";\n" +
-		"ALTER DATABASE " + ident(with) + " RENAME TO " + ident(database) + ";\n" +
-		"ALTER DATABASE " + ident(kept) + " WITH ALLOW_CONNECTIONS true;\n" +
-		"ALTER DATABASE " + ident(database) + " WITH ALLOW_CONNECTIONS true"
-	if err := opened(false); err != nil {
-		return errors.Join(err, opened(true))
-	}
-	if err := emptyOut(ctx, server.pg, both); err != nil {
-		return errors.Join(err, opened(true))
-	}
-	if err := server.force(ctx, sql); err != nil {
-		return errors.Join(err, opened(true))
-	}
-	return nil
-}
-
-// emptyOut ends every session in the databases, those too that are still
-// starting, and waits for them to be gone.
-func emptyOut(ctx context.Context, pg *pgx.Conn, databases []string) error {
-	_, err := pg.Exec(ctx, `SELECT pg_terminate_backend(pid, 5000) FROM (
-	SELECT pid FROM pg_stat_activity WHERE datname = ANY($1)
-	UNION
-	SELECT l.pid FROM pg_locks l JOIN pg_database d ON d.oid = l.objid
-	WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass AND d.datname = ANY($1)
-) inside WHERE pid IS NOT NULL AND pid <> pg_backend_pid()`, databases)
-	return err
-}
-
-// copySettings gives database to the settings that database from has.
-func (s *shareServer) copySettings(ctx context.Context, from, to string) error {
-	set, err := names(ctx, s.pg, `SELECT c FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase, unnest(s.setconfig) c
-WHERE s.setrole = 0 AND d.datname = $1`, from)
-	if err != nil {
-		return err
-	}
-	for _, c := range set {
-		name, value, _ := strings.Cut(c, "=")
-		if slices.Contains(swapSettings, name) {
-			continue
-		}
-		// In force for this one transaction only.
-		sql := "SELECT pg_catalog.set_config(" + quoteLiteral(name) + ", " + quoteLiteral(value) + ", true);\n" +
-			"ALTER DATABASE " + ident(to) + " SET " + settingName(name) + " FROM CURRENT"
-		if err := s.force(ctx, sql); err != nil {
-			return fmt.Errorf("copy the setting %s: %w", name, err)
-		}
-	}
-	return nil
-}
-
-// settingName quotes a setting's name, which has a dot in an extension's.
-func settingName(name string) string {
-	parts := strings.Split(name, ".")
-	return pgx.Identifier(parts).Sanitize()
 }
 
 // counts reads rows of a name and its number.
@@ -478,14 +386,15 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
 	if !made {
-		for _, ext := range d.Extensions {
-			if _, err := pg.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(ext)+" SCHEMA public"); err != nil {
-				// Only a new database gets them: once a project can make
-				// things in one, no superuser runs their scripts there.
-				_ = pg.Close(context.Background())
-				return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
-			}
+		// Only a new database gets them: once a project can make things
+		// in one, no superuser runs their scripts there.
+		if err := createExtensions(ctx, pg, d.Extensions); err != nil {
+			_ = pg.Close(context.Background())
+			return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
 		}
+	}
+	if err := server.adopt(ctx, pg, d.Name); err != nil {
+		return err
 	}
 	for _, login := range gone {
 		// It drops the login's grants on every database, others' too.
@@ -534,16 +443,11 @@ WHERE s.setrole = 0 AND d.datname = $1 AND split_part(c, '=', 1) = ANY($2)`, d.N
 // owned it could let any other login of the server in. It ends the
 // sessions such a login has.
 func closeToOutsiders(ctx context.Context, server *shareServer, d data.SharedDatabase, ownerRole, read string) error {
-	granted, err := names(ctx, server.pg, `SELECT DISTINCT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
-WHERE d.datname = $1 AND a.grantee <> d.datdba`, d.Name)
+	sql, err := server.closeSQL(ctx, d.Name)
 	if err != nil {
 		return err
 	}
 	db := ident(d.Name)
-	sql := "REVOKE ALL ON DATABASE " + db + " FROM PUBLIC CASCADE;\n"
-	for _, role := range granted {
-		sql += "REVOKE ALL ON DATABASE " + db + " FROM " + ident(role) + " CASCADE;\n"
-	}
 	if err := server.force(ctx, sql+"GRANT ALL ON DATABASE "+db+" TO "+ownerRole+";\nGRANT CONNECT ON DATABASE "+db+" TO "+read); err != nil {
 		return err
 	}
@@ -554,6 +458,18 @@ WHERE d.datname = $1 AND a.grantee <> d.datdba`, d.Name)
 	_, err = server.pg.Exec(ctx, `SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
 WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oid, 'pg_authid') = $3`, d.Name, logins, sharedMark)
 	return err
+}
+
+// closeSQL takes a database from everyone but its owner.
+func (s *shareServer) closeSQL(ctx context.Context, database string) (string, error) {
+	granted, err := names(ctx, s.pg, `SELECT DISTINCT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
+WHERE d.datname = $1 AND a.grantee <> d.datdba`, database)
+	db := ident(database)
+	sql := "REVOKE ALL ON DATABASE " + db + " FROM PUBLIC CASCADE;\n"
+	for _, role := range granted {
+		sql += "REVOKE ALL ON DATABASE " + db + " FROM " + ident(role) + " CASCADE;\n"
+	}
+	return sql, err
 }
 
 func sharedRoles(database string) map[data.SharedAccess]string {
@@ -571,7 +487,8 @@ func (s *shareServer) makeRole(ctx context.Context, role, with string) error {
 	if len(have) == 0 {
 		verb = "CREATE"
 	}
-	return s.force(ctx, verb+" ROLE "+ident(role)+" WITH"+with+plainRole)
+	// It may be one a restore made to stand in for a role that was gone.
+	return s.force(ctx, verb+" ROLE "+ident(role)+" WITH"+with+plainRole+";\nCOMMENT ON ROLE "+ident(role)+" IS NULL")
 }
 
 func sharedGrantsSQL(schemas []string, owner, write, read string) string {

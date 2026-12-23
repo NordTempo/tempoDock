@@ -141,6 +141,7 @@ export function SharedProjects({
           database={database}
           environment={environment}
           data={asking.connection.data}
+          since={asking.connection.data_created_at}
           users={d.connections.filter((c) => c.data === asking.connection.data)}
           onClose={() => setAsking(undefined)}
         />

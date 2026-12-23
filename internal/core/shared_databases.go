@@ -818,7 +818,7 @@ func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([
 		conn := r.DatabaseConnection
 		d := apitypes.DatabaseConnection{
 			Name: conn.Name, Project: r.Project.Name, Environment: r.Environment.Name, Services: usedBy[r.Environment.ID][conn.Name],
-			Data: r.Data, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
+			Data: r.Data, DataCreatedAt: r.DataCreatedAt, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
 			CreatedAt: conn.CreatedAt, CreatedBy: conn.CreatedBy, PasswordSetAt: conn.CreatedAt,
 		}
 		if conn.PasswordSetAt != nil {

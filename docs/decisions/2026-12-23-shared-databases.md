@@ -30,7 +30,7 @@ that belongs to no single project.
 | A new password | A second login beside the old one. The project's services deploy with it, and the old one ends once nothing has it: no release that serves, starts or drains, no command, no job. Until then the two share the connection's limit and what the server has left. Dock keeps the replaced logins, so a release rolled back to gets the present one for exactly those |
 | Same server, same kind | Networks end at a server, and production data stays with production |
 | Backups | One snapshot with the server's roles and one dump per database, so one can be read back without the others. A dump is loaded by a temporary login that is no superuser, in the owner's role: what a project wrote into its database can't run as the server's superuser. A database that can't be loaded is named and keeps no other back |
-| Restoring one project's data | In place, from the shared snapshot: into a new database first, then both databases and their roles change names in one transaction. What was there stays as data no project uses. A failure changes nothing |
+| Restoring one project's data | In place, from the shared snapshot: into a new database first, then both databases change names in one transaction. The new one belongs to the same roles from the start, so the policies and grants in the backup hold; a load that can't make one of them fails. What was there gets roles of its own and stays as data no project uses. The server says what a restore replaced and what one that was cut short left, and Dock follows it. A failure changes nothing |
 | Restore to a time | Refused: it would take every project back at once |
 
 ## Alternatives

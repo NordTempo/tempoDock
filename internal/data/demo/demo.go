@@ -41,9 +41,19 @@ func (e *Postgres) DropShared(_ context.Context, t data.Target, _ data.Credentia
 	return nil
 }
 
-// SwapShared implements data.Sharer.
-func (e *Postgres) SwapShared(context.Context, data.Target, data.Credentials, string, string, string) error {
+// BeginRestore implements data.Sharer.
+func (e *Postgres) BeginRestore(_ context.Context, _ data.Target, _ data.Credentials, database data.SharedDatabase) (into, role string, err error) {
+	return database.Name + data.RestoringSuffix, data.SharedOwnerRole(database.Name), nil
+}
+
+// FinishRestore implements data.Sharer.
+func (e *Postgres) FinishRestore(context.Context, data.Target, data.Credentials, string, string) error {
 	return nil
+}
+
+// SettleRestores implements data.Sharer.
+func (e *Postgres) SettleRestores(context.Context, data.Target, data.Credentials) ([]string, error) {
+	return nil, nil
 }
 
 // SharedUsage implements data.Sharer, with numbers made up from the names.
