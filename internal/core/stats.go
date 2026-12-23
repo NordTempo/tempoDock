@@ -46,8 +46,8 @@ type statsState struct {
 	service map[int64]apitypes.ServiceUsage
 
 	names map[int64]store.ListStatsNamesRow
-	// staleNames has the next tick read names again.
-	staleNames atomic.Bool
+	// slugs counts changed org slugs; a collector reads names again after one.
+	slugs atomic.Int64
 
 	watchers map[*watcher]struct{}
 	stopLive chan struct{}
@@ -180,6 +180,8 @@ type collector struct {
 	events []busEvent
 
 	names map[int64]store.ListStatsNamesRow
+	// slugs is statsState.slugs when names was read.
+	slugs int64
 
 	traffic trafficState
 }
@@ -295,8 +297,8 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 		c.log.Warn("stats: list containers", "err", err)
 		return
 	}
-	if c.stats.staleNames.Swap(false) {
-		col.names = nil
+	if n := c.stats.slugs.Load(); n != col.slugs {
+		col.names, col.slugs = nil, n
 	}
 	if err := col.loadNames(ctx, c.store.Queries, targets); err != nil {
 		c.log.Warn("stats: name containers", "err", err)

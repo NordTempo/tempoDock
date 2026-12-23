@@ -435,6 +435,7 @@ func TestMemoryPartsWithTheSameNames(t *testing.T) {
 			node.MemoryPart{Group: node.MemoryApps, Name: ss.public().Container(1), Service: id, Bytes: 48 << 20},
 			node.MemoryPart{Group: node.MemoryApps, Name: pitr.ArchiverName(ss.public()), Service: id, Bytes: 8 << 20})
 	}
+	<-h.c.stats.firstTick
 	col := newCollector()
 	expect := func(want ...string) {
 		t.Helper()
