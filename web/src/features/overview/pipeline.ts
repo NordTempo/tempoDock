@@ -8,18 +8,13 @@ import type {
 // (ADR 0099), and what a failed one's settings differ in from where the
 // same image works. Everything comes from the project overview.
 
-/**
- * A project's environments in pipeline order: `previews` (one per pull
- * request, ADR 0056) apart, and `lanes`, the others with production last.
- */
-export function stages(envs: readonly EnvironmentView[]) {
-  const previews = envs.filter((e) => e.environment.preview);
+/** A project's environments without its previews (ADR 0056), production last. */
+function lanes(envs: readonly EnvironmentView[]) {
   const rest = envs.filter((e) => !e.environment.preview);
-  const lanes = [
+  return [
     ...rest.filter((e) => e.environment.kind !== "production"),
     ...rest.filter((e) => e.environment.kind === "production"),
   ];
-  return { previews, lanes };
 }
 
 /** One setting that differs: its name and the value on each side. */
@@ -76,8 +71,7 @@ export function servedElsewhere(
   here: ServiceView,
   failed: ReleaseSummary,
 ) {
-  const { lanes } = stages(envs);
-  for (const e of lanes) {
+  for (const e of lanes(envs)) {
     if (e.environment.name === here.service.environment) continue;
     const there = e.services.find((s) => s.service.name === here.service.name);
     if (there?.active_release?.image_id === failed.image_id) {

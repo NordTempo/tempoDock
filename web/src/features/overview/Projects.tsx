@@ -25,7 +25,7 @@ const middle = rowHeight / 2 + 0.5;
  */
 export function ProjectCards({ projects }: { projects: HomeProject[] }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(265px,100%),1fr))] pt-px pl-px">
+    <div className="isolate grid grid-cols-[repeat(auto-fill,minmax(min(265px,100%),1fr))] pt-px pl-px">
       {projects.map((p) => (
         <section
           key={p.overview.project.id}
@@ -47,7 +47,7 @@ export function ProjectCards({ projects }: { projects: HomeProject[] }) {
 /** Every project as a row: its name, address and services on one line. */
 export function ProjectLines({ projects }: { projects: HomeProject[] }) {
   return (
-    <div className="border-b border-line">
+    <div className="isolate border-b border-line">
       {projects.map((p) => (
         <section
           key={p.overview.project.id}
@@ -169,6 +169,7 @@ function useLinks({ name, environment }: HomeProject) {
       environment: environment?.environment.name ?? "",
     }),
     enabled: (environment?.services.length ?? 0) > 1,
+    retry: false,
   });
   return data ?? none;
 }
@@ -185,6 +186,8 @@ function useDrawn(p: HomeProject) {
   };
   return {
     drawn,
+    uses: (name: string) =>
+      links.filter((l) => l.from === name).map((l) => l.to),
     icon: (name: string): IconName => {
       const s = views?.find((v) => v.service.name === name);
       return s ? serviceIcon(s, links) : "box";
@@ -197,13 +200,13 @@ function Service({
   name,
   icon,
   trouble,
-  uses = [],
+  uses,
 }: {
   name: string;
   icon: IconName;
   trouble: boolean;
-  /** What a screen reader hears it uses, where a line shows it. */
-  uses?: readonly string[];
+  /** What it uses, which a line shows and a screen reader hears. */
+  uses: readonly string[];
 }) {
   return (
     <span
@@ -246,7 +249,7 @@ const Rule = ({ className, style }: ComponentProps<"svg">) => (
  * so nothing is measured.
  */
 function CardMap({ project: p }: { project: HomeProject }) {
-  const { drawn, icon } = useDrawn(p);
+  const { drawn, icon, uses } = useDrawn(p);
   const { layout, more } = smallMap(drawn);
   if (drawn.services.length === 0) return <Empty project={p} />;
   const { places, lines, rows } = layout;
@@ -291,7 +294,7 @@ function CardMap({ project: p }: { project: HomeProject }) {
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
-            uses={drawn.links.filter((l) => l.from === name).map((l) => l.to)}
+            uses={uses(name)}
           />,
         ),
       )}
@@ -340,7 +343,7 @@ function CardMap({ project: p }: { project: HomeProject }) {
 
 /** A row's address and services, a line between those that are linked. */
 function Chain({ project: p }: { project: HomeProject }) {
-  const { drawn, icon } = useDrawn(p);
+  const { drawn, icon, uses } = useDrawn(p);
   const { names, more } = chain(drawn);
   if (drawn.services.length === 0) return <Empty project={p} />;
   return (
@@ -361,6 +364,7 @@ function Chain({ project: p }: { project: HomeProject }) {
             name={name}
             icon={icon(name)}
             trouble={p.trouble.has(name)}
+            uses={uses(name)}
           />
         </span>
       ))}

@@ -95,6 +95,11 @@ test("a crashed service counts before its alert opens, and once after", () => {
     environment: "production",
     service: "web",
   });
+  const drill = alert("Restore drill of shop/staging/db failed", {
+    environment: "staging",
+    service: "db",
+  });
+  assert.equal(project("shop", envs, [drill]).failing?.service, "web");
   const after = project("shop", envs, [
     alert("shop/production/web crashed", {
       environment: "production",

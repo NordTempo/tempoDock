@@ -7,7 +7,7 @@ import type {
   ReleaseSummary,
   ServiceView,
 } from "../../data/types";
-import { servedElsewhere, stages } from "./pipeline.ts";
+import { servedElsewhere } from "./pipeline.ts";
 
 const release = (
   number: number,
@@ -65,20 +65,24 @@ const env = (
     pending_changes: 0,
   }) as unknown as EnvironmentView;
 
-test("previews go apart and production runs last", () => {
-  const { previews, lanes } = stages([
-    env("production", "production", []),
-    env("pr-1", "non_production", [], true),
-    env("staging", "non_production", []),
-  ]);
-  assert.deepEqual(
-    previews.map((e) => e.environment.name),
-    ["pr-1"],
-  );
-  assert.deepEqual(
-    lanes.map((e) => e.environment.name),
-    ["staging", "production"],
-  );
+test("an image works in a lane before production, never in a preview", () => {
+  const tried = release(8, "1.15.0", { status: "failed" });
+  const works = (name: string) => service(name, release(14, "1.15.0"));
+  const where = (names: [string, boolean?][]) =>
+    servedElsewhere(
+      names.map(([name, preview]) =>
+        env(
+          name,
+          name === "live" ? "production" : "non_production",
+          [works(name)],
+          preview,
+        ),
+      ),
+      service("canary", undefined),
+      tried,
+    )?.view.service.environment;
+  assert.equal(where([["pr-1", true], ["live"], ["staging"]]), "staging");
+  assert.equal(where([["pr-1", true]]), undefined);
 });
 
 test("a failed deploy names where its image works, and the port that differs", () => {

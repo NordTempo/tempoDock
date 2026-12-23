@@ -26,7 +26,7 @@ export type HomeProject = {
    * name; empty when all is well.
    */
   needs: string[];
-  /** The service to look at when no alert says what's wrong yet. */
+  /** A failing service no alert is about yet, so the Inbox doesn't have it. */
   failing: ServiceRef | undefined;
   /** The services in trouble in `environment`, by name. */
   trouble: ReadonlySet<string>;
@@ -75,11 +75,11 @@ export function homeProject({
     const how = failure(s);
     if (!how) continue;
     const { project, environment: where, name: service } = s.service;
-    if (alerts.length === 0)
-      failing ??= { project, environment: where, service };
     if (where === shown) trouble.add(service);
-    if (!alerts.some((a) => a.environment === where && a.service === service))
-      needs.push(`${where}/${service}: ${how}`);
+    if (alerts.some((a) => a.environment === where && a.service === service))
+      continue;
+    failing ??= { project, environment: where, service };
+    needs.push(`${where}/${service}: ${how}`);
   }
   const [address] = (environment?.services ?? [])
     .flatMap((s) => {
