@@ -288,9 +288,9 @@ function Controls({
               )}
               <Link
                 {...row}
-                to="/$org/$project/$environment"
-                params={{ org, ...ref }}
-                search={{ tab: "activity" }}
+                to="/$org/activity"
+                params={{ org }}
+                search={ref}
                 onClick={close}
               >
                 Activity

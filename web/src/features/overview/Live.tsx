@@ -15,6 +15,7 @@ const local = (target: string, project: string) =>
   target.startsWith(`${project}/`) ? target.slice(project.length + 1) : target;
 
 function auditEntry(e: AuditEvent, project: string): Entry {
+  const unnamed = e.environment && !e.target.split("/").includes(e.environment);
   return {
     id: `a${e.id}`,
     time: e.created_at,
@@ -25,6 +26,11 @@ function auditEntry(e: AuditEvent, project: string): Entry {
           {pastLabel(e.action)}
         </span>{" "}
         <span className="font-mono">{local(e.target, project)}</span>{" "}
+        {unnamed && (
+          <>
+            in <span className="font-mono">{e.environment}</span>{" "}
+          </>
+        )}
         <AuditLogLink event={e} />
       </>
     ),
@@ -63,31 +69,21 @@ function feedEntry(item: FeedItem): Entry {
 }
 
 /**
- * What people, agents and the platform did in the project, newest first:
- * the audit log merged with live deploy and container events.
+ * What people, agents and the platform did in the project, every
+ * environment together, newest first: the audit log merged with live
+ * deploy and container events.
  */
 export function Activity({
   project,
-  environment,
   limit = 12,
 }: {
   project: string;
-  /** Only what happened in this environment. */
-  environment?: string;
   /** How many entries at most; the full log is a link away. */
   limit?: number;
 }) {
   const org = useOrg();
-  const prefix = `${project}/${environment}`;
-  const audit = useAuditLog({ project }).filter(
-    (e) =>
-      !environment || e.target === prefix || e.target.startsWith(`${prefix}/`),
-  );
-  const feed = useFeed(project).filter(
-    (item) =>
-      item.kind !== "progress" &&
-      (!environment || item.ref.environment === environment),
-  );
+  const audit = useAuditLog({ project });
+  const feed = useFeed(project).filter((item) => item.kind !== "progress");
   const entries = [
     ...feed.map(feedEntry),
     ...audit.map((e) => auditEntry(e, project)),
@@ -100,11 +96,7 @@ export function Activity({
       <SectionHead
         id="activity"
         right={
-          <Link
-            to="/$org/activity"
-            params={{ org }}
-            search={{ project, environment }}
-          >
+          <Link to="/$org/activity" params={{ org }} search={{ project }}>
             All activity
           </Link>
         }

@@ -130,7 +130,8 @@ it on its own, from when it also shipped as a standalone server.
 - **The path bar.** Everything inside a project has one bar along the top
   (`ui/PathBar.tsx`): `project / service / environment`, each part a switch
   (the last two keep the page and Monitor's time), then the pages there,
-  then the actions. A project's bar has the environment only on Activity.
+  then the actions. A project's bar has only the project, so it stays put
+  from page to page.
   A service's are in `features/service/tabs.ts`, every one of them a tab.
   Under 1320px the pages get their own row.
 - **Help.** `?` (the key, or Help in the account menu) opens a panel at the

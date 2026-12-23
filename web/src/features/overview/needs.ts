@@ -18,7 +18,7 @@ export type Need = {
  * The environment a problem is in, a server's being the environment on
  * it; "" for alerts about no one environment.
  */
-export function problemEnvironment(p: Problem): string {
+function problemEnvironment(p: Problem): string {
   if ("service" in p) return p.service.service.environment;
   if (p.kind === "staged") return p.environment.environment.name;
   if (p.kind === "server_offline") return p.environment.name;

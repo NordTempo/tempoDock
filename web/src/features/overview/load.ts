@@ -40,8 +40,8 @@ export async function loadProject(
 }
 
 /**
- * The environment a project's activity and settings show when the address
- * names none: the first production one, else the first that isn't a
+ * The environment a project's settings and new services start on when the
+ * address names none: the first production one, else the first that isn't a
  * preview.
  */
 export function defaultEnvironment(overview: ProjectOverview) {

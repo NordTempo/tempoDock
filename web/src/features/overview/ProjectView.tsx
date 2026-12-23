@@ -10,8 +10,7 @@ import { ProjectHeader, type ProjectPage } from "./ProjectHeader";
 
 /**
  * A live project's page: the shared header, then every environment with
- * its services, or the activity of one (the address's, else
- * defaultEnvironment). Settings and Compare are their own routes under
+ * its services, or the project's activity. Settings and Compare are their own routes under
  * the same header.
  */
 export function ProjectView({
@@ -31,7 +30,9 @@ export function ProjectView({
     <>
       <ProjectHeader project={project} environment={environment} page={page} />
       <Page>
-        {!environment ? (
+        {page === "activity" ? (
+          <Activity project={project} limit={50} />
+        ) : !environment ? (
           <p className="flex flex-wrap items-center gap-2.5 text-mut">
             No environments yet.
             {canCreateEnvironment(session, project) && (
@@ -44,8 +45,6 @@ export function ProjectView({
               </Button>
             )}
           </p>
-        ) : page === "activity" ? (
-          <Activity project={project} environment={environment} limit={50} />
         ) : (
           <Environments
             key={`${project}/${named ?? ""}`}

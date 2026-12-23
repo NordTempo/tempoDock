@@ -3,7 +3,7 @@ import { loadProject } from "../features/overview/load";
 import { ProjectView } from "../features/overview/ProjectView";
 
 // An environment's address: the project's page with this environment open
-// and in view, or its activity with ?tab=activity. Its shared
+// and in view. ?tab=activity is the project's Activity. Its shared
 // variables, log drains and placement are in the project's Settings
 // (ADR 0059), and ?service=web, what one service sees, is the service's
 // Variables tab.
@@ -25,6 +25,14 @@ export const Route = createFileRoute("/_app/$org/$project/$environment/")({
         replace: true,
       });
     }
+    if (search.tab) {
+      throw redirect({
+        to: "/$org/$project",
+        params: { org: params.org, project: params.project },
+        search: { tab: search.tab },
+        replace: true,
+      });
+    }
   },
   loader: async ({ context: { queryClient }, params }) => {
     const overview = await loadProject(
@@ -42,12 +50,5 @@ export const Route = createFileRoute("/_app/$org/$project/$environment/")({
 
 function Environment() {
   const { project, environment } = Route.useParams();
-  const { tab } = Route.useSearch();
-  return (
-    <ProjectView
-      project={project}
-      environment={environment}
-      page={tab ?? "services"}
-    />
-  );
+  return <ProjectView project={project} environment={environment} />;
 }
