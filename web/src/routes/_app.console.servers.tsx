@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { memo, useState } from "react";
 import { queries, useServers } from "../data/queries";
 import type { Server } from "../data/types";
-import { type Alert, usePlatformOpenAlerts } from "../features/alerts/data";
+import { usePlatformOpenAlerts } from "../features/alerts/data";
 import { ConsoleTabs } from "../features/console/ConsoleTabs";
 import { AddServer } from "../features/servers/AddServer";
 import { statusTitle, Version } from "../features/servers/parts";
@@ -35,8 +35,9 @@ function Tabbed() {
 function Servers() {
   const servers = useServers();
   const [adding, setAdding] = useState(false);
-  const full = usePlatformOpenAlerts().filter(
-    (a) => a.kind === "memory" && !a.cleared_at,
+  const alerts = usePlatformOpenAlerts().filter((a) => a.kind === "memory");
+  const full = servers.filter(
+    (s) => s.status === "online" && alerts.some((a) => a.server === s.name),
   );
 
   useShortcuts([{ key: "n", label: "add server", run: () => setAdding(true) }]);
@@ -70,11 +71,7 @@ function Servers() {
             </thead>
             <tbody>
               {servers.map((s) => (
-                <ServerRow
-                  key={s.id}
-                  server={s}
-                  full={full.some((a) => a.server === s.name)}
-                />
+                <ServerRow key={s.id} server={s} full={full.includes(s)} />
               ))}
             </tbody>
           </table>
@@ -85,13 +82,12 @@ function Servers() {
 }
 
 /** What needs a look before the table: nothing while every server is fine. */
-function Warnings({ servers, full }: { servers: Server[]; full: Alert[] }) {
+function Warnings({ servers, full }: { servers: Server[]; full: Server[] }) {
   const live = servers.filter((s) => s.status !== "revoked");
   const lines = [
-    ...full.map((a) => {
-      const u = live.find((s) => s.name === a.server)?.usage;
+    ...full.map(({ name, usage: u }) => {
       const left = u && size(u.memory_total_bytes - u.memory_used_bytes);
-      return `${a.server} ${left ? `has ${left} of memory left` : "is nearly out of memory"}. Services may be killed. Move something off it, or add a server.`;
+      return `${name} ${left ? `has ${left} of memory left` : "is nearly out of memory"}. Services may be killed. Move something off it, or add a server.`;
     }),
     live.length === 1 &&
       "One server runs the control plane and every app. Add a second to spread the load.",

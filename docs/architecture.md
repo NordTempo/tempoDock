@@ -213,7 +213,7 @@ public address; Caddy routes only that path to a loopback listener.
 - A project keeps all its environments of one kind on **one server**,
   recorded as a placement `(project, kind) → server`. The first environment
   of a kind picks it: among online servers that accept the kind and aren't
-  disabled, the most free memory (total memory, reported by the node,
+  disabled, the most memory left after limits (total memory, reported by the node,
   minus the limits of the services placed there, or the default limit),
   then fewer projects. One aggregate query loads every server's load, so
   placing is O(servers). Operators can **pin** a kind to a server before

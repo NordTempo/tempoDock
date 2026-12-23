@@ -62,7 +62,7 @@ func (s *Service) Raise(ctx context.Context, sig Signal, now time.Time) {
 	target := TargetJSON(sig.Target)
 	if ok {
 		back := cur.ClearedAt != nil
-		if !back && cur.Severity == string(sig.Severity) && cur.Title == sig.Title && cur.Message == sig.Message && cur.Project == sig.Project &&
+		if !back && cur.Severity == string(sig.Severity) && cur.Title == sig.Title && cur.Message == sig.Message && cur.Project == sig.Project && cur.Server == sig.Server &&
 			cur.Command == sig.Command && cur.Target == target {
 			s.writes.RUnlock()
 			return
@@ -74,7 +74,7 @@ func (s *Service) Raise(ctx context.Context, sig Signal, now time.Time) {
 			count++
 		}
 		err := s.d.Store.UpdateAlert(ctx, store.UpdateAlertParams{
-			Severity: string(sig.Severity), Title: sig.Title, Message: sig.Message, Project: sig.Project, Command: sig.Command, Target: target,
+			Severity: string(sig.Severity), Title: sig.Title, Message: sig.Message, Project: sig.Project, Server: sig.Server, Command: sig.Command, Target: target,
 			Count: count, UpdatedAt: t, ID: cur.ID,
 		})
 		if err != nil {
@@ -87,7 +87,7 @@ func (s *Service) Raise(ctx context.Context, sig Signal, now time.Time) {
 			cur = latest
 		}
 		cur.Severity, cur.Title, cur.Message, cur.Project, cur.UpdatedAt = string(sig.Severity), sig.Title, sig.Message, sig.Project, t
-		cur.Command, cur.Target, cur.Count, cur.ClearedAt = sig.Command, target, count, nil
+		cur.Server, cur.Command, cur.Target, cur.Count, cur.ClearedAt = sig.Server, sig.Command, target, count, nil
 		s.open[sig.Key] = cur
 		s.mu.Unlock()
 		s.writes.RUnlock()

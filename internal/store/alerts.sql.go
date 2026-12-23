@@ -1077,7 +1077,7 @@ func (q *Queries) UnmuteAlert(ctx context.Context, id int64) error {
 }
 
 const updateAlert = `-- name: UpdateAlert :exec
-UPDATE alerts SET severity = ?, title = ?, message = ?, project = ?, command = ?, target = ?, count = ?, cleared_at = NULL, updated_at = ? WHERE id = +?
+UPDATE alerts SET severity = ?, title = ?, message = ?, project = ?, server = ?, command = ?, target = ?, count = ?, cleared_at = NULL, updated_at = ? WHERE id = +?
 `
 
 type UpdateAlertParams struct {
@@ -1085,6 +1085,7 @@ type UpdateAlertParams struct {
 	Title     string
 	Message   string
 	Project   string
+	Server    string
 	Command   string
 	Target    string
 	Count     int64
@@ -1100,6 +1101,7 @@ func (q *Queries) UpdateAlert(ctx context.Context, arg UpdateAlertParams) error 
 		arg.Title,
 		arg.Message,
 		arg.Project,
+		arg.Server,
 		arg.Command,
 		arg.Target,
 		arg.Count,

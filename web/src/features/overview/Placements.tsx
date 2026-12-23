@@ -78,7 +78,7 @@ export function Placements({ project }: { project: string }) {
                     ) : operator ? (
                       <Pin project={project} kind={kind} />
                     ) : (
-                      "The first one goes to the server with the most free memory."
+                      "The first one goes to the server with the most memory left after limits."
                     )}
                   </td>
                 </tr>

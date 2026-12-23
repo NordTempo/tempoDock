@@ -1312,8 +1312,8 @@ type Server struct {
 	RunningLimitBytes int64 `json:"running_limit_bytes"`
 	Projects          int   `json:"projects" doc:"Projects with environments placed here"`
 	Environments      int   `json:"environments"`
-	// Usage is the latest minute sample, kept in memory. Only unlimited
-	// admins get it, as with server statistics.
+	// Usage is the latest minute sample, while the server is online. Only
+	// unlimited admins get it, as with server statistics.
 	Usage *ServerUsage `json:"usage,omitempty"`
 	// Tunnel is the Cloudflare tunnel Dock manages for it (ADR 0036);
 	// unset when it manages none.

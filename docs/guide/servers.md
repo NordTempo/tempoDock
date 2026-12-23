@@ -17,8 +17,8 @@ An environment's kind comes from its name (`production` is production,
 everything else non-production) unless `dock environment create --kind`
 says otherwise, and never changes. A project keeps all its environments of
 one kind on one server: the first one picks the online server accepting the
-kind with the most free memory (the memory limits of the services already
-placed there against the server's total; ties go to the server with fewer
+kind with the most memory left after limits (the server's total, less the
+memory limits of the services already placed there; ties go to the server with fewer
 projects), and later ones follow it. Turning a kind off on a server only
 stops new placements; environments already there stay.
 
@@ -58,7 +58,8 @@ dock org environment set previews --any-server        # previews of pull request
 ```
 
 New environments with that name then go only to those servers: where the
-project already runs, or else to the one with the most free memory. The
+project already runs, or else to the one with the most memory left after
+limits. The
 servers still have to accept the environment's kind and take new
 placements. When none of them can, creating it is refused. Environments
 that exist stay where they are. An environment on any server, and one the

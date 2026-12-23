@@ -751,7 +751,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		DisabledForPlacement: s.DisabledForPlacement, AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, RunningServices: int(r.RunningServices), RunningLimitBytes: r.RunningLimitsMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}
-	if usage {
+	if usage && out.Status == apitypes.ServerOnline {
 		if u, ok := c.stats.serverUsage(s.ID); ok {
 			out.Usage = &u
 		}

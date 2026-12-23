@@ -14,11 +14,12 @@ memory was free, which read as a bug or an emergency.
 | Topic | Decision |
 |---|---|
 | Servers page, `dock server list`, MCP | Memory used now, of the server's total |
-| Nearly full | Amber, with a line above the table, while the server's memory alert is open. One threshold, the alert's |
+| Nearly full | Amber, with a line above the table, while the server is online and its memory alert is open. One threshold, the alert's |
+| Gone | The line above the table with each kind's percentage. It also said when no server takes a kind: Takes on each row does, and creating such an environment is refused with the reason |
 | Limits | On the server's page (Memory) and in `dock server show`, as what the limits of its running services add up to. Stopped, asleep and never deployed services aren't counted |
 | API | `running_services` and `running_limit_bytes` replace `reserved_memory_bytes` |
 | New environment | A server's free memory is what is free now |
-| Placement and moves | Unchanged: they still weigh every service's limit |
+| Placement and moves | Unchanged: they still weigh every service's limit, and the texts say "left after limits" instead of "free" |
 
 ## Consequences
 

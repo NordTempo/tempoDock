@@ -3728,7 +3728,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most free memory. A platform operator may name the `server` instead. Scope: deploy.
+         * @description Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most memory left after limits. A platform operator may name the `server` instead. Scope: deploy.
          */
         post: operations["create-environment"];
         delete?: never;

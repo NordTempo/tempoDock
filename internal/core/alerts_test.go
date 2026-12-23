@@ -316,6 +316,24 @@ func TestDiskAlertEscalatesAndResolves(t *testing.T) {
 	}
 }
 
+// An open alert follows its server's rename on the next sample.
+func TestAlertFollowsServerRename(t *testing.T) {
+	h := newHarness(t)
+	srv, err := h.store.GetServer(h.ctx, h.c.localID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := apitypes.ServerUsage{MemoryUsedBytes: 95 << 30, MemoryTotalBytes: 100 << 30}
+	at := time.Now()
+	h.c.memoryAlert(h.ctx, srv, full, at)
+	h.c.memoryAlert(h.ctx, srv, full, at.Add(time.Hour))
+	srv.Name = "renamed"
+	h.c.memoryAlert(h.ctx, srv, full, at.Add(2*time.Hour))
+	if a := h.openAlert("memory:"+itoa(srv.ID), true); a.Server != "renamed" {
+		t.Fatalf("alert = %+v, want it on renamed", a)
+	}
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // A delivery is signed when it is attempted, so a retry long after the
