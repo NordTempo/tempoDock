@@ -27,8 +27,8 @@ func (e *PartialError) Error() string {
 	return e.Missing + " could not be restored; the log says why, and the other databases are there"
 }
 
-func partly(log string) error {
-	if missing := restic.Named(log, restic.NotRestored); missing != "" {
+func partly(output string) error {
+	if missing := restic.Named(output, restic.NotRestored); missing != "" {
 		return &PartialError{Missing: missing}
 	}
 	return nil
@@ -48,10 +48,7 @@ func (s *Service) Load(ctx context.Context, serviceID int64, row store.Backup) (
 		if err != nil {
 			return "", err
 		}
-		if log, err = s.job(ctx, to, row, target, nil); err == nil {
-			err = partly(log)
-		}
-		return log, err
+		return s.job(ctx, to, row, target, nil)
 	}
 	env, err := s.d.Host.Env(ctx, to)
 	if err != nil {
@@ -133,5 +130,8 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 		Env: restic.RestoreEnv(row.SnapshotID, target, repo), Script: script, Network: svc.Network(), Mounts: mounts,
 	}
 	out, err := s.d.Jobs.Restic(ctx, svc.Env.ServerID, rt, repo, spec)
+	if err == nil {
+		err = partly(out)
+	}
 	return backuprun.JobLog(spec.Env, out), err
 }

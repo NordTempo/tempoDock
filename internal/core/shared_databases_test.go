@@ -123,9 +123,9 @@ func TestSharedDatabaseRestoredInPart(t *testing.T) {
 	db := h.sharedDB("main", "")
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
 		if strings.Contains(spec.Name, "_restore") {
-			return node.JobResult{Output: "pg_restore: error: no function\n" + restic.NotRestored + " docs my-app\n"}, nil
+			return node.JobResult{Output: restic.NotRestored + "\npg_restore: error: no function\n" + restic.NotRestored + " docs my-app\n"}, nil
 		}
-		return node.JobResult{Output: restic.NotBackedUp + " inbox\n" + resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
+		return node.JobResult{Output: restic.NotBackedUp + "\n" + restic.NotBackedUp + " inbox\n" + strings.Repeat("a snapshot\n", 4<<10) + resticOutput("aaaa1111aaaa", 4096, "aaaa1111aaaa")}, nil
 	})
 	run := h.runBackup(db)
 	if run.Status != apitypes.BackupSucceeded || !strings.HasPrefix(run.Error, "inbox could not be backed up") {

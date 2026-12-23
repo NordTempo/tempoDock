@@ -147,8 +147,8 @@ func (s *Service) Run(ctx context.Context, svc scope.Service, row store.Backup) 
 		s.d.Host.Alert(ctx, svc, row.ID, err)
 	} else {
 		var missing error
-		if names := restic.Named(log, restic.NotBackedUp); names != "" {
-			missing = fmt.Errorf("%s could not be backed up; the log says why, and the other databases are in the snapshot", names)
+		if res.NotBackedUp != "" {
+			missing = fmt.Errorf("%s could not be backed up; the log says why, and the other databases are in the snapshot", res.NotBackedUp)
 			fin.Error = missing.Error()
 		}
 		s.d.Host.Alert(ctx, svc, row.ID, missing)
