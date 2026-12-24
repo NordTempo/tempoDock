@@ -32,8 +32,8 @@ server that was offline at that time reconnects. One runs at a time.
 The backup of a project's own Postgres, MySQL or MariaDB that has waited
 for a lock for 30 minutes, as when someone left a transaction open, fails
 and raises the usual alert, so the next one can start; how long the dump
-itself takes doesn't matter. Find who holds the lock with
-`dock db sessions`.
+itself takes doesn't matter. Look in `dock db sessions` for a session that
+is idle in a transaction or has long been idle: it may hold the lock.
 
 ```sh
 dock backup list -s db             # schedule and the latest runs, with snapshot IDs

@@ -16,13 +16,14 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mysql/mysqltest"
 )
 
-// startMySQL starts a MySQL or MariaDB that takes 10 connections, and
-// returns a function that runs a shell script in it with a backup job's
-// environment. $CLIENT there is its client, which logs in over the socket.
+// startMySQL starts a MySQL or MariaDB that takes 10 connections and ends
+// one that idles for a second, and returns a function that runs a shell
+// script in it with a backup job's environment. $CLIENT there is its
+// client, which logs in over the socket.
 func startMySQL(t *testing.T, image string) func(ctx context.Context, script string) (string, error) {
 	t.Helper()
 	name := fmt.Sprintf("dock-resticmy-%d", time.Now().UnixNano())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-e", "MYSQL_ROOT_PASSWORD=pw", "-e", "MYSQL_DATABASE=app", image, "--max-connections=10").CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-e", "MYSQL_ROOT_PASSWORD=pw", "-e", "MYSQL_DATABASE=app", image, "--max-connections=10", "--wait-timeout=1").CombinedOutput(); err != nil {
 		t.Fatalf("start %s: %v: %s", image, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
@@ -99,7 +100,7 @@ restic() {
   [ ! -f /tmp/dumped ] || { rm /tmp/dumped; return 1; }
 }
 R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY=1
-`+strings.NewReplacer("=1800", "=10", "sleep 10", "sleep 1").Replace(body))
+`+strings.NewReplacer("=1800", "=10", "sleep 10", "sleep 2").Replace(body))
 			done <- result{out, err}
 		}()
 		return done
@@ -125,7 +126,7 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 	locked := func() <-chan result {
 		t.Helper()
 		go func() {
-			_, _ = inMySQL(t.Context(), `{ echo "LOCK TABLES notes WRITE;"; sleep 60; } | $CLIENT -uroot app`)
+			_, _ = inMySQL(t.Context(), `{ echo "SET SESSION wait_timeout = 100; LOCK TABLES notes WRITE;"; sleep 60; } | $CLIENT -uroot app`)
 		}()
 		until("the lock", held)
 		done := backup(0)

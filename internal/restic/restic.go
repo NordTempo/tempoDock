@@ -251,7 +251,7 @@ const (
 
 	gaveUp = `WATCH=$!
 trap 'if [ $? != 0 ] && [ -s ` + gaveUpFile + ` ]; then
-  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: another session in the database holds it. Find it with dock db sessions, end it and back up again" >&2
+  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: another session in the database holds it. Look in dock db sessions for one that is idle in a transaction or has long been idle, end it and back up again" >&2
 fi
 kill "$WATCH" 2>/dev/null || true' EXIT
 `
@@ -529,13 +529,14 @@ AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
 // this job's, known by its address, whose statement has waited for a lock
 // for 30 minutes. The server says what a statement waits for and when it
 // began, and a dump gets its locks before a row is read, so how long the
-// rows take doesn't count. It prints what it ends.
+// rows take doesn't count. It prints what it ends. Its own connection may
+// idle between rounds, whatever the server's wait_timeout.
 const mysqlLockWatch = `(
   limit=1800
   while sleep 10; do
     echo "SET @stop = COALESCE((SELECT CONCAT('KILL ', MIN(ID)) FROM information_schema.PROCESSLIST WHERE LOCATE(CONCAT(SUBSTRING_INDEX(USER(), '@', -1), ':'), HOST) = 1 AND STATE LIKE 'Waiting for%' AND TIME >= $limit), 'DO 0'); SELECT @stop FROM DUAL WHERE @stop <> 'DO 0'; PREPARE stop FROM @stop; EXECUTE stop;"
   done
-) 2>/dev/null | $CLIENT $AT -N --unbuffered --force > ` + gaveUpFile + ` &
+) 2>/dev/null | $CLIENT $AT -N --unbuffered --force --init-command='SET SESSION wait_timeout = 3600' > ` + gaveUpFile + ` &
 ` + gaveUp
 
 const mysqlNames = `set -f
