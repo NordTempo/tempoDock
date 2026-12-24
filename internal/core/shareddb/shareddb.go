@@ -381,6 +381,9 @@ func (s *Service) oldPassword(ctx context.Context, c store.DatabaseConnection) (
 	return s.password(c)
 }
 
+// Offers are the keys of the variables a connection offers (Variables).
+var Offers = map[string]bool{"DATABASE_URL": true, "POSTGRES_USER": true, "POSTGRES_PASSWORD": true, "POSTGRES_DB": true}
+
 // Variables are the variables an environment's connections offer its
 // services, by connection name, as a Postgres service of that name would:
 // ${{main.DATABASE_URL}}.

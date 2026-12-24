@@ -28,7 +28,9 @@ type shareEngine struct {
 	restoring map[int64]bool
 	kept      map[int64][]string
 	finish    func(done func()) error
-	err       error
+	// holds are what was done with databases that move.
+	holds []string
+	err   error
 }
 
 func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials, plan []data.SharedDatabase) error {
@@ -377,7 +379,7 @@ func TestSharedDatabaseDuringADeploy(t *testing.T) {
 	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "docs"}); CodeOf(err) != apitypes.CodeDeployInProgress {
 		t.Errorf("connect during a deploy: %v", err)
 	}
-	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", ledger.Env(), "")
+	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", ledger.Env(), "", "")
 	if err != nil || !strings.Contains(out.Note, "dock apply") {
 		t.Errorf("disconnect during a deploy: %+v, %v", out, err)
 	}
@@ -403,7 +405,7 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 		}
 	}
 
-	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "")
+	out, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "", "")
 	if err != nil || !slices.Equal(out.Unset, []string{"web.DATABASE_URL"}) || out.Note != "" {
 		t.Fatalf("disconnect: %+v, %v", out, err)
 	}
@@ -437,7 +439,7 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 	}
 
 	// Without its last service a shared database is an archived project.
-	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), ""); err != nil {
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if svc, err := h.c.ArchiveService(h.ctx, testSystem, h.db); err != nil || svc.ArchivedAt == nil {
@@ -507,7 +509,7 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	if _, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: "aaaa1111", Database: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("restore a preview's data: %v", err)
 	}
-	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, ""); CodeOf(err) != apitypes.CodeValidation {
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, "", ""); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("disconnect a preview: %v", err)
 	}
 	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: "version = 1\n[[environments]]\nname = \"pr-7\"\nkind = \"non_production\"\nshared_databases = [{ name = \"other\", database = \"main\", data = \"shop\" }]\n"}); CodeOf(err) != apitypes.CodeValidation {
@@ -685,7 +687,7 @@ func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
 	connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
 	connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger", Variable: "LEDGER_URL"})
 	connect(apitypes.ConnectDatabaseRequest{Project: "gone"})
-	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"gone", "production"}, ""); err != nil {
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"gone", "production"}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	file := func(env, databases string) string {
@@ -754,7 +756,7 @@ func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
 	limits(`{ name = "main", data = "ledger", connection_limit = 60 }, { name = "main-docs", database = "main", connection_limit = 5 }`)
 
 	// What is left of two still has the first one's address.
-	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"docs", "production"}, "ledger"); err != nil {
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"docs", "production"}, "ledger", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.sharedDB("other", "")

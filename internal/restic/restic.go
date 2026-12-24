@@ -276,9 +276,10 @@ const (
 	pgAllOwners = "owners"
 )
 
-// pgAllOptions stand over the settings a database's owner gives it, which
-// could keep the superuser out of it or make a dump leave things out.
-const pgAllOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
+// PostgresOptions stand over the settings a database's owner gives it,
+// which could keep the superuser out of it or make a dump leave things
+// out: a job's PGOPTIONS.
+const PostgresOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
 
 // NotBackedUp starts the line in a shared Postgres's backup that names the
 // databases that couldn't be dumped, or "-" (Named). The others are in the
@@ -298,7 +299,7 @@ while IFS='|' read -r db owner; do
   esac
   size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
   limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
-  if PGOPTIONS='` + pgAllOptions + `' timeout "$limit" pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
+  if PGOPTIONS='` + PostgresOptions + `' timeout "$limit" pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
     dumped=$((dumped + 1))
   else
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$db\", which was still being dumped after ${limit}s: a transaction in it may hold a lock" >&2
@@ -368,7 +369,7 @@ SQL
   within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" env PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" \
     pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
   [ -s "$1.acl" ] || return 0
-  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
+  PGOPTIONS='` + PostgresOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
 BEGIN;
 CREATE ROLE :"role";
 COMMENT ON ROLE :"role" IS :'mark';
@@ -378,7 +379,7 @@ SELECT format('GRANT USAGE ON SCHEMA %I TO %I', nspname, :'role') FROM pg_namesp
 SELECT format('GRANT %I TO %I', :'role', rolname) FROM pg_roles WHERE NOT rolsuper AND rolname !~ '^pg_' AND rolname <> :'role' \gexec
 SQL
   grants="$(pg_restore --no-owner -L "$1.acl" -f - "$1" | wc -l)"
-  within $((` + pgAllSeconds + ` + grants / 2000)) "$2" env PGOPTIONS='` + pgAllOptions + ` -c synchronous_commit=off' pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
+  within $((` + pgAllSeconds + ` + grants / 2000)) "$2" env PGOPTIONS='` + PostgresOptions + ` -c synchronous_commit=off' pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
 }
 `
 
@@ -407,7 +408,7 @@ const pgUnload = `unload() {
 SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
   format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
-  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v role="$1_all" -d "$2" >/dev/null <<'SQL' || true
+  PGOPTIONS='` + PostgresOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v role="$1_all" -d "$2" >/dev/null <<'SQL' || true
 SELECT format('DROP OWNED BY %I', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
 }

@@ -56,6 +56,19 @@ func (e *Postgres) SettleRestores(context.Context, data.Target, data.Credentials
 	return nil, nil
 }
 
+type hold struct{}
+
+func (hold) ReadOnly(context.Context) error { return nil }
+func (hold) End()                           {}
+
+// Hold implements data.Holder.
+func (e *Postgres) Hold(context.Context, data.Target, data.Credentials) (data.Hold, error) {
+	return hold{}, nil
+}
+
+// Writable implements data.Holder.
+func (e *Postgres) Writable(context.Context, data.Target, data.Credentials) error { return nil }
+
 // SharedUsage implements data.Sharer, with numbers made up from the names.
 func (e *Postgres) SharedUsage(_ context.Context, t data.Target, _ data.Credentials) (data.SharedUsage, error) {
 	e.mu.Lock()

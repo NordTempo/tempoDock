@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -101,7 +102,13 @@ you say --write. Only the project that owns the tables can change them:
   dock db connect main -p docs -s web --data inbox --variable INBOX_URL
 
 Other services of the project use the same login with
-DATABASE_URL='${{main.DATABASE_URL}}'.`,
+DATABASE_URL='${{main.DATABASE_URL}}'.
+
+--from moves the project's own Postgres in: the new database gets its data
+and every service that uses it uses the shared one instead. Writing waits
+while it is copied. The old one is kept, read only:
+
+  dock db connect main -p shop --from db`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, t, err := g.open(f, needProject)
@@ -121,6 +128,11 @@ DATABASE_URL='${{main.DATABASE_URL}}'.`,
 				if c.Owner != "" {
 					to = c.Owner + "'s database, where it may " + accessText(c.Access)
 				}
+				if req.From != "" {
+					g.io.Successf("Moved %s of %s/%s into %s", req.From, c.Project, c.Environment, args[0])
+					g.io.Detail(cmp.Or(strings.Join(c.Services, ", "), "No service") + " uses it now. " + req.From + " is kept, read only: archive it once all works.")
+					return nil
+				}
 				g.io.Successf("Connected %s/%s to %s: %s", c.Project, c.Environment, args[0], to)
 				g.io.Detail("${{" + c.Name + ".DATABASE_URL}} is its address; " + strings.Join(c.Services, ", ") + " deploys with it.")
 				return nil
@@ -129,6 +141,7 @@ DATABASE_URL='${{main.DATABASE_URL}}'.`,
 	}
 	f.add(cmd, needService)
 	cmd.Flags().StringVar(&req.Data, "data", "", "use this database of another project (default: a new one)")
+	cmd.Flags().StringVar(&req.From, "from", "", "move this Postgres service of the project in, with its data")
 	cmd.Flags().BoolVar(&write, "write", false, "with --data: change its rows too (default: read only)")
 	cmd.Flags().StringVar(&req.Variable, "variable", "", "the variable to set (default DATABASE_URL)")
 	cmd.Flags().IntVar(&req.Limit, "limit", 0, "connections it may have open at once (default 10)")
@@ -137,24 +150,35 @@ DATABASE_URL='${{main.DATABASE_URL}}'.`,
 
 func newDBDisconnectCmd(g *globals) *cobra.Command {
 	var f targetFlags
-	var data string
+	var data, into string
 	cmd := &cobra.Command{
 		Use:   "disconnect <database>",
 		Short: "Remove a project's access to a shared database",
 		Long: `The project's password stops working at once and the variables that used it
-are unset, which deploys their services. Its data stays in the database.`,
+are unset, which deploys their services. Its data stays in the database.
+
+--into moves the data to the project's own Postgres first, in place of what
+that holds (a snapshot keeps it), and has the services use that one:
+
+  dock db disconnect main -p shop --into db`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, t, err := g.open(f, needProject)
 			if err != nil {
 				return err
 			}
-			out, err := send[apitypes.DatabaseDisconnected](cmd.Context(), s, http.MethodDelete, connectionPath(args[0], t, "", data), nil)
+			path := connectionPath(args[0], t, "", url.Values{"data": {data}, "into": {into}})
+			out, err := send[apitypes.DatabaseDisconnected](cmd.Context(), s, http.MethodDelete, path, nil)
 			if err != nil {
 				return err
 			}
 			return g.io.Print(out, func() error {
-				g.io.Successf("Disconnected %s from %s; its data stays there", t.Project, args[0])
+				if into != "" {
+					g.io.Successf("Moved %s's data from %s to %s", t.Project, args[0], into)
+					g.io.Detail(cmp.Or(strings.Join(out.Moved, ", "), "No service") + " uses it now. What " + args[0] + " held of it stays there until you delete it (`dock db delete-data`).")
+				} else {
+					g.io.Successf("Disconnected %s from %s; its data stays there", t.Project, args[0])
+				}
 				if len(out.Unset) > 0 {
 					g.io.Detail("Unset " + strings.Join(out.Unset, ", ") + ".")
 				}
@@ -167,13 +191,15 @@ are unset, which deploys their services. Its data stays in the database.`,
 	}
 	f.add(cmd, needEnvironment)
 	cmd.Flags().StringVar(&data, "data", "", "which database's connection, when the project has several")
+	cmd.Flags().StringVar(&into, "into", "", "move its data to this Postgres service of the project first")
 	return cmd
 }
 
-func connectionPath(database string, t target, sub, data string) string {
+func connectionPath(database string, t target, sub string, query url.Values) string {
 	path := sharedDatabasePath(database) + "/connections/" + url.PathEscape(t.Project) + "/" + url.PathEscape(cmp.Or(t.Environment, "production")) + sub
-	if data != "" {
-		path += "?data=" + url.QueryEscape(data)
+	maps.DeleteFunc(query, func(_ string, v []string) bool { return v[0] == "" })
+	if len(query) > 0 {
+		path += "?" + query.Encode()
 	}
 	return path
 }
@@ -198,7 +224,7 @@ the database until it deploys.`,
 			if err != nil {
 				return err
 			}
-			path := connectionPath(args[0], t, "/password", data)
+			path := connectionPath(args[0], t, "/password", url.Values{"data": {data}})
 			if endOld {
 				if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, path, nil); err != nil {
 					return err

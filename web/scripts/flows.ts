@@ -416,6 +416,49 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     });
   },
 
+  async "move-database"(page) {
+    const at = { project: "flows-move", environment: "production" };
+    const uses = async (service: string) => {
+      const { data } = await api.GET("/api/v1/org/databases", {});
+      return data?.some(
+        (d) => d.service === service && d.projects?.includes(at.project),
+      );
+    };
+    const live = async (project: string, service: string) => {
+      const [now] = await releases({ ...at, project, service });
+      return now?.status === "active";
+    };
+    await api.POST("/api/v1/org/databases", { body: { name: "flows-hub" } });
+    await api.POST("/api/v1/projects", { body: { name: at.project } });
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/services",
+      { params: { path: at }, body: { name: "db", template: "postgres" } },
+    );
+    await until(
+      "both databases run",
+      async () =>
+        (await live("flows-hub", "flows-hub")) &&
+        (await live(at.project, "db")),
+    );
+    await open(page, "/acme/flows-hub/production/flows-hub");
+    await page.click(button("Connect project"));
+    await page.choose({ role: "combobox", name: "Project" }, at.project);
+    await page.choose(
+      { role: "combobox", name: "Database" },
+      "New, with db's data",
+    );
+    await page.click(button(/^Move/, "Connect a project to flows-hub"));
+    await until("the project uses the shared one", () => uses("flows-hub"));
+    await page.click(button(`Actions for ${at.project}`));
+    await page.click(menuitem("Move to its own database"));
+    await page.sees("This replaces everything in db.");
+    await page.click(button("Move"));
+    await until(
+      "it is back on its own",
+      async () => !(await uses("flows-hub")),
+    );
+  },
+
   async "switch-org"(page) {
     const shopProject: Target = { role: "link", name: /^shop\b/ };
     const emptyHome = "Create a project, then add services";

@@ -529,7 +529,8 @@ func (s *shareServer) handOver(ctx context.Context, pg *pgx.Conn, from, to strin
 }
 
 // forgetOwnersSettings drops the settings of a database that keep logins
-// out, unless they are its present owner's: its last one may have left them.
+// out or from writing, unless they are its present owner's: its last one may
+// have left them.
 func (s *shareServer) forgetOwnersSettings(ctx context.Context, d data.SharedDatabase) error {
 	if i := slices.IndexFunc(d.Logins, func(l data.SharedLogin) bool { return l.Access == data.SharedOwner }); i >= 0 {
 		have, err := names(ctx, s.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", d.Logins[i].User)
@@ -538,7 +539,7 @@ func (s *shareServer) forgetOwnersSettings(ctx context.Context, d data.SharedDat
 		}
 	}
 	set, err := names(ctx, s.pg, `SELECT split_part(c, '=', 1) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase, unnest(s.setconfig) c
-WHERE s.setrole = 0 AND d.datname = $1 AND split_part(c, '=', 1) = ANY($2)`, d.Name, []string{"local_preload_libraries", "transaction_timeout", "statement_timeout", "idle_session_timeout"})
+WHERE s.setrole = 0 AND d.datname = $1 AND split_part(c, '=', 1) = ANY($2)`, d.Name, []string{"local_preload_libraries", "transaction_timeout", "statement_timeout", "idle_session_timeout", "default_transaction_read_only"})
 	if err != nil {
 		return err
 	}

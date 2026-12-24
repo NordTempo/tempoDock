@@ -41,7 +41,7 @@ func registerDatabases(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "connect-database", Method: http.MethodPost, Path: one + "/connections",
 		Summary: "Connect a project to a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusCreated,
-		Description: "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.",
+		Description: "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SharedDatabasePath
 		Body apitypes.ConnectDatabaseRequest
@@ -51,14 +51,15 @@ func registerDatabases(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "disconnect-database", Method: http.MethodDelete, Path: one + "/connections/{project}/{environment}",
 		Summary: "Remove a project's access to a shared database", Tags: []string{"databases"},
-		Description: "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.",
+		Description: "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. With `into`, a Postgres service of the project, the data moves there first, in place of what that held (a snapshot keeps it), and the services use that one instead. Scope: admin.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SharedDatabasePath
 		Project     string `path:"project"`
 		Environment string `path:"environment"`
 		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
+		Into        string `query:"into" doc:"The project's own Postgres service to move its data to first"`
 	}) (*out[apitypes.DatabaseDisconnected], error) {
-		return reply(s.core.DisconnectDatabase(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data))
+		return reply(s.core.DisconnectDatabase(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data, in.Into))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "renew-database-password", Method: http.MethodPost, Path: one + "/connections/{project}/{environment}/password",

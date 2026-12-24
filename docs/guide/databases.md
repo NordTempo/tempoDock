@@ -162,6 +162,27 @@ rest.
   connect projects. Then the variables that use it aren't copied, and Dock
   says which and why.
 
+A project's own Postgres moves into a shared one with its data, and back:
+
+```sh
+dock db connect main -p shop --from db       # db's data moves into main
+dock db disconnect main -p shop --into db    # and back into db
+```
+
+In the UI, pick "New, with db's data" when connecting, or "Move to its own
+database" in the project's ··· menu. Every service that uses
+`${{db.DATABASE_URL}}` uses `${{main.DATABASE_URL}}` afterwards, and
+deploys; one with the address written out has to use the reference first.
+While the data is copied, reading goes on and writing waits. When a copy or
+a deploy fails, everything is back on the database it came from.
+
+- After moving in, `db` keeps its data and refuses writes. Archive it once
+  all works.
+- Moving back replaces everything in `db`; a snapshot keeps what it held.
+  What the shared database had stays there until you delete it.
+- Grants don't move: they name logins of the server they were made on.
+- Data other projects use too can't move out before they are disconnected.
+
 A [project file](../project-file.md) names the shared databases an
 environment uses, without their passwords, so applying it to a new project
 connects that too:

@@ -194,11 +194,11 @@ ALTER VIEW "ACL".v ALTER COLUMN x SET DEFAULT '{1}'::baited[]`, reader, own.Data
 	must(docs, "SELECT count(*) FROM since", "0")
 	must(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"' OR rolname LIKE 'dock_restore%' OR rolname = 'planted' OR rolsuper", "1")
 
-	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), ""); err != nil {
+	if _, err := c.DisconnectDatabase(ctx, testSystem, name, stats.Env(), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	must(ledger, "SELECT sum(n) FROM entries", "7")
-	if _, err := c.DisconnectDatabase(ctx, testSystem, name, docs.Env(), ""); err != nil {
+	if _, err := c.DisconnectDatabase(ctx, testSystem, name, docs.Env(), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	sd, err := c.SharedDatabase(ctx, testSystem, name, "")
@@ -211,4 +211,78 @@ ALTER VIEW "ACL".v ALTER COLUMN x SET DEFAULT '{1}'::baited[]`, reader, own.Data
 		}
 	}
 	must(ledger, "SELECT count(*) FROM pg_database WHERE datname LIKE 'ledger%' OR datname LIKE 'docs%'", "1")
+}
+
+// A project's Postgres moves into a shared one with every row, is read only
+// from then on, and takes the rows back.
+func TestIntegrationMoveIntoASharedPostgresAndBack(t *testing.T) {
+	t.Parallel()
+	c := dockerHarness(t)
+	ctx := context.Background()
+	id := time.Now().UnixNano() % 1_000_000
+	name, project := fmt.Sprintf("mv-%d", id), fmt.Sprintf("shop-%d", id)
+	if _, err := c.CreateSharedDatabase(ctx, testSystem, apitypes.CreateDatabaseRequest{Name: name, Template: apitypes.TemplatePgvector}); err != nil {
+		t.Fatal(err)
+	}
+	ready := func(ref ServiceRef, release int64) {
+		t.Helper()
+		if r := waitRelease(t, c, ref, release); r.Status != apitypes.ReleaseActive {
+			t.Fatalf("%v: %s %s", ref, r.Status, r.Error)
+		}
+	}
+	ready(ServiceRef{name, "production", name}, 1)
+	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
+		t.Fatal(err)
+	}
+	// app is a Postgres only to have psql at hand.
+	db, app := ServiceRef{project, "production", "db"}, ServiceRef{project, "production", "app"}
+	for ref, template := range map[ServiceRef]apitypes.Template{db: apitypes.TemplatePgvector, app: apitypes.TemplatePostgres} {
+		if _, err := c.CreateService(ctx, testSystem, ref.Env(), apitypes.CreateServiceRequest{Name: ref.Service, Template: template}); err != nil {
+			t.Fatal(err)
+		}
+		ready(ref, 1)
+	}
+	if _, err := c.SetVariables(ctx, testSystem, app.Env(), apitypes.SetVariablesRequest{Service: "app", Set: map[string]string{"SHOP_URL": "${{db.DATABASE_URL}}"}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	ready(app, 2)
+	sql := func(query string) string {
+		return execIn(t, c, app, "sh", "-c", `psql "$SHOP_URL" -v ON_ERROR_STOP=1 -tAc "$1"`, "sh", query)
+	}
+	const count = "SELECT count(*), sum(n), count(at), (SELECT last_value FROM entries_n_seq) FROM entries"
+	sql("CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION citext; CREATE TABLE entries (n serial PRIMARY KEY, v citext, at vector(2)); CREATE VIEW shown AS SELECT * FROM entries")
+	sql("INSERT INTO entries (v, at) SELECT i, '[1,2]' FROM generate_series(1, 5000) i")
+	if out := sql(count); out != "5000|12502500|5000|5000" {
+		t.Fatalf("before: %s", out)
+	}
+
+	conn, err := c.ConnectDatabase(ctx, testSystem, name, apitypes.ConnectDatabaseRequest{Project: project, From: "db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := sql("SELECT current_database()"); out != conn.Data {
+		t.Fatalf("app uses %s, not %s", out, conn.Data)
+	}
+	if out := sql(count); out != "5000|12502500|5000|5000" {
+		t.Fatalf("moved in: %s", out)
+	}
+	if out := execIn(t, c, db, "sh", "-c", "psql -U postgres -d app -tAc 'INSERT INTO entries DEFAULT VALUES' 2>&1 || true"); !strings.Contains(out, "read-only transaction") {
+		t.Fatalf("a write to the old one: %s", out)
+	}
+	sql("INSERT INTO entries (v) VALUES ('new'); ALTER TABLE entries ADD more int")
+
+	if _, err := c.DisconnectDatabase(ctx, testSystem, name, app.Env(), "", "db"); err != nil {
+		t.Fatal(err)
+	}
+	if out := sql("SELECT current_database()"); out != "app" {
+		t.Fatalf("app uses %s", out)
+	}
+	if out := sql(count); out != "5001|12507501|5000|5001" {
+		t.Fatalf("moved back: %s", out)
+	}
+	sql("INSERT INTO entries (v, more) VALUES ('own again', 1)")
+	sd, err := c.SharedDatabase(ctx, testSystem, name, "")
+	if err != nil || len(sd.Connections) != 0 || !slices.Equal(sd.Unused, []string{conn.Data}) {
+		t.Fatalf("after moving back: %+v, %v", sd, err)
+	}
 }

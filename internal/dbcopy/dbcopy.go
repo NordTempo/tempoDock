@@ -34,6 +34,13 @@ const (
 	LibSQL   Engine = "libsql"
 )
 
+// PostgresStream writes a whole Postgres database, which PGDATABASE and
+// the like name, to standard output for dbimport to load elsewhere:
+// without owners and grants, which are its server's, and the extension
+// DOCK_WITHOUT, if any.
+const PostgresStream = `exec pg_dump -Fc --no-owner --no-acl --exclude-extension=pg_stat_statements ${DOCK_WITHOUT:+--exclude-extension="$DOCK_WITHOUT"} --lock-wait-timeout=1min
+`
+
 // Path is where the scratch volume is mounted in both jobs.
 const Path = "/copy"
 
