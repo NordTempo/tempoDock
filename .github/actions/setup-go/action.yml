@@ -41,4 +41,7 @@ runs:
       with:
         go-version-file: ${{ inputs.go-version-file }}
         cache: ${{ steps.host.outputs.host-cache != 'true' }}
-        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        # This file sets the build flags, so it is part of the cache's key.
+        cache-dependency-path: |
+          ${{ inputs.cache-dependency-path }}
+          .github/actions/setup-go/action.yml
