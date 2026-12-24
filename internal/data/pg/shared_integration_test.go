@@ -141,7 +141,7 @@ func TestShare(t *testing.T) {
 	r, w := must(reader, "ledger"), must(writer, "ledger")
 	do(r, "SELECT * FROM before, after, more.t")
 	do(r, "SET default_transaction_read_only = off")
-	for _, sql := range []string{"INSERT INTO before (v) VALUES ('x')", "DELETE FROM after", "CREATE TABLE x ()", "CREATE TEMP TABLE x ()"} {
+	for _, sql := range []string{"INSERT INTO before (v) VALUES ('x')", "DELETE FROM after", "CREATE TABLE x ()", "CREATE TEMP TABLE x ()", "SELECT lo_create(0)", "SELECT lo_creat(-1)", "SELECT lo_from_bytea(0, '')"} {
 		refused(r, sql)
 	}
 	do(w, "INSERT INTO before (v) VALUES ('b')")
@@ -260,10 +260,23 @@ func TestShare(t *testing.T) {
 
 	// A login keeps the password it has beside a newer login, and goes
 	// with it when that is all there is to it.
+	// It has one, too, when a login that goes left more behind than there is
+	// time to clear away: that goes on the next time.
 	kept, newer := next, login("ledger_10", data.SharedOwner)
 	kept.Password = ""
+	do(must(writer, "ledger"), "SELECT count(lo_create(0)) FROM generate_series(1, 60000)")
 	first.Logins = []data.SharedLogin{kept, newer}
-	share(first, second)
+	usual := sharedSettings["statement_timeout"]
+	sharedSettings["statement_timeout"] = "1s"
+	err = e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
+	_ = must(newer, "ledger").Close(ctx)
+	for n := 0; err != nil; n++ {
+		if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != "" || n == 20 {
+			t.Fatalf("clear away a login with many large objects, try %d: %v", n, err)
+		}
+		err = e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
+	}
+	sharedSettings["statement_timeout"] = usual
 	do(must(next, "ledger"), "SET default_transaction_read_only = off; CREATE TABLE old_made (id int)")
 	first.Logins = []data.SharedLogin{newer}
 	share(first, second)

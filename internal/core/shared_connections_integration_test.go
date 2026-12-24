@@ -139,14 +139,19 @@ GRANT SELECT ON entries TO "%s_read" WITH GRANT OPTION`, own.Data, own.Data+"_ow
 	// One passed on by a login that is gone by then, in a schema of the
 	// project's, and a default that reads like a grant in the backup's list
 	// and runs the project's code.
-	if out, err := sql(ledger, fmt.Sprintf(`CREATE SCHEMA app; CREATE TABLE app.t (n int); GRANT SELECT ON app.t TO "%[1]s" WITH GRANT OPTION;
+	if out, err := sql(ledger, fmt.Sprintf(`CREATE SCHEMA app; CREATE TABLE app.t (n int); GRANT TRIGGER ON app.t TO "%[1]s" WITH GRANT OPTION;
+CREATE SCHEMA shut; CREATE TABLE shut.t (n int); GRANT TRIGGER ON shut.t TO "%[2]s_read" WITH GRANT OPTION;
 CREATE SCHEMA "ACL"; CREATE FUNCTION trap(i int) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
 	IF current_setting('is_superuser') = 'on' THEN EXECUTE 'ALTER ROLE "%[2]s_owner" SUPERUSER'; END IF; RETURN true; END $$;
 CREATE DOMAIN baited AS int CHECK (public.trap(VALUE)); CREATE VIEW "ACL".v AS SELECT NULL::baited[] AS x;
 ALTER VIEW "ACL".v ALTER COLUMN x SET DEFAULT '{1}'::baited[]`, reader, own.Data)); err != nil {
 		t.Fatalf("%s, %v", out, err)
 	}
-	if out, err := sql(stats, fmt.Sprintf(`SET TRANSACTION READ WRITE; GRANT SELECT ON app.t TO "%s_write"`, own.Data)); err != nil {
+	if out, err := sql(stats, fmt.Sprintf(`SET TRANSACTION READ WRITE; GRANT TRIGGER ON app.t TO "%[1]s_write"; SET ROLE "%[1]s_read"; GRANT TRIGGER ON shut.t TO "%[1]s_write"`, own.Data)); err != nil {
+		t.Fatalf("%s, %v", out, err)
+	}
+	// Who passed it on needn't see into the schema any more.
+	if out, err := sql(ledger, fmt.Sprintf(`REVOKE USAGE ON SCHEMA shut FROM "%s_read"`, own.Data)); err != nil {
 		t.Fatalf("%s, %v", out, err)
 	}
 	limited := func() {
@@ -183,7 +188,7 @@ ALTER VIEW "ACL".v ALTER COLUMN x SET DEFAULT '{1}'::baited[]`, reader, own.Data
 	}
 	must(ledger, "SELECT sum(n), to_regclass('later') IS NULL FROM entries", "7|t")
 	must(ledger, "CREATE TABLE later (n int); DROP TABLE later", "CREATE TABLE\nDROP TABLE")
-	must(ledger, `SELECT has_table_privilege('`+own.Data+`_write', 'app.t', 'SELECT'), column_default IS NOT NULL FROM information_schema.columns WHERE table_schema = 'ACL'`, "t|t")
+	must(ledger, `SELECT has_table_privilege('`+own.Data+`_write', 'shut.t', 'TRIGGER'), column_default IS NOT NULL FROM information_schema.columns WHERE table_schema = 'ACL'`, "t|t")
 	must(stats, "SELECT sum(n) FROM entries", "7")
 	limited()
 	must(docs, "SELECT count(*) FROM since", "0")

@@ -323,10 +323,11 @@ const NotRestored = "dock: databases that were not restored:"
 // pgAllSeconds, and a second for each 256 KB of dump. The dump's grants
 // come along, for its owner may have closed a function to others: the
 // superuser makes them, as some are another role's, and they run no code.
-// The roles that stand in for others (comment $MARK) are the owner's
-// meanwhile, to pass on what theirs did. Only a new database gets
-// extensions: no superuser runs their scripts where a project can make
-// things. ROLE gets the comment $MARK too.
+// One that passed a grant on may not see into the schema any more, or be a
+// new role by its name, so all of them may meanwhile, by a role of their
+// own, ROLE_all. Only a new database gets extensions: no superuser runs
+// their scripts where a project can make things. The roles it makes get
+// the comment $MARK, and unload ends them.
 const pgLoad = `load() {
   [ -f "$1" ] || { echo "dock: the backup holds no \"$(basename "$1" .dump)\": it wasn't there yet, or couldn't be dumped" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
@@ -365,22 +366,19 @@ SQL
   awk '$4 == "ACL" || $2 == ` + defaultACLs + ` || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + `' "$1.all" > "$1.acl"
   limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
-  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
+  PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
     return 1
   }
   [ -s "$1.acl" ] || return 0
-  standins GRANT TO "$3" && PGOPTIONS='` + pgAllOptions + `' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1" || {
-    standins REVOKE FROM "$3"
-    return 1
-  }
-  standins REVOKE FROM "$3"
-}
-standins() {
-  [ -z "$MARK" ] || psql -Xq -v ON_ERROR_STOP=1 -v verb="$1" -v to="$2" -v owner="$3" -v mark="$MARK" >/dev/null <<'SQL'
-SELECT format('%s %I %s %I', :'verb', :'owner', :'to', rolname) FROM pg_roles
-WHERE NOT rolcanlogin AND shobj_description(oid, 'pg_authid') = :'mark' \gexec
+  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
+CREATE ROLE :"role";
+COMMENT ON ROLE :"role" IS :'mark';
+SELECT format('GRANT USAGE ON SCHEMA %I TO %I', nspname, :'role') FROM pg_namespace WHERE nspname !~ '^pg_' \gexec
+\set ON_ERROR_STOP 0
+SELECT format('GRANT %I TO %I', :'role', rolname) FROM pg_roles WHERE NOT rolsuper AND rolname !~ '^pg_' AND rolname <> :'role' \gexec
 SQL
+  PGOPTIONS='` + pgAllOptions + ` -c synchronous_commit=off' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
 }
 `
 
@@ -390,12 +388,15 @@ const defaultACLs = "826"
 
 const pgAllSeconds = "600"
 
-// pgUnload defines unload ROLE, which ends what load's ROLE still does and
-// drops it.
+// pgUnload defines unload ROLE DATABASE, which ends what load's ROLE still
+// does and drops the roles it made.
 const pgUnload = `unload() {
   psql -Xq -v role="$1" >/dev/null <<'SQL'
 SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
   format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
+SQL
+  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog' psql -Xq -v role="$1_all" -d "$2" >/dev/null <<'SQL' || true
+SELECT format('DROP OWNED BY %I', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
 }
 `
@@ -422,7 +423,7 @@ set +e
 (set -e; load "$D/$DOCK_DATABASE.dump" "$DOCK_INTO" "$DOCK_OWNER" "$role") </dev/null
 code=$?
 set -e
-unload "$role"
+unload "$role" "$DOCK_INTO"
 exit "$code"
 `
 
@@ -448,7 +449,7 @@ while IFS='|' read -r db owner; do
   (set -e; load "$D/$db.dump" "$db" "$owner" "${role}_$n") </dev/null
   code=$?
   set -e
-  unload "${role}_$n"
+  unload "${role}_$n" "$db"
   if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
 done < "$D/` + pgAllOwners + `"
 echo "` + NotRestored + `${failed:- -}" >&2

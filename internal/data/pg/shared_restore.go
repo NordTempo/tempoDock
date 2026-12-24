@@ -188,7 +188,7 @@ func (s *shareServer) clear(ctx context.Context, t data.Target, owner data.Crede
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
 	for _, role := range roles {
-		err = errors.Join(err, s.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(role)+" TO "+ident(to[0])+";\nDROP OWNED BY "+ident(role)))
+		err = errors.Join(err, s.handOver(ctx, pg, role, to[0]))
 	}
 	return err
 }

@@ -127,6 +127,10 @@ rest.
 - `--data` uses the tables another project has there instead, read only,
   or with `--write` to change rows. Only the project that owns the tables
   creates, changes or drops them, and it sees what the others wrote.
+  It can let another project create things there too, with a `GRANT CREATE`
+  of its own. What that one made becomes the owner's when its login goes or
+  the data is restored, functions included, so do that only for a project
+  you trust with all of the data.
 - The service gets `DATABASE_URL='${{main.DATABASE_URL}}'` and deploys.
   Other services of the project may reference `${{main.DATABASE_URL}}`
   too; they share its login.
