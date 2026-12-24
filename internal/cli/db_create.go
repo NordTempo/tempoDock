@@ -13,9 +13,9 @@ func newDBCreateCmd(g *globals) *cobra.Command {
 	var template, kind string
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a Postgres that several projects can use",
-		Long: `Creates a Postgres that several projects of the organization can use, and
-deploys it. It is an ordinary service in a project of its own, both named
+		Short: "Create a database that several projects can use",
+		Long: `Creates a database that several projects of the organization can use, and
+deploys it: a Postgres, or the --type named. It is an ordinary service in a project of its own, both named
 <name>, so logs, backups and settings work on it as on any other:
 
   dock db create main
@@ -44,7 +44,7 @@ A database for one project alone is a service in it instead:
 			})
 		},
 	}
-	cmd.Flags().StringVar(&template, "type", "", "postgres (default) or pgvector")
+	cmd.Flags().StringVar(&template, "type", "", "postgres (default), pgvector, mysql or mariadb")
 	cmd.Flags().StringVarP(&req.Environment, "environment", "e", "", "the environment it is for, one of the organization's (default production)")
 	_ = cmd.RegisterFlagCompletionFunc("environment", completion(needServer, 0, listOrgEnvironments))
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non_production (default: by the environment's name)")

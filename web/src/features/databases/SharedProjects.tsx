@@ -14,7 +14,13 @@ import {
   useMoveOut,
   useNewDatabasePassword,
 } from "./connections";
-import { accessText, type DatabaseConnection, movable } from "./list";
+import {
+  accessText,
+  type DatabaseConnection,
+  movable,
+  movesData,
+  type OrgDatabase,
+} from "./list";
 import { RestoreData } from "./RestoreData";
 
 type RowAction = "password" | "end old" | "restore" | "move" | "remove";
@@ -35,9 +41,11 @@ type Asking =
 export function SharedProjects({
   database,
   environment,
+  engine,
 }: {
   database: string;
   environment: string;
+  engine: OrgDatabase["engine"] | undefined;
 }) {
   const admin = useIsAdmin();
   const { data: d, error } = useQuery(
@@ -94,6 +102,7 @@ export function SharedProjects({
                 key={c.login}
                 connection={c}
                 environment={environment}
+                moves={movesData(engine)}
                 ask={
                   admin
                     ? (kind) => setAsking({ kind, connection: c })
@@ -180,11 +189,14 @@ export function SharedProjects({
 function Row({
   connection: c,
   environment,
+  moves,
   ask,
 }: {
   connection: DatabaseConnection;
   /** The database's environment; a connection from another one names its own. */
   environment: string;
+  /** Whether its data can be restored by itself, and move out. */
+  moves: boolean;
   ask: ((kind: RowAction) => void) | undefined;
 }) {
   const org = useOrg();
@@ -243,10 +255,12 @@ function Row({
                     End old password
                   </MoreItem>
                 )}
-                <MoreItem close={close} onClick={() => ask("restore")}>
-                  Restore its data
-                </MoreItem>
-                {c.access === "owner" && (
+                {moves && (
+                  <MoreItem close={close} onClick={() => ask("restore")}>
+                    Restore its data
+                  </MoreItem>
+                )}
+                {moves && c.access === "owner" && (
                   <MoreItem close={close} onClick={() => ask("move")}>
                     Move to its own database
                   </MoreItem>

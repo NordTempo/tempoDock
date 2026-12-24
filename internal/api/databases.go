@@ -21,7 +21,7 @@ func registerDatabases(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "create-database", Method: http.MethodPost, Path: Prefix + "/org/databases",
 		Summary: "Create a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusCreated,
-		Description: "Makes a Postgres that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.",
+		Description: "Makes a database that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.CreateDatabaseRequest
 	}) (*out[apitypes.Service], error) {
@@ -41,7 +41,7 @@ func registerDatabases(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "connect-database", Method: http.MethodPost, Path: one + "/connections",
 		Summary: "Connect a project to a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusCreated,
-		Description: "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.",
+		Description: "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves into a shared one instead. Both must be on the same server. Scope: admin.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SharedDatabasePath
 		Body apitypes.ConnectDatabaseRequest

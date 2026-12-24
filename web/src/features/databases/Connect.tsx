@@ -22,6 +22,7 @@ import {
   dataToShare,
   freeVariable,
   movable,
+  movesData,
   type OrgDatabase,
   serviceToConnect,
   sharedFor,
@@ -338,7 +339,7 @@ function ConnectForm({
             }
           >
             <option value="">New, only {project}'s</option>
-            {movable(view).map((name) => (
+            {(movesData(db.engine) ? movable(view) : []).map((name) => (
               <option key={name} value={`from ${name}`}>
                 {`New, with ${name}'s data`}
               </option>

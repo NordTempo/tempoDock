@@ -16,6 +16,12 @@ type Sharer interface {
 	SharedUsage(ctx context.Context, t Target, owner Credentials) (SharedUsage, error)
 	// DropShared deletes one of t's databases, as owner, with all in it.
 	DropShared(ctx context.Context, t Target, owner Credentials, database string) error
+}
+
+// SharedRestorer is a Sharer that can put a backup's copy of one database
+// in its place while the others go on.
+type SharedRestorer interface {
+	Sharer
 	// BeginRestore makes an empty database, into, that is to take the
 	// place of another one of t's. All that is put in it must belong to
 	// role. FinishRestore puts it there, and what there was goes on as

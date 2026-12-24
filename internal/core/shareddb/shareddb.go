@@ -381,24 +381,43 @@ func (s *Service) oldPassword(ctx context.Context, c store.DatabaseConnection) (
 	return s.password(c)
 }
 
-// Offers are the keys of the variables a connection offers (Variables).
-var Offers = map[string]bool{"DATABASE_URL": true, "POSTGRES_USER": true, "POSTGRES_PASSWORD": true, "POSTGRES_DB": true}
+// Offers are the keys of the variables a connection to svc offers
+// (Variables).
+func Offers(svc store.Service) map[string]bool {
+	out := map[string]bool{}
+	for k := range variables(store.ListEnvironmentConnectionsRow{Service: svc}, "") {
+		out[k] = true
+	}
+	return out
+}
+
+func variables(row store.ListEnvironmentConnectionsRow, password string) map[string]string {
+	c, database := row.DatabaseConnection, "DB"
+	scheme, port, prefix := "postgres", dbtemplates.PostgresPort, "POSTGRES"
+	if t := apitypes.Template(row.Service.Template); mysql(t) {
+		scheme, port, prefix, database = "mysql", dbtemplates.All[t].Port, strings.ToUpper(string(t)), "DATABASE"
+	}
+	u := url.URL{Scheme: scheme, User: url.UserPassword(c.Login, password), Host: c.Host + ":" + strconv.Itoa(port), Path: "/" + row.Data}
+	return map[string]string{
+		"DATABASE_URL": u.String(), prefix + "_USER": c.Login, prefix + "_PASSWORD": password, prefix + "_" + database: row.Data,
+	}
+}
+
+func mysql(t apitypes.Template) bool {
+	return t == apitypes.TemplateMySQL || t == apitypes.TemplateMariaDB
+}
 
 // Variables are the variables an environment's connections offer its
-// services, by connection name, as a Postgres service of that name would:
+// services, by connection name, as a database service of that name would:
 // ${{main.DATABASE_URL}}.
 func (s *Service) Variables(conns []store.ListEnvironmentConnectionsRow) (map[string]map[string]string, error) {
 	out := make(map[string]map[string]string, len(conns))
 	for _, row := range conns {
-		c := row.DatabaseConnection
-		password, err := s.password(c)
+		password, err := s.password(row.DatabaseConnection)
 		if err != nil {
 			return nil, err
 		}
-		u := url.URL{Scheme: "postgres", User: url.UserPassword(c.Login, password), Host: c.Host + ":" + strconv.Itoa(dbtemplates.PostgresPort), Path: "/" + row.Data}
-		out[c.Name] = map[string]string{
-			"DATABASE_URL": u.String(), "POSTGRES_USER": c.Login, "POSTGRES_PASSWORD": password, "POSTGRES_DB": row.Data,
-		}
+		out[row.DatabaseConnection.Name] = variables(row, password)
 	}
 	return out, nil
 }
@@ -531,7 +550,7 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 			host = conns[i].DatabaseConnection.Host
 		}
 	}
-	login, password, err := s.newLogin(to, name)
+	login, password, err := s.newLogin(svc, to, name)
 	if err != nil {
 		return c, "", err
 	}
@@ -562,10 +581,15 @@ func (s *Service) SetLimit(ctx context.Context, q *store.Queries, svc scope.Serv
 }
 
 // newLogin makes up a login and a sealed password for an environment's
-// connection.
-func (s *Service) newLogin(of scope.Env, connection string) (login string, password []byte, err error) {
+// connection to svc.
+func (s *Service) newLogin(svc scope.Service, of scope.Env, connection string) (login string, password []byte, err error) {
 	password, err = s.Box.Seal([]byte(rand.Text()+rand.Text()[:6]), s.Sealed.AAD(strconv.FormatInt(of.Env.ID, 10), connection))
-	return fmt.Sprintf("%.32s_%s", roleName(of.Project), strings.ToLower(rand.Text()[:6])), password, err
+	most := 32
+	if mysql(apitypes.Template(svc.Svc.Template)) {
+		// Its logins have at most 32 characters.
+		most = 25
+	}
+	return fmt.Sprintf("%.*s_%s", most, roleName(of.Project), strings.ToLower(rand.Text()[:6])), password, err
 }
 
 // Renew gives connection id of of's a new login with a new password, and
@@ -585,7 +609,7 @@ func (s *Service) Renew(ctx context.Context, svc scope.Service, of scope.Env, id
 	if was.OldLogin != "" {
 		return was, false, nil
 	}
-	login, password, err := s.newLogin(of, was.Name)
+	login, password, err := s.newLogin(svc, of, was.Name)
 	if err != nil {
 		return was, false, err
 	}
@@ -754,8 +778,12 @@ func (s *Service) replace(ctx context.Context, svc scope.Service, name string, l
 	if err != nil {
 		return "", err
 	}
+	restorer, ok := server.Engine.(data.SharedRestorer)
+	if !ok {
+		return "", fmt.Errorf("%s can't restore one database of several", svc)
+	}
 	release := s.hold(svc.Svc.ID)
-	into, role, err := server.Engine.BeginRestore(ctx, server.Target, server.Owner, data.SharedDatabase{Name: name, Extensions: extensions[apitypes.Template(svc.Svc.Template)]})
+	into, role, err := restorer.BeginRestore(ctx, server.Target, server.Owner, data.SharedDatabase{Name: name, Extensions: extensions[apitypes.Template(svc.Svc.Template)]})
 	release()
 	if err != nil {
 		return "", fmt.Errorf("make a database to restore %s into: %w", name, err)
@@ -776,7 +804,7 @@ func (s *Service) replace(ctx context.Context, svc scope.Service, name string, l
 	for n := 2; slices.ContainsFunc(databases, func(d store.SharedDatabase) bool { return d.Name == kept }); n++ {
 		kept = base + "_" + strconv.Itoa(n)
 	}
-	if err := server.Engine.FinishRestore(ctx, server.Target, server.Owner, name, kept); err != nil {
+	if err := restorer.FinishRestore(ctx, server.Target, server.Owner, name, kept); err != nil {
 		return kept, fmt.Errorf("put the restored %s in its place: %w", name, err)
 	}
 	return kept, nil
@@ -808,7 +836,11 @@ func (s *Service) settle(ctx context.Context, svc scope.Service) error {
 	if err != nil {
 		return err
 	}
-	kept, serr := server.Engine.SettleRestores(ctx, server.Target, server.Owner)
+	restorer, ok := server.Engine.(data.SharedRestorer)
+	if !ok {
+		return nil
+	}
+	kept, serr := restorer.SettleRestores(ctx, server.Target, server.Owner)
 	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
 		return err
@@ -897,9 +929,9 @@ func Users(ctx context.Context, q *store.Queries, svc scope.Service) ([]string, 
 	return out, nil
 }
 
-var maxConnectionsRe = regexp.MustCompile(`max_connections=(\d+)`)
+var maxConnectionsRe = regexp.MustCompile(`max[_-]connections=(\d+)`)
 
-// MaxConnections is how many connections a Postgres service's server
+// MaxConnections is how many connections a database service's server
 // takes, by its start command.
 func MaxConnections(svc store.Service) int {
 	if m := maxConnectionsRe.FindStringSubmatch(svc.StartCommand); m != nil {
@@ -949,8 +981,8 @@ func refuse(code apitypes.ErrorCode, format string, args ...any) error {
 	return datapanel.Errorf(code, format, args...)
 }
 
-// serverNames are the databases a Postgres server has of its own.
-var serverNames = []string{"app", "postgres", "template0", "template1"}
+// serverNames are the databases the servers have of their own.
+var serverNames = []string{"app", "postgres", "template0", "template1", "mysql", "sys", "information_schema", "performance_schema"}
 
 // roleName is what a project's roles and databases start with. Postgres
 // keeps names that start with pg_ for itself.

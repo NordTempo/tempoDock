@@ -130,6 +130,13 @@ export function dataToShare(
   ];
 }
 
+/**
+ * Whether one project's data in a shared database of this engine can be
+ * restored by itself, and move in and out.
+ */
+export const movesData = (engine: OrgDatabase["engine"] | undefined) =>
+  engine === "postgres";
+
 /** The Postgres services of an environment whose data can move. */
 export const movable = ({ services }: Pick<EnvironmentView, "services">) =>
   services.flatMap(({ service: { name, template } }) =>

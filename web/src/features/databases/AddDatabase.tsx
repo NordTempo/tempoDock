@@ -23,6 +23,8 @@ import type { CreateDatabase } from "./list";
 const types = [
   ["postgres", "Postgres"],
   ["pgvector", "pgvector"],
+  ["mysql", "MySQL"],
+  ["mariadb", "MariaDB"],
 ] as const satisfies readonly (readonly [
   NonNullable<CreateDatabase["template"]>,
   string,

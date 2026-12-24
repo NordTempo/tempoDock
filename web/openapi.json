@@ -4450,7 +4450,9 @@
             "description": "Default: postgres",
             "enum": [
               "postgres",
-              "pgvector"
+              "pgvector",
+              "mysql",
+              "mariadb"
             ],
             "type": "string"
           }
@@ -48519,7 +48521,7 @@
         ]
       },
       "post": {
-        "description": "Makes a Postgres that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.",
+        "description": "Makes a database that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.",
         "operationId": "create-database",
         "parameters": [
           {
@@ -48779,7 +48781,7 @@
     },
     "/api/v1/org/databases/{database}/connections": {
       "post": {
-        "description": "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.",
+        "description": "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves into a shared one instead. Both must be on the same server. Scope: admin.",
         "operationId": "connect-database",
         "parameters": [
           {

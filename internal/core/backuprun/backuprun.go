@@ -285,8 +285,8 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 	if err != nil {
 		return restic.Result{}, "", err
 	}
-	if kind == apitypes.BackupPostgres && svc.Project.Kind == string(apitypes.ProjectDatabase) {
-		script = restic.BackupAllScript()
+	if svc.Project.Kind == string(apitypes.ProjectDatabase) {
+		script = restic.BackupAllScript(kind)
 	}
 	spec := node.JobSpec{
 		Name:   svc.DockerName(fmt.Sprintf("backup%d", row.ID)),

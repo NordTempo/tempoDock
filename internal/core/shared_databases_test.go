@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/data/demo"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -244,7 +245,48 @@ func TestSharedDatabaseBacksUpEveryDatabase(t *testing.T) {
 	if run := h.runBackup(db); run.Status != apitypes.BackupSucceeded {
 		t.Fatalf("backup: %+v", run)
 	}
-	if script != restic.BackupAllScript() {
+	if script != restic.BackupAllScript(apitypes.BackupPostgres) {
 		t.Error("the backup dumps one database of the server")
+	}
+}
+
+// A MySQL is shared as a Postgres is, and refuses what only one of those
+// can do.
+func TestSharedMySQL(t *testing.T) {
+	h := &sharedHarness{harness: newHarness(t)}
+	h.opts.DataEngines = DataEngines(demo.New())
+	h.restart()
+	name := "customer-orders-archive"
+	app := h.app(name)
+	svc, err := h.c.CreateSharedDatabase(h.ctx, testSystem, apitypes.CreateDatabaseRequest{Name: "main", Template: apitypes.TemplateMySQL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := ServiceRef{svc.Project, svc.Environment, svc.Name}
+	h.waitStatus(db, 1, apitypes.ReleaseActive)
+
+	own := h.connect(apitypes.ConnectDatabaseRequest{Project: name})
+	if own.Data != name || own.Access != apitypes.DatabaseOwner || len(own.Login) > 32 {
+		t.Errorf("connected: %+v", own)
+	}
+	h.waitStatus(app, 2, apitypes.ReleaseActive)
+	spec, _ := h.rt.Spec(h.ctr(app, 2))
+	if url := spec.Env["DATABASE_URL"]; !strings.HasPrefix(url, "mysql://"+own.Login+":") || !strings.HasSuffix(url, "@main:3306/"+name) {
+		t.Errorf("DATABASE_URL = %s", url)
+	}
+
+	for what, call := range map[string]func() error{
+		"move in": func() error {
+			_, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: name, From: "web"})
+			return err
+		},
+		"restore one project's data": func() error {
+			_, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: "aaaa1111", Database: name})
+			return err
+		},
+	} {
+		if err := call(); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "only a shared Postgres can") {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 }

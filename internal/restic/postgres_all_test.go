@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// runAll runs one of a shared Postgres's scripts with the tools given, each
+// runAll runs one of a shared database's scripts with the tools given, each
 // a shell script that finds the job's directory in $D, and a second for
 // each database. It returns what it printed and the SQL it sent.
 func runAll(t *testing.T, script string, tools map[string]string) (output, sql string) {
@@ -26,9 +26,9 @@ func runAll(t *testing.T, script string, tools map[string]string) (output, sql s
 			t.Fatal(err)
 		}
 	}
-	script = strings.NewReplacer(pgAllDir, work, "$(("+pgAllSeconds, "$((1").Replace(script)
+	script = strings.NewReplacer(pgAllDir, work, mysqlAllDir, work, "$(("+pgAllSeconds, "$((1").Replace(script)
 	cmd := exec.Command("sh", "-c", "set -eu\nR=restic\n"+script)
-	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "PGDATABASE=postgres", "DOCK_SNAPSHOT=aaaa"}
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "PGDATABASE=postgres", "DOCK_SNAPSHOT=aaaa", "DOCK_DB_HOST=db", "DOCK_DB_PORT=3306"}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
