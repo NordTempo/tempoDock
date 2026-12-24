@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -458,7 +459,7 @@ func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
 	active, err := c.store.GetActiveRelease(ctx, id)
 	switch {
 	case err == nil:
-		if isOffline(c.ensureRunning(ctx, ss, active)) {
+		if err := c.ensureRunning(ctx, ss, active); isOffline(err) || errors.Is(err, errNotRecorded) {
 			return nil
 		}
 	case !store.IsNotFound(err):
@@ -576,9 +577,11 @@ func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Releas
 			continue
 		}
 		if ct.ID != active.ContainerID {
-			if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: ct.ID, ID: active.ID}); err != nil {
-				c.log.Error("adopt container", "release", active.ID, "err", err)
+			cfg, err := c.openConfig(active)
+			if err != nil {
+				return err
 			}
+			return c.nowRuns(ctx, ss, active, c.containerSpec(ss, active, cfg), ct.ID, c.containerStatus(ss, active, ct))
 		}
 		return nil
 	}

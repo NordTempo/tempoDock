@@ -195,38 +195,49 @@ func TestWakeLeavesAServiceStoppedMeanwhile(t *testing.T) {
 	}
 }
 
-// A container a wake made but couldn't record is the release's after the
-// next start of the daemon, not a second one next to it.
+// A container a wake made but couldn't record is the release's once a
+// deploy ends or the daemon starts again, not a second one next to it.
 func TestWakeRecoversAnUnrecordedContainer(t *testing.T) {
-	h := newHarness(t)
-	_, web := h.sleepEnv()
-	h.sleepWithoutContainer(web)
-	ss, err := h.c.loadService(h.ctx, 1, web)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.store.DB.ExecContext(h.ctx, `CREATE TRIGGER no_container BEFORE UPDATE OF container_id ON releases
-		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.c.WakeEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
-		t.Fatal(err)
-	}
-	made := h.ctrsOf(ss)
-	if len(made) != 1 {
-		t.Fatalf("containers after the wake = %+v, want one", made)
-	}
-	if _, err := h.store.DB.ExecContext(h.ctx, `DROP TRIGGER no_container`); err != nil {
-		t.Fatal(err)
-	}
-	h.restart()
-	h.until("web to run", func() bool { return h.state(web) == apitypes.ServiceRunning })
-	rel, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
-	if err != nil || rel.ContainerID != made[0].ID {
-		t.Fatalf("release 1 is on container %s, %v; want %s", rel.ContainerID, err, made[0].ID)
-	}
-	if ctrs := h.ctrsOf(ss); len(ctrs) != 1 {
-		t.Fatalf("containers after the restart = %+v, want one", ctrs)
+	for name, recovers := range map[string]func(*harness, svcScope){
+		"a restart":           func(h *harness, _ svcScope) { h.restart() },
+		"the end of a deploy": func(h *harness, ss svcScope) { h.c.finishInterrupted(h.ctx, ss) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			_, web := h.sleepEnv()
+			h.sleepWithoutContainer(web)
+			ss, err := h.c.loadService(h.ctx, 1, web)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.store.DB.ExecContext(h.ctx, `CREATE TRIGGER no_container BEFORE UPDATE OF container_id ON releases
+				BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.c.WakeEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
+				t.Fatal(err)
+			}
+			// A deploy that ends meanwhile can't record it either.
+			h.c.finishInterrupted(h.ctx, ss)
+			made := h.ctrsOf(ss)
+			if len(made) != 1 {
+				t.Fatalf("containers after the wake = %+v, want one", made)
+			}
+			if _, err := h.store.DB.ExecContext(h.ctx, `DROP TRIGGER no_container`); err != nil {
+				t.Fatal(err)
+			}
+			recovers(h, ss)
+			if s := h.state(web); s != apitypes.ServiceRunning {
+				t.Fatalf("web is %s", s)
+			}
+			rel, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+			if err != nil || rel.ContainerID != made[0].ID {
+				t.Fatalf("release 1 is on container %s, %v; want %s", rel.ContainerID, err, made[0].ID)
+			}
+			if ctrs := h.ctrsOf(ss); len(ctrs) != 1 {
+				t.Fatalf("containers once it recovered = %+v, want one", ctrs)
+			}
+		})
 	}
 }
 

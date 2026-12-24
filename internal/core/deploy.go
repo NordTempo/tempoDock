@@ -824,11 +824,23 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 	if err != nil {
 		return err
 	}
-	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: ctr.ID, ID: rel.ID}); err != nil {
-		return err
+	return c.nowRuns(ctx, ss, rel, spec, ctr.ID, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ctr)})
+}
+
+// errNotRecorded is a release's container that runs while the release
+// doesn't say so. Its service stays marked to start again, which takes the
+// container over.
+var errNotRecorded = errors.New("its container runs, but could not be recorded")
+
+// nowRuns takes over a container of rel that was started again, or found
+// running: the release says so, and what follows its service hears of it.
+func (c *Core) nowRuns(ctx context.Context, ss svcScope, rel store.Release, spec node.ContainerSpec, containerID string, status apitypes.ServiceStatus) error {
+	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: containerID, ID: rel.ID}); err != nil {
+		c.ensureLater(context.WithoutCancel(ctx), ss.svc.ID)
+		return fmt.Errorf("%w: %w", errNotRecorded, err)
 	}
-	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ctr)})
-	c.adoptHealth(ctx, ss, ctr.ID)
+	c.setStatus(ss, status)
+	c.adoptHealth(ctx, ss, containerID)
 	if ss.project.Kind == string(apitypes.ProjectDatabase) {
 		c.shared.Replaced(ss.svc.ID)
 	}
