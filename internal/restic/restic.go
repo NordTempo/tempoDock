@@ -290,8 +290,11 @@ const NotBackedUp = "dock: databases that were not backed up:"
 // whose name can't be a file's: it is named in $failed, and skipped.
 const oddName = `-*|*[!A-Za-z0-9_-]*)
     echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2
-    failed="$failed $(printf %s "$db" | sed 's/[^A-Za-z0-9_.-]/?/g; s/^-/?/')"
+    failed="$failed ` + shownName + `"
     continue ;;`
+
+// shownName is $db as one word, for the lines Named reads.
+const shownName = `$(printf %s "$db" | sed 's/[^A-Za-z0-9_.-]/?/g; s/^-/?/')`
 
 const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
@@ -472,7 +475,7 @@ while IFS='|' read -r db owner; do
   code=$?
   set -e
   unload "${role}_$n" "$db"
-  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
+  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed ` + shownName + `"; fi
 done < "$D/` + pgAllOwners + `"
 echo "` + NotRestored + `${failed:- -}" >&2
 [ "$loaded" -gt 0 ]

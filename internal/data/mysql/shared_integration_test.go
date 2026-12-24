@@ -154,8 +154,9 @@ func TestShare(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		share(first, second)
-		if _, err := e.SharedUsage(ctx, tg, owner); err != nil {
-			t.Fatal(err)
+		asked := time.Now()
+		if usage, err := e.SharedUsage(ctx, tg, owner); err != nil || usage.Open["ledger_5"] == 0 || time.Since(asked) > time.Second {
+			t.Fatalf("usage after %v: %+v, %v", time.Since(asked), usage, err)
 		}
 		select {
 		case err := <-filling:

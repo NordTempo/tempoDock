@@ -59,12 +59,12 @@ func noPasswordInArgs(t *testing.T, sql string) {
 // named, and the ones after it load.
 func TestSharedPostgresRestoreGoesOnPastAHang(t *testing.T) {
 	out, sql := runAll(t, pgAllLoad, map[string]string{
-		"restic": `printf 'blog|blog_owner\ndocs|docs_owner\n' > $D/owners; touch $D/roles.sql $D/blog.dump $D/docs.dump`,
+		"restic": `printf 'blog|blog_owner\nmy shop|postgres\ndocs|docs_owner\n' > $D/owners; touch $D/roles.sql $D/blog.dump $D/docs.dump`,
 		"psql": `case "$*" in *" owner="*-XAtq*|*-XAtq*" owner="*) echo f; exit ;; esac
 case "$*" in *-f*) ;; *) echo "args $*" >> $SQL; cat >> $SQL ;; esac`,
 		"pg_restore": `case "$*" in -l*) echo toc ;; *"-d blog"*) sleep 60 ;; esac`,
 	})
-	if got := Named(out, NotRestored); got != "blog" || !strings.Contains(out, `gave up on "blog"`) {
+	if got := Named(out, NotRestored); got != "blog, my?shop" || !strings.Contains(out, `gave up on "blog"`) {
 		t.Errorf("not restored: %q\n%s", got, out)
 	}
 	if !strings.Contains(sql, "pg_terminate_backend") {

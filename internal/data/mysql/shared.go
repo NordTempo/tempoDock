@@ -88,7 +88,8 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 	return errors.Join(errs...)
 }
 
-// SharedUsage implements data.Sharer.
+// SharedUsage implements data.Sharer. A table that is locked, which MariaDB
+// can't measure, counts for nothing.
 func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Credentials) (data.SharedUsage, error) {
 	c, err := e.serverConn(ctx, t, owner)
 	if err != nil {
@@ -96,24 +97,30 @@ func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Cred
 	}
 	defer func() { _ = c.Close() }()
 	usage := data.SharedUsage{Bytes: map[string]int64{}, Open: map[string]int{}}
-	if !c.mariadb {
-		// MySQL keeps the sizes it read for a day.
-		if err := c.exec(ctx, "SET information_schema_stats_expiry = 0"); err != nil {
-			return usage, err
-		}
-	}
-	if err := c.query(ctx, `SELECT s.SCHEMA_NAME, CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED)
-FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
-WHERE `+databasesFilter("s.SCHEMA_NAME", "")+" GROUP BY s.SCHEMA_NAME", 2, func(r [][]byte) (err error) {
-		usage.Bytes[string(r[0])], err = strconv.ParseInt(string(r[1]), 10, 64)
+	if err := c.query(ctx, "SELECT USER, COUNT(*) FROM information_schema.PROCESSLIST GROUP BY USER", 2, func(r [][]byte) (err error) {
+		usage.Open[string(r[0])], err = strconv.Atoi(string(r[1]))
 		return err
 	}); err != nil {
 		return usage, err
 	}
-	return usage, c.query(ctx, "SELECT USER, COUNT(*) FROM information_schema.PROCESSLIST GROUP BY USER", 2, func(r [][]byte) (err error) {
-		usage.Open[string(r[0])], err = strconv.Atoi(string(r[1]))
+	// MySQL keeps the sizes it read for a day.
+	fresh := "SET information_schema_stats_expiry = 0"
+	if c.mariadb {
+		fresh = "SET lock_wait_timeout = 0"
+	}
+	if err := c.exec(ctx, fresh); err != nil {
+		return usage, err
+	}
+	err = c.query(ctx, `SELECT s.SCHEMA_NAME, CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED)
+FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
+WHERE `+databasesFilter("s.SCHEMA_NAME", "")+" GROUP BY s.SCHEMA_NAME", 2, func(r [][]byte) (err error) {
+		usage.Bytes[string(r[0])], err = strconv.ParseInt(string(r[1]), 10, 64)
 		return err
 	})
+	if wire.ErrorCode(err) == errLockWait {
+		err = nil
+	}
+	return usage, err
 }
 
 // DropShared implements data.Sharer. It goes on when ctx is canceled.
