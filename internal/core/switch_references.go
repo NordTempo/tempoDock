@@ -249,7 +249,11 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 	if err != nil {
 		return none, err
 	}
-	if err := c.canUseInstead(ctx, es, from, dataPlace{name: ss.svc.Name, keys: shareddb.Offers}); err != nil {
+	name, err := shareddb.ConnectionName(ctx, c.store.Queries, ss.public(), es.public())
+	if err != nil {
+		return none, err
+	}
+	if err := c.canUseInstead(ctx, es, from, dataPlace{name: name, keys: shareddb.Offers}); err != nil {
 		return none, err
 	}
 	if err := c.claimWhere(ctx, from.ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", from.ss), "move it"); err != nil {
@@ -449,6 +453,20 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 		return nil, moveUntried, stays(err)
 	}
 	defer hold.End()
+	_, into, err := c.holder(to)
+	as := to.login
+	if as.User == "" {
+		as = to.conn.owner
+	} else if err == nil {
+		// What its login may not set there is better known before the copy.
+		var settings []data.Setting
+		if settings, err = hold.Settings(ctx); err == nil {
+			err = holder.PutRest(ctx, into, as, data.Rest{Settings: settings})
+		}
+	}
+	if err != nil {
+		return nil, moveUntried, stays(err)
+	}
 	if err := c.streamData(ctx, from, to, load); err != nil {
 		return nil, moveUntried, stays(err)
 	}
@@ -459,12 +477,7 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 	}
 	rest, err := hold.ReadOnly(ctx)
 	if err == nil {
-		_, into, terr := c.holder(to)
-		as := to.login
-		if as.User == "" {
-			as = to.conn.owner
-		}
-		err = cmp.Or(terr, holder.PutRest(ctx, into, as, rest))
+		err = holder.PutRest(ctx, into, as, rest)
 	}
 	tried := false
 	if err == nil {
@@ -476,10 +489,12 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 		return nil, moveOpen, err
 	}
 	hold.End()
-	outcome, berr := c.settle(ctx, a, es, from, to)
+	outcome, berr := c.settle(ctx, es, from, to, func() (dataPlace, error) { return from, nil })
 	switch {
 	case outcome == moveOpen:
 		return nil, outcome, fmt.Errorf("%w. %s is read only until Dock has sorted that out: %w", err, from.name, berr)
+	case outcome == moveDone && berr == nil:
+		return nil, outcome, fmt.Errorf("%s uses %s now: %w", es, to.name, err)
 	case outcome == moveDone:
 		return nil, outcome, fmt.Errorf("%w: %w", berr, err)
 	case !tried:
@@ -489,15 +504,35 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 }
 
 // settle finds out where a move that didn't go through left es's services,
-// once from may be read only. When one of them runs on to, all of them
-// should. Otherwise they go back to from.
-func (c *Core) settle(ctx context.Context, a Actor, es envScope, from, to dataPlace) (moveOutcome, error) {
+// once from may be read only, and has the variables say the same. When one
+// of them runs on to, all of them should, and it answers with nil once none
+// is left on from. Otherwise they go back to from, which open reaches.
+func (c *Core) settle(ctx context.Context, es envScope, from, to dataPlace, open func() (dataPlace, error)) (moveOutcome, error) {
 	on, err := c.runningOn(ctx, es, to)
+	if err == nil && len(on) == 0 {
+		if err = c.pointAt(ctx, es, to.name, from.name); err == nil {
+			// What was deployed before the variables were back is known now.
+			on, err = c.runningOn(ctx, es, to)
+		}
+	}
 	if err != nil {
 		return moveOpen, err
 	}
 	if len(on) > 0 {
-		return moveDone, fmt.Errorf("%s runs on %s now, so the data stays there and %s stays read only. The rest of %s follows with `dock apply` once this is put right", strings.Join(on, ", "), to.name, from.name, es)
+		if err := c.pointAt(ctx, es, from.name, to.name); err != nil {
+			return moveOpen, err
+		}
+		left, err := c.runningOn(ctx, es, from)
+		if err != nil {
+			return moveOpen, err
+		}
+		if len(left) == 0 {
+			return moveDone, nil
+		}
+		return moveDone, fmt.Errorf("%s runs on %s now, so the data stays there and %s stays read only. Deploy %s again once this is put right", strings.Join(on, ", "), to.name, from.name, strings.Join(left, ", "))
+	}
+	if from, err = open(); err != nil {
+		return moveOpen, err
 	}
 	holder, target, err := c.holder(from)
 	if err == nil {
@@ -505,9 +540,6 @@ func (c *Core) settle(ctx context.Context, a Actor, es envScope, from, to dataPl
 	}
 	if err != nil {
 		return moveOpen, fmt.Errorf("make %s writable again: %w", from.name, err)
-	}
-	if err := c.useAgain(ctx, a, es, from, to); err != nil {
-		return moveDone, fmt.Errorf("not every variable is back on %s: %w", from.name, err)
 	}
 	return moveBack, nil
 }
@@ -559,21 +591,29 @@ func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) err
 		// Only the place it goes back to has to run.
 		from := dataPlace{name: own.svc.Name, host: own.svc.Name, ss: own}
 		to := dataPlace{name: row.DatabaseConnection.Name, host: row.DatabaseConnection.Host, login: data.Credentials{User: row.DatabaseConnection.Login}, ss: ss}
+		open := func() (dataPlace, error) { p, _, err := c.ownPlace(ctx, own); return p, err }
 		if move.MovesOut {
-			to = from
-			from, err = c.sharedPlace(ctx, ss, row)
-		} else {
-			from, _, err = c.ownPlace(ctx, own)
+			from, to = to, from
+			open = func() (dataPlace, error) { return c.sharedPlace(ctx, ss, row) }
 		}
-		if err != nil {
+		outcome, err = c.settle(ctx, es, from, to, open)
+		var what string
+		switch {
+		case outcome == moveOpen && !move.MovesOut && own.svc.ArchivedAt != nil:
+			outcome, what = moveDone, fmt.Sprintf("%s was archived while its data moved to %s; both are kept, and %s is read only", from.name, to.name, from.name)
+		case outcome == moveOpen:
 			return err
-		}
-		if outcome, err = c.settle(ctx, System, es, from, to); outcome == moveOpen {
-			return err
-		}
-		what := "a move that didn't end was undone"
-		if outcome == moveDone {
+		case outcome == moveBack:
+			what = "a move that didn't end was undone"
+		case err != nil:
 			what = fmt.Sprintf("a move from %s to %s ended in part: %v", from.name, to.name, err)
+		default:
+			what = fmt.Sprintf("moved from %s to %s", from.name, to.name)
+			if move.MovesOut {
+				if err := c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection); err != nil {
+					c.log.Warn("disconnect a database that moved out", "database", ss.String(), "err", err)
+				}
+			}
 		}
 		c.audit(ctx, System, "database.move", &es.project, &es.env, own.String(), what)
 	}
@@ -717,8 +757,18 @@ func (c *Core) canUseInstead(ctx context.Context, es envScope, from, to dataPlac
 	if err != nil {
 		return err
 	}
-	if have := users[es.env.ID][to.name]; len(have) > 0 {
+	have := users[es.env.ID][to.name]
+	if len(have) == 0 && to.ss.svc.ID != 0 {
+		if have, err = c.runningOn(ctx, es, to); err != nil {
+			return err
+		}
+	}
+	if len(have) > 0 {
 		return conflict("%s uses %s, whose data would be replaced", strings.Join(have, ", "), to.name)
+	}
+	on, err := c.runningOn(ctx, es, from)
+	if err != nil {
+		return err
 	}
 	byAddress, err := c.byAddress(ctx, es, svcs, from, to)
 	if err != nil {
@@ -732,7 +782,17 @@ func (c *Core) canUseInstead(ctx context.Context, es envScope, from, to dataPlac
 		if err == nil && len(missing) > 0 {
 			err = invalid("%s uses %s's %s, which %s doesn't have; use its DATABASE_URL instead", es, from.name, strings.Join(missing, ", "), to.name)
 		}
-		return cmp.Or(err, errDryRun)
+		if err != nil {
+			return err
+		}
+		staged, err := c.pendingChanges(ctx, q, es, false)
+		if err != nil {
+			return err
+		}
+		if on = slices.DeleteFunc(on, func(s string) bool { return slices.Contains(staged.Affected, s) }); len(on) > 0 {
+			return conflict("%s runs with %s, though its variables don't say so: deploy it again first", strings.Join(on, ", "), from.name)
+		}
+		return errDryRun
 	})
 	if errors.Is(err, errDryRun) {
 		return nil
@@ -805,31 +865,57 @@ func (c *Core) useInstead(ctx context.Context, a Actor, es envScope, from, to da
 	return services, true, err
 }
 
-// useAgain takes useInstead back once nothing runs on to. The variables of
-// a service that didn't start with it are only staged, and need no deploy.
-func (c *Core) useAgain(ctx context.Context, a Actor, es envScope, from, to dataPlace) error {
-	var staged apitypes.PendingChanges
-	if err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
-		if _, _, err = c.rewriteReferences(ctx, q, es, to.name, from.name, from.keys); err == nil {
-			staged, err = c.pendingChanges(ctx, q, es, false)
+// pointAt has every live and staged reference to the database from name to
+// instead, without a deploy: for services that run on to already, or will
+// with their next one.
+func (c *Core) pointAt(ctx context.Context, es envScope, from, to string) error {
+	return c.store.Tx(ctx, func(q *store.Queries) error {
+		vars, err := q.ListVariables(ctx, es.env.ID)
+		if err != nil {
+			return err
 		}
-		return err
-	}); err != nil {
-		return err
-	}
-	using, err := c.variablesUsing(ctx, es, to.name)
-	if err != nil || len(using) == 0 {
-		return err
-	}
-	ours := 0
-	for _, keys := range using {
-		ours += len(keys)
-	}
-	if staged.Count > ours {
-		return errors.New("other changes are staged too; `dock apply` brings them all")
-	}
-	_, err = c.applyAndWait(ctx, a, es)
-	return err
+		for _, v := range vars {
+			aad := variableAAD(v.EnvironmentID, v.ServiceID, v.Key)
+			changed := false
+			point := func(sealed []byte) (string, []byte, error) {
+				val, err := c.openValue(sealed, aad, v.Key)
+				if err != nil || val == nil {
+					return "", sealed, err
+				}
+				next := refRe.ReplaceAllStringFunc(*val, func(m string) string {
+					if sub := refRe.FindStringSubmatch(m); sub[1] == from {
+						return "${{" + to + "." + sub[2] + "}}"
+					}
+					return m
+				})
+				if next == *val {
+					return next, sealed, nil
+				}
+				changed = true
+				sealed, err = c.box.Seal([]byte(next), aad)
+				return next, sealed, err
+			}
+			live, sealed, err := point(v.Value)
+			if err != nil {
+				return err
+			}
+			staged, pending, err := point(v.PendingValue)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				continue
+			}
+			state := v.Pending
+			if state == "set" && sealed != nil && staged == live {
+				state, pending = "", nil
+			}
+			if err := q.RestoreVariable(ctx, store.RestoreVariableParams{Value: sealed, Pending: state, PendingValue: pending, UpdatedAt: now(), ID: v.ID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (c *Core) applyAndWait(ctx context.Context, a Actor, es envScope) (services []string, err error) {

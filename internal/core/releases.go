@@ -877,6 +877,9 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	if err != nil {
 		return apitypes.Release{}, err
 	}
+	if err := c.notMovingData(ctx, ss.envScope); err != nil {
+		return apitypes.Release{}, err
+	}
 	from, err := c.releaseByNumber(ctx, ss, number)
 	if err != nil {
 		return apitypes.Release{}, err

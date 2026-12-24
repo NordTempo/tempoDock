@@ -19,7 +19,7 @@ type hold struct {
 	owner     data.Credentials
 	pg        *pgx.Conn
 	made      string
-	sequences map[string]int64
+	sequences map[string]data.Sequence
 }
 
 // Hold implements data.Holder, with a lock on every table and on the large
@@ -50,26 +50,92 @@ WHERE c.relkind IN ('r', 'p') AND c.relpersistence <> 't' AND n.nspname <> 'info
 	return simpleExec(ctx, h.pg, "BEGIN;\nLOCK TABLE "+strings.Join(tables, ", ")+" IN SHARE MODE")
 }
 
+// catalogs are where a database keeps what is in it, each with what to
+// leave out: what sessions made for themselves, and what belongs to a
+// table's storage. The rows of o are compared without volatile's columns.
+var catalogs = []struct{ name, where string }{
+	{"pg_namespace", "o.oid NOT IN (SELECT oid FROM passing)"},
+	{"pg_class", "o.relnamespace NOT IN (SELECT oid FROM passing)"},
+	{"pg_attribute", "o.attrelid NOT IN (SELECT oid FROM others)"},
+	{"pg_attrdef", "o.adrelid NOT IN (SELECT oid FROM others)"},
+	{"pg_index", "o.indrelid NOT IN (SELECT oid FROM others)"},
+	{"pg_sequence", "o.seqrelid NOT IN (SELECT oid FROM others)"},
+	{"pg_rewrite", "o.ev_class NOT IN (SELECT oid FROM others)"},
+	{"pg_type", "o.typnamespace NOT IN (SELECT oid FROM passing)"},
+	{"pg_constraint", "o.connamespace NOT IN (SELECT oid FROM passing)"},
+	{"pg_proc", "o.pronamespace NOT IN (SELECT oid FROM passing)"},
+	{"pg_enum", "true"}, {"pg_range", "true"}, {"pg_aggregate", "true"}, {"pg_operator", "true"}, {"pg_opclass", "true"},
+	{"pg_opfamily", "true"}, {"pg_amop", "true"}, {"pg_amproc", "true"}, {"pg_cast", "true"}, {"pg_collation", "true"},
+	{"pg_conversion", "true"}, {"pg_extension", "true"}, {"pg_language", "true"}, {"pg_event_trigger", "true"},
+	{"pg_ts_config", "true"}, {"pg_ts_config_map", "true"}, {"pg_ts_dict", "true"}, {"pg_ts_parser", "true"}, {"pg_ts_template", "true"},
+	{"pg_publication", "true"}, {"pg_publication_rel", "true"}, {"pg_foreign_server", "true"}, {"pg_foreign_data_wrapper", "true"}, {"pg_foreign_table", "true"},
+	{"pg_largeobject_metadata", "true"},
+}
+
+// volatile are the columns that change without anyone changing what the
+// database holds: upkeep's and a refreshed view's, and grants, which a dump
+// leaves behind.
+const volatile = "'{relpages,reltuples,relallvisible,relallfrozen,relfrozenxid,relminmxid,relfilenode,reltoastrelid,relispopulated,indcheckxmin,attmissingval," +
+	"nspacl,relacl,attacl,typacl,proacl,lanacl,lomacl,srvacl,fdwacl}'::text[]"
+
 // state is what can change in a database whose tables are locked: made
 // tells apart everything there is in it, and sequences are the numbers they
 // gave out last. A refreshed view doesn't count: a dump holds its query.
-func (h *hold) state(ctx context.Context) (made string, sequences map[string]int64, err error) {
+func (h *hold) state(ctx context.Context) (made string, sequences map[string]data.Sequence, err error) {
 	h.e.bound(ctx, h.pg)
-	const sum = "count(*) || ':' || coalesce(sum(hashtextextended(o.oid || ' ' || o.xmin, 0)), 0)"
-	const views = "SELECT oid FROM pg_class WHERE relkind = 'm'"
-	if err := h.pg.QueryRow(ctx, `WITH mine AS (SELECT oid FROM pg_namespace WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%')
-SELECT concat_ws(' ',
-	(SELECT `+sum+` FROM pg_namespace o WHERE o.oid IN (SELECT oid FROM mine)),
-	(SELECT `+sum+` FROM pg_class o WHERE o.relnamespace IN (SELECT oid FROM mine) AND o.relkind <> 'm'
-		AND o.oid NOT IN (SELECT indexrelid FROM pg_index WHERE indrelid IN (`+views+`))),
-	(SELECT `+sum+` FROM pg_proc o WHERE o.pronamespace IN (SELECT oid FROM mine)),
-	(SELECT `+sum+` FROM pg_type o WHERE o.typnamespace IN (SELECT oid FROM mine)),
-	(SELECT `+sum+` FROM pg_rewrite o WHERE o.ev_class IN (SELECT oid FROM pg_class WHERE relnamespace IN (SELECT oid FROM mine))),
-	(SELECT `+sum+` FROM pg_largeobject_metadata o))`).Scan(&made); err != nil {
+	sums := make([]string, len(catalogs))
+	for i, c := range catalogs {
+		sums[i] = fmt.Sprintf("(SELECT count(*) || ':' || coalesce(sum(hashtextextended((to_jsonb(o) - %s)::text, 0)), 0) FROM pg_catalog.%s o WHERE %s)", volatile, c.name, c.where)
+	}
+	if err := h.pg.QueryRow(ctx, `WITH passing AS MATERIALIZED (SELECT oid FROM pg_namespace WHERE nspname ~ '^pg_(toast|temp_)'),
+others AS MATERIALIZED (SELECT oid FROM pg_class WHERE relnamespace IN (SELECT oid FROM passing))
+SELECT concat_ws(' ', `+strings.Join(sums, ",\n")+")").Scan(&made); err != nil {
 		return "", nil, err
 	}
-	sequences, err = counts[int64](ctx, h.pg, "SELECT format('%I.%I', schemaname, sequencename), last_value FROM pg_sequences WHERE last_value IS NOT NULL")
+	sequences, err = h.numbers(ctx)
 	return made, sequences, err
+}
+
+// numbers are the sequences by name.
+func (h *hold) numbers(ctx context.Context) (map[string]data.Sequence, error) {
+	all, err := names(ctx, h.pg, "SELECT format('%I.%I', schemaname, sequencename) FROM pg_sequences ORDER BY 1")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]data.Sequence, len(all))
+	for some := range slices.Chunk(all, 100) {
+		reads := make([]string, len(some))
+		for i, name := range some {
+			reads[i] = "SELECT " + quoteLiteral(name) + "::text, last_value, NOT is_called FROM " + name
+		}
+		rows, err := h.pg.Query(ctx, strings.Join(reads, " UNION ALL "))
+		if err != nil {
+			return nil, err
+		}
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s data.Sequence, err error) {
+			return s, row.Scan(&s.Name, &s.Last, &s.Unused)
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range found {
+			out[s.Name] = s
+		}
+	}
+	return out, nil
+}
+
+// Settings implements data.Hold.
+func (h *hold) Settings(ctx context.Context) ([]data.Setting, error) {
+	h.e.bound(ctx, h.pg)
+	all, err := databaseSettings(ctx, h.pg, h.t.Database)
+	var out []data.Setting
+	for _, s := range all {
+		if s.login == "" && s.Name != "default_transaction_read_only" && !slices.Contains(leftSettings, s.Name) {
+			out = append(out, s.Setting)
+		}
+	}
+	return out, err
 }
 
 func (h *hold) ReadOnly(ctx context.Context) (data.Rest, error) {
@@ -84,17 +150,12 @@ func (h *hold) ReadOnly(ctx context.Context) (data.Rest, error) {
 	if made != h.made {
 		return rest, errors.New("its tables, functions or large objects changed while it was copied: try again")
 	}
-	for name, last := range sequences {
-		if was, ok := h.sequences[name]; !ok || was != last {
-			rest.Sequences = append(rest.Sequences, data.Sequence{Name: name, Last: last})
+	for name, now := range sequences {
+		if h.sequences[name] != now {
+			rest.Sequences = append(rest.Sequences, now)
 		}
 	}
-	settings, err := databaseSettings(ctx, h.pg, h.t.Database)
-	for _, s := range settings {
-		if s.login == "" && s.Name != "default_transaction_read_only" && !slices.Contains(leftSettings, s.Name) {
-			rest.Settings = append(rest.Settings, s.Setting)
-		}
-	}
+	rest.Settings, err = h.Settings(ctx)
 	return rest, err
 }
 
@@ -113,7 +174,7 @@ func (e *Engine) PutRest(ctx context.Context, t data.Target, as data.Credentials
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
 	for _, s := range rest.Sequences {
-		if err := simpleExec(ctx, pg, "SELECT setval("+quoteLiteral(s.Name)+", "+strconv.FormatInt(s.Last, 10)+")"); err != nil {
+		if err := simpleExec(ctx, pg, "SELECT setval("+quoteLiteral(s.Name)+", "+strconv.FormatInt(s.Last, 10)+", "+strconv.FormatBool(!s.Unused)+")"); err != nil {
 			return fmt.Errorf("set the sequence %s: %w", s.Name, err)
 		}
 	}

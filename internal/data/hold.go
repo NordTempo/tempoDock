@@ -18,6 +18,9 @@ type Holder interface {
 
 // Hold keeps a database still until End.
 type Hold interface {
+	// Settings are those of the database itself, which PutRest puts into
+	// another.
+	Settings(ctx context.Context) ([]Setting, error)
 	// ReadOnly makes the database refuse writes from now on, after End too,
 	// and ends every session in it: who waited to write gets an error. It
 	// fails when a dump made since the hold began may lack something, other
@@ -35,10 +38,11 @@ type Rest struct {
 }
 
 // Sequence is a sequence, by its quoted name with its schema, and the last
-// number it gave out.
+// number it gave out, or the first one when Unused.
 type Sequence struct {
-	Name string
-	Last int64
+	Name   string
+	Last   int64
+	Unused bool
 }
 
 // Setting is what a database has set for every session in it.

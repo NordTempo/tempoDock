@@ -40,7 +40,8 @@ func TestHold(t *testing.T) {
 				t.Fatalf("%s: %s: %v", database, sql, err)
 			}
 		}
-		must("CREATE TABLE t (n serial); CREATE MATERIALIZED VIEW seen AS SELECT count(*) FROM t")
+		must("CREATE TABLE t (n serial); CREATE MATERIALIZED VIEW seen AS SELECT count(*) AS n FROM t; CREATE INDEX ON seen (n)")
+		must("CREATE SEQUENCE again; SELECT nextval('again'); CREATE TYPE mood AS ENUM ('fine'); CREATE DOMAIN small AS int")
 		must(`ALTER DATABASE "` + database + `" SET search_path = mine, "it's", public`)
 		held := func() data.Hold {
 			t.Helper()
@@ -61,7 +62,16 @@ func TestHold(t *testing.T) {
 		case <-time.After(500 * time.Millisecond):
 		}
 		// What needs no table goes on, and what a dump lacks of it comes after.
-		must("SELECT nextval('public.t_n_seq'); REFRESH MATERIALIZED VIEW public.seen")
+		must("SELECT nextval('public.t_n_seq'), setval('public.again', 5, false); REFRESH MATERIALIZED VIEW public.seen")
+		// So does Dock's own work on the server, and what a session keeps to
+		// itself.
+		must("CREATE TEMP TABLE passing (n serial); GRANT SELECT ON public.t TO postgres")
+		if err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{{Name: "shop", Logins: []data.SharedLogin{login}}, {Name: "docs_" + database}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Setup(ctx, at, serverOwner, data.Credentials{User: "dock_ro", Password: "pw"}, data.Credentials{User: "dock_rw", Password: "pw"}); err != nil {
+			t.Fatal(err)
+		}
 		rest, err := h.ReadOnly(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -77,13 +87,17 @@ func TestHold(t *testing.T) {
 		if err := e.Writable(ctx, at, serverOwner); err != nil {
 			t.Fatal(err)
 		}
-		must("SET default_transaction_read_only = off; ALTER SEQUENCE public.t_n_seq RESTART; ALTER DATABASE \"" + database + "\" RESET search_path")
+		must("SET default_transaction_read_only = off; ALTER SEQUENCE public.t_n_seq RESTART; ALTER SEQUENCE public.again RESTART; ALTER DATABASE \"" + database + "\" RESET search_path")
 		if err := e.PutRest(ctx, at, as, rest); err != nil {
 			t.Fatal(err)
 		}
-		must(`DO $$ BEGIN IF nextval('public.t_n_seq') <> 2 OR current_setting('search_path') <> 'mine, "it''s", public' THEN RAISE 'number %, path %', currval('public.t_n_seq'), current_setting('search_path'); END IF; END $$`)
+		must(`DO $$ BEGIN IF nextval('public.t_n_seq') <> 2 OR nextval('public.again') <> 5 OR current_setting('search_path') <> 'mine, "it''s", public' THEN RAISE 'number %, path %', currval('public.t_n_seq'), current_setting('search_path'); END IF; END $$`)
 
-		for _, late := range []string{"CREATE TABLE public.late (n int)", "CREATE FUNCTION public.late() RETURNS int LANGUAGE sql AS 'SELECT 1'"} {
+		for _, late := range []string{
+			"CREATE TABLE public.late (n int)", "CREATE FUNCTION public.late() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+			"ALTER TYPE public.mood ADD VALUE 'great'", "ALTER DOMAIN public.small ADD CHECK (VALUE < 9)", "CREATE INDEX ON public.seen ((n + 1))",
+			"CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = int4eq)", "ALTER SEQUENCE public.again INCREMENT 2",
+		} {
 			h = held()
 			must(late)
 			if _, err := h.ReadOnly(ctx); err == nil {

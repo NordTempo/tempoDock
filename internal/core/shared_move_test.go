@@ -34,7 +34,9 @@ func (e *shareEngine) Hold(_ context.Context, t data.Target, _ data.Credentials)
 
 func (e *shareEngine) Writable(_ context.Context, t data.Target, _ data.Credentials) error {
 	e.say("writable " + t.Database)
-	return nil
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.err
 }
 
 func (e *shareEngine) PutRest(_ context.Context, t data.Target, as data.Credentials, rest data.Rest) error {
@@ -43,6 +45,8 @@ func (e *shareEngine) PutRest(_ context.Context, t data.Target, as data.Credenti
 	}
 	return nil
 }
+
+func (heldDatabase) Settings(context.Context) ([]data.Setting, error) { return nil, nil }
 
 func (h heldDatabase) ReadOnly(context.Context) (data.Rest, error) {
 	h.e.say("read only " + h.database)
@@ -215,7 +219,13 @@ func TestMoveADatabaseInPart(t *testing.T) {
 	if _, err := h.c.CreateService(h.ctx, testSystem, worker.Env(), apitypes.CreateServiceRequest{Name: "worker", Image: "app:1"}); err != nil {
 		t.Fatal(err)
 	}
-	h.set(worker.Env(), "worker", map[string]string{"DATABASE_URL": "${{db.DATABASE_URL}}", "WORKER": "1"}, true)
+	// Both get it from a shared variable, which worker's release takes back.
+	h.set(web.Env(), "", map[string]string{"DATABASE_URL": "${{db.DATABASE_URL}}"}, false)
+	h.set(worker.Env(), "worker", map[string]string{"WORKER": "1"}, false)
+	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Unset: []string{"DATABASE_URL"}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(web, 3, apitypes.ReleaseActive)
 	h.deploy(worker, "app:1")
 	h.waitStatus(worker, 1, apitypes.ReleaseActive)
 	h.moves(nil)
@@ -226,21 +236,32 @@ func TestMoveADatabaseInPart(t *testing.T) {
 		return nil
 	})
 	_, err := h.moveIn("db")
-	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "web runs on main now") || !strings.Contains(err.Error(), "of worker") {
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "web runs on main now") || !strings.Contains(err.Error(), "Deploy worker again") {
 		t.Fatalf("a move that one of two services didn't follow: %v", err)
 	}
 	h.did("hold app", "read only app")
-	if got := h.engine.logins(h.id); got != "shop: owner" || h.revealed(web)["DATABASE_URL"] != "${{main.DATABASE_URL}}" {
-		t.Errorf("web lost its database: logins %q, DATABASE_URL %s", got, h.revealed(web)["DATABASE_URL"])
+	if got := h.engine.logins(h.id); got != "shop: owner" {
+		t.Errorf("web lost its database: logins %q", got)
 	}
 	h.rt.FailHealthCheck(nil)
-	if _, err := h.c.ApplyChanges(h.ctx, testSystem, worker.Env()); err != nil {
+	for ref, release := range map[ServiceRef]int64{web: 5, worker: 3} {
+		h.deploy(ref, "app:2")
+		h.waitStatus(ref, release, apitypes.ReleaseActive)
+		if spec, _ := h.rt.Spec(h.ctr(ref, release)); !strings.Contains(spec.Env["DATABASE_URL"], "@main:") {
+			t.Errorf("the next deploy of %s uses %s", ref.Service, spec.Env["DATABASE_URL"])
+		}
+	}
+
+	// A service that went back to a release from before runs with db.
+	if _, err := h.c.Rollback(h.ctx, testSystem, worker, 1); err != nil {
 		t.Fatal(err)
 	}
-	h.waitStatus(worker, 3, apitypes.ReleaseActive)
-	if got := h.revealed(worker)["DATABASE_URL"]; got != "${{main.DATABASE_URL}}" {
-		t.Errorf("worker follows with %s", got)
+	h.waitStatus(worker, 4, apitypes.ReleaseActive)
+	h.did()
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", web.Env(), "", "db"); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "worker") {
+		t.Errorf("move out onto a database that is used: %v", err)
 	}
+	h.did()
 }
 
 // A move that Dock's end cut short is undone when it starts again.
@@ -282,6 +303,31 @@ func TestMoveOutlivesDock(t *testing.T) {
 	}
 }
 
+// A move whose database was archived before Dock could go back to it ends
+// too, and keeps both.
+func TestMoveOutlivesItsDatabase(t *testing.T) {
+	h := newSharedHarness(t)
+	_, db := h.movable()
+	h.moves(nil)
+	h.engine.readOnly = func() (data.Rest, error) {
+		if _, err := h.c.ArchiveService(h.ctx, testSystem, db); err != nil {
+			t.Error(err)
+		}
+		h.engine.fail(errors.New("not running"))
+		return data.Rest{}, errors.New("the lock was lost")
+	}
+	if _, err := h.moveIn("db"); err == nil {
+		t.Fatal("moved a database that was archived")
+	}
+	eventually(t, "the move ends", func() bool {
+		moves, err := h.store.ListDatabaseMoves(h.ctx)
+		return err == nil && len(moves) == 0
+	})
+	if got := h.engine.logins(h.id); got != "shop: owner" {
+		t.Errorf("logins %q", got)
+	}
+}
+
 // What would keep using the old database stops a move, and what is wrong
 // with another project's database doesn't.
 func TestMoveADatabaseWhoseAddressIsWrittenOut(t *testing.T) {
@@ -292,6 +338,7 @@ func TestMoveADatabaseWhoseAddressIsWrittenOut(t *testing.T) {
 	for key, value := range map[string]string{
 		"OTHER_URL": "postgres://postgres:${{db.POSTGRES_PASSWORD}}@db:5432/app",
 		"PGHOST":    "db",
+		"DSN":       "host=db user=postgres password=${{db.POSTGRES_PASSWORD}}",
 	} {
 		h.set(web.Env(), "web", map[string]string{key: value}, true)
 		h.waitStatus(web, release+1, apitypes.ReleaseActive)
@@ -308,5 +355,24 @@ func TestMoveADatabaseWhoseAddressIsWrittenOut(t *testing.T) {
 	h.engine.others = &data.SharedDatabaseError{Database: "docs", Err: errors.New("closed by its owner")}
 	if _, err := h.moveIn("db"); err != nil {
 		t.Errorf("move in beside a database that is broken: %v", err)
+	}
+}
+
+// A project's own Postgres may have the shared one's name.
+func TestMoveADatabaseWithTheSharedOnesName(t *testing.T) {
+	h := newSharedHarness(t)
+	web, own := h.app("shop"), ServiceRef{"shop", "production", "main"}
+	if _, err := h.c.CreateService(h.ctx, testSystem, own.Env(), apitypes.CreateServiceRequest{Name: "main", Template: apitypes.TemplatePostgres}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(own, 1, apitypes.ReleaseActive)
+	h.set(web.Env(), "web", map[string]string{"DATABASE_URL": "${{main.DATABASE_URL}}"}, true)
+	h.waitStatus(web, 2, apitypes.ReleaseActive)
+	h.moves(nil)
+	if _, err := h.moveIn("main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.revealed(web)["DATABASE_URL"]; got != "${{main-shop.DATABASE_URL}}" {
+		t.Errorf("web uses %s", got)
 	}
 }

@@ -25,6 +25,7 @@ var valueReaders = map[string]string{
 	"Core.orgRefsAllowed":    "reads which organization variables a value references already; returns a refusal naming keys",
 	"Core.orgVariableUses":   "reads which organization variables values reference; returns keys and places",
 	"Core.usedBy":            "reads which services reference a database; returns their names",
+	"Core.pointAt":           "changes which database references name; returns an error only",
 	"Core.variablesUsing":    "reads which variables reference a connection to a shared database; returns their keys",
 	"Core.byAddress":         "reads which values name a database's address; returns the names of services and variables",
 	"Core.findLinks":         "reads which services' names, domains and references are in values; returns the names of services and variables",

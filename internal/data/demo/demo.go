@@ -58,8 +58,9 @@ func (e *Postgres) SettleRestores(context.Context, data.Target, data.Credentials
 
 type hold struct{}
 
-func (hold) ReadOnly(context.Context) (data.Rest, error) { return data.Rest{}, nil }
-func (hold) End()                                        {}
+func (hold) Settings(context.Context) ([]data.Setting, error) { return nil, nil }
+func (hold) ReadOnly(context.Context) (data.Rest, error)      { return data.Rest{}, nil }
+func (hold) End()                                             {}
 
 // Hold implements data.Holder.
 func (e *Postgres) Hold(context.Context, data.Target, data.Credentials) (data.Hold, error) {

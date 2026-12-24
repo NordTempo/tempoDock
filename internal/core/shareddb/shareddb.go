@@ -863,10 +863,18 @@ func (s *Service) undo(ctx context.Context, svc scope.Service, c store.DatabaseC
 // leaves the project's network. The data stays. When the server can't be
 // reached now, both happen once it is.
 func (s *Service) Disconnect(ctx context.Context, svc scope.Service, c store.DatabaseConnection) error {
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteDatabaseConnection(ctx, c.ID); err != nil {
 		return err
 	}
-	return s.Sync(ctx, svc.Svc.ID)
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.ID == c.DatabaseID })
+	if i < 0 {
+		return s.Sync(ctx, svc.Svc.ID)
+	}
+	return s.SyncFor(ctx, svc.Svc.ID, databases[i].Name)
 }
 
 // Users are the other projects connected to a service, as project or
@@ -988,6 +996,16 @@ func nameFree(ctx context.Context, q *store.Queries, name string, serviceID int6
 		return refuse(apitypes.CodeConflict, "%s has a connection to a shared database that goes by %s; pick another name", to, name)
 	}
 	return nil
+}
+
+// ConnectionName is what to would call a connection to a new database in
+// svc.
+func ConnectionName(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env) (string, error) {
+	databases, err := q.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return "", err
+	}
+	return connectionName(ctx, q, svc.Svc.Name, freeName(to, databases), to)
 }
 
 // connectionName is what an environment calls a connection: the shared

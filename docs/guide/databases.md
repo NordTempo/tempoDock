@@ -179,13 +179,17 @@ one it came from, also when Dock itself stopped halfway.
 
 - When some services start with the new database and others don't, the move
   stands: going back would lose what the first ones wrote since. The others
-  can only read the old one until you put them right and run `dock apply`.
+  can only read the old one until you put them right and deploy them again.
 - After moving in, `db` keeps its data and refuses writes. Archive it once
   all works.
 - Moving back replaces everything in `db`; a snapshot keeps what it held.
   What the shared database had stays there until you delete it.
-- Settings of the database (`ALTER DATABASE ... SET`) move along. Grants
-  don't: they name logins of the server they were made on.
+- Settings of the database (`ALTER DATABASE ... SET`) move along. One that a
+  project's login may not set on the shared server, such as
+  `log_statement`, stops the move before anything is copied: reset it first.
+  Grants don't move: they name logins of the server they were made on.
+- A service that was rolled back to a release with the other database stops
+  a move too: deploy it again first.
 - Data other projects use too can't move out before they are disconnected.
 
 A [project file](../project-file.md) names the shared databases an
