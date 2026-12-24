@@ -22,11 +22,13 @@ func (r *Runtime) RemoveNetwork(_ context.Context, name string, labels node.Labe
 	return nil
 }
 
-// JoinNetworks implements node.Containers. NetworkJoins returns what it set.
+// JoinNetworks implements node.Containers, recorded as "join networks
+// <container name>". NetworkJoins returns what it set.
 func (r *Runtime) JoinNetworks(_ context.Context, id string, joins []node.NetworkJoin) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.containers[id]; !ok {
+	c, ok := r.containers[id]
+	if !ok {
 		return fmt.Errorf("container %s: %w", id, node.ErrNotFound)
 	}
 	for _, j := range joins {
@@ -37,6 +39,7 @@ func (r *Runtime) JoinNetworks(_ context.Context, id string, joins []node.Networ
 	if r.joins == nil {
 		r.joins = map[string][]node.NetworkJoin{}
 	}
+	r.op("join networks %s", c.Name)
 	r.joins[id] = slices.Clone(joins)
 	return nil
 }

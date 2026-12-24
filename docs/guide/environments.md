@@ -94,7 +94,16 @@ change for the rest. The source's volumes stay as a last copy until you
 remove them (the move names them). A deploy during a move waits for it;
 `dock run` and jobs run except in the hold; backups, snapshots and
 restores are refused until it ends. The environment's lock applies to the
-move itself. To empty a whole server, see
+move itself.
+
+Environments that share a [database](databases.md#a-database-several-projects-can-use)
+move together. Dock refuses to move one alone and names the others;
+`--together` moves them all, as one, to a server the organization runs
+each of them on: the projects stop before their database and start after
+it, `--max-hold` counts for all of them, and when one fails they all stay.
+Nobody connects to the database meanwhile.
+
+To empty a whole server, see
 [draining a server](servers.md#moving-environments-and-draining-a-server).
 
 ## Rename an environment

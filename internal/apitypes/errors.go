@@ -17,6 +17,9 @@ const (
 	// CodeHostnameTaken means the hostname belongs to another service.
 	CodeHostnameTaken ErrorCode = "hostname_taken"
 	CodeTooLarge      ErrorCode = "too_large"
+	// CodeMovesTogether means an environment shares a database with others,
+	// which the message names, and all of them move or none does.
+	CodeMovesTogether ErrorCode = "moves_together"
 	// CodeRateLimited means too many attempts (e.g. logins); wait and retry.
 	CodeRateLimited ErrorCode = "rate_limited"
 	// CodeServerOffline means the server an operation needs isn't

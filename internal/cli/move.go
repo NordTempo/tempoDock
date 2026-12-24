@@ -20,7 +20,7 @@ func newEnvironmentMoveCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var to string
 	var hold int
-	var status, detach, yes, overMemory bool
+	var status, detach, yes, overMemory, together bool
 	cmd := &cobra.Command{
 		Use:   "move [<environment>] --to <server> [--detach] [--yes] | --status",
 		Short: "Move an environment to another server",
@@ -43,6 +43,10 @@ its limit until it has a week behind it, and a fifth of the new server's
 stays free. --over-memory moves past that check; if the services do fill
 the server, the kernel stops some of them.
 
+Environments that share a database move together: without --together such a
+move is refused and names them. Then all of them go in one move: the
+database stops last and starts first, and if one fails all stay.
+
 Domains Dock routes through Cloudflare follow by themselves; the old server
 forwards the rest while it is there, and the move lists the DNS records to
 change. Snapshots move along. The old volumes stay on the old server until
@@ -53,6 +57,7 @@ Waits for the move, printing each step (--detach returns once it started).
 environment's lock applies.`,
 		Example: `  dock env move staging --to homelab
   dock env move production --to hetzner-2 --yes --detach
+  dock env move staging -p docs --to homelab --together
   dock env move production --status`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -85,7 +90,7 @@ environment's lock applies.`,
 				}
 				defer w.close()
 			}
-			m, err := send[apitypes.EnvironmentMove](ctx, s, http.MethodPost, path, apitypes.MoveEnvironmentRequest{To: to, MaxHold: hold, OverMemory: overMemory})
+			m, err := send[apitypes.EnvironmentMove](ctx, s, http.MethodPost, path, apitypes.MoveEnvironmentRequest{To: to, MaxHold: hold, OverMemory: overMemory, Together: together})
 			if err != nil {
 				return err
 			}
@@ -116,6 +121,7 @@ environment's lock applies.`,
 	cmd.Flags().StringVar(&to, "to", "", "the server to move to (see dock server list)")
 	cmd.Flags().IntVar(&hold, "max-hold", 0, "longest the move may hold requests, in seconds (default 30)")
 	cmd.Flags().BoolVar(&overMemory, "over-memory", false, "move even when less than a fifth of the server's memory would stay free")
+	cmd.Flags().BoolVar(&together, "together", false, "move the environments that share a database with it too")
 	cmd.Flags().BoolVar(&status, "status", false, "show the running or latest move instead of starting one")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	addDetachFlag(cmd, &detach)

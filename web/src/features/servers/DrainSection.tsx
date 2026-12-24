@@ -202,12 +202,12 @@ function Planner({ detail }: { detail: ServerDetail }) {
                       it.servers?.includes(s.name),
                     )}
                     disabled={plan.isPending}
-                    onTarget={(to) =>
-                      replan(kind, {
-                        ...targets,
-                        [`${it.org}/${it.project}/${it.environment}`]: to,
-                      })
-                    }
+                    onTarget={(to) => {
+                      // The last one counts for those that share a database.
+                      const env = `${it.org}/${it.project}/${it.environment}`;
+                      const { [env]: _, ...others } = targets;
+                      replan(kind, { ...others, [env]: to });
+                    }}
                   />
                 ))}
               </tbody>

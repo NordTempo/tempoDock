@@ -335,6 +335,17 @@ func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.Li
 // extensions are created in each new database of a template's server.
 var extensions = map[apitypes.Template][]string{apitypes.TemplatePgvector: {"vector"}}
 
+// Join puts svc's container on rt in the networks of the projects connected
+// to it, for a move to another server: they start there before the store
+// says any of them is there.
+func (s *Service) Join(ctx context.Context, svc scope.Service, rt node.Runtime, container string) error {
+	conns, err := s.Store.ListDatabaseConnections(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
+	return s.join(ctx, svc, Server{Runtime: rt, Container: container}, conns)
+}
+
 func (s *Service) join(ctx context.Context, svc scope.Service, server Server, conns []store.ListDatabaseConnectionsRow) error {
 	var joins []node.NetworkJoin
 	for _, c := range conns {
@@ -489,6 +500,18 @@ func (s *Service) Copy(ctx context.Context, q *store.Queries, svc scope.Service,
 func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env, req Request) (c store.DatabaseConnection, database string, err error) {
 	if req.Limit == 0 {
 		req.Limit = DefaultLimit
+	}
+	for _, e := range []scope.Env{{Project: svc.Project, Env: svc.Env}, to} {
+		if at, err := q.GetEnvironment(ctx, e.Env.ID); err != nil {
+			return c, "", err
+		} else if at.ServerID != e.Env.ServerID {
+			return c, "", refuse(apitypes.CodeConflict, "%s moved to another server meanwhile; connect again", e)
+		}
+		if _, err := q.GetOpenEnvironmentMove(ctx, e.Env.ID); err == nil {
+			return c, "", refuse(apitypes.CodeConflict, "%s is moving to another server; connect once the move ends", e)
+		} else if !store.IsNotFound(err) {
+			return c, "", err
+		}
 	}
 	conns, err := q.ListDatabaseConnections(ctx, svc.Svc.ID)
 	if err != nil {

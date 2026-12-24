@@ -722,6 +722,27 @@ func (q *Queries) ListServiceForwards(ctx context.Context, serviceID int64) ([]S
 	return items, nil
 }
 
+const moveServerDrainItem = `-- name: MoveServerDrainItem :exec
+UPDATE server_drain_items SET status = 'moving', error = '', move_id = ?, to_server_id = ? WHERE drain_id = +? AND environment_id = +?
+`
+
+type MoveServerDrainItemParams struct {
+	MoveID        *int64
+	ToServerID    int64
+	DrainID       int64
+	EnvironmentID int64
+}
+
+func (q *Queries) MoveServerDrainItem(ctx context.Context, arg MoveServerDrainItemParams) error {
+	_, err := q.db.ExecContext(ctx, moveServerDrainItem,
+		arg.MoveID,
+		arg.ToServerID,
+		arg.DrainID,
+		arg.EnvironmentID,
+	)
+	return err
+}
+
 const setServerDrainItem = `-- name: SetServerDrainItem :exec
 UPDATE server_drain_items SET status = ?, move_id = ?, error = ? WHERE drain_id = +? AND environment_id = +?
 `
@@ -742,21 +763,6 @@ func (q *Queries) SetServerDrainItem(ctx context.Context, arg SetServerDrainItem
 		arg.DrainID,
 		arg.EnvironmentID,
 	)
-	return err
-}
-
-const setServerDrainItemTarget = `-- name: SetServerDrainItemTarget :exec
-UPDATE server_drain_items SET to_server_id = ? WHERE drain_id = +? AND environment_id = +?
-`
-
-type SetServerDrainItemTargetParams struct {
-	ToServerID    int64
-	DrainID       int64
-	EnvironmentID int64
-}
-
-func (q *Queries) SetServerDrainItemTarget(ctx context.Context, arg SetServerDrainItemTargetParams) error {
-	_, err := q.db.ExecContext(ctx, setServerDrainItemTarget, arg.ToServerID, arg.DrainID, arg.EnvironmentID)
 	return err
 }
 

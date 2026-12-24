@@ -120,8 +120,12 @@ organization runs it on: one the project already runs on, or else the one
 using the smallest share of its memory. `--to` picks one of them, for one
 environment or for all of a project's (`--to shop=hetzner-2`). An
 environment without another server is a problem in the plan, and an admin
-of its organization has to add one first. A failed move pauses it: `--resume`
-tries again, `--resume --skip` leaves that environment where it is,
+of its organization has to add one first. Environments that share a database
+go together, to one server with room for all of them that the organization
+runs each of them on. A `--to` for one of them counts for all: one that names
+an environment before one that names a project, and of those the last. A
+failed move pauses the drain: `--resume` tries again, `--resume --skip` leaves
+that environment, and those that share its database, where they are, and
 `--cancel` stops after the move that runs. Drains are for operators.
 
 Upgrading from a version with server roles keeps every environment where it

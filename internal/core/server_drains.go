@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -145,7 +147,7 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 			loads[i].server.DisabledForPlacement = true
 		}
 	}
-	projects := map[int64][]store.Environment{}
+	went := map[int64]store.Server{}
 	for _, e := range envs {
 		kind := apitypes.EnvironmentKind(e.Kind)
 		if req.Kind != "" && kind != req.Kind {
@@ -155,43 +157,51 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 		if err != nil {
 			return plan, err
 		}
+		together, err := movesTogether(ctx, c.store.Queries, es)
+		if err != nil {
+			return plan, err
+		}
 		it := plannedItem{envID: e.ID,
-			Project: e.ProjectName, Org: e.OrgSlug, Environment: e.Name, Kind: kind, Status: apitypes.DrainWaiting}
-		mem, stateful, err := c.envNeeds(ctx, e.ID, needs)
+			Project: e.ProjectName, Org: e.OrgSlug, Environment: e.Name, Kind: kind, Status: apitypes.DrainWaiting, Servers: []string{}}
+		if _, it.Stateful, err = c.envNeeds(ctx, []envScope{es}, needs); err != nil {
+			return plan, err
+		}
+		at, err := c.drainServers(ctx, together, loads)
 		if err != nil {
 			return plan, err
 		}
-		it.Stateful = stateful
-		if _, ok := projects[e.ProjectID]; !ok {
-			if projects[e.ProjectID], err = c.store.ListEnvironments(ctx, e.ProjectID); err != nil {
-				return plan, err
-			}
-		}
-		on, open, err := c.drainServers(ctx, e, loads)
-		if err != nil {
-			return plan, err
-		}
-		it.Servers = []string{}
-		for _, l := range open {
+		for _, l := range at.open {
 			if l.server.ID != srv.ID && l.server.RevokedAt == nil {
 				it.Servers = append(it.Servers, l.server.Name)
 			}
 		}
-		to, err := c.drainTarget(ctx, req, e, on, mem, open, projects[e.ProjectID])
-		if err != nil {
-			it.Problem = err.Error()
-		} else {
-			// The project's next ones go along if they can.
-			for i, other := range projects[e.ProjectID] {
-				if other.ID == e.ID {
-					projects[e.ProjectID][i].ServerID = to.ID
-				}
+		to, ok := went[e.ID]
+		if !ok {
+			mem, _, err := c.envNeeds(ctx, together, needs)
+			if err != nil {
+				return plan, err
 			}
-			it.To, it.toID = to.Name, to.ID
-			if err = takeIn(loads, to, es, mem); err == nil {
-				it.DataBytes, err = c.checkDrainItem(ctx, es, srv, to)
+			near, err := c.projectsEnvironments(ctx, together, went)
+			if err != nil {
+				return plan, err
+			}
+			if to, err = c.drainTarget(ctx, req, e, at, mem, near); err == nil {
+				err = c.checkTogether(ctx, together, srv, to)
+			}
+			if err == nil {
+				err = takeIn(loads, to, together, mem)
 			}
 			if err != nil {
+				it.Problem = err.Error()
+			} else {
+				for _, g := range together {
+					went[g.env.ID] = to
+				}
+			}
+		}
+		it.To, it.toID = to.Name, to.ID
+		if it.Problem == "" {
+			if it.DataBytes, err = c.checkDrainItems(ctx, []envScope{es}, srv, to); err != nil {
 				it.Problem = err.Error()
 			}
 		}
@@ -204,57 +214,117 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 	return plan, nil
 }
 
-// envNeeds is the memory an environment's services need (weighServers), and
-// whether it has volumes.
-func (c *Core) envNeeds(ctx context.Context, envID int64, needs map[int64]int64) (int64, bool, error) {
-	svcs, err := c.store.ListServices(ctx, envID)
-	if err != nil {
-		return 0, false, err
+// projectsEnvironments lists the environments of envs' projects, those
+// that went elsewhere as on their new server.
+func (c *Core) projectsEnvironments(ctx context.Context, envs []envScope, went map[int64]store.Server) ([]store.Environment, error) {
+	var out []store.Environment
+	for _, es := range envs {
+		all, err := c.store.ListEnvironments(ctx, es.project.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range all {
+			if to, ok := went[e.ID]; ok {
+				e.ServerID = to.ID
+			}
+			out = append(out, e)
+		}
 	}
-	vols, err := c.store.ListEnvironmentVolumes(ctx, envID)
-	if err != nil {
-		return 0, false, err
-	}
-	var need int64
-	for _, s := range svcs {
-		need += needs[s.ID]
-	}
-	return need, len(vols) > 0, nil
+	return out, nil
 }
 
-// drainServers returns where the org runs an environment, and those of
-// loads it may go to.
-func (c *Core) drainServers(ctx context.Context, e store.ListDrainableEnvironmentsRow, loads []serverLoad) (runsOn, []serverLoad, error) {
-	on, err := environmentRunsOn(ctx, c.store.Queries, e.OrgID, e.Name, e.Preview)
-	if err != nil {
-		return on, nil, err
+// envNeeds is the memory the services of envs need (weighServers), and
+// whether they have volumes.
+func (c *Core) envNeeds(ctx context.Context, envs []envScope, needs map[int64]int64) (need int64, stateful bool, err error) {
+	for _, es := range envs {
+		svcs, err := c.store.ListServices(ctx, es.env.ID)
+		if err != nil {
+			return 0, false, err
+		}
+		vols, err := c.store.ListEnvironmentVolumes(ctx, es.env.ID)
+		if err != nil {
+			return 0, false, err
+		}
+		for _, s := range svcs {
+			need += needs[s.ID]
+		}
+		stateful = stateful || len(vols) > 0
 	}
-	open, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
-	return on, on.among(open), err
+	return need, stateful, nil
 }
 
-// drainTarget is the server the request names for an environment, the
-// environment's own before its project's, or else one of open that keeps
-// a fifth of its memory free with it, near what else its project runs.
-func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, on runsOn, mem int64, open []serverLoad, envs []store.Environment) (store.Server, error) {
-	project := e.OrgSlug + "/" + e.ProjectName
-	for _, names := range [][]string{{project + "/" + e.Name, e.ProjectName + "/" + e.Name}, {project, e.ProjectName}} {
-		for _, t := range req.Targets {
+// drainPlaces is where environments that move together may go.
+type drainPlaces struct {
+	envs []envScope
+	// on is where the org runs the last of them, and where says it for
+	// each, by name.
+	on    runsOn
+	where []string
+	// open are the servers it runs all of them on.
+	open []serverLoad
+}
+
+// drainServers says which of loads envs, which move together, may go to.
+func (c *Core) drainServers(ctx context.Context, envs []envScope, loads []serverLoad) (drainPlaces, error) {
+	out := drainPlaces{envs: envs}
+	var err error
+	if out.open, err = openToOrg(ctx, c.store.Queries, envs[0].project.OrgID, loads); err != nil {
+		return out, err
+	}
+	for _, es := range envs {
+		if out.on, err = environmentRunsOn(ctx, c.store.Queries, es.project.OrgID, es.env.Name, es.env.Preview); err != nil {
+			return out, err
+		}
+		names := []string{"any server"}
+		if !out.on.any {
+			names = nil
+			for _, l := range out.on.among(loads) {
+				names = append(names, l.server.Name)
+			}
+		}
+		if where := out.on.name + " on " + cmp.Or(strings.Join(names, ", "), "no server"); !slices.Contains(out.where, where) {
+			out.where = append(out.where, where)
+		}
+		out.open = out.on.among(out.open)
+	}
+	return out, nil
+}
+
+// drainTarget is the server for e and those it moves together with: the
+// last one the request names for any of them, an environment's own before
+// its project's, or else one of open that keeps a fifth of its memory free
+// with them, near what else their projects run (near).
+func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, at drainPlaces, mem int64, near []store.Environment) (store.Server, error) {
+	var own, projects []string
+	for _, g := range at.envs {
+		for _, project := range []string{g.project.Name, e.OrgSlug + "/" + g.project.Name} {
+			own, projects = append(own, project+"/"+g.env.Name), append(projects, project)
+		}
+	}
+	for _, names := range [][]string{own, projects} {
+		for _, t := range slices.Backward(req.Targets) {
 			if slices.Contains(names, strings.TrimSpace(t.Project)) {
 				return c.loadServer(ctx, strings.TrimSpace(t.To))
 			}
 		}
 	}
-	kind := apitypes.EnvironmentKind(e.Kind)
-	l, err := pickNear(envs, kind, withRoom(open, mem))
+	l, err := pickNear(near, apitypes.EnvironmentKind(e.Kind), withRoom(at.open, mem))
 	if err != nil {
-		return store.Server{}, noDrainTarget(e, on, mem)
+		return store.Server{}, noDrainTarget(e, at, mem)
 	}
 	return l.server, nil
 }
 
-func noDrainTarget(e store.ListDrainableEnvironmentsRow, on runsOn, mem int64) error {
-	kind := kindWords(apitypes.EnvironmentKind(e.Kind))
+func noDrainTarget(e store.ListDrainableEnvironmentsRow, at drainPlaces, mem int64) error {
+	kind, on := kindWords(apitypes.EnvironmentKind(e.Kind)), at.on
+	if len(at.envs) > 1 {
+		together := envNames(at.envs) + " share a database, so they go to one server together, "
+		if slices.ContainsFunc(at.open, func(l serverLoad) bool { return l.takes(apitypes.EnvironmentKind(e.Kind)) }) {
+			return conflict("%sand none that can take them keeps a fifth of its memory free with the %s they need; free some there or add a server", together, humanBytes(mem))
+		}
+		return conflict("%sand no other server can take them now: one that is online, takes %s environments and that organization %s runs each of them on (now %s); an admin of the organization can add one to each (`dock org environment set <environment> --server <name>`, with a --server for each other one to keep)",
+			together, kind, e.OrgSlug, strings.Join(at.where, "; "))
+	}
 	if on.any {
 		return conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
 			kind, e.OrgSlug, humanBytes(mem), kind, e.OrgSlug)
@@ -263,17 +333,25 @@ func noDrainTarget(e store.ListDrainableEnvironmentsRow, on runsOn, mem int64) e
 		e.OrgSlug, on.name, kind, humanBytes(mem), on.name)
 }
 
-// checkDrainItem checks everything about a drain's move but the memory it
-// needs, which planDrain adds up over the whole drain.
-func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.Server) (int64, error) {
-	svcs, src, dst, err := c.preflightMove(ctx, es, from, to)
-	if CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err) {
-		return 0, nil
+// checkDrainItems checks everything about a drain's move of envs but the
+// memory they need, which planDrain adds up over the whole drain, and says
+// how much data they have. What is busy now is checked when its turn comes.
+func (c *Core) checkDrainItems(ctx context.Context, envs []envScope, from, to store.Server) (int64, error) {
+	var all []movingService
+	var src, dst node.Runtime
+	for _, es := range envs {
+		var svcs []movingService
+		var err error
+		svcs, src, dst, err = c.preflightMove(ctx, es, from, to)
+		if CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		all = append(all, svcs...)
 	}
-	if err != nil {
-		return 0, err
-	}
-	return c.checkMove(ctx, es, from, to, src, dst, svcs, true)
+	return c.checkMove(ctx, envs, from, to, src, dst, all, true)
 }
 
 var errWaitable = errors.New("waits")
@@ -538,39 +616,52 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 				}
 			}
 		}
-		on, open, err := c.drainServers(ctx, e, loads)
+		es, err := c.envByID(ctx, e.ID)
 		if err != nil {
 			return added, err
 		}
-		need, _, err := c.envNeeds(ctx, e.ID, needs)
+		together, err := movesTogether(ctx, c.store.Queries, es)
 		if err != nil {
 			return added, err
 		}
-		others, err := c.store.ListEnvironments(ctx, e.ProjectID)
+		at, err := c.drainServers(ctx, together, loads)
 		if err != nil {
 			return added, err
 		}
-		// Without room anywhere it is queued all the same: its move is
+		need, _, err := c.envNeeds(ctx, together, needs)
+		if err != nil {
+			return added, err
+		}
+		near, err := c.projectsEnvironments(ctx, together, nil)
+		if err != nil {
+			return added, err
+		}
+		// Without room anywhere they are queued all the same: their move is
 		// refused and can be skipped.
 		kind := apitypes.EnvironmentKind(e.Kind)
-		l, err := pickNear(others, kind, withRoom(open, need))
+		l, err := pickNear(near, kind, withRoom(at.open, need))
 		if err != nil {
-			l, err = pickNear(others, kind, open)
+			l, err = pickNear(near, kind, at.open)
 		}
 		to := l.server.ID
 		if err != nil {
 			to = d.ServerID // nowhere to go: ResumeServerDrain looks again
 		}
-		if err := c.store.AddServerDrainItem(ctx, store.AddServerDrainItemParams{
-			DrainID: d.ID, EnvironmentID: e.ID, ToServerID: to, Position: int64(len(items)),
-		}); err != nil {
-			return added, err
+		for _, g := range together {
+			if had[g.env.ID] {
+				continue
+			}
+			if err := c.store.AddServerDrainItem(ctx, store.AddServerDrainItemParams{
+				DrainID: d.ID, EnvironmentID: g.env.ID, ToServerID: to, Position: int64(len(had)),
+			}); err != nil {
+				return added, err
+			}
+			had[g.env.ID] = true
 		}
 		if to == d.ServerID {
 			return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
-				fmt.Sprintf("%s/%s came to the server while it drained: %v", e.ProjectName, e.Name, noDrainTarget(e, on, need)))
+				fmt.Sprintf("%s/%s came to the server while it drained: %v", e.ProjectName, e.Name, noDrainTarget(e, at, need)))
 		}
-		items = append(items, store.ListServerDrainItemsRow{ServerDrainItem: store.ServerDrainItem{EnvironmentID: e.ID}})
 		added = true
 	}
 	return added, nil
@@ -593,6 +684,13 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 
 		return c.setDrainItem(ctx, d, it, apitypes.DrainSkipped, nil, "it isn't on the server any more")
 	}
+	stays, err := c.skippedWith(ctx, d, es)
+	if err != nil {
+		return err
+	}
+	if stays != "" {
+		return c.setDrainItem(ctx, d, it, apitypes.DrainSkipped, nil, "it shares a database with "+stays+", which was skipped")
+	}
 	to, err := c.store.GetServer(ctx, it.ToServerID)
 	if err != nil {
 		return err
@@ -600,7 +698,9 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	m, err := c.beginMove(ctx, es, to, moveOpts{maxHold: int(d.MaxHoldS), drainID: &d.ID, by: d.CreatedBy})
 	switch {
 	case err == nil || m.ID != 0:
-		return c.setDrainItem(ctx, d, it, apitypes.DrainMoving, &m.ID, "")
+		c.publishServerDrain(ctx, d)
+		c.publishServer(ctx, d.ServerID)
+		return nil
 	case errors.Is(err, errDrainStopped):
 		return nil
 	case CodeOf(err) == apitypes.CodeServerOffline:
@@ -616,6 +716,27 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	return c.pauseServerDrain(ctx, d, it, nil, fmt.Sprintf("%s/%s can't move: %v", row.ProjectName, row.EnvironmentName, err))
 }
 
+// skippedWith names an environment the drain leaves where it is that would
+// move along with es, empty when there is none.
+func (c *Core) skippedWith(ctx context.Context, d store.ServerDrain, es envScope) (string, error) {
+	together, err := movesTogether(ctx, c.store.Queries, es)
+	if err != nil {
+		return "", err
+	}
+	items, err := c.store.ListServerDrainItems(ctx, d.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, g := range together {
+		if slices.ContainsFunc(items, func(r store.ListServerDrainItemsRow) bool {
+			return r.ServerDrainItem.EnvironmentID == g.env.ID && r.ServerDrainItem.Status == string(apitypes.DrainSkipped)
+		}) {
+			return g.String(), nil
+		}
+	}
+	return "", nil
+}
+
 func (c *Core) setDrainItem(ctx context.Context, d store.ServerDrain, it store.ServerDrainItem, st apitypes.DrainItemStatus, moveID *int64, why string) error {
 	if err := c.store.SetServerDrainItem(ctx, store.SetServerDrainItemParams{
 		Status: string(st), MoveID: moveID, Error: why, DrainID: d.ID, EnvironmentID: it.EnvironmentID,
@@ -627,12 +748,40 @@ func (c *Core) setDrainItem(ctx context.Context, d store.ServerDrain, it store.S
 	return nil
 }
 
+// pauseServerDrain marks it failed, and with it those that move together
+// with it.
 func (c *Core) pauseServerDrain(ctx context.Context, d store.ServerDrain, it store.ServerDrainItem, moveID *int64, why string) error {
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
+	es, err := c.envByID(ctx, it.EnvironmentID)
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		together, err := movesTogether(ctx, q, es)
+		if err != nil {
+			return err
+		}
 		if err := q.SetServerDrainItem(ctx, store.SetServerDrainItemParams{
 			Status: string(apitypes.DrainFailed), MoveID: moveID, Error: why, DrainID: d.ID, EnvironmentID: it.EnvironmentID,
 		}); err != nil {
 			return err
+		}
+		items, err := q.ListServerDrainItems(ctx, d.ID)
+		if err != nil {
+			return err
+		}
+		for _, other := range items {
+			other := other.ServerDrainItem
+			waits := other.Status == string(apitypes.DrainWaiting) && slices.ContainsFunc(together, func(g envScope) bool { return g.env.ID == other.EnvironmentID })
+			if waits || other.Status == string(apitypes.DrainMoving) {
+				if err := q.SetServerDrainItem(ctx, store.SetServerDrainItemParams{
+					Status: string(apitypes.DrainFailed), MoveID: other.MoveID, Error: why, DrainID: d.ID, EnvironmentID: other.EnvironmentID,
+				}); err != nil {
+					return err
+				}
+			}
 		}
 		return q.SetServerDrainStatus(ctx, store.SetServerDrainStatusParams{Status: string(apitypes.DrainPaused), Error: why, ID: d.ID})
 	})
@@ -765,4 +914,70 @@ func (c *Core) drainProgress(ctx context.Context) (map[int64]*apitypes.DrainProg
 		}
 	}
 	return out, nil
+}
+
+func withoutServers(m apitypes.EnvironmentMove) apitypes.EnvironmentMove {
+	m.From, m.To, m.Error, m.Notes = "", "", "", []string{}
+	m.Services = slices.Clone(m.Services)
+	for i := range m.Services {
+		m.Services[i].Error = ""
+	}
+	return m
+}
+
+func (c *Core) toMove(ctx context.Context, es envScope, m store.EnvironmentMove) (apitypes.EnvironmentMove, error) {
+	names, err := c.serverNames(ctx)
+	if err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
+	rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+	if err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
+	svcNames := map[int64]string{}
+	for _, s := range svcs {
+		svcNames[s.ID] = s.Name
+	}
+	out := apitypes.EnvironmentMove{
+		ID: m.ID, Project: es.project.Name, Environment: es.env.Name, From: names[m.FromServerID], To: names[m.ToServerID],
+		MaxHold: int(m.MaxHoldS), Drain: derefOr(m.DrainID),
+		Status: apitypes.MoveStatus(m.Status), Step: apitypes.MoveStep(m.Step), Services: []apitypes.MoveService{},
+		DowntimeFrom: m.DowntimeFrom, DowntimeTo: m.DowntimeTo, Error: m.Error, Notes: []string{},
+		CreatedBy: m.CreatedBy, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt,
+	}
+	if m.Notes != "" {
+		out.Notes = strings.Split(m.Notes, "\n")
+	}
+	for _, r := range rows {
+		out.Services = append(out.Services, apitypes.MoveService{
+			Service: svcNames[r.ServiceID], Stateful: r.Stateful, Status: r.Status, CopiedBytes: r.CopiedBytes, Error: r.Error,
+			Passes: int(r.Passes), LastPassMS: r.LastPassMs,
+		})
+	}
+	return out, nil
+}
+
+func (c *Core) publishMoveRow(ctx context.Context, es envScope, m store.EnvironmentMove) {
+	out, err := c.toMove(ctx, es, m)
+	if err != nil {
+		c.log.Warn("publish a move", "move", m.ID, "err", err)
+		return
+	}
+	c.publishMove(es, out)
+}
+
+func (c *Core) publishMove(es envScope, m apitypes.EnvironmentMove) {
+	if m.Drain != 0 {
+		defer c.publishMoveDrain(c.ctx, m.Drain)
+	}
+	shown := withoutServers(m)
+	for _, e := range []busEvent{{serverStats: true, ev: apitypes.Event{Move: &m}}, {noServers: true, ev: apitypes.Event{Move: &shown}}} {
+		e.orgID, e.projectID, e.envID = es.project.OrgID, es.project.ID, es.env.ID
+		e.ev.Type, e.ev.Project, e.ev.Environment = apitypes.EventEnvironmentMove, es.project.Name, es.env.Name
+		c.bus.publish(e)
+	}
 }

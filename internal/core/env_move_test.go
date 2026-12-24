@@ -435,7 +435,7 @@ func TestEndedMoveIsNotDrivenAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.c.startMove(row.ID, func() {})
+	p.c.startMoves([]int64{row.ID}, []func(){func() {}})
 	eventually(t, "the second driver to end", idle)
 	if m, err := p.c.EnvironmentMoveStatus(p.ctx, testSystem, staging); err != nil || m.Status != apitypes.MoveFailed {
 		t.Fatalf("move after a second driver = %+v, %v", m, err)

@@ -40,12 +40,16 @@ org environment list): one that is online, accepts its kind and keeps a
 fifth of its memory free with it. Of several it takes one the project
 already runs on, or else the one using the smallest share of its memory.
 --to <project>/<environment>=<server> picks one of them, and
---to <project>=<server> does for all of the project's. The plan is shown first and checked like a move (memory, disk,
-images, tunnels); a plan with problems doesn't start. --dry-run only shows
-it.
+--to <project>=<server> does for all of the project's. Environments that
+share a database go together, to a server the organization runs each of
+them on, and a --to for one of them counts for all.
+
+The plan is shown first and checked like a move (memory, disk, images,
+tunnels); a plan with problems doesn't start. --dry-run only shows it.
 
 A move that fails leaves its environment where it was and pauses the
-drain: --resume tries it again, --resume --skip leaves it and goes on.
+drain: --resume tries it again, --resume --skip leaves it, and those that
+share its database, and goes on.
 --cancel stops after the move that runs.`,
 		Example: `  dock server drain homelab --kind non-production
   dock server drain hetzner-1 --to shop/staging=hetzner-2 --yes
