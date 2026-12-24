@@ -18843,6 +18843,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "next_drill_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "off_box": {
             "type": "boolean"
           },

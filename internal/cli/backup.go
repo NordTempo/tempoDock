@@ -116,12 +116,8 @@ func printBackups(g *globals, b apitypes.ServiceBackups) error {
 	if b.OffBox {
 		where = "off-box"
 	}
-	drillNext := b.NextCheckAt
-	if !b.Restorable {
-		drillNext = nil
-	}
 	if err := g.io.Fields("service", b.Service, "method", backupMethod[b.Kind], "to", where, "schedule", scheduleText(b.Schedule),
-		"repository check", checkText(b.Check, b.NextCheckAt, "check"), "restore drill", checkText(b.Drill, drillNext, "drill")); err != nil {
+		"repository check", checkText(b.Check, b.NextCheckAt, "check"), "restore drill", checkText(b.Drill, b.NextDrillAt, "drill")); err != nil {
 		return err
 	}
 	if b.Warning != "" {

@@ -153,11 +153,13 @@ type ServiceBackups struct {
 	PITR *PITR `json:"pitr,omitempty"`
 	// Check is the latest check of the repository this service's backups
 	// go to, and Drill its latest restore drill (template databases);
-	// NextCheckAt is when the next weekly check is due, if they are on
-	// (ADR 0096).
+	// NextCheckAt and NextDrillAt are when the next weekly check and drill
+	// are due, if they are on (ADR 0096). A database without a backup has
+	// no drill due.
 	Check       *BackupCheck `json:"check,omitempty"`
 	Drill       *BackupCheck `json:"drill,omitempty"`
 	NextCheckAt *time.Time   `json:"next_check_at,omitempty"`
+	NextDrillAt *time.Time   `json:"next_drill_at,omitempty"`
 	// Runs are the latest backups and restores, newest first.
 	Runs []BackupRun `json:"runs"`
 }

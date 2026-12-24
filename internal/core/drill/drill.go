@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,13 +104,6 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 			last[*d.ServiceID] = &latest[i]
 		}
 	}
-	due := func(last *store.BackupCheck, created time.Time) time.Time {
-		since := s.d.Started
-		if created.After(since) {
-			since = created
-		}
-		return backupcheck.Due(last, int(set.Hour), since, time.Local)
-	}
 	var next time.Time
 	sooner := func(at time.Time) {
 		if !at.IsZero() && (next.IsZero() || at.Before(next)) {
@@ -120,7 +114,7 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 		if ctx.Err() != nil {
 			break
 		}
-		at := due(last[cand.ID], cand.CreatedAt)
+		at := s.due(last[cand.ID], cand.CreatedAt, set)
 		if at.IsZero() {
 			continue
 		}
@@ -141,9 +135,35 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 			return next, err
 		}
 		run.Row.Status = string(s.run(ctx, run, set))
-		sooner(due(&run.Row, cand.CreatedAt))
+		sooner(s.due(&run.Row, cand.CreatedAt, set))
 	}
 	return next, nil
+}
+
+func (s *Service) due(last *store.BackupCheck, created time.Time, set store.BackupSetting) time.Time {
+	since := s.d.Started
+	if created.After(since) {
+		since = created
+	}
+	return backupcheck.Due(last, int(set.Hour), since, time.Local)
+}
+
+// Next is when a drill of svc next falls due for Pass: nil while the weekly checks are off
+// or a drill of it runs, and when Pass leaves it out (it has no backup yet,
+// is stopped or belongs to a preview).
+func (s *Service) Next(ctx context.Context, svc scope.Service, set store.BackupSetting) (*time.Time, error) {
+	cands, err := s.d.Store.ListDrillCandidates(ctx)
+	if err != nil || !slices.ContainsFunc(cands, func(c store.ListDrillCandidatesRow) bool { return c.ID == svc.Svc.ID }) {
+		return nil, err
+	}
+	var last *store.BackupCheck
+	r, err := s.d.Store.GetLatestDrill(ctx, &svc.Svc.ID)
+	if err == nil {
+		last = &r
+	} else if !store.IsNotFound(err) {
+		return nil, err
+	}
+	return backupcheck.NextAt(set, s.due(last, svc.Svc.CreatedAt, set)), nil
 }
 
 func (s *Service) record(ctx context.Context, svc scope.Service, snap store.Backup, trigger string) (*Run, error) {
