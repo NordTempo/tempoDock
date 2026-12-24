@@ -3959,6 +3959,10 @@
             "description": "Default: production. A production environment connects to a production database, others to one that isn't",
             "type": "string"
           },
+          "from": {
+            "description": "The project's own Postgres service to move in: the new database gets its data, and every service that uses it uses the shared one from then on. It is kept, read only. Not with service, variable or data",
+            "type": "string"
+          },
           "project": {
             "type": "string"
           },
@@ -7414,6 +7418,16 @@
       "DatabaseDisconnected": {
         "additionalProperties": false,
         "properties": {
+          "moved": {
+            "description": "With into: the services that use the project's own database now",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "note": {
             "description": "What is left to do",
             "type": "string"
@@ -48765,7 +48779,7 @@
     },
     "/api/v1/org/databases/{database}/connections": {
       "post": {
-        "description": "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.",
+        "description": "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.",
         "operationId": "connect-database",
         "parameters": [
           {
@@ -48905,7 +48919,7 @@
     },
     "/api/v1/org/databases/{database}/connections/{project}/{environment}": {
       "delete": {
-        "description": "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.",
+        "description": "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. With `into`, a Postgres service of the project, the data moves there first, in place of what that held (a snapshot keeps it), and the services use that one instead. Scope: admin.",
         "operationId": "disconnect-database",
         "parameters": [
           {
@@ -48949,6 +48963,16 @@
             "name": "data",
             "schema": {
               "description": "Which database's connection, when the project has several here",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's own Postgres service to move its data to first",
+            "explode": false,
+            "in": "query",
+            "name": "into",
+            "schema": {
+              "description": "The project's own Postgres service to move its data to first",
               "type": "string"
             }
           }

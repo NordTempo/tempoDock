@@ -160,7 +160,7 @@ func TestDeleteSharedData(t *testing.T) {
 	if err := remove(); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("delete a project's data: %v", err)
 	}
-	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), ""); err != nil {
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", docs.Env(), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.engine.fail(errors.New("too slow"))

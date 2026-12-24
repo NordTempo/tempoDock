@@ -604,6 +604,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, err
 	}
 	params.SecurityHeaders = cfg.SecurityHeaders
+	if err := notStillCopied(ctx, q, ss, cfg.Env); err != nil {
+		return ss, rel, err
+	}
 
 	if params.Config, err = c.sealConfig(cfg, params.ServiceID, params.Number); err != nil {
 		return ss, rel, err
@@ -875,6 +878,9 @@ func (u *uploadWriter) Write(p []byte) (int, error) {
 func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int64) (apitypes.Release, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "rolling back")
 	if err != nil {
+		return apitypes.Release{}, err
+	}
+	if err := c.notMovingData(ctx, ss.envScope); err != nil {
 		return apitypes.Release{}, err
 	}
 	from, err := c.releaseByNumber(ctx, ss, number)

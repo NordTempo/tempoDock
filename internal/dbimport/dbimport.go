@@ -353,7 +353,10 @@ type Target struct {
 	// Database is the Postgres database, or MySQL's default one (where
 	// statements without a USE go), created anew.
 	Database string
-	DataDir  string
+	// New says that the Postgres database is new and empty: what it has,
+	// such as extensions its user can't make, stays.
+	New     bool
+	DataDir string
 }
 
 // MongoPasswordEnv carries the MongoDB password into the job, read from
@@ -367,7 +370,7 @@ func (d *Dump) Env(t Target) map[string]string {
 	case PostgresSQL, PostgresCustom:
 		return map[string]string{
 			"PGHOST": t.Host, "PGPORT": port, "PGUSER": t.User, "PGPASSWORD": t.Password, "PGDATABASE": t.Database,
-			"DOCK_FORMAT": string(d.Format),
+			"DOCK_FORMAT": string(d.Format), "DOCK_NEW": map[bool]string{true: "1"}[t.New],
 		}
 	case MySQLSQL:
 		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, "MYSQL_PWD": t.Password, "DOCK_DB_NAME": t.Database}
@@ -443,7 +446,7 @@ $dock$;
 // holds a table in a long transaction.
 const pgLoad = `{
   printf 'SET client_min_messages = warning;\nSET tcp_keepalives_idle = 10;\nSET tcp_keepalives_interval = 5;\nSET tcp_keepalives_count = 3;\nSET lock_timeout = '"'"'10s'"'"';\nBEGIN;\n'
-  cat <<'DOCKSQL'
+  [ -n "$DOCK_NEW" ] || cat <<'DOCKSQL'
 ` + pgClear + `DOCKSQL
   if [ "$DOCK_FORMAT" = postgres-custom ]; then
     pg_restore -f - --no-owner --no-acl

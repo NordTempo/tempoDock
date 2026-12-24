@@ -522,6 +522,13 @@ func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req ap
 	if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
 		return none, err
 	}
+	if req.From != "" {
+		conn, err := c.moveIn(ctx, a, es, ss, req)
+		if err != nil {
+			return none, err
+		}
+		return c.describeConnection(context.WithoutCancel(ctx), a, es, ss, conn)
+	}
 	key := cmp.Or(req.Variable, "DATABASE_URL")
 	if err := validKey(key); err != nil {
 		return none, err
@@ -547,16 +554,20 @@ func (c *Core) ConnectDatabase(ctx context.Context, a Actor, name string, req ap
 	if set.Applied != nil && len(set.Applied.Skipped) > 0 {
 		return none, conflict("%s is connected to %s, but a deploy of %s started meanwhile, so %s is staged; run `dock apply` when it finishes", es, name, svc.Name, key)
 	}
+	return c.describeConnection(ctx, a, es, ss, conn)
+}
+
+func (c *Core) describeConnection(ctx context.Context, a Actor, es envScope, ss svcScope, conn store.DatabaseConnection) (apitypes.DatabaseConnection, error) {
 	all, err := c.databaseConnections(ctx, a, ss)
 	if err != nil {
-		return none, err
+		return apitypes.DatabaseConnection{}, err
 	}
 	for _, got := range all {
 		if got.Login == conn.Login {
 			return got, nil
 		}
 	}
-	return none, conflict("%s was disconnected from %s meanwhile", es, name)
+	return apitypes.DatabaseConnection{}, conflict("%s was disconnected from %s meanwhile", es, ss.svc.Name)
 }
 
 // mayShareData checks that the actor may let another project use the data
@@ -622,8 +633,9 @@ func (c *Core) connectingService(ctx context.Context, es envScope, name, key str
 // DisconnectDatabase ends a project's access to a shared database: its
 // password stops working at once and the variables that used it go. Its
 // data stays in the database. databaseName tells which connection, when
-// the environment has several.
-func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, from EnvRef, databaseName string) (apitypes.DatabaseDisconnected, error) {
+// the environment has several. With into, a Postgres service of the
+// environment, its data moves there first and its services use that one.
+func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, from EnvRef, databaseName, into string) (apitypes.DatabaseDisconnected, error) {
 	out := apitypes.DatabaseDisconnected{Unset: []string{}}
 	es, ss, found, err := c.connectionFor(ctx, a, "disconnecting a project from a shared database", name, from, databaseName)
 	if err != nil {
@@ -631,6 +643,9 @@ func (c *Core) DisconnectDatabase(ctx context.Context, a Actor, name string, fro
 	}
 	if es.env.Preview {
 		return out, invalid("%s is a pull request's environment: its database goes when that closes", es)
+	}
+	if into != "" {
+		return c.moveOut(ctx, a, es, ss, found, into)
 	}
 	conn := found.DatabaseConnection
 	switch err := c.shared.Disconnect(ctx, ss.public(), conn); {
@@ -679,6 +694,9 @@ func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, 
 	}
 	p, err := sharedProject(ctx, c.store.Queries, a.OrgID, name)
 	if err != nil {
+		return es, ss, conn, err
+	}
+	if err := c.notMovingData(ctx, es); err != nil {
 		return es, ss, conn, err
 	}
 	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)

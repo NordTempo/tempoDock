@@ -1370,6 +1370,11 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult
 			return node.JobResult{ExitCode: 130}, fmt.Errorf("job input: %w", err)
 		}
 	}
+	if st := spec.Stream; st != nil && st.Stdin == nil && strings.Contains(spec.Script, "pg_dump -Fc") {
+		// An empty database that moves, as a custom archive starts.
+		_, err := io.WriteString(st.Stdout, "PGDMP")
+		return node.JobResult{}, err
+	}
 	if st := spec.Stream; st != nil && st.Stdin != nil {
 
 		var out strings.Builder

@@ -152,6 +152,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   ],
   "database.import": ["import dump", "imported a dump into"],
   "database.import_failed": ["import failed", "failed to import a dump into"],
+  "database.move": ["move a database", "moved the data of"],
   "database.password": [
     "new password for a shared database",
     "gave a new database password to",

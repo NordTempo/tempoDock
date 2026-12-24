@@ -3001,7 +3001,7 @@ export interface paths {
         put?: never;
         /**
          * Connect a project to a shared database
-         * @description Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.
+         * @description Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.
          */
         post: operations["connect-database"];
         delete?: never;
@@ -3022,7 +3022,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a project's access to a shared database
-         * @description Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.
+         * @description Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. With `into`, a Postgres service of the project, the data moves there first, in place of what that held (a snapshot keeps it), and the services use that one instead. Scope: admin.
          */
         delete: operations["disconnect-database"];
         options?: never;
@@ -9538,6 +9538,8 @@ export interface components {
             data?: string;
             /** @description Default: production. A production environment connects to a production database, others to one that isn't */
             environment?: string;
+            /** @description The project's own Postgres service to move in: the new database gets its data, and every service that uses it uses the shared one from then on. It is kept, read only. Not with service, variable or data */
+            from?: string;
             project: string;
             /** @description The service that gets the variable. Default: the environment's only one that isn't a database */
             service?: string;
@@ -10522,6 +10524,8 @@ export interface components {
             size_bytes?: number;
         };
         DatabaseDisconnected: {
+            /** @description With into: the services that use the project's own database now */
+            moved?: string[] | null;
             /** @description What is left to do */
             note?: string;
             /** @description The variables that used it and are gone, as service.KEY */
@@ -33151,6 +33155,8 @@ export interface operations {
                 org?: string;
                 /** @description Which database's connection, when the project has several here */
                 data?: string;
+                /** @description The project's own Postgres service to move its data to first */
+                into?: string;
             };
             header?: never;
             path: {

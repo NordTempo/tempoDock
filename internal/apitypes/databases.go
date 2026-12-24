@@ -51,6 +51,7 @@ type ConnectDatabaseRequest struct {
 	Data        string         `json:"data,omitempty" doc:"The database to use, one that another project has here: the same tables. Default: a new one, the project's own"`
 	Access      DatabaseAccess `json:"access,omitempty" enum:"read,write" doc:"What it may do with another project's data. Default: read. Only the project that owns the tables changes them"`
 	Variable    string         `json:"variable,omitempty" doc:"The variable the service gets. Default: DATABASE_URL"`
+	From        string         `json:"from,omitempty" doc:"The project's own Postgres service to move in: the new database gets its data, and every service that uses it uses the shared one from then on. It is kept, read only. Not with service, variable or data"`
 	Limit       int            `json:"connection_limit,omitempty" minimum:"1" maximum:"1000" doc:"How many connections it may have open at once. Default: 10"`
 }
 
@@ -109,5 +110,6 @@ type NewDatabasePassword struct {
 // DatabaseDisconnected is the answer to removing a project's access.
 type DatabaseDisconnected struct {
 	Unset []string `json:"unset" doc:"The variables that used it and are gone, as service.KEY"`
+	Moved []string `json:"moved,omitempty" doc:"With into: the services that use the project's own database now"`
 	Note  string   `json:"note,omitempty" doc:"What is left to do"`
 }

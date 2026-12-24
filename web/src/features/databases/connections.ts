@@ -55,7 +55,10 @@ export const useConnectDatabase = () =>
         }),
       ),
     touched,
-    ({ project, database }) => `Connected ${project} to ${database}`,
+    ({ project, database, from }) =>
+      from
+        ? `Moved ${from} of ${project} into ${database}`
+        : `Connected ${project} to ${database}`,
   );
 
 /** The connection's place in the API. */
@@ -81,6 +84,28 @@ export const useDisconnectDatabase = (database: string) =>
       note
         ? [`Removed ${project}'s access: ${note}`, "info"]
         : `Removed ${project}'s access to ${database}`,
+  );
+
+/**
+ * Moves a project's data to its own Postgres service `into`, in place of
+ * what that holds, and removes the connection.
+ */
+export const useMoveOut = (database: string) =>
+  useAction(
+    ({ into, ...c }: DatabaseConnection & { into: string }) => {
+      const { path, query } = place(database, c).params;
+      return body(
+        api.DELETE(
+          "/api/v1/org/databases/{database}/connections/{project}/{environment}",
+          { params: { path, query: { ...query, into } } },
+        ),
+      );
+    },
+    touched,
+    ({ project, into }, { note }) =>
+      note
+        ? [`Moved ${project}'s data to ${into}: ${note}`, "info"]
+        : `Moved ${project}'s data to ${into}`,
   );
 
 /**

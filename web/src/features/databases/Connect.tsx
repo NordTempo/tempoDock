@@ -21,6 +21,7 @@ import {
   type ConnectDatabase,
   dataToShare,
   freeVariable,
+  movable,
   type OrgDatabase,
   serviceToConnect,
   sharedFor,
@@ -214,7 +215,7 @@ export function ConnectProject({
 }
 
 type Edits = Partial<
-  Record<"data" | "service" | "variable" | "limit", string>
+  Record<"data" | "from" | "service" | "variable" | "limit", string>
 > & { access?: ConnectDatabase["access"] };
 
 const accesses = [
@@ -223,8 +224,8 @@ const accesses = [
 ] as const;
 
 /**
- * `dock db connect`: which database to use, a new one or one that is
- * there, and Connect. The rest has a default under More settings, and the
+ * `dock db connect`: which database to use, a new one, one that is there or
+ * the project's own moved in, and Connect. The rest has a default under More settings, and the
  * line above the buttons says what happens.
  */
 function ConnectForm({
@@ -266,6 +267,7 @@ function ConnectForm({
 
   const others = shared.data ? dataToShare(shared.data, to) : [];
   const theirs = others.find((o) => o.data === edits.data);
+  const from = edits.from;
   const apps = view.services.filter((s) => !s.service.data_engine);
   const service = edits.service ?? serviceToConnect(view);
   const variable =
@@ -284,13 +286,13 @@ function ConnectForm({
     limit === undefined || (Number.isInteger(limit) && limit > 0)
       ? undefined
       : "A whole number; empty means 10.";
-  const wrong = !!(variableError || limitError);
+  const wrong = !!((!from && variableError) || limitError);
 
   const flags = [
-    service && ` -s ${service}`,
+    from ? ` --from ${from}` : service && ` -s ${service}`,
     theirs && ` --data ${theirs.data}`,
     theirs?.owner && access === "write" && " --write",
-    variable !== "DATABASE_URL" && ` --variable ${variable}`,
+    !from && variable !== "DATABASE_URL" && ` --variable ${variable}`,
     limit && ` --limit ${limit}`,
   ]
     .filter(Boolean)
@@ -298,14 +300,13 @@ function ConnectForm({
 
   const submit = async () => {
     if (wrong) flushSync(() => setOpen(true));
-    if (!service || !v.check(!wrong)) return;
+    if ((!service && !from) || !v.check(!wrong)) return;
     onSubmit?.(to);
     await connect.mutateAsync({
       database: db.project,
       project,
       environment,
-      service,
-      variable,
+      ...(from ? { from } : { service, variable }),
       ...(theirs && { data: theirs.data }),
       ...(theirs?.owner && { access }),
       ...(limit && { connection_limit: limit }),
@@ -327,10 +328,21 @@ function ConnectForm({
         <Field label="Database">
           <select
             className={select}
-            value={theirs?.data ?? ""}
-            onChange={(e) => edit({ data: e.target.value })}
+            value={from ? `from ${from}` : (theirs?.data ?? "")}
+            onChange={({ target: { value } }) =>
+              edit(
+                value.startsWith("from ")
+                  ? { from: value.slice(5), data: undefined }
+                  : { from: undefined, data: value },
+              )
+            }
           >
             <option value="">New, only {project}'s</option>
+            {movable(view).map((name) => (
+              <option key={name} value={`from ${name}`}>
+                {`New, with ${name}'s data`}
+              </option>
+            ))}
             {others.map(({ data, owner, readers }) => (
               <option key={data} value={data}>
                 {owner
@@ -365,29 +377,33 @@ function ConnectForm({
                 />
               </Group>
             )}
-            <Field label="Service">
-              <select
-                className={select}
-                value={service ?? ""}
-                onChange={(e) =>
-                  edit({ service: e.target.value, variable: undefined })
-                }
-              >
-                {apps.map(({ service: { name } }) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Variable" error={variableError}>
-              <input
-                value={variable}
-                onChange={(e) => edit({ variable: e.target.value })}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={!!variableError}
-                className={`${input} ${invalid(variableError)}`}
-              />
-            </Field>
+            {!from && (
+              <>
+                <Field label="Service">
+                  <select
+                    className={select}
+                    value={service ?? ""}
+                    onChange={(e) =>
+                      edit({ service: e.target.value, variable: undefined })
+                    }
+                  >
+                    {apps.map(({ service: { name } }) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Variable" error={variableError}>
+                  <input
+                    value={variable}
+                    onChange={(e) => edit({ variable: e.target.value })}
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-invalid={!!variableError}
+                    className={`${input} ${invalid(variableError)}`}
+                  />
+                </Field>
+              </>
+            )}
             <Field
               label="Connections"
               note={
@@ -409,7 +425,13 @@ function ConnectForm({
         </div>
       </details>
       <p className="mt-3">
-        {service ? (
+        {from ? (
+          <>
+            Copies <b className="font-semibold">{from}</b> into {db.project},
+            then deploys what uses it. Writing waits meanwhile. {from} stays,
+            read only.
+          </>
+        ) : service ? (
           <>
             <b className="font-semibold">{service}</b> gets{" "}
             <code className="font-mono">{variable}</code> and deploys.
@@ -421,9 +443,9 @@ function ConnectForm({
         )}
       </p>
       <Footer
-        submit="Connect"
+        submit={from ? "Move" : "Connect"}
         pending={connect.isPending}
-        disabled={!service}
+        disabled={!service && !from}
         reason="Create a service first."
         problem={v.problem([], wrong)}
         error={(failed && connect.error) || shared.error}

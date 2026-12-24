@@ -88,6 +88,10 @@ func (f finder) targets(key, value string) []string {
 		})
 	}
 	for part := range strings.SplitSeq(fill(value), ",") {
+		for _, pair := range pairRe.FindAllStringSubmatch(part, -1) {
+			host, _ := address("host", pair[1])
+			add(host)
+		}
 		host, path := address(key, part)
 		for path != "" {
 			if _, ok := f.hosts[host+path]; ok {
@@ -109,7 +113,10 @@ const unread = "$"
 
 var (
 	portRe    = regexp.MustCompile(`:(\d+|\$)$`)
-	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
+	hostKeyRe = regexp.MustCompile(`(?i)(^|_|^(pg|db|database|postgres|mysql|redis|mongo))(host|hostname|server|addr|address)(_(rw?|ro|read|write|reader|writer|primary|replica))?$`)
+	// pairRe matches the host in "host=db user=app", "Server=db;Port=1",
+	// "postgresql:///app?host=db" and `{"host":"db"}`.
+	pairRe = regexp.MustCompile(`(?i)(?:^|[;\s?&{"'])(?:host|hostaddr|hostname|server|data source)["']?\s*[=:]\s*["']?([^;\s"'&}]+)`)
 )
 
 // address is the host of a URL or host:port, or of a bare name when the

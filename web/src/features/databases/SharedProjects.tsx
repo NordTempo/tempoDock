@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useIsAdmin } from "../../data/queries";
+import { useIsAdmin, useProjectTree } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { ago, plural, size } from "../../ui/format";
 import { Button, Confirm, MoreItem, MoreMenu, Panel } from "../../ui/kit";
@@ -11,12 +11,13 @@ import {
   useDeleteSharedData,
   useDisconnectDatabase,
   useEndDatabasePassword,
+  useMoveOut,
   useNewDatabasePassword,
 } from "./connections";
-import { accessText, type DatabaseConnection } from "./list";
+import { accessText, type DatabaseConnection, movable } from "./list";
 import { RestoreData } from "./RestoreData";
 
-type RowAction = "password" | "end old" | "restore" | "remove";
+type RowAction = "password" | "end old" | "restore" | "move" | "remove";
 
 /** What a row's menu asks to confirm. */
 type Asking =
@@ -145,6 +146,12 @@ export function SharedProjects({
           users={d.connections.filter((c) => c.data === asking.connection.data)}
           onClose={() => setAsking(undefined)}
         />
+      ) : asking?.kind === "move" ? (
+        <MoveOut
+          database={database}
+          connection={asking.connection}
+          onClose={() => setAsking(undefined)}
+        />
       ) : asking?.kind === "remove" ? (
         <RemoveAccess
           database={database}
@@ -239,6 +246,11 @@ function Row({
                 <MoreItem close={close} onClick={() => ask("restore")}>
                   Restore its data
                 </MoreItem>
+                {c.access === "owner" && (
+                  <MoreItem close={close} onClick={() => ask("move")}>
+                    Move to its own database
+                  </MoreItem>
+                )}
                 <MoreItem close={close} danger onClick={() => ask("remove")}>
                   Remove access
                 </MoreItem>
@@ -342,6 +354,79 @@ function DeleteData({
     >
       <b>Every table in it goes.</b> No project uses it. Only a backup of{" "}
       {database} brings it back.
+    </Confirm>
+  );
+}
+
+function MoveOut({
+  database,
+  connection: c,
+  onClose,
+}: {
+  database: string;
+  connection: DatabaseConnection;
+  onClose: () => void;
+}) {
+  const move = useMoveOut(database);
+  const view = useProjectTree()
+    .find((p) => p.project.name === c.project)
+    ?.environments.find((e) => e.environment.name === c.environment);
+  const own = view ? movable(view) : [];
+  const [picked, setPicked] = useState<string>();
+  const into = picked ?? own[0];
+  const cli = `dock db disconnect ${database} -p ${c.project} -e ${c.environment} --data ${c.data} --into ${into ?? "db"}`;
+  const title = `Move ${c.project}'s data out of ${database}?`;
+  if (!into)
+    return (
+      <Confirm
+        title={title}
+        action="Create one"
+        cli={cli}
+        onConfirm={() => {
+          onClose();
+          openCreate({
+            kind: "service",
+            env: { project: c.project, environment: c.environment },
+            source: "template",
+            template: "postgres",
+          });
+        }}
+        onCancel={onClose}
+      >
+        <b>
+          {c.project} has no Postgres of its own in {c.environment}.
+        </b>{" "}
+        Create one, then move the data there.
+      </Confirm>
+    );
+  return (
+    <Confirm
+      title={title}
+      action="Move"
+      cli={cli}
+      danger
+      pending={move.isPending}
+      error={move.error}
+      onConfirm={() => move.mutate({ ...c, into }, { onSuccess: onClose })}
+      onCancel={onClose}
+    >
+      {own.length > 1 && (
+        <label className="mb-2 flex items-center gap-2">
+          To
+          <select
+            className="h-[31px] min-w-0"
+            value={into}
+            onChange={(e) => setPicked(e.target.value)}
+          >
+            {own.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <b>This replaces everything in {into}.</b> A snapshot keeps what it holds
+      now. Writing waits while the data is copied, then{" "}
+      {(c.services ?? []).join(", ") || "whatever uses it"} deploys with {into}.
     </Confirm>
   );
 }

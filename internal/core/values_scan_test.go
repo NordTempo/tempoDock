@@ -19,21 +19,23 @@ var revealChecks = []string{"Actor.mayReveal", "Actor.revealsIn", "Actor.reveals
 // and hand no value back to a caller, each with why. The scan stops at
 // them: what calls them needs no reveal check for that.
 var valueReaders = map[string]string{
-	"Core.envResolver":      "resolves references for a release, a connection or a preview of one; what a caller is shown of it is redacted or checked where it is returned (ConnectInfo, redactedFor)",
-	"Core.stagedChanges":    "opens values only when its caller asks: Changes after requireReveal, ApplyProject to compare before and after, which it returns as a count",
-	"Core.stageSetAs":       "compares a new value with the live one to un-stage it; never for a caller who may not reveal (blind)",
-	"Core.orgRefsAllowed":   "reads which organization variables a value references already; returns a refusal naming keys",
-	"Core.orgVariableUses":  "reads which organization variables values reference; returns keys and places",
-	"Core.usedBy":           "reads which services reference a database; returns their names",
-	"Core.variablesUsing":   "reads which variables reference a connection to a shared database; returns their keys",
-	"Core.findLinks":        "reads which services' names, domains and references are in values; returns the names of services and variables",
-	"Core.dbUsers":          "reads which services reference a database; returns their names",
-	"Core.ownValues":        "carries a database's own credentials and variables to its restored copy in the same environment, sealed again; returns them to restore code only",
-	"Core.clonedValue":      "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",
-	"Core.reachShared":      "reads which variables a clone leaves out because they reach a shared database; answers with their names",
-	"Core.SwitchReferences": "rewrites references from one service to another; returns the keys it changed",
-	"Core.ExportProject":    "writes values that are nothing but references, and the keys of the rest",
-	".loadLiveEnv":          "loads live values to plan a project file against; planVars hides them from who may not reveal (blind)",
+	"Core.envResolver":       "resolves references for a release, a connection or a preview of one; what a caller is shown of it is redacted or checked where it is returned (ConnectInfo, redactedFor)",
+	"Core.stagedChanges":     "opens values only when its caller asks: Changes after requireReveal, ApplyProject to compare before and after, which it returns as a count",
+	"Core.stageSetAs":        "compares a new value with the live one to un-stage it; never for a caller who may not reveal (blind)",
+	"Core.orgRefsAllowed":    "reads which organization variables a value references already; returns a refusal naming keys",
+	"Core.orgVariableUses":   "reads which organization variables values reference; returns keys and places",
+	"Core.usedBy":            "reads which services reference a database; returns their names",
+	"Core.pointAt":           "changes which database references name; returns an error only",
+	"Core.variablesUsing":    "reads which variables reference a connection to a shared database; returns their keys",
+	"Core.byAddress":         "reads which values name a database's address; returns the names of services and variables",
+	"Core.findLinks":         "reads which services' names, domains and references are in values; returns the names of services and variables",
+	"Core.dbUsers":           "reads which services reference a database; returns their names",
+	"Core.ownValues":         "carries a database's own credentials and variables to its restored copy in the same environment, sealed again; returns them to restore code only",
+	"Core.clonedValue":       "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",
+	"Core.reachShared":       "reads which variables a clone leaves out because they reach a shared database; answers with their names",
+	"Core.rewriteReferences": "rewrites references from one service or connection to another; returns the keys the other lacks",
+	"Core.ExportProject":     "writes values that are nothing but references, and the keys of the rest",
+	".loadLiveEnv":           "loads live values to plan a project file against; planVars hides them from who may not reveal (blind)",
 }
 
 // A stored value is opened only for who may read it: every chain of

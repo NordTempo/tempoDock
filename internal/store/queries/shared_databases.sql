@@ -117,3 +117,31 @@ JOIN environments ON environments.project_id = projects.id
 JOIN services ON services.environment_id = environments.id
 WHERE projects.kind = 'database' AND projects.archived_at IS NULL AND environments.archived_at IS NULL AND services.archived_at IS NULL
 ORDER BY services.id;
+
+-- name: StartDatabaseMove :exec
+INSERT INTO database_moves (connection_id, service_id, moves_out) VALUES (?, ?, ?);
+
+-- name: SwitchDatabaseMove :one
+-- Says that the services switch from now on, and answers with the newest
+-- release of the environment from before. (An id of another project's could
+-- be given out again once that is deleted.)
+UPDATE database_moves SET switched_after = (
+    SELECT coalesce(max(releases.id), 0) FROM releases
+    JOIN services ON services.id = releases.service_id
+    JOIN database_connections ON database_connections.environment_id = services.environment_id
+    WHERE database_connections.id = database_moves.connection_id
+) WHERE connection_id = +?
+RETURNING switched_after;
+
+-- name: EndDatabaseMove :exec
+DELETE FROM database_moves WHERE connection_id = +?;
+
+-- name: GetDatabaseMove :one
+SELECT * FROM database_moves WHERE connection_id = +?;
+
+-- name: ListDatabaseMoves :many
+-- What is on its way, with the environment whose data it is.
+SELECT sqlc.embed(database_moves), sqlc.embed(database_connections)
+FROM database_moves
+JOIN database_connections ON database_connections.id = database_moves.connection_id
+ORDER BY database_moves.connection_id;

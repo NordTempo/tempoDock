@@ -130,6 +130,12 @@ export function dataToShare(
   ];
 }
 
+/** The Postgres services of an environment whose data can move. */
+export const movable = ({ services }: Pick<EnvironmentView, "services">) =>
+  services.flatMap(({ service: { name, template } }) =>
+    template === "postgres" || template === "pgvector" ? [name] : [],
+  );
+
 /** The service that most likely wants a database: a site, else the first. */
 export function serviceToConnect({
   services,

@@ -381,6 +381,9 @@ func (s *Service) oldPassword(ctx context.Context, c store.DatabaseConnection) (
 	return s.password(c)
 }
 
+// Offers are the keys of the variables a connection offers (Variables).
+var Offers = map[string]bool{"DATABASE_URL": true, "POSTGRES_USER": true, "POSTGRES_PASSWORD": true, "POSTGRES_DB": true}
+
 // Variables are the variables an environment's connections offer its
 // services, by connection name, as a Postgres service of that name would:
 // ${{main.DATABASE_URL}}.
@@ -441,7 +444,7 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 	if err != nil {
 		return c, err
 	}
-	if err := s.Sync(ctx, svc.Svc.ID); err != nil && !othersOnly(err, database) {
+	if err := s.SyncFor(ctx, svc.Svc.ID, database); err != nil {
 		if uerr := s.undo(context.WithoutCancel(ctx), svc, c, req.Data == ""); uerr != nil {
 			s.Log.Error("undo a connection to a shared database that failed", "database", svc.String(), "err", uerr)
 		}
@@ -825,6 +828,15 @@ func (s *Service) settle(ctx context.Context, svc scope.Service) error {
 	return nil
 }
 
+// SyncFor is Sync that fails only when what it couldn't do is about one
+// database, or about them all.
+func (s *Service) SyncFor(ctx context.Context, serviceID int64, database string) error {
+	if err := s.Sync(ctx, serviceID); err != nil && !othersOnly(err, database) {
+		return err
+	}
+	return nil
+}
+
 // othersOnly reports whether err is only about databases other than name.
 func othersOnly(err error, name string) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
@@ -851,10 +863,18 @@ func (s *Service) undo(ctx context.Context, svc scope.Service, c store.DatabaseC
 // leaves the project's network. The data stays. When the server can't be
 // reached now, both happen once it is.
 func (s *Service) Disconnect(ctx context.Context, svc scope.Service, c store.DatabaseConnection) error {
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteDatabaseConnection(ctx, c.ID); err != nil {
 		return err
 	}
-	return s.Sync(ctx, svc.Svc.ID)
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.ID == c.DatabaseID })
+	if i < 0 {
+		return s.Sync(ctx, svc.Svc.ID)
+	}
+	return s.SyncFor(ctx, svc.Svc.ID, databases[i].Name)
 }
 
 // Users are the other projects connected to a service, as project or
@@ -976,6 +996,16 @@ func nameFree(ctx context.Context, q *store.Queries, name string, serviceID int6
 		return refuse(apitypes.CodeConflict, "%s has a connection to a shared database that goes by %s; pick another name", to, name)
 	}
 	return nil
+}
+
+// ConnectionName is what to would call a connection to a new database in
+// svc.
+func ConnectionName(ctx context.Context, q *store.Queries, svc scope.Service, to scope.Env) (string, error) {
+	databases, err := q.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return "", err
+	}
+	return connectionName(ctx, q, svc.Svc.Name, freeName(to, databases), to)
 }
 
 // connectionName is what an environment calls a connection: the shared

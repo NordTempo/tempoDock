@@ -281,39 +281,52 @@ var leftSettings = []string{"role", "session_authorization", "local_preload_libr
 // copySettings gives database to the settings that database from has, for
 // all and for single logins.
 func (s *shareServer) copySettings(ctx context.Context, from, to string) error {
-	type setting struct{ Login, Set string }
-	rows, err := s.pg.Query(ctx, `SELECT coalesce(r.rolname::text, ''), c FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
-LEFT JOIN pg_roles r ON r.oid = s.setrole, unnest(s.setconfig) c WHERE d.datname = $1 AND (s.setrole = 0 OR r.oid IS NOT NULL)`, from)
-	if err != nil {
-		return err
-	}
-	set, err := pgx.CollectRows(rows, pgx.RowToStructByPos[setting])
+	set, err := databaseSettings(ctx, s.pg, from)
 	if err != nil {
 		return err
 	}
 	for _, c := range set {
-		name, value, _ := strings.Cut(c.Set, "=")
 		// An owner's login works as the owner role (Share).
-		asOwner := c.Login != "" && name == "role" && value == data.SharedOwnerRole(from)
-		if slices.Contains(leftSettings, name) && !asOwner {
+		asOwner := c.login != "" && c.Name == "role" && c.Value == data.SharedOwnerRole(from)
+		if slices.Contains(leftSettings, c.Name) && !asOwner {
 			continue
 		}
-		sql := "ALTER DATABASE " + ident(to)
-		if c.Login != "" {
-			sql = "ALTER ROLE " + ident(c.Login) + " IN DATABASE " + ident(to)
+		alter := "ALTER DATABASE " + ident(to)
+		if c.login != "" {
+			alter = "ALTER ROLE " + ident(c.login) + " IN DATABASE " + ident(to)
 		}
-		sql += " SET " + settingName(name)
-		if name == "search_path" {
-			// A list: as one literal it would be one name.
-			sql = "SELECT pg_catalog.set_config('search_path', " + quoteLiteral(value) + ", true);\n" + sql + " FROM CURRENT"
-		} else {
-			sql += " TO " + quoteLiteral(value)
-		}
-		if err := s.force(ctx, sql); err != nil {
-			return fmt.Errorf("copy the setting %s: %w", name, err)
+		if err := s.force(ctx, settingSQL(alter, c.Setting)); err != nil {
+			return fmt.Errorf("copy the setting %s: %w", c.Name, err)
 		}
 	}
 	return nil
+}
+
+// databaseSetting is a setting of a database, for all or for one login.
+type databaseSetting struct {
+	login string
+	data.Setting
+}
+
+func databaseSettings(ctx context.Context, pg *pgx.Conn, database string) ([]databaseSetting, error) {
+	rows, err := pg.Query(ctx, `SELECT coalesce(r.rolname::text, ''), split_part(c, '=', 1), substr(c, strpos(c, '=') + 1) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+LEFT JOIN pg_roles r ON r.oid = s.setrole, unnest(s.setconfig) c WHERE d.datname = $1 AND (s.setrole = 0 OR r.oid IS NOT NULL)`, database)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (s databaseSetting, err error) {
+		return s, row.Scan(&s.login, &s.Name, &s.Value)
+	})
+}
+
+// settingSQL sets s with alter, such as ALTER DATABASE "docs".
+func settingSQL(alter string, s data.Setting) string {
+	alter += " SET " + settingName(s.Name)
+	if s.Name == "search_path" {
+		// A list: as one literal it would be one name.
+		return "SELECT pg_catalog.set_config('search_path', " + quoteLiteral(s.Value) + ", true);\n" + alter + " FROM CURRENT"
+	}
+	return alter + " TO " + quoteLiteral(s.Value)
 }
 
 // settingName quotes a setting's name, which has a dot in an extension's.
