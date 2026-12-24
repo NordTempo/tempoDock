@@ -390,7 +390,7 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 			Project: s.Project, Environment: s.Environment, EnvironmentKind: apitypes.EnvironmentKind(r.Environment.Kind),
 			Service: s.Name, Engine: s.DataEngine, Template: s.Template, Server: a.serverName(srv.Name),
 			Status: s.Status, ActiveRelease: s.ActiveRelease, StoppedAt: s.StoppedAt, Usage: s.Usage,
-			EffectiveLimits: s.EffectiveLimits, UsedBy: usedBy[r.Environment.ID][s.Name],
+			Shared: r.Project.Kind == string(apitypes.ProjectDatabase), EffectiveLimits: s.EffectiveLimits, UsedBy: usedBy[r.Environment.ID][s.Name],
 		}
 		if db.UsedBy == nil {
 			db.UsedBy = []string{}

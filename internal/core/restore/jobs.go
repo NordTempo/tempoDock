@@ -19,8 +19,24 @@ func FillsVolumes(kind apitypes.BackupKind) bool {
 	return kind == apitypes.BackupVolume || kind == apitypes.BackupRedis
 }
 
+// PartialError is Load's when a shared database came back without some of
+// the databases in it, which it names.
+type PartialError struct{ Missing string }
+
+func (e *PartialError) Error() string {
+	return e.Missing + " could not be restored; the log says why, and the other databases are there"
+}
+
+func partly(output string) error {
+	if missing := restic.Named(output, restic.NotRestored); missing != "" {
+		return &PartialError{Missing: missing}
+	}
+	return nil
+}
+
 // Load loads the dump restore row names into the running database
 // serviceID, with the login it was created with, and returns the job's log.
+// Its error is a PartialError when only some of it loaded.
 func (s *Service) Load(ctx context.Context, serviceID int64, row store.Backup) (log string, err error) {
 	to, err := s.d.Host.Service(ctx, serviceID)
 	if err != nil {
@@ -114,5 +130,8 @@ func (s *Service) job(ctx context.Context, svc scope.Service, row store.Backup, 
 		Env: restic.RestoreEnv(row.SnapshotID, target, repo), Script: script, Network: svc.Network(), Mounts: mounts,
 	}
 	out, err := s.d.Jobs.Restic(ctx, svc.Env.ServerID, rt, repo, spec)
+	if err == nil {
+		err = partly(out)
+	}
 	return backuprun.JobLog(spec.Env, out), err
 }

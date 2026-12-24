@@ -142,6 +142,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "data.setup": ["set up data access", "set up data access for"],
   "data.stats_reset": ["reset query stats", "reset the query stats of"],
   "data.terminate": ["end session", "ended a session on"],
+  "database.create": ["create shared database", "created the shared database"],
   "database.import": ["import dump", "imported a dump into"],
   "database.import_failed": ["import failed", "failed to import a dump into"],
   "dns.connection_add": ["add DNS connection", "added DNS connection"],

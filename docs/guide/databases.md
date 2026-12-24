@@ -85,6 +85,27 @@ The others follow the same pattern:
   `authToken` from `LIBSQL_AUTH_TOKEN`. The token has full access and no
   expiry; a restored copy gets its own. It has no Data tab yet.
 
+## A database several projects can use
+
+One Postgres server for several small projects takes less memory than one
+each. It is an option: a database inside its project stays the simplest.
+
+```sh
+dock db create main                  # for production
+dock db create main -e staging       # its staging, with data of its own
+dock db create vectors --type pgvector
+```
+
+It is an ordinary database service in a small project of its own that
+holds nothing else, listed under **Databases** and not under Projects:
+`main` is the service `main` in the project `main`, so
+`dock logs -p main -s main` and every other command work on it. It has
+room for 100 connections.
+
+Its daily backup holds every database in the server, with who owns each,
+and restores into a new service or in place, as [any
+other](restore.md#restore). Restoring to a time is not available for it.
+
 ## Snapshots
 
 A snapshot is a quick copy of a service's volumes on its own server, for
@@ -141,6 +162,7 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
+| Create a database several projects can use | admin, or a role with *Shared databases* |
 | Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

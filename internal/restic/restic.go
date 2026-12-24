@@ -260,6 +260,121 @@ const pgUnpack = `{
 }
 `
 
+// A shared Postgres's snapshot (BackupAllScript) holds its roles and a dump of
+// each of its databases, so one can be restored without the others:
+//
+//	/roles.sql         pg_dumpall --roles-only --no-role-passwords
+//	/owners            <database>|<the role that owns it>, a line each
+//	/<database>.dump   pg_dump -Fc
+const (
+	pgAllDir    = "/tmp/dock-pg"
+	pgAllRoles  = "roles.sql"
+	pgAllOwners = "owners"
+)
+
+// pgAllOptions stand over the settings a database's owner gives it, which
+// could keep the superuser out of it or make a dump leave things out.
+const pgAllOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
+
+// NotBackedUp starts the line in a shared Postgres's backup that names the
+// databases that couldn't be dumped, or "-" (Named). The others are in the
+// snapshot.
+const NotBackedUp = "dock: databases that were not backed up:"
+
+const pgAllDump = `D=` + pgAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
+psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) ORDER BY 1' > "$D/` + pgAllOwners + `"
+dumped=0 failed=
+while IFS='|' read -r db owner; do
+  case "$db" in
+  -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
+  esac
+  size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
+  limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
+  if PGOPTIONS='` + pgAllOptions + `' timeout "$limit" pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
+    dumped=$((dumped + 1))
+  else
+    [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$db\", which was still being dumped after ${limit}s: a transaction in it may hold a lock" >&2
+    rm -f "$D/$db.dump"
+    failed="$failed $db"
+  fi
+done < "$D/` + pgAllOwners + `"
+echo "` + NotBackedUp + `${failed:- -}" >&2
+[ "$dumped" -gt 0 ]
+cd "$D"
+`
+
+// NotRestored starts the line that ends a shared Postgres's restore: the
+// names of the databases that didn't load, or "-" (Named). The others did.
+const NotRestored = "dock: databases that were not restored:"
+
+// pgLoad defines load FILE DATABASE OWNER ROLE, which makes a database and
+// fills it from a dump. A superuser's own is filled as it is. Any other is
+// filled by ROLE, a login that is only its owner's: a check or an index in
+// the dump runs a project's own functions, which must not run as the
+// server's superuser. Such a function may also never end, so the load has
+// pgAllSeconds, and a second for each 256 KB of dump.
+const pgLoad = `load() {
+  [ -f "$1" ] || { echo "dock: the backup has no \"$2\": it couldn't be dumped then" >&2; return 1; }
+  super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
+SELECT rolsuper FROM pg_roles WHERE rolname = :'owner';
+SQL
+)"
+  case "$super" in
+  t)
+    psql -Xq -v ON_ERROR_STOP=1 -v db="$2" >/dev/null <<'SQL'
+SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
+SQL
+    pg_restore --no-owner --no-acl --exit-on-error -d "$2" "$1"
+    return ;;
+  f) ;;
+  *) echo "dock: the role \"$3\", which owns \"$2\", isn't there" >&2; return 1 ;;
+  esac
+  P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  psql -Xq -v ON_ERROR_STOP=1 -v db="$2" -v owner="$3" -v role="$4" -v pw="$P" >/dev/null <<'SQL'
+CREATE DATABASE :"db" OWNER :"owner";
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
+SQL
+  psql -Xq -v ON_ERROR_STOP=1 -d "$2" >/dev/null <<'SQL'
+SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
+SQL
+  pg_restore -l "$1" | grep -v ' COMMENT - EXTENSION ' > "$1.toc"
+  limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
+  PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
+    [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
+    return 1
+  }
+}
+`
+
+const pgAllSeconds = "600"
+
+const pgAllLoad = pgLoad + `D=` + pgAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
+psql -X -q -f "$D/` + pgAllRoles + `" 2>&1 >/dev/null | { grep -v "already exists" || true; } >&2
+role="dock_restore_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+n=0 loaded=0 failed=
+while IFS='|' read -r db owner; do
+  n=$((n + 1))
+  set +e
+  (set -e; load "$D/$db.dump" "$db" "$owner" "${role}_$n") </dev/null
+  code=$?
+  set -e
+  psql -Xq -v role="${role}_$n" >/dev/null <<'SQL'
+SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
+  format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
+SQL
+  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
+done < "$D/` + pgAllOwners + `"
+echo "` + NotRestored + `${failed:- -}" >&2
+[ "$loaded" -gt 0 ]
+`
+
 const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
 DUMP="$(command -v mariadb-dump || command -v mysqldump)"
 AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
@@ -275,6 +390,24 @@ for db in "$@"; do
   case "$db" in -*) echo "dock: the database \"$db\" has a name that starts with a dash, which the dump tool reads as an option; rename it" >&2; exit 1 ;; esac
 done
 `
+
+// Named are the databases a job names on the last line that starts with
+// prefix (NotBackedUp, NotRestored), such as "docs, my-app"; empty when it
+// names none. Pass the whole output: what a project's own code prints comes
+// before that line and may look like it, and much can follow it.
+func Named(output, prefix string) string {
+	var names string
+	for line := range strings.Lines(output) {
+		if rest, ok := strings.CutPrefix(line, prefix); ok {
+			names = rest
+		}
+	}
+	list := strings.Fields(names)
+	if len(list) == 1 && list[0] == "-" {
+		return ""
+	}
+	return strings.Join(list, ", ")
+}
 
 // Repo is a restic repository and how to open it.
 type Repo struct {
@@ -564,6 +697,14 @@ $R backup ` + backupFlags + ` .
 	return prelude + run + forget + retention, nil
 }
 
+// BackupAllScript is BackupScript for a shared Postgres: a dump of each
+// database in the server, which RestoreScript loads into a new one.
+func BackupAllScript() string {
+	return prelude + pgAllDump + `$R backup ` + backupFlags + ` .
+cd /
+` + forget + retention
+}
+
 // Restic names of the control plane's own backups (ADR 0021).
 const (
 	// ControlPlaneTag tags every control plane snapshot.
@@ -646,7 +787,14 @@ func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
 	dump := `$R dump --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" `
 	switch kind {
 	case apitypes.BackupPostgres:
-		return prelude + dump + PostgresFile + ` | ` + pgUnpack, nil
+		return prelude + `FILES="$($R ls --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" /)"
+case "$FILES" in
+*/` + pgAllRoles + `*)
+` + pgAllLoad + `;;
+*)
+` + dump + PostgresFile + ` | ` + pgUnpack + `;;
+esac
+`, nil
 	case apitypes.BackupMySQL:
 		return prelude + mysqlTools + dump + MySQLFile + ` | $CLIENT $AT
 `, nil
@@ -724,6 +872,8 @@ type Result struct {
 	// Kept are the service's snapshot IDs left after retention; nil if
 	// they couldn't be listed.
 	Kept []string
+	// NotBackedUp are the databases the snapshot lacks (Named).
+	NotBackedUp string
 }
 
 type summary struct {
@@ -735,7 +885,7 @@ type summary struct {
 // ParseBackup reads a backup job's output: restic's summary line and the
 // snapshot list after SnapshotsMarker.
 func ParseBackup(output string) (Result, error) {
-	var res Result
+	res := Result{NotBackedUp: Named(output, NotBackedUp)}
 	afterMarker := false
 	sc := bufio.NewScanner(strings.NewReader(output))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -743,7 +893,7 @@ func ParseBackup(output string) (Result, error) {
 		line := strings.TrimSpace(sc.Text())
 		switch {
 		case line == SnapshotsMarker:
-			afterMarker = true
+			afterMarker, res.Kept = true, nil
 		case strings.HasPrefix(line, `{"message_type":"summary"`):
 			var s summary
 			if json.Unmarshal([]byte(line), &s) == nil && s.SnapshotID != "" {

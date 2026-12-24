@@ -158,6 +158,9 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 	if req.Name == sharedScope || req.Name == orgScope {
 		return apitypes.Service{}, invalid("%q is reserved for variable references (${{%s.KEY}})", req.Name, req.Name)
 	}
+	if err := notShared(es.project, "add a service to"); err != nil {
+		return apitypes.Service{}, err
+	}
 
 	var git *appRepoTarget
 	var gitReq apitypes.GitConnectRequest

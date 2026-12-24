@@ -47,7 +47,7 @@ through changesets that are committed in one transaction, and production
 commits need --confirm <environment>.`,
 	})
 	cmd.AddCommand(
-		newDBListCmd(g), newDBStatusCmd(g), newDBSetupCmd(g), newDBSettingsCmd(g),
+		newDBListCmd(g), newDBCreateCmd(g), newDBStatusCmd(g), newDBSetupCmd(g), newDBSettingsCmd(g),
 		newDBTablesCmd(g), newDBSchemaCmd(g), newDBRowsCmd(g), newDBKeysCmd(g), newDBKeyCmd(g), newDBQueryCmd(g), newDBHistoryCmd(g),
 		newDBSavedCmd(g), newDBChangesCmd(g), newDBApplyCmd(g),
 		newDBHealthCmd(g), newDBQueriesCmd(g), newDBSessionsCmd(g), newDBStorageCmd(g), newDBCancelCmd(g),

@@ -2959,7 +2959,11 @@ export interface paths {
          */
         get: operations["list-databases"];
         put?: never;
-        post?: never;
+        /**
+         * Create a shared database
+         * @description Makes a Postgres that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.
+         */
+        post: operations["create-database"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9529,6 +9533,24 @@ export interface components {
             /** @description Platform connections only: organizations' domains may use its zones */
             shared?: boolean;
         };
+        CreateDatabaseRequest: {
+            /** @description The environment it is for. Default: production. Naming a shared database that exists adds one for this environment, with data of its own */
+            environment?: string;
+            /**
+             * @description Default: production for an environment named production, otherwise non_production
+             * @enum {string}
+             */
+            kind?: "production" | "non_production";
+            /** @description Its name, which no project may have; projects reach it by this name */
+            name: string;
+            /** @description The server it runs on, chosen by an operator. Default: chosen by Dock */
+            server?: string;
+            /**
+             * @description Default: postgres
+             * @enum {string}
+             */
+            template?: "postgres" | "pgvector";
+        };
         CreateEnvironmentRequest: {
             /**
              * @description Default: production for an environment named production, otherwise non_production. Never changes.
@@ -12185,6 +12207,8 @@ export interface components {
             /** @description The server it runs on, for those who may see servers */
             server?: string;
             service: string;
+            /** @description A database several projects can use: project and service are both its name */
+            shared: boolean;
             status: components["schemas"]["ServiceStatus"];
             /** Format: date-time */
             stopped_at?: string;
@@ -12714,6 +12738,11 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
+            /**
+             * @description database: it holds a shared database and nothing else, and is listed under databases
+             * @enum {string}
+             */
+            kind: "project" | "database";
             name: string;
         };
         ProjectDeleted: {
@@ -32566,6 +32595,105 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "create-database": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDatabaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Service"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

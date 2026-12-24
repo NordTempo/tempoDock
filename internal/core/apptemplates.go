@@ -143,6 +143,9 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	if err := notArchived(es.project); err != nil {
 		return out, err
 	}
+	if err := notShared(es.project, "use a template in"); err != nil {
+		return out, err
+	}
 	t, _, err := c.appTemplate(ctx, es.project.OrgID, name)
 	if err != nil {
 		return out, err

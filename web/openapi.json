@@ -4316,6 +4316,44 @@
         ],
         "type": "object"
       },
+      "CreateDatabaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "The environment it is for. Default: production. Naming a shared database that exists adds one for this environment, with data of its own",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Default: production for an environment named production, otherwise non_production",
+            "enum": [
+              "production",
+              "non_production"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name, which no project may have; projects reach it by this name",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$",
+            "type": "string"
+          },
+          "server": {
+            "description": "The server it runs on, chosen by an operator. Default: chosen by Dock",
+            "type": "string"
+          },
+          "template": {
+            "description": "Default: postgres",
+            "enum": [
+              "postgres",
+              "pgvector"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateEnvironmentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -13411,6 +13449,10 @@
           "service": {
             "type": "string"
           },
+          "shared": {
+            "description": "A database several projects can use: project and service are both its name",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/ServiceStatus"
           },
@@ -13455,6 +13497,7 @@
           "engine",
           "status",
           "used_by",
+          "shared",
           "effective_memory_mb",
           "effective_cpus",
           "memory_from_default",
@@ -15078,6 +15121,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "kind": {
+            "description": "database: it holds a shared database and nothing else, and is listed under databases",
+            "enum": [
+              "project",
+              "database"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
@@ -15085,6 +15136,7 @@
         "required": [
           "id",
           "name",
+          "kind",
           "created_at"
         ],
         "type": "object"
@@ -48045,6 +48097,134 @@
           }
         ],
         "summary": "List databases",
+        "tags": [
+          "databases"
+        ]
+      },
+      "post": {
+        "description": "Makes a Postgres that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.",
+        "operationId": "create-database",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDatabaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Service"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Create a shared database",
         "tags": [
           "databases"
         ]

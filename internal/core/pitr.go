@@ -44,6 +44,9 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if ss.svc.ArchivedAt != nil {
 		return apitypes.ServiceBackups{}, invalid("service %s is archived", ss)
 	}
+	if err := notShared(ss.project, "turn on point-in-time restore for"); err != nil {
+		return apitypes.ServiceBackups{}, err
+	}
 	did, err := c.pitr.Set(ctx, ss.public(), req, pitr.Turn{
 		By:    a.Name,
 		Ready: func(ctx context.Context) error { return c.pitrMayTurn(ctx, ss) },

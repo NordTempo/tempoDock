@@ -2,11 +2,23 @@ package apitypes
 
 import "time"
 
+// ProjectKind is what a project is for.
+type ProjectKind string
+
+// Project kinds.
+const (
+	ProjectPlain    ProjectKind = "project"
+	ProjectDatabase ProjectKind = "database"
+)
+
 // Project groups environments.
 type Project struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Kind is ProjectDatabase for the project a shared database is in,
+	// which project lists leave out.
+	Kind      ProjectKind `json:"kind" enum:"project,database" doc:"database: it holds a shared database and nothing else, and is listed under databases"`
+	CreatedAt time.Time   `json:"created_at"`
 	// ArchivedAt is set for archived projects, which are hidden from lists
 	// unless asked for.
 	ArchivedAt *time.Time `json:"archived_at,omitempty"`

@@ -144,7 +144,8 @@ func (c *Core) serviceFor(ctx context.Context, a Actor, ref ServiceRef, need api
 }
 
 // ListProjects returns the projects the actor can see; archived ones only
-// with archived.
+// with archived. Shared databases are in ListDatabases instead, until they
+// are archived.
 func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apitypes.Project, error) {
 	if err := a.require(apitypes.ScopeRead, "listing projects"); err != nil {
 		return nil, err
@@ -155,6 +156,9 @@ func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apit
 	}
 	out := []apitypes.Project{}
 	for _, p := range rows {
+		if p.ArchivedAt == nil && p.Kind == string(apitypes.ProjectDatabase) {
+			continue
+		}
 		if a.seesProject(p.ID) && (archived || p.ArchivedAt == nil) {
 			out = append(out, toProject(p))
 		}
@@ -278,6 +282,15 @@ func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store
 func notArchived(p store.Project) error {
 	if p.ArchivedAt != nil {
 		return invalid("project %s is archived", p.Name)
+	}
+	return nil
+}
+
+// notShared refuses what a shared database's project can't do: it holds
+// the database and nothing else. action completes "can't ... main".
+func notShared(p store.Project, action string) error {
+	if p.Kind == string(apitypes.ProjectDatabase) {
+		return invalid("can't %s %s: it is a shared database, which holds nothing else", action, p.Name)
 	}
 	return nil
 }
@@ -421,6 +434,9 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 	if err := notArchived(p); err != nil {
 		return apitypes.Environment{}, err
 	}
+	if err := notShared(p, "add an environment to"); err != nil {
+		return apitypes.Environment{}, err
+	}
 	if err := validName("environment", req.Name); err != nil {
 		return apitypes.Environment{}, err
 	}
@@ -482,7 +498,7 @@ func (c *Core) serverRows(ctx context.Context) (map[int64]store.Server, error) {
 }
 
 func toProject(p store.Project) apitypes.Project {
-	return apitypes.Project{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt, ArchivedAt: p.ArchivedAt}
+	return apitypes.Project{ID: p.ID, Name: p.Name, Kind: apitypes.ProjectKind(p.Kind), CreatedAt: p.CreatedAt, ArchivedAt: p.ArchivedAt}
 }
 
 func (c *Core) toEnvironment(a Actor, p store.Project, e store.Environment, srv store.Server) apitypes.Environment {
@@ -648,6 +664,9 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 		}
 		if p.Name == req.Name {
 			return nil
+		}
+		if err := notShared(p, "rename"); err != nil {
+			return err
 		}
 		if p, err = q.RenameProject(ctx, store.RenameProjectParams{Name: req.Name, ID: p.ID}); err != nil {
 			return err

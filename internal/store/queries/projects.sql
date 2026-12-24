@@ -120,6 +120,10 @@ WHERE environments.server_id = +? AND services.archived_at IS NULL;
 -- name: CreateProject :one
 INSERT INTO projects (org_id, name) VALUES (?, ?) RETURNING *;
 
+-- name: CreateDatabaseProject :one
+-- A project that holds a shared database.
+INSERT INTO projects (org_id, name, kind) VALUES (?, ?, 'database') RETURNING *;
+
 -- name: GetProjectByName :one
 SELECT * FROM projects WHERE org_id = +? AND name = +?;
 
@@ -127,6 +131,7 @@ SELECT * FROM projects WHERE org_id = +? AND name = +?;
 SELECT * FROM projects WHERE id = +?;
 
 -- name: ListProjects :many
+-- The org's projects, and those that hold a shared database (kind).
 SELECT * FROM projects WHERE org_id = +? ORDER BY name;
 
 -- name: CreateEnvironment :one

@@ -235,6 +235,7 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeRead, "reading diagnoses"}:                                    perms.LogsRead,
 	{apitypes.ScopeRead, "reading errors"}:                                       perms.LogsRead,
 	{apitypes.ScopeRead, "reading ignores"}:                                      perms.EnvView,
+	{apitypes.ScopeAdmin, "creating a shared database"}:                          perms.DatabasesManage,
 	{apitypes.ScopeRead, "listing databases"}:                                    perms.EnvView,
 	{apitypes.ScopeRead, "reading images"}:                                       perms.EnvView,
 	{apitypes.ScopeRead, "reading logs"}:                                         perms.LogsRead,

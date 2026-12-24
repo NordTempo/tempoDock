@@ -53,6 +53,9 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	if err := notArchived(p); err != nil {
 		return out, err
 	}
+	if err := notShared(p, "clone an environment of"); err != nil {
+		return out, err
+	}
 	if err := validName("environment", req.Name); err != nil {
 		return out, err
 	}

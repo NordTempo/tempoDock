@@ -283,7 +283,7 @@ func (c *Core) sleepable(es envScope) error {
 	case es.env.ArchivedAt != nil:
 		return invalid("%s is archived", es)
 	}
-	return nil
+	return notShared(es.project, "put to sleep")
 }
 
 func (c *Core) canSleepOn(serverID int64) error {
