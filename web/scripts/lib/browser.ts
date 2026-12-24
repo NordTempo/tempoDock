@@ -695,6 +695,21 @@ export class Page {
     await this.cdp.send("Input.insertText", { text });
   }
 
+  /** Picks the option with this value in the select t names. */
+  async choose(t: Target, value: string) {
+    const picked = await this.#on<boolean>(
+      await this.#find(t),
+      `function (value) {
+        if (![...this.options].some((o) => o.value === value && !o.disabled)) return false;
+        this.value = value;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      }`,
+      value,
+    );
+    if (!picked) throw new Error(`${describe(t)} has no option ${value}`);
+  }
+
   /** Presses Enter in whatever has the focus. */
   async enter() {
     const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };

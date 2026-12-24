@@ -13,9 +13,10 @@ import {
   listenPort,
   queries,
   servicePath,
+  useEnvironment,
   useService,
 } from "../../data/queries";
-import type { Domain, ServiceRef } from "../../data/types";
+import type { Domain, DomainPath, ServiceRef } from "../../data/types";
 import { watchQuery } from "../../data/watch";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
@@ -40,6 +41,9 @@ import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
 import { providers } from "../dns/data";
 import { AccessRow } from "./AccessLine";
+import { useAccess } from "./access";
+import { PathRow, PathsOfDomain } from "./PathRows";
+import { pathsTo, takenDown } from "./paths";
 
 const AddDomainDialog = lazy(() => import("./AddDomainDialog"));
 
@@ -61,11 +65,12 @@ function addedNotice(d: Domain, service: string) {
 }
 
 /**
- * Settings' Domains section: one table of the service's domains and where
- * each goes, then who can open them. A domain still waiting for DNS, verification or its
- * certificate opens its records and "Check again" under its row. A domain
- * added here is marked in the list; its notice waits for Dock's first DNS
- * check, so it says what the row says.
+ * Settings' Domains section: one table of the service's domains, each with
+ * the paths of it that go to other services, and the paths of others'
+ * domains that come here; then who can open them. A domain still waiting
+ * for DNS, verification or its certificate opens its records and "Check
+ * again" under its row. A domain added here is marked in the list; its
+ * notice waits for Dock's first DNS check, so it says what the row says.
  */
 export function DomainsPanel({
   serviceRef: ref,
@@ -76,6 +81,12 @@ export function DomainsPanel({
   headers?: ReactNode;
 }) {
   const { service, domains } = useService(ref);
+  const { services } = useEnvironment(ref);
+  const received = pathsTo(
+    services.filter((s) => s.service.name !== ref.service),
+    ref.service,
+  );
+  const access = useAccess(ref).data?.mode;
   const port = listenPort(service);
   const [added, setAdded] = useState<string | null>(null);
   const client = useQueryClient();
@@ -91,6 +102,7 @@ export function DomainsPanel({
         <AddDomain
           serviceRef={ref}
           hasGenerated={domains.some((d) => d.generated)}
+          onAddedPath={(p) => setAdded(`${p.hostname}${p.path}`)}
           onAdded={(d) => {
             setAdded(d.hostname);
             if (d.status === "added" && !d.dns && !d.verification) {
@@ -122,7 +134,7 @@ export function DomainsPanel({
       }
     >
       <div className="flex flex-col gap-3">
-        {domains.length === 0 ? (
+        {domains.length + received.length === 0 ? (
           <p className="py-2 text-mut">
             No domains, so nothing outside reaches it. Other services do at{" "}
             <span className="font-mono text-fg">
@@ -152,6 +164,17 @@ export function DomainsPanel({
                     port={port}
                     fresh={d.hostname === added}
                     waiting={waiting.includes(d)}
+                    access={access}
+                  />
+                ))}
+                {received.map((p) => (
+                  <PathRow
+                    key={p.hostname + p.path}
+                    serviceRef={ref}
+                    path={p}
+                    access={access}
+                    fresh={p.hostname + p.path === added}
+                    received
                   />
                 ))}
               </tbody>
@@ -171,19 +194,23 @@ function AddDomain({
   serviceRef: ref,
   hasGenerated,
   onAdded,
+  onAddedPath,
 }: {
   serviceRef: ServiceRef;
   hasGenerated: boolean;
   onAdded: (domain: Domain) => void;
+  onAddedPath: (path: DomainPath) => void;
 }) {
   const generate = useGenerateDomain();
   const [open, setOpen] = useState(false);
-  useShortcuts([{ key: "n", label: "add domain", run: () => setOpen(true) }]);
+  useShortcuts([
+    { key: "n", label: "add domain or path", run: () => setOpen(true) },
+  ]);
   const flags = `-s ${ref.service} -e ${ref.environment}`;
   return (
     <>
       <Button onClick={() => setOpen(true)}>
-        Add domain <kbd>N</kbd>
+        Add domain or path <kbd>N</kbd>
       </Button>
       {!hasGenerated && (
         <Act
@@ -201,6 +228,7 @@ function AddDomain({
             serviceRef={ref}
             onClose={() => setOpen(false)}
             onAdded={onAdded}
+            onAddedPath={onAddedPath}
           />
         </Suspense>
       )}
@@ -480,20 +508,27 @@ function DomainRow({
   port,
   fresh,
   waiting,
+  access,
 }: {
   serviceRef: ServiceRef;
   domain: Domain;
   port: number;
   fresh: boolean;
   waiting: boolean;
+  access: DomainPath["access"] | undefined;
 }) {
   const remove = useRemoveDomain();
   const check = useCheckDomain();
   const [confirming, setConfirming] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const paths = d.paths ?? [];
+  const hasPaths = !d.redirect_to && !isWildcard(d.hostname);
+  const alsoDown = takenDown([d], ref.service);
   const flags = `-s ${ref.service} -e ${ref.environment}`;
   const goes = (
     <>
       {d.redirect_to ? `redirects to ${d.redirect_to}` : `:${port}`}
+      {paths.length > 0 && " · everything else"}
       {waiting ? "" : ` · ${detail(d)}`}
       {d.certificate && <OwnCertificate cert={d.certificate} />}
     </>
@@ -537,7 +572,17 @@ function DomainRow({
         >
           {goes}
         </td>
-        <td className="py-1 text-right">
+        <td className="py-1 text-right whitespace-nowrap">
+          {hasPaths && !adding && (
+            <Button
+              small
+              className="mr-1.5 max-sm:hidden!"
+              aria-label={`Add path to ${d.hostname}`}
+              onClick={() => setAdding(true)}
+            >
+              Add path
+            </Button>
+          )}
           <MoreMenu label={`${d.hostname} actions`}>
             {(close) => (
               <>
@@ -596,8 +641,13 @@ function DomainRow({
                 setConfirming(false);
               }}
             >
-              Requests to <b>{d.hostname}</b> stop reaching {ref.service}. You
-              can add it again later.
+              Requests to <b>{d.hostname}</b> stop reaching {ref.service}
+              {alsoDown && (
+                <>
+                  , and <b>{alsoDown}</b> stop too
+                </>
+              )}
+              . You can add it again later.
             </Confirm>
           )}
         </td>
@@ -608,6 +658,16 @@ function DomainRow({
             <DnsSteps serviceRef={ref} domain={d} />
           </td>
         </tr>
+      )}
+      {hasPaths && (
+        <PathsOfDomain
+          serviceRef={ref}
+          hostname={d.hostname}
+          paths={paths}
+          access={access}
+          adding={adding}
+          onAdding={setAdding}
+        />
       )}
     </>
   );

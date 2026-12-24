@@ -75,6 +75,10 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	if err != nil {
 		return out, err
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
 	backups, err := c.latestBackups(ctx, p.ID)
 	if err != nil {
 		return out, err
@@ -164,7 +168,9 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 				so.Backup = &run
 			}
 			for _, d := range domainsBySvc[s.ID] {
-				so.Domains = append(so.Domains, c.toDomain(ss, d, domainsBySvc[s.ID], ing))
+				dom := c.toDomain(ss, d, domainsBySvc[s.ID], ing)
+				dom.Paths = pathsOn(paths, s.ID, d.Hostname, ing)
+				so.Domains = append(so.Domains, dom)
 			}
 			so.Uptime = uptimes[s.ID]
 			eo.Services = append(eo.Services, so)

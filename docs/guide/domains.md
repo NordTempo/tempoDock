@@ -100,6 +100,10 @@ dock domain add shop.example.com/api -s api
 dock domain add shop.example.com/api/admin -s admin
 ```
 
+In the UI, **Add path** is on the domain in its service's Settings. The
+service a path goes to lists it under Domains too, and **Add domain or
+path** there takes `shop.example.com/api`.
+
 | Request | Goes to |
 |---|---|
 | `/`, `/cart`, `/apix` | `web` |

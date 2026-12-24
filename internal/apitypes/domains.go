@@ -62,8 +62,8 @@ type Domain struct {
 	// its org uploaded (ADR 0112) instead of one Dock gets itself.
 	Certificate *DomainCertificate `json:"certificate,omitempty"`
 	// Paths go to other services than the domain's own (or to that one
-	// under a path that does). Only in a service's domain list and domain
-	// events.
+	// under a path that does). Only in a service's domain list, a
+	// project's overview and domain events.
 	Paths []DomainPath `json:"paths,omitempty"`
 }
 

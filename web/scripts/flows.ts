@@ -159,6 +159,47 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees({ role: "link", name: /^flows.example.com/ });
   },
 
+  async path(page) {
+    const goes = async (service: string) => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/services/{service}/paths",
+        { params: { path: { ...shop, service } } },
+      );
+      return data?.find((p) => p.path === "/flows");
+    };
+    await open(page, "/acme/shop/production/web/settings");
+    await page.click(button("Add path to shop.example.com"));
+    await page.fill(field("Path"), "/Flows/*");
+    await page.choose({ role: "combobox", name: "Goes to" }, "api");
+    await page.click(button("Add path", "Add a path to shop.example.com"));
+    await until("the path goes to api", async () => !!(await goes("api")));
+
+    await open(page, "/acme/shop/production/api/settings");
+    await page.click(button("shop.example.com/flows actions"));
+    await page.click(menuitem("Change /flows…"));
+    await page.click({ role: "checkbox", name: /^Remove \/flows before/ });
+    await page.click(button("Save"));
+    await until(
+      "api gets it without /flows",
+      async () => (await goes("api"))?.strip_prefix,
+    );
+
+    await page.settled();
+    await page.click(button("shop.example.com/flows actions"));
+    await page.click(menuitem("Remove /flows…"));
+    await page.click(button("Remove shop.example.com/flows"));
+    await until("the path is gone", async () => !(await goes("api")));
+
+    await open(page, "/acme/shop/production/worker/settings");
+    await page.click(button(/^Add domain or path/));
+    await page.fill(field("Hostname"), "https://shop.example.com/flows/");
+    await page.click(button(/^Add shop.example.com\/flows/));
+    await until(
+      "the path goes to worker",
+      async () => !!(await goes("worker")),
+    );
+  },
+
   async "stop-start"(page) {
     const path = { ...shop, service: "cache" };
     const stopped = async () => !!(await service(path)).stopped_at;
