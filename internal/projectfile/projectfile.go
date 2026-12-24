@@ -84,6 +84,9 @@ func Check(f apitypes.ProjectExport) error {
 		if err := checkVariables(e.Name, e.SharedVariables, e.SharedValues); err != nil {
 			return err
 		}
+		if err := checkSharedDatabases(e); err != nil {
+			return err
+		}
 		svcs := map[string]bool{}
 		for _, s := range e.Services {
 			if s.Name == "" {
@@ -141,6 +144,28 @@ func Check(f apitypes.ProjectExport) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func checkSharedDatabases(e apitypes.EnvironmentExport) error {
+	seen := map[string]bool{}
+	for _, d := range e.SharedDatabases {
+		switch {
+		case d.Name == "":
+			return fmt.Errorf("a shared database of environment %s has no name", e.Name)
+		case seen[d.Name]:
+			return fmt.Errorf("shared database %s is in environment %s twice", d.Name, e.Name)
+		case slices.ContainsFunc(e.Services, func(s apitypes.ServiceExport) bool { return s.Name == d.Name }):
+			return fmt.Errorf("%s is both a shared database and a service of environment %s; give the shared database another name, and say which it is with database = %q", d.Name, e.Name, d.Name)
+		case d.Access != "" && d.Access != apitypes.DatabaseRead && d.Access != apitypes.DatabaseWrite:
+			return fmt.Errorf("access of shared database %s in environment %s is %q; write \"read\" or \"write\"", d.Name, e.Name, d.Access)
+		case d.Access != "" && d.Data == "":
+			return fmt.Errorf("shared database %s in environment %s has an access without data: that is for another project's database", d.Name, e.Name)
+		case d.ConnectionLimit < 0:
+			return fmt.Errorf("connection_limit of shared database %s in environment %s is %d", d.Name, e.Name, d.ConnectionLimit)
+		}
+		seen[d.Name] = true
 	}
 	return nil
 }

@@ -174,7 +174,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 				return nil, envPlan{}, conflict("%s already has a service named %s; use the template under another name (--name)", es, s.Name)
 			}
 		}
-		ep, err := c.planEnv(a, fe, le, values, pruning{})
+		ep, err := c.planEnv(ctx, q, a, fe, le, values, pruning{})
 
 		ep.kept = nil
 		manual := ep.manual

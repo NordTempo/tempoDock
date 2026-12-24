@@ -709,3 +709,17 @@ func (q *Queries) RenewDatabaseLogin(ctx context.Context, arg RenewDatabaseLogin
 	}
 	return result.RowsAffected()
 }
+
+const setConnectionLimit = `-- name: SetConnectionLimit :exec
+UPDATE database_connections SET connection_limit = ? WHERE id = +?
+`
+
+type SetConnectionLimitParams struct {
+	ConnectionLimit int64
+	ID              int64
+}
+
+func (q *Queries) SetConnectionLimit(ctx context.Context, arg SetConnectionLimitParams) error {
+	_, err := q.db.ExecContext(ctx, setConnectionLimit, arg.ConnectionLimit, arg.ID)
+	return err
+}

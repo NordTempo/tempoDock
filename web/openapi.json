@@ -9405,6 +9405,15 @@
               "null"
             ]
           },
+          "shared_databases": {
+            "items": {
+              "$ref": "#/components/schemas/SharedDatabaseExport"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "shared_values": {
             "additionalProperties": {
               "type": "string"
@@ -14864,6 +14873,7 @@
               "domain",
               "git",
               "database",
+              "shared_database",
               "log_drain",
               "registry_credential",
               "job"
@@ -20475,6 +20485,31 @@
           "unused",
           "max_connections",
           "connections_left"
+        ],
+        "type": "object"
+      },
+      "SharedDatabaseExport": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "type": "string"
+          },
+          "connection_limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "data": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -55707,7 +55742,7 @@
     },
     "/api/v1/projects/{project}/apply": {
       "post": {
-        "description": "Turns a project file's plan into staged changes in each of its environments; nothing goes live. A missing project and missing environments are created empty. Removals only with `prune` (archiving services needs admin). With `deploy`, each touched environment's staged changes are applied afterwards, as `changes/apply` does. Scope: deploy.",
+        "description": "Turns a project file's plan into staged changes in each of its environments; nothing goes live but its shared databases, which are connected at once. A missing project and missing environments are created empty. Removals only with `prune` (archiving services needs admin). With `deploy`, each touched environment's staged changes are applied afterwards, as `changes/apply` does. Scope: deploy.",
         "operationId": "apply-project-file",
         "parameters": [
           {

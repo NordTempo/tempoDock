@@ -37,7 +37,7 @@ function what(c: PlanChange) {
     case "service":
       return c.kind;
     default:
-      return c.name ? `${c.kind} ${c.name}` : c.kind;
+      return [c.kind.replaceAll("_", " "), c.name].filter(Boolean).join(" ");
   }
 }
 

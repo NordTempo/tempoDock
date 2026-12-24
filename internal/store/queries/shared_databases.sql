@@ -92,6 +92,9 @@ ORDER BY replaced_database_logins.id;
 -- name: GetReplacedDatabasePassword :one
 SELECT password FROM replaced_database_logins WHERE connection_id = +? AND login = +?;
 
+-- name: SetConnectionLimit :exec
+UPDATE database_connections SET connection_limit = ? WHERE id = +?;
+
 -- name: ForgetOldDatabaseLogin :execrows
 UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = sqlc.arg(login);
 

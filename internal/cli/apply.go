@@ -73,7 +73,11 @@ func (g *globals) applyFile(ctx context.Context, f targetFlags, path string, o a
 				if o.prune {
 					prune = " --prune"
 				}
-				g.io.Progressf("Stage %s with `dock apply %s%s`; nothing goes live until `dock apply -e <environment>`.", plural(n, "change"), path, prune)
+				later := "nothing goes live"
+				if len(connections(plan)) > 0 {
+					later = "that connects the shared databases, and nothing else goes live"
+				}
+				g.io.Progressf("Stage %s with `dock apply %s%s`; %s until `dock apply -e <environment>`.", plural(n, "change"), path, prune, later)
 			}
 			return nil
 		})
@@ -119,10 +123,13 @@ func (g *globals) applyFile(ctx context.Context, f targetFlags, path string, o a
 		}
 	}
 	req.Deploy = true
+	// They are made already, and no change any more.
+	connected := connections(res.Plan)
 	res, err = send[apitypes.ApplyResult](ctx, s, http.MethodPost, base+"/apply", req)
 	if err != nil {
 		return err
 	}
+	res.Plan.Changes = append(connected, res.Plan.Changes...)
 	if !g.io.JSON {
 		printPlan(g, res.Plan)
 	}
@@ -206,7 +213,7 @@ func planWhat(c apitypes.PlanChange) string {
 		return string(c.Kind)
 	default:
 	}
-	return string(c.Kind) + " " + c.Name
+	return strings.ReplaceAll(string(c.Kind), "_", " ") + " " + c.Name
 }
 
 func planDetail(c apitypes.PlanChange) string {
@@ -298,4 +305,10 @@ plan lists the missing ones with the command that sets them.`,
 	cmd.Flags().BoolVar(&prune, "prune", false, "with FILE: also remove what the file doesn't mention (never volumes or environments)")
 	cmd.Flags().BoolVar(&deploy, "deploy", false, "with FILE: apply the staged changes afterwards")
 	return cmd
+}
+
+// connections are what a plan changes about shared databases, which happens
+// at once.
+func connections(p apitypes.ApplyPlan) []apitypes.PlanChange {
+	return slices.DeleteFunc(slices.Clone(p.Changes), func(ch apitypes.PlanChange) bool { return ch.Kind != apitypes.PlanSharedDatabase })
 }

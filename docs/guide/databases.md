@@ -162,6 +162,16 @@ rest.
   connect projects. Then the variables that use it aren't copied, and Dock
   says which and why.
 
+A [project file](../project-file.md) names the shared databases an
+environment uses, without their passwords, so applying it to a new project
+connects that too:
+
+```toml
+[[environments]]
+name = "production"
+shared_databases = [{ name = "main" }, { name = "ledger", database = "main", data = "ledger", access = "read" }]
+```
+
 Its daily backup holds every database in the server, with who owns each,
 and restores into a new service beside it, as [any
 other](restore.md#restore); the projects stay connected to the one they

@@ -166,7 +166,7 @@ func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 		})
 
 	mcpkit.AddTool(s, "apply_project_file", "Stage a project file",
-		"Stage a project file's changes; deploy also applies them. Creates missing projects and environments. Secret values go in values.",
+		"Stage a project file's changes; deploy also applies them. Shared databases connect at once, staged or not. Creates missing projects and environments. Secret values go in values.",
 		mcpkit.Mutating, func(ctx context.Context, c *call, in struct {
 			ProjectInput
 			File        string                   `json:"file"`

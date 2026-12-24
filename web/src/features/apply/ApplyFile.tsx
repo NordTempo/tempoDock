@@ -51,6 +51,9 @@ export default function ApplyFile({
 
   const staged = stage.data;
   const shown = staged?.plan ?? plan.data;
+  const connects = (shown?.changes ?? []).some(
+    (c) => c.kind === "shared_database",
+  );
 
   return (
     <Dialog title={`Apply a project file to ${project}`} onClose={onClose} wide>
@@ -133,7 +136,9 @@ export default function ApplyFile({
               </p>
             ))}
             <p className="text-mut">
-              Nothing goes live until an environment's changes are applied.
+              {connects
+                ? "Shared databases are connected. Nothing else goes live until an environment's changes are applied."
+                : "Nothing goes live until an environment's changes are applied."}
             </p>
           </div>
         )}
@@ -146,7 +151,9 @@ export default function ApplyFile({
             plan.data &&
             !staged && (
               <span className="text-mut">
-                Staged changes go live when you apply them.
+                {connects
+                  ? "Shared databases connect when you stage. The rest goes live when you apply it."
+                  : "Staged changes go live when you apply them."}
               </span>
             )
           }

@@ -545,7 +545,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	var pv store.Preview
 	gitSvcs := map[string]bool{}
 	var conns []store.GitConnection
-	var connected []copiedConnection
+	var connected []madeConnection
 	t := now()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		e, err := c.createEnv(ctx, q, p, newEnv{name: name, kind: apitypes.KindNonProduction, preview: true})
@@ -620,7 +620,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		Generated: clone.Generated, Skipped: clone.Skipped, SourceKind: apitypes.EnvironmentKind(base.env.Kind),
 	}))
 	c.audit(ctx, a, "preview.create", &p, &dst.env, dst.String(), summary)
-	c.openCopied(ctx, a, dst, connected)
+	c.followConnections(ctx, a, dst, connected)
 
 	c.previewDomains(ctx, a, base, dst)
 	var copied []string
