@@ -17,8 +17,8 @@ still sent a project's new environments elsewhere.
 | A drain | Each environment goes to another of its servers with room: one the project already runs on, or else the one using the smallest share of its memory |
 | Choosing a drain's targets | Per environment, or for all of a project's. The same rule applies to the server named |
 | No other server for one | A problem in the plan, which then doesn't start |
-| "Any server", or an environment the organization took off its list | Placed by kind, as before |
-| Pins | Can't be made anymore. The ones there are keep saying where a project's new environments go until an operator ends them; what they put on a server stays |
+| "Any server", or an environment the organization took off its list | Any server that accepts its kind, as before. Drains prefer one the project already runs on here too |
+| Pins | Can't be made anymore. The ones there are keep saying where a project's new environments go until an operator ends them, or moves one of those environments off the pinned server. What they put on a server stays |
 
 ## Consequences
 

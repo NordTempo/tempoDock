@@ -148,3 +148,34 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 }
+
+// An environment that comes to a draining server and may run on no other
+// pauses the drain, which can leave it there or look again.
+func TestDrainArrivalWithNowhereToGo(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	p.runsOn("qa", "homelab")
+	p.mustEnv("shop", "qa", "", "homelab")
+	p.setServer("shop", "qa", "cp")
+	p.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
+	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	p.waitDrain("homelab")
+	p.setServer("shop", "qa", "homelab")
+	resume := func(skip bool) apitypes.ServerDrain {
+		t.Helper()
+		if _, err := p.c.ResumeServerDrain(p.ctx, testSystem, "homelab", apitypes.ResumeDrainRequest{Skip: skip}); err != nil {
+			t.Fatal(err)
+		}
+		return p.waitDrain("homelab")
+	}
+	for _, skip := range []bool{true, false} { // staging is skipped, then qa tried again
+		d := resume(skip)
+		if d.Status != apitypes.DrainPaused || len(d.Items) != 2 || d.Items[1].Status != apitypes.DrainFailed || d.Items[1].To != "" || !strings.Contains(d.Error, "runs qa on") {
+			t.Fatalf("drain = %+v", d)
+		}
+	}
+	if d := resume(true); d.Status != apitypes.DrainSucceeded || d.Items[1].Status != apitypes.DrainSkipped {
+		t.Fatalf("drain = %+v", d)
+	}
+}

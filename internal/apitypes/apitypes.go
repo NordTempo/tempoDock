@@ -1074,7 +1074,7 @@ type Server struct {
 	AcceptsProduction    bool `json:"accepts_production"`
 	AcceptsNonProduction bool `json:"accepts_non_production"`
 	// DisabledForPlacement stops new automatic placements; what is
-	// already here stays, and admins can still pin projects here.
+	// already here stays.
 	DisabledForPlacement bool `json:"disabled_for_placement"`
 	// AllOrgs: every organization may use the server, otherwise only the
 	// ones in Orgs.

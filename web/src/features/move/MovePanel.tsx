@@ -104,11 +104,17 @@ function ServerRow({
         <span className="font-mono">{server}</span>
         {servers.length === 0 ? (
           <span className="text-mut">
-            No other server to move to: the{" "}
-            <Link to="/$org/settings/environments" params={{ org }}>
-              organization's environments
-            </Link>{" "}
-            say where {runsAs} runs.
+            No other server to move to.
+            {runs && !runs.any_server && (
+              <>
+                {" "}
+                The{" "}
+                <Link to="/$org/settings/environments" params={{ org }}>
+                  organization's environments
+                </Link>{" "}
+                say where {runsAs} runs.
+              </>
+            )}
           </span>
         ) : (
           <>

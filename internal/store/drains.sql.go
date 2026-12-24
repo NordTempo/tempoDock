@@ -139,6 +139,20 @@ func (q *Queries) DeleteIdlePathForwards(ctx context.Context, serverID int64) (i
 	return result.RowsAffected()
 }
 
+const deleteServerDrainItem = `-- name: DeleteServerDrainItem :exec
+DELETE FROM server_drain_items WHERE drain_id = +? AND environment_id = +?
+`
+
+type DeleteServerDrainItemParams struct {
+	DrainID       int64
+	EnvironmentID int64
+}
+
+func (q *Queries) DeleteServerDrainItem(ctx context.Context, arg DeleteServerDrainItemParams) error {
+	_, err := q.db.ExecContext(ctx, deleteServerDrainItem, arg.DrainID, arg.EnvironmentID)
+	return err
+}
+
 const deleteServerDrainItems = `-- name: DeleteServerDrainItems :exec
 
 DELETE FROM server_drain_items

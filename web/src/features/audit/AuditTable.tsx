@@ -326,6 +326,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "project.delete": ["delete project", "deleted project"],
   "project.pin": ["pin project", "pinned the environments of"],
   "project.rename": ["rename project", "renamed a project to"],
+  "project.unpin": ["unpin project", "unpinned the environments of"],
   "reconcile.drift": ["fix drift", "fixed drift in"],
   "registry.migrate": ["move registry", "started moving the"],
   "registry.migrate_failed": ["registry move failed", "failed to move the"],

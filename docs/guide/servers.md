@@ -72,7 +72,8 @@ new environment comes before the list.
 
 Projects could be pinned to a server before. Those pins still say where a
 project's new environments of a kind go, until an operator ends them in
-the project's settings or with `dock project unpin shop --kind production`.
+the project's settings or with `dock project unpin shop --kind production`,
+or moves such an environment to another server.
 
 Every organization may use every server until an operator says which may,
 on the server's page under Organizations or from the CLI:

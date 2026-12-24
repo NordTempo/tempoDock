@@ -677,8 +677,10 @@ the server stays there.`,
 			if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, t.projectPath()+"/placements/"+string(k), nil); err != nil {
 				return err
 			}
-			g.io.Successf("Unpinned %s environments of %s", kindWords(k), t.Project)
-			return nil
+			return g.io.Print(map[string]string{"unpinned": t.Project, "kind": string(k)}, func() error {
+				g.io.Successf("Unpinned %s environments of %s", kindWords(k), t.Project)
+				return nil
+			})
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production")

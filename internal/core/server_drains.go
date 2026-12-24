@@ -247,16 +247,20 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 	}
 	kind := apitypes.EnvironmentKind(e.Kind)
 	l, err := pickNear(envs, kind, withRoom(open, mem))
-	switch {
-	case err == nil:
-		return l.server, nil
-	case !on.any:
-		return store.Server{}, conflict("no other server organization %s runs %s on can take it now: one that is online, takes %s environments and keeps a fifth of its memory free with the %s this one needs; an admin of the organization can add one (`dock org environment set %s --server <name>`, with a --server for each other one to keep)",
-			e.OrgSlug, on.name, kindWords(kind), humanBytes(mem), on.name)
-	default:
-		return store.Server{}, conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
-			kindWords(kind), e.OrgSlug, humanBytes(mem), kindWords(kind), e.OrgSlug)
+	if err != nil {
+		return store.Server{}, noDrainTarget(e, on, mem)
 	}
+	return l.server, nil
+}
+
+func noDrainTarget(e store.ListDrainableEnvironmentsRow, on runsOn, mem int64) error {
+	kind := kindWords(apitypes.EnvironmentKind(e.Kind))
+	if on.any {
+		return conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
+			kind, e.OrgSlug, humanBytes(mem), kind, e.OrgSlug)
+	}
+	return conflict("no other server organization %s runs %s on can take it now: one that is online, takes %s environments and keeps a fifth of its memory free with the %s this one needs; an admin of the organization can add one (`dock org environment set %s --server <name>`, with a --server for each other one to keep)",
+		e.OrgSlug, on.name, kind, humanBytes(mem), on.name)
 }
 
 // checkDrainItem checks everything about a drain's move but the memory it
@@ -340,6 +344,13 @@ func (c *Core) ResumeServerDrain(ctx context.Context, a Actor, name string, req 
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		for _, it := range items {
 			if it.ServerDrainItem.Status != string(apitypes.DrainFailed) {
+				continue
+			}
+			if !req.Skip && it.ServerDrainItem.ToServerID == d.ServerID {
+				// It had nowhere to go: the drain picks a server again.
+				if err := q.DeleteServerDrainItem(ctx, store.DeleteServerDrainItemParams{DrainID: d.ID, EnvironmentID: it.ServerDrainItem.EnvironmentID}); err != nil {
+					return err
+				}
 				continue
 			}
 			st, why := apitypes.DrainWaiting, ""
@@ -527,7 +538,7 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 				}
 			}
 		}
-		_, open, err := c.drainServers(ctx, e, loads)
+		on, open, err := c.drainServers(ctx, e, loads)
 		if err != nil {
 			return added, err
 		}
@@ -546,14 +557,18 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		if err != nil {
 			l, err = pickNear(others, kind, open)
 		}
+		to := l.server.ID
 		if err != nil {
-			return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
-				fmt.Sprintf("%s/%s came to the server while it drained, and no other server can take it: %v", e.ProjectName, e.Name, err))
+			to = d.ServerID // nowhere to go: ResumeServerDrain looks again
 		}
 		if err := c.store.AddServerDrainItem(ctx, store.AddServerDrainItemParams{
-			DrainID: d.ID, EnvironmentID: e.ID, ToServerID: l.server.ID, Position: int64(len(items)),
+			DrainID: d.ID, EnvironmentID: e.ID, ToServerID: to, Position: int64(len(items)),
 		}); err != nil {
 			return added, err
+		}
+		if to == d.ServerID {
+			return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
+				fmt.Sprintf("%s/%s came to the server while it drained: %v", e.ProjectName, e.Name, noDrainTarget(e, on, need)))
 		}
 		items = append(items, store.ListServerDrainItemsRow{ServerDrainItem: store.ServerDrainItem{EnvironmentID: e.ID}})
 		added = true
@@ -683,6 +698,9 @@ func (c *Core) serverDrain(ctx context.Context, d store.ServerDrain) (apitypes.S
 		it := apitypes.DrainItem{
 			Project: r.ProjectName, Environment: r.EnvironmentName, To: r.ToServerName,
 			Status: apitypes.DrainItemStatus(r.ServerDrainItem.Status), Error: r.ServerDrainItem.Error,
+		}
+		if r.ServerDrainItem.ToServerID == d.ServerID {
+			it.To = ""
 		}
 		if org, err := c.store.GetOrg(ctx, r.OrgID); err == nil {
 			it.Org = org.Slug

@@ -36,6 +36,9 @@ UPDATE server_drains SET status = ?, error = ?, finished_at = ? WHERE id = +?;
 -- name: SetServerDrainItem :exec
 UPDATE server_drain_items SET status = ?, move_id = ?, error = ? WHERE drain_id = +? AND environment_id = +?;
 
+-- name: DeleteServerDrainItem :exec
+DELETE FROM server_drain_items WHERE drain_id = +? AND environment_id = +?;
+
 -- name: SetServerDrainItemTarget :exec
 UPDATE server_drain_items SET to_server_id = ? WHERE drain_id = +? AND environment_id = +?;
 
