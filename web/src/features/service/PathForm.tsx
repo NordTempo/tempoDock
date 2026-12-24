@@ -18,8 +18,8 @@ import { goesTo, normalizePath, pathAbove, same, toName } from "./paths";
  * Adds a path to a domain, or changes one (`path`): which service gets it
  * and whether that sees the path itself. That is a service of the domain's
  * environment, or of another project on the same server you can deploy to.
- * `to` keeps the service as it is, for the page of the one that gets it. A path that goes to another
- * service is moved, which the button says.
+ * `to` keeps the service as it is, for the page of the one that gets it.
+ * A path that goes to another service is moved, which the button says.
  */
 export function PathForm({
   env,

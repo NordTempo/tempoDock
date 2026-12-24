@@ -24,9 +24,9 @@ import {
  * shop.example.com/api) in the environment or another project: your own
  * (you create its DNS record), or from a zone connected to Dock, whose
  * records Dock creates: through the server's tunnel in a Cloudflare zone
- * (ADR 0036), A/AAAA records to its addresses in another provider's. The zone choice only shows once a zone is
- * connected. onAdded gets the new domain once it is added, onAddedPath
- * the path.
+ * (ADR 0036), A/AAAA records to its addresses in another provider's. The
+ * zone choice only shows once a zone is connected. onAdded gets the new
+ * domain once it is added, onAddedPath the path.
  */
 export default function AddDomainDialog({
   serviceRef: ref,

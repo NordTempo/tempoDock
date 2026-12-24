@@ -132,10 +132,15 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 // from another project, which staged changes don't.
 func (c *Core) sendPath(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPathRequest, takeOther bool) (apitypes.PathChange, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "adding a domain")
-	// The domain's project is asked first: an approval here is no use when
-	// it says no.
-	asks, waits := errors.AsType[*LockedError](err)
-	if err != nil && !waits {
+	if _, locked := errors.AsType[*LockedError](err); locked {
+		// An approval here is no use when the domain's project says no.
+		if owner, d, err := c.pathDomain(ctx, ss, req.Hostname); err == nil {
+			if err := c.pathAllowed(a, ss, owner, d); CodeOf(err) == apitypes.CodeForbidden {
+				return apitypes.PathChange{}, err
+			}
+		}
+	}
+	if err != nil {
 		return apitypes.PathChange{}, err
 	}
 	if ss.svc.ArchivedAt != nil {
@@ -151,9 +156,6 @@ func (c *Core) sendPath(ctx context.Context, a Actor, ref ServiceRef, req apityp
 	}
 	if err != nil {
 		return apitypes.PathChange{}, err
-	}
-	if waits {
-		return apitypes.PathChange{}, asks
 	}
 	forwards, err := c.store.ListServiceForwards(ctx, owner.svc.ID)
 	if err != nil {
