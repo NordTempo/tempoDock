@@ -239,12 +239,44 @@ const (
 	pgRolesFile = "/tmp/dock-roles.sql"
 
 	pgHeadFile = "/tmp/dock-pg-head"
+
+	pgLocksFile = "/tmp/dock-locks"
+
+	pgGaveUpFile = "/tmp/dock-gave-up"
 )
 
 const pgRoles = `pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > ` + pgRolesFile + `
 `
 
 const pgStream = `printf "` + PostgresMagic + ` %012d\n" "$(wc -c < ` + pgRolesFile + `)" && cat ` + pgRolesFile + ` && exec pg_dump -Fc`
+
+// pgLockWatch ends a backup's session, which fails the backup, once it has
+// done nothing but wait for locks for 30 minutes: a transaction somebody
+// left open would keep it, and the backups after it, waiting for good. How
+// long the dump or its upload takes doesn't count. It asks over one
+// connection of its own, open from the start, as what waits for the same
+// lock may take all the others. Each round reads the answer to the last.
+const pgLockWatch = `export PGAPPNAME=dock-backup
+: > ` + pgLocksFile + `
+(
+  since= limit=1800
+  while sleep 10; do
+    waiting="$(cat ` + pgLocksFile + `)"
+    : > ` + pgLocksFile + `
+    echo "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
+    if [ "${waiting:-0}" = 0 ]; then since=; continue; fi
+    since="${since:-$(date +%s)}"
+    [ "$(($(date +%s) - since))" -ge "$limit" ] || continue
+    touch ` + pgGaveUpFile + `
+    echo "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
+  done
+) | PGAPPNAME=dock-lock-watch psql -XAtq >> ` + pgLocksFile + ` &
+WATCH=$!
+trap 'if [ $? != 0 ] && [ -f ` + pgGaveUpFile + ` ]; then
+  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: a transaction in the database holds it. dock db sessions shows which; end it and back up again" >&2
+fi
+kill "$WATCH" 2>/dev/null || true' EXIT
+`
 
 const pgUnpack = `{
   dd bs=1 count=21 of=` + pgHeadFile + ` 2>/dev/null
@@ -839,7 +871,7 @@ func BackupScript(kind apitypes.BackupKind) (string, error) {
 	switch kind {
 	case apitypes.BackupPostgres:
 
-		run = pgRoles + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(PostgresFile, "/") + ` --stdin-from-command -- sh -c '` + pgStream + `' sh
+		run = pgLockWatch + pgRoles + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(PostgresFile, "/") + ` --stdin-from-command -- sh -c '` + pgStream + `' sh
 rm -f ` + pgRolesFile + `
 `
 	case apitypes.BackupRedis:
