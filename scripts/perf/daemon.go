@@ -349,7 +349,7 @@ func (d *daemon) anon() (int64, error) {
 	return kb << 10, err
 }
 
-const idleStarts = 3
+const idleStarts = 7
 
 func medianOf(readings []int64) (int64, string) {
 	sorted := slices.Sorted(slices.Values(readings))

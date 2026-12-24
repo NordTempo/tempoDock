@@ -811,7 +811,11 @@ func register(api API, op Operation, inputType, outputType reflect.Type, call fu
 	if outputType.Kind() != reflect.Struct {
 		panic("output must be a struct")
 	}
-	outHeaders, outStatusIndex, outBodyIndex, outBodyFunc := processOutputType(outputType, &op, registry)
+	outRegistry := registry
+	if getConfig[Config](api).NoResponseDocs {
+		outRegistry = nil
+	}
+	outHeaders, outStatusIndex, outBodyIndex, outBodyFunc := processOutputType(outputType, &op, outRegistry)
 
 	if len(op.Errors) > 0 {
 		if len(inputParams.Paths) > 0 || hasInputBody {
@@ -819,7 +823,11 @@ func register(api API, op Operation, inputType, outputType reflect.Type, call fu
 		}
 		op.Errors = append(op.Errors, http.StatusInternalServerError)
 	}
-	defineErrors(&op, registry)
+	if outRegistry != nil {
+		defineErrors(&op, registry)
+	} else {
+		op.Responses = nil
+	}
 
 	if documenter, ok := api.(OperationDocumenter); ok {
 		// Enables customization of OpenAPI documentation behavior for operations.
@@ -1649,7 +1657,7 @@ func setRequestBodyRequired(rb *RequestBody) {
 }
 
 // processOutputType validates the output type, extracts possible responses and
-// defines them on the operation op.
+// defines them on the operation op, with their schemas unless registry is nil.
 func processOutputType(outputType reflect.Type, op *Operation, registry Registry) (*findResult[*headerInfo], int, int, bool) {
 	outStatusIndex := -1
 	if f, ok := outputType.FieldByName("Status"); ok {
@@ -1686,7 +1694,7 @@ func processOutputType(outputType reflect.Type, op *Operation, registry Registry
 		if op.Responses[statusStr].Headers == nil {
 			op.Responses[statusStr].Headers = map[string]*Param{}
 		}
-		if !outBodyFunc {
+		if !outBodyFunc && registry != nil {
 			hint := getHint(outputType, f.Name, op.OperationID+"Response")
 			if nameHint := f.Tag.Get("nameHint"); nameHint != "" {
 				hint = nameHint
@@ -1742,7 +1750,7 @@ func processOutputType(outputType reflect.Type, op *Operation, registry Registry
 
 			currentType = field.Type
 		}
-		if hidden {
+		if hidden || registry == nil {
 			continue
 		}
 

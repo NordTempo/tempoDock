@@ -20,13 +20,11 @@ against main's) names it in its description with the reason.
 
 ## Budgets
 
-Checked by `make perf` ([scripts/perf](../scripts/perf)). Product targets are
-in [experience](experience.md#performance-targets); the budgets keep
-headroom below them, except idle memory: its budget (32 MB) is measured
-with Dock Analytics on and sits above the 30 MB target. Dock is
-measured with `GOMAXPROCS=4`, a small server, so a runner's core count
-doesn't move its memory. The daemon is measured with analytics turned
-on.
+Checked by `make perf` ([scripts/perf](../scripts/perf)). Product
+targets are in [experience](experience.md#performance-targets); the
+budgets keep headroom below them. Dock is measured with `GOMAXPROCS=4`,
+a small server, so a runner's core count doesn't move its memory. The
+daemon is measured with analytics turned on.
 
 "Measured" is CI's `perf-artifacts` job on `main` at 226b1597
 (2026-11-10), a shared 2-CPU runner: timings there are slower and noisier
@@ -34,10 +32,10 @@ than on a quiet machine.
 
 | What | Budget | Measured |
 |---|---|---|
-| Daemon idle memory | ≤ 32 MB anonymous RSS, the median of three starts | 29.4 MB (2026-11-12, #285: 27.4, 29.4, 29.4) |
+| Daemon idle memory | ≤ 27 MB anonymous RSS, the median of seven starts | 24.4 MB (2026-12-24, dev VM: 23.6 to 25.1) |
 | Daemon idle CPU | ≤ 2 clock ticks in 30 s | 0 |
 | Daemon idle wake-ups | ≤ 0.2/s, plus 0.2/s per open SSE stream | 0.00/s; 0.60/s with 20 streams |
-| Daemon memory with SSE clients | ≤ 32 MB plus 0.15 MB per stream (34.9 MB with 20) | 29.4 MB with 20 streams |
+| Daemon memory with SSE clients | ≤ 27 MB plus 0.15 MB per stream (29.9 MB with 20) | 25.9 MB with 20 streams (same run) |
 | CLI start-up (`dock context list`, `dock --help`) | ≤ 20 ms median (target 50) | 10.5 ms, 11.4 ms |
 | API read p95, 8 concurrent clients, seeded (60-service project) | ≤ 20 ms | 0.35-8.2 ms (the project overview is the slowest); with a staged change, overview 8.2 ms and changes 4.5 ms |
 | UI initial JS (entry + modulepreloads, gzip) | ≤ 200 KB | 168.9 KB (24 files) |
@@ -73,16 +71,21 @@ Caddy, cloudflared and the stores run under systemd or Docker. A reading
 past the budget with `AnonHugePages` above 0 in `/proc/<pid>/smaps_rollup`
 means that start-over didn't happen.
 
-The idle reading is the median of three daemons started side by side
+The idle reading is the median of seven daemons started side by side
 (`idleStarts`). Without huge pages one daemon's RssAnon is flat through
-its window and through a forced GC; what is left between starts (about
-1 MB) is what start-up left in SQLite's C heap (each pool connection's
-schema copy, page cache and prepared statements), which modernc never
-gives back. The budget keeps 2 MB above main's typical median; raise it
-(and say why) only after main has failed it on several runs. Of the
-rest, the Go heap is about 15 MB of spans for a 10 MB live heap, mostly
-Huma's schemas of the API types (validation needs them) and compiled
-regexps, and the Go runtime's own metadata is about 6 MB.
+its window and through a forced GC; what is left between starts (up to 2
+MB, which the median of seven brings down to about 0.25 MB) is what
+start-up left in SQLite's C heap (each pool connection's schema copy,
+page cache and prepared statements), which modernc never gives back. The
+budget keeps about 2 MB above main's typical median, so a reading past
+it is growth, not noise: find what grew before raising it (and say why).
+
+The API's schemas are the part of the Go heap that grows with every
+operation. The daemon keeps those of requests, which validation needs,
+and of its few streams. What the other operations respond with (another
+7 MB of RSS) is read by the OpenAPI document alone, so the daemon builds
+that the first time somebody asks for it. It keeps the document from then
+on, at about 60 MB in all.
 
 ### Dock Analytics' store
 
