@@ -28,7 +28,7 @@ const measuredProcs = "GOMAXPROCS=4"
 const (
 	cliBudget = 20 * time.Millisecond
 
-	idleAnonBudget      = 32 << 20
+	idleAnonBudget      = 27 << 20
 	sseClientAnonBudget = 150 << 10
 	idleTicksBudget     = 2
 

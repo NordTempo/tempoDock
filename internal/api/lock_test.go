@@ -35,7 +35,7 @@ type envOp struct {
 // that change environments are listed at the end.
 func envOps(t *testing.T) []envOp {
 	t.Helper()
-	a := newAPI(http.NewServeMux(), &Server{})
+	a := newAPI(http.NewServeMux(), &Server{}, false)
 	reg := a.OpenAPI().Components.Schemas
 	params := regexp.MustCompile(`\{([a-z_]+)\}`)
 	var ops []envOp

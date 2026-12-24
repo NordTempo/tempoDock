@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -71,7 +72,15 @@ func New(c *core.Core, opts Options) http.Handler {
 	}
 	mux := http.NewServeMux()
 	s := &Server{core: c, opts: opts, replays: map[string]func(context.Context, core.Actor, json.RawMessage) (json.RawMessage, error){}}
-	newAPI(mux, s)
+	newAPI(mux, s, false)
+	documented := sync.OnceValue(func() http.Handler {
+		m := http.NewServeMux()
+		newAPI(m, &Server{}, true)
+		return m
+	})
+	for _, p := range []string{"/openapi.json", "/openapi.yaml", "/openapi-3.0.json", "/openapi-3.0.yaml", "/schemas/{schema}"} {
+		mux.HandleFunc("GET "+Prefix+p, func(w http.ResponseWriter, r *http.Request) { documented().ServeHTTP(w, r) })
+	}
 	c.SetReplayer("api", s.replay)
 	// The MCP endpoint (ADR 0017) speaks JSON-RPC, not REST, so it sits
 	// next to the Huma API rather than in its OpenAPI spec.
@@ -93,18 +102,22 @@ func mcpHandler(c *core.Core, opts Options) http.Handler {
 
 // Spec returns the OpenAPI document (JSON) without a running daemon.
 func Spec() ([]byte, error) {
-	a := newAPI(http.NewServeMux(), &Server{})
+	a := newAPI(http.NewServeMux(), &Server{}, true)
 	return json.MarshalIndent(a.OpenAPI(), "", "  ")
 }
 
-func newAPI(mux *http.ServeMux, s *Server) huma.API {
+// newAPI registers every operation on mux. With docs it also describes what
+// they respond with, about 7 MB of RSS, and serves the OpenAPI document.
+func newAPI(mux *http.ServeMux, s *Server, docs bool) huma.API {
 	cfg := huma.DefaultConfig("Tempo Dock", version.Version)
 	cfg.Info.Description = "The Tempo Dock API. The CLI and web UI are thin clients of it."
-	cfg.OpenAPIPath = Prefix + "/openapi"
+	cfg.OpenAPIPath, cfg.SchemasPath = "", ""
+	cfg.NoResponseDocs = !docs
+	if docs {
+		cfg.OpenAPIPath, cfg.SchemasPath = Prefix+"/openapi", Prefix+"/schemas"
+	}
 
 	cfg.DocsPath = ""
-	cfg.SchemasPath = Prefix + "/schemas"
-
 	cfg.CreateHooks = nil
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"bearer":  {Type: "http", Scheme: "bearer", Description: "API token (dock_...)"},
@@ -175,7 +188,9 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerJobs(s, a)
 	registerStatusPages(s, a)
 	registerIncidents(s, a)
-	shareErrorResponses(a.OpenAPI())
+	if docs {
+		shareErrorResponses(a.OpenAPI())
+	}
 	return a
 }
 

@@ -249,6 +249,11 @@ type Config struct {
 	// should be rejected during validation.
 	RejectUnknownQueryParameters bool
 
+	// NoResponseDocs leaves what operations respond with (schemas, headers
+	// and errors) out of the OpenAPI document. Only the document uses it: an
+	// API that doesn't serve one saves the memory.
+	NoResponseDocs bool
+
 	// Transformers are a way to modify a response body before it is serialized.
 	Transformers []Transformer
 

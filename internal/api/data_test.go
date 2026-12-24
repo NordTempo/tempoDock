@@ -52,7 +52,7 @@ func (f *fakeData) CreateDataChangeset(_ context.Context, _ core.Actor, _ core.S
 // auth still goes through the real core.
 func (f *fixture) withData(fd *fakeData) {
 	mux := http.NewServeMux()
-	newAPI(mux, &Server{core: f.core, opts: Options{Logger: slog.New(slog.DiscardHandler)}, data: fd})
+	newAPI(mux, &Server{core: f.core, opts: Options{Logger: slog.New(slog.DiscardHandler)}, data: fd}, false)
 	srv := httptest.NewServer(guard(mux))
 	f.t.Cleanup(srv.Close)
 	f.srv = srv

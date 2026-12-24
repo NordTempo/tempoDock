@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -133,5 +135,37 @@ func TestNoDocsPage(t *testing.T) {
 		if resp.StatusCode != want {
 			t.Errorf("GET %s: %d, want %d", path, resp.StatusCode, want)
 		}
+	}
+}
+
+// The daemon's own API leaves response schemas out, so the document it
+// serves must still be the whole one.
+func TestServedSpecIsComplete(t *testing.T) {
+	f := newFixture(t)
+	get := func(path string) []byte {
+		resp, err := http.Get(f.srv.URL + "/api/v1/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK || len(body) == 0 {
+			t.Fatalf("GET %s: %d, %d bytes, %v", path, resp.StatusCode, len(body), err)
+		}
+		return body
+	}
+	want, err := Spec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := bytes.TrimSpace(get("openapi.json")); !bytes.Equal(got, compact.Bytes()) {
+		t.Errorf("openapi.json (%d bytes) is not the spec dock openapi writes (%d bytes)", len(got), compact.Len())
+	}
+	for _, path := range []string{"openapi.yaml", "openapi-3.0.json", "openapi-3.0.yaml", "schemas/Release.json"} {
+		get(path)
 	}
 }
