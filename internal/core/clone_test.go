@@ -225,8 +225,7 @@ func TestOnlyReferences(t *testing.T) {
 }
 
 // A clone into a new kind goes to an eligible server for that kind and
-// becomes the project's placement for it; a clone of a placed kind
-// follows the project; with no eligible server nothing is created.
+// the project's next ones follow it; with no eligible server nothing is created.
 func TestClonePlacement(t *testing.T) {
 	p := newPool(t,
 		poolServer{"cp", true, false, 8},
@@ -236,7 +235,8 @@ func TestClonePlacement(t *testing.T) {
 	)
 	cpName := p.c.localName()
 	p.project("shop")
-	p.define("dev", "prod-eu")
+	p.define("dev")
+	p.runsOn("prod-eu", cpName, "vps2")
 	p.createService("production", "web", apitypes.CreateServiceRequest{Image: "web:1"})
 	prod := EnvRef{"shop", "production"}
 	clone := func(name string, kind apitypes.EnvironmentKind) (apitypes.CloneResult, error) {
@@ -269,14 +269,11 @@ func TestClonePlacement(t *testing.T) {
 	p.setOffline("homelab", true)
 	p.setOffline("lab2", true)
 	_, err = p.c.CloneEnvironment(p.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.CloneEnvironmentRequest{Name: "staging"})
-	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "2 servers offline") {
+	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "no server of environment staging is online") {
 		t.Fatalf("clone with no eligible server: %v", err)
 	}
 	if envs, _ := p.c.ListEnvironments(p.ctx, testSystem, "blog"); len(envs) != 1 {
 		t.Fatalf("blog environments = %+v", envs)
-	}
-	if pls, _ := p.c.ListPlacements(p.ctx, testSystem, "blog"); len(pls) != 1 {
-		t.Fatalf("blog placements = %+v", pls)
 	}
 }
 
@@ -339,7 +336,7 @@ func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
 func TestCloneDeploy(t *testing.T) {
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
-	p.define("prod-eu")
+	p.runsOn("prod-eu", p.c.localName())
 	staging := EnvRef{"shop", "staging"}
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	db := p.createService("staging", "db", apitypes.CreateServiceRequest{})

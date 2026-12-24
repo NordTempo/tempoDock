@@ -128,16 +128,10 @@ export function NewOrgEnvironments({
                   {(ticks) => (
                     <ServerTicks
                       {...ticks}
-                      servers={servers
-                        .filter((s) =>
-                          row.name === "production"
-                            ? s.accepts_production
-                            : s.accepts_non_production,
-                        )
-                        .map((s) => ({
-                          name: s.name,
-                          online: s.status === "online",
-                        }))}
+                      servers={servers.map((s) => ({
+                        name: s.name,
+                        online: s.status === "online",
+                      }))}
                     />
                   )}
                 </RunsOnPicker>

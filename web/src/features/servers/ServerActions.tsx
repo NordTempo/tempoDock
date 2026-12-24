@@ -4,9 +4,12 @@ import {
   useRevokeServer,
   useRotateServerKey,
 } from "../../data/mutations";
+import { useServers } from "../../data/queries";
 import type { Server } from "../../data/types";
 import { plural } from "../../ui/format";
 import { Confirm } from "../../ui/kit";
+import { NoServerLeft } from "./RunsHere";
+import { onlyHere } from "./runs";
 
 /** What the server page's `···` asks before doing. */
 export type ServerAsk = "rotate" | "revoke" | "remove";
@@ -30,6 +33,7 @@ export function ServerActions({
   const rotate = useRotateServerKey();
   const revoke = useRevokeServer();
   const remove = useRemoveServer();
+  const servers = useServers();
   const navigate = useNavigate();
   const envs = s.environments ? plural(s.environments, "environment") : "";
   const joining = s.status === "joining";
@@ -125,6 +129,7 @@ export function ServerActions({
                 Its key and statistics are deleted. To use the machine again,
                 add it as a new server.
               </span>
+              <NoServerLeft lines={onlyHere(s, servers)} />
             </>
           )}
         </Confirm>

@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useUpdateServer } from "../../data/mutations";
-import { useIsOperator } from "../../data/queries";
+import { useIsOperator, useServers } from "../../data/queries";
 import type { Server } from "../../data/types";
 import { Button, Check, Confirm, ErrorText } from "../../ui/kit";
 import { consoleOrgsQuery } from "../orgs/data";
+import { NoServerLeft } from "./RunsHere";
+import { onlyHere } from "./runs";
 
 /** The Organizations row in a few words: who may use the server. */
 export const serverOrgsSummary = ({ all_orgs, orgs }: Server) =>
@@ -20,6 +22,7 @@ const and = new Intl.ListFormat("en");
 export function ServerOrgs({ server }: { server: Server }) {
   const { name } = server;
   const operator = useIsOperator();
+  const servers = useServers();
   const { data: orgs, error } = useQuery(consoleOrgsQuery());
   const update = useUpdateServer();
   const [draft, setDraft] = useState<string[] | "all">();
@@ -98,10 +101,13 @@ export function ServerOrgs({ server }: { server: Server }) {
           onConfirm={save}
           onCancel={() => setAsking(false)}
         >
-          What runs there stays. Nothing new of theirs goes there, their
-          environments no longer list it, and projects pinned to it are
-          unpinned. An environment left with no server takes no new ones until
-          an admin picks another.
+          What runs there stays. Nothing new of theirs goes there, and their
+          environments no longer list it.
+          <NoServerLeft
+            lines={onlyHere(server, servers, (slug) =>
+              lost.some((o) => o.slug === slug),
+            )}
+          />
         </Confirm>
       )}
     </div>

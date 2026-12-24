@@ -221,7 +221,7 @@ func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
 		t.Fatalf("old server = %+v, %v", srv.Server, err)
 	}
 	// It joins again under its name.
-	if _, err := h.c.AddServer(h.ctx, testSystem, apitypes.AddServerRequest{Name: old.Name, AcceptsNonProduction: true}); err != nil {
+	if _, err := h.c.AddServer(h.ctx, testSystem, apitypes.AddServerRequest{Name: old.Name}); err != nil {
 		t.Fatalf("add the old server back: %v", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestAfterRestoreOnANode(t *testing.T) {
 		t.Fatalf("local server = %d %s, want vps", p.c.localID, p.c.localName())
 	}
 	srv, err := p.store.GetServer(p.ctx, vps)
-	if err != nil || srv.KeyFingerprint != nil || srv.BaseDomain != "apps.example.com" || !srv.AcceptsProduction || srv.AcceptsNonProduction {
+	if err != nil || srv.KeyFingerprint != nil || srv.BaseDomain != "apps.example.com" {
 		t.Errorf("the node's row = %+v, %v", srv, err)
 	}
 	if ing := p.c.ingressOf(srv); ing.mode != apitypes.IngressDirect || ing.tunnel == "x.cfargotunnel.com" {

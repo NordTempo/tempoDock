@@ -21,8 +21,8 @@ func newEnvironmentCloneCmd(g *globals) *cobra.Command {
 		Long: `Create environment <to> with <from>'s services, settings, variables and
 volumes (new and empty), as they are live in <from>. It is placed like
 ` + "`dock environment create`" + `: its kind comes from --kind or the name, and it goes to
-the server the project's environments of that kind are on, or to --server
-when a platform operator picks one.
+one of the servers the organization runs it on, or to --server when a
+platform operator picks one.
 
 Values that are only references (${{postgres.DATABASE_URL}}) are always
 copied. Other values are copied only if you may read them (admin), and

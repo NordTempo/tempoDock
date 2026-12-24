@@ -26,8 +26,8 @@ func newEnvironmentMoveCmd(g *globals) *cobra.Command {
 		Short: "Move an environment to another server",
 		Long: `Move an environment, with its services, volumes' data and domains, to
 another server. Everything is checked first (the organization runs the
-environment on that server, the server accepts its kind, both servers are online, memory, disk, images and
-Cloudflare tunnels) and a move that can't work is refused before anything
+environment on that server, both servers are online, memory, disk, images
+and Cloudflare tunnels) and a move that can't work is refused before anything
 changes.
 
 Volumes copy while their services keep serving, in passes that each send

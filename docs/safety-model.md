@@ -149,16 +149,17 @@ stay open.
   credential, which can be revoked from the control plane.
 - Nodes only execute commands from the control plane; they expose no API of
   their own to the network.
-- Each server accepts production, non-production or both. With production
-  servers that accept only production, a runaway staging app or build can't
-  starve production. (A lone server accepts both until a second one joins.)
+- Each organization says which servers its environments run on, among
+  those an operator lets it use. With production on servers of its own, a
+  runaway staging app can't starve it, nor can a staging build when those
+  servers build only production or nothing (`dock server update --builds`).
 - A production build gets the environment's variables, so it runs only on
   builders an operator lets build production: a server added with
-  `--builder` builds production only if it accepts production, and one
-  added from the Builders page (or `dock builder add`) builds every kind,
+  `--builder` builds everything else until one does, and one added from
+  the Builders page (or `dock builder add`) builds every kind,
   so narrow it with `dock builder update --builds` when it shouldn't. Its image is scanned only on builders
   an operator lets scan production, set apart from building.
-- Server and account administration (accepted kinds, pins, statistics,
+- Server and account administration (who may use a server, statistics,
   password resets) is for operators only; members see their environment's
   server status, not the servers.
 

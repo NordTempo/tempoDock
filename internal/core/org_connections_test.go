@@ -156,7 +156,7 @@ func TestZoneOnSeveralConnections(t *testing.T) {
 		}
 	}
 
-	if _, err := p.c.SetOrgEnvironment(p.ctx, bob, "staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); err != nil {
+	if _, err := p.c.SetOrgEnvironment(p.ctx, bob, "staging", apitypes.SetOrgEnvironmentRequest{Servers: []string{"homelab"}}); err != nil {
 		t.Fatal(err)
 	}
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})

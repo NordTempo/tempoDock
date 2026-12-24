@@ -39,10 +39,10 @@ func TestPlatformEndpointsNeedOperator(t *testing.T) {
 	}
 	platform := []call{
 		{"GET", server, nil, 200},
-		{"PATCH", server, apitypes.UpdateServerRequest{DisabledForPlacement: new(bool)}, 200},
+		{"PATCH", server, apitypes.UpdateServerRequest{Shell: new(bool)}, 200},
 		{"GET", server + "/stats?range=24h", nil, 200},
 		{"GET", server + "/stats/live", nil, 0},
-		{"DELETE", "/api/v1/projects/blog/placements/non_production", nil, 404}, // never pinned
+		{"DELETE", "/api/v1/projects/blog/placements/staging", nil, 404}, // never pinned
 		{"POST", "/api/v1/users", apitypes.CreateUserRequest{Email: "eve@example.com", Name: "Eve", Password: "eve's long password", Role: apitypes.ScopeRead}, 403},
 		{"POST", user + "/reset-password", nil, 403},
 		{"POST", user + "/disable", nil, 403},
@@ -183,7 +183,7 @@ func TestServerLinkEndpointsNeedOperator(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"POST", "/api/v1/servers", apitypes.AddServerRequest{Name: "homelab", AcceptsNonProduction: true}},
+		{"POST", "/api/v1/servers", apitypes.AddServerRequest{Name: "homelab"}},
 		{"POST", "/api/v1/servers/homelab/revoke", nil},
 		{"POST", "/api/v1/servers/homelab/rotate-key", nil},
 		{"DELETE", "/api/v1/servers/homelab", nil},

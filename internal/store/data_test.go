@@ -31,7 +31,7 @@ func newDataFixture(t *testing.T) dataFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", AcceptsProduction: true, AcceptsNonProduction: true, Local: true})
+	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ export const projectSettingSections = [
     id: "placement",
     label: "New environments",
     scope: "project",
-    words: ["placement", "kind", "which server"],
+    words: ["placement", "pin", "which server"],
   },
   {
     id: "config",

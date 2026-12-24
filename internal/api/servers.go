@@ -34,7 +34,7 @@ func registerServers(s *Server, a huma.API) {
 	tags := []string{"servers"}
 	authed(s, a, huma.Operation{
 		OperationID: "list-servers", Method: http.MethodGet, Path: Prefix + "/servers",
-		Summary: "List servers", Description: "Status, version, accepted environment kinds, load and latest resource sample of every server. Operators only: others see their environment's server status on the environment.", Tags: tags,
+		Summary: "List servers", Description: "Status, version, the environments organizations run on it, load and latest resource sample of every server. Operators only: others see their environment's server status on the environment.", Tags: tags,
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.Server], error) {
 		return reply(s.core.ListServers(ctx, actor))
 	})
@@ -117,7 +117,7 @@ func registerServers(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "update-server", Method: http.MethodPatch, Path: serverPathT,
 		Summary: "Update a server", Tags: tags,
-		Description: "Renames the server, or changes which environment kinds it accepts, whether it takes new placements and builds, and its base domain. Environments already there stay; a rename keeps everything but the name. Operators only.",
+		Description: "Renames the server, or changes which organizations may use it, what it builds and scans, and its base domain. Environments already there stay; a rename keeps everything but the name. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServerPath
 		Body apitypes.UpdateServerRequest
@@ -236,19 +236,19 @@ func registerServers(s *Server, a huma.API) {
 
 	authed(s, a, huma.Operation{
 		OperationID: "list-placements", Method: http.MethodGet, Path: projectPathT + "/placements",
-		Summary: "Project placements", Description: "Which server the project's production and non-production environments live on. Operators only.",
+		Summary: "Environments a project keeps on a server", Description: "Pins, and what an update kept in place: new environments of these names go to that server, whatever the organization's list says. Operators only.",
 		Tags: []string{"projects"},
 	}, func(ctx context.Context, actor core.Actor, in *ProjectPath) (*out[[]apitypes.Placement], error) {
 		return reply(s.core.ListPlacements(ctx, actor, in.Project))
 	})
 	authed(s, a, huma.Operation{
-		OperationID: "unpin-placement", Method: http.MethodDelete, Path: projectPathT + "/placements/{kind}",
+		OperationID: "unpin-placement", Method: http.MethodDelete, Path: projectPathT + "/placements/{environment}",
 		Summary: "Unpin a project from a server", Tags: []string{"projects"}, DefaultStatus: http.StatusNoContent,
-		Description: "Ends a pin of the project's environments of a kind to a server. New ones go where the organization runs them; what is on the server stays. Pins can no longer be made. Operators only.",
+		Description: "Stops keeping the project's new environments of this name on a server. They go where the organization runs them; what is on the server stays. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ProjectPath
-		Kind apitypes.EnvironmentKind `path:"kind" enum:"production,non_production"`
+		Environment string `path:"environment" maxLength:"32"`
 	}) (*struct{}, error) {
-		return nil, s.core.UnpinPlacement(ctx, actor, in.Project, in.Kind)
+		return nil, s.core.UnpinPlacement(ctx, actor, in.Project, in.Environment)
 	})
 }

@@ -54,10 +54,14 @@ func (c *Core) listServers(ctx context.Context, usage bool) ([]apitypes.Server, 
 	if err != nil {
 		return nil, err
 	}
+	runs, err := c.serverEnvironments(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]apitypes.Server, 0, len(rows)+len(pending))
 	for _, r := range rows {
 		s := c.toServer(r, usage, tunnels)
-		s.Drain = drains[s.ID]
+		s.Drain, s.OrgEnvironments = drains[s.ID], runs[s.ID]
 		out = append(out, s)
 	}
 
@@ -77,9 +81,7 @@ func (c *Core) listServers(ctx context.Context, usage bool) ([]apitypes.Server, 
 func joiningServer(t store.JoinToken) apitypes.Server {
 	return apitypes.Server{
 		Name: t.ServerName, Status: apitypes.ServerJoining, JoinExpiresAt: &t.ExpiresAt, Builder: t.Builder,
-		BuildsProduction: t.AcceptsProduction, BuildsNonProduction: true,
-		ScansProduction: t.AcceptsProduction, ScansNonProduction: true,
-		AcceptsProduction: t.AcceptsProduction, AcceptsNonProduction: t.AcceptsNonProduction, AllOrgs: true,
+		BuildsNonProduction: true, ScansNonProduction: true, AllOrgs: true,
 		Ingress: apitypes.IngressDirect, PublicIPs: []string{},
 	}
 }
@@ -97,9 +99,9 @@ func (c *Core) serverByID(ctx context.Context, id int64) (apitypes.Server, bool,
 	return apitypes.Server{}, false, nil
 }
 
-// GetServer returns one server with its latest resource sample, what is
-// placed on it and its services with their usage. A joining server has
-// nothing placed yet.
+// GetServer returns one server with its latest resource sample, the
+// environments on it and its services with their usage. A joining server
+// has none yet.
 func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.ServerDetail, error) {
 	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
 		return apitypes.ServerDetail{}, err
@@ -112,7 +114,7 @@ func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.Se
 	if i < 0 {
 		return apitypes.ServerDetail{}, notFound("server %q not found", name)
 	}
-	d := apitypes.ServerDetail{Server: all[i], Placements: []apitypes.ServerPlacement{}, Services: []apitypes.ServerService{}}
+	d := apitypes.ServerDetail{Server: all[i], Services: []apitypes.ServerService{}}
 	srv := all[i]
 	if srv.ID == 0 {
 		return d, nil
@@ -121,30 +123,26 @@ func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.Se
 
 		d.Server.Tunnel.Connectors = c.tunnelConnectors(ctx, srv.ID)
 	}
-	if d.Services, err = c.serverServices(ctx, srv.ID, serverLink{name: srv.Name, status: srv.Status, updating: c.updates.Updating(srv.ID)}); err != nil {
-		return d, err
-	}
-	pls, err := c.store.ListServerPlacements(ctx, srv.ID)
+	d.Services, err = c.serverServices(ctx, srv.ID, serverLink{name: srv.Name, status: srv.Status, updating: c.updates.Updating(srv.ID)})
+	return d, err
+}
+
+// serverEnvironments returns the environments on each server, by its ID.
+func (c *Core) serverEnvironments(ctx context.Context) (map[int64][]apitypes.ServerEnvironment, error) {
+	rows, err := c.store.ListEnvironmentsOfServers(ctx)
 	if err != nil {
-		return d, err
+		return nil, err
 	}
-	envs, err := c.store.ListServerEnvironments(ctx, srv.ID)
-	if err != nil {
-		return d, err
-	}
-	for _, pl := range pls {
-		sp := apitypes.ServerPlacement{
-			Project: pl.ProjectName, Kind: apitypes.EnvironmentKind(pl.ProjectPlacement.Kind),
-			Pinned: pl.ProjectPlacement.Pinned, Environments: []string{},
+	out := map[int64][]apitypes.ServerEnvironment{}
+	for _, r := range rows {
+		e := apitypes.ServerEnvironment{Org: r.Org, OrgName: r.OrgName, Name: r.Name, Listed: r.Listed > 0, Projects: []string{}}
+		if r.Projects != "" {
+			e.Projects = strings.Split(r.Projects, ",")
+			slices.Sort(e.Projects)
 		}
-		for _, e := range envs {
-			if e.ProjectID == pl.ProjectPlacement.ProjectID && e.Kind == pl.ProjectPlacement.Kind {
-				sp.Environments = append(sp.Environments, e.Name)
-			}
-		}
-		d.Placements = append(d.Placements, sp)
+		out[r.ServerID] = append(out[r.ServerID], e)
 	}
-	return d, nil
+	return out, nil
 }
 
 func (c *Core) serverServices(ctx context.Context, serverID int64, link serverLink) ([]apitypes.ServerService, error) {
@@ -175,15 +173,14 @@ func (c *Core) serverServices(ctx context.Context, serverID int64, link serverLi
 	return out, nil
 }
 
-// UpdateServer renames a server, or changes which environment kinds it
-// accepts, whether it takes new placements, whether it builds (and for
-// which kinds, apart from what it accepts), which kinds' images it scans
-// (apart from what it builds) and its base domain. Environments already
-// there stay; existing generated domains keep their hostnames. It also
-// says which organizations may use the server. A rename changes only the name: everything refers to a
-// server by ID. The local server's builder setting follows [buildkit]
-// enabled on every start, and its base domain falls back to the config's
-// base_domain while unset.
+// UpdateServer renames a server, or changes which organizations may use
+// it, whether it builds (and for which kinds), which kinds' images it
+// scans (apart from what it builds) and its base domain. Environments
+// already there stay; existing generated domains keep their hostnames. A
+// rename changes only the name: everything refers to a server by ID. The
+// local server's builder setting follows [buildkit] enabled on every
+// start, and its base domain falls back to the config's base_domain while
+// unset.
 func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apitypes.UpdateServerRequest) (apitypes.Server, error) {
 	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
 		return apitypes.Server{}, err
@@ -220,13 +217,6 @@ func serverSettings(srv store.Server) store.UpdateServerSettingsParams {
 	}
 }
 
-func serverPlacement(srv store.Server) store.UpdateServerPlacementParams {
-	return store.UpdateServerPlacementParams{
-		AcceptsProduction: srv.AcceptsProduction, AcceptsNonProduction: srv.AcceptsNonProduction,
-		DisabledForPlacement: srv.DisabledForPlacement, ID: srv.ID,
-	}
-}
-
 func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req apitypes.UpdateServerRequest) (apitypes.Server, error) {
 	rename := req.Name != nil && *req.Name != srv.Name
 	if rename {
@@ -234,7 +224,7 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 			return apitypes.Server{}, err
 		}
 	}
-	settings, params := serverSettings(srv), serverPlacement(srv)
+	settings := serverSettings(srv)
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
 		if base != "" {
@@ -257,10 +247,6 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 			changes = append(changes, off)
 		}
 	}
-	set(&params.AcceptsProduction, req.AcceptsProduction, "accepts production", "no longer accepts production")
-	set(&params.AcceptsNonProduction, req.AcceptsNonProduction, "accepts non-production", "no longer accepts non-production")
-	set(&params.DisabledForPlacement, req.DisabledForPlacement, "disabled for new placements", "enabled for new placements")
-	placement := len(changes) > 0
 	set(&settings.Builder, req.Builder, "builds", "no longer builds")
 	set(&settings.BuildsProduction, req.BuildsProduction, "builds production", "no longer builds production")
 	set(&settings.BuildsNonProduction, req.BuildsNonProduction, "builds non-production", "no longer builds non-production")
@@ -330,7 +316,7 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 			if err != nil {
 				return err
 			}
-			if serverSettings(current) != serverSettings(srv) || serverPlacement(current) != serverPlacement(srv) {
+			if serverSettings(current) != serverSettings(srv) {
 				return errServerChanged
 			}
 			if rename {
@@ -340,11 +326,6 @@ func (c *Core) updateServer(ctx context.Context, a Actor, srv store.Server, req 
 			}
 			if req.Orgs != nil || deref(req.AllOrgs) {
 				if err := setServerOrgs(ctx, q, srv.ID, req.Orgs == nil, orgs); err != nil {
-					return err
-				}
-			}
-			if placement {
-				if _, err := q.UpdateServerPlacement(ctx, params); err != nil {
 					return err
 				}
 			}
@@ -435,10 +416,14 @@ func (c *Core) serverDetail(ctx context.Context, id int64) (apitypes.Server, err
 	if err != nil {
 		return apitypes.Server{}, err
 	}
+	runs, err := c.serverEnvironments(ctx)
+	if err != nil {
+		return apitypes.Server{}, err
+	}
 	for _, r := range rows {
 		if r.Server.ID == id {
 			s := c.toServer(r, true, tunnels)
-			s.Drain = drains[id]
+			s.Drain, s.OrgEnvironments = drains[id], runs[id]
 			return s, nil
 		}
 	}
@@ -481,8 +466,7 @@ func (c *Core) AddServer(ctx context.Context, a Actor, req apitypes.AddServerReq
 	}
 	t := now()
 	row, err := c.store.CreateJoinToken(ctx, store.CreateJoinTokenParams{
-		Hash: tok.SecretHash(), ServerName: req.Name, AcceptsProduction: req.AcceptsProduction,
-		AcceptsNonProduction: req.AcceptsNonProduction, Builder: req.Builder, CloudflareID: cloudflareID, CreatedBy: a.Name,
+		Hash: tok.SecretHash(), ServerName: req.Name, Builder: req.Builder, CloudflareID: cloudflareID, CreatedBy: a.Name,
 		CreatedAt: t, ExpiresAt: t.Add(remote.JoinTokenTTL),
 	})
 	if err != nil {
@@ -656,9 +640,6 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 		if err := q.SetCloudflareTunnelAbsent(ctx, store.SetCloudflareTunnelAbsentParams{UpdatedAt: now(), ServerID: &srv.ID}); err != nil {
 			return err
 		}
-		if err := q.DeleteServerPlacements(ctx, srv.ID); err != nil {
-			return err
-		}
 		if err := q.ClearArchivedHostPorts(ctx, srv.ID); err != nil {
 			return err
 		}
@@ -745,10 +726,9 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		LastSeenAt: s.LastSeenAt, ConnectedAt: s.ConnectedAt, DisconnectReason: s.DisconnectReason, RevokedAt: s.RevokedAt,
 		KeyFingerprint: deref(s.KeyFingerprint), Ingress: ing.mode, PublicIPs: ing.publicIPs, TunnelHostname: ing.tunnel,
 		DockerVersion: s.DockerVersion, BaseDomain: ing.baseDomain,
-		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
 		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds), Shell: s.Shell,
-		DisabledForPlacement: s.DisabledForPlacement, AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, RunningServices: int(r.RunningServices), RunningLimitBytes: r.RunningLimitsMb << 20,
+		AllOrgs: s.AllOrgs, Orgs: orgSlugs(r.Orgs), MemoryBytes: s.MemoryBytes, RunningServices: int(r.RunningServices), RunningLimitBytes: r.RunningLimitsMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}
 	if usage && out.Status == apitypes.ServerOnline {

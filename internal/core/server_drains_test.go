@@ -47,6 +47,7 @@ func TestDrainServer(t *testing.T) {
 		t.Fatal("a dry run moved something")
 	}
 
+	p.keep("shop", previewsName, "homelab", false)
 	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -57,8 +58,15 @@ func TestDrainServer(t *testing.T) {
 	if p.server("shop", "staging") != p.ids2name("cp") || string(p.rt.VolumeData(p.volume(db, "data"))) != string(data) {
 		t.Fatalf("staging is on %s with %q", p.server("shop", "staging"), p.rt.VolumeData(p.volume(db, "data")))
 	}
-	if srv, err := p.store.GetServer(p.ctx, p.ids["homelab"]); err != nil || !srv.DisabledForPlacement {
-		t.Errorf("homelab still takes placements: %+v, %v", srv, err)
+	if srv, err := p.store.GetServer(p.ctx, p.ids["homelab"]); err != nil || srv.AllOrgs {
+		t.Errorf("homelab is still open: %+v, %v", srv, err)
+	}
+	// Opened again, it isn't where shop's next preview is kept.
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{AllOrgs: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := p.c.ListPlacements(p.ctx, testSystem, "shop"); err != nil || len(kept) != 0 {
+		t.Errorf("shop still keeps %+v on a server, %v", kept, err)
 	}
 	if err := p.c.RemoveServer(p.ctx, testSystem, "homelab"); err != nil {
 		t.Fatalf("remove the drained server: %v", err)
@@ -102,7 +110,7 @@ func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
 
 // TestDrainServerPausesAndSkips: an environment that can't move stays
 // where it was and pauses the drain; resuming with skip leaves it there
-// and finishes. A kind drain stops the server taking that kind.
+// and finishes. A kind drain leaves the server open.
 func TestDrainServerPausesAndSkips(t *testing.T) {
 	p, lab, db, _, data := movePool(t)
 	p.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
@@ -114,8 +122,8 @@ func TestDrainServerPausesAndSkips(t *testing.T) {
 		t.Fatalf("drain = %+v", d)
 	}
 	assertStayed(t, p, lab, db, data)
-	if srv, err := p.store.GetServer(p.ctx, p.ids["homelab"]); err != nil || srv.AcceptsNonProduction {
-		t.Errorf("homelab still accepts non-production: %+v, %v", srv, err)
+	if srv, err := p.store.GetServer(p.ctx, p.ids["homelab"]); err != nil || !srv.AllOrgs {
+		t.Errorf("homelab closed by a kind drain: %+v, %v", srv, err)
 	}
 	if _, err := p.c.ResumeServerDrain(p.ctx, testSystem, "homelab", apitypes.ResumeDrainRequest{Skip: true}); err != nil {
 		t.Fatal(err)
@@ -146,6 +154,25 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 	}
 	if len(plan.Items) != 2 || len(plan.Problems) != 1 || !strings.Contains(plan.Problems[0], "a fifth of its memory free") {
 		t.Fatalf("plan = %+v", plan)
+	}
+}
+
+// A drain waits for a move that was on its way before the server closed,
+// then moves what came.
+func TestDrainWaitsForWhatIsComing(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	p.setServer("shop", "production", "homelab")
+	arrive := holdMoveAt(p, apitypes.MoveCopy)
+	if _, err := p.c.DrainServer(p.ctx, testSystem, p.ids2name("cp"), apitypes.DrainServerRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	arrive()
+	d := p.waitDrain(p.ids2name("cp"))
+	if d.Status != apitypes.DrainSucceeded || len(d.Items) != 1 || d.Items[0].Status != apitypes.DrainMoved {
+		t.Fatalf("drain = %+v", d)
+	}
+	if on := p.server("shop", "staging"); on != "homelab" {
+		t.Errorf("staging is on %s", on)
 	}
 }
 

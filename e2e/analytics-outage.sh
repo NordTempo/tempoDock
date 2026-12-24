@@ -117,7 +117,7 @@ x "$CP" 'nohup dock serve --config /etc/dock/config.toml > /var/log/dock.log 2>&
 export DOCK_URL=http://$(ip "$CP"):7070 DOCK_TOKEN=$TOKEN
 printf 'export PATH=%q HOME=%q DOCK_URL=%q DOCK_TOKEN=%q\n' "$PATH" "$W" "$DOCK_URL" "$DOCK_TOKEN" > "$W/env"
 wait_for "the control plane" 30 dock analytics
-join=$(dock server add lab --non-production --json | jq -r .token)
+join=$(dock server add lab --json | jq -r .token)
 x "$LAB" "printf '%s\n' '$join' | dock node join --config /etc/dock/config.toml --token-file - >/dev/null"
 start_node
 wait_for "lab to join" 30 lab_is online

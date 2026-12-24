@@ -16,6 +16,9 @@ import {
   useResumeDrain,
   useStartDrain,
 } from "./drain";
+import { NoServerLeft } from "./RunsHere";
+import { onlyHere } from "./runs";
+import { serverOrgsSummary } from "./ServerOrgs";
 
 // The server page's Drain section (ADR 0063): plan moving every
 
@@ -43,26 +46,12 @@ export function DrainSection({ detail }: { detail: ServerDetail }) {
       ) : (
         <>
           {drain?.id ? <DrainResult drain={drain} /> : null}
-          <Planner detail={detail} />
+          <Planner server={detail.server} />
         </>
       )}
       {drain && (drain.forwards ?? []).length > 0 && <Forwards drain={drain} />}
     </div>
   );
-}
-
-function leftBehind(detail: ServerDetail): [EnvironmentKind, number][] {
-  const s = detail.server;
-  const out: [EnvironmentKind, number][] = [];
-  for (const kind of ["non_production", "production"] as const) {
-    const accepts =
-      kind === "production" ? s.accepts_production : s.accepts_non_production;
-    const n = detail.placements
-      .filter((p) => p.kind === kind)
-      .reduce((sum, p) => sum + (p.environments?.length ?? 0), 0);
-    if (!accepts && n > 0) out.push([kind, n]);
-  }
-  return out;
 }
 
 function drainCli(name: string, req: DrainRequest) {
@@ -74,16 +63,11 @@ function drainCli(name: string, req: DrainRequest) {
   return parts.join(" ");
 }
 
-function unfit(s: Server, kind: EnvironmentKind) {
-  if (s.status !== "online") return s.status;
-  if (s.drain) return "draining";
-  const accepts =
-    kind === "production" ? s.accepts_production : s.accepts_non_production;
-  return accepts ? "" : `no ${kindLabel[kind]}`;
-}
+const unfit = (s: Server) =>
+  s.status !== "online" ? s.status : s.drain ? "draining" : "";
 
-function Planner({ detail }: { detail: ServerDetail }) {
-  const name = detail.server.name;
+function Planner({ server }: { server: Server }) {
+  const { name } = server;
   const servers = useServers().filter(
     (s) => s.name !== name && s.status !== "revoked" && s.status !== "joining",
   );
@@ -108,30 +92,8 @@ function Planner({ detail }: { detail: ServerDetail }) {
   const problems = result?.problems ?? [];
   const current = req(kind, targets);
   const dataBytes = items.reduce((n, i) => n + (i.data_bytes ?? 0), 0);
-  const left = leftBehind(detail);
   return (
     <>
-      {left.map(([k, n]) => (
-        <div
-          key={k}
-          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warn-edge bg-warn-bg px-3 py-2 text-xs"
-        >
-          <span className="flex-1 text-sec">
-            {plural(n, `${kindLabel[k]} environment`)} {n === 1 ? "is" : "are"}{" "}
-            still on <span className="font-mono">{name}</span>, which no longer
-            takes them.
-          </span>
-          <Act
-            small
-            primary
-            cli={drainCli(name, { kind: k })}
-            disabled={plan.isPending}
-            onClick={() => replan(k, {})}
-          >
-            Plan moving them
-          </Act>
-        </div>
-      ))}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
         <select
           aria-label="What to drain"
@@ -263,10 +225,13 @@ function Planner({ detail }: { detail: ServerDetail }) {
           <b className="font-mono font-medium">{name}</b>, one at a time? Each
           copies while it serves, then holds its requests for at most {hold}{" "}
           seconds while it switches; nothing is lost.{" "}
-          <span className="text-mut">
-            {name} takes no new {kind ? `${kindLabel[kind]} ` : ""}environments
-            from now on.
-          </span>
+          {!kind && (
+            <span className="text-mut">
+              {name} takes nothing new until you open it to organizations again
+              {server.all_orgs ? "" : ` (now ${serverOrgsSummary(server)})`}.
+            </span>
+          )}
+          {!kind && <NoServerLeft lines={onlyHere(server, servers)} />}
         </Confirm>
       )}
     </>
@@ -314,7 +279,7 @@ function PlanRow({
             <option value={it.to}>{it.to || "none"}</option>
           )}
           {servers.map((s) => {
-            const why = unfit(s, it.kind);
+            const why = unfit(s);
             return (
               <option key={s.id} value={s.name} disabled={!!why}>
                 {s.name}

@@ -322,7 +322,7 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if err != nil {
 		return err
 	}
-	if err := pathsHold(ctx, q, es); err != nil {
+	if err := cmp.Or(pathsHold(ctx, q, es), mayMoveTo(ctx, q, es, to.ID)); err != nil {
 		return err
 	}
 	if err := unchangedSince(ctx, q, es, p.svcs); err != nil {
@@ -1375,15 +1375,8 @@ func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map
 	if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
 		return nil, err
 	}
-	// New ones of its kind follow it, but for a pin to another server.
-	pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind})
-	if err != nil && !store.IsNotFound(err) {
+	if err := q.EndProjectEnvironmentServer(ctx, store.EndProjectEnvironmentServerParams{ProjectID: es.project.ID, Name: newEnv{name: es.env.Name, preview: es.env.Preview}.definedName(), ServerID: m.FromServerID}); err != nil {
 		return nil, err
-	}
-	if !pl.Pinned || pl.ServerID == m.FromServerID {
-		if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID}); err != nil {
-			return nil, err
-		}
 	}
 	retargeted, err := q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID})
 	if err != nil {

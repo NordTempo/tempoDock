@@ -1069,19 +1069,15 @@ type Server struct {
 	// BaseDomain is the base of generated hostnames for environments on
 	// this server: <service>-<project>[-<env>]-<random>.<base_domain>.
 	BaseDomain string `json:"base_domain"`
-	// AcceptsProduction and AcceptsNonProduction say which environment
-	// kinds may be placed here.
-	AcceptsProduction    bool `json:"accepts_production"`
-	AcceptsNonProduction bool `json:"accepts_non_production"`
-	// DisabledForPlacement stops new automatic placements; what is
-	// already here stays.
-	DisabledForPlacement bool `json:"disabled_for_placement"`
+	// OrgEnvironments are the environments organizations run here, and
+	// those that are still here.
+	OrgEnvironments []ServerEnvironment `json:"org_environments,omitempty"`
 	// AllOrgs: every organization may use the server, otherwise only the
 	// ones in Orgs.
 	AllOrgs bool     `json:"all_orgs"`
 	Orgs    []string `json:"orgs,omitempty" doc:"Slugs of the organizations it is limited to"`
 	// BuildsProduction and BuildsNonProduction say which kinds' images a
-	// builder builds (and scans), apart from where they are placed: a
+	// builder builds (and scans), apart from where they run: a
 	// production build gets the environment's variables.
 	BuildsProduction    bool `json:"builds_production"`
 	BuildsNonProduction bool `json:"builds_non_production"`
@@ -1140,10 +1136,8 @@ type EffectiveLimits struct {
 // AddServerRequest starts adding a server (`dock server add`): it creates
 // a one-time join token for it.
 type AddServerRequest struct {
-	Name                 string `json:"name" minLength:"1" maxLength:"32"`
-	AcceptsProduction    bool   `json:"accepts_production"`
-	AcceptsNonProduction bool   `json:"accepts_non_production"`
-	Builder              bool   `json:"builder"`
+	Name    string `json:"name" minLength:"1" maxLength:"32"`
+	Builder bool   `json:"builder"`
 	// Tunnel has Dock create a Cloudflare tunnel for the server once it
 	// joins, with the Cloudflare connection named Cloudflare (it may be
 	// left out when there is one), and installs it in tunnel mode (ADR
@@ -1215,8 +1209,7 @@ type SkippedService struct {
 // ServerDetail is one server (with its latest resource sample) and what
 // is placed on it.
 type ServerDetail struct {
-	Server     Server            `json:"server"`
-	Placements []ServerPlacement `json:"placements"`
+	Server Server `json:"server"`
 	// Services are the services of the environments placed here, the
 	// biggest memory users first.
 	Services []ServerService `json:"services"`
@@ -1236,12 +1229,15 @@ type ServerService struct {
 	Usage *ServiceUsage `json:"usage,omitempty"`
 }
 
-// ServerPlacement is one project's environments of one kind on a server.
-type ServerPlacement struct {
-	Project      string          `json:"project"`
-	Kind         EnvironmentKind `json:"kind" enum:"production,non_production"`
-	Pinned       bool            `json:"pinned" doc:"Set by an admin rather than chosen automatically"`
-	Environments []string        `json:"environments"`
+// ServerEnvironment is an organization's environment on a server.
+type ServerEnvironment struct {
+	Org     string `json:"org" doc:"Slug of the organization"`
+	OrgName string `json:"org_name"`
+	Name    string `json:"name" doc:"previews stands for the previews of pull requests"`
+	// Listed: the organization runs it here. Otherwise Projects have it
+	// here still, and new ones go elsewhere.
+	Listed   bool     `json:"listed" doc:"The organization runs it here; otherwise only the projects in projects still do"`
+	Projects []string `json:"projects" doc:"Projects that have it here now"`
 }
 
 // TrafficUpdate is one minute tick's traffic of the services of one

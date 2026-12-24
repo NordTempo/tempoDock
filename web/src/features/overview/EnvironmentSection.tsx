@@ -345,7 +345,6 @@ function Waiting({ view }: { view: EnvironmentView }) {
           <MovePanel
             env={ref}
             server={e.server ?? ""}
-            kind={e.kind}
             preview={!!e.preview}
             operator={operator}
           />

@@ -149,13 +149,18 @@ for i in $(seq "$NODES"); do
 	copy "$name"
 	join=""
 	if ! docker exec "$name" test -f /var/lib/dock/node.toml; then
-		join=$("$BIN" server add "$name" --production --non-production --builder --json | jq -r '.token // .join_token')
+		# An older release (E2E_RELEASE) wants the kinds a server takes.
+		takes=""
+		[[ $("$BIN" server add --help) != *--non-production* ]] || takes="--production --non-production"
+		# shellcheck disable=SC2086 # two flags
+		join=$("$BIN" server add "$name" $takes --builder --json | jq -r '.token // .join_token')
 	fi
 	docker exec -e DOCK_BINARY=/root/dock/dock -e DISABLE_TLS=$TLS_OFF -e BASE_DOMAIN="node$i.$BASE_DOMAIN" \
 		-e PUBLIC_IP="$ip" ${join:+-e NODE_JOIN_TOKEN="$join"} \
 		"$name" /root/dock/deploy/install.sh --node >"$STATE/install-$name.log" 2>&1 ||
 		{ tail -30 "$STATE/install-$name.log"; exit 1; }
 	docker exec "$name" bash -c "grep -q allow_private /etc/dock/config.toml && sed -i 's|^allow_private.*|allow_private = [\"$SUBNET\"]|' /etc/dock/config.toml || printf '\n[network]\nallow_private = [\"$SUBNET\"]\n' >>/etc/dock/config.toml; systemctl restart dock-firewall"
+	"$BIN" server update "$name" --builds all >/dev/null
 	servers+=" $name=$ip"
 done
 echo "export E2E_SERVER_IPS=\"$servers\"" >>"$STATE/env"

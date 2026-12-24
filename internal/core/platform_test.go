@@ -150,7 +150,7 @@ func TestPlatformApart(t *testing.T) {
 	if _, err := h.c.ListServers(h.ctx, viewer); err != nil {
 		t.Fatalf("viewer lists servers: %v", err)
 	}
-	_, err = h.c.AddServer(h.ctx, viewer, apitypes.AddServerRequest{Name: "homelab", AcceptsNonProduction: true})
+	_, err = h.c.AddServer(h.ctx, viewer, apitypes.AddServerRequest{Name: "homelab"})
 	if r := refusalOf(t, err); r.Need != string(ServersManage) || !strings.Contains(r.Reason, "platform role viewer") {
 		t.Fatalf("viewer adds a server: %+v", r)
 	}
@@ -178,7 +178,7 @@ func TestPlatformApart(t *testing.T) {
 		t.Fatalf("platform login reads the platform's alerts: %v", err)
 	}
 	h.exec(`UPDATE users SET platform_role = 'viewer' WHERE id = ?`, op.UserID)
-	if _, err := h.c.AddServer(h.ctx, h.auth(platformSecret), apitypes.AddServerRequest{Name: "homelab", AcceptsNonProduction: true}); CodeOf(err) != apitypes.CodeForbidden {
+	if _, err := h.c.AddServer(h.ctx, h.auth(platformSecret), apitypes.AddServerRequest{Name: "homelab"}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("platform login of a viewer now adds a server: %v", err)
 	}
 	h.exec(`UPDATE users SET platform_role = 'operator' WHERE id = ?`, op.UserID)

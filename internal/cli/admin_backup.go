@@ -442,7 +442,7 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 		_, _ = fmt.Fprintln(stderr, "Recovery mode: the apps and their volumes are not back yet, and scheduled backups wait. Once dock runs: sudo dock admin recover")
 	}
 	if old != "" {
-		_, _ = fmt.Fprintf(stderr, "Server %s keeps its apps and waits to join as a node: run `dock server add %s --non-production` (it keeps the kinds it had), then install.sh --node with the token on it.\n", old, old)
+		_, _ = fmt.Fprintf(stderr, "Server %s keeps its apps and waits to join as a node: run `dock server add %s` (it keeps its settings), then install.sh --node with the token on it.\n", old, old)
 	}
 	return nil
 }

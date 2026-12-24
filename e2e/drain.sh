@@ -13,8 +13,8 @@
 # other scenarios' environments on that node are drained along. Checks: the drain succeeds, no request
 # fails (held, not refused), every acknowledged POST is a row on the new
 # server and no other row appeared, Redis keys and volume files arrived,
-# nothing of the projects runs on the drained server, and the server takes
-# placements again afterwards (so the slot can be reused). DRAIN_DB_MB=N
+# nothing of the projects runs on the drained server, and the server opens
+# to organizations again afterwards (so the slot can be reused). DRAIN_DB_MB=N
 # grows the database by about N MB first.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -179,7 +179,7 @@ check "a write after the drain lands" test "$(psql_in $SHOP "select count(*) fro
 check "$SRC keeps forwards for the moved services" test "$(dk server drain "$SRC" --status --json 2>/dev/null | jq '.forwards | length')" -ge 4
 
 # Back again, asked for by one of the two.
-dk server update "$SRC" --enable-placement >/dev/null || fail "can't enable placement on $SRC again"
+dk server update "$SRC" --allow-every-org >/dev/null || fail "can't open $SRC again"
 alone=$(dk env move "$ENV_NAME" -p $LEDGER --to "$SRC" --yes 2>&1 || true)
 check "$LEDGER doesn't move without $HUB" grep -q "move together" <<<"$alone"
 check "$LEDGER moves back with $HUB" dk env move "$ENV_NAME" -p $LEDGER --to "$SRC" --yes --together

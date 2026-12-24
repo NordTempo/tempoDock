@@ -940,8 +940,8 @@ export const topics: Record<TopicId, Topic> = {
     do: [
       { what: "List servers", cli: "dock server list", at: { console: true } },
       {
-        what: "Add one for production",
-        cli: "dock server add web-2 --production",
+        what: "Add one",
+        cli: "dock server add web-2",
       },
       {
         what: "Move an environment",
@@ -961,7 +961,7 @@ export const topics: Record<TopicId, Topic> = {
     ],
     watch: [
       "The memory limits on a server can add up to more than it has. Nothing is set aside for them.",
-      "A project keeps each kind of environment, production or not, on one server while a fifth of its memory is free.",
+      "A new environment goes where its project already runs, among the servers its organization chose, while a fifth of that server's memory is free.",
     ],
     related: ["backups", "deploying", "access"],
     guide: "install",

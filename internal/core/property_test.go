@@ -606,8 +606,7 @@ func (w *world) resumeDrainStep() string {
 // placeAgainStep lets a drained server take environments again.
 func (w *world) placeAgainStep() string {
 	name := w.serverName(w.randomServer())
-	off := false
-	_, err := w.c.UpdateServer(w.ctx, testSystem, name, apitypes.UpdateServerRequest{DisabledForPlacement: &off})
+	_, err := w.c.UpdateServer(w.ctx, testSystem, name, apitypes.UpdateServerRequest{AllOrgs: new(true)})
 	return w.outcome(name+" takes placements again", err, apitypes.CodeConflict)
 }
 

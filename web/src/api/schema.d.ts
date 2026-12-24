@@ -3856,7 +3856,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description One of the organization's environments the project doesn't have yet, created on one of the servers the organization chose for it, or on any that takes its kind. A platform operator may name the `server` instead. Scope: deploy.
+         * @description One of the organization's environments the project doesn't have yet, created on one of the servers the organization runs it on. A platform operator may name the `server` instead. Scope: deploy.
          */
         post: operations["create-environment"];
         delete?: never;
@@ -4001,7 +4001,7 @@ export interface paths {
         put?: never;
         /**
          * Clone an environment
-         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind, or on the `server` a platform operator names. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.
+         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its name, or on the `server` a platform operator names. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.
          */
         post: operations["clone-environment"];
         delete?: never;
@@ -4177,7 +4177,7 @@ export interface paths {
         put?: never;
         /**
          * Move an environment to another server
-         * @description Checks everything first and refuses with the reason: the organization runs the environment on the target, which accepts its kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. over_memory skips the memory check, which keeps a fifth of the target's memory free, counting the most each service used in the past week, or its limit until it is a week old. Environments that share a database move together, or not at all: without together such a move is refused with the code moves_together and names them. The answer is this environment's move; each of the others has its own. Operators only, and the environment's lock applies.
+         * @description Checks everything first and refuses with the reason: the organization runs the environment on the target, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. over_memory skips the memory check, which keeps a fifth of the target's memory free, counting the most each service used in the past week, or its limit until it is a week old. Environments that share a database move together, or not at all: without together such a move is refused with the code moves_together and names them. The answer is this environment's move; each of the others has its own. Operators only, and the environment's lock applies.
          */
         post: operations["move-environment"];
         delete?: never;
@@ -6248,8 +6248,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Project placements
-         * @description Which server the project's production and non-production environments live on. Operators only.
+         * Environments a project keeps on a server
+         * @description Pins, and what an update kept in place: new environments of these names go to that server, whatever the organization's list says. Operators only.
          */
         get: operations["list-placements"];
         put?: never;
@@ -6260,7 +6260,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project}/placements/{kind}": {
+    "/api/v1/projects/{project}/placements/{environment}": {
         parameters: {
             query?: never;
             header?: never;
@@ -6272,7 +6272,7 @@ export interface paths {
         post?: never;
         /**
          * Unpin a project from a server
-         * @description Ends a pin of the project's environments of a kind to a server. New ones go where the organization runs them; what is on the server stays. Pins can no longer be made. Operators only.
+         * @description Stops keeping the project's new environments of this name on a server. They go where the organization runs them; what is on the server stays. Operators only.
          */
         delete: operations["unpin-placement"];
         options?: never;
@@ -7242,7 +7242,7 @@ export interface paths {
         };
         /**
          * List servers
-         * @description Status, version, accepted environment kinds, load and latest resource sample of every server. Operators only: others see their environment's server status on the environment.
+         * @description Status, version, the environments organizations run on it, load and latest resource sample of every server. Operators only: others see their environment's server status on the environment.
          */
         get: operations["list-servers"];
         put?: never;
@@ -7280,7 +7280,7 @@ export interface paths {
         head?: never;
         /**
          * Update a server
-         * @description Renames the server, or changes which environment kinds it accepts, whether it takes new placements and builds, and its base domain. Environments already there stay; a rename keeps everything but the name. Operators only.
+         * @description Renames the server, or changes which organizations may use it, what it builds and scans, and its base domain. Environments already there stay; a rename keeps everything but the name. Operators only.
          */
         patch: operations["update-server"];
         trace?: never;
@@ -7464,7 +7464,7 @@ export interface paths {
         put?: never;
         /**
          * Drain a server
-         * @description Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can take a kind off, go into maintenance or be removed. Each move copies volumes while their services run, then holds requests for a few seconds while the last changes copy and the target starts: nothing is lost and callers see a slow answer, not an error. The old server forwards what still reaches it. Each goes to another server its organization runs it on, unless targets names which of those for an environment or a project. Environments that share a database go together, to a server the organization runs each of them on, and a target for one counts for all. With dry_run the answer is the plan and its problems, and nothing changes; a plan with problems doesn't start. A move that fails leaves its environment where it was and pauses the drain. Progress is published as server_drain events. Operators only.
+         * @description Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can go into maintenance or be removed. Each move copies volumes while their services run, then holds requests for a few seconds while the last changes copy and the target starts: nothing is lost and callers see a slow answer, not an error. The old server forwards what still reaches it. Each goes to another server its organization runs it on, unless targets names which of those for an environment or a project. Environments that share a database go together, to a server the organization runs each of them on, and a target for one counts for all. With dry_run the answer is the plan and its problems, and nothing changes; a plan with problems doesn't start. A move that fails leaves its environment where it was and pauses the drain. Progress is published as server_drain events. Operators only.
          */
         post: operations["drain-server"];
         delete?: never;
@@ -8537,8 +8537,6 @@ export interface components {
             passkey: components["schemas"]["PasskeyResponse"];
         };
         AddServerRequest: {
-            accepts_non_production: boolean;
-            accepts_production: boolean;
             builder: boolean;
             cloudflare?: string;
             name: string;
@@ -9704,7 +9702,7 @@ export interface components {
             kind?: "production" | "non_production";
             /** @description DNS-safe name */
             name: string;
-            /** @description Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless automatic placement would pick it too (the project's server for the kind). */
+            /** @description Platform operators only: the server to put it on, instead of automatic placement. It must be online and open to the organization. */
             server?: string;
         };
         CreateFunnelRequest: {
@@ -12754,9 +12752,8 @@ export interface components {
             visitors: number;
         };
         Placement: {
-            /** @enum {string} */
-            kind: "production" | "non_production";
-            pinned: boolean;
+            /** @description previews stands for the previews of pull requests */
+            environment: string;
             server: string;
         };
         PlanChange: {
@@ -13648,8 +13645,6 @@ export interface components {
             title: string;
         };
         Server: {
-            accepts_non_production: boolean;
-            accepts_production: boolean;
             all_orgs: boolean;
             base_domain: string;
             /** @description Source builds may run here */
@@ -13659,7 +13654,6 @@ export interface components {
             builds_production: boolean;
             /** Format: date-time */
             connected_at?: string;
-            disabled_for_placement: boolean;
             disconnect_reason?: string;
             docker_version?: string;
             drain?: components["schemas"]["DrainProgress"];
@@ -13684,6 +13678,7 @@ export interface components {
             /** Format: int64 */
             memory_bytes: number;
             name: string;
+            org_environments?: components["schemas"]["ServerEnvironment"][] | null;
             /** @description Slugs of the organizations it is limited to */
             orgs?: string[] | null;
             /** Format: int64 */
@@ -13744,7 +13739,6 @@ export interface components {
             server: string;
         };
         ServerDetail: {
-            placements: components["schemas"]["ServerPlacement"][] | null;
             server: components["schemas"]["Server"];
             services: components["schemas"]["ServerService"][] | null;
         };
@@ -13783,6 +13777,17 @@ export interface components {
             /** @enum {string} */
             status?: "running" | "paused" | "succeeded" | "cancelled";
         };
+        ServerEnvironment: {
+            /** @description The organization runs it here; otherwise only the projects in projects still do */
+            listed: boolean;
+            /** @description previews stands for the previews of pull requests */
+            name: string;
+            /** @description Slug of the organization */
+            org: string;
+            org_name: string;
+            /** @description Projects that have it here now */
+            projects: string[] | null;
+        };
         ServerForward: {
             environment: string;
             now_on: string;
@@ -13798,14 +13803,6 @@ export interface components {
             status: "online" | "offline" | "incompatible" | "joining" | "revoked";
             /** @description The control plane is updating the server */
             updating?: boolean;
-        };
-        ServerPlacement: {
-            environments: string[] | null;
-            /** @enum {string} */
-            kind: "production" | "non_production";
-            /** @description Set by an admin rather than chosen automatically */
-            pinned: boolean;
-            project: string;
         };
         ServerPruneRequest: {
             targets?: ("images" | "scanner" | "cache" | "rollbacks" | "all-cache" | "scan-db")[] | null;
@@ -15906,14 +15903,11 @@ export interface components {
             version: string;
         };
         UpdateServerRequest: {
-            accepts_non_production?: boolean;
-            accepts_production?: boolean;
             all_orgs?: boolean;
             base_domain?: string;
             builder?: boolean;
             builds_non_production?: boolean;
             builds_production?: boolean;
-            disabled_for_placement?: boolean;
             name?: string;
             orgs?: string[];
             /** Format: int64 */
@@ -53775,7 +53769,7 @@ export interface operations {
             path: {
                 /** @description Project name */
                 project: string;
-                kind: "production" | "non_production";
+                environment: string;
             };
             cookie?: never;
         };

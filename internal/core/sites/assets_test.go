@@ -98,7 +98,7 @@ func TestSiteAsset(t *testing.T) {
 func otherService(t *testing.T, st *store.Store) int64 {
 	t.Helper()
 	ctx := t.Context()
-	srv, err := st.CreateServer(ctx, store.CreateServerParams{Name: "cp", Local: true, AcceptsProduction: true, AcceptsNonProduction: true})
+	srv, err := st.CreateServer(ctx, store.CreateServerParams{Name: "cp", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}

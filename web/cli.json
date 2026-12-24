@@ -6711,15 +6711,10 @@
   },
   "project unpin": {
    "args": [
-    1
+    2
    ],
-   "flags": {
-    "kind": {
-     "type": "string"
-    }
-   },
    "examples": [
-    "dock project unpin shop --kind production"
+    "dock project unpin shop staging"
    ]
   },
   "queue": {
@@ -7372,22 +7367,14 @@
     "cloudflare": {
      "type": "string"
     },
-    "non-production": {
-     "type": "bool",
-     "bare": "true"
-    },
-    "production": {
-     "type": "bool",
-     "bare": "true"
-    },
     "tunnel": {
      "type": "bool",
      "bare": "true"
     }
    },
    "examples": [
-    "dock server add homelab --non-production --builder --tunnel",
-    "dock server add vps-2 --production"
+    "dock server add homelab --builder --tunnel",
+    "dock server add vps-2"
    ]
   },
   "server checks": {
@@ -7677,23 +7664,7 @@
     "builds": {
      "type": "string"
     },
-    "disable-placement": {
-     "type": "bool",
-     "bare": "true"
-    },
-    "enable-placement": {
-     "type": "bool",
-     "bare": "true"
-    },
     "no-builder": {
-     "type": "bool",
-     "bare": "true"
-    },
-    "no-non-production": {
-     "type": "bool",
-     "bare": "true"
-    },
-    "no-production": {
      "type": "bool",
      "bare": "true"
     },
@@ -7705,16 +7676,8 @@
      "type": "bool",
      "bare": "true"
     },
-    "non-production": {
-     "type": "bool",
-     "bare": "true"
-    },
     "parallel-builds": {
      "type": "int"
-    },
-    "production": {
-     "type": "bool",
-     "bare": "true"
     },
     "scans": {
      "type": "string"
@@ -7735,13 +7698,11 @@
     ]
    ],
    "examples": [
-    "dock server update homelab --non-production --no-production",
     "dock server update homelab --builds all --base-domain example-apps.dev",
     "dock server update homelab --scans all",
     "dock server update homelab --parallel-builds 3",
     "dock server update homelab --tunnel",
     "dock server update homelab --shell",
-    "dock server update vps-2 --disable-placement",
     "dock server update tools-1 --allow-org tools"
    ]
   },

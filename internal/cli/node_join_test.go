@@ -17,7 +17,6 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/api"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/cli/output"
 	"github.com/NordTempo/tempoDock/internal/clientconfig"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core"
@@ -73,15 +72,12 @@ func TestNodeJoinAndRun(t *testing.T) {
 	t.Setenv(clientconfig.EnvToken, tok.Secret)
 	t.Setenv(clientconfig.EnvPlatformToken, ptok.Secret)
 
-	if code, _, stderr := exec(t, "server", "add", "homelab"); code != int(output.ExitUsage) || !strings.Contains(stderr, "--non-production") {
-		t.Fatalf("add without a kind: exit %d %s", code, stderr)
-	}
-	code, stdout, stderr := exec(t, "server", "add", "homelab", "--non-production", "--builder")
-	if code != 0 || !strings.Contains(stdout, "install.sh | sudo --preserve-env=NODE_JOIN_TOKEN") || !strings.Contains(stdout+stderr, "accepts non-production and builds images") {
+	code, stdout, stderr := exec(t, "server", "add", "homelab", "--builder")
+	if code != 0 || !strings.Contains(stdout, "install.sh | sudo --preserve-env=NODE_JOIN_TOKEN") || !strings.Contains(stdout+stderr, "it builds images") {
 		t.Fatalf("add: exit %d\n%s%s", code, stdout, stderr)
 	}
 	if code, list, stderr := exec(t, "server", "list"); code != 0 || !strings.Contains(list, "BUILDS") ||
-		!slices.ContainsFunc(strings.Split(list, "\n"), func(l string) bool { return strings.HasPrefix(l, "homelab") && strings.Count(l, "non-production") == 2 }) {
+		!slices.ContainsFunc(strings.Split(list, "\n"), func(l string) bool { return strings.HasPrefix(l, "homelab") && strings.Contains(l, "non-production") }) {
 		t.Fatalf("server list: exit %d\n%s%s", code, list, stderr)
 	}
 	var token string

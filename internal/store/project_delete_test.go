@@ -166,7 +166,7 @@ var sameEnvironment = map[string]string{
 func TestDeleteProject(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
-	srv, err := st.CreateServer(ctx, CreateServerParams{Name: "local", Local: true, AcceptsProduction: true, AcceptsNonProduction: true})
+	srv, err := st.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestDeleteProject(t *testing.T) {
 func TestDeleteEnvironments(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
-	srv, err := st.CreateServer(ctx, CreateServerParams{Name: "local", Local: true, AcceptsProduction: true, AcceptsNonProduction: true})
+	srv, err := st.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}

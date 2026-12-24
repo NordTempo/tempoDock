@@ -7,8 +7,8 @@
 -- Records a join token for `dock server add`; the secret itself is only
 -- ever shown once, to the admin. cloudflare_id: make the server a tunnel
 -- with that connection once it joins (ADR 0036).
-INSERT INTO join_tokens (hash, server_name, accepts_production, accepts_non_production, builder, cloudflare_id, created_by, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO join_tokens (hash, server_name, builder, cloudflare_id, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: ConsumeJoinToken :one
@@ -37,9 +37,8 @@ DELETE FROM join_tokens WHERE id = +sqlc.arg(id) AND used_at IS NULL;
 -- key. A revoked remote server of the same name is re-keyed instead and
 -- keeps its settings and environments. sql.ErrNoRows: the name belongs to
 -- a server that isn't revoked (or the local one).
-INSERT INTO servers (name, accepts_production, accepts_non_production, builder, local, status, key_fingerprint, builds_production, scans_production)
-VALUES (sqlc.arg(name), sqlc.arg(accepts_production), sqlc.arg(accepts_non_production), sqlc.arg(builder), 0, 'offline', CAST(sqlc.arg(key_fingerprint) AS TEXT),
-    sqlc.arg(accepts_production), sqlc.arg(accepts_production))
+INSERT INTO servers (name, builder, local, status, key_fingerprint)
+VALUES (sqlc.arg(name), sqlc.arg(builder), 0, 'offline', CAST(sqlc.arg(key_fingerprint) AS TEXT))
 ON CONFLICT (name) DO UPDATE SET
     key_fingerprint = excluded.key_fingerprint, next_key_fingerprint = NULL, revoked_at = NULL
 WHERE servers.revoked_at IS NOT NULL AND servers.local = 0
@@ -154,10 +153,6 @@ WHERE id = +sqlc.arg(id) AND key_fingerprint IS NOT NULL;
 UPDATE servers SET key_fingerprint = next_key_fingerprint, next_key_fingerprint = NULL
 WHERE id = +sqlc.arg(id) AND next_key_fingerprint = +CAST(sqlc.arg(fingerprint) AS TEXT)
 RETURNING *;
-
--- name: DeleteServerPlacements :exec
--- Drops a server's project placements (pins included), before DeleteServer.
-DELETE FROM project_placements WHERE server_id = +sqlc.arg(server_id);
 
 -- name: ClearArchivedHostPorts :exec
 -- Frees the host ports of archived projects' (and archived environments')

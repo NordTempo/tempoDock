@@ -24,9 +24,10 @@ func newServerDrainCmd(g *globals) *cobra.Command {
 		Use:   "drain <server> [--kind non-production] [--to <project>=<server>]... [--dry-run] | --status | --resume [--skip] | --cancel",
 		Short: "Move every environment off a server, without downtime (operator)",
 		Long: `Move every environment on a server, or every one of a kind, to other
-servers, one at a time: before maintenance, to take a kind off a server, or
-before removing it. The server stops taking new environments (of the kind)
-at once.
+servers, one at a time: before maintenance, or before removing it. The
+server closes to every organization at once, so nothing new goes there until
+` + "`dock server update <server> --allow-every-org`" + ` (or --allow-org) opens it.
+With --kind it stays open: new ones go where each organization's list says.
 
 Each move copies volumes while their services keep serving, then holds
 requests for a few seconds while every service stops on the old server,
@@ -36,7 +37,7 @@ server forwards what still reaches it (DNS caches, records Dock doesn't
 manage) for as long as it is there.
 
 Each environment goes to another server its organization runs it on (dock
-org environment list): one that is online, accepts its kind and keeps a
+org environment list): one that is online and keeps a
 fifth of its memory free with it. Of several it takes one the project
 already runs on, or else the one using the smallest share of its memory.
 --to <project>/<environment>=<server> picks one of them, and

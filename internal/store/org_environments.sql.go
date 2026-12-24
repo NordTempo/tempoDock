@@ -39,7 +39,11 @@ func (q *Queries) AddServerOrg(ctx context.Context, arg AddServerOrgParams) erro
 }
 
 const clearOrgEnvironmentServers = `-- name: ClearOrgEnvironmentServers :exec
-DELETE FROM org_environment_servers WHERE org_id = +? AND name = +?
+DELETE FROM org_environment_servers
+WHERE org_environment_servers.org_id = +?1 AND org_environment_servers.name = +?2
+  AND (EXISTS (SELECT 1 FROM org_environments oe WHERE oe.org_id = org_environment_servers.org_id AND oe.name = org_environment_servers.name AND oe.any_server = 1)
+    OR EXISTS (SELECT 1 FROM servers s WHERE s.id = org_environment_servers.server_id AND (s.all_orgs = 1
+      OR EXISTS (SELECT 1 FROM server_orgs so WHERE so.server_id = s.id AND so.org_id = org_environment_servers.org_id))))
 `
 
 type ClearOrgEnvironmentServersParams struct {
@@ -47,6 +51,8 @@ type ClearOrgEnvironmentServersParams struct {
 	Name  string
 }
 
+// Keeps the servers closed to the organization, which hold again once
+// opened, unless it now runs the environment on any.
 func (q *Queries) ClearOrgEnvironmentServers(ctx context.Context, arg ClearOrgEnvironmentServersParams) error {
 	_, err := q.db.ExecContext(ctx, clearOrgEnvironmentServers, arg.OrgID, arg.Name)
 	return err
@@ -91,6 +97,20 @@ func (q *Queries) DropClosedServerEnvironments(ctx context.Context, serverID int
 	return err
 }
 
+const dropClosedServerProjects = `-- name: DropClosedServerProjects :exec
+DELETE FROM project_environment_servers
+WHERE project_environment_servers.server_id = +?1
+  AND project_id NOT IN (SELECT projects.id FROM projects JOIN server_orgs ON server_orgs.org_id = projects.org_id
+    WHERE server_orgs.server_id = +?1)
+`
+
+// Stops keeping projects' environments on a server their organization may
+// no longer use.
+func (q *Queries) DropClosedServerProjects(ctx context.Context, serverID int64) error {
+	_, err := q.db.ExecContext(ctx, dropClosedServerProjects, serverID)
+	return err
+}
+
 const getOrgEnvironment = `-- name: GetOrgEnvironment :one
 SELECT org_id, name, any_server FROM org_environments WHERE org_id = +? AND name = +?
 `
@@ -123,6 +143,67 @@ func (q *Queries) ListDefinedEnvironments(ctx context.Context, orgID int64) ([]O
 	for rows.Next() {
 		var i OrgEnvironment
 		if err := rows.Scan(&i.OrgID, &i.Name, &i.AnyServer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnvironmentsOfServers = `-- name: ListEnvironmentsOfServers :many
+SELECT CAST(server_id AS INTEGER) AS server_id, orgs.slug AS org, orgs.name AS org_name, CAST(runs.name AS TEXT) AS name,
+    CAST(max(listed) AS INTEGER) AS listed, CAST(coalesce(group_concat(DISTINCT project), '') AS TEXT) AS projects
+FROM (
+    SELECT s.id AS server_id, oe.org_id, oe.name, 1 AS listed, NULL AS project
+    FROM org_environments oe JOIN servers s
+    WHERE (s.all_orgs = 1 OR EXISTS (SELECT 1 FROM server_orgs so WHERE so.server_id = s.id AND so.org_id = oe.org_id))
+      AND (oe.any_server = 1 OR EXISTS (SELECT 1 FROM org_environment_servers oes
+        WHERE oes.org_id = oe.org_id AND oes.name = oe.name AND oes.server_id = s.id))
+    UNION ALL
+    SELECT e.server_id, p.org_id, CASE WHEN e.preview THEN 'previews' ELSE e.name END, 0, p.name
+    FROM environments e JOIN projects p ON p.id = e.project_id
+    WHERE e.archived_at IS NULL AND p.archived_at IS NULL
+) AS runs JOIN orgs ON orgs.id = runs.org_id
+WHERE orgs.deleted_at IS NULL
+GROUP BY server_id, orgs.id, runs.name
+ORDER BY server_id, orgs.name, runs.name != 'production', runs.name = 'previews', runs.name
+`
+
+type ListEnvironmentsOfServersRow struct {
+	ServerID int64
+	Org      string
+	OrgName  string
+	Name     string
+	Listed   int64
+	Projects string
+}
+
+// What runs on servers, by organization and environment: every environment
+// an organization runs on a server (listed), and every one live there with
+// the projects that have it. Previews go by the line that stands for them.
+func (q *Queries) ListEnvironmentsOfServers(ctx context.Context) ([]ListEnvironmentsOfServersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentsOfServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEnvironmentsOfServersRow
+	for rows.Next() {
+		var i ListEnvironmentsOfServersRow
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.Org,
+			&i.OrgName,
+			&i.Name,
+			&i.Listed,
+			&i.Projects,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -216,19 +297,6 @@ type SetServerAllOrgsParams struct {
 
 func (q *Queries) SetServerAllOrgs(ctx context.Context, arg SetServerAllOrgsParams) error {
 	_, err := q.db.ExecContext(ctx, setServerAllOrgs, arg.AllOrgs, arg.ID)
-	return err
-}
-
-const unpinClosedServer = `-- name: UnpinClosedServer :exec
-UPDATE project_placements SET pinned = 0
-WHERE project_placements.server_id = +?1 AND pinned = 1
-  AND project_id NOT IN (SELECT projects.id FROM projects JOIN server_orgs ON server_orgs.org_id = projects.org_id
-    WHERE server_orgs.server_id = +?1)
-`
-
-// Ends the pins to a server of the organizations that may no longer use it.
-func (q *Queries) UnpinClosedServer(ctx context.Context, serverID int64) error {
-	_, err := q.db.ExecContext(ctx, unpinClosedServer, serverID)
 	return err
 }
 

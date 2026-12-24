@@ -52,7 +52,7 @@ var projectDeletes = []rowDelete{
 	{"previews", `environment_id IN {envs}`, `project_id = +?1`},
 	{"service_previews", `service_id IN {services}`, ``},
 	{"environment_previews", `environment_id IN {envs}`, ``},
-	{"project_placements", ``, `project_id = +?1`},
+	{"project_environment_servers", ``, `project_id = +?1`},
 	{"error_issues", `environment_id IN {envs}`, `project_id = +?1`},
 	{"vuln_ignores", `service_id IN {services}`, `project_id = +?1`},
 	{"diagnoses", `service_id IN {services} OR release_id IN {releases}`, ``},

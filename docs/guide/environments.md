@@ -63,7 +63,7 @@ dock env move staging --status         # the running or latest move
 Operators move an environment when a server joins or is retired,
 without downtime; the UI has the same in the environment's settings. Everything is checked
 first: the organization runs the environment on that server
-([its list](servers.md#which-servers-an-environment-runs-on)), the server accepts its kind, both servers are online
+([its list](servers.md#which-servers-an-environment-runs-on)), both servers are online
 and run Dock 0.34.0 or later (`dock update apply` updates them), and the
 target has the memory, disk, images and Cloudflare tunnels. A fifth of its
 memory has to stay free, counted [as when placing](servers.md);
@@ -76,7 +76,7 @@ memory has to stay free, counted [as when placing](servers.md);
 | stop | Caddy holds the environment's requests and its containers stop cleanly on the source |
 | copy | A last exact pass, then a check pass that must find no difference; the services copy side by side |
 | start | Every service starts on the target and passes its health check: the ones with volumes first, each group side by side |
-| switch | The environment, routes, domains and placement point at the target, in one go; the hold ends |
+| switch | The environment, routes and domains point at the target, in one go; the hold ends |
 | cleanup | The source's containers go |
 
 Requests wait during the hold instead of failing. `--max-hold` (default

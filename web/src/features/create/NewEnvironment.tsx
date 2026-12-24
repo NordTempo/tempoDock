@@ -10,7 +10,7 @@ import {
   useServersIfOperator,
   useSession,
 } from "../../data/queries";
-import type { Clone, EnvironmentKind, Server } from "../../data/types";
+import type { Clone, Server } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { bytes, plural } from "../../ui/format";
 import { Button, Check } from "../../ui/kit";
@@ -71,7 +71,7 @@ export function NewEnvironment({
   const [copyValues, setCopyValues] = useState(false);
   const [server, setServer] = useState("");
 
-  const placement = usePlacement(project, kind);
+  const placement = usePlacement(project, choice);
   const source = environments.find((e) => e.name === from);
   const cloning = start === "clone" && !!source;
   const cross = cloning && source.kind !== kind;
@@ -217,11 +217,11 @@ export function NewEnvironment({
           {cloning
             ? "Services, settings, variables and new empty volumes. No domains, releases or backups."
             : "No services yet."}{" "}
-          {placement.servers.length === 0
+          {!placement.operator
             ? cloning
               ? ""
               : "Placed on a server automatically."
-            : placement.where(server, choice)}
+            : placement.where(server)}
         </span>
       </Fields>
       <Footer
@@ -239,66 +239,39 @@ const freeMemory = ({ usage: u }: Server) =>
   u && `${bytes(u.memory_total_bytes - u.memory_used_bytes)} free`;
 
 /**
- * Where a new environment of kind goes, for operators (the only ones who
- * see servers; for everyone else, and until the project's placements are
- * read, `servers` is empty): the servers to pick from, why one can't take
- * it (placement's rules, except that the project's own server for the kind
- * always can), and what a pick means. A pick that stops fitting stays
- * picked, and says why, so the API refuses it rather than placing
- * elsewhere.
+ * Where a new environment goes, for operators (the only ones who see
+ * servers; for everyone else `servers` is empty): the servers to pick
+ * from, why one can't take it, and what a pick means. A pick that stops
+ * fitting stays picked, and says why, so the API refuses it rather than
+ * placing elsewhere.
  */
-function usePlacement(project: string, kind: EnvironmentKind) {
+function usePlacement(project: string, environment?: OrgEnvironment) {
   const operator = useIsOperator();
-  const environments = useProjectOverview(project).environments.map(
-    (e) => e.environment,
+  const org = useOrg();
+  const all = useServersIfOperator();
+  const servers = all.filter(
+    (s) => s.status !== "revoked" && (s.all_orgs || s.orgs?.includes(org)),
   );
-  const listed = useServersIfOperator().filter((s) => s.status !== "revoked");
-  const placements = useQuery({
+  const kept = useQuery({
     ...queries.placements(project),
     enabled: operator,
-  }).data;
-  const servers = placements ? listed : [];
-  const own = placements?.find((p) => p.kind === kind);
-  const placed = own?.server;
-  const pinned = own?.pinned;
-  const unfit = (s: Server) => {
-    if (s.name === placed) return "";
-    if (s.status !== "online") return s.status;
-    const accepts =
-      kind === "production" ? s.accepts_production : s.accepts_non_production;
-    if (!accepts) return `no ${kindLabel[kind]}`;
-    return s.disabled_for_placement ? "disabled for placement" : "";
-  };
-  const there = environments
-    .filter((e) => e.kind === kind && e.server === placed)
-    .map((e) => e.name);
+  }).data?.find((p) => p.environment === environment?.name)?.server;
+  const unfit = (s: Server) => (s.status !== "online" ? s.status : "");
   return {
+    operator,
     servers,
     unfit,
-    where: (server: string, environment: OrgEnvironment) => {
-      const named = chosenServers(environment, " or ");
-      const kindWords = kindLabel[kind];
+    where: (server: string) => {
       const chosen = servers.find((s) => s.name === server);
       const why = chosen && unfit(chosen);
       if (why) return `${server} can't take it now: ${why}.`;
-      if (
-        !server &&
-        !pinned &&
-        !environment.any_server &&
-        environment.servers?.length === 0
-      )
-        return `${environment.name} has no server in this organization.`;
-      if (named && !pinned) return server ? "" : `Goes to ${named}.`;
-      if (!placed)
-        return server
-          ? `Later ${kindWords} environments follow it there.`
-          : "Placed on a server automatically.";
-      if (!server)
-        return there.length > 0
-          ? `Goes to ${placed}, with ${there.join(", ")}.`
-          : `Goes to ${placed}.`;
-      if (server === placed) return "";
-      return `Only ${environment.name} goes to ${server}; later ${kindWords} environments still go to ${placed}.`;
+      if (server || !environment) return "";
+      if (kept) return `Goes to ${kept} while it's online and has room.`;
+      const named = chosenServers(environment, " or ");
+      if (named) return `Goes to ${named}.`;
+      return environment.any_server && (servers.length || !all.length)
+        ? "Placed on a server automatically."
+        : `${environment.name} has no server in this organization.`;
     },
   };
 }

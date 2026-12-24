@@ -429,7 +429,7 @@ export const queries = {
       queryKey: keys.servers,
       queryFn: (): Promise<Server[]> => list(api.GET("/api/v1/servers")),
     }),
-  /** One server, what is placed on it and its services. Admin only. */
+  /** One server and its services. Admin only. */
   server: (name: string) =>
     queryOptions({
       queryKey: keys.server(name),
@@ -441,12 +441,11 @@ export const queries = {
         );
         return {
           ...d,
-          placements: d.placements ?? [],
           services: d.services ?? [],
         };
       },
     }),
-  /** Where the project's environments of each kind live, once placed. */
+  /** The environments the project keeps on a server. */
   placements: (project: string) =>
     queryOptions({
       queryKey: keys.placements(project),

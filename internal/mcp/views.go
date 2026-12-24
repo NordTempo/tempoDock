@@ -179,24 +179,21 @@ func logLine(l apitypes.LogLine) string {
 }
 
 type serverView struct {
-	Name                 string                `json:"name"`
-	Status               apitypes.ServerStatus `json:"status"`
-	Local                bool                  `json:"local,omitempty"`
-	Version              string                `json:"version,omitempty"`
-	AcceptsProduction    bool                  `json:"accepts_production"`
-	AcceptsNonProduction bool                  `json:"accepts_non_production"`
-	BaseDomain           string                `json:"base_domain,omitempty"`
-	Environments         int                   `json:"environments"`
-	MemoryMB             int64                 `json:"memory_mb,omitempty"`
-	MemoryUsedMB         int64                 `json:"memory_used_mb,omitempty"`
-	RunningServices      int                   `json:"running_services"`
-	RunningLimitMB       int64                 `json:"running_limit_mb,omitempty"`
+	Name            string                `json:"name"`
+	Status          apitypes.ServerStatus `json:"status"`
+	Local           bool                  `json:"local,omitempty"`
+	Version         string                `json:"version,omitempty"`
+	BaseDomain      string                `json:"base_domain,omitempty"`
+	Environments    int                   `json:"environments"`
+	MemoryMB        int64                 `json:"memory_mb,omitempty"`
+	MemoryUsedMB    int64                 `json:"memory_used_mb,omitempty"`
+	RunningServices int                   `json:"running_services"`
+	RunningLimitMB  int64                 `json:"running_limit_mb,omitempty"`
 }
 
 func viewServer(s apitypes.Server) serverView {
 	v := serverView{
-		Name: s.Name, Status: s.Status, Local: s.Local, Version: s.Version, AcceptsProduction: s.AcceptsProduction,
-		AcceptsNonProduction: s.AcceptsNonProduction, BaseDomain: s.BaseDomain, Environments: s.Environments,
+		Name: s.Name, Status: s.Status, Local: s.Local, Version: s.Version, BaseDomain: s.BaseDomain, Environments: s.Environments,
 		MemoryMB: s.MemoryBytes >> 20, RunningServices: s.RunningServices, RunningLimitMB: s.RunningLimitBytes >> 20,
 	}
 	if s.Usage != nil {

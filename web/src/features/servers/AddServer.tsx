@@ -21,27 +21,19 @@ import {
 
 const blank: NewServer = {
   name: "",
-  accepts_production: false,
-  accepts_non_production: true,
   builder: false,
 };
 
 const cliOf = (f: NewServer) =>
-  [
-    "dock server add",
-    f.name || "<name>",
-    f.accepts_production && "--production",
-    f.accepts_non_production && "--non-production",
-    f.builder && "--builder",
-  ]
+  ["dock server add", f.name || "<name>", f.builder && "--builder"]
     .filter(Boolean)
     .join(" ");
 
 /**
- * Add a server: a dialog for its name, the kinds it accepts and whether it
- * builds images, then, on the page itself so a stray Escape can't lose
- * them, the install command and join token (shown once), following the
- * new server from joining to online.
+ * Add a server: a dialog for its name and whether it builds images, then,
+ * on the page itself so a stray Escape can't lose them, the install
+ * command and join token (shown once), following the new server from
+ * joining to online.
  */
 export function AddServer({ onClose }: { onClose: () => void }) {
   const add = useAddServer();
@@ -85,18 +77,6 @@ export function AddServer({ onClose }: { onClose: () => void }) {
               className={`${input} ${invalid(nameError)}`}
             />
           </Field>
-          <Group label="Accepts">
-            <Check
-              label="production"
-              checked={form.accepts_production}
-              onChange={(on) => set({ accepts_production: on })}
-            />
-            <Check
-              label="non-production"
-              checked={form.accepts_non_production}
-              onChange={(on) => set({ accepts_non_production: on })}
-            />
-          </Group>
           <Group label="Builder">
             <Check
               label="builds images"

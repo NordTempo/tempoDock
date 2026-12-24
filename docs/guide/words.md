@@ -3,8 +3,8 @@
 | Term | Means |
 |---|---|
 | Project | A group of environments, e.g. `shop` |
-| Environment | `production`, `staging`, ...: a set of services on one server with a private network. Its organization can name the servers it runs on; otherwise its kind, production or non-production, decides |
-| Server | A machine running apps. It accepts production and/or non-production environments, from every organization or some |
+| Environment | `production`, `staging`, ...: a set of services on one server with a private network. Its organization says which servers it runs on |
+| Server | A machine running the environments organizations put on it, open to every organization or some |
 | Service | One container, built from source or a prebuilt image |
 | Release | An immutable image + resolved config. Every deploy, rollback, restart and config change creates one |
 | Variable | Shared (environment-level) or service-level, staged before it goes live |

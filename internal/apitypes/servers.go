@@ -6,11 +6,8 @@ package apitypes
 type UpdateServerRequest struct {
 	// Name renames the server. Its environments, link and history stay;
 	// only the name it is shown and addressed by changes.
-	Name                 *string `json:"name,omitempty" minLength:"1" maxLength:"32"`
-	AcceptsProduction    *bool   `json:"accepts_production,omitempty"`
-	AcceptsNonProduction *bool   `json:"accepts_non_production,omitempty"`
-	DisabledForPlacement *bool   `json:"disabled_for_placement,omitempty"`
-	Builder              *bool   `json:"builder,omitempty"`
+	Name    *string `json:"name,omitempty" minLength:"1" maxLength:"32"`
+	Builder *bool   `json:"builder,omitempty"`
 	// BuildsProduction and BuildsNonProduction choose which kinds' images
 	// a builder builds; a builder builds at least one.
 	BuildsProduction    *bool `json:"builds_production,omitempty"`

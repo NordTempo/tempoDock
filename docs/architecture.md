@@ -60,16 +60,15 @@ where a hosted control plane would split later.
 User            accounts: password, passkeys/TOTP, SSO identities; operator flag
 Org             members (user + role), invites, org variables, settings
 Token           hashed, with scope, org, optional project/environment limits
-Server          a node: accepts production and/or non-production, disabled
-                for placement, total memory, version, ingress, and its
-                builder settings (kinds, caps, parallel builds, scans, a
+Server          a node: the orgs that may use it, total memory, version,
+                ingress, and its builder settings (kinds, caps, parallel builds, scans, a
                 limit to orgs or projects)
 ServerStat      1-minute (24 h) and 10-minute (7 d) points per server
 ServiceStat     the same per service, across releases
 
 Project         belongs to an org
- ├─ Placement              per kind (production, non-production): the Server
- │                         its environments of that kind live on
+ ├─ Placement              the Server new environments of one name are kept
+ │                         on, whatever the org's list says
  └─ Environment            production, staging, pr-12, ...; a kind that never
      │                     changes; lock, log drains, previews settings
      ├─ Variable           shared (environment-level), used by every service
@@ -208,21 +207,21 @@ public address; Caddy routes only that path to a loopback listener.
 
 - Every environment is **production** or **non-production**, decided when
   it's created (`production` by name, or explicitly) and never changed.
-- Servers **accept** production, non-production or both, and can be
-  **disabled for placement** (nothing new lands there).
-- A project keeps all its environments of one kind on **one server**,
-  recorded as a placement `(project, kind) → server`. The first environment
-  of a kind picks it: among online servers that accept the kind and aren't
-  disabled, the one using the smallest share of its memory, then fewer
-  projects. What it uses is the most it used in the past week, with
-  services younger than that counted by their limit (`weighServers`). Later
-  ones go elsewhere once less than a fifth of its memory is free and
-  another server has more. Pins from before organizations
-  said where environments run hold until an operator ends them. No eligible server: the environment isn't created and
-  the error names the servers that accept the kind and why they're out.
-- An organization can name the servers an environment runs on. New ones,
-  moves and drains then use only those (`environmentRunsOn`), and accepting
-  the kind is still required.
+  The kind protects it and picks its builders, not its server.
+- An organization's environments each run on **any server** it may use or
+  on **named** ones (`environmentRunsOn`). New ones, moves and drains go
+  only there, and operators can close a server to organizations
+  (`mayUseServer`).
+- `placeEnvironment` picks among those that are online: one where the
+  project runs environments of the kind, or any, or else the one using the
+  smallest share of its memory, then fewer projects. What it uses is the
+  most it used in the past week, with services younger than that counted by
+  their limit (`weighServers`); one with less than a fifth of its memory
+  free is used only when they all are that full. None online: the
+  environment isn't created.
+- A project can keep new environments of one name on a server despite the
+  list (`project_environment_servers`): old pins, and what an update left
+  in place. An operator or a move ends it.
 - Core reaches a server through `runtimeFor(server)`: the local runtime for
   the control plane's own server, the node link for others; calls to a
   server that isn't connected fail with `server_offline` (503).
