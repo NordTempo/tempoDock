@@ -216,6 +216,50 @@ func TestFirstDrillWaitsForTheBackupHour(t *testing.T) {
 	}
 }
 
+// A database's first drill is announced for when it runs, not for the next
+// check of its repository, and only once there is a backup to restore.
+func TestNextDrillIsNotTheRepositoryCheck(t *testing.T) {
+	h, db, _ := drillDB(t, 1<<20)
+	checked, err := h.c.store.CreateBackupCheck(h.ctx, store.CreateBackupCheckParams{
+		Kind: "repository", ServerID: h.c.localID, Trigger: "schedule", StartedAt: now().Add(-24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.store.FinishBackupCheck(h.ctx, store.FinishBackupCheckParams{Status: string(apitypes.BackupSucceeded), ID: checked.ID}); err != nil {
+		t.Fatal(err)
+	}
+	set, err := h.c.backupSettings(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Verify, set.Hour = true, int64(time.Now().Add(12*time.Hour).Hour())
+	next := func(ref ServiceRef) apitypes.ServiceBackups {
+		t.Helper()
+		ss, err := h.c.loadService(h.ctx, 1, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := apitypes.ServiceBackups{Restorable: true}
+		if err := h.c.withServiceChecks(h.ctx, ss, set, &b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	b := next(db)
+	if b.NextDrillAt == nil || time.Until(*b.NextDrillAt) < 10*time.Hour || time.Until(*b.NextDrillAt) > 13*time.Hour ||
+		b.NextCheckAt == nil || time.Until(*b.NextCheckAt) < 5*24*time.Hour {
+		t.Errorf("next drill %v, next check %v; want tonight and in a week", b.NextDrillAt, b.NextCheckAt)
+	}
+	if b := next(h.templateDB("empty", apitypes.TemplatePostgres)); b.NextDrillAt != nil {
+		t.Errorf("a drill of a database without a backup is due %v", b.NextDrillAt)
+	}
+	set.Verify = false
+	if b := next(db); b.NextDrillAt != nil {
+		t.Errorf("a drill is due %v with the checks off", b.NextDrillAt)
+	}
+}
+
 func TestDrillSkipsLargeSnapshotOnSchedule(t *testing.T) {
 	h, db, _ := drillDB(t, 3<<30)
 	jobs := len(h.rt.Jobs())

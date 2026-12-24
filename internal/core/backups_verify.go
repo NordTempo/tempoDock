@@ -65,6 +65,9 @@ func (c *Core) withServiceChecks(ctx context.Context, ss svcScope, set store.Bac
 		if out.Drill, err = c.drills.Latest(ctx, ss.public()); err != nil {
 			return err
 		}
+		if out.NextDrillAt, err = c.drills.Next(ctx, ss.public(), set); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -13997,6 +13997,8 @@ export interface components {
             kind: "postgres" | "redis" | "mysql" | "mongodb" | "clickhouse" | "libsql" | "volume";
             /** Format: date-time */
             next_check_at?: string;
+            /** Format: date-time */
+            next_drill_at?: string;
             off_box: boolean;
             pitr?: components["schemas"]["PITR"];
             restorable: boolean;

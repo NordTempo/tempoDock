@@ -270,7 +270,7 @@ func (s *Service) Summary(ctx context.Context, set store.BackupSetting) ([]apity
 			next = at
 		}
 	}
-	return checks, s.nextAt(set, next), nil
+	return checks, NextAt(set, next), nil
 }
 
 // OfService is the latest check of the repository a service on serverID
@@ -289,10 +289,12 @@ func (s *Service) OfService(ctx context.Context, serverID int64, set store.Backu
 	if last := latest[t]; last != nil {
 		check = new(ToAPI(*last, "", ""))
 	}
-	return check, s.nextAt(set, s.due(latest[t], set)), nil
+	return check, NextAt(set, s.due(latest[t], set)), nil
 }
 
-func (s *Service) nextAt(set store.BackupSetting, at time.Time) *time.Time {
+// NextAt is at, when a check or drill falls due, as the API answers it: now
+// when it is overdue, nil when nothing is due or the weekly checks are off.
+func NextAt(set store.BackupSetting, at time.Time) *time.Time {
 	if !set.Verify || at.IsZero() {
 		return nil
 	}
