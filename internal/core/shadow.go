@@ -243,6 +243,7 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeRead, "reading releases"}:                                     perms.EnvView,
 	{apitypes.ScopeRead, "reading service statistics"}:                           perms.EnvView,
 	{apitypes.ScopeRead, "reading service traffic"}:                              perms.EnvView,
+	{apitypes.ScopeRead, "reading outgoing requests"}:                            perms.EnvView,
 	{apitypes.ScopeRead, "reading status pages"}:                                 perms.StatusPagesRead,
 	{apitypes.ScopeRead, "reading the GitHub source"}:                            perms.EnvView,
 	{apitypes.ScopeRead, "reading the analytics defaults"}:                       perms.AnalyticsRead,

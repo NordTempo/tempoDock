@@ -945,6 +945,51 @@ type OrgVariable struct {
 	UpdatedBy string
 }
 
+type OutgoingAnswer struct {
+	ServiceID int64
+	At        int64
+	Host      string
+	Status    int64
+	Requests  int64
+}
+
+type OutgoingPath struct {
+	ServiceID int64
+	At        int64
+	Host      string
+	Method    string
+	Path      string
+	Requests  int64
+	Refused   int64
+}
+
+type OutgoingStat struct {
+	ServiceID  int64
+	Res        int64
+	At         int64
+	Host       string
+	Requests   int64
+	Refused    int64
+	Failed     int64
+	DurationMs int64
+	Lat0       int64
+	Lat1       int64
+	Lat2       int64
+	Lat3       int64
+	Lat4       int64
+	Lat5       int64
+	Lat6       int64
+	Lat7       int64
+	Lat8       int64
+	Lat9       int64
+}
+
+type OutgoingTraced struct {
+	ServiceID int64
+	Since     int64
+	At        int64
+}
+
 type PasswordReset struct {
 	ID        int64
 	UserID    int64

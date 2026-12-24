@@ -25,6 +25,7 @@ var growingTables = map[string]bool{
 	"backup_checks": true, "backup_logs": true, "backups": true, "changesets": true,
 	"diagnoses": true, "email_outbox": true,
 	"error_counts": true, "error_issues": true, "git_deliveries": true, "image_findings": true,
+	"outgoing_answers": true, "outgoing_paths": true, "outgoing_stats": true,
 	"password_resets": true, "release_events": true, "releases": true, "server_stats": true,
 	"service_runs": true, "service_stats": true, "sessions": true, "status_incidents": true,
 	"status_updates": true, "traffic_bots": true, "traffic_paths": true, "traffic_stats": true,

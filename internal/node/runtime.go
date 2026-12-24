@@ -27,6 +27,7 @@ type Runtime interface {
 	Proxy
 	Stats
 	Traffic
+	Outgoing
 	Tunnel
 	Analytics
 	Prober

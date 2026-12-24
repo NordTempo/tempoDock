@@ -1,10 +1,15 @@
 package core
 
 import (
+	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/oneline"
+	"github.com/NordTempo/tempoDock/internal/core/outgoing"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/redact"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -105,13 +110,51 @@ func (c *Core) shownCommand(rel store.Release, cmd string, limit int) string {
 // newRedactor masks the values of a service's variables, not those the
 // platform sets (validKey).
 func newRedactor(env map[string]string) *redact.Redactor {
-	values := make([]string, 0, len(env))
+	return redact.New(secretValues(nil, env))
+}
+
+func secretValues(values []string, env map[string]string) []string {
 	for k, v := range env {
 		if validKey(k) == nil {
 			values = append(values, v)
 		}
 	}
-	return redact.New(values)
+	return values
+}
+
+// hostMask masks variables' values in a host a service calls, which is in
+// lower case.
+func hostMask(values []string) func(host string) string {
+	lower := make([]string, len(values))
+	for i, v := range values {
+		lower[i] = strings.ToLower(v)
+	}
+	red := redact.New(lower)
+	return func(host string) string { host, _ = red.Line(host); return host }
+}
+
+// keptValues are the variables of every release whose outgoing requests
+// may still be stored: the live one's alone leave out a secret changed
+// since.
+func (c *Core) keptValues(ctx context.Context, serviceID int64, now time.Time) ([]string, error) {
+	first, err := c.store.ServingReleaseAt(ctx, store.ServingReleaseAtParams{ServiceID: serviceID, At: new(now.Add(-outgoing.Keep).UTC())})
+	if err != nil && !store.IsNotFound(err) {
+		return nil, err
+	}
+	rels, err := c.store.ListReleasesSince(ctx, store.ListReleasesSinceParams{ServiceID: serviceID, Number: first - 1})
+	if err != nil {
+		return nil, err
+	}
+	var values []string
+	for _, rel := range rels {
+		cfg, err := c.openConfig(rel)
+		if err != nil {
+			return nil, err
+		}
+		values = secretValues(values, cfg.Env)
+	}
+	slices.Sort(values)
+	return slices.Compact(values), nil
 }
 
 func (c *Core) publishBuildLog(ss svcScope, red *redact.Redactor, l apitypes.BuildLogLine) {

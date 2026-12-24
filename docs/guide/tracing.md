@@ -66,6 +66,23 @@ exception in a span.
 
 Agents get the same through MCP: `traces`, which with `trace` reads one.
 
+## What a service calls
+
+The same traces tell which other sites a service calls:
+
+```sh
+dock outgoing -s api                          # by host: how often, its peak a minute, refused, failed
+dock outgoing -s api --host api.example.com   # what one host answered, and the paths asked for
+```
+
+The peak is the busiest five minutes' average, past 24 hours the busiest
+hour's. Every request the SDK reports is counted, also those Dock keeps no trace
+of, for 30 days. Refused is an answer of 403 or 429; failed is a 5xx or no
+answer at all. IDs in paths are `:id`. Calls to databases and to services
+of the same environment aren't counted, and past 200 hosts an hour the
+rest are counted together. An app that samples its own traces
+(`OTEL_TRACES_SAMPLER`) is counted low.
+
 ## App metrics
 
 The same SDKs send their metrics to Dock too, when the service sets no

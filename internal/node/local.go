@@ -11,6 +11,7 @@ type Local struct {
 	Proxy
 	Stats
 	Traffic
+	Outgoing
 	Tunnel
 	Analytics
 	Prober
@@ -29,7 +30,7 @@ func (l Local) Missing() []string {
 		nil  bool
 	}{
 		{"Containers", l.Containers == nil}, {"Builder", l.Builder == nil}, {"Proxy", l.Proxy == nil},
-		{"Stats", l.Stats == nil}, {"Traffic", l.Traffic == nil}, {"Tunnel", l.Tunnel == nil},
+		{"Stats", l.Stats == nil}, {"Traffic", l.Traffic == nil}, {"Outgoing", l.Outgoing == nil}, {"Tunnel", l.Tunnel == nil},
 		{"Analytics", l.Analytics == nil}, {"Prober", l.Prober == nil}, {"Scanner", l.Scanner == nil},
 		{"HostChecker", l.HostChecker == nil},
 	} {

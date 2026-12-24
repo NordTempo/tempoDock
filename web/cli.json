@@ -6368,6 +6368,35 @@
     1
    ]
   },
+  "outgoing": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "host": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock outgoing -s api",
+    "dock outgoing -s api --range 7d --host api.stripe.com"
+   ]
+  },
   "platform": {
    "args": [
     0,

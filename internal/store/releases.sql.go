@@ -910,6 +910,26 @@ func (q *Queries) NextReleaseNumber(ctx context.Context, serviceID int64) (int64
 	return next, err
 }
 
+const servingReleaseAt = `-- name: ServingReleaseAt :one
+SELECT number FROM releases
+WHERE service_id = +?1 AND status IN ('active', 'superseded') AND finished_at < +?2
+ORDER BY finished_at DESC LIMIT 1
+`
+
+type ServingReleaseAtParams struct {
+	ServiceID int64
+	At        *time.Time
+}
+
+// The number of the release a service ran at a time: the last that went
+// live before it.
+func (q *Queries) ServingReleaseAt(ctx context.Context, arg ServingReleaseAtParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, servingReleaseAt, arg.ServiceID, arg.At)
+	var number int64
+	err := row.Scan(&number)
+	return number, err
+}
+
 const setReleaseContainer = `-- name: SetReleaseContainer :exec
 UPDATE releases SET container_id = ? WHERE id = +?
 `

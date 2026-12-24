@@ -254,6 +254,11 @@
       "bytes_op": 138313,
       "allocs_op": 2131
     },
+    "core.BenchmarkOutgoingTick50": {
+      "ns_op": 10100000,
+      "bytes_op": 2174602,
+      "allocs_op": 34667
+    },
     "core.BenchmarkRetentionPass": {
       "ns_op": 152505,
       "bytes_op": 6976,

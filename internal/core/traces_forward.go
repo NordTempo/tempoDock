@@ -226,33 +226,49 @@ func (c *Core) boundLines(ctx context.Context, serverID int64, lines []byte, asO
 	for _, sc := range scopes {
 		of[sc.ID] = sc
 	}
-	relService, over := map[int64]int64{}, map[int64]bool{}
-	if len(rels) > 0 {
-		rows, err := c.store.ListReleaseServices(ctx, uniq(rels))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		for _, r := range rows {
-			relService[r.ID] = r.ServiceID
-			if at := releaseEnded(r); at != nil && !asOf.IsZero() && at.Add(traceTokenGrace).Before(asOf) {
-				over[r.ID] = true
-			}
-		}
+	senders, err := c.releaseSenders(ctx, rels, asOf)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	out = make([]byte, 0, len(lines))
 	for i, cl := range claims {
 		sc, ok := of[cl.Service]
 		switch {
 		case !ok || sc.EnvironmentID != cl.Env || sc.ProjectID != cl.Project || sc.OrgID != cl.Org ||
-			(cl.Release != 0 && relService[cl.Release] != cl.Service):
+			(cl.Release != 0 && senders[cl.Release].service != cl.Service):
 			dropped++
-		case over[cl.Release]:
+		case senders[cl.Release].over:
 			ended++
 		default:
 			out = append(append(out, raw[i]...), '\n')
 		}
 	}
 	return out, dropped, ended, nil
+}
+
+type releaseSender struct {
+	service int64
+
+	over bool
+}
+
+// releaseSenders is the service of each release, and whether its token
+// stopped counting (traceTokenGrace) before asOf; a zero asOf, when
+// nothing says when the spans arrived, ends none.
+func (c *Core) releaseSenders(ctx context.Context, rels []int64, asOf time.Time) (map[int64]releaseSender, error) {
+	if len(rels) == 0 {
+		return nil, nil
+	}
+	rows, err := c.store.ListReleaseServices(ctx, uniq(rels))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]releaseSender, len(rows))
+	for _, r := range rows {
+		at := releaseEnded(r)
+		out[r.ID] = releaseSender{service: r.ServiceID, over: at != nil && !asOf.IsZero() && at.Add(traceTokenGrace).Before(asOf)}
+	}
+	return out, nil
 }
 
 func releaseEnded(r store.ListReleaseServicesRow) *time.Time {

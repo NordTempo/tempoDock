@@ -76,6 +76,17 @@ func (s *Store) Tx(ctx context.Context, fn func(q *Queries) error) error {
 	return tx.Commit()
 }
 
+// ReadTx runs fn on one snapshot of the database, for reads that must
+// agree with each other; it doesn't wait for writers. fn must not write.
+func (s *Store) ReadTx(ctx context.Context, fn func(q *Queries) error) error {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(New(txStmts{tx: tx, s: s.stmts}))
+}
+
 // IsUnique reports whether err is a UNIQUE or PRIMARY KEY constraint violation.
 func IsUnique(err error) bool {
 	var se *sqlite.Error

@@ -46,6 +46,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
+	"github.com/NordTempo/tempoDock/internal/core/outgoing"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/core/pitr"
 	"github.com/NordTempo/tempoDock/internal/core/registryupkeep"
@@ -296,6 +297,7 @@ type Core struct {
 	images   *images.Service
 
 	uptime      *uptime.Service
+	outgoing    *outgoing.Service
 	pages       *status.Service
 	statusHooks *hooks.Service
 
@@ -474,6 +476,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	})
 	c.errorIssues = errorissues.New(errorissues.Deps{Store: c.store, Log: c.log, Host: errorIssuesHost{c}, Alerts: c.alerting})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
+	c.outgoing = outgoing.New(c.store)
 	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})
 	c.passwordCost = bcrypt.DefaultCost
 	if o.PasswordCost > 0 {
