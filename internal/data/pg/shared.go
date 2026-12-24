@@ -79,9 +79,6 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 		if err := e.clearLogins(ctx, server, t, owner, name, gone, until); err != nil {
 			fail("", "clear away the logins that are gone from "+name+": ", err)
 		}
-		if time.Now().After(until) {
-			break
-		}
 	}
 	e.bound(ctx, pg)
 	settled := len(errs) == 0
@@ -496,7 +493,7 @@ WHERE d.datname = current_database() AND s.refclassid = 'pg_authid'::regclass AN
 // largeObjects gives a role's large objects in pg's database to another one
 // and, with grants, takes what the role may do with others'. It does some
 // at a time: there can be more than one statement gets done in its time,
-// and what it did stays.
+// and what it did stays, so a slow server gets there too.
 func (s *shareServer) largeObjects(ctx context.Context, pg *pgx.Conn, from, to string, grants bool) error {
 	kinds := "'o'"
 	if grants {
@@ -514,7 +511,7 @@ BEGIN
 			EXECUTE format('REVOKE ALL ON LARGE OBJECT %s FROM %I CASCADE', d.objid, `+quoteLiteral(from)+`);
 		END IF;
 		n := n + 1;
-		IF n % 5000 = 0 THEN COMMIT; END IF;
+		IF n % 250 = 0 THEN COMMIT; END IF;
 	END LOOP;
 END $dock$`)
 }
