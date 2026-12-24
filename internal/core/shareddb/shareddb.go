@@ -280,11 +280,13 @@ func (s *Service) dropPreview(ctx context.Context, d store.SharedDatabase) error
 
 // share makes svc's server and networks what conns say.
 func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.ListDatabaseConnectionsRow) error {
-	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	// The ended ones first: dropPreview can delete a row in between, and
+	// what is only in the second list would be made again.
+	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
 	if err != nil {
 		return err
 	}
-	ended, err := s.Store.ListEndedPreviewDatabases(ctx)
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
 	if err != nil {
 		return err
 	}

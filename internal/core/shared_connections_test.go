@@ -504,17 +504,27 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "shop", Environment: "copy", Service: "web", Variable: "OTHER_URL", Data: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("connect to a preview's data: %v", err)
 	}
+	if _, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: "aaaa1111", Database: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("restore a preview's data: %v", err)
+	}
 	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, ""); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("disconnect a preview: %v", err)
 	}
 	// Deleting it may take long, and holds up nobody.
-	drop := make(chan struct{})
-	engine.drop = func() { <-drop }
+	dropping, drop := make(chan struct{}), make(chan struct{})
+	started, finish := sync.OnceFunc(func() { close(dropping) }), sync.OnceFunc(func() { close(drop) })
+	t.Cleanup(finish)
+	engine.drop = func() { started(); <-drop }
 	pull("d2", prEvent{action: "closed"})
+	select {
+	case <-dropping:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the preview's data isn't deleted")
+	}
 	eventually(t, "the others to go on while the preview's data is deleted", func() bool {
 		return h.c.shared.Sync(h.ctx, ss.svc.ID) == nil && engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner"
 	})
-	close(drop)
+	finish()
 	eventually(t, "the preview's data to go", func() bool {
 		return engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner" && slices.Equal(engine.deleted(), []string{"shop_pr-7"})
 	})
