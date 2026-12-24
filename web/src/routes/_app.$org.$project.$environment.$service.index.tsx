@@ -3,11 +3,13 @@ import {
   envPath,
   queries,
   servicePath,
+  useIsSharedDatabase,
   useRelease,
   useService,
 } from "../data/queries";
 import type { ServiceRef } from "../data/types";
 import { RestoredFrom } from "../features/backups/Restored";
+import { SharedProjects } from "../features/databases/SharedProjects";
 import { OverviewSignals } from "../features/monitor/OverviewSignals";
 import { failedNews } from "../features/overview/pipeline";
 import { NeedsAttention } from "../features/service/Attention";
@@ -48,6 +50,8 @@ function ServiceOverview() {
   const service = useService(ref);
   const current = service.deploying;
   const failed = failedNews(service);
+  const sharedDatabase =
+    useIsSharedDatabase(ref.project) && ref.service === ref.project;
 
   return (
     <div className="@container flex min-w-0 flex-col gap-7">
@@ -59,6 +63,9 @@ function ServiceOverview() {
         )}
         <NeedsAttention serviceRef={ref} view={service} />
       </div>
+      {sharedDatabase && (
+        <SharedProjects database={ref.service} environment={ref.environment} />
+      )}
       {service.active_release && <OverviewSignals serviceRef={ref} />}
       <div className="grid border-b border-soft @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <ServiceAround serviceRef={ref} />

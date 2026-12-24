@@ -191,6 +191,7 @@ function toOverview(
         ...env,
         services: all.filter((s) => !s.service.archived_at),
         archived: all.filter((s) => s.service.archived_at),
+        databases: env.databases ?? [],
       };
     }),
   };
@@ -597,6 +598,10 @@ export const useOrgs = () => useSuspenseQuery(queries.orgs()).data;
 export const useProjects = () => useSuspenseQuery(queries.projects()).data;
 export const useProjectOverview = (project: string) =>
   useSuspenseQuery(queries.overview(project)).data;
+
+/** Whether a project is a shared database's own. */
+export const useIsSharedDatabase = (project: string) =>
+  useProjectOverview(project).project.kind === "database";
 
 /**
  * Every project's overview: the sidebar tree and the command palette. The

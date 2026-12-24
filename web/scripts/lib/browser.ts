@@ -695,13 +695,14 @@ export class Page {
     await this.cdp.send("Input.insertText", { text });
   }
 
-  /** Picks the option with this value in the select t names. */
+  /** Picks the option with this value or label in the select t names. */
   async choose(t: Target, value: string) {
     const picked = await this.#on<boolean>(
       await this.#find(t),
       `function (value) {
-        if (![...this.options].some((o) => o.value === value && !o.disabled)) return false;
-        this.value = value;
+        const option = [...this.options].find((o) => (o.value === value || o.label === value) && !o.disabled);
+        if (!option) return false;
+        this.value = option.value;
         this.dispatchEvent(new Event("change", { bubbles: true }));
         return true;
       }`,

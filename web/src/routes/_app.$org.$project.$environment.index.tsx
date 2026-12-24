@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
-import { loadProject } from "../features/overview/load";
+import { loadProject, toSharedDatabase } from "../features/overview/load";
 import { ProjectView } from "../features/overview/ProjectView";
 
 // An environment's address: the project's page with this environment open
@@ -44,6 +44,7 @@ export const Route = createFileRoute("/_app/$org/$project/$environment/")({
       (e) => e.environment.name === params.environment,
     );
     if (!known) throw notFound({ routeId: "/_app/$org" });
+    toSharedDatabase(params.org, overview, params.environment);
   },
   component: Environment,
 });

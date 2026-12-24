@@ -90,8 +90,15 @@ export type ServiceView = Omit<Schemas["ServiceOverview"], "domains"> & {
  */
 export type EnvironmentView = Omit<
   Schemas["EnvironmentOverview"],
-  "services"
-> & { services: ServiceView[]; archived: ServiceView[] };
+  "services" | "databases"
+> & {
+  services: ServiceView[];
+  archived: ServiceView[];
+  databases: ConnectedDatabase[];
+};
+
+/** A shared database an environment is connected to. */
+export type ConnectedDatabase = Schemas["ConnectedDatabase"];
 
 export type ProjectOverview = {
   project: Project;

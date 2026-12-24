@@ -1,4 +1,5 @@
 import type {
+  ConnectedDatabase,
   EnvironmentView,
   ServiceView,
   TrafficPoint,
@@ -23,6 +24,8 @@ export type EnvironmentLine = {
   view: EnvironmentView;
   name: string;
   services: ServiceLine[];
+  /** The shared databases it is connected to. */
+  databases: ConnectedDatabase[];
   /** What needs someone in the environment itself, not in one service. */
   needs: Need[];
   /** Everything that needs someone in it, also in services not shown. */
@@ -92,14 +95,22 @@ export function listEnvironments({
           (troubleFirst ? inTrouble(b) - inTrouble(a) : 0) ||
           kindOrder[a.kind] - kindOrder[b.kind],
       );
-    if (services.length === 0 && (!named || (onlyNeeds && own.length === 0)))
+    const databases = onlyNeeds
+      ? []
+      : view.databases.filter((d) => named || has(d.name, d.database, d.data));
+    if (
+      services.length + databases.length === 0 &&
+      (!named || (onlyNeeds && own.length === 0))
+    )
       return [];
     const times = view.services.flatMap((s) => {
       const at = deployedAt(s);
       return at ? [Date.parse(at)] : [];
     });
     const deployed = times.length > 0 ? Math.max(...times) : undefined;
-    return [{ view, name, services, needs: own, allNeeds: here, deployed }];
+    return [
+      { view, name, services, databases, needs: own, allNeeds: here, deployed },
+    ];
   });
 
   const production = (l: EnvironmentLine) =>
@@ -145,6 +156,8 @@ export function factOf({ view, kind }: ServiceLine): string {
   if (kind === "data") {
     if (!backup) return "no backups";
     if (backup.status === "running") return "backing up";
+    if (backup.error && backup.status === "succeeded")
+      return "backup incomplete";
     if (backup.status === "succeeded")
       return `backup ${ago(backup.finished_at ?? backup.started_at)}`;
   }

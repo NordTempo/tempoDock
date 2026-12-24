@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useIsAdmin } from "../data/queries";
+import { openCreate } from "../features/create/open";
 import { databasesQuery, useDatabases } from "../features/databases/data";
 import {
   backupFailed,
@@ -9,10 +11,11 @@ import {
   typeOf,
 } from "../features/databases/list";
 import { MemoryUsage } from "../features/service/Usage";
+import { useShortcuts } from "../shell/keys";
 import { useOrg } from "../shell/location";
 import { ago } from "../ui/format";
 import { Icon } from "../ui/icons";
-import { Glyph, Page, PageBar, Panel } from "../ui/kit";
+import { Act, Glyph, Page, PageBar, Panel } from "../ui/kit";
 import { servingState, toneText } from "../ui/status";
 
 type Search = { environment?: string };
@@ -26,12 +29,12 @@ export const Route = createFileRoute("/_app/$org/databases/")({
   }),
   loader: ({ context: { queryClient } }) =>
     queryClient.ensureQueryData(databasesQuery),
-  component: Databases,
+  component: DatabasesPage,
 });
 
 const FILTER_FROM = 9;
 
-function Databases() {
+function DatabasesPage() {
   const all = useDatabases();
   const [text, setText] = useState("");
   const environments = environmentsOf(all);
@@ -41,9 +44,25 @@ function Databases() {
   const here = all.filter((d) => d.environment === environment);
   const filters = here.length >= FILTER_FROM;
   const rows = filters ? here.filter((d) => matches(d, text)) : here;
+  const [shared, own] = [
+    rows.filter((d) => d.shared),
+    rows.filter((d) => !d.shared),
+  ];
+  const add = () => openCreate({ kind: "database", environment });
+  const admin = useIsAdmin();
+  useShortcuts(admin ? [{ key: "n", label: "add database", run: add }] : []);
   return (
     <>
-      <PageBar title="Databases" />
+      <PageBar
+        title="Databases"
+        actions={
+          admin && (
+            <Act primary cli="dock db create <name>" onClick={add}>
+              Add database <kbd>N</kbd>
+            </Act>
+          )
+        }
+      />
       <Page gap="gap-3">
         {(environments.length > 1 || filters) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -70,42 +89,67 @@ function Databases() {
         )}
         {rows.length === 0 ? (
           <p className="border-t border-line pt-3 text-mut">
-            {all.length === 0
-              ? "No databases yet. Add one in a project: New, then Database."
-              : "No database matches."}
+            {all.length === 0 ? "No databases yet." : "No database matches."}
           </p>
         ) : (
-          <Panel className="@container">
-            <table className="tabular-nums">
-              <thead>
-                <tr>
-                  <th>Database</th>
-                  <th className="@max-[560px]:hidden">Type</th>
-                  <th className="@max-[800px]:hidden">Services</th>
-                  <th className="text-right @max-[800px]:hidden">Memory</th>
-                  <th className="text-right">Backup</th>
-                  {rows.some((d) => d.server) && (
-                    <th className="@max-[960px]:hidden">Server</th>
-                  )}
-                  <th>
-                    <span className="sr-only">Open</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((d) => (
-                  <Row
-                    key={`${d.project}/${d.service}`}
-                    database={d}
-                    servers={rows.some((r) => r.server)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </Panel>
+          <div className="flex flex-col gap-7">
+            <Databases title="Shared" users="Projects" rows={shared} />
+            <Databases title="In one project" users="Services" rows={own} />
+          </div>
         )}
       </Page>
     </>
+  );
+}
+
+/** The columns after the name, where there is room, the same in both tables. */
+const columns = {
+  type: "w-[16%] @max-[560px]:hidden",
+  users: "w-[24%] max-w-0 truncate @max-[800px]:hidden",
+  memory: "w-[14%] text-right @max-[800px]:hidden",
+  backup: "text-right @min-[800px]:w-[12%]",
+  server: "w-[12%] @max-[960px]:hidden",
+};
+
+function Databases({
+  title,
+  users,
+  rows,
+}: {
+  title: string;
+  /** What uses them. */
+  users: string;
+  rows: readonly OrgDatabase[];
+}) {
+  if (rows.length === 0) return null;
+  const servers = rows.some((d) => d.server);
+  return (
+    <Panel className="@container">
+      <table className="tabular-nums">
+        <thead>
+          <tr>
+            <th>{title}</th>
+            <th className={columns.type}>Type</th>
+            <th className={columns.users}>{users}</th>
+            <th className={columns.memory}>Memory</th>
+            <th className={columns.backup}>Backup</th>
+            {servers && <th className={columns.server}>Server</th>}
+            <th>
+              <span className="sr-only">Open</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <Row
+              key={`${d.project}/${d.service}`}
+              database={d}
+              servers={servers}
+            />
+          ))}
+        </tbody>
+      </table>
+    </Panel>
   );
 }
 
@@ -169,9 +213,10 @@ function Row({
   const org = useOrg();
   const { project, environment, service } = d;
   const state = servingState(d);
+  const users = (d.shared ? d.projects : d.used_by) ?? [];
   return (
     <tr className="row-link">
-      <td className="w-full max-w-0 whitespace-normal @min-[800px]:w-2/5">
+      <td className="max-w-0 whitespace-normal">
         <span className="flex min-w-0 items-center gap-2">
           <span className={toneText[state.tone]} title={state.label}>
             <Glyph char={state.glyph ?? "○"} />
@@ -182,7 +227,8 @@ function Row({
             params={{ org, project, environment, service }}
             className="row-main min-w-0 truncate hover:underline"
           >
-            {project} / <span className="font-semibold">{service}</span>
+            {!d.shared && `${project} / `}
+            <span className="font-semibold">{service}</span>
           </Link>
         </span>
         <span className="mt-0.5 flex flex-wrap gap-x-3 pl-[15px] text-xs text-mut @min-[960px]:hidden">
@@ -191,25 +237,25 @@ function Row({
             <MemoryUsage service={d} />
           </span>
           {d.server && <span className="font-mono">{d.server}</span>}
-          {!!d.used_by?.length && (
+          {users.length > 0 && (
             <span className="wrap-anywhere @min-[800px]:hidden">
-              used by {d.used_by.join(", ")}
+              used by {users.join(", ")}
             </span>
           )}
         </span>
       </td>
-      <td className="@max-[560px]:hidden">{typeOf(d)}</td>
-      <td className="w-1/4 max-w-0 truncate text-mut @max-[800px]:hidden">
-        {d.used_by?.join(", ")}
+      <td className={columns.type}>{typeOf(d)}</td>
+      <td className={`text-mut ${columns.users}`}>
+        {users.length > 0 ? users.join(", ") : d.shared && "nothing yet"}
       </td>
-      <td className="text-right @max-[800px]:hidden">
+      <td className={columns.memory}>
         <MemoryUsage service={d} />
       </td>
-      <td className="text-right">
+      <td className={columns.backup}>
         <Backup database={d} />
       </td>
       {servers && (
-        <td className="font-mono text-mut @max-[960px]:hidden">{d.server}</td>
+        <td className={`font-mono text-mut ${columns.server}`}>{d.server}</td>
       )}
       <td className="row-go" aria-hidden>
         <Icon name="chevronRight" size={14} />
@@ -237,7 +283,8 @@ function Backup({ database: d }: { database: OrgDatabase }) {
       title={backup.error}
       className="text-warn hover:underline"
     >
-      <Glyph char="▲" /> failed {at}
+      <Glyph char="▲" /> {backup.status === "failed" ? "failed" : "incomplete"}{" "}
+      {at}
     </Link>
   );
 }

@@ -362,6 +362,9 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 	if sd, err := h.c.SharedDatabase(h.ctx, testSystem, "main", ""); err != nil || !slices.Equal(sd.Unused, []string{"ledger"}) {
 		t.Errorf("unused: %+v, %v", sd, err)
 	}
+	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger", Access: apitypes.DatabaseRead}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("read only on a database nobody owns: %v", err)
+	}
 	if conn := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger"}); conn.Access != apitypes.DatabaseOwner {
 		t.Errorf("access to a database nobody owns: %s", conn.Access)
 	}

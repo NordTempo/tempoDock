@@ -16,6 +16,7 @@ import { isWildcard } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { Glyph } from "../../ui/kit";
 import { serviceState } from "../../ui/status";
+import { DatabaseLink } from "../databases/DatabaseLink";
 import { serviceIcon } from "../overview/MapDrawing";
 import { type Around, around, curves, rowHeight, type Side } from "./around";
 
@@ -36,11 +37,11 @@ const columns = {
  */
 export function ServiceAround({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const view = useService(ref);
-  const { services } = useEnvironment(ref);
+  const { services, databases } = useEnvironment(ref);
   const { data: links = [], error } = useQuery(
     queries.serviceLinks(envPath(ref)),
   );
-  const { left, right, shared } = around(view, services, links);
+  const { left, right, shared } = around(view, services, links, databases);
   const failed = error && !(error instanceof ApiError && error.status === 403);
   const rows = Math.max(left.rows.length, right.rows.length);
   if (rows === 0 && !shared && !failed) return null;
@@ -131,12 +132,14 @@ function Names({
           >
             {row.kind === "service" ? (
               <Neighbour row={row} icon={icon(row.service)} />
+            ) : row.kind === "database" ? (
+              <SharedDatabase row={row} />
             ) : row.kind === "domain" ? (
               <DomainName serviceRef={ref} domain={row.domain} />
             ) : (
               <More serviceRef={ref} more={more} />
             )}
-            {row.kind === "service" && row.variables.length > 0 && (
+            {"variables" in row && row.variables.length > 0 && (
               <span className="min-w-0 text-right text-xs wrap-anywhere text-mut @md:sr-only">
                 <span className="sr-only">through </span>
                 {row.variables.join(", ")}
@@ -208,6 +211,22 @@ function Neighbour({
     >
       <Name icon={icon} text={s.service.name} trouble={trouble} />
     </Link>
+  );
+}
+
+function SharedDatabase({
+  row: { database: d, variables },
+}: {
+  row: Extract<Around, { kind: "database" }>;
+}) {
+  return (
+    <DatabaseLink
+      database={d}
+      title={`${d.name}: shared database\nThrough ${variables.join(", ")}`}
+      className={`${nameLook(false)} no-underline`}
+    >
+      <Name icon="database" text={d.name} trouble={undefined} />
+    </DatabaseLink>
   );
 }
 

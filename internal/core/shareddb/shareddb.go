@@ -9,6 +9,7 @@
 package shareddb
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -345,11 +346,11 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 					return refuse(apitypes.CodeConflict, "%s is already connected to %s", to, req.Data)
 				}
 				if o.DatabaseConnection.Access == string(apitypes.DatabaseOwner) {
-					access = req.Access
+					access = cmp.Or(req.Access, apitypes.DatabaseRead)
 				}
 			}
-			if access == "" {
-				access = apitypes.DatabaseRead
+			if req.Access != "" && access == apitypes.DatabaseOwner {
+				return refuse(apitypes.CodeConflict, "no project owns %s now, so %s would own it; connect without choosing what it may do if you want that", req.Data, to)
 			}
 		}
 		database = db.Name

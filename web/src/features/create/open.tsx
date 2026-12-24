@@ -10,6 +10,11 @@ export type CreateRequest =
   | { kind: "org" }
   | { kind: "project" }
   | { kind: "environment"; project: string; cloneFrom?: string }
+  /** A database several projects can use, in an environment of that name. */
+  | { kind: "database"; environment?: string }
+  /** A project to a shared database: one of the two is known. */
+  | { kind: "connect"; database: string; environment: string }
+  | { kind: "connect"; to: EnvRef }
   | {
       kind: "service";
       env: EnvRef;

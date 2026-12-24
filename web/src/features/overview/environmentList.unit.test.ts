@@ -47,6 +47,7 @@ const environment = (
       preview: pull ? { number: pull, title } : undefined,
     },
     services,
+    databases: [],
     archived: [],
     pending_changes: 0,
   }) as unknown as EnvironmentView;
