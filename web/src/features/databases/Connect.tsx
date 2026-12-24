@@ -15,7 +15,8 @@ import {
   useValidation,
 } from "../create/form";
 import { openCreate } from "../create/open";
-import { sharedDatabaseQuery, useConnectDatabase, useDatabases } from "./data";
+import { sharedDatabaseQuery, useConnectDatabase } from "./connections";
+import { useDatabases } from "./data";
 import {
   type ConnectDatabase,
   dataToShare,
@@ -61,12 +62,14 @@ export function ConnectToDatabase({
     target && views.every((e) => elsewhere(e, target))
       ? views.map((e) => elsewhere(e, target))[0]
       : undefined;
-  const [picked, setPicked] = useState<EnvRef>();
   const free = candidates.filter((c) => !why(c.views));
   const first =
     free.find((c) => !target?.projects?.includes(c.project)) ??
     free[0] ??
     candidates[0];
+  const [picked, setPicked] = useState<EnvRef | undefined>(
+    first && { project: first.project, environment },
+  );
   const at = candidates.find((c) => c.project === picked?.project) ?? first;
   const view =
     at?.views.find((e) => e.environment.name === picked?.environment) ??
@@ -282,7 +285,6 @@ function ConnectForm({
   const wrong = !!(variableError || limitError);
 
   const flags = [
-    environment !== "production" && ` -e ${environment}`,
     service && ` -s ${service}`,
     theirs && ` --data ${theirs.data}`,
     theirs?.owner && access === "write" && " --write",
@@ -422,7 +424,9 @@ function ConnectForm({
         reason="Create a service first."
         problem={v.problem([], wrong)}
         error={(failed && connect.error) || shared.error}
-        cli={[`dock db connect ${db.project} -p ${project}${flags}`]}
+        cli={[
+          `dock db connect ${db.project} -p ${project} -e ${environment}${flags}`,
+        ]}
         onClose={onClose}
       />
     </form>

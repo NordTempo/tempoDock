@@ -50,7 +50,8 @@ function ServiceOverview() {
   const service = useService(ref);
   const current = service.deploying;
   const failed = failedNews(service);
-  const sharedDatabase = useIsSharedDatabase(ref.project);
+  const sharedDatabase =
+    useIsSharedDatabase(ref.project) && ref.service === ref.project;
 
   return (
     <div className="@container flex min-w-0 flex-col gap-7">

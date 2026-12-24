@@ -7,7 +7,7 @@ import { Menu, MoreItem } from "../../ui/kit";
 import { PathBar } from "../../ui/PathBar";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
-import { useNewDatabase } from "../databases/data";
+import { useNewDatabase } from "../databases/connections";
 import { ProjectSwitch } from "./PathCrumbs";
 
 /**

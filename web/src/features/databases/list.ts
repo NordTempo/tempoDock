@@ -149,5 +149,7 @@ export const accessText = {
 export function freeVariable(taken: readonly string[], database: string) {
   const name = database.toUpperCase().replaceAll("-", "_");
   const own = `${/^\d/.test(name) ? "_" : ""}${name}_DATABASE_URL`;
-  return taken.includes("DATABASE_URL") ? own : "DATABASE_URL";
+  let free = "DATABASE_URL";
+  for (let n = 1; taken.includes(free); n++) free = n > 1 ? `${own}_${n}` : own;
+  return free;
 }

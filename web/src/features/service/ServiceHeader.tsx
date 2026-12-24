@@ -414,7 +414,8 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const releases = useReleases(ref);
   const denied = useWhyNot("deploy", ref);
   const mayDeploy = denied === undefined;
-  const sharing = useIsSharedDatabase(ref.project) && isAdmin;
+  const sharing =
+    useIsSharedDatabase(ref.project) && ref.service === ref.project && isAdmin;
   // Other pages have an N of their own.
   const connectKey = useServicePlace() === serviceTabs[0];
   const connectProject = () =>

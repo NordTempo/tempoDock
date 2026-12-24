@@ -129,4 +129,8 @@ test("a second database's variable is named after it", () => {
     freeVariable(["DATABASE_URL"], "9lives"),
     "_9LIVES_DATABASE_URL",
   );
+  assert.equal(
+    freeVariable(["DATABASE_URL", "MAIN_DATABASE_URL"], "main"),
+    "MAIN_DATABASE_URL_2",
+  );
 });

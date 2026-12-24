@@ -16,7 +16,8 @@ import {
   toName,
   useValidation,
 } from "../create/form";
-import { useCreateDatabase, useDatabases } from "./data";
+import { useCreateDatabase } from "./connections";
+import { useDatabases } from "./data";
 import type { CreateDatabase } from "./list";
 
 const types = [

@@ -6,7 +6,7 @@ import { useOrg } from "../../shell/location";
 import { ago, plural, size } from "../../ui/format";
 import { Button, Confirm, MoreItem, MoreMenu, Panel } from "../../ui/kit";
 import { openCreate } from "../create/open";
-import { sharedDatabaseQuery, useDisconnectDatabase } from "./data";
+import { sharedDatabaseQuery, useDisconnectDatabase } from "./connections";
 import { accessText, type DatabaseConnection } from "./list";
 
 /**
@@ -27,7 +27,11 @@ export function SharedProjects({
   );
   const [removing, setRemoving] = useState<DatabaseConnection>();
   if (!d)
-    return error && <p className="text-mut">Couldn't load: {error.message}</p>;
+    return (
+      <p className="text-mut">
+        {error ? `Couldn't load: ${error.message}` : "Loading projects"}
+      </p>
+    );
   if (d.connections.length === 0 && d.unused.length === 0 && !d.hidden)
     return (
       <p className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-t border-line pt-3 text-mut">
@@ -111,6 +115,12 @@ function Row({
   onRemove: (() => void) | undefined;
 }) {
   const org = useOrg();
+  const services = (c.services ?? []).join(", ");
+  const bytes = c.size_bytes !== undefined && size(c.size_bytes);
+  const open =
+    c.open_connections === undefined
+      ? `up to ${c.connection_limit}`
+      : `${c.open_connections} of ${c.connection_limit}`;
   return (
     <tr>
       <td>
@@ -129,16 +139,17 @@ function Row({
         {c.access === "owner"
           ? "its own"
           : `${c.owner ? `${c.owner}'s` : c.data}, ${accessText[c.access]}`}
+        <div className="@min-[760px]:hidden">
+          {services && `${services}, `}password set {ago(c.created_at)}
+        </div>
+        <div className="@min-[560px]:hidden">
+          {bytes && `${bytes}, `}
+          {open} connections
+        </div>
       </td>
-      <td className="@max-[760px]:hidden">{(c.services ?? []).join(", ")}</td>
-      <td className="text-right @max-[560px]:hidden">
-        {c.size_bytes !== undefined && size(c.size_bytes)}
-      </td>
-      <td className="text-right @max-[560px]:hidden">
-        {c.open_connections === undefined
-          ? `up to ${c.connection_limit}`
-          : `${c.open_connections} of ${c.connection_limit}`}
-      </td>
+      <td className="@max-[760px]:hidden">{services}</td>
+      <td className="text-right @max-[560px]:hidden">{bytes}</td>
+      <td className="text-right @max-[560px]:hidden">{open}</td>
       <td className="text-right @max-[760px]:hidden">{ago(c.created_at)}</td>
       <td className="text-right">
         {onRemove && (
