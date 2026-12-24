@@ -421,8 +421,9 @@ type Request struct {
 	// Limit is how many connections it may have open. Default: DefaultLimit.
 	Limit int
 	By    string
-	// Name is what variables call the connection. Default: the shared
-	// database's name, with Data's when that is taken.
+	// Name is what variables call the connection; no other in the
+	// environment may have it. Default: the shared database's name, with
+	// Data's when that is taken.
 	Name string
 
 	host string
@@ -480,6 +481,9 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 	}
 	var db store.SharedDatabase
 	access := apitypes.DatabaseOwner
+	if req.Data != "" && to.Env.Preview {
+		return c, "", refuse(apitypes.CodeConflict, "%s is a pull request's: it gets a database of its own, not %s", to, req.Data)
+	}
 	if req.Data == "" {
 		if db, err = q.CreateSharedDatabase(ctx, store.CreateSharedDatabaseParams{ServiceID: svc.Svc.ID, Name: freeName(to, databases), Preview: to.Env.Preview}); err != nil {
 			return c, "", err
@@ -515,6 +519,8 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 		if name, err = connectionName(ctx, q, svc.Svc.Name, db.Name, to); err != nil {
 			return c, "", err
 		}
+	} else if err := nameFree(ctx, q, name, svc.Svc.ID, to); err != nil {
+		return c, "", err
 	}
 	if host == "" {
 		host = name
@@ -956,6 +962,21 @@ func freeName(to scope.Env, have []store.SharedDatabase) string {
 // Named reports whether a connection has a name in its environment, as the
 // scope of its variables or as the server's address: no service may have it.
 func Named(c store.DatabaseConnection, name string) bool { return c.Name == name || c.Host == name }
+
+// nameFree refuses a name for a connection to a server that another in the
+// environment has, or that is the address of another server there.
+func nameFree(ctx context.Context, q *store.Queries, name string, serviceID int64, to scope.Env) error {
+	conns, err := q.ListEnvironmentConnections(ctx, to.Env.ID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool {
+		return c.DatabaseConnection.Name == name || c.DatabaseConnection.Host == name && c.Service.ID != serviceID
+	}) {
+		return refuse(apitypes.CodeConflict, "%s has a connection to a shared database that goes by %s; pick another name", to, name)
+	}
+	return nil
+}
 
 // connectionName is what an environment calls a connection: the shared
 // database's name, with the data's for a second one.

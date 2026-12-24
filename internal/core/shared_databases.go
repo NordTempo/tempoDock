@@ -208,6 +208,7 @@ func (c *Core) copyConnections(ctx context.Context, q *store.Queries, dst envSco
 // or changes the limit of.
 type connectOp struct {
 	database string
+	ss       svcScope
 	req      shareddb.Request
 	have     *store.ListEnvironmentConnectionsRow
 }
@@ -243,8 +244,11 @@ func (c *Core) planSharedDatabases(ctx context.Context, q *store.Queries, a Acto
 			if err != nil {
 				return err
 			}
-			if _, err := pickShared(ctx, q, p, to); err != nil {
+			if op.ss, err = pickShared(ctx, q, p, to); err != nil {
 				return err
+			}
+			if to.env.Preview {
+				return invalid("%s is a pull request's environment; connect the one it is cloned from", fe.Name)
 			}
 			ch.Action, ch.Note = apitypes.ChangeAdd, "connected at once, by an admin"
 			line(&ep.changes, ch)
@@ -261,6 +265,10 @@ func (c *Core) planSharedDatabases(ctx context.Context, q *store.Queries, a Acto
 			ch.Note = "changed at once, by an admin"
 			line(&ep.changes, ch)
 			op.have = &le.connections[i]
+			var err error
+			if op.ss, err = scopeIn(ctx, q, op.have.Service); err != nil {
+				return err
+			}
 			ep.connect = append(ep.connect, op)
 		default:
 			ch.Note = fmt.Sprintf("a file doesn't change what a connection uses: disconnect it (`dock db disconnect %s -e %s --data %s`), then apply the file again", have.Database, fe.Name, le.connections[i].Data)
@@ -292,29 +300,46 @@ func sharedText(d apitypes.SharedDatabaseExport) string {
 	return fmt.Sprintf("%s in %s, %s", what, d.Database, count(d.ConnectionLimit, "connection"))
 }
 
-// connectShared makes a project file's connections in es. followConnections has
-// the servers follow.
-func (c *Core) connectShared(ctx context.Context, q *store.Queries, a Actor, es envScope, ops []connectOp) ([]madeConnection, error) {
+// mayConnect checks that the actor may do what a project file says of
+// shared databases.
+func mayConnect(ctx context.Context, q *store.Queries, a Actor, ops []connectOp) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "connecting a project to a shared database"); err != nil {
+		return err
+	}
+	for _, op := range ops {
+		if op.have != nil {
+			continue
+		}
+		if err := mayShareData(ctx, q, a, op.ss, op.req.Data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// connectShared makes a project file's connections in es (mayConnect).
+// followConnections has the servers follow.
+func (c *Core) connectShared(ctx context.Context, q *store.Queries, es envScope, ops []connectOp) ([]madeConnection, error) {
 	if len(ops) == 0 {
 		return nil, nil
 	}
-	const action = "connecting a project to a shared database"
-	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
+	if err := notMovingIn(ctx, q, es, "connect a database"); err != nil {
 		return nil, err
 	}
-	if err := c.notMoving(ctx, es, "connect a database"); err != nil {
-		return nil, err
+	// Those that take fewer connections make room for the others.
+	more := func(op connectOp) int {
+		if op.have == nil {
+			return op.req.Limit
+		}
+		return op.req.Limit - int(op.have.DatabaseConnection.ConnectionLimit)
 	}
+	ops = slices.SortedStableFunc(slices.Values(ops), func(x, y connectOp) int { return cmp.Compare(more(x), more(y)) })
 	var out []madeConnection
 	for _, op := range ops {
-		p, err := sharedProject(ctx, q, a.OrgID, op.database)
-		if err != nil {
-			return nil, err
-		}
-		ss, err := pickShared(ctx, q, p, es)
-		if err != nil {
-			return nil, err
-		}
+		ss := op.ss
 		if op.have != nil {
 			conn := op.have.DatabaseConnection
 			if err := c.shared.SetLimit(ctx, q, ss.public(), conn, op.req.Limit); err != nil {
@@ -323,19 +348,78 @@ func (c *Core) connectShared(ctx context.Context, q *store.Queries, a Actor, es 
 			out = append(out, madeConnection{ss, conn, fmt.Sprintf("may have %d connections to the shared database %s open", op.req.Limit, op.database)})
 			continue
 		}
-		if err := c.notMoving(ctx, ss.envScope, "connect to it"); err != nil {
-			return nil, err
-		}
-		if err := mayShareData(ctx, q, a, ss, op.req.Data); err != nil {
+		if err := notMovingIn(ctx, q, ss.envScope, "connect to it"); err != nil {
 			return nil, err
 		}
 		conn, _, err := c.shared.Add(ctx, q, ss.public(), es.public(), op.req)
 		if err != nil {
 			return nil, err
 		}
+		if op.req.Data != "" && conn.Access == string(apitypes.DatabaseOwner) {
+			return nil, conflict("no project owns %s in %s any more, and a file doesn't take it over: `dock db connect %s -p <project> -e %s --data %s` does", op.req.Data, op.database, op.database, es.env.Name, op.req.Data)
+		}
 		out = append(out, newConnection(ss, conn))
 	}
 	return out, nil
+}
+
+// tryShared makes the connections of a project file, with the project and
+// the environments they need, and takes it all back: what is in their way
+// comes to light before there is anything. A nil p is a new project. A nil
+// a leaves out whether somebody may.
+func (c *Core) tryShared(ctx context.Context, orgID int64, a *Actor, project string, p *store.Project, f parsedFile, pr pruning) error {
+	if !slices.ContainsFunc(f.envs, func(fe apitypes.EnvironmentExport) bool { return len(fe.SharedDatabases) > 0 }) {
+		return nil
+	}
+	by := cmp.Or(a, &Actor{OrgID: orgID})
+	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+		in := store.Project{}
+		if p != nil {
+			in = *p
+		} else if in, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: orgID, Name: project}); err != nil {
+			return err
+		}
+		for _, fe := range f.envs {
+			e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: in.ID, Name: fe.Name})
+			if store.IsNotFound(err) {
+				e, err = c.createEnv(ctx, q, in, newEnv{name: fe.Name, kind: fe.Kind})
+			}
+			if err != nil {
+				return err
+			}
+			le, err := loadLiveEnv(ctx, q, c, e)
+			if err != nil {
+				return err
+			}
+			ep, err := c.planEnv(ctx, q, *by, fe, le, f.values, pr)
+			if err != nil {
+				return err
+			}
+			if a != nil {
+				if err := mayConnect(ctx, q, *a, ep.connect); err != nil {
+					return err
+				}
+			}
+			if _, err := c.connectShared(ctx, q, envScope{in, e}, ep.connect); err != nil {
+				return err
+			}
+		}
+		return errDryRun
+	})
+	if errors.Is(err, errDryRun) {
+		return nil
+	}
+	return err
+}
+
+// scopeIn is a service's scope inside q's transaction.
+func scopeIn(ctx context.Context, q *store.Queries, svc store.Service) (svcScope, error) {
+	e, err := q.GetEnvironment(ctx, svc.EnvironmentID)
+	if err != nil {
+		return svcScope{}, err
+	}
+	p, err := q.GetProject(ctx, e.ProjectID)
+	return svcScope{envScope{p, e}, svc}, err
 }
 
 // madeConnection is a connection in the store that its server doesn't
@@ -354,15 +438,11 @@ type lostConnection struct{ name, why string }
 
 func (c *Core) copyConnection(ctx context.Context, q *store.Queries, dst envScope, from store.ListEnvironmentConnectionsRow, by string) (svcScope, store.DatabaseConnection, error) {
 	var none store.DatabaseConnection
-	e, err := q.GetEnvironment(ctx, from.Service.EnvironmentID)
+	was, err := scopeIn(ctx, q, from.Service)
 	if err != nil {
-		return svcScope{}, none, err
+		return was, none, err
 	}
-	p, err := q.GetProject(ctx, e.ProjectID)
-	if err != nil {
-		return svcScope{}, none, err
-	}
-	ss, err := pickShared(ctx, q, p, dst)
+	ss, err := pickShared(ctx, q, was.project, dst)
 	if err != nil {
 		return ss, none, err
 	}
@@ -1118,8 +1198,15 @@ func createService(ctx context.Context, q *store.Queries, p store.CreateServiceP
 	if err != nil {
 		return store.Service{}, err
 	}
-	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return shareddb.Named(c.DatabaseConnection, p.Name) }) {
-		return store.Service{}, conflict("%s is the name of a connection to a shared database here; pick another", p.Name)
+	if err := notAConnection(conns, p.Name); err != nil {
+		return store.Service{}, err
 	}
 	return q.CreateService(ctx, p)
+}
+
+func notAConnection(conns []store.ListEnvironmentConnectionsRow, service string) error {
+	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return shareddb.Named(c.DatabaseConnection, service) }) {
+		return conflict("%s is the name of a connection to a shared database here; pick another", service)
+	}
+	return nil
 }

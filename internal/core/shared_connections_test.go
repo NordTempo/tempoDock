@@ -510,6 +510,9 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, ""); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("disconnect a preview: %v", err)
 	}
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: "version = 1\n[[environments]]\nname = \"pr-7\"\nkind = \"non_production\"\nshared_databases = [{ name = \"other\", database = \"main\", data = \"shop\" }]\n"}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("connect a preview to its base's data with a file: %v", err)
+	}
 	// Deleting it may take long, and holds up nobody.
 	dropping, drop := make(chan struct{}), make(chan struct{})
 	started, finish := sync.OnceFunc(func() { close(dropping) }), sync.OnceFunc(func() { close(drop) })
@@ -638,5 +641,100 @@ func TestProjectFileConnectsSharedDatabases(t *testing.T) {
 	clash := "version = 1\n[[environments]]\nname = \"production\"\nshared_databases = [{ name = \"cache\", database = \"main\" }]\n"
 	if _, err := h.c.PlanProject(h.ctx, testSystem, "copy", apitypes.ApplyRequest{File: clash}); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("a shared database named as a service: %v", err)
+	}
+}
+
+// A project file whose connections can't be made, or that would take a
+// project's data, makes nothing at all.
+func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
+	h := newSharedHarness(t)
+	h.define("dev")
+	releases := map[string]int64{}
+	connect := func(req apitypes.ConnectDatabaseRequest) {
+		t.Helper()
+		if releases[req.Project] == 0 {
+			h.app(req.Project)
+			releases[req.Project] = 1
+		}
+		h.connect(req)
+		releases[req.Project]++
+		h.waitStatus(ServiceRef{req.Project, "production", "web"}, releases[req.Project], apitypes.ReleaseActive)
+	}
+	connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	connect(apitypes.ConnectDatabaseRequest{Project: "docs", Data: "ledger", Variable: "LEDGER_URL"})
+	connect(apitypes.ConnectDatabaseRequest{Project: "gone"})
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"gone", "production"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	file := func(env, databases string) string {
+		return "[[environments]]\nname = \"" + env + "\"\nshared_databases = [" + databases + "]\n"
+	}
+	deployer := testSystem
+	deployer.Scope = apitypes.ScopeDeploy
+	const own = `{ name = "main" }`
+	for what, c := range map[string]struct {
+		file string
+		code apitypes.ErrorCode
+		as   *Actor
+	}{
+		"data that isn't there":           {file("production", `{ name = "main", data = "nope" }`), apitypes.CodeNotFound, nil},
+		"data nobody owns":                {file("production", `{ name = "main", data = "gone" }`), apitypes.CodeConflict, nil},
+		"more connections than there are": {file("production", `{ name = "main", connection_limit = 60 }, { name = "more", database = "main", connection_limit = 60 }`), apitypes.CodeConflict, nil},
+		"the same data twice":             {file("production", `{ name = "main", data = "ledger" }, { name = "more", database = "main", data = "ledger" }`), apitypes.CodeConflict, nil},
+		"none for its second one":         {file("production", own) + file("staging", own), apitypes.CodeValidation, nil},
+		"no permission":                   {file("production", own), apitypes.CodeForbidden, &deployer},
+	} {
+		if c.as == nil {
+			c.as = &testSystem
+			if _, err := h.c.PlanProject(h.ctx, testSystem, "fresh", apitypes.ApplyRequest{File: "version = 1\n" + c.file}); CodeOf(err) != c.code {
+				t.Errorf("%s: planned with %v", what, err)
+			}
+		}
+		if _, err := h.c.ApplyProject(h.ctx, *c.as, "fresh", apitypes.ApplyRequest{File: "version = 1\n" + c.file}); CodeOf(err) != c.code {
+			t.Errorf("%s: applied with %v", what, err)
+		}
+		if _, err := h.c.GetProject(h.ctx, testSystem, "fresh"); CodeOf(err) != apitypes.CodeNotFound {
+			t.Fatalf("%s: the project is there, %v", what, err)
+		}
+	}
+	connect(apitypes.ConnectDatabaseRequest{Project: "docs", Variable: "OWN_URL"})
+	clash := file("production", "") + "[[environments.services]]\nname = \"main\"\nimage = \"app:1\"\n"
+	if _, err := h.c.PlanProject(h.ctx, testSystem, "docs", apitypes.ApplyRequest{File: "version = 1\n" + clash}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("a service named as a connection: %v", err)
+	}
+	// One gives up room that the other takes.
+	apply := func(project, file string) {
+		t.Helper()
+		if _, err := h.c.ApplyProject(h.ctx, testSystem, project, apitypes.ApplyRequest{File: "version = 1\n" + file}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits := func(databases string) { apply("docs", file("production", databases)) }
+	limits(`{ name = "main", data = "ledger", connection_limit = 5 }, { name = "main-docs", database = "main", connection_limit = 60 }`)
+	limits(`{ name = "main", data = "ledger", connection_limit = 60 }, { name = "main-docs", database = "main", connection_limit = 5 }`)
+
+	// What is left of two still has the first one's address.
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"docs", "production"}, "ledger"); err != nil {
+		t.Fatal(err)
+	}
+	h.sharedDB("other", "")
+	if _, err := h.c.PlanProject(h.ctx, testSystem, "docs", apitypes.ApplyRequest{File: "version = 1\n" + file("production", `{ name = "main", database = "other" }`)}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("a connection to one server by another's address: %v", err)
+	}
+
+	// A limit goes to the server the connection is to, though by now
+	// another one is nearer by name.
+	dev := h.sharedDB("main", "dev")
+	apply("ledger", file("staging", own))
+	h.sharedDB("main", "staging")
+	apply("ledger", file("staging", `{ name = "main", connection_limit = 7 }`))
+	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.engine.mu.Lock()
+	defer h.engine.mu.Unlock()
+	if got := h.engine.plan[ss.svc.ID]; len(got) != 1 || len(got[0].Logins) != 1 || got[0].Logins[0].Limit != 7 {
+		t.Errorf("the first server has %+v", got)
 	}
 }

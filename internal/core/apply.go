@@ -59,6 +59,9 @@ func (c *Core) planProject(ctx context.Context, a Actor, project string, req api
 		}
 		addPlan(&plan, ep)
 	}
+	if err := c.tryShared(ctx, a.OrgID, nil, project, p, f, pr); err != nil {
+		return plan, err
+	}
 	reg, err := c.planRegistry(ctx, a, f.registry)
 	plan.Manual = append(plan.Manual, reg...)
 	return plan, err
@@ -81,6 +84,9 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 	waiting = map[string]int{}
 	f, p, err := c.loadFile(ctx, a, project, req, apitypes.ScopeDeploy, pr)
 	if err != nil {
+		return out, waiting, err
+	}
+	if err := c.tryShared(ctx, a.OrgID, &a, project, p, f, pr); err != nil {
 		return out, waiting, err
 	}
 	newProject := p == nil
@@ -130,7 +136,10 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 				}
 			}
 
-			if connected, err = c.connectShared(ctx, q, a, es, ep.connect); err != nil {
+			if err := mayConnect(ctx, q, a, ep.connect); err != nil {
+				return err
+			}
+			if connected, err = c.connectShared(ctx, q, es, ep.connect); err != nil {
 				return err
 			}
 			before, _, _, err := c.stagedChanges(ctx, q, es, true)
@@ -730,6 +739,9 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 	}
 
 	if ls == nil {
+		if err := notAConnection(le.connections, name); err != nil {
+			return err
+		}
 		line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanService, Action: apitypes.ChangeAdd, Name: name, New: serviceSummary(fs, want)}))
 		if tmpl == nil {
 
