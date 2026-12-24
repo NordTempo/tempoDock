@@ -11,13 +11,24 @@ export type Words = {
   at: (iso: string) => string;
 };
 
-/** One part of the line: its state, and the command that says more. */
-export type CheckedPart = State & { key: string; hint?: string };
+/**
+ * One part of the line: its state, when it runs next, and the command
+ * that says more.
+ */
+export type CheckedPart = State & { key: string; next?: string; hint?: string };
 
-type Checked = { check?: Check; drill?: Check; next_check_at?: string };
+type Checked = {
+  check?: Check;
+  drill?: Check;
+  next_check_at?: string;
+  next_drill_at?: string;
+};
 
 const ended = (c: Check) => c.finished_at ?? c.started_at;
 const reason = (text: string | undefined) => (text ? `: ${text}` : "");
+
+const planned = (c: Check, at: string | undefined, words: Words) =>
+  at && `${c.status === "failed" ? "runs again" : "next"} ${words.at(at)}`;
 
 function checkPart(c: Check, { ago }: Words): CheckedPart {
   const key = "check";
@@ -75,31 +86,39 @@ function drillPart(d: Check, { ago }: Words): CheckedPart {
 
 /**
  * The parts of a service's status line, in order: the repository's check,
- * the restore drill, then when the next check runs. Empty when there is
- * nothing to say (no check, no drill and none planned).
+ * then the restore drill, each with when it runs next, or when it first
+ * will. With results but nothing planned it ends by saying the weekly
+ * checks are off. Empty when there is nothing to say.
  */
 export function checkedParts(
-  { check, drill, next_check_at }: Checked,
+  { check, drill, next_check_at, next_drill_at }: Checked,
   words: Words,
 ): CheckedPart[] {
-  const parts = [
-    ...(check ? [checkPart(check, words)] : []),
-    ...(drill ? [drillPart(drill, words)] : []),
-  ];
-  if (next_check_at)
-    return [
-      ...parts,
-      {
-        key: "next",
-        tone: "mut",
-        label: `${parts.length ? "Next" : "First check"} ${words.at(next_check_at)}`,
-      },
-    ];
-  if (parts.length && !check)
-    return [
-      ...parts,
-      { key: "next", tone: "mut", label: "Weekly checks are off" },
-    ];
+  const parts: CheckedPart[] = [];
+  if (check)
+    parts.push({
+      ...checkPart(check, words),
+      next: planned(check, next_check_at, words),
+    });
+  else if (next_check_at)
+    parts.push({
+      key: "check",
+      tone: "mut",
+      label: `First check ${words.at(next_check_at)}`,
+    });
+  if (drill)
+    parts.push({
+      ...drillPart(drill, words),
+      next: planned(drill, next_drill_at, words),
+    });
+  else if (next_drill_at)
+    parts.push({
+      key: "drill",
+      tone: "mut",
+      label: `First restore drill ${words.at(next_drill_at)}`,
+    });
+  if (parts.length && !next_check_at && check?.status !== "running")
+    parts.push({ key: "off", tone: "mut", label: "Weekly checks are off" });
   return parts;
 }
 

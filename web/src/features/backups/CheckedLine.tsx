@@ -1,18 +1,14 @@
 import { useIsOperator } from "../../data/queries";
 import type { ServiceBackups, ServiceRef } from "../../data/types";
 import { CliHint } from "../../ui/CliHint";
-import { ago, clock } from "../../ui/format";
+import { ago, coming } from "../../ui/format";
 import { Button, ErrorText, Glyph } from "../../ui/kit";
 import { toneText } from "../../ui/status";
 import { checkedParts, type Words } from "./checked";
 import { useRunDrill } from "./data";
 
 /** The app's times for checked backups: "3d ago" and "Sunday 03:00". */
-export const checkedWords: Words = {
-  ago,
-  at: (iso) =>
-    `${new Date(iso).toLocaleDateString("en", { weekday: "long" })} ${clock(iso)}`,
-};
+export const checkedWords: Words = { ago, at: coming };
 
 /**
  * Whether a service's backups can be read back (ADR 0096), as the
@@ -38,7 +34,7 @@ export function CheckedLine({
     <>
       <dt>Checked</dt>
       <dd className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-        {parts.map(({ key, hint, ...state }) => (
+        {parts.map(({ key, next, hint, ...state }) => (
           <span
             key={key}
             className={`min-w-0 break-words ${toneText[state.tone]}`}
@@ -49,6 +45,7 @@ export function CheckedLine({
               </>
             )}
             {state.label}
+            {next && <span className="text-mut"> · {next}</span>}
             {hint && (
               <>
                 {" "}

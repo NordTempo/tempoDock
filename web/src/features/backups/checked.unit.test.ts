@@ -2,9 +2,15 @@
 // Run by `pnpm check:unit` (node --test): pure functions, no browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { coming } from "../../ui/format.ts";
 import { checkedParts, checkOf, repositoryChecked } from "./checked.ts";
 
-const words = { ago: () => "3d ago", at: () => "Sunday 03:00" };
+const friday = "2026-11-20T03:00:00Z";
+const sunday = "2026-11-22T03:00:00Z";
+const words = {
+  ago: () => "3d ago",
+  at: (iso: string) => (iso === friday ? "Friday 03:00" : "Sunday 03:00"),
+};
 const base = {
   id: 1,
   kind: "repository",
@@ -14,29 +20,62 @@ const base = {
   started_at: "2026-11-15T03:00:00Z",
 } as const;
 const labels = (...args: Parameters<typeof checkedParts>) =>
-  checkedParts(...args).map((p) => p.label);
+  checkedParts(...args).map((p) =>
+    p.next ? `${p.label} · ${p.next}` : p.label,
+  );
 
-test("a checked repository and a passed drill, then the next check", () => {
+test("the check and the drill each say when they run next", () => {
+  const check = { ...base, status: "succeeded" } as const;
+  const drill = { ...base, kind: "drill" } as const;
+  const next = { next_check_at: sunday, next_drill_at: friday };
+  const passed = {
+    ...drill,
+    status: "succeeded",
+    detail: "42 tables in 18 s",
+  } as const;
+  assert.deepEqual(labels({ check, drill: passed, ...next }, words), [
+    "Checked 3d ago · next Sunday 03:00",
+    "Restore drill passed 3d ago, 42 tables in 18 s · next Friday 03:00",
+  ]);
+  const failed = { ...drill, status: "failed", error: "no tables" } as const;
+  assert.deepEqual(labels({ check, drill: failed, ...next }, words), [
+    "Checked 3d ago · next Sunday 03:00",
+    "Restore drill failed 3d ago: no tables · runs again Friday 03:00",
+  ]);
+  assert.deepEqual(labels({ check, ...next }, words), [
+    "Checked 3d ago · next Sunday 03:00",
+    "First restore drill Friday 03:00",
+  ]);
   assert.deepEqual(
     labels(
-      {
-        check: { ...base, status: "succeeded" },
-        drill: {
-          ...base,
-          kind: "drill",
-          status: "succeeded",
-          detail: "42 tables in 18 s",
-        },
-        next_check_at: "2026-11-22T03:00:00Z",
-      },
+      { check: { ...check, status: "failed" }, next_check_at: friday },
       words,
     ),
-    [
-      "Checked 3d ago",
-      "Restore drill passed 3d ago, 42 tables in 18 s",
-      "Next Sunday 03:00",
-    ],
+    ["Check failed 3d ago · runs again Friday 03:00"],
   );
+});
+
+test("a run a week or more ahead has its date, not its weekday", () => {
+  const friday = new Date(2026, 11, 25, 16).getTime();
+  const next = (day: number) =>
+    coming(new Date(2026, 11, day, 3).toISOString(), friday);
+  assert.equal(next(26), "Saturday 03:00");
+  assert.equal(next(32), "Friday 03:00");
+  assert.equal(next(33), "Jan 2 03:00");
+});
+
+test("results with nothing planned say the weekly checks are off", () => {
+  const check = { ...base, status: "succeeded" } as const;
+  assert.deepEqual(labels({ check }, words), [
+    "Checked 3d ago",
+    "Weekly checks are off",
+  ]);
+  // A stopped database has no drill planned; its repository is still checked.
+  const drill = { ...check, kind: "drill" } as const;
+  assert.deepEqual(labels({ check, drill, next_check_at: sunday }, words), [
+    "Checked 3d ago · next Sunday 03:00",
+    "Restore drill passed 3d ago",
+  ]);
 });
 
 test("a failed check carries its error and the command to run", () => {
@@ -78,7 +117,7 @@ test("running, skipped and failed drills", () => {
 });
 
 test("nothing checked yet: the first check, or nothing at all", () => {
-  assert.deepEqual(labels({ next_check_at: "2026-11-22T03:00:00Z" }, words), [
+  assert.deepEqual(labels({ next_check_at: sunday }, words), [
     "First check Sunday 03:00",
   ]);
   assert.deepEqual(labels({}, words), []);

@@ -53,6 +53,16 @@ export function day(iso: string) {
   });
 }
 
+/** When something runs next: "Sunday 03:00", "Jan 3 03:00" from a week on. */
+export function coming(iso: string, now = Date.now()) {
+  const at = new Date(iso);
+  const date =
+    at.getTime() - now < 7 * 24 * 60 * 60 * 1000
+      ? at.toLocaleDateString("en", { weekday: "long" })
+      : day(iso);
+  return `${date} ${clock(iso)}`;
+}
+
 /** "2026-12-01" */
 export const isoDay = (iso: string) => iso.slice(0, 10);
 
