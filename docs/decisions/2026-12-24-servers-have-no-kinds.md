@@ -38,8 +38,8 @@ would have:
 
 Three things can differ, always within the servers allowed before: a
 project with nothing of the kind yet goes near what it runs, so does one
-whose usual server is full, and one whose usual server is offline goes to
-another of the list.
+whose usual server is full (or to the least full, when all are), and one
+whose usual server is offline goes to another of the list.
 `TestUpgradeKeepsWhereEnvironmentsLand` compares both rules on random
 installs.
 

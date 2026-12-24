@@ -559,6 +559,9 @@ func TestDrainArrivalsThatShareADatabase(t *testing.T) {
 	for _, env := range stagings {
 		s.setServer(env.Project, env.Environment, "homelab")
 	}
+	if _, err := s.c.UpdateServer(s.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{AllOrgs: new(true)}); err != nil {
+		t.Fatal(err)
+	}
 	s.runsOn("staging", "homelab")
 	arrived()
 	arrivals := func(want apitypes.DrainStatus, items apitypes.DrainItemStatus) {

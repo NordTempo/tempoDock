@@ -311,11 +311,7 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 	}
-	// The server may have closed since the checks.
-	err := mayMoveTo(ctx, q, es, to.ID)
-	if err != nil {
-		return err
-	}
+	var err error
 	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
 		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
@@ -326,7 +322,7 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if err != nil {
 		return err
 	}
-	if err := pathsHold(ctx, q, es); err != nil {
+	if err := cmp.Or(pathsHold(ctx, q, es), mayMoveTo(ctx, q, es, to.ID)); err != nil {
 		return err
 	}
 	if err := unchangedSince(ctx, q, es, p.svcs); err != nil {

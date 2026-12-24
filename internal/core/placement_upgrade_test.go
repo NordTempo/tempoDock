@@ -260,8 +260,8 @@ func execAll(t *testing.T, path string, statements func(yield func(string) bool)
 // servers limited to some organizations or full. Three things may differ,
 // always within the servers the old rules allowed: a project with nothing
 // of the kind yet goes near what it runs, so does one whose usual server
-// is full, and one whose usual server is offline goes to another, or is
-// refused when there is none.
+// is full (or to the least full, when all are), and one whose usual
+// server is offline goes to another, or is refused when there is none.
 func TestUpgradeKeepsWhereEnvironmentsLand(t *testing.T) {
 	template := databaseBefore(t, "_environments_replace_server_switches.sql")
 	var kept atomic.Int64
@@ -316,7 +316,8 @@ func checkUpgrade(t *testing.T, path string, w before) (kept int64) {
 			case placed && !w.servers[own.server-1].online:
 				ok = got == 0 || slices.Contains(allowed, got)
 			case placed && w.servers[own.server-1].full:
-				ok = slices.Contains(allowed, got) && slices.ContainsFunc(p.envs, func(e beforeEnv) bool { return e.server == got })
+				ok = slices.Contains(allowed, got) && (slices.ContainsFunc(p.envs, func(e beforeEnv) bool { return e.server == got }) ||
+					!slices.ContainsFunc(allowed, func(id int64) bool { return !w.servers[id-1].full }))
 			case !placed && len(p.envs) > 0:
 				ok = slices.Contains(allowed, got)
 			}
