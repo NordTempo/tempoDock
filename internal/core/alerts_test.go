@@ -263,6 +263,14 @@ func TestAlertsReconcileOnStart(t *testing.T) {
 	h.openAlert("deploy:service:1", false)
 }
 
+// unsampled is a server only the test reads: the daemon's own reading of
+// its servers, at each full minute, leaves this one's alerts alone.
+var unsampled = store.Server{ID: 99, Name: "lab"}
+
+func diskUsage(pct int64) apitypes.ServerUsage {
+	return apitypes.ServerUsage{Disks: []apitypes.DiskUsage{{Paths: []string{"/var/lib/docker"}, UsedBytes: pct << 30, TotalBytes: 100 << 30}}}
+}
+
 // Disk alerts warn and then go critical as a disk fills, and resolve only
 // once it drops clearly below the warning line. Channels hear about the
 // opening, the escalation and the resolution, each signed.
@@ -273,17 +281,11 @@ func TestDiskAlertEscalatesAndResolves(t *testing.T) {
 	if len(created.Secret) != 64 || created.Channel.Target != k.srv.URL {
 		t.Fatalf("created = %+v (the secret is generated, the target has no path)", created)
 	}
-	srv, err := h.store.GetServer(h.ctx, h.c.localID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	usage := func(pct int64) apitypes.ServerUsage {
-		return apitypes.ServerUsage{Disks: []apitypes.DiskUsage{{Paths: []string{"/var/lib/docker"}, UsedBytes: pct << 30, TotalBytes: 100 << 30}}}
-	}
+	srv := unsampled
 	at := time.Now()
 	step := func(pct int64) {
 		at = at.Add(time.Minute)
-		h.c.diskAlert(h.ctx, srv, usage(pct), at)
+		h.c.diskAlert(h.ctx, srv, diskUsage(pct), at)
 	}
 	key := "disk:" + itoa(srv.ID)
 	step(80)
@@ -319,10 +321,7 @@ func TestDiskAlertEscalatesAndResolves(t *testing.T) {
 // An open alert follows its server's rename on the next sample.
 func TestAlertFollowsServerRename(t *testing.T) {
 	h := newHarness(t)
-	srv, err := h.store.GetServer(h.ctx, h.c.localID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv := unsampled
 	full := apitypes.ServerUsage{MemoryUsedBytes: 95 << 30, MemoryTotalBytes: 100 << 30}
 	at := time.Now()
 	h.c.memoryAlert(h.ctx, srv, full, at)
