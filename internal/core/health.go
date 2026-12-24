@@ -294,7 +294,9 @@ func (c *Core) goLive(ctx context.Context, ss svcScope, activate func() error) e
 	if err := activate(); err != nil {
 		return err
 	}
-	c.alerting.Resolve(ctx, healthAlertKey(ss.svc.ID), time.Now())
+	key := healthAlertKey(ss.svc.ID)
+	c.alerting.ForgetCause(key)
+	c.alerting.Resolve(ctx, key, time.Now())
 	return nil
 }
 
