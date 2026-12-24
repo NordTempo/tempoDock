@@ -30,6 +30,20 @@ type SetOrgEnvironmentRequest struct {
 	Servers   []string `json:"servers,omitempty" maxItems:"100"`
 }
 
+// CreateOrgRequest creates an org with the caller as its admin.
+type CreateOrgRequest struct {
+	Slug         string              `json:"slug" minLength:"1" maxLength:"32" doc:"Lowercase letters, digits and dashes"`
+	Name         string              `json:"name,omitempty" maxLength:"100" doc:"Defaults to the slug"`
+	Environments []NewOrgEnvironment `json:"environments,omitempty" maxItems:"50" doc:"Its environments and where they run; production and previews run on any server unless listed"`
+}
+
+// NewOrgEnvironment is an environment a new organization starts with, and
+// the servers it runs on.
+type NewOrgEnvironment struct {
+	Name string `json:"name" doc:"previews stands for the previews of pull requests"`
+	SetOrgEnvironmentRequest
+}
+
 // Placement is where a project's environments of one kind live.
 type Placement struct {
 	Kind   EnvironmentKind `json:"kind" enum:"production,non_production"`

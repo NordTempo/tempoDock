@@ -402,3 +402,49 @@ func TestNewEnvironmentsKeepTheirNamesKind(t *testing.T) {
 		}
 	}
 }
+
+// A new org can start with its environments and where they run, and one
+// it can't have leaves no org behind.
+func TestNewOrgChoosesServers(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"tools", true, true, 8}, poolServer{"lab", false, true, 16})
+	p.limitTo("lab")
+	on := func(name string, servers ...string) apitypes.NewOrgEnvironment {
+		return apitypes.NewOrgEnvironment{Name: name, Servers: servers, AnyServer: len(servers) == 0}
+	}
+	ada := p.user("ada@example.com", apitypes.ScopeAdmin)
+	for _, c := range []struct {
+		code apitypes.ErrorCode
+		envs []apitypes.NewOrgEnvironment
+	}{
+		{apitypes.CodeNotFound, []apitypes.NewOrgEnvironment{on("production", "nope")}},
+		{apitypes.CodeNotFound, []apitypes.NewOrgEnvironment{on("staging", "lab")}}, // not open to it
+		{apitypes.CodeValidation, []apitypes.NewOrgEnvironment{on("qa"), on("qa", "tools")}},
+		{apitypes.CodeValidation, []apitypes.NewOrgEnvironment{on("Not a name")}},
+	} {
+		if _, err := p.c.CreateOrg(p.ctx, ada, apitypes.CreateOrgRequest{Slug: "acme", Environments: c.envs}); CodeOf(err) != c.code {
+			t.Fatalf("%+v: %v, want %s", c.envs, err, c.code)
+		}
+	}
+	if _, err := p.c.CreateOrg(p.ctx, ada, apitypes.CreateOrgRequest{Slug: "acme", Environments: []apitypes.NewOrgEnvironment{on("production", "tools"), on("qa")}}); err != nil {
+		t.Fatal(err)
+	}
+	org, err := p.store.GetOrgBySlug(p.ctx, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envs, err := p.c.ListOrgEnvironments(p.ctx, Actor{Kind: "system", OrgID: org.ID, Scope: apitypes.ScopeAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range envs {
+		s := e.Name
+		if !e.AnyServer {
+			s += " on " + e.Servers[0].Name
+		}
+		got = append(got, s)
+	}
+	if s := strings.Join(got, ", "); s != "production on tools, qa, previews" {
+		t.Fatal(s)
+	}
+}

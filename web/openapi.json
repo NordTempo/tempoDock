@@ -4438,6 +4438,17 @@
       "CreateOrgRequest": {
         "additionalProperties": false,
         "properties": {
+          "environments": {
+            "description": "Its environments and where they run; production and previews run on any server unless listed",
+            "items": {
+              "$ref": "#/components/schemas/NewOrgEnvironment"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "name": {
             "description": "Defaults to the slug",
             "maxLength": 100,
@@ -13134,6 +13145,32 @@
         },
         "required": [
           "access_requests"
+        ],
+        "type": "object"
+      },
+      "NewOrgEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "any_server": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "previews stands for the previews of pull requests",
+            "type": "string"
+          },
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -34878,7 +34915,7 @@
         ]
       },
       "post": {
-        "description": "For the operator to invite its people into: it has no admin until someone accepts an admin invite. Audited in its log and the platform's. Operators only.",
+        "description": "For the operator to invite its people into: it has no admin until someone accepts an admin invite. Its environments run on the servers they name, which must be open to every organization. Audited in its log and the platform's. Operators only.",
         "operationId": "create-console-org",
         "parameters": [
           {
@@ -51368,7 +51405,7 @@
         ]
       },
       "post": {
-        "description": "With you as its admin. Users only.",
+        "description": "With you as its admin, and the environments listed on the servers they name, which must be open to every organization. Users only.",
         "operationId": "create-org",
         "parameters": [
           {

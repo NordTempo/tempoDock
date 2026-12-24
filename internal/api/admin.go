@@ -20,7 +20,7 @@ func registerAdmin(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "create-org", Method: http.MethodPost, Path: Prefix + "/orgs",
-		Summary: "Create an organization", Description: "With you as its admin. Users only.",
+		Summary: "Create an organization", Description: "With you as its admin, and the environments listed on the servers they name, which must be open to every organization. Users only.",
 		Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct{ Body apitypes.CreateOrgRequest }) (*out[apitypes.Org], error) {
 		return reply(s.core.CreateOrg(ctx, actor, in.Body))
