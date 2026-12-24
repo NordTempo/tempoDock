@@ -414,7 +414,7 @@ func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, e
 			return "", err
 		}
 		if !archived {
-			return pr + ": preview " + e.Name + " closed; archived once its running deploy finishes", nil
+			return pr + ": preview " + e.Name + " closed; archived once its running deploy or move finishes", nil
 		}
 		return pr + ": preview " + e.Name + " archived", nil
 	}
@@ -806,20 +806,26 @@ func (c *Core) archivePreview(ctx context.Context, es envScope, pv store.Preview
 	var done []archivedService
 	var domainIDs []int64
 	var vols []store.Volume
-	busy := false
+	waits := ""
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		e, err := q.GetEnvironment(ctx, es.env.ID)
 		if err != nil || e.ArchivedAt != nil {
 			return err
 		}
 		es.env = e
+		if err := notSwitching(ctx, q, es, "archive it"); CodeOf(err) == apitypes.CodeConflict {
+			waits = "its move to another server ends"
+			return nil
+		} else if err != nil {
+			return err
+		}
 		svcs, err := q.ListServices(ctx, e.ID)
 		if err != nil {
 			return err
 		}
 		for _, s := range svcs {
 			if _, err := q.GetInFlightRelease(ctx, s.ID); err == nil {
-				busy = true
+				waits = "the running deploy finishes"
 				return nil
 			} else if !store.IsNotFound(err) {
 				return err
@@ -865,8 +871,8 @@ func (c *Core) archivePreview(ctx context.Context, es envScope, pv store.Preview
 		c.setPreviewEvent(pv.ID, "not archived yet: "+c.errorLine(err))
 		return false
 	}
-	if busy {
-		c.setPreviewEvent(pv.ID, "closed; archived once the running deploy finishes")
+	if waits != "" {
+		c.setPreviewEvent(pv.ID, "closed; archived once "+waits)
 		return false
 	}
 	c.checksMu.Lock()

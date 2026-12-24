@@ -1461,3 +1461,27 @@ func TestPreviewClosedDuringAMoveIsArchivedAfter(t *testing.T) {
 		return err == nil && e.ArchivedAt != nil && len(envContainers(lab, prefix))+len(envContainers(p.rt, prefix)) == 0
 	})
 }
+
+// Once a move switched, archiving goes on without the old server, which may
+// never come back, and stops what runs on the new one, also for a caller
+// that looked before the move.
+func TestArchiveGoesOnAfterAMoveSwitched(t *testing.T) {
+	p, lab, db, web, _ := movePool(t)
+	before, err := p.c.scopeOf(p.ctx, p.serviceID(web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, container := p.envPrefix(db), p.ctr(web, 1)
+	holdMoveAt(p, apitypes.MoveCleanup)
+	p.setOffline("homelab", true)
+	if _, err := p.c.archiveAs(p.ctx, before, "web-old"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "web to stop", func() bool { return !slices.Contains(p.rt.Running(), container) })
+	if _, err := p.c.ArchiveProject(p.ctx, testSystem, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "nothing of the project to run", func() bool {
+		return len(envContainers(lab, old))+len(envContainers(p.rt, old)) == 0
+	})
+}

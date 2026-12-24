@@ -306,7 +306,7 @@ func patch[T any](dst *T, v *T) {
 // ArchiveService archives a service: its routes are removed and its
 // container is stopped in the background. Volumes and the database rows
 // are kept; real deletion is a separate, later operation. Refused while
-// its environment moves to another server.
+// its environment switches to another server.
 func (c *Core) ArchiveService(ctx context.Context, a Actor, ref ServiceRef) (apitypes.Service, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeAdmin, "archiving a service")
 	if err != nil {
@@ -361,7 +361,11 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 	if svc.ArchivedAt != nil {
 		return as, false, nil
 	}
-	if err := notMovingIn(ctx, q, ss.envScope, "archive "+ss.svc.Name); err != nil {
+	// Where it runs may have changed since the caller looked.
+	if as.env, err = q.GetEnvironment(ctx, ss.env.ID); err != nil {
+		return as, false, err
+	}
+	if err := notSwitching(ctx, q, as.envScope, "archive "+ss.svc.Name); err != nil {
 		return as, false, err
 	}
 	if users, err := shareddb.Users(ctx, q, ss.public()); err != nil {
