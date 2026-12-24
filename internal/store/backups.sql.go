@@ -741,7 +741,7 @@ func (q *Queries) ListBackupRepositories(ctx context.Context) ([]ListBackupRepos
 }
 
 const listDrillCandidates = `-- name: ListDrillCandidates :many
-SELECT services.id, environments.server_id, backups.snapshot_id, backups.repository, backups.size_bytes
+SELECT services.id, services.created_at, environments.server_id, backups.snapshot_id, backups.repository, backups.size_bytes
 FROM services
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
@@ -759,6 +759,7 @@ ORDER BY services.id
 
 type ListDrillCandidatesRow struct {
 	ID         int64
+	CreatedAt  time.Time
 	ServerID   int64
 	SnapshotID string
 	Repository string
@@ -780,6 +781,7 @@ func (q *Queries) ListDrillCandidates(ctx context.Context) ([]ListDrillCandidate
 		var i ListDrillCandidatesRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.CreatedAt,
 			&i.ServerID,
 			&i.SnapshotID,
 			&i.Repository,

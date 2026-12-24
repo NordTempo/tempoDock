@@ -126,7 +126,8 @@ the backup hour and after that night's backups, Dock proves both:
   them.
 
 A new install's first check waits for the first backup hour after the
-daemon started, and a failed one is tried again the next night.
+daemon started, a new database's first drill for the first one after it
+was created, and a failed one is tried again the next night.
 
 ```sh
 dock backup list -s db     # repository check: passed 3d ago, restore drill: passed 3d ago: 42 tables in 18 s
