@@ -127,6 +127,8 @@ path** there takes `shop.example.com/api`.
   service already is refused; `--move` takes it from that one.
 - Redirects and [wildcards](generated-domains.md#wildcard-domains) have no
   paths. `/_dock` is Dock's own. A domain has at most 100.
+- [Previews](previews.md) get the paths on their own address, and a
+  [project file](../project-file.md) keeps them.
 - `dock domain remove shop.example.com/api -s api` gives the path back to
   `web`; `/api/admin` would go to `api`. Removing the domain removes its
   paths.

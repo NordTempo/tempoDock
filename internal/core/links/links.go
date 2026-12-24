@@ -23,7 +23,8 @@ type Variable struct{ Service, Key, Value string }
 
 // Find says which services point at which: a reference to one (also one
 // behind a shared variable), or an address whose host is one. hosts maps
-// every service's name and domains to its name. A link from shared
+// every service's name, domains and paths (shop.example.com/api) to its
+// name. A link from shared
 // variables has no From. It names variables and never tells a value.
 func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
 	f := finder{hosts: hosts, shared: map[string]string{}}
@@ -54,7 +55,7 @@ func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
 
 // finder finds the services a variable's value points at.
 type finder struct {
-	// hosts maps a service's name and its domains to its name.
+	// hosts maps a service's name, its domains and its paths to its name.
 	hosts  map[string]string
 	shared map[string]string
 }
@@ -87,7 +88,11 @@ func (f finder) targets(key, value string) []string {
 		})
 	}
 	for part := range strings.SplitSeq(fill(value), ",") {
-		add(addressHost(key, part))
+		host, path := address(key, part)
+		for path != "" && f.hosts[host+path] == "" {
+			path = path[:strings.LastIndexByte(path, '/')]
+		}
+		add(host + path)
 	}
 	return out
 }
@@ -104,21 +109,25 @@ var (
 	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
 )
 
-// addressHost is the host of a URL or host:port, or of a bare name when
-// the variable's own name says it holds one (DB_HOST=db); else "".
-func addressHost(key, value string) string {
+// address is the host of a URL or host:port, or of a bare name when the
+// variable's own name says it holds one (DB_HOST=db), and the path after
+// it ("/api"); else "".
+func address(key, value string) (host, path string) {
 	value = strings.ToLower(strings.TrimSpace(value))
 	_, rest, isURL := strings.Cut(value, "://")
 	if !isURL {
 		rest = value
 	}
-	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
 		rest = rest[:i]
 	}
-	rest = rest[strings.LastIndex(rest, "@")+1:]
-	host := portRe.ReplaceAllString(rest, "")
-	if !isURL && host == rest && !hostKeyRe.MatchString(key) {
-		return ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest, path = rest[:i], rest[i:]
 	}
-	return host
+	rest = rest[strings.LastIndex(rest, "@")+1:]
+	host = portRe.ReplaceAllString(rest, "")
+	if !isURL && host == rest && !hostKeyRe.MatchString(key) {
+		return "", ""
+	}
+	return host, path
 }

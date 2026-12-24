@@ -701,6 +701,16 @@ func (c *Core) previewDomains(ctx context.Context, a Actor, base, dst envScope) 
 		c.log.Error("preview domains", "env", dst.String(), "err", err)
 		return
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, base.project.ID)
+	if err != nil {
+		c.log.Error("preview domains", "env", dst.String(), "err", err)
+		return
+	}
+	note := func(format string, args ...any) {
+		if pv, err := c.store.GetPreviewByEnvironment(ctx, dst.env.ID); err == nil {
+			c.setPreviewEvent(pv.ID, fmt.Sprintf(format, args...))
+		}
+	}
 	done := map[string]bool{}
 	for _, d := range domains {
 		i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == d.ServiceID })
@@ -708,9 +718,21 @@ func (c *Core) previewDomains(ctx context.Context, a Actor, base, dst envScope) 
 			continue
 		}
 		done[svcs[i].Name] = true
-		if _, err := c.GenerateDomain(ctx, a, ServiceRef{dst.project.Name, dst.env.Name, svcs[i].Name}); err != nil {
-			if pv, perr := c.store.GetPreviewByEnvironment(ctx, dst.env.ID); perr == nil {
-				c.setPreviewEvent(pv.ID, fmt.Sprintf("no address for %s: %s", svcs[i].Name, c.errorLine(err)))
+		ch, err := c.GenerateDomain(ctx, a, ServiceRef{dst.project.Name, dst.env.Name, svcs[i].Name})
+		if err != nil {
+			note("no address for %s: %s", svcs[i].Name, c.errorLine(err))
+			continue
+		}
+		// The service's one address there has the paths of all it has here.
+		have := map[string]bool{}
+		for _, p := range paths {
+			if p.DomainServiceID != svcs[i].ID || have[p.Path] ||
+				!slices.ContainsFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID && s.ArchivedAt == nil }) {
+				continue
+			}
+			have[p.Path] = true
+			if _, err := c.SetPath(ctx, a, ServiceRef{dst.project.Name, dst.env.Name, p.ServiceName}, apitypes.SetPathRequest{Hostname: ch.Domain.Hostname, Path: p.Path, StripPrefix: p.StripPrefix}); err != nil {
+				note("%s doesn't go to %s: %s", p.Path, p.ServiceName, c.errorLine(err))
 			}
 		}
 	}

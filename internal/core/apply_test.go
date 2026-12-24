@@ -72,6 +72,133 @@ func TestApplyExportRoundTrip(t *testing.T) {
 	}
 }
 
+// A path is a domain with a path, on the service that gets it: exported
+// so, and a file adds, changes, moves and prunes paths, after the domains
+// they are on.
+func TestApplyPaths(t *testing.T) {
+	h := newHarness(t)
+	file := func(api, docs string) string {
+		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
+			"[[environments.services]]\nname = \"api\"\nimage = \"app:1\"\nport = 3000\ndomains = [" + api + "]\n" +
+			"[[environments.services]]\nname = \"docs\"\nimage = \"app:1\"\nport = 3000\ndomains = [" + docs + "]\n" +
+			"[[environments.services]]\nname = \"web\"\nimage = \"app:1\"\nport = 3000\ndomains = [{ hostname = \"shop.example.com\" }]\n"
+	}
+	const v1, docs = `{ hostname = "shop.example.com", path = "/api" }`, `{ hostname = "shop.example.com", path = "/docs", strip_prefix = true }`
+	apply := func(f string) apitypes.ApplyPlan {
+		t.Helper()
+		res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: f, Prune: true, Deploy: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range res.Applied {
+			if len(a.Failed) > 0 {
+				t.Fatalf("applying failed: %v", a.Failed)
+			}
+		}
+		return res.Plan
+	}
+	paths := func() (out []string) {
+		t.Helper()
+		ds, err := h.c.ListDomains(h.ctx, testSystem, ServiceRef{"shop", "production", "web"})
+		if err != nil || len(ds) != 1 {
+			t.Fatalf("web's domains: %+v, %v", ds, err)
+		}
+		for _, p := range ds[0].Paths {
+			out = append(out, fmt.Sprintf("%s %s %v", p.Path, p.Service, p.StripPrefix))
+		}
+		return out
+	}
+	for _, step := range []struct {
+		file    string
+		changes []string
+		want    []string
+	}{
+		{file(v1, docs), nil, []string{"/api api false", "/docs docs true"}},
+		{file(v1, docs), []string{}, []string{"/api api false", "/docs docs true"}},
+		{file(strings.Replace(v1, " }", ", strip_prefix = true }", 1), docs), []string{"production api domain update shop.example.com/api"}, []string{"/api api true", "/docs docs true"}},
+		{file("", docs+", "+v1), []string{"production docs domain add shop.example.com/api"}, []string{"/api docs false", "/docs docs true"}},
+		{file("", docs), []string{"production docs domain remove shop.example.com/api"}, []string{"/docs docs true"}},
+	} {
+		plan := apply(step.file)
+		if got := lines(plan.Changes); step.changes != nil && !slices.Equal(got, step.changes) || len(plan.Manual) != 0 {
+			t.Errorf("changes = %v, want %v; manual %v", got, step.changes, lines(plan.Manual))
+		}
+		if got := paths(); !slices.Equal(got, step.want) {
+			t.Fatalf("paths = %v, want %v", got, step.want)
+		}
+	}
+
+	stage := func(f string) apitypes.PendingChanges {
+		t.Helper()
+		res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: f})
+		if err != nil || len(res.Staged) != 1 {
+			t.Fatalf("staging: %+v, %v", res.Staged, err)
+		}
+		return res.Staged[0]
+	}
+	stage(file(v1, docs))
+	if got := stage(file("", docs+", "+v1)).Domains; len(got) != 1 || got[0].Service != "docs" || got[0].Hostname != "shop.example.com/api" {
+		t.Errorf("a file that sends a staged path to another service leaves %+v", got)
+	}
+	res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file("", docs), Prune: true})
+	if err != nil || len(res.Staged) != 1 || len(res.Staged[0].Domains) != 0 {
+		t.Errorf("a pruned path that was staged stays staged: %+v, %v", res.Staged, err)
+	}
+	if _, err := h.c.DiscardChanges(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.DiscardChangesRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, exported := h.exportTOML("shop")
+	plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: exported, Prune: true})
+	if err != nil || len(plan.Changes)+len(plan.Kept)+len(plan.Manual) != 0 {
+		t.Errorf("plan of the export: %v %v %v, %v", lines(plan.Changes), lines(plan.Kept), lines(plan.Manual), err)
+	}
+	plan, err = h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file(`{ hostname = "other.example.com", path = "/api" }`, "")})
+	if err != nil || !slices.Equal(lines(plan.Manual), []string{"production api domain add other.example.com/api"}) || !slices.Equal(lines(plan.Kept), []string{"production docs domain remove shop.example.com/docs"}) {
+		t.Errorf("an unknown host: manual %v, kept %v, %v", lines(plan.Manual), lines(plan.Kept), err)
+	}
+	if _, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file(v1, v1)}); err == nil || !strings.Contains(err.Error(), "goes to two services") {
+		t.Errorf("a path on two services: %v", err)
+	}
+}
+
+// A domain that goes to another service takes its paths along, to one
+// that sorts before it too, and staging the file again changes nothing.
+func TestApplyMovesADomainWithPaths(t *testing.T) {
+	file := func(app, web string) string {
+		svc := func(name, domains string) string {
+			return "[[environments.services]]\nname = \"" + name + "\"\nimage = \"app:1\"\nport = 3000\ndomains = [" + domains + "]\n"
+		}
+		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
+			svc("api", `{ hostname = "shop.example.com", path = "/api" }`) + svc("app", app) + svc("web", web) + svc("web2", "")
+	}
+	const host = `{ hostname = "shop.example.com" }`
+	for _, tc := range []struct{ from, to, service string }{
+		{file("", host), file(host, ""), "app"},
+		{file(host, ""), file("", host), "web"},
+	} {
+		h := newHarness(t)
+		apply := func(f string, deploy bool) apitypes.ApplyResult {
+			t.Helper()
+			res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: f, Prune: true, Deploy: deploy})
+			if err != nil || len(res.Applied) == 1 && len(res.Applied[0].Failed) > 0 {
+				t.Fatalf("applying: %+v, %v", res.Applied, err)
+			}
+			return res
+		}
+		apply(tc.from, true)
+		apply(tc.to, false)
+		if again := apply(tc.to, false); len(again.Unchanged) != 1 {
+			t.Errorf("staging the file again staged %+v", again.Staged)
+		}
+		apply(tc.to, true)
+		ds, err := h.c.ListDomains(h.ctx, testSystem, ServiceRef{"shop", "production", tc.service})
+		if err != nil || len(ds) != 1 || len(ds[0].Paths) != 1 || ds[0].Paths[0].Service != "api" {
+			t.Errorf("%s has %+v, %v", tc.service, ds, err)
+		}
+	}
+}
+
 // A file's login is on the service it creates before its domain has a
 // route, survives an export, and is only compared on a service that exists.
 func TestApplyAccess(t *testing.T) {

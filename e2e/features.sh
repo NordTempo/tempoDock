@@ -500,7 +500,7 @@ scenario_apply() {
 	check "the export round-trips: its plan changes nothing" bash -c "! '${DOCK_BIN:-$E2E_DIR/../bin/dock}' apply $f --plan 2>&1 | grep -qE '^ +[+~-] '"
 	# The file adds a service and changes web's start command.
 	cp "$f" "$f.orig"
-	printf '\n  [[environments.services]]\n    name = %s\n    image = %s\n    port = 80\n' "'who'" "'traefik/whoami:v1.11'" >>"$f"
+	printf '\n  [[environments.services]]\n    name = %s\n    image = %s\n    port = 80\n    domains = [{ hostname = "%s", path = "/who" }]\n' "'who'" "'traefik/whoami:v1.11'" "$h" >>"$f"
 	sed -i 's|echo \$MSG >|echo applied-\$MSG >|' "$f"
 	out=$(dk apply "$f" --dry-run 2>&1)
 	check "the dry run shows the new service" grep -qE '\+.*who' <<<"$out"
@@ -513,6 +513,7 @@ scenario_apply() {
 	check "dock apply deploys the staged changes" dk apply $(pe $p)
 	check "who is active" wait_for 180 newest_active $p who
 	check "web runs the new start command" wait_for 120 body_has "$h" / applied-apply-v1
+	check "$h/who goes to who" wait_for 60 body_has "$h" /who 'GET /who HTTP'
 	who=$(generate_domain $p who)
 	check "$who serves" wait_for 30 code_is "$who" / 200
 	check "applying the file again plans nothing" bash -c "! '${DOCK_BIN:-$E2E_DIR/../bin/dock}' apply $f --plan 2>&1 | grep -qE '^ +[+~-] '"

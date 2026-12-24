@@ -786,16 +786,6 @@ type ServiceStaging struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// DomainStaging is a staged domain addition or removal. A generated domain
-// to add has no hostname yet.
-type DomainStaging struct {
-	Service    string       `json:"service"`
-	Hostname   string       `json:"hostname,omitempty"`
-	Action     ChangeAction `json:"action" enum:"add,remove"`
-	Generated  bool         `json:"generated,omitempty"`
-	RedirectTo string       `json:"redirect_to,omitempty"`
-}
-
 // DiscardChangesRequest picks staged changes to discard. Without any
 // selection (or without a body) every staged change in the environment is
 // discarded. Selecting a change that isn't staged is an error.

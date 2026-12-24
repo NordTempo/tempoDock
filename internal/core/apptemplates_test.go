@@ -183,6 +183,23 @@ func TestUseAppTemplateJobsAndExecForm(t *testing.T) {
 	}
 }
 
+// The main service of a template is the one with a domain, not one that
+// gets a path of it.
+func TestOrgTemplateWithAPath(t *testing.T) {
+	h, web, api := shopPaths(t)
+	h.setPath(api, "/api")
+	for main, services := range map[string][]string{"web": {"api", "web"}, "api": {"api"}} {
+		saved, err := h.c.SaveAppTemplateFrom(h.ctx, testSystem, web.Env(), apitypes.SaveTemplateFromRequest{Name: "with-" + main, Services: services})
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := h.c.AppTemplateFile(h.ctx, testSystem, "with-"+main)
+		if err != nil || saved.Domain != (main == "web") || !strings.Contains(file, "main = '"+main+"'") {
+			t.Errorf("%v: %+v, %v\n%s", services, saved, err, file)
+		}
+	}
+}
+
 // An environment's services saved as an organization template: settings,
 // references and database templates kept, secrets turned into inputs,
 // listed for the org only, and used like Dock's own. Members can't save.

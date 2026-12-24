@@ -10663,7 +10663,9 @@ export interface components {
         DomainExport: {
             generated?: boolean;
             hostname: string;
+            path?: string;
             redirect_to?: string;
+            strip_prefix?: boolean;
         };
         DomainPath: {
             /** @enum {string} */
@@ -10693,6 +10695,7 @@ export interface components {
             hostname?: string;
             redirect_to?: string;
             service: string;
+            strip_prefix?: boolean;
         };
         DrainItem: {
             /** Format: int64 */

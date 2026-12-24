@@ -46,6 +46,10 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	if err != nil {
 		return out, err
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
 	gits, err := c.store.ListProjectGitConnections(ctx, p.ID)
 	if err != nil {
 		return out, err
@@ -116,6 +120,11 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			se.Domains = append(se.Domains, apitypes.DomainExport{Hostname: d.Hostname, RedirectTo: d.RedirectTo, Generated: d.Generated})
 		}
 	}
+	for _, r := range paths {
+		if se := bySvc[r.ServiceID]; se != nil && bySvc[r.DomainServiceID] != nil {
+			se.Domains = append(se.Domains, apitypes.DomainExport{Hostname: r.Hostname, Path: r.Path, StripPrefix: r.StripPrefix})
+		}
+	}
 	for _, id := range logins {
 		if se := bySvc[id]; se != nil {
 			se.Access = apitypes.AccessLogin
@@ -160,7 +169,7 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 
 			slices.Sort(se.Variables)
 			slices.SortFunc(se.Volumes, func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) })
-			slices.SortFunc(se.Domains, func(x, y apitypes.DomainExport) int { return cmp.Compare(x.Hostname, y.Hostname) })
+			slices.SortFunc(se.Domains, func(x, y apitypes.DomainExport) int { return cmp.Compare(x.Hostname+x.Path, y.Hostname+y.Path) })
 			ee.Services = append(ee.Services, *se)
 		}
 		slices.Sort(ee.SharedVariables)

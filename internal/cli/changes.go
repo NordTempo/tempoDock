@@ -176,6 +176,8 @@ func printChanges(g *globals, p apitypes.PendingChanges, reveal bool) error {
 		detail := ""
 		if d.RedirectTo != "" {
 			detail = "redirects to " + d.RedirectTo
+		} else if d.StripPrefix {
+			detail = "without the path in front"
 		}
 		t.Row(changeGlyph[d.Action], d.Service, "domain "+cmp.Or(d.Hostname, "(generated)"), detail)
 	}

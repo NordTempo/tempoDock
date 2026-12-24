@@ -112,11 +112,14 @@ type VolumeExport struct {
 	MountPath string `json:"mount_path" toml:"mount_path"`
 }
 
-// DomainExport is a domain of an exported service.
+// DomainExport is a domain of an exported service, or with Path a path of
+// another service's domain that goes to it.
 type DomainExport struct {
-	Hostname   string `json:"hostname" toml:"hostname"`
-	RedirectTo string `json:"redirect_to,omitempty" toml:"redirect_to,omitempty"`
-	Generated  bool   `json:"generated,omitempty" toml:"generated,omitempty"`
+	Hostname    string `json:"hostname" toml:"hostname"`
+	Path        string `json:"path,omitempty" toml:"path,omitempty"`
+	StripPrefix bool   `json:"strip_prefix,omitempty" toml:"strip_prefix,omitempty"`
+	RedirectTo  string `json:"redirect_to,omitempty" toml:"redirect_to,omitempty"`
+	Generated   bool   `json:"generated,omitempty" toml:"generated,omitempty"`
 }
 
 // JobExport is a scheduled job of an exported service, with the keys of
