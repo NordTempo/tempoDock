@@ -445,6 +445,11 @@ func TestSnapshotRestoreInterruptedByCrash(t *testing.T) {
 		}
 		return nil
 	})
+	ss, err := h.c.loadService(h.ctx, 1, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.c.ensureLater(h.ctx, ss.svc.ID)
 	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
 	<-copying
 	h.snapshotJobs(nil)
@@ -455,6 +460,9 @@ func TestSnapshotRestoreInterruptedByCrash(t *testing.T) {
 	r := h.waitRestore(app, res.Restore.ID)
 	if r.Status != apitypes.BackupFailed || !strings.Contains(r.Error, "in place again") {
 		t.Fatalf("restore = %+v", r)
+	}
+	if ctrs := h.ctrsOf(ss); len(ctrs) != 0 {
+		t.Fatalf("app was started on half-restored data: %+v", ctrs)
 	}
 	// The new daemon restores again (once its overdue backup of app is
 	// out of the way).
