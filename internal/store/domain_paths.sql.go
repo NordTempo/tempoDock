@@ -266,17 +266,13 @@ func (q *Queries) SaveDomainPath(ctx context.Context, arg SaveDomainPathParams) 
 	return err
 }
 
-const serviceIsRouted = `-- name: ServiceIsRouted :one
-SELECT CAST(EXISTS (SELECT 1 FROM domains WHERE domains.service_id = +?1)
-    OR EXISTS (SELECT 1 FROM domain_paths WHERE domain_paths.service_id = +?1)
-    OR EXISTS (SELECT 1 FROM staged_domains WHERE staged_domains.service_id = +?1 AND staged_domains.action = 'add' AND staged_domains.redirect_to = '') AS BOOLEAN)
+const serviceHasPaths = `-- name: ServiceHasPaths :one
+SELECT EXISTS (SELECT 1 FROM domain_paths WHERE service_id = +?)
 `
 
-// ServiceIsRouted says whether requests reach a service: by a domain or a
-// path it has, or by one that is staged and comes with its first release.
-func (q *Queries) ServiceIsRouted(ctx context.Context, serviceID int64) (bool, error) {
-	row := q.db.QueryRowContext(ctx, serviceIsRouted, serviceID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) ServiceHasPaths(ctx context.Context, serviceID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, serviceHasPaths, serviceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

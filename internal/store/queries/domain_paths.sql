@@ -7,12 +7,8 @@ ON CONFLICT (domain_id, path) DO UPDATE SET service_id = excluded.service_id, st
 -- name: DeleteDomainPath :execrows
 DELETE FROM domain_paths WHERE domain_id = +? AND path = +? AND service_id = +?;
 
--- ServiceIsRouted says whether requests reach a service: by a domain or a
--- path it has, or by one that is staged and comes with its first release.
--- name: ServiceIsRouted :one
-SELECT CAST(EXISTS (SELECT 1 FROM domains WHERE domains.service_id = +sqlc.arg(service_id))
-    OR EXISTS (SELECT 1 FROM domain_paths WHERE domain_paths.service_id = +sqlc.arg(service_id))
-    OR EXISTS (SELECT 1 FROM staged_domains WHERE staged_domains.service_id = +sqlc.arg(service_id) AND staged_domains.action = 'add' AND staged_domains.redirect_to = '') AS BOOLEAN);
+-- name: ServiceHasPaths :one
+SELECT EXISTS (SELECT 1 FROM domain_paths WHERE service_id = +?);
 
 -- ListProjectDomainPaths returns the paths of a project's domains and
 -- those that lead to its services, with who can open them: the path's

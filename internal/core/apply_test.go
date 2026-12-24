@@ -96,6 +96,16 @@ func TestApplyPublishesANewServiceWithADomain(t *testing.T) {
 			t.Errorf("shop.example.com%s = %+v (%v)", path, r, ok)
 		}
 	}
+
+	worker := ServiceRef{"shop", "production", "worker"}
+	staged := strings.Replace(file, "name = \"worker\"\nimage = \"app:1\"\n", "name = \"worker\"\nimage = \"app:1\"\ndomains = [{ hostname = \"worker.example.com\" }]\n", 1)
+	if res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: staged}); err != nil || len(res.Staged) != 1 || len(res.Staged[0].Domains) != 1 {
+		t.Fatalf("staging: %+v, %v", res.Staged, err)
+	}
+	h.deploy(worker, "app:2")
+	if rel, err := h.c.store.GetActiveRelease(h.ctx, h.serviceID(worker)); err != nil || rel.HostPort != 0 {
+		t.Errorf("a domain nobody applied gave worker port %d, %v", rel.HostPort, err)
+	}
 }
 
 // A path is a domain with a path, on the service that gets it: exported
