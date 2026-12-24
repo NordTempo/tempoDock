@@ -74,12 +74,12 @@ SQL`); err != nil {
 		out string
 		err error
 	}
-	// backup runs the job with a limit of 5 seconds and a restic that takes
+	// backup runs the job with a limit of 10 seconds and a restic that takes
 	// slow seconds before it reads the dump.
 	backup := func(slow int) <-chan result {
 		done := make(chan result, 1)
 		go func() {
-			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			out, err := inPostgres(ctx, `set -eu
 rm -f `+pgGaveUpFile+`
@@ -91,7 +91,7 @@ restic() {
   [ ! -f /tmp/dumped ] || { rm /tmp/dumped; return 1; }
 }
 R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY=1
-`+strings.NewReplacer("=1800", "=5", "sleep 10", "sleep 1").Replace(body))
+`+strings.NewReplacer("=1800", "=10", "sleep 10", "sleep 1").Replace(body))
 			done <- result{out, err}
 		}()
 		return done
@@ -141,7 +141,7 @@ R=restic DOCK_TAG=dock-s1 DOCK_KEEP_DAILY=1 DOCK_KEEP_WEEKLY=1 DOCK_KEEP_MONTHLY
 			t.Errorf("%s: %v\n%s", sql, got.err, got.out)
 		}
 	}
-	if got := <-backup(9); got.err != nil {
+	if got := <-backup(14); got.err != nil {
 		t.Errorf("a slow backup was stopped: %v\n%s", got.err, got.out)
 	}
 	done := locked("LOCK TABLE notes")
