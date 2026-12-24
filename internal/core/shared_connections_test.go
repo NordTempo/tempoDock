@@ -20,7 +20,13 @@ type shareEngine struct {
 	plan map[int64][]data.SharedDatabase
 	// dropped are the databases it was asked to delete.
 	dropped []string
-	err     error
+	// restoring are the servers that hold a database a restore fills, and
+	// kept the databases that restores replaced. finish, when set, stands
+	// in for a restore's last step.
+	restoring map[int64]bool
+	kept      map[int64][]string
+	finish    func(done func()) error
+	err       error
 }
 
 func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials, plan []data.SharedDatabase) error {
@@ -55,6 +61,43 @@ func (e *shareEngine) DropShared(_ context.Context, _ data.Target, _ data.Creden
 	return e.err
 }
 
+func (e *shareEngine) BeginRestore(_ context.Context, t data.Target, _ data.Credentials, database data.SharedDatabase) (into, role string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.err == nil {
+		e.restoring[t.ServiceID] = true
+	}
+	return database.Name + data.RestoringSuffix, data.SharedOwnerRole(database.Name), e.err
+}
+
+func (e *shareEngine) FinishRestore(_ context.Context, t data.Target, _ data.Credentials, _, kept string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	done := func() {
+		delete(e.restoring, t.ServiceID)
+		e.kept[t.ServiceID] = append(e.kept[t.ServiceID], kept)
+	}
+	if e.finish != nil {
+		return e.finish(done)
+	}
+	done()
+	return nil
+}
+
+func (e *shareEngine) SettleRestores(_ context.Context, t data.Target, _ data.Credentials) ([]string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.restoring, t.ServiceID)
+	return e.kept[t.ServiceID], nil
+}
+
+// loading reports whether a server holds a database a restore fills.
+func (e *shareEngine) loading(serviceID int64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.restoring[serviceID]
+}
+
 func (e *shareEngine) fail(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -84,7 +127,7 @@ type sharedHarness struct {
 }
 
 func newSharedHarness(t *testing.T) *sharedHarness {
-	h := &sharedHarness{harness: newHarness(t), engine: &shareEngine{plan: map[int64][]data.SharedDatabase{}}}
+	h := &sharedHarness{harness: newHarness(t), engine: &shareEngine{plan: map[int64][]data.SharedDatabase{}, restoring: map[int64]bool{}, kept: map[int64][]string{}}}
 	h.opts.DataEngines = []data.Engine{h.engine}
 	h.restart()
 	h.db = h.sharedDB("main", "")

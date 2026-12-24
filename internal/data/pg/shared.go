@@ -1,14 +1,19 @@
 package pg
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/NordTempo/tempoDock/internal/data"
 )
@@ -16,6 +21,10 @@ import (
 // sharedMark is the comment on the logins Share made, by which it finds
 // the ones to remove.
 const sharedMark = "dock connection"
+
+// leftMark is the comment on a role that is of no use any more and that
+// something a project made still names (dropRole).
+const leftMark = "dock left"
 
 // plainRole takes every power over the server from a role.
 const plainRole = " NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
@@ -50,17 +59,53 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 		return fmt.Errorf("end the sessions of the logins that were removed: %w", err)
 	}
 	fail("", "close the server's own databases: ", closeToOthers(ctx, pg, plan))
+	// What nobody uses comes last: a restore can leave much to do there.
+	plan = slices.Clone(plan)
+	slices.SortStableFunc(plan, func(a, b data.SharedDatabase) int { return cmp.Compare(min(len(b.Logins), 1), min(len(a.Logins), 1)) })
+	var ready []string
 	for _, d := range plan {
 		e.bound(ctx, pg)
-		fail(d.Name, "", e.shareDatabase(ctx, server, t, owner, d, gone))
+		err := e.shareDatabase(ctx, server, t, owner, d)
+		fail(d.Name, "", err)
+		if err == nil {
+			ready = append(ready, d.Name)
+		}
+	}
+	// No login waits for what is left of others. Each time another
+	// database is first, so one with much in it doesn't keep the rest.
+	mathrand.Shuffle(len(ready), func(i, j int) { ready[i], ready[j] = ready[j], ready[i] })
+	until := time.Now().Add(clearTime)
+	for _, name := range ready {
+		if err := e.clearLogins(ctx, server, t, owner, name, gone, until); err != nil {
+			fail("", "clear away the logins that are gone from "+name+": ", err)
+		}
+		if time.Now().After(until) {
+			break
+		}
 	}
 	e.bound(ctx, pg)
+	settled := len(errs) == 0
 	for _, login := range gone {
-		fail("", "remove the login "+login+", which no longer works: ", server.force(ctx, "DROP ROLE "+ident(login)))
+		left := ""
+		if settled {
+			left = leftName()
+		}
+		fail("", "remove the login "+login+", which no longer works: ", server.dropRole(ctx, login, left))
+	}
+	left, err := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE shobj_description(oid, 'pg_authid') = $1", leftMark)
+	fail("", "list the roles that are of no use: ", err)
+	for _, role := range left {
+		fail("", "remove the role "+role+": ", server.dropRole(ctx, role, ""))
 	}
 	fail("", "end the sessions of the logins that were removed: ", endSessions(ctx, pg, gone))
 	return errors.Join(errs...)
 }
+
+// clearTime is how long one Share goes on to the next login to clear away
+// what it left. The rest waits for the next time.
+var clearTime = 20 * time.Second
+
+var errClearLater = errors.New("it takes longer, and goes on the next time")
 
 // shareServer is the superuser on a shared server: pg works, and other ends
 // the sessions that hold it up (force).
@@ -79,7 +124,23 @@ func (e *Engine) shareServer(ctx context.Context, t data.Target, owner data.Cred
 		s.close()
 		return nil, err
 	}
+	if err := s.standOver(ctx, owner); err != nil {
+		s.close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// standOver keeps a database's transaction_timeout from ending what the
+// superuser does in it. It is new in Postgres 17, so no session can ask
+// for it before it knows the server; a role's own setting wins too.
+func (s *shareServer) standOver(ctx context.Context, owner data.Credentials) error {
+	todo, err := names(ctx, s.pg, `SELECT name FROM pg_settings WHERE name = 'transaction_timeout' AND NOT EXISTS (
+	SELECT 1 FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = $1 AND s.setdatabase = 0 AND 'transaction_timeout=0' = ANY(s.setconfig))`, owner.User)
+	if err != nil || len(todo) == 0 {
+		return err
+	}
+	return simpleExec(ctx, s.pg, "ALTER ROLE "+ident(owner.User)+" SET transaction_timeout = 0")
 }
 
 func (s *shareServer) close() {
@@ -119,12 +180,44 @@ LEFT JOIN pg_stat_activity a ON a.pid = b.pid LEFT JOIN pg_roles r ON r.oid = a.
 		err = simpleExec(ctx, pg, sql)
 		close(done)
 		<-ended
-		if err == nil || ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil || hasCode(err, dependedOn) || hasCode(err, canceled) {
 			return err
 		}
 	}
 	return err
 }
+
+// Postgres's codes for a role that something still names, and for a
+// statement that took longer than it may.
+const dependedOn, canceled = "2BP01", "57014"
+
+func hasCode(err error, code string) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == code
+}
+
+// dropRole drops a role that nobody needs. Any project can grant it
+// something, in a way that keeps Postgres from dropping it: then it stays,
+// as one that can do nothing and with the name left, for Share to try
+// again. Without a left it stays as it is.
+func (s *shareServer) dropRole(ctx context.Context, role, left string) error {
+	err := s.force(ctx, "DROP ROLE "+ident(role))
+	if !hasCode(err, dependedOn) {
+		return err
+	}
+	if left == "" {
+		return nil
+	}
+	if err := s.stopLogin(ctx, role); err != nil {
+		return err
+	}
+	r := ident(role)
+	return s.force(ctx, "ALTER ROLE "+r+" RESET ALL;\nCOMMENT ON ROLE "+r+" IS "+quoteLiteral(leftMark)+";\nALTER ROLE "+r+" RENAME TO "+ident(left))
+}
+
+// leftName is a new name for a role that dropRole leaves, or for the
+// database whose roles they were.
+func leftName() string { return "dock-left-" + strings.ToLower(rand.Text()[:16]) }
 
 // SharedUsage implements data.Sharer.
 func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Credentials) (data.SharedUsage, error) {
@@ -168,25 +261,11 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		return err
 	}
 	defer server.close()
-	have, err := server.inServer(ctx, database)
-	half := errors.Is(err, errHalfDropped)
-	if err != nil && !half {
+	if err := server.dropDatabase(ctx, database); err != nil {
 		return err
 	}
-	if err := server.dropGrants(ctx, t, owner, database); err != nil {
-		return err
-	}
-	if have && !half {
-		if err := server.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false"); err != nil {
-			return err
-		}
-	}
-	if have {
-		if err := server.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)"); err != nil {
-			return err
-		}
-	}
-	for _, role := range sharedRoles(database) {
+	left := sharedRoles(leftName())
+	for access, role := range sharedRoles(database) {
 		have, err := names(ctx, server.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
 		if err != nil {
 			return err
@@ -194,46 +273,28 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		if len(have) == 0 {
 			continue
 		}
-		if err := server.force(ctx, "DROP OWNED BY "+ident(role)+";\nDROP ROLE "+ident(role)); err != nil {
+		if err := server.force(ctx, "DROP OWNED BY "+ident(role)); err != nil {
+			return err
+		}
+		if err := server.dropRole(ctx, role, left[access]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// dropGrants takes from the roles of a database what other databases'
-// owners granted them, which would keep the roles from being dropped.
-func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
-	var roles []string
-	for _, role := range sharedRoles(database) {
-		roles = append(roles, role)
+// dropDatabase deletes a database if the server has it.
+func (s *shareServer) dropDatabase(ctx context.Context, database string) error {
+	have, err := s.inServer(ctx, database)
+	if errors.Is(err, errHalfDropped) {
+		err = nil
+	} else if have && err == nil {
+		err = s.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false")
 	}
-	others, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
-WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname <> $2`, roles, database)
-	if err != nil {
+	if err != nil || !have {
 		return err
 	}
-	for _, other := range others {
-		t.Database = other
-		pg, err := s.e.sharedConn(ctx, t, owner)
-		if err != nil {
-			return err
-		}
-		for _, role := range roles {
-			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
-			if err = nerr; err == nil && len(have) > 0 {
-				err = s.forceOn(ctx, pg, "DROP OWNED BY "+ident(role))
-			}
-			if err != nil {
-				break
-			}
-		}
-		_ = pg.Close(context.Background())
-		if err != nil {
-			return fmt.Errorf("take the grants of %s in %s: %w", database, other, err)
-		}
-	}
-	return nil
+	return s.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)")
 }
 
 // counts reads rows of a name and its number.
@@ -341,7 +402,8 @@ WHERE EXISTS (SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))
 	return errors.Join(errs...)
 }
 
-func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, d data.SharedDatabase, gone []string) error {
+// shareDatabase makes one database and its logins what the plan says.
+func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, d data.SharedDatabase) error {
 	roles := sharedRoles(d.Name)
 	db, ownerRole, write, read := ident(d.Name), ident(roles[data.SharedOwner]), ident(roles[data.SharedWrite]), ident(roles[data.SharedRead])
 	for _, role := range roles {
@@ -382,20 +444,15 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
 	if !made {
-		for _, ext := range d.Extensions {
-			if _, err := pg.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(ext)+" SCHEMA public"); err != nil {
-				// Only a new database gets them: once a project can make
-				// things in one, no superuser runs their scripts there.
-				_ = pg.Close(context.Background())
-				return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
-			}
+		// Only a new database gets them: once a project can make things
+		// in one, no superuser runs their scripts there.
+		if err := createExtensions(ctx, pg, d.Extensions); err != nil {
+			_ = pg.Close(context.Background())
+			return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
 		}
 	}
-	for _, login := range gone {
-		// It drops the login's grants on every database, others' too.
-		if err := server.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(login)+" TO "+ownerRole+";\nDROP OWNED BY "+ident(login)); err != nil {
-			return err
-		}
+	if err := server.adopt(ctx, pg, d.Name); err != nil {
+		return err
 	}
 	schemas, err := userSchemas(ctx, pg)
 	if err != nil {
@@ -410,6 +467,65 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 		}
 	}
 	return nil
+}
+
+// clearLogins gives what the logins gone have in a database to its owner
+// role, and takes their grants.
+func (e *Engine) clearLogins(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, database string, gone []string, until time.Time) error {
+	t.Database = database
+	pg, err := e.sharedConn(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = pg.Close(context.Background()) }()
+	// What a restore replaced still names the roles of the database it was.
+	dead, err := names(ctx, pg, `SELECT DISTINCT r.rolname::text FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid JOIN pg_database d ON d.oid = s.dbid
+WHERE d.datname = current_database() AND s.refclassid = 'pg_authid'::regclass AND shobj_description(d.oid, 'pg_database') = $1 AND shobj_description(r.oid, 'pg_authid') = $2`, keptMark, leftMark)
+	errs := []error{err}
+	for _, login := range slices.Concat(gone, dead) {
+		if time.Now().After(until) {
+			return errors.Join(append(errs, errClearLater)...)
+		}
+		if err := server.handOver(ctx, pg, login, data.SharedOwnerRole(database)); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", login, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// largeObjects gives a role's large objects in pg's database to another one
+// and, with grants, takes what the role may do with others'. It does some
+// at a time: there can be more than one statement gets done in its time,
+// and what it did stays.
+func (s *shareServer) largeObjects(ctx context.Context, pg *pgx.Conn, from, to string, grants bool) error {
+	kinds := "'o'"
+	if grants {
+		kinds = "'o', 'a'"
+	}
+	return s.forceOn(ctx, pg, `DO $dock$
+DECLARE d record; n int := 0;
+BEGIN
+	FOR d IN SELECT s.objid, s.deptype FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid
+		WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = `+quoteLiteral(from)+` AND s.classid = 'pg_largeobject'::regclass
+			AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND s.deptype IN (`+kinds+`) LOOP
+		IF d.deptype = 'o' THEN
+			EXECUTE format('ALTER LARGE OBJECT %s OWNER TO %I', d.objid, `+quoteLiteral(to)+`);
+		ELSE
+			EXECUTE format('REVOKE ALL ON LARGE OBJECT %s FROM %I CASCADE', d.objid, `+quoteLiteral(from)+`);
+		END IF;
+		n := n + 1;
+		IF n % 5000 = 0 THEN COMMIT; END IF;
+	END LOOP;
+END $dock$`)
+}
+
+// handOver gives what a role has in pg's database to another one, and takes
+// its grants, those on other projects' databases too.
+func (s *shareServer) handOver(ctx context.Context, pg *pgx.Conn, from, to string) error {
+	if err := s.largeObjects(ctx, pg, from, to, true); err != nil {
+		return err
+	}
+	return s.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(from)+" TO "+ident(to)+";\nDROP OWNED BY "+ident(from))
 }
 
 // forgetOwnersSettings drops the settings of a database that keep logins
@@ -438,16 +554,11 @@ WHERE s.setrole = 0 AND d.datname = $1 AND split_part(c, '=', 1) = ANY($2)`, d.N
 // owned it could let any other login of the server in. It ends the
 // sessions such a login has.
 func closeToOutsiders(ctx context.Context, server *shareServer, d data.SharedDatabase, ownerRole, read string) error {
-	granted, err := names(ctx, server.pg, `SELECT DISTINCT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
-WHERE d.datname = $1 AND a.grantee <> d.datdba`, d.Name)
+	sql, err := server.closeSQL(ctx, d.Name)
 	if err != nil {
 		return err
 	}
 	db := ident(d.Name)
-	sql := "REVOKE ALL ON DATABASE " + db + " FROM PUBLIC CASCADE;\n"
-	for _, role := range granted {
-		sql += "REVOKE ALL ON DATABASE " + db + " FROM " + ident(role) + " CASCADE;\n"
-	}
 	if err := server.force(ctx, sql+"GRANT ALL ON DATABASE "+db+" TO "+ownerRole+";\nGRANT CONNECT ON DATABASE "+db+" TO "+read); err != nil {
 		return err
 	}
@@ -460,9 +571,57 @@ WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oi
 	return err
 }
 
+// closeSQL takes a database from everyone but its owner, whoever let them
+// in. Postgres takes back only what the owner granted, and what others then
+// passed on, but not from a member of the owner role: that one always may
+// pass on. So the members leave the role meanwhile, and each one who passed
+// something on takes that back itself.
+func (s *shareServer) closeSQL(ctx context.Context, database string) (string, error) {
+	const from = " FROM pg_database d, aclexplode(d.datacl) a LEFT JOIN pg_roles r ON r.oid = "
+	granted, err := names(ctx, s.pg, "SELECT DISTINCT coalesce(quote_ident(r.rolname), 'PUBLIC')"+from+"a.grantee WHERE d.datname = $1", database)
+	if err != nil {
+		return "", err
+	}
+	passers, err := names(ctx, s.pg, "SELECT DISTINCT quote_ident(r.rolname)"+from+"a.grantor WHERE d.datname = $1 AND a.grantor <> d.datdba", database)
+	if err != nil {
+		return "", err
+	}
+	owner, err := names(ctx, s.pg, "SELECT quote_ident(r.rolname) FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE d.datname = $1", database)
+	if err != nil || len(owner) == 0 {
+		return "", err
+	}
+	all := " ALL ON DATABASE " + ident(database)
+	revoke := func(from []string) (sql string) {
+		for _, role := range from {
+			sql += "REVOKE" + all + " FROM " + role + " CASCADE;\n"
+		}
+		return sql
+	}
+	others := slices.DeleteFunc(slices.Clone(granted), func(role string) bool { return role == owner[0] })
+	if len(passers) == 0 {
+		return revoke(append(others, "PUBLIC")), nil
+	}
+	members, err := names(ctx, s.pg, "SELECT DISTINCT quote_ident(r.rolname) FROM pg_auth_members m JOIN pg_database d ON d.datdba = m.roleid JOIN pg_roles r ON r.oid = m.member WHERE d.datname = $1", database)
+	if err != nil {
+		return "", err
+	}
+	var sql, back string
+	for _, member := range members {
+		sql += "REVOKE " + owner[0] + " FROM " + member + ";\n"
+		back += "GRANT " + owner[0] + " TO " + member + ";\n"
+	}
+	for _, role := range passers {
+		sql += "GRANT" + all + " TO " + role + " WITH GRANT OPTION;\n"
+	}
+	for _, role := range passers {
+		sql += "SET ROLE " + role + ";\n" + revoke(granted)
+	}
+	return sql + "SET ROLE none;\n" + revoke(slices.Concat(others, passers, []string{"PUBLIC"})) + back, nil
+}
+
 func sharedRoles(database string) map[data.SharedAccess]string {
 	return map[data.SharedAccess]string{
-		data.SharedOwner: database + "_owner", data.SharedWrite: database + "_write", data.SharedRead: database + "_read",
+		data.SharedOwner: data.SharedOwnerRole(database), data.SharedWrite: database + "_write", data.SharedRead: database + "_read",
 	}
 }
 
@@ -475,7 +634,7 @@ func (s *shareServer) makeRole(ctx context.Context, role, with string) error {
 	if len(have) == 0 {
 		verb = "CREATE"
 	}
-	return s.force(ctx, verb+" ROLE "+ident(role)+" WITH"+with+plainRole)
+	return s.force(ctx, verb+" ROLE "+ident(role)+" WITH"+with+plainRole+";\nCOMMENT ON ROLE "+ident(role)+" IS NULL")
 }
 
 func sharedGrantsSQL(schemas []string, owner, write, read string) string {
@@ -488,6 +647,9 @@ func sharedGrantsSQL(schemas []string, owner, write, read string) string {
 			"GRANT SELECT ON ALL SEQUENCES IN SCHEMA " + s + " TO " + read + ";\n" +
 			"GRANT USAGE ON ALL SEQUENCES IN SCHEMA " + s + " TO " + write + ";\n"
 	}
+	// Who only reads makes nothing: a large object is anybody's to make.
+	const making = "EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer), lo_from_bytea(oid, bytea) "
+	sql += "REVOKE " + making + "FROM PUBLIC;\nGRANT " + making + "TO " + owner + ", " + write + ";\n"
 	later := "ALTER DEFAULT PRIVILEGES FOR ROLE " + owner + " GRANT "
 	return sql + later + "USAGE ON SCHEMAS TO " + read + ";\n" +
 		later + "SELECT ON TABLES TO " + read + ";\n" +

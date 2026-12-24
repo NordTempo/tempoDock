@@ -9001,6 +9001,7 @@ export interface components {
             /** Format: date-time */
             consistent_at?: string;
             created_by: string;
+            database?: string;
             error?: string;
             /** Format: date-time */
             finished_at?: string;
@@ -10488,6 +10489,11 @@ export interface components {
             created_by: string;
             /** @description The database it opens */
             data: string;
+            /**
+             * Format: date-time
+             * @description When that database was made: no backup from before holds it
+             */
+            data_created_at: string;
             environment: string;
             login: string;
             /** @description What the project's services call it: ${{name.DATABASE_URL}} */
@@ -13409,6 +13415,7 @@ export interface components {
         };
         RestoreBackupRequest: {
             as?: string;
+            database?: string;
             in_place?: boolean;
             snapshot?: string;
             to_latest?: boolean;

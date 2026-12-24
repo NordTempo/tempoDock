@@ -385,6 +385,10 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
         (c) => c.project === "flows-app" && c.access === "owner",
       ),
     );
+    await page.click(button("Actions for flows-app"));
+    await page.click(menuitem("Restore its data"));
+    await page.sees("flows-db has no backup of flows-app yet.");
+    await page.click(button("Cancel"));
     const [{ login } = {}] = (await connections()) ?? [];
     await page.click(button("Actions for flows-app"));
     await page.click(menuitem("New password"));

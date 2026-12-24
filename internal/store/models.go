@@ -183,6 +183,7 @@ type Backup struct {
 	ConsistentAt    *time.Time
 	RestoreToTime   *time.Time
 	Kind            string
+	Database        string
 }
 
 type BackupCheck struct {

@@ -61,6 +61,7 @@ type DatabaseConnection struct {
 	Environment     string         `json:"environment"`
 	Services        []string       `json:"services" doc:"The services whose variables use it"`
 	Data            string         `json:"data" doc:"The database it opens"`
+	DataCreatedAt   time.Time      `json:"data_created_at" doc:"When that database was made: no backup from before holds it"`
 	Access          DatabaseAccess `json:"access" enum:"owner,write,read"`
 	Owner           string         `json:"owner,omitempty" doc:"The project whose data it is, when that is another one"`
 	Login           string         `json:"login"`

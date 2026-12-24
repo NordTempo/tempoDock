@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ var serverOwner = data.Credentials{User: "postgres", Password: ownerPassword}
 
 func TestShare(t *testing.T) {
 	server := startServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	e := New()
 	t.Cleanup(e.Close)
@@ -140,7 +141,7 @@ func TestShare(t *testing.T) {
 	r, w := must(reader, "ledger"), must(writer, "ledger")
 	do(r, "SELECT * FROM before, after, more.t")
 	do(r, "SET default_transaction_read_only = off")
-	for _, sql := range []string{"INSERT INTO before (v) VALUES ('x')", "DELETE FROM after", "CREATE TABLE x ()", "CREATE TEMP TABLE x ()"} {
+	for _, sql := range []string{"INSERT INTO before (v) VALUES ('x')", "DELETE FROM after", "CREATE TABLE x ()", "CREATE TEMP TABLE x ()", "SELECT lo_create(0)", "SELECT lo_creat(-1)", "SELECT lo_from_bytea(0, '')"} {
 		refused(r, sql)
 	}
 	do(w, "INSERT INTO before (v) VALUES ('b')")
@@ -171,14 +172,22 @@ func TestShare(t *testing.T) {
 	do(own, "ALTER DATABASE ledger RESET ALL")
 
 	// An owner can let another project's login in, until the next Share.
-	do(own, "GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION")
-	outsider := must(inbox, "ledger")
-	share(first, second)
-	if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
-		t.Fatal("an outsider's session goes on")
-	}
-	if _, err := open(inbox, "ledger"); err == nil {
-		t.Fatal("another project's login opens ledger")
+	// So can its login by itself, though the right to is taken from it.
+	for _, let := range []string{
+		"GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION",
+		"GRANT CONNECT ON DATABASE ledger TO ledger_1 WITH GRANT OPTION; SET ROLE none; GRANT CONNECT ON DATABASE ledger TO inbox_2, docs_3, PUBLIC; SET ROLE ledger_owner; REVOKE GRANT OPTION FOR CONNECT ON DATABASE ledger FROM ledger_1 CASCADE",
+		"GRANT CONNECT ON DATABASE ledger TO docs_3 WITH GRANT OPTION; GRANT CONNECT ON DATABASE ledger TO ledger_1 WITH GRANT OPTION; SET ROLE none; GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION; SET ROLE ledger_owner",
+	} {
+		do(own, let)
+		outsider := must(inbox, "ledger")
+		share(first, second)
+		if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
+			t.Fatalf("an outsider's session goes on after %s", let)
+		}
+		if _, err := open(inbox, "ledger"); err == nil {
+			t.Fatalf("another project's login opens ledger after %s", let)
+		}
+		do(own, "SELECT * FROM before")
 	}
 
 	// A lock one project holds is its own trouble.
@@ -218,6 +227,11 @@ func TestShare(t *testing.T) {
 	do(own, "ALTER DATABASE ledger CONNECTION LIMIT 0")
 	theirs := must(inbox, "in-box")
 	do(theirs, `GRANT CONNECT ON DATABASE "in-box" TO ledger_1`)
+	hold := func(role string) {
+		t.Helper()
+		do(theirs, fmt.Sprintf(`GRANT SELECT ON mine TO inbox_2 WITH GRANT OPTION; SET ROLE none; GRANT SELECT ON mine TO %s; SET ROLE "in-box_owner"`, role))
+	}
+	hold("ledger_1, ledger_owner")
 	do(theirs, `BEGIN; GRANT TEMP ON DATABASE "in-box" TO docs_3`)
 	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
 	first.Logins = []data.SharedLogin{reader, writer}
@@ -246,10 +260,36 @@ func TestShare(t *testing.T) {
 
 	// A login keeps the password it has beside a newer login, and goes
 	// with it when that is all there is to it.
+	// It has one, too, when a login that goes left more behind than there is
+	// time to clear away: that goes on the next time.
 	kept, newer := next, login("ledger_10", data.SharedOwner)
 	kept.Password = ""
+	do(must(writer, "ledger"), "SELECT count(lo_create(0)) FROM generate_series(1, 30000)")
+	granting := must(inbox, "in-box")
+	do(granting, "SET ROLE none; DO $$ BEGIN FOR i IN 1..20000 LOOP EXECUTE format('GRANT SELECT ON LARGE OBJECT %s TO shop_4', lo_create(0)); END LOOP; END $$")
+	_ = granting.Close(ctx)
 	first.Logins = []data.SharedLogin{kept, newer}
-	share(first, second)
+	// little shares with little time, over and over, until all is done.
+	little := func(about string, plan ...data.SharedDatabase) {
+		t.Helper()
+		usual, usualClear := sharedSettings["statement_timeout"], clearTime
+		sharedSettings["statement_timeout"], clearTime = "1s", time.Second
+		defer func() { sharedSettings["statement_timeout"], clearTime = usual, usualClear }()
+		for n := range 30 {
+			err := e.Share(ctx, server, serverOwner, plan)
+			if n == 0 {
+				_ = must(newer, "ledger").Close(ctx)
+			}
+			if err == nil {
+				return
+			}
+			if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != about {
+				t.Fatalf("share with much to clear away, try %d: %v", n, err)
+			}
+		}
+		t.Fatal("what there is to clear away never gets done")
+	}
+	little("", first, second)
 	do(must(next, "ledger"), "SET default_transaction_read_only = off; CREATE TABLE old_made (id int)")
 	first.Logins = []data.SharedLogin{newer}
 	share(first, second)
@@ -259,18 +299,133 @@ func TestShare(t *testing.T) {
 	last := must(newer, "ledger")
 	do(last, "SET default_transaction_read_only = off; DROP TABLE old_made")
 
-	// Deleting a database takes its roles along, whatever its settings,
-	// and leaves the others.
-	do(last, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
-	share(data.SharedDatabase{Name: "ledger"}, second)
-	// One whose deletion was cut short holds up no other, and still goes.
-	broken := server
-	broken.Database = "postgres"
-	super, err := e.sharedConn(ctx, broken, serverOwner)
+	postgres := server
+	postgres.Database = "postgres"
+	super, err := e.sharedConn(ctx, postgres, serverOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = super.Close(context.Background()) }()
+	// Another copy takes a database's place at once, with its settings, its
+	// owner and what each login may do; what there was goes on beside it,
+	// with rules of its own.
+	do(last, `DROP TABLE IF EXISTS kept; CREATE TABLE kept (v text); INSERT INTO kept VALUES ('before'), ('hidden');
+ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledger_read, ledger_write USING (v <> 'hidden')`)
+	for _, set := range []string{
+		`search_path = more, "it's", public`, "timezone = 'Europe/Oslo'", "default_text_search_config = 'public.mine'",
+		"transaction_read_only = on", "temp_tablespaces = 'nowhere'",
+	} {
+		do(last, "ALTER DATABASE ledger SET "+set)
+	}
+	first.Logins = []data.SharedLogin{newer, reader}
+	share(first, second)
+	var loader *pgx.Conn
+	for range 2 {
+		into, role, err := e.BeginRestore(ctx, server, serverOwner, first)
+		if err != nil || role != "ledger_owner" {
+			t.Fatalf("begin a restore into %q as %q: %v", into, role, err)
+		}
+		if _, err := open(reader, into); err == nil {
+			t.Fatal("a login opens what is being restored")
+		}
+		loader = must(newer, into)
+		do(loader, `SET ROLE ledger_owner; CREATE TABLE kept (v text); INSERT INTO kept VALUES ('restored')`)
+		// The second goes through; what the first left is gone by then.
+	}
+	do(super, "CREATE ROLE stand_in; COMMENT ON ROLE stand_in IS '"+data.RestoreMark+"'; CREATE ROLE loader IN ROLE ledger_owner; COMMENT ON ROLE loader IS '"+data.RestoreMark+"'")
+	do(loader, "GRANT SELECT ON kept TO stand_in, ledger_read")
+	filling := postgres
+	filling.Database = "ledger" + data.RestoringSuffix
+	asLoader, err := e.sharedConn(ctx, filling, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(asLoader, "GRANT CREATE ON SCHEMA public TO loader; SET ROLE loader; CREATE DOMAIN public.word AS text; SET ROLE ledger_owner; CREATE TABLE public.words (w public.word)")
+	_ = asLoader.Close(ctx)
+	do(last, "SET default_transaction_read_only = off; SET transaction_read_only = off; SELECT count(lo_create(0)) FROM generate_series(1, 30000)")
+	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
+	// Another project gets in the way, as far as it can.
+	beside := must(inbox, "in-box")
+	do(beside, `GRANT SELECT (id) ON mine TO "in-box_read" WITH GRANT OPTION; CREATE FUNCTION f(int) RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION f TO "in-box_read" WITH GRANT OPTION`)
+	inside := postgres
+	inside.Database = "in-box"
+	theReader, err := e.sharedConn(ctx, inside, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(theReader, `SET ROLE "in-box_read"; GRANT SELECT (id) ON public.mine TO stand_in; GRANT EXECUTE ON FUNCTION public.f TO stand_in`)
+	_ = theReader.Close(ctx)
+	do(beside, `GRANT SELECT ON mine TO stand_in; ALTER DATABASE "in-box" SET transaction_timeout = '1ms'`)
+	do(super, `ALTER DATABASE "in-box" WITH ALLOW_CONNECTIONS false`)
+	if err := e.FinishRestore(ctx, server, serverOwner, "ledger", "ledger_1999"); err != nil {
+		t.Fatal(err)
+	}
+	do(beside, "SELECT * FROM mine")
+	restored := func() {
+		t.Helper()
+		for l, as := range map[*data.SharedLogin]string{&newer: "ledger_owner", &reader: reader.User} {
+			var got, path, set, role string
+			pg := must(*l, "ledger")
+			if err := pg.QueryRow(ctx, "SELECT v, current_user::text, current_setting('search_path'), (SELECT array_to_string(setconfig, ';') FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = 'ledger' AND s.setrole = 0) FROM public.kept").Scan(&got, &role, &path, &set); err != nil || got != "restored" || role != as || path != `more, "it's", public` ||
+				!strings.Contains(set, "TimeZone=Europe/Oslo") || !strings.Contains(set, "default_text_search_config=public.mine") || strings.Contains(set, "temp_tablespaces") {
+				t.Fatalf("%s reads %q as %s with search_path %q and settings %q, %v", l.User, got, role, path, set, err)
+			}
+			_ = pg.Close(ctx)
+			if _, err := open(*l, "ledger_1999"); err == nil {
+				t.Fatalf("%s opens what was replaced", l.User)
+			}
+		}
+	}
+	restored()
+	replaced, err := e.SettleRestores(ctx, server, serverOwner)
+	if err != nil || !slices.Equal(replaced, []string{"ledger_1999"}) {
+		t.Fatalf("replaced databases: %q, %v", replaced, err)
+	}
+	do(beside, `ALTER DATABASE "in-box" RESET transaction_timeout`)
+	_ = beside.Close(ctx)
+	old := data.SharedDatabase{Name: "ledger_1999"}
+	little(old.Name, old, first, second)
+	restored()
+	if err := super.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname IN ('stand_in', 'loader')").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("%d of a restore's own roles are still there, %v", caught, err)
+	}
+	var foreign int
+	if err := super.QueryRow(ctx, `SELECT count(*) FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
+WHERE d.datname = 'ledger_1999' AND r.rolname = 'ledger_owner' AND s.deptype = 'o' AND s.classid <> 'pg_default_acl'::regclass`).Scan(&foreign); err != nil || foreign > 0 {
+		t.Fatalf("%d things in what was replaced belong to the restored database, %v", foreign, err)
+	}
+	last = must(newer, "ledger")
+	do(last, "SET transaction_read_only = off; ALTER TABLE public.kept ADD x int; DROP DOMAIN public.word CASCADE")
+	maker, looker := login("maker_1", data.SharedOwner), login("looker_1", data.SharedRead)
+	old.Logins = []data.SharedLogin{maker, looker}
+	share(first, second, old)
+	var got string
+	if err := must(looker, old.Name).QueryRow(ctx, "SELECT string_agg(v, ' ') FROM public.kept").Scan(&got); err != nil || got != "before" {
+		t.Fatalf("a reader of what was replaced sees %q, %v", got, err)
+	}
+	do(must(maker, old.Name), "ALTER TABLE public.kept ADD x int")
+	old.Logins = nil
+	share(first, second, old)
+	if err := e.DropShared(ctx, server, serverOwner, old.Name); err != nil {
+		t.Fatal(err)
+	}
+
+	// What a restore replaced stays when the restored data is deleted
+	// before anything else happens.
+	do(last, "CREATE TABLE public.precious (v text)")
+	if _, _, err := e.BeginRestore(ctx, server, serverOwner, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.FinishRestore(ctx, server, serverOwner, "ledger", "precious"); err != nil {
+		t.Fatal(err)
+	}
+	last = must(newer, "ledger")
+
+	// Deleting a database takes its roles along, whatever its settings,
+	// and leaves the others.
+	do(last, "SET transaction_read_only = off; ALTER DATABASE ledger WITH IS_TEMPLATE true")
+	share(data.SharedDatabase{Name: "ledger"}, second)
+	// One whose deletion was cut short holds up no other, and still goes.
 	do(super, "UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'ledger'")
 	second.Logins[0].Limit = 3
 	if err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{{Name: "ledger"}, second}); !errors.Is(err, errHalfDropped) {
@@ -291,5 +446,25 @@ func TestShare(t *testing.T) {
 	do(theirs, "SELECT * FROM mine")
 	if err := theirs.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ledger%'").Scan(&caught); err != nil || caught > 0 {
 		t.Fatalf("%d roles of a deleted database are left, %v", caught, err)
+	}
+	// Those the other project holds on to do nothing, until it lets go.
+	const leftOver = `SELECT count(*), count(*) FILTER (WHERE rolcanlogin OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)) FROM pg_roles r WHERE rolname LIKE 'dock-left-%'`
+	var able int
+	if err := super.QueryRow(ctx, leftOver).Scan(&caught, &able); err != nil || caught == 0 || able > 0 {
+		t.Fatalf("%d roles left, %d of them able to do something, %v", caught, able, err)
+	}
+	do(theirs, "DROP TABLE mine; DROP FUNCTION f")
+	share(second, data.SharedDatabase{Name: "precious"})
+	if err := super.QueryRow(ctx, leftOver).Scan(&caught, &able); err != nil || caught > 0 {
+		t.Fatalf("%d roles left that nothing names, %v", caught, err)
+	}
+	postgres.Database = "precious"
+	what, err := e.sharedConn(ctx, postgres, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = what.Close(context.Background()) }()
+	if err := what.QueryRow(ctx, "SELECT tableowner::text FROM pg_tables WHERE tablename = 'precious'").Scan(&got); err != nil || got != "precious_owner" {
+		t.Fatalf("what a restore replaced belongs to %q, %v", got, err)
 	}
 }

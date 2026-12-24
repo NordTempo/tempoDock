@@ -339,7 +339,7 @@ func ToRun(r store.Backup, service string, names map[int64]string) apitypes.Back
 		Status: apitypes.BackupStatus(r.Status), Snapshot: r.SnapshotID, SizeBytes: r.SizeBytes,
 		Repository: restic.Label(r.Repository), OffBox: r.Repository != "", Pruned: r.Pruned, Error: r.Error,
 		CreatedBy: r.CreatedBy, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		ConsistentAt: r.ConsistentAt, ToTime: r.RestoreToTime,
+		ConsistentAt: r.ConsistentAt, ToTime: r.RestoreToTime, Database: r.Database,
 	}
 	if r.RestoredTo != nil {
 		out.RestoredTo = names[*r.RestoredTo]

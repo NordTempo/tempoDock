@@ -14,7 +14,7 @@ import (
 const createBackup = `-- name: CreateBackup :one
 INSERT INTO backups (service_id, operation, kind, trigger, status, repository, snapshot_id, restored_to, created_by, started_at)
 VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)
-RETURNING id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind
+RETURNING id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database"
 `
 
 type CreateBackupParams struct {
@@ -63,6 +63,7 @@ func (q *Queries) CreateBackup(ctx context.Context, arg CreateBackupParams) (Bac
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
@@ -129,11 +130,65 @@ func (q *Queries) CreateBackupPassword(ctx context.Context, arg CreateBackupPass
 	return err
 }
 
+const createDatabaseRestore = `-- name: CreateDatabaseRestore :one
+INSERT INTO backups (service_id, operation, kind, trigger, status, repository, snapshot_id, restored_to, database, created_by, started_at)
+VALUES (?1, 'restore', ?2, 'manual', 'running', ?3, ?4, ?1, ?5, ?6, ?7)
+RETURNING id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database"
+`
+
+type CreateDatabaseRestoreParams struct {
+	ServiceID  int64
+	Kind       string
+	Repository string
+	SnapshotID string
+	Database   string
+	CreatedBy  string
+	StartedAt  time.Time
+}
+
+// A restore of one database inside a shared database, in place.
+func (q *Queries) CreateDatabaseRestore(ctx context.Context, arg CreateDatabaseRestoreParams) (Backup, error) {
+	row := q.db.QueryRowContext(ctx, createDatabaseRestore,
+		arg.ServiceID,
+		arg.Kind,
+		arg.Repository,
+		arg.SnapshotID,
+		arg.Database,
+		arg.CreatedBy,
+		arg.StartedAt,
+	)
+	var i Backup
+	err := row.Scan(
+		&i.ID,
+		&i.ServiceID,
+		&i.Operation,
+		&i.Trigger,
+		&i.Status,
+		&i.Repository,
+		&i.SnapshotID,
+		&i.SizeBytes,
+		&i.Pruned,
+		&i.RestoredTo,
+		&i.Error,
+		&i.CreatedBy,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.WalGeneration,
+		&i.WalStart,
+		&i.WalSegmentBytes,
+		&i.ConsistentAt,
+		&i.RestoreToTime,
+		&i.Kind,
+		&i.Database,
+	)
+	return i, err
+}
+
 const createPITRRestore = `-- name: CreatePITRRestore :one
 INSERT INTO backups (service_id, operation, kind, trigger, status, repository, snapshot_id, restored_to, created_by, started_at,
     wal_generation, restore_to_time)
 VALUES (?, 'restore', 'pitr', 'manual', 'running', ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind
+RETURNING id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database"
 `
 
 type CreatePITRRestoreParams struct {
@@ -182,6 +237,7 @@ func (q *Queries) CreatePITRRestore(ctx context.Context, arg CreatePITRRestorePa
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
@@ -235,21 +291,23 @@ func (q *Queries) FailRunningBackups(ctx context.Context, arg FailRunningBackups
 }
 
 const failRunningInPlaceRestores = `-- name: FailRunningInPlaceRestores :execrows
-UPDATE backups SET status = 'failed', error = ?, finished_at = ?
+UPDATE backups SET status = 'failed', finished_at = ?1,
+    error = CASE WHEN database = '' THEN ?2 ELSE ?3 END
 WHERE status = 'running' AND operation = 'restore' AND restored_to = service_id
 `
 
 type FailRunningInPlaceRestoresParams struct {
-	Error      string
-	FinishedAt *time.Time
+	FinishedAt    *time.Time
+	Error         string
+	DatabaseError string
 }
 
 // In-place restores a restart cut short (a volume backup's, or to a
 // time): the service is its own target. Run before FailRunningBackups,
 // with what to do about the data. Once at start-up: a scan of the running
-// rows.
+// rows. One of a single database changes nothing before its last step.
 func (q *Queries) FailRunningInPlaceRestores(ctx context.Context, arg FailRunningInPlaceRestoresParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failRunningInPlaceRestores, arg.Error, arg.FinishedAt)
+	result, err := q.db.ExecContext(ctx, failRunningInPlaceRestores, arg.FinishedAt, arg.Error, arg.DatabaseError)
 	if err != nil {
 		return 0, err
 	}
@@ -305,7 +363,7 @@ func (q *Queries) FinishBackupCheck(ctx context.Context, arg FinishBackupCheckPa
 }
 
 const getBackup = `-- name: GetBackup :one
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE id = +?
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups WHERE id = +?
 `
 
 func (q *Queries) GetBackup(ctx context.Context, id int64) (Backup, error) {
@@ -332,12 +390,13 @@ func (q *Queries) GetBackup(ctx context.Context, id int64) (Backup, error) {
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
 
 const getBackupBySnapshot = `-- name: GetBackupBySnapshot :one
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE service_id = +?1 AND operation = 'backup' AND status = 'succeeded'
   AND substr(snapshot_id, 1, length(?2)) = ?2
 ORDER BY id DESC
@@ -374,6 +433,7 @@ func (q *Queries) GetBackupBySnapshot(ctx context.Context, arg GetBackupBySnapsh
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
@@ -432,7 +492,7 @@ func (q *Queries) GetBackupSettings(ctx context.Context) (BackupSetting, error) 
 }
 
 const getDrillRestore = `-- name: GetDrillRestore :one
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE service_id = +?1 AND operation = 'restore' AND restored_to = +?2
 ORDER BY id DESC LIMIT 1
 `
@@ -468,12 +528,13 @@ func (q *Queries) GetDrillRestore(ctx context.Context, arg GetDrillRestoreParams
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
 
 const getDrillSnapshot = `-- name: GetDrillSnapshot :one
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE service_id = +? AND operation = 'backup' AND status = 'succeeded'
   AND pruned = 0 AND kind <> 'pitr' AND snapshot_id <> ''
 ORDER BY id DESC LIMIT 1
@@ -504,6 +565,7 @@ func (q *Queries) GetDrillSnapshot(ctx context.Context, serviceID int64) (Backup
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
@@ -534,7 +596,7 @@ func (q *Queries) GetLatestDrill(ctx context.Context, serviceID *int64) (BackupC
 }
 
 const getRestoreInto = `-- name: GetRestoreInto :one
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE restored_to = +? AND operation = 'restore' AND service_id != restored_to
 ORDER BY id DESC LIMIT 1
 `
@@ -566,6 +628,7 @@ func (q *Queries) GetRestoreInto(ctx context.Context, restoredTo *int64) (Backup
 		&i.ConsistentAt,
 		&i.RestoreToTime,
 		&i.Kind,
+		&i.Database,
 	)
 	return i, err
 }
@@ -824,7 +887,7 @@ func (q *Queries) ListLatestRepositoryChecks(ctx context.Context) ([]BackupCheck
 }
 
 const listLatestScheduledBackups = `-- name: ListLatestScheduledBackups :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE id IN (
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups WHERE id IN (
     SELECT max(id) FROM backups WHERE operation = 'backup' AND trigger = 'schedule' GROUP BY service_id
 )
 `
@@ -860,6 +923,7 @@ func (q *Queries) ListLatestScheduledBackups(ctx context.Context) ([]Backup, err
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -908,7 +972,7 @@ func (q *Queries) ListLocalBackupServers(ctx context.Context) ([]int64, error) {
 }
 
 const listPITRBases = `-- name: ListPITRBases :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE service_id = +? AND kind = 'pitr' AND operation = 'backup' AND status = 'succeeded' AND pruned = 0
 ORDER BY consistent_at
 `
@@ -945,6 +1009,7 @@ func (q *Queries) ListPITRBases(ctx context.Context, serviceID int64) ([]Backup,
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -960,7 +1025,7 @@ func (q *Queries) ListPITRBases(ctx context.Context, serviceID int64) ([]Backup,
 }
 
 const listProjectLatestBackups = `-- name: ListProjectLatestBackups :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE id IN (
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups WHERE id IN (
     SELECT max(backups.id) FROM backups
     JOIN services ON services.id = backups.service_id
     JOIN environments ON environments.id = services.environment_id
@@ -1000,6 +1065,7 @@ func (q *Queries) ListProjectLatestBackups(ctx context.Context, projectID int64)
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -1044,7 +1110,7 @@ func (q *Queries) ListRepositorySnapshots(ctx context.Context, repository string
 }
 
 const listRunningRestoresInto = `-- name: ListRunningRestoresInto :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE status = 'running' AND operation = 'restore' AND restored_to IS NOT NULL AND restored_to <> service_id
 `
 
@@ -1082,6 +1148,7 @@ func (q *Queries) ListRunningRestoresInto(ctx context.Context) ([]Backup, error)
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -1097,7 +1164,7 @@ func (q *Queries) ListRunningRestoresInto(ctx context.Context) ([]Backup, error)
 }
 
 const listServiceBackups = `-- name: ListServiceBackups :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE service_id = +? ORDER BY id DESC LIMIT +?
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups WHERE service_id = +? ORDER BY id DESC LIMIT +?
 `
 
 type ListServiceBackupsParams struct {
@@ -1135,6 +1202,7 @@ func (q *Queries) ListServiceBackups(ctx context.Context, arg ListServiceBackups
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -1150,7 +1218,7 @@ func (q *Queries) ListServiceBackups(ctx context.Context, arg ListServiceBackups
 }
 
 const listServicesLatestBackups = `-- name: ListServicesLatestBackups :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups WHERE id IN (
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups WHERE id IN (
     SELECT max(b.id) FROM backups b WHERE b.service_id IN (/*SLICE:ids*/?) AND b.operation = 'backup' GROUP BY b.service_id
 )
 `
@@ -1196,6 +1264,7 @@ func (q *Queries) ListServicesLatestBackups(ctx context.Context, ids []int64) ([
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}
@@ -1211,7 +1280,7 @@ func (q *Queries) ListServicesLatestBackups(ctx context.Context, ids []int64) ([
 }
 
 const listUnprunedBackups = `-- name: ListUnprunedBackups :many
-SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind FROM backups
+SELECT id, service_id, operation, "trigger", status, repository, snapshot_id, size_bytes, pruned, restored_to, error, created_by, started_at, finished_at, wal_generation, wal_start, wal_segment_bytes, consistent_at, restore_to_time, kind, "database" FROM backups
 WHERE service_id = +? AND repository = +? AND operation = 'backup' AND status = 'succeeded' AND pruned = 0
 ORDER BY id
 `
@@ -1253,6 +1322,7 @@ func (q *Queries) ListUnprunedBackups(ctx context.Context, arg ListUnprunedBacku
 			&i.ConsistentAt,
 			&i.RestoreToTime,
 			&i.Kind,
+			&i.Database,
 		); err != nil {
 			return nil, err
 		}

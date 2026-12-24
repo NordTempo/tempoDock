@@ -507,23 +507,22 @@ func (c *Core) runWith(ctx context.Context, es envScope, logins ...string) ([]lo
 		if s.ArchivedAt != nil {
 			continue
 		}
-		active, err := c.store.GetActiveRelease(ctx, s.ID)
-		live, err := has(active, err)
+		// In the order a release goes through them, so one that moves on
+		// meanwhile is in the next.
+		next, err := c.store.GetInFlightRelease(ctx, s.ID)
+		deploying := err == nil
+		soon, err := has(next, err)
 		if err != nil {
 			return nil, err
 		}
-		u, uses := loginUse{svc: s, newest: live}, live
-		next, err := c.store.GetInFlightRelease(ctx, s.ID)
-		deploying := err == nil
-		if u.newest, err = has(next, err); err != nil {
+		live, err := has(c.store.GetActiveRelease(ctx, s.ID))
+		if err != nil {
 			return nil, err
 		}
+		u, uses := loginUse{svc: s, newest: live}, live || soon
 		if deploying {
-			u.replacing, uses = live && !u.newest, uses || u.newest
-		} else {
-			u.newest = live
+			u.newest, u.replacing = soon, live && !soon
 		}
-		// Read last: a release that takes over meanwhile is in one of them.
 		stopping, err := c.stoppingReleases(ctx)
 		if err != nil {
 			return nil, err
@@ -720,7 +719,7 @@ func (c *Core) SharedDatabase(ctx context.Context, a Actor, name, environment st
 		MaxConnections: shareddb.MaxConnections(ss.svc), ConnectionsLeft: shareddb.ConnectionsLeft(ss.svc, all),
 	}
 	for _, d := range databases {
-		if !slices.ContainsFunc(all, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.DatabaseID == d.ID }) {
+		if !c.shared.Busy(ss.svc.ID, d.Name) && !slices.ContainsFunc(all, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.DatabaseID == d.ID }) {
 			out.Unused = append(out.Unused, d.Name)
 		}
 	}
@@ -818,7 +817,7 @@ func (c *Core) databaseConnections(ctx context.Context, a Actor, ss svcScope) ([
 		conn := r.DatabaseConnection
 		d := apitypes.DatabaseConnection{
 			Name: conn.Name, Project: r.Project.Name, Environment: r.Environment.Name, Services: usedBy[r.Environment.ID][conn.Name],
-			Data: r.Data, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
+			Data: r.Data, DataCreatedAt: r.DataCreatedAt, Access: apitypes.DatabaseAccess(conn.Access), Login: conn.Login, ConnectionLimit: int(conn.ConnectionLimit),
 			CreatedAt: conn.CreatedAt, CreatedBy: conn.CreatedBy, PasswordSetAt: conn.CreatedAt,
 		}
 		if conn.PasswordSetAt != nil {

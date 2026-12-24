@@ -2140,6 +2140,9 @@
           "created_by": {
             "type": "string"
           },
+          "database": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -7321,6 +7324,11 @@
             "description": "The database it opens",
             "type": "string"
           },
+          "data_created_at": {
+            "description": "When that database was made: no backup from before holds it",
+            "format": "date-time",
+            "type": "string"
+          },
           "environment": {
             "type": "string"
           },
@@ -7379,6 +7387,7 @@
           "environment",
           "services",
           "data",
+          "data_created_at",
           "access",
           "login",
           "connection_limit",
@@ -16943,6 +16952,9 @@
         "additionalProperties": false,
         "properties": {
           "as": {
+            "type": "string"
+          },
+          "database": {
             "type": "string"
           },
           "in_place": {

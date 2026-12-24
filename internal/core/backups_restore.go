@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
@@ -22,7 +23,8 @@ import (
 // restores a Postgres database as it was then instead (ADR 0093,
 // restoreToTime), into a new service or, with req.InPlace, itself. Into a
 // new service the live one is never touched; switch references to the
-// new one when it checks out. The
+// new one when it checks out. With req.Database it restores one database
+// of a shared database, in place (restoreSharedData). The
 // answer comes at once with the new service; the restore finishes in the
 // background (a restore row on the source service, and audit events).
 func (c *Core) RestoreBackup(ctx context.Context, a Actor, ref ServiceRef, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
@@ -45,6 +47,10 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	}
 	if req.ToTime != nil {
 		res, err = c.restoreToTime(ctx, a, ss, t, req)
+		return res, nil, err
+	}
+	if req.Database != "" {
+		res, err = c.restoreSharedData(ctx, a, ss, req)
 		return res, nil, err
 	}
 	if req.InPlace {
@@ -92,6 +98,73 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	done = run.IntoNew(func(done func(ok bool)) error { return c.deployTemplate(c.ctx, a, to, built, done) })
 	svc, err := c.toService(ctx, a, to, apitypes.PendingChanges{})
 	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, done, err
+}
+
+// restoreSharedData restores one database of the shared database ss, which
+// takes a say over every project that uses it. The answer comes at once;
+// the restore goes on in the background.
+func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
+	const action = "restoring a project's data in a shared database"
+	var none apitypes.RestoreResult
+	if ss.project.Kind != string(apitypes.ProjectDatabase) {
+		return none, invalid("%s isn't a shared database: its backup restores as a whole, into a new service", ss)
+	}
+	if req.As != "" {
+		return none, invalid("database restores in place; leave out as")
+	}
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
+		return none, err
+	}
+	databases, err := c.store.ListSharedDatabases(ctx, ss.svc.ID)
+	if err != nil {
+		return none, err
+	}
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Database })
+	if i < 0 {
+		return none, notFound("%s holds no database named %s (`dock db connections %s` lists them)", ss.svc.Name, req.Database, ss.svc.Name)
+	}
+	conns, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
+	if err != nil {
+		return none, err
+	}
+	for _, conn := range conns {
+		if conn.Data != req.Database {
+			continue
+		}
+		if _, err := c.envFor(ctx, a, EnvRef{conn.Project.Name, conn.Environment.Name}, apitypes.ScopeDeploy, action); err != nil {
+			return none, err
+		}
+	}
+	from, err := c.restores.Backup(ctx, ss.public(), req.Snapshot)
+	if err != nil {
+		return none, err
+	}
+	if from.StartedAt.Before(databases[i].CreatedAt) {
+		return none, invalid("backup %s doesn't hold %s, which was made after it; pick a newer one", short(from.SnapshotID), req.Database)
+	}
+	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
+		return none, err
+	}
+	if c.claims.Moving() {
+		return none, conflict("the backups are moving to other storage; restore once the move finishes")
+	}
+	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
+		return none, err
+	}
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
+		return none, err
+	}
+	run, err := c.restores.StartDatabase(ctx, ss.public(), from, req.Database, a.Name)
+	if err != nil {
+		return none, err
+	}
+	c.audit(ctx, a, "backup.restore", &ss.project, &ss.env, ss.String(),
+		fmt.Sprintf("restoring %s from snapshot %s", req.Database, short(from.SnapshotID)))
+	run.Database(func(ctx context.Context, load func(ctx context.Context, into, role string) error) (string, error) {
+		return c.shared.Restore(ctx, ss.public(), req.Database, load)
+	})
+	svc, err := c.toService(ctx, a, ss, apitypes.PendingChanges{})
+	return apitypes.RestoreResult{Service: svc, Restore: backuprun.ToRun(run.Row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }
 
 // restoreHost is core as the restores' restore.Host.

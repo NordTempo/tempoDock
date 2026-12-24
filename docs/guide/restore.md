@@ -31,6 +31,10 @@ either:
   original, so one that sends mail or calls other systems does that
   too. Archive the copy when you are done.
 
+- **One project's data in a [shared
+  database](databases.md#a-database-several-projects-can-use)** restores in
+  place, and what it held is kept beside it.
+
 From the CLI:
 
 ```sh
