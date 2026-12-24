@@ -220,10 +220,10 @@ func TestOldDatabasePasswordOutlivesWhatRunsWithIt(t *testing.T) {
 	}
 	stopped()
 	eventually(t, "the old login to end", func() bool { return h.engine.logins(h.id) == "docs: owner" })
-	evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "database.end_password"})
-	if err != nil || len(evs) != 1 {
-		t.Errorf("audited %+v, %v", evs, err)
-	}
+	eventually(t, "the audit log to say so", func() bool {
+		evs, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "database.end_password"})
+		return err == nil && len(evs) == 1
+	})
 }
 
 // A deploy with the new password that is canceled leaves the service on

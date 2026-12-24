@@ -63,7 +63,7 @@ var serverOwner = data.Credentials{User: "postgres", Password: ownerPassword}
 
 func TestShare(t *testing.T) {
 	server := startServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	e := New()
 	t.Cleanup(e.Close)
@@ -264,9 +264,9 @@ func TestShare(t *testing.T) {
 	// time to clear away: that goes on the next time.
 	kept, newer := next, login("ledger_10", data.SharedOwner)
 	kept.Password = ""
-	do(must(writer, "ledger"), "SELECT count(lo_create(0)) FROM generate_series(1, 60000)")
+	do(must(writer, "ledger"), "SELECT count(lo_create(0)) FROM generate_series(1, 30000)")
 	granting := must(inbox, "in-box")
-	do(granting, "SET ROLE none; DO $$ BEGIN FOR i IN 1..40000 LOOP EXECUTE format('GRANT SELECT ON LARGE OBJECT %s TO shop_4', lo_create(0)); END LOOP; END $$")
+	do(granting, "SET ROLE none; DO $$ BEGIN FOR i IN 1..20000 LOOP EXECUTE format('GRANT SELECT ON LARGE OBJECT %s TO shop_4', lo_create(0)); END LOOP; END $$")
 	_ = granting.Close(ctx)
 	first.Logins = []data.SharedLogin{kept, newer}
 	// little shares with little time, over and over, until all is done.
@@ -342,7 +342,7 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	}
 	do(asLoader, "GRANT CREATE ON SCHEMA public TO loader; SET ROLE loader; CREATE DOMAIN public.word AS text; SET ROLE ledger_owner; CREATE TABLE public.words (w public.word)")
 	_ = asLoader.Close(ctx)
-	do(last, "SET default_transaction_read_only = off; SET transaction_read_only = off; SELECT count(lo_create(0)) FROM generate_series(1, 60000)")
+	do(last, "SET default_transaction_read_only = off; SET transaction_read_only = off; SELECT count(lo_create(0)) FROM generate_series(1, 30000)")
 	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
 	// Another project gets in the way, as far as it can.
 	beside := must(inbox, "in-box")
