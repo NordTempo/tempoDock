@@ -5,14 +5,16 @@
 `dock service archive web` removes the service's routes, then stops its
 container in the background (up to 30 s; progress shows as events on the
 last release). Volumes, releases and history are kept. Needs the `admin`
-scope, and `--yes` when not on a terminal.
+scope, and `--yes` when not on a terminal. It is refused while its
+environment switches to another server.
 
 `dock project archive shop` does the same for every service in every
 environment of the project, then hides it from `dock project list`
 (`--all` shows it). Once their containers are stopped, its environments'
 Docker networks are removed, so their addresses go back to `[network]
 pool`. An archived project takes no new environments or services. It is
-refused while one of its services is deploying.
+refused while one of its services is deploying or one of its environments
+switches to another server.
 
 Archived services can't be rolled back, so their images leave the
 rollback window: the registry deletes them at its next prune (an archive

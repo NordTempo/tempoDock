@@ -1410,3 +1410,78 @@ func TestMoveEnvironmentOverMemory(t *testing.T) {
 		t.Fatalf("move: %+v", m)
 	}
 }
+
+// Archiving waits for a move: it would go on with what it took along, and
+// run it on the target.
+func TestArchiveWaitsForAMove(t *testing.T) {
+	p, lab, _, web, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveSync)
+	_, err := p.c.ArchiveService(p.ctx, testSystem, web)
+	wantCode(t, "archiving a service during a move", err, apitypes.CodeConflict)
+	_, err = p.c.ArchiveProject(p.ctx, testSystem, "shop")
+	wantCode(t, "archiving a project during a move", err, apitypes.CodeConflict)
+	release()
+	if m := p.waitMove(web.Env()); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if _, err := p.c.ArchiveProject(p.ctx, testSystem, "shop"); err != nil {
+		t.Fatalf("archiving after the move: %v", err)
+	}
+	eventually(t, "nothing of the project to run", func() bool {
+		return len(envContainers(lab, p.envPrefix(web)))+len(envContainers(p.rt, p.envPrefix(web))) == 0
+	})
+}
+
+// A preview whose pull request closes during a move is archived once the
+// move ended.
+func TestPreviewClosedDuringAMoveIsArchivedAfter(t *testing.T) {
+	p, lab, _, web, _ := movePool(t)
+	ss, err := p.c.scopeOf(p.ctx, p.serviceID(web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := p.store.CreatePreview(p.ctx, store.CreatePreviewParams{
+		ProjectID: ss.project.ID, EnvironmentID: ss.env.ID, BaseEnvironmentID: p.envID("production"),
+		Repo: "acme/shop", Number: 7, PrUpdatedAt: now(), CreatedAt: now(), UpdatedAt: now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := holdMoveAt(p, apitypes.MoveSync)
+	p.c.previews.mu.Lock()
+	archived, err := p.c.closePreview(p.ctx, testSystem, ss.envScope, pv, now(), "closed")
+	p.c.previews.mu.Unlock()
+	if err != nil || archived {
+		t.Fatalf("closed during a move: archived %v, %v", archived, err)
+	}
+	prefix := p.envPrefix(web)
+	release()
+	eventually(t, "the preview to be archived", func() bool {
+		e, err := p.store.GetEnvironment(p.ctx, ss.env.ID)
+		return err == nil && e.ArchivedAt != nil && len(envContainers(lab, prefix))+len(envContainers(p.rt, prefix)) == 0
+	})
+}
+
+// Once a move switched, archiving goes on without the old server, which may
+// never come back, and stops what runs on the new one, also for a caller
+// that looked before the move.
+func TestArchiveGoesOnAfterAMoveSwitched(t *testing.T) {
+	p, lab, db, web, _ := movePool(t)
+	before, err := p.c.scopeOf(p.ctx, p.serviceID(web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, container := p.envPrefix(db), p.ctr(web, 1)
+	holdMoveAt(p, apitypes.MoveCleanup)
+	p.setOffline("homelab", true)
+	if _, err := p.c.archiveAs(p.ctx, before, "web-old"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "web to stop", func() bool { return !slices.Contains(p.rt.Running(), container) })
+	if _, err := p.c.ArchiveProject(p.ctx, testSystem, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "nothing of the project to run", func() bool {
+		return len(envContainers(lab, old))+len(envContainers(p.rt, old)) == 0
+	})
+}

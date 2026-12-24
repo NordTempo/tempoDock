@@ -1452,7 +1452,7 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	}); err != nil {
 		return err
 	}
-	defer c.signalMoveEnded()
+	defer c.afterMove(es)
 	m, err = c.store.GetEnvironmentMove(ctx, m.ID)
 	if err != nil {
 		return err
@@ -1554,7 +1554,7 @@ func (c *Core) rollbackMove(ctx context.Context, p *movePart) (err error) {
 	}); err != nil {
 		return err
 	}
-	defer c.signalMoveEnded()
+	defer c.afterMove(es)
 	if m, err = c.store.GetEnvironmentMove(ctx, m.ID); err != nil {
 		return err
 	}

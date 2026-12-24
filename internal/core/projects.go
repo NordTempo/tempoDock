@@ -171,7 +171,8 @@ func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apit
 // in the background, volumes and history kept. Its environments' networks
 // go once their containers are stopped (removeNetworks). The project is
 // hidden from lists and gets no new environments or services. Refused
-// while any of its services is deploying.
+// while any of its services is deploying, or an environment switches to
+// another server.
 func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apitypes.Project, error) {
 	p, err := c.projectFor(ctx, a, name, apitypes.ScopeAdmin, "archiving a project")
 	if err != nil {
@@ -192,6 +193,11 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 		}
 		if envs, err = q.ListEnvironments(ctx, p.ID); err != nil {
 			return err
+		}
+		for _, e := range envs {
+			if err := notSwitching(ctx, q, envScope{p, e}, "archive the project"); err != nil {
+				return err
+			}
 		}
 		svcs, err := q.ListProjectServices(ctx, p.ID)
 		if err != nil {
@@ -302,6 +308,17 @@ func notMovingIn(ctx context.Context, q *store.Queries, es envScope, what string
 	default:
 		return err
 	}
+}
+
+// notSwitching refuses what in q's transaction while a move may still start
+// es's services, on either server. One that only cleans up on the old server
+// goes on beside it: that server may be gone for good.
+func notSwitching(ctx context.Context, q *store.Queries, es envScope, what string) error {
+	m, err := q.GetOpenEnvironmentMove(ctx, es.env.ID)
+	if err == nil && !moveBeforeSwitch(apitypes.MoveStep(m.Step)) {
+		return nil
+	}
+	return notMovingIn(ctx, q, es, what)
 }
 
 // notShared refuses what a shared database's project can't do: it holds

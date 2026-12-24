@@ -135,7 +135,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		close(p.done)
 	}
 	c.gitDeployDone(ss, d.rel, err)
-	c.previewReleaseDone(ss)
+	c.previewReleaseDone(ss.envScope)
 	c.touchSleep(ss.env.ID)
 }
 

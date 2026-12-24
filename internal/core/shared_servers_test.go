@@ -588,3 +588,28 @@ func TestDrainArrivalsThatShareADatabase(t *testing.T) {
 		}
 	}
 }
+
+// A project that moves along with a shared database isn't archived
+// meanwhile, and neither is the database.
+func TestArchiveWaitsForAMoveTogether(t *testing.T) {
+	s := newSharedPool(t)
+	at, gate := make(chan struct{}), make(chan struct{})
+	goOn := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(goOn)
+	reached := sync.OnceFunc(func() { close(at); <-gate })
+	s.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
+		if step == apitypes.MoveSync {
+			reached()
+		}
+	}
+	s.moveTogether("cp")
+	<-at
+	for _, project := range []string{"docs", "shop", "main"} {
+		if _, err := s.c.ArchiveProject(s.ctx, testSystem, project); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "is moving") {
+			t.Errorf("archiving %s during the move: %v", project, err)
+		}
+	}
+	goOn()
+	s.ended(apitypes.MoveSucceeded)
+	s.on(s.ids2name("cp"))
+}
