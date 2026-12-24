@@ -62,7 +62,7 @@ type Deps struct {
 	Alerts *alerts.Service
 	Claims *claims.Set
 	// Started is when the daemon started: a database never drilled is due at
-	// the first backup hour after it.
+	// the first backup hour after it and after the database was created.
 	Started time.Time
 	// System is the name the system's own restores are recorded under.
 	System string
@@ -103,8 +103,12 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 			last[*d.ServiceID] = &latest[i]
 		}
 	}
-	due := func(last *store.BackupCheck) time.Time {
-		return backupcheck.Due(last, int(set.Hour), s.d.Started, time.Local)
+	due := func(last *store.BackupCheck, created time.Time) time.Time {
+		since := s.d.Started
+		if created.After(since) {
+			since = created
+		}
+		return backupcheck.Due(last, int(set.Hour), since, time.Local)
 	}
 	var next time.Time
 	sooner := func(at time.Time) {
@@ -116,7 +120,7 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 		if ctx.Err() != nil {
 			break
 		}
-		at := due(last[cand.ID])
+		at := due(last[cand.ID], cand.CreatedAt)
 		if at.IsZero() {
 			continue
 		}
@@ -137,7 +141,7 @@ func (s *Service) Pass(ctx context.Context, set store.BackupSetting, force bool)
 			return next, err
 		}
 		run.Row.Status = string(s.run(ctx, run, set))
-		sooner(due(&run.Row))
+		sooner(due(&run.Row, cand.CreatedAt))
 	}
 	return next, nil
 }

@@ -189,6 +189,33 @@ func TestDrillFailureAlertsUntilOnePasses(t *testing.T) {
 	}
 }
 
+// A new database's first drill waits for the backup hour, also on a daemon
+// that has run for days: its first backup must not start one, which would
+// refuse a restore asked for right after it.
+func TestFirstDrillWaitsForTheBackupHour(t *testing.T) {
+	h, db, _ := drillDB(t, 1<<20)
+	drills := drill.New(drill.Deps{
+		Store: h.c.store, Log: h.c.log, Host: drillHost{h.c}, Alerts: h.c.alerting, Claims: h.c.claims,
+		Started: now().Add(-3 * 24 * time.Hour), System: System.Name,
+	})
+	set, err := h.c.backupSettings(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Verify, set.Hour = true, int64(time.Now().Add(12*time.Hour).Hour())
+	next, err := drills.Pass(h.ctx, set, false)
+	if err != nil || !next.After(now().Add(10*time.Hour)) || next.After(now().Add(13*time.Hour)) {
+		t.Errorf("first drill due %v, %v; want in about 12 hours", next, err)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := drills.Latest(h.ctx, ss.public()); err != nil || d != nil {
+		t.Errorf("a drill ran right after the first backup: %+v, %v", d, err)
+	}
+}
+
 func TestDrillSkipsLargeSnapshotOnSchedule(t *testing.T) {
 	h, db, _ := drillDB(t, 3<<30)
 	jobs := len(h.rt.Jobs())

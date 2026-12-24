@@ -150,6 +150,18 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 			t.Fatal(err)
 		}
 	}
+	// No scheduled backup or drill runs beside the test's own, whatever
+	// the time is. Opening the repository makes the settings row.
+	set, err := c.backupSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.repoOf(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, `UPDATE backup_settings SET hour = ?`, time.Now().Add(12*time.Hour).Hour()); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

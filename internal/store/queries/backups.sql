@@ -251,7 +251,7 @@ UPDATE backup_settings SET verify = ?, updated_at = ?, updated_by = ? WHERE id =
 -- project, outside previews) with its newest snapshot a restore can use,
 -- for the restore drills (ADR 0096). The snapshot is found by walking
 -- backups_service down from the service's newest run.
-SELECT services.id, environments.server_id, backups.snapshot_id, backups.repository, backups.size_bytes
+SELECT services.id, services.created_at, environments.server_id, backups.snapshot_id, backups.repository, backups.size_bytes
 FROM services
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
