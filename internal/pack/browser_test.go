@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ import (
 const nodeRunner = `
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-const { pack } = await import(process.argv[2]);
+const { pack } = await import("./pack.mts");
 const list = (dir) => async () =>
   readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
     const p = join(dir, d.name);
@@ -35,7 +34,7 @@ const list = (dir) => async () =>
       new File([readFileSync(p)], d.name, { lastModified: statSync(p).mtimeMs });
     return [{ kind: "file", name: d.name, file }];
   });
-const { stream } = pack(list(process.argv[3]), { dockerfile: process.argv[4] });
+const { stream } = pack(list(process.argv[2]), { dockerfile: process.argv[3] });
 for await (const chunk of stream) process.stdout.write(chunk);
 `
 
@@ -45,11 +44,16 @@ for await (const chunk of stream) process.stdout.write(chunk);
 // without it.
 func TestBrowserPackerMatches(t *testing.T) {
 	node := nodeWithTypeStripping(t)
-	_, self, _, _ := runtime.Caller(0)
-	packTS := filepath.Join(filepath.Dir(self), "..", "..", "web", "src", "features", "deploy", "pack.ts")
-	runner := filepath.Join(t.TempDir(), "runner.mjs")
-	if err := os.WriteFile(runner, []byte(nodeRunner), 0o644); err != nil {
+	packTS, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "features", "deploy", "pack.ts"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	scripts := t.TempDir()
+	runner := filepath.Join(scripts, "runner.mjs")
+	for name, src := range map[string][]byte{"runner.mjs": []byte(nodeRunner), "pack.mts": packTS} {
+		if err := os.WriteFile(filepath.Join(scripts, name), src, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	cases := map[string]struct {
@@ -136,7 +140,7 @@ func TestBrowserPackerMatches(t *testing.T) {
 			if _, err := Write(&want, dir, Options{Dockerfile: dockerfileFor(t, dir, tc.dockerfile)}); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(node, "--no-warnings", runner, "file://"+packTS, dir, tc.dockerfile)
+			cmd := exec.Command(node, "--no-warnings", runner, dir, tc.dockerfile)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			got, err := cmd.Output()
