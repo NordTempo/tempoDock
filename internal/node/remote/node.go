@@ -467,6 +467,9 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opRemoveNetwork, unary(func(ctx context.Context, a resourceRequest) (empty, error) {
 		return empty{}, rt.RemoveNetwork(ctx, a.Name, a.Labels.node())
 	}))
+	h(opJoinNetworks, unary(func(ctx context.Context, a joinNetworksRequest) (empty, error) {
+		return empty{}, rt.JoinNetworks(ctx, a.Container, a.node())
+	}))
 	h(opEnsureVolume, unary(func(ctx context.Context, a resourceRequest) (empty, error) {
 		return empty{}, rt.EnsureVolume(ctx, a.Name, a.Labels.node())
 	}))

@@ -428,6 +428,20 @@ type DataPolicyRule struct {
 	Sensitive     string
 }
 
+type DatabaseConnection struct {
+	ID              int64
+	DatabaseID      int64
+	EnvironmentID   int64
+	Name            string
+	Host            string
+	Access          string
+	Login           string
+	Password        []byte
+	ConnectionLimit int64
+	CreatedAt       time.Time
+	CreatedBy       string
+}
+
 type Diagnosis struct {
 	ID        int64
 	ServiceID int64
@@ -1394,6 +1408,13 @@ type Session struct {
 	SsoProviderID *int64
 	LegacyCookie  bool
 	SsoIDToken    []byte
+}
+
+type SharedDatabase struct {
+	ID        int64
+	ServiceID int64
+	Name      string
+	CreatedAt time.Time
 }
 
 type Site struct {

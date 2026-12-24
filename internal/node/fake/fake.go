@@ -37,6 +37,7 @@ type Runtime struct {
 	specs      map[string]node.ContainerSpec
 	images     map[string]string
 	networks   map[string]node.Labels
+	joins      map[string][]node.NetworkJoin
 	volumes    map[string]node.Labels
 
 	data   map[string][]byte
@@ -617,20 +618,6 @@ func (r *Runtime) EnsureNetwork(_ context.Context, name string, labels node.Labe
 		return nil
 	}
 	r.networks[name] = labels
-	return nil
-}
-
-// RemoveNetwork implements node.Containers, recorded as "remove network
-// <name>".
-func (r *Runtime) RemoveNetwork(_ context.Context, name string, labels node.Labels) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	have, ok := r.networks[name]
-	if !ok || !have.Matches(labels) {
-		return fmt.Errorf("network %s: %w", name, node.ErrNotFound)
-	}
-	r.op("remove network %s", name)
-	delete(r.networks, name)
 	return nil
 }
 

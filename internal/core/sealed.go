@@ -27,7 +27,9 @@ var (
 	sealedVariablePending = secrets.Column{Table: "variables", Name: "pending_value", Slot: "variables.value", Key: sealedVariableValue.Key}
 	sealedOrgVariable     = secrets.Column{Table: "org_variables", Name: "value", Key: []string{"org_id", "key"}}
 	sealedRegistrySecret  = secrets.Column{Table: "registry_credentials", Name: "secret", Key: []string{"org_id", "host"}}
-	sealedReleaseConfig   = secrets.Column{Table: "releases", Name: "config", Key: []string{"service_id", "number"}}
+	// sealedDatabasePassword is a project's login to a shared database.
+	sealedDatabasePassword = secrets.Column{Table: "database_connections", Name: "password", Key: []string{"environment_id", "name"}}
+	sealedReleaseConfig    = secrets.Column{Table: "releases", Name: "config", Key: []string{"service_id", "number"}}
 
 	sealedAlertChannel    = secrets.Column{Table: "alert_channels", Name: "config", Key: []string{"ifnull(org_id || '/', '') || name"}}
 	sealedLogDrain        = secrets.Column{Table: "log_drains", Name: "config", Key: []string{"environment_id", "name"}}
@@ -76,7 +78,7 @@ var (
 		sealedBackupPassword, sealedAnalyticsToken, sealedAppKey, sealedAppWebhookSecret, sealedAppClientSecret,
 		sealedDataReader, sealedDataWriter, sealedRequestArgs, sealedLogDrain, sealedRegistrySecret, sealedUserFactor,
 		sealedSSOSecret, sealedSessionIDToken, sealedStatusHook, sealedEmailPassword, sealedEmailBody, sealedWildcardKey, sealedACMEKey,
-		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt, sealedDNSCredentials,
+		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt, sealedDNSCredentials, sealedDatabasePassword,
 	}
 )
 

@@ -30,3 +30,14 @@ type CreateDatabaseRequest struct {
 	Kind        EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production"`
 	Server      string          `json:"server,omitempty" doc:"The server it runs on, chosen by an operator. Default: chosen by Dock"`
 }
+
+// DatabaseAccess is what a project may do in a shared database.
+type DatabaseAccess string
+
+// Database access: its owner changes the tables; the others read the rows,
+// or change them too.
+const (
+	DatabaseOwner DatabaseAccess = "owner"
+	DatabaseWrite DatabaseAccess = "write"
+	DatabaseRead  DatabaseAccess = "read"
+)

@@ -810,8 +810,11 @@ func (o offlineRuntime) EnsureNetwork(context.Context, string, node.Labels) erro
 func (o offlineRuntime) Resume(context.Context, string) error                     { return o.err }
 func (o offlineRuntime) OpenRequests(context.Context, []string) (int, error)      { return 0, o.err }
 func (o offlineRuntime) RemoveNetwork(context.Context, string, node.Labels) error { return o.err }
-func (o offlineRuntime) EnsureVolume(context.Context, string, node.Labels) error  { return o.err }
-func (o offlineRuntime) RemoveVolume(context.Context, string, node.Labels) error  { return o.err }
+func (o offlineRuntime) JoinNetworks(context.Context, string, []node.NetworkJoin) error {
+	return o.err
+}
+func (o offlineRuntime) EnsureVolume(context.Context, string, node.Labels) error { return o.err }
+func (o offlineRuntime) RemoveVolume(context.Context, string, node.Labels) error { return o.err }
 func (o offlineRuntime) Start(context.Context, node.ContainerSpec) (node.Container, error) {
 	return node.Container{}, o.err
 }

@@ -161,6 +161,10 @@ type Containers interface {
 	// (Labels.Matches) is removed; any other, or none, is ErrNotFound
 	// (wrapped). Docker refuses while a container uses it (an error).
 	RemoveNetwork(ctx context.Context, name string, labels Labels) error
+	// JoinNetworks sets which networks a container is in besides its own: a
+	// shared database's, those of the projects connected to it. They must
+	// exist and be this control plane's.
+	JoinNetworks(ctx context.Context, id string, joins []NetworkJoin) error
 	// EnsureVolume creates the named volume if it doesn't exist. An existing
 	// volume labelled for a different service is an error. Volumes are never
 	// removed by the runtime except through RemoveVolume, which core calls

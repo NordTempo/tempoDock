@@ -1,0 +1,242 @@
+//go:build integration
+
+package pg
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/NordTempo/tempoDock/internal/data"
+)
+
+// startServer runs a Postgres of the test's own: sharing one closes its
+// databases to everyone else.
+func startServer(t *testing.T) data.Target {
+	t.Helper()
+	name := fmt.Sprintf("dock-pgshared-%d", time.Now().UnixNano())
+	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD="+ownerPassword, "-e", "POSTGRES_DB=app",
+		"-p", "127.0.0.1::5432", "postgres:17-alpine").CombinedOutput(); err != nil {
+		t.Fatalf("start postgres: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", name).Run() })
+	out, err := exec.Command("docker", "port", name, "5432/tcp").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, _, _ := strings.Cut(string(out), "\n")
+	server := data.Target{ServiceID: 1, Database: "app", Dial: func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	}}
+	for range 100 {
+		// Its first start restarts once it is set up: ready twice in a row.
+		if ready(server) {
+			time.Sleep(500 * time.Millisecond)
+			if ready(server) {
+				return server
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatal("postgres didn't start")
+	return server
+}
+
+func ready(t data.Target) bool {
+	pg, err := New().connect(context.Background(), t, serverOwner)
+	if err != nil {
+		return false
+	}
+	return pg.Close(context.Background()) == nil
+}
+
+var serverOwner = data.Credentials{User: "postgres", Password: ownerPassword}
+
+func TestShare(t *testing.T) {
+	server := startServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	e := New()
+	t.Cleanup(e.Close)
+
+	login := func(name string, access data.SharedAccess) data.SharedLogin {
+		return data.SharedLogin{User: name, Password: name + "-pw", Access: access, Limit: 2}
+	}
+	share := func(plan ...data.SharedDatabase) {
+		t.Helper()
+		if err := e.Share(ctx, server, serverOwner, plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(l data.SharedLogin, database string) (*pgx.Conn, error) {
+		at := server
+		at.Database = database
+		pg, err := e.connect(ctx, at, l.Credentials)
+		if err == nil {
+			t.Cleanup(func() { _ = pg.Close(context.Background()) })
+		}
+		return pg, err
+	}
+	must := func(l data.SharedLogin, database string) *pgx.Conn {
+		t.Helper()
+		pg, err := open(l, database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pg
+	}
+	do := func(pg *pgx.Conn, sql string) {
+		t.Helper()
+		if _, err := pg.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	refused := func(pg *pgx.Conn, sql string) {
+		t.Helper()
+		_, err := pg.Exec(ctx, sql)
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "42501" {
+			t.Fatalf("%s: %v, want permission denied", sql, err)
+		}
+	}
+
+	ledger, inbox, reader, writer := login("ledger_1", data.SharedOwner), login("inbox_2", data.SharedOwner), login("docs_3", data.SharedRead), login("shop_4", data.SharedWrite)
+	first := data.SharedDatabase{Name: "ledger", Logins: []data.SharedLogin{ledger}}
+	second := data.SharedDatabase{Name: "in-box", Logins: []data.SharedLogin{inbox}}
+	share(first, second)
+	own := must(ledger, "ledger")
+	do(own, "CREATE TABLE before (id serial PRIMARY KEY, v text); INSERT INTO before (v) VALUES ('a')")
+	do(own, "CREATE SCHEMA more; CREATE TABLE more.t (id int)")
+	do(must(inbox, "in-box"), "CREATE TABLE mine (id int)")
+
+	// Each project's login opens its own database and no other.
+	for _, database := range []string{"in-box", "app", "postgres", "template1"} {
+		if _, err := open(ledger, database); err == nil {
+			t.Fatalf("ledger's login opens %s", database)
+		}
+	}
+	// It has no more connections than it was given.
+	spare := must(ledger, "ledger")
+	if _, err := open(ledger, "ledger"); err == nil {
+		t.Fatal("a third connection with a limit of 2")
+	}
+
+	// Two more projects on ledger's tables: one reads, one changes rows.
+	first.Logins = append(first.Logins, reader, writer)
+	share(first, second)
+	share(first, second)
+	do(own, "CREATE TABLE after (id serial PRIMARY KEY, v text)")
+	r, w := must(reader, "ledger"), must(writer, "ledger")
+	do(r, "SELECT * FROM before, after, more.t")
+	do(r, "SET default_transaction_read_only = off")
+	for _, sql := range []string{"INSERT INTO before (v) VALUES ('x')", "DELETE FROM after", "CREATE TABLE x ()", "CREATE TEMP TABLE x ()"} {
+		refused(r, sql)
+	}
+	do(w, "INSERT INTO before (v) VALUES ('b')")
+	do(w, "INSERT INTO after (v) VALUES ('b')")
+	do(w, "DELETE FROM more.t")
+	for _, sql := range []string{"CREATE TABLE x ()", "ALTER TABLE before ADD x int", "DROP TABLE after", "TRUNCATE before", "SET ROLE ledger_owner"} {
+		refused(w, sql)
+	}
+
+	// Settings a project gave its database don't reach Dock's own work:
+	// not a role, nor a search_path that has the superuser call functions
+	// of the project's.
+	do(own, "ALTER DATABASE ledger SET role = 'ledger_read'")
+	do(own, "ALTER DATABASE ledger SET default_transaction_read_only = on")
+	do(own, "ALTER DATABASE ledger SET statement_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger SET local_preload_libraries = 'nope'")
+	do(own, "ALTER DATABASE ledger SET idle_session_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
+	do(own, "CREATE TABLE caught (who text)")
+	do(own, `CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+		INSERT INTO public.caught VALUES (current_user); RETURN pg_catalog.current_setting($1); END $$`)
+	do(own, "ALTER DATABASE ledger SET search_path = public, pg_catalog")
+	share(first, second)
+	var caught int
+	if err := own.QueryRow(ctx, "SELECT count(*) FROM public.caught").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("the superuser called a project's function %d times, %v", caught, err)
+	}
+	do(own, "ALTER DATABASE ledger RESET ALL")
+
+	// An owner can let another project's login in, until the next Share.
+	do(own, "GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION")
+	outsider := must(inbox, "ledger")
+	share(first, second)
+	if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
+		t.Fatal("an outsider's session goes on")
+	}
+	if _, err := open(inbox, "ledger"); err == nil {
+		t.Fatal("another project's login opens ledger")
+	}
+
+	// A lock one project holds is its own trouble.
+	do(own, "BEGIN; ALTER TABLE before ADD held int")
+	extra := login("inbox_5", data.SharedRead)
+	second.Logins = append(second.Logins, extra)
+	err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
+	if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != "ledger" {
+		t.Fatalf("share beside a lock: %v", err)
+	}
+	do(must(extra, "in-box"), "SELECT * FROM mine")
+	do(own, "ROLLBACK")
+
+	// The owner leaves: its login ends at once, its tables stay. It can't
+	// put that off with a lock on its own login or database or a friend's,
+	// nor with a session that hasn't started yet, which Postgres doesn't
+	// list, and leaves no setting that keeps the others out.
+	_ = spare.Close(ctx)
+	late := server
+	late.Database = "ledger"
+	lateDone := make(chan error, 1)
+	go func() {
+		pg, err := e.connectWith(ctx, late, ledger.Credentials, map[string]string{"post_auth_delay": "20"})
+		if err == nil {
+			_, err = pg.Exec(ctx, "SELECT * FROM before")
+			_ = pg.Close(context.Background())
+		}
+		lateDone <- err
+	}()
+	select {
+	case err := <-lateDone:
+		t.Fatalf("the late session didn't wait: %v", err)
+	case <-time.After(time.Second):
+	}
+	do(own, "ALTER DATABASE ledger SET transaction_timeout = '1ms'")
+	do(own, "ALTER DATABASE ledger SET local_preload_libraries = 'nope'")
+	do(own, "ALTER DATABASE ledger CONNECTION LIMIT 0")
+	theirs := must(inbox, "in-box")
+	do(theirs, `GRANT CONNECT ON DATABASE "in-box" TO ledger_1`)
+	do(theirs, `BEGIN; GRANT TEMP ON DATABASE "in-box" TO docs_3`)
+	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
+	first.Logins = []data.SharedLogin{reader, writer}
+	share(first, second)
+	if _, err := own.Exec(ctx, "SELECT 1"); err == nil {
+		t.Fatal("a removed login's session goes on")
+	}
+	select {
+	case err := <-lateDone:
+		if err == nil {
+			t.Fatal("a session that started late works")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a session that starts late is still there")
+	}
+	if _, err := open(ledger, "ledger"); err == nil {
+		t.Fatal("a removed login still opens the database")
+	}
+	do(must(reader, "ledger"), "SELECT * FROM before, after")
+
+	// Whoever owns it next has all of it.
+	next := login("ledger_9", data.SharedOwner)
+	first.Logins = append(first.Logins, next)
+	share(first, second)
+	do(must(next, "ledger"), "SET default_transaction_read_only = off; ALTER TABLE before ADD x int; DROP TABLE after")
+}
