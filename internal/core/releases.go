@@ -69,11 +69,7 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	if err != nil {
 		return relconfig.Config{}, err
 	}
-	targetDomains, err := q.ListDomainsByService(ctx, target.ID)
-	if err != nil {
-		return relconfig.Config{}, err
-	}
-	hasPaths, err := q.ServiceHasPaths(ctx, target.ID)
+	routed, err := q.ServiceIsRouted(ctx, target.ID)
 	if err != nil {
 		return relconfig.Config{}, err
 	}
@@ -82,7 +78,7 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 		Env:                map[string]string{},
 		Cmd:                target.StartCommand,
 		Port:               servicePort(target),
-		Published:          target.Port != 0 || len(targetDomains) > 0 || hasPaths || target.HealthCheckPath != "",
+		Published:          target.Port != 0 || routed || target.HealthCheckPath != "",
 		Repo:               repo,
 		HealthCheckPath:    target.HealthCheckPath,
 		HealthCheckTimeout: int(target.HealthCheckTimeoutSeconds),
