@@ -34,6 +34,10 @@ for a lock for 30 minutes, as when someone left a transaction open, fails
 and raises the usual alert, so the next one can start; how long the dump
 itself takes doesn't matter. Look in `dock db sessions` for a session that
 is idle in a transaction or has long been idle: it may hold the lock.
+The backup of any database whose server hasn't answered at all for 10
+minutes, as when it is frozen or out of resources, fails the same way. A
+server that is only slow still answers, and its backup takes the time it
+needs.
 
 ```sh
 dock backup list -s db             # schedule and the latest runs, with snapshot IDs
