@@ -64,7 +64,11 @@ function ServiceOverview() {
         <NeedsAttention serviceRef={ref} view={service} />
       </div>
       {sharedDatabase && (
-        <SharedProjects database={ref.service} environment={ref.environment} />
+        <SharedProjects
+          database={ref.service}
+          environment={ref.environment}
+          engine={service.service.data_engine}
+        />
       )}
       {service.active_release && <OverviewSignals serviceRef={ref} />}
       <div className="grid border-b border-soft @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">

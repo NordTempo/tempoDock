@@ -89,13 +89,14 @@ The others follow the same pattern:
 
 ## A database several projects can use
 
-One Postgres server for several small projects takes less memory than one
-each. It is an option: a database inside its project stays the simplest.
+One Postgres, MySQL or MariaDB for several small projects takes less memory
+than one each. It is an option: a database inside its project stays the simplest.
 
 ```sh
 dock db create main                  # for production
 dock db create main -e staging       # its staging, with data of its own
 dock db create vectors --type pgvector
+dock db create shop-data --type mysql  # or mariadb
 ```
 
 It is an ordinary database service in a small project of its own that
@@ -131,6 +132,8 @@ rest.
   of its own. What that one made becomes the owner's when its login goes or
   the data is restored, functions included, so do that only for a project
   you trust with all of the data.
+- On MySQL and MariaDB a project that only reads can still hold rows it
+  reads (`SELECT ... FOR SHARE`), which makes a write to them wait.
 - The service gets `DATABASE_URL='${{main.DATABASE_URL}}'` and deploys.
   Other services of the project may reference `${{main.DATABASE_URL}}`
   too; they share its login.
@@ -149,6 +152,9 @@ rest.
   it, a command or job included; `--end-old` ends it now. A stopped
   service keeps the old one alive until it starts. A rollback to a release
   from before gets the new one.
+- On MySQL and MariaDB a view made before the new password is changed with
+  `CREATE OR REPLACE VIEW`; `ALTER VIEW` is refused, for it still works as
+  the old login.
 - `dock db delete-data` deletes a database no project is connected to,
   with all in it. Backups keep it for as long as they are kept.
 - A shared database can't be archived or deleted while a project uses it.
@@ -162,7 +168,10 @@ rest.
   connect projects. Then the variables that use it aren't copied, and Dock
   says which and why.
 
-A project's own Postgres moves into a shared one with its data, and back:
+A project's own Postgres moves into a shared one with its data, and back.
+MySQL and MariaDB don't yet: load a dump with the `mysql` client from a
+service of the project, at the address in its variable. `dock db import`
+replaces all a server holds, so it refuses a shared database.
 
 ```sh
 dock db connect main -p shop --from db       # db's data moves into main
@@ -208,8 +217,8 @@ other](restore.md#restore); the projects stay connected to the one they
 use. When one database can't be backed up or read back, Dock names it and
 keeps the others. Restoring to a time is not available for it.
 
-One project's data comes back by itself, in place, while the others go on
-(its ··· menu, or):
+On a shared Postgres, one project's data comes back by itself, in place,
+while the others go on (its ··· menu, or):
 
 ```sh
 dock backup list -p main -s main

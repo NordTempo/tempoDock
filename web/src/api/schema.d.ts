@@ -2961,7 +2961,7 @@ export interface paths {
         put?: never;
         /**
          * Create a shared database
-         * @description Makes a Postgres that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.
+         * @description Makes a database that several projects can use, and deploys it. It is a service of the same name in a project of kind database, so everything that takes a service (logs, backups, settings) works on it. Scope: admin.
          */
         post: operations["create-database"];
         delete?: never;
@@ -3001,7 +3001,7 @@ export interface paths {
         put?: never;
         /**
          * Connect a project to a shared database
-         * @description Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves in instead. Both must be on the same server. Scope: admin.
+         * @description Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. With `from`, the project's own Postgres moves into a shared one instead. Both must be on the same server. Scope: admin.
          */
         post: operations["connect-database"];
         delete?: never;
@@ -9694,7 +9694,7 @@ export interface components {
              * @description Default: postgres
              * @enum {string}
              */
-            template?: "postgres" | "pgvector";
+            template?: "postgres" | "pgvector" | "mysql" | "mariadb";
         };
         CreateEnvironmentRequest: {
             /**

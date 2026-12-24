@@ -384,10 +384,10 @@ func checkRuntime(rt node.Runtime) error {
 	return nil
 }
 
-// DataEngines are the database panel's engines, with postgres for
-// Postgres.
-func DataEngines(postgres data.Engine) []data.Engine {
-	return []data.Engine{postgres, mysql.New(), redis.New(), mongo.New(), libsql.New(), clickhouse.New()}
+// DataEngines are the database panel's engines, with the given ones for
+// Postgres and MySQL.
+func DataEngines(postgres, mysql data.Engine) []data.Engine {
+	return []data.Engine{postgres, mysql, redis.New(), mongo.New(), libsql.New(), clickhouse.New()}
 }
 
 // New creates the control plane and makes sure the local server is
@@ -463,7 +463,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.waitTXT = acmedns.WaitTXT
 	}
 	if c.data == nil {
-		c.data = DataEngines(pg.New())
+		c.data = DataEngines(pg.New(), mysql.New())
 	}
 	if c.lookupTXT == nil {
 		c.lookupTXT = net.DefaultResolver.LookupTXT

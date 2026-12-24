@@ -17,6 +17,7 @@
 /dist/
 /web/dist/*
 !/web/dist/.gitkeep
+*.tsbuildinfo
 /web/node_modules/
 /.data/
 *.test

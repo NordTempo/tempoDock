@@ -116,7 +116,7 @@ test-property:
 
 ## test-integration: tests against a real Docker Engine (and Caddy, BuildKit)
 test-integration: probe
-	go test -tags integration -count=1 ./...
+	go test -tags integration -count=1 -timeout 15m ./...
 
 ## check: is my change good? Formats, regenerates, lints and tests what
 ## the change touches against origin/main, printing ok/FAIL per step

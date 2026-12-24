@@ -26,7 +26,7 @@ type OrgDatabase struct {
 // CreateDatabaseRequest makes a database several projects can use.
 type CreateDatabaseRequest struct {
 	Name        string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"Its name, which no project may have; projects reach it by this name"`
-	Template    Template        `json:"template,omitempty" enum:"postgres,pgvector" doc:"Default: postgres"`
+	Template    Template        `json:"template,omitempty" enum:"postgres,pgvector,mysql,mariadb" doc:"Default: postgres"`
 	Environment string          `json:"environment,omitempty" doc:"The environment it is for. Default: production. Naming a shared database that exists adds one for this environment, with data of its own"`
 	Kind        EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production"`
 	Server      string          `json:"server,omitempty" doc:"The server it runs on, chosen by an operator. Default: chosen by Dock"`

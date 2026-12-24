@@ -109,6 +109,9 @@ func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req 
 	if ss.project.Kind != string(apitypes.ProjectDatabase) {
 		return none, invalid("%s isn't a shared database: its backup restores as a whole, into a new service", ss)
 	}
+	if err := sharedPostgres(ss, "restore one project's data; leave out database to restore the whole backup into a new service"); err != nil {
+		return none, err
+	}
 	if req.As != "" {
 		return none, invalid("database restores in place; leave out as")
 	}

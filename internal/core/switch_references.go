@@ -229,7 +229,7 @@ func (c *Core) sharedPlace(ctx context.Context, ss svcScope, row store.ListEnvir
 	}
 	name := row.DatabaseConnection.Name
 	return dataPlace{
-		name: name, host: row.DatabaseConnection.Host, keys: shareddb.Offers, ss: ss, conn: conn,
+		name: name, host: row.DatabaseConnection.Host, keys: shareddb.Offers(ss.svc), ss: ss, conn: conn,
 		login: data.Credentials{User: row.DatabaseConnection.Login, Password: all[name]["POSTGRES_PASSWORD"]},
 	}, nil
 }
@@ -240,6 +240,9 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 	var none store.DatabaseConnection
 	if req.Data != "" || req.Service != "" || req.Variable != "" {
 		return none, invalid("moving %s in makes a new database, and every service that uses %s uses that one: leave out the data, the service and the variable", req.From, req.From)
+	}
+	if err := sharedPostgres(ss, "take in a project's own database"); err != nil {
+		return none, err
 	}
 	own, err := c.loadService(ctx, a.OrgID, ServiceRef{es.project.Name, es.env.Name, req.From})
 	if err != nil {
@@ -253,7 +256,7 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 	if err != nil {
 		return none, err
 	}
-	if err := c.canUseInstead(ctx, es, from, dataPlace{name: name, keys: shareddb.Offers}); err != nil {
+	if err := c.canUseInstead(ctx, es, from, dataPlace{name: name, keys: shareddb.Offers(ss.svc)}); err != nil {
 		return none, err
 	}
 	if err := c.claimWhere(ctx, from.ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", from.ss), "move it"); err != nil {
@@ -320,6 +323,9 @@ func (c *Core) undoMoveIn(ctx context.Context, ss svcScope, row store.ListEnviro
 // Postgres named into, has its services use that one and disconnects it.
 func (c *Core) moveOut(ctx context.Context, a Actor, es envScope, ss svcScope, row store.ListEnvironmentConnectionsRow, into string) (apitypes.DatabaseDisconnected, error) {
 	out := apitypes.DatabaseDisconnected{Unset: []string{}}
+	if err := sharedPostgres(ss, "move a project's data out"); err != nil {
+		return out, err
+	}
 	if row.DatabaseConnection.Access != string(apitypes.DatabaseOwner) {
 		return out, invalid("%s is another project's data, which %s only uses", row.Data, es)
 	}

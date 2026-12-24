@@ -281,10 +281,20 @@ const (
 // out: a job's PGOPTIONS.
 const PostgresOptions = `-c role=none -c local_preload_libraries= -c idle_session_timeout=0 -c row_security=off`
 
-// NotBackedUp starts the line in a shared Postgres's backup that names the
+// NotBackedUp starts the line in a shared database's backup that names the
 // databases that couldn't be dumped, or "-" (Named). The others are in the
 // snapshot.
 const NotBackedUp = "dock: databases that were not backed up:"
+
+// oddName is the case of a shared database's backup for a database, $db,
+// whose name can't be a file's: it is named in $failed, and skipped.
+const oddName = `-*|*[!A-Za-z0-9_-]*)
+    echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2
+    failed="$failed ` + shownName + `"
+    continue ;;`
+
+// shownName is $db as one word, for the lines Named reads.
+const shownName = `$(printf %s "$db" | sed 's/[^A-Za-z0-9_.-]/?/g; s/^-/?/')`
 
 const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
@@ -295,7 +305,7 @@ psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database W
 dumped=0 failed=
 while IFS='|' read -r db owner; do
   case "$db" in
-  -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
+  ` + oddName + `
   esac
   size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
   limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
@@ -312,7 +322,7 @@ echo "` + NotBackedUp + `${failed:- -}" >&2
 cd "$D"
 `
 
-// NotRestored starts the line that ends a shared Postgres's restore: the
+// NotRestored starts the line that ends a shared database's restore: the
 // names of the databases that didn't load, or "-" (Named). The others did.
 const NotRestored = "dock: databases that were not restored:"
 
@@ -359,15 +369,17 @@ SQL
 SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
 SQL
   fi
-  psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v pw="$P" -v mark="$MARK" >/dev/null <<'SQL'
-CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
+  psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v mark="$MARK" >/dev/null <<SQL
+CREATE ROLE :"role" LOGIN PASSWORD '$P' IN ROLE :"owner";
 COMMENT ON ROLE :"role" IS :'mark';
 SQL
   pg_restore -l "$1" > "$1.all"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + ` || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + `' "$1.all" > "$1.acl"
-  within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" env PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" \
-    pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
+  (
+    export PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P"
+    within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
+  )
   [ -s "$1.acl" ] || return 0
   PGOPTIONS='` + PostgresOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
 BEGIN;
@@ -463,7 +475,7 @@ while IFS='|' read -r db owner; do
   code=$?
   set -e
   unload "${role}_$n" "$db"
-  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
+  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed ` + shownName + `"; fi
 done < "$D/` + pgAllOwners + `"
 echo "` + NotRestored + `${failed:- -}" >&2
 [ "$loaded" -gt 0 ]
@@ -484,6 +496,87 @@ for db in "$@"; do
   case "$db" in -*) echo "dock: the database \"$db\" has a name that starts with a dash, which the dump tool reads as an option; rename it" >&2; exit 1 ;; esac
 done
 `
+
+// A shared MySQL's or MariaDB's snapshot (BackupAllScript) holds a dump of
+// each of its databases, so one that can't be read keeps no other back:
+//
+//	/databases         their names, a line each
+//	/<database>.sql    mysqldump --databases <database>
+const (
+	mysqlAllDir   = "/tmp/dock-mysql"
+	mysqlAllNames = "databases"
+)
+
+const mysqlOwn = `^(information_schema|performance_schema|mysql|sys)$`
+
+const mysqlAllDump = mysqlTools + `D=` + mysqlAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+$CLIENT $AT -N -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA" > "$D/all"
+dumped=0 failed=
+while IFS= read -r db; do
+  echo "$db" | grep -Eq '` + mysqlOwn + `' && continue
+  case "$db" in
+  ` + oddName + `
+  esac
+  size="$(timeout 30 $CLIENT $AT -N -e "SELECT CAST(COALESCE(SUM(DATA_LENGTH), 0) AS UNSIGNED) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db'" </dev/null)" || size=0
+  echo "$db" >> "$D/` + mysqlAllNames + `"
+  limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
+  if timeout "$limit" $DUMP $AT --single-transaction --routines --triggers --events --databases "$db" > "$D/$db.sql" </dev/null; then
+    dumped=$((dumped + 1))
+  else
+    [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$db\", which was still being dumped after ${limit}s: a transaction in it may hold a lock" >&2
+    rm -f "$D/$db.sql"
+    failed="$failed $db"
+  fi
+done < "$D/all"
+rm "$D/all"
+echo "` + NotBackedUp + `${failed:- -}" >&2
+[ "$dumped" -gt 0 ]
+cd "$D"
+`
+
+// mysqlAllLoad loads each dump as a login that may do nothing outside its
+// one database, for a project wrote what is in it. That login is also who
+// the views, triggers, routines and events work as from then on, whoever
+// made them: so it stays, locked.
+const mysqlAllLoad = pgWithin + `D=` + mysqlAllDir + `
+trap 'rm -rf "$D"' EXIT
+rm -rf "$D" && mkdir -p "$D"
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$D" >/dev/null
+load() {
+  [ -f "$D/$1.sql" ] || { echo "dock: the backup holds no \"$1\", which couldn't be dumped" >&2; return 1; }
+  P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  on="$(echo "$1" | sed 's/_/\\_/g')"
+  printf '%s\n' "CREATE USER '$2'@'%' IDENTIFIED BY '$P'; GRANT ALL PRIVILEGES ON \` + "`" + `$on\` + "`" + `.* TO '$2'@'%';" | $CLIENT $AT
+  export MYSQL_PWD="$P"
+  sed -E '` + mysqlDefiners + `' "$D/$1.sql" > "$D/$1.load"
+  rm "$D/$1.sql"
+  within $((` + pgAllSeconds + ` + $(wc -c < "$D/$1.load") / 1048576)) "$1" \
+    sh -c 'f="$1"; shift; exec "$@" < "$f"' sh "$D/$1.load" "$CLIENT" -h "$DOCK_DB_HOST" -P "$DOCK_DB_PORT" -u "$2" --binary-mode
+}
+n=0 loaded=0 failed=
+while IFS= read -r db; do
+  n=$((n + 1))
+  set +e
+  (set -e; load "$db" "dock_restored_$n") </dev/null
+  code=$?
+  set -e
+  $CLIENT $AT -e "ALTER USER IF EXISTS 'dock_restored_$n'@'%' ACCOUNT LOCK" </dev/null || code=1
+  rm -f "$D/$db.sql" "$D/$db.load"
+  if [ "$code" = 0 ]; then loaded=$((loaded + 1)); else failed="$failed $db"; fi
+done < "$D/` + mysqlAllNames + `"
+echo "` + NotRestored + `${failed:- -}" >&2
+[ "$loaded" -gt 0 ]
+`
+
+// mysqlDefiners takes out of a dump who its views, triggers, routines and
+// events work as. A row never starts a line like these do.
+const mysqlDefiners = `s/^(CREATE |\/\*!50[0-9]+ (CREATE\*\/ \/\*!50[0-9]+ )?)DEFINER=` + mysqlQuoted + "@" + mysqlQuoted + ` ?/\1/`
+
+// mysqlQuoted is a name as a dump quotes it: in double quotes for a routine
+// or trigger that was made under ANSI_QUOTES.
+const mysqlQuoted = "(`([^`]|``)*`|\"([^\"]|\"\")*\")"
 
 // Named are the databases a job names on the last line that starts with
 // prefix (NotBackedUp, NotRestored), such as "docs, my-app"; empty when it
@@ -757,7 +850,7 @@ rm -f /tmp/dock.rdb
 `
 	case apitypes.BackupMySQL:
 
-		run = mysqlTools + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '^(information_schema|performance_schema|mysql|sys)$')"
+		run = mysqlTools + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '` + mysqlOwn + `')"
 [ -n "$DBS" ] || { echo "dock: the server has no databases to back up" >&2; exit 1; }
 ` + mysqlNames + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MySQLFile, "/") + ` --stdin-from-command -- $DUMP $AT --single-transaction --routines --triggers --events --databases "$@"
 `
@@ -791,10 +884,15 @@ $R backup ` + backupFlags + ` .
 	return prelude + run + forget + retention, nil
 }
 
-// BackupAllScript is BackupScript for a shared Postgres: a dump of each
-// database in the server, which RestoreScript loads into a new one.
-func BackupAllScript() string {
-	return prelude + pgAllDump + `$R backup ` + backupFlags + ` .
+// BackupAllScript is BackupScript for a shared database, a Postgres or a
+// MySQL: a dump of each database in the server, which RestoreScript loads
+// into a new one.
+func BackupAllScript(kind apitypes.BackupKind) string {
+	dump := pgAllDump
+	if kind == apitypes.BackupMySQL {
+		dump = mysqlAllDump
+	}
+	return prelude + dump + `$R backup ` + backupFlags + ` .
 cd /
 ` + forget + retention
 }
@@ -890,7 +988,13 @@ case "$FILES" in
 esac
 `, nil
 	case apitypes.BackupMySQL:
-		return prelude + mysqlTools + dump + MySQLFile + ` | $CLIENT $AT
+		return prelude + mysqlTools + `FILES="$($R ls --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" /)"
+case "$FILES" in
+*/` + mysqlAllNames + `*)
+` + mysqlAllLoad + `;;
+*)
+` + dump + MySQLFile + ` | $CLIENT $AT ;;
+esac
 `, nil
 	case apitypes.BackupMongoDB:
 		return prelude + mongoReady + mongoAuth + dump + MongoFile + ` | mongorestore $AT --username="$DOCK_DB_USER" --archive --nsExclude='admin.*' --nsExclude='config.*' --stopOnError

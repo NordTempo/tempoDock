@@ -20,7 +20,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-var sharedTemplates = []apitypes.Template{apitypes.TemplatePostgres, apitypes.TemplatePgvector}
+var sharedTemplates = []apitypes.Template{apitypes.TemplatePostgres, apitypes.TemplatePgvector, apitypes.TemplateMySQL, apitypes.TemplateMariaDB}
 
 // CreateSharedDatabase makes a database that several projects can use, or
 // adds one for another environment to a shared database that exists: a
@@ -39,7 +39,7 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 		req.Template = apitypes.TemplatePostgres
 	}
 	if !slices.Contains(sharedTemplates, req.Template) {
-		return apitypes.Service{}, invalid("a shared database is Postgres or pgvector, not %q", req.Template)
+		return apitypes.Service{}, invalid("a shared database is Postgres, pgvector, MySQL or MariaDB, not %q", req.Template)
 	}
 	if req.Environment == "" {
 		req.Environment = "production"
@@ -98,11 +98,24 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 }
 
 // sharedTemplate is a database template with room for several projects'
-// connections.
+// connections. A MySQL server that keeps a binary log lets nobody but its
+// superuser make triggers.
 func sharedTemplate(name apitypes.Template) dbtemplates.Template {
 	t := dbtemplates.All[name]
-	t.Cmd = strings.Replace(t.Cmd, "max_connections=50", "max_connections=100", 1)
+	t.Cmd = strings.NewReplacer("max_connections=50", "max_connections=100", "max-connections=50", "max-connections=100").Replace(t.Cmd)
+	if name == apitypes.TemplateMySQL {
+		t.Cmd += " --skip-log-bin"
+	}
 	return t
+}
+
+// sharedPostgres refuses doing what in a shared database that isn't a
+// Postgres.
+func sharedPostgres(ss svcScope, what string) error {
+	if engine, _ := detectDatabase(ss.svc); engine != apitypes.EnginePostgres {
+		return invalid("%s isn't a Postgres, and only a shared Postgres can %s", ss.svc.Name, what)
+	}
+	return nil
 }
 
 // sharedHost is core as the shared databases' shareddb.Host.
