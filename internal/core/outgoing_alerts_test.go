@@ -12,7 +12,7 @@ import (
 )
 
 // outgoingClock ticks ten minutes of the harness at a time, so a server's
-// drains have no gap.
+// drains have no gap. Its daemon is closed: only the clock ticks.
 type outgoingClock struct {
 	*harness
 	at time.Time
@@ -44,7 +44,8 @@ func (c *outgoingClock) sends(ref ServiceRef, hosts ...node.OutgoingHost) node.R
 	return sent
 }
 
-func newOutgoingClock(t *testing.T, at time.Time) (*outgoingClock, ServiceRef) {
+// newOutgoingClock deploys web, which it returns, and the services more.
+func newOutgoingClock(t *testing.T, at time.Time, more ...string) (*outgoingClock, ServiceRef) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	vars := map[string]string{"TENANT": "Tenant-4711-Key"}
@@ -52,6 +53,10 @@ func newOutgoingClock(t *testing.T, at time.Time) (*outgoingClock, ServiceRef) {
 		t.Fatal(err)
 	}
 	h.deploy(web, "app:1")
+	for _, name := range more {
+		h.deploy(h.service(name, apitypes.CreateServiceRequest{Image: "app:1"}), "app:1")
+	}
+	h.c.Close()
 	c := &outgoingClock{h, at}
 	c.warmUp()
 	return c, web
@@ -218,9 +223,8 @@ func TestOutgoingJumpAlert(t *testing.T) {
 // can't be read keeps no other's alert back, and what a server counted
 // while its link was down raises none.
 func TestOutgoingAlertOfAQuietService(t *testing.T) {
-	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour).Add(-3*24*time.Hour))
-	broken := c.service("broken", apitypes.CreateServiceRequest{Image: "app:1"})
-	c.deploy(broken, "app:1")
+	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour).Add(-3*24*time.Hour), "broken")
+	broken := ServiceRef{web.Project, web.Environment, "broken"}
 	sent := []node.ReleaseOutgoing{c.sends(broken, called("api.shop.example", 100, 100)), c.sends(web, called("api.shop.example", 50_000, 0))}
 	c.tick(5*time.Minute, c.sends(web))
 	c.tick(2*24*time.Hour + 2*time.Hour)
