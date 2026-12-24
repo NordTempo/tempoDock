@@ -245,14 +245,15 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await open(page, "/acme/shop/production/web/monitor");
     await page.sees(charts);
     const before = await height();
-    for (const view of [
-      "Requests",
-      "Traces",
-      "Errors",
-      "Resources",
-      "Outgoing",
-    ]) {
+    for (const [view, shows] of [
+      ["Requests", "No requests in the last 3 hours"],
+      ["Traces", "Traces need tracing"],
+      ["Errors", "Show resolved and ignored issues"],
+      ["Resources", "CPU and memory"],
+      ["Outgoing", "Outgoing requests need tracing"],
+    ] as const) {
       await page.click(tab(view));
+      await page.sees(shows);
       const now = await height();
       if (now !== before)
         throw new Error(`${view} moves the tabs ${now - before}px`);
