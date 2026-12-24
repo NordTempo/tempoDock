@@ -270,13 +270,12 @@ WHY="$WD/why" DB="sh $WD/db" WATCH= CLEAN=
 : > "$WHY"
 printf '[ ! -s %s/why ] || exit 1\necho $$ > %s/pid\nexec "$@"\n' "$WD" "$WD" > "$WD/db"
 (
-  since= limit=600
+  answered="$(date +%s)" limit=600
   while sleep 30; do
     code=0
     timeout -s KILL 30 ` + ask + ` || code=$?
-    case $code in 124|137) ;; *) since=; continue ;; esac
-    since="${since:-$(date +%s)}"
-    [ "$(($(date +%s) - since))" -ge "$limit" ] && pid="$(cat "$WD/pid")" && kill -0 "$pid" || continue
+    case $code in 124|137) ;; *) answered="$(date +%s)"; continue ;; esac
+    [ "$(($(date +%s) - answered))" -ge "$limit" ] && pid="$(cat "$WD/pid")" && kill -0 "$pid" || continue
     echo "dock: gave up on the backup: the database server hasn't answered for 10 minutes. It may be frozen or out of resources; look at it, restart it if it stays that way, and back up again" > "$WHY"
     kill -KILL "$pid" || true
   done
@@ -396,7 +395,7 @@ while IFS='|' read -r db owner; do
 done < "$D/` + pgAllOwners + `"
 echo "` + NotBackedUp + `${failed:- -}" >&2
 [ "$dumped" -gt 0 ]
-cat "$WHY" >&2
+[ ! -s "$WHY" ]
 ` + unwatched + `cd "$D"
 `
 
@@ -635,7 +634,7 @@ done < "$D/all"
 rm "$D/all"
 echo "` + NotBackedUp + `${failed:- -}" >&2
 [ "$dumped" -gt 0 ]
-cat "$WHY" >&2
+[ ! -s "$WHY" ]
 ` + unwatched + `cd "$D"
 `
 

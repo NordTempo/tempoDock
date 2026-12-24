@@ -14,6 +14,16 @@ import (
 // each database. It returns what it printed and the SQL it sent.
 func runAll(t *testing.T, script string, tools map[string]string) (output, sql string) {
 	t.Helper()
+	output, sql, err := tryAll(t, script, tools)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	return output, sql
+}
+
+// tryAll is runAll for a script that may fail.
+func tryAll(t *testing.T, script string, tools map[string]string) (output, sql string, err error) {
+	t.Helper()
 	if _, err := exec.LookPath("timeout"); err != nil {
 		t.Skip("no timeout")
 	}
@@ -27,15 +37,13 @@ func runAll(t *testing.T, script string, tools map[string]string) (output, sql s
 			t.Fatal(err)
 		}
 	}
-	script = strings.NewReplacer(pgAllDir, work, mysqlAllDir, work, "$(("+pgAllSeconds, "$((1", "timeout 30 ", "timeout 1 ").Replace(script)
+	script = strings.NewReplacer(pgAllDir, work, mysqlAllDir, work, "$(("+pgAllSeconds, "$((1", "timeout 30 ", "timeout 1 ",
+		"limit=600", "limit=3", "sleep 30", "sleep 1", "-s KILL 30 ", "-s KILL 1 ").Replace(script)
 	cmd := exec.Command("sh", "-c", "set -eu\nR=restic\n"+script)
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "PGDATABASE=postgres", "DOCK_SNAPSHOT=aaaa", "DOCK_DB_HOST=db", "DOCK_DB_PORT=3306"}
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
 	sent, _ := os.ReadFile(filepath.Join(dir, "sql"))
-	return string(out), string(sent)
+	return string(out), string(sent), err
 }
 
 // noPasswordInArgs fails when a tool that notes its arguments, on a line
@@ -95,5 +103,34 @@ func TestNamedReadsTheLastLine(t *testing.T) {
 		if got := Named(output, NotBackedUp); got != want {
 			t.Errorf("Named(%q) = %q, want %q", output, got, want)
 		}
+	}
+}
+
+// A shared server that freezes once some of its databases are dumped fails
+// the backup: what was dumped isn't stored as if it were all of them.
+func TestSharedBackupFailsOnceItsServerFreezes(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		script string
+		tools  map[string]string
+	}{
+		"postgres": {pgAllDump, map[string]string{
+			"pg_dumpall": ``,
+			"psql":       `case "$*" in *"SELECT 1") exec sleep 60 ;; *datname,*) printf 'blog|a\ndocs|b\n' ;; *) echo 1024 ;; esac`,
+			"pg_dump":    `case "$*" in *"-d docs") exec sleep 60 ;; esac`,
+		}},
+		"mysql": {mysqlAllDump, map[string]string{
+			"mysql":     `case "$*" in *"SELECT 1") exec sleep 60 ;; *DATA_LENGTH*) echo 1024 ;; *) printf 'blog\ndocs\n' ;; esac`,
+			"mysqldump": `case "$*" in *"--databases docs") exec sleep 60 ;; esac`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			script := strings.ReplaceAll(tc.script, "$(("+pgAllSeconds, "$((30")
+			out, _, err := tryAll(t, script+"echo stored\n", tc.tools)
+			if err == nil || strings.Contains(out, "stored") || Named(out, NotBackedUp) != "docs" || !strings.Contains(out, "the database server hasn't answered") {
+				t.Errorf("%v\n%s", err, out)
+			}
+		})
 	}
 }
