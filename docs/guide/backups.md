@@ -29,10 +29,11 @@ they did: create a role they name first, on the restored service.
 
 Backups run daily at 03:00 (the control plane's local time) and after a
 server that was offline at that time reconnects. One runs at a time.
-The backup of a project's own Postgres that has waited for a lock for 30
-minutes, as when someone left a transaction open, fails and raises the
-usual alert, so the next one can start; how long the dump itself takes
-doesn't matter. `dock db sessions` shows who holds the lock.
+The backup of a project's own Postgres, MySQL or MariaDB that has waited
+for a lock for 30 minutes, as when someone left a transaction open, fails
+and raises the usual alert, so the next one can start; how long the dump
+itself takes doesn't matter. Find who holds the lock with
+`dock db sessions`.
 
 ```sh
 dock backup list -s db             # schedule and the latest runs, with snapshot IDs

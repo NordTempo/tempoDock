@@ -241,8 +241,20 @@ const (
 	pgHeadFile = "/tmp/dock-pg-head"
 
 	pgLocksFile = "/tmp/dock-locks"
+)
 
-	pgGaveUpFile = "/tmp/dock-gave-up"
+// gaveUpFile holds something once a backup's lock watch has ended its
+// session, and gaveUp, which follows the start of a watch, then says why
+// the backup failed.
+const (
+	gaveUpFile = "/tmp/dock-gave-up"
+
+	gaveUp = `WATCH=$!
+trap 'if [ $? != 0 ] && [ -s ` + gaveUpFile + ` ]; then
+  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: another session in the database holds it. Find it with dock db sessions, end it and back up again" >&2
+fi
+kill "$WATCH" 2>/dev/null || true' EXIT
+`
 )
 
 const pgRoles = `pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > ` + pgRolesFile + `
@@ -267,16 +279,11 @@ const pgLockWatch = `export PGAPPNAME=dock-backup
     if [ "${waiting:-0}" = 0 ]; then since=; continue; fi
     since="${since:-$(date +%s)}"
     [ "$(($(date +%s) - since))" -ge "$limit" ] || continue
-    touch ` + pgGaveUpFile + `
+    echo yes > ` + gaveUpFile + `
     echo "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
   done
 ) | PGAPPNAME=dock-lock-watch psql -XAtq >> ` + pgLocksFile + ` &
-WATCH=$!
-trap 'if [ $? != 0 ] && [ -f ` + pgGaveUpFile + ` ]; then
-  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: a transaction in the database holds it. dock db sessions shows which; end it and back up again" >&2
-fi
-kill "$WATCH" 2>/dev/null || true' EXIT
-`
+` + gaveUp
 
 const pgUnpack = `{
   dd bs=1 count=21 of=` + pgHeadFile + ` 2>/dev/null
@@ -517,6 +524,19 @@ const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
 DUMP="$(command -v mariadb-dump || command -v mysqldump)"
 AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
 `
+
+// mysqlLockWatch is pgLockWatch for MySQL and MariaDB: it ends a session of
+// this job's, known by its address, whose statement has waited for a lock
+// for 30 minutes. The server says what a statement waits for and when it
+// began, and a dump gets its locks before a row is read, so how long the
+// rows take doesn't count. It prints what it ends.
+const mysqlLockWatch = `(
+  limit=1800
+  while sleep 10; do
+    echo "SET @stop = COALESCE((SELECT CONCAT('KILL ', MIN(ID)) FROM information_schema.PROCESSLIST WHERE LOCATE(CONCAT(SUBSTRING_INDEX(USER(), '@', -1), ':'), HOST) = 1 AND STATE LIKE 'Waiting for%' AND TIME >= $limit), 'DO 0'); SELECT @stop FROM DUAL WHERE @stop <> 'DO 0'; PREPARE stop FROM @stop; EXECUTE stop;"
+  done
+) 2>/dev/null | $CLIENT $AT -N --unbuffered --force > ` + gaveUpFile + ` &
+` + gaveUp
 
 const mysqlNames = `set -f
 IFS='
@@ -882,7 +902,7 @@ rm -f /tmp/dock.rdb
 `
 	case apitypes.BackupMySQL:
 
-		run = mysqlTools + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '` + mysqlOwn + `')"
+		run = mysqlTools + mysqlLockWatch + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '` + mysqlOwn + `')"
 [ -n "$DBS" ] || { echo "dock: the server has no databases to back up" >&2; exit 1; }
 ` + mysqlNames + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MySQLFile, "/") + ` --stdin-from-command -- $DUMP $AT --single-transaction --routines --triggers --events --databases "$@"
 `
