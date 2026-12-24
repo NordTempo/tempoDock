@@ -240,6 +240,8 @@ const (
 
 	pgHeadFile = "/tmp/dock-pg-head"
 
+	pgLocksFile = "/tmp/dock-locks"
+
 	pgGaveUpFile = "/tmp/dock-gave-up"
 )
 
@@ -251,23 +253,29 @@ const pgStream = `printf "` + PostgresMagic + ` %012d\n" "$(wc -c < ` + pgRolesF
 // pgLockWatch ends a backup's session, which fails the backup, once it has
 // done nothing but wait for locks for 30 minutes: a transaction somebody
 // left open would keep it, and the backups after it, waiting for good. How
-// long the dump or its upload takes doesn't count.
+// long the dump or its upload takes doesn't count. It asks over one
+// connection of its own, open from the start, as what waits for the same
+// lock may take all the others. Each round reads the answer to the last.
 const pgLockWatch = `export PGAPPNAME=dock-backup
-ask() { PGAPPNAME=dock-lock-watch timeout 30 psql -XAtq -c "$1 FROM pg_stat_activity WHERE application_name = 'dock-backup'"; }
+: > ` + pgLocksFile + `
 (
   since= limit=1800
   while sleep 10; do
-    waiting="$(ask "SELECT count(*) FILTER (WHERE wait_event_type = 'Lock')")" || continue
-    if [ "$waiting" = 0 ]; then since=; continue; fi
+    waiting="$(cat ` + pgLocksFile + `)"
+    : > ` + pgLocksFile + `
+    echo "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
+    if [ "${waiting:-0}" = 0 ]; then since=; continue; fi
     since="${since:-$(date +%s)}"
     [ "$(($(date +%s) - since))" -ge "$limit" ] || continue
     touch ` + pgGaveUpFile + `
-    ask "SELECT pg_terminate_backend(pid)" >/dev/null && exit
+    echo "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
   done
-) &
+) | PGAPPNAME=dock-lock-watch psql -XAtq >> ` + pgLocksFile + ` &
 WATCH=$!
-trap 'kill "$WATCH" 2>/dev/null || true
-[ ! -f ` + pgGaveUpFile + ` ] || echo "dock: gave up on the backup, which waited for a lock for 30 minutes: a transaction in the database holds it. dock db sessions shows which; end it and back up again" >&2' EXIT
+trap 'if [ $? != 0 ] && [ -f ` + pgGaveUpFile + ` ]; then
+  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: a transaction in the database holds it. dock db sessions shows which; end it and back up again" >&2
+fi
+kill "$WATCH" 2>/dev/null || true' EXIT
 `
 
 const pgUnpack = `{
