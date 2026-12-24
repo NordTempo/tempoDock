@@ -137,6 +137,15 @@ func (q *Queries) DeleteUnusedSharedDatabase(ctx context.Context, id int64) erro
 	return err
 }
 
+const endDatabaseMove = `-- name: EndDatabaseMove :exec
+DELETE FROM database_moves WHERE connection_id = +?
+`
+
+func (q *Queries) EndDatabaseMove(ctx context.Context, connectionID int64) error {
+	_, err := q.db.ExecContext(ctx, endDatabaseMove, connectionID)
+	return err
+}
+
 const forgetOldDatabaseLogin = `-- name: ForgetOldDatabaseLogin :execrows
 UPDATE database_connections SET old_login = '' WHERE id = ? AND old_login = ?2
 `
@@ -152,6 +161,22 @@ func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatab
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getDatabaseMove = `-- name: GetDatabaseMove :one
+SELECT connection_id, service_id, moves_out, switching FROM database_moves WHERE connection_id = +?
+`
+
+func (q *Queries) GetDatabaseMove(ctx context.Context, connectionID int64) (DatabaseMove, error) {
+	row := q.db.QueryRowContext(ctx, getDatabaseMove, connectionID)
+	var i DatabaseMove
+	err := row.Scan(
+		&i.ConnectionID,
+		&i.ServiceID,
+		&i.MovesOut,
+		&i.Switching,
+	)
+	return i, err
 }
 
 const getReplacedDatabasePassword = `-- name: GetReplacedDatabasePassword :one
@@ -311,6 +336,60 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 			&i.Project.CreatedAt,
 			&i.Project.ArchivedAt,
 			&i.Project.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDatabaseMoves = `-- name: ListDatabaseMoves :many
+SELECT database_moves.connection_id, database_moves.service_id, database_moves.moves_out, database_moves.switching, database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at
+FROM database_moves
+JOIN database_connections ON database_connections.id = database_moves.connection_id
+ORDER BY database_moves.connection_id
+`
+
+type ListDatabaseMovesRow struct {
+	DatabaseMove       DatabaseMove
+	DatabaseConnection DatabaseConnection
+}
+
+// What is on its way, with the environment whose data it is.
+func (q *Queries) ListDatabaseMoves(ctx context.Context) ([]ListDatabaseMovesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDatabaseMoves)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDatabaseMovesRow
+	for rows.Next() {
+		var i ListDatabaseMovesRow
+		if err := rows.Scan(
+			&i.DatabaseMove.ConnectionID,
+			&i.DatabaseMove.ServiceID,
+			&i.DatabaseMove.MovesOut,
+			&i.DatabaseMove.Switching,
+			&i.DatabaseConnection.ID,
+			&i.DatabaseConnection.DatabaseID,
+			&i.DatabaseConnection.EnvironmentID,
+			&i.DatabaseConnection.Name,
+			&i.DatabaseConnection.Host,
+			&i.DatabaseConnection.Access,
+			&i.DatabaseConnection.Login,
+			&i.DatabaseConnection.Password,
+			&i.DatabaseConnection.ConnectionLimit,
+			&i.DatabaseConnection.CreatedAt,
+			&i.DatabaseConnection.CreatedBy,
+			&i.DatabaseConnection.OldLogin,
+			&i.DatabaseConnection.PasswordSetAt,
 		); err != nil {
 			return nil, err
 		}
@@ -721,5 +800,29 @@ type SetConnectionLimitParams struct {
 
 func (q *Queries) SetConnectionLimit(ctx context.Context, arg SetConnectionLimitParams) error {
 	_, err := q.db.ExecContext(ctx, setConnectionLimit, arg.ConnectionLimit, arg.ID)
+	return err
+}
+
+const startDatabaseMove = `-- name: StartDatabaseMove :exec
+INSERT INTO database_moves (connection_id, service_id, moves_out) VALUES (?, ?, ?)
+`
+
+type StartDatabaseMoveParams struct {
+	ConnectionID int64
+	ServiceID    int64
+	MovesOut     bool
+}
+
+func (q *Queries) StartDatabaseMove(ctx context.Context, arg StartDatabaseMoveParams) error {
+	_, err := q.db.ExecContext(ctx, startDatabaseMove, arg.ConnectionID, arg.ServiceID, arg.MovesOut)
+	return err
+}
+
+const switchDatabaseMove = `-- name: SwitchDatabaseMove :exec
+UPDATE database_moves SET switching = TRUE WHERE connection_id = +?
+`
+
+func (q *Queries) SwitchDatabaseMove(ctx context.Context, connectionID int64) error {
+	_, err := q.db.ExecContext(ctx, switchDatabaseMove, connectionID)
 	return err
 }

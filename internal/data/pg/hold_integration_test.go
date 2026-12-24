@@ -40,7 +40,8 @@ func TestHold(t *testing.T) {
 				t.Fatalf("%s: %s: %v", database, sql, err)
 			}
 		}
-		must("CREATE TABLE t (n int)")
+		must("CREATE TABLE t (n serial); CREATE MATERIALIZED VIEW seen AS SELECT count(*) FROM t")
+		must(`ALTER DATABASE "` + database + `" SET search_path = mine, "it's", public`)
 		held := func() data.Hold {
 			t.Helper()
 			h, err := e.Hold(ctx, at, serverOwner)
@@ -59,7 +60,10 @@ func TestHold(t *testing.T) {
 			t.Fatalf("%s: a write didn't wait: %v", database, err)
 		case <-time.After(500 * time.Millisecond):
 		}
-		if err := h.ReadOnly(ctx); err != nil {
+		// What needs no table goes on, and what a dump lacks of it comes after.
+		must("SELECT nextval('public.t_n_seq'); REFRESH MATERIALIZED VIEW public.seen")
+		rest, err := h.ReadOnly(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if err := <-waiting; err == nil {
@@ -73,15 +77,32 @@ func TestHold(t *testing.T) {
 		if err := e.Writable(ctx, at, serverOwner); err != nil {
 			t.Fatal(err)
 		}
-		must("INSERT INTO t VALUES (1)")
+		must("SET default_transaction_read_only = off; ALTER SEQUENCE public.t_n_seq RESTART; ALTER DATABASE \"" + database + "\" RESET search_path")
+		if err := e.PutRest(ctx, at, as, rest); err != nil {
+			t.Fatal(err)
+		}
+		must(`DO $$ BEGIN IF nextval('public.t_n_seq') <> 2 OR current_setting('search_path') <> 'mine, "it''s", public' THEN RAISE 'number %, path %', currval('public.t_n_seq'), current_setting('search_path'); END IF; END $$`)
 
+		for _, late := range []string{"CREATE TABLE public.late (n int)", "CREATE FUNCTION public.late() RETURNS int LANGUAGE sql AS 'SELECT 1'"} {
+			h = held()
+			must(late)
+			if _, err := h.ReadOnly(ctx); err == nil {
+				t.Fatalf("%s: what isn't in the copy went unseen: %s", database, late)
+			}
+			h.End()
+			if err := e.Writable(ctx, at, serverOwner); err != nil {
+				t.Fatal(err)
+			}
+		}
 		h = held()
-		must("CREATE TABLE late (n int)")
-		if err := h.ReadOnly(ctx); err == nil {
-			t.Fatalf("%s: a table that isn't in the copy went unseen", database)
+		go func() { waiting <- do("SELECT lo_from_bytea(0, 'x')") }()
+		select {
+		case err := <-waiting:
+			t.Fatalf("%s: a large object didn't wait: %v", database, err)
+		case <-time.After(500 * time.Millisecond):
 		}
 		h.End()
-		if err := e.Writable(ctx, at, serverOwner); err != nil {
+		if err := <-waiting; err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -30,7 +30,11 @@ type shareEngine struct {
 	finish    func(done func()) error
 	// holds are what was done with databases that move.
 	holds []string
-	err   error
+	// readOnly, when set, answers for a hold's ReadOnly.
+	readOnly func() (data.Rest, error)
+	err      error
+	// others is what fails for a database besides those that work.
+	others error
 }
 
 func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials, plan []data.SharedDatabase) error {
@@ -40,7 +44,7 @@ func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials
 		return e.err
 	}
 	e.plan[t.ServiceID] = plan
-	return nil
+	return e.others
 }
 
 func (e *shareEngine) SharedUsage(_ context.Context, t data.Target, _ data.Credentials) (data.SharedUsage, error) {

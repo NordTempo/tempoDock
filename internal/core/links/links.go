@@ -109,7 +109,7 @@ const unread = "$"
 
 var (
 	portRe    = regexp.MustCompile(`:(\d+|\$)$`)
-	hostKeyRe = regexp.MustCompile(`(?i)(^|_)(host|hostname|server|addr|address)$`)
+	hostKeyRe = regexp.MustCompile(`(?i)(^|_|^pg)(host|hostname|server|addr|address)$`)
 )
 
 // address is the host of a URL or host:port, or of a bare name when the

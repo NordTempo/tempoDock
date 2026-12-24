@@ -696,6 +696,9 @@ func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, 
 	if err != nil {
 		return es, ss, conn, err
 	}
+	if err := c.notMovingData(ctx, es); err != nil {
+		return es, ss, conn, err
+	}
 	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
 	if err != nil {
 		return es, ss, conn, err

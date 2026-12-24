@@ -173,14 +173,19 @@ In the UI, pick "New, with db's data" when connecting, or "Move to its own
 database" in the project's ··· menu. Every service that uses
 `${{db.DATABASE_URL}}` uses `${{main.DATABASE_URL}}` afterwards, and
 deploys; one with the address written out has to use the reference first.
-While the data is copied, reading goes on and writing waits. When a copy or
-a deploy fails, everything is back on the database it came from.
+While the data is copied, reading goes on and writing waits. When the copy
+fails, or no service starts with the new database, everything is back on the
+one it came from, also when Dock itself stopped halfway.
 
+- When some services start with the new database and others don't, the move
+  stands: going back would lose what the first ones wrote since. The others
+  can only read the old one until you put them right and run `dock apply`.
 - After moving in, `db` keeps its data and refuses writes. Archive it once
   all works.
 - Moving back replaces everything in `db`; a snapshot keeps what it held.
   What the shared database had stays there until you delete it.
-- Grants don't move: they name logins of the server they were made on.
+- Settings of the database (`ALTER DATABASE ... SET`) move along. Grants
+  don't: they name logins of the server they were made on.
 - Data other projects use too can't move out before they are disconnected.
 
 A [project file](../project-file.md) names the shared databases an

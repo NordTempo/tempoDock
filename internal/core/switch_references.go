@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
+	"github.com/NordTempo/tempoDock/internal/core/links"
 	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/dbcopy"
@@ -180,20 +182,18 @@ func (c *Core) rewriteReferences(ctx context.Context, q *store.Queries, es envSc
 // dataPlace is a Postgres database that data moves from or to: that of a
 // project's own service, or a project's in a shared database.
 type dataPlace struct {
-	// name is what the environment's variables call it, and keys are the
-	// variables it offers.
-	name string
-	keys map[string]bool
+	// name is what the environment's variables call it, host its address
+	// there, and keys are the variables it offers.
+	name, host string
+	keys       map[string]bool
+	// login is the project's in a shared database, empty in its own.
+	login data.Credentials
 	// ss is the service whose server holds it.
 	ss   svcScope
 	conn dbConn
 }
 
-func (c *Core) ownPlace(ctx context.Context, a Actor, es envScope, name string) (dataPlace, dbtemplates.Template, error) {
-	ss, err := c.loadService(ctx, a.OrgID, ServiceRef{es.project.Name, es.env.Name, name})
-	if err != nil {
-		return dataPlace{}, dbtemplates.Template{}, err
-	}
+func (c *Core) ownPlace(ctx context.Context, ss svcScope) (dataPlace, dbtemplates.Template, error) {
 	t, err := importTemplate(ss)
 	if err != nil {
 		return dataPlace{}, t, err
@@ -213,28 +213,25 @@ func (c *Core) ownPlace(ctx context.Context, a Actor, es envScope, name string) 
 	for k := range env {
 		keys[k] = true
 	}
-	return dataPlace{name: name, keys: keys, ss: ss, conn: conn}, t, nil
+	return dataPlace{name: ss.svc.Name, host: ss.svc.Name, keys: keys, ss: ss, conn: conn}, t, nil
 }
 
-// sharedPlace is a connection's database in ss, with the login the project
-// has there.
-func (c *Core) sharedPlace(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow) (dataPlace, dbimport.Target, error) {
+// sharedPlace is a connection's database in ss.
+func (c *Core) sharedPlace(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow) (dataPlace, error) {
 	conn, err := c.dbConnection(ctx, ss)
 	if err != nil {
-		return dataPlace{}, dbimport.Target{}, notRunningErr(ss, err)
-	}
-	all, err := c.shared.Variables([]store.ListEnvironmentConnectionsRow{row})
-	if err != nil {
-		return dataPlace{}, dbimport.Target{}, err
-	}
-	offers := all[row.DatabaseConnection.Name]
-	keys := map[string]bool{}
-	for k := range offers {
-		keys[k] = true
+		return dataPlace{}, notRunningErr(ss, err)
 	}
 	conn.database = row.Data
-	return dataPlace{name: row.DatabaseConnection.Name, keys: keys, ss: ss, conn: conn},
-		dbimport.Target{Host: ss.svc.Name, Port: conn.port, User: offers["POSTGRES_USER"], Password: offers["POSTGRES_PASSWORD"], Database: row.Data, New: true}, nil
+	all, err := c.shared.Variables([]store.ListEnvironmentConnectionsRow{row})
+	if err != nil {
+		return dataPlace{}, err
+	}
+	name := row.DatabaseConnection.Name
+	return dataPlace{
+		name: name, host: row.DatabaseConnection.Host, keys: shareddb.Offers, ss: ss, conn: conn,
+		login: data.Credentials{User: row.DatabaseConnection.Login, Password: all[name]["POSTGRES_PASSWORD"]},
+	}, nil
 }
 
 // moveIn connects es to ss with a new database that holds what its own
@@ -244,11 +241,15 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 	if req.Data != "" || req.Service != "" || req.Variable != "" {
 		return none, invalid("moving %s in makes a new database, and every service that uses %s uses that one: leave out the data, the service and the variable", req.From, req.From)
 	}
-	from, t, err := c.ownPlace(ctx, a, es, req.From)
+	own, err := c.loadService(ctx, a.OrgID, ServiceRef{es.project.Name, es.env.Name, req.From})
 	if err != nil {
 		return none, err
 	}
-	if err := c.canUseInstead(ctx, es, from.name, dataPlace{name: ss.svc.Name, keys: shareddb.Offers}); err != nil {
+	from, t, err := c.ownPlace(ctx, own)
+	if err != nil {
+		return none, err
+	}
+	if err := c.canUseInstead(ctx, es, from, dataPlace{name: ss.svc.Name, keys: shareddb.Offers}); err != nil {
 		return none, err
 	}
 	if err := c.claimWhere(ctx, from.ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", from.ss), "move it"); err != nil {
@@ -263,31 +264,52 @@ func (c *Core) moveIn(ctx context.Context, a Actor, es envScope, ss svcScope, re
 	if err != nil {
 		return none, err
 	}
-	to, login, err := c.sharedPlace(ctx, ss, row)
 	var services []string
+	outcome := moveUntried
+	to, err := c.sharedPlace(ctx, ss, row)
 	if err == nil {
-		services, err = c.moveData(ctx, a, es, from, to, func(ctx context.Context, dump io.Reader) error {
+		services, outcome, err = c.moveData(ctx, a, es, store.DatabaseMove{ConnectionID: conn.ID, ServiceID: from.ss.svc.ID}, from, to, func(ctx context.Context, dump io.Reader) error {
 			d, err := dbimport.Open(dump, t.Backup)
 			if err != nil {
 				return err
 			}
 			defer d.Close()
-			if err := c.loadDump(ctx, ss, t, d, login, nil); err != nil {
+			target := dbimport.Target{Host: ss.svc.Name, Port: to.conn.port, User: to.login.User, Password: to.login.Password, Database: row.Data, New: true}
+			if err := c.loadDump(ctx, ss, t, d, target, nil); err != nil {
 				return err
 			}
-			return c.shared.Sync(ctx, ss.svc.ID)
+			return c.shared.SyncFor(ctx, ss.svc.ID, row.Data)
 		})
 	}
-	if err != nil {
-		ctx = context.WithoutCancel(ctx)
-		if uerr := errors.Join(c.shared.Disconnect(ctx, ss.public(), conn), c.shared.DeleteData(ctx, ss.public(), row.Data)); uerr != nil {
-			c.log.Error("remove what a failed move left in a shared database", "database", ss.String(), "data", row.Data, "err", uerr)
-		}
-		return none, conflict("%s stays on %s: %v", es, from.name, err)
+	ctx = context.WithoutCancel(ctx)
+	switch {
+	case err == nil:
+		c.audit(ctx, a, "database.move", &es.project, &es.env, from.ss.String(),
+			fmt.Sprintf("moved into the shared database %s as %s (%s); %s is kept, read only", ss.svc.Name, row.Data, cmp.Or(strings.Join(services, ", "), "no service used it"), from.name))
+		return conn, nil
+	case outcome == moveDone:
+		c.audit(ctx, a, "database.move", &es.project, &es.env, from.ss.String(), fmt.Sprintf("moved into the shared database %s as %s, in part: %v", ss.svc.Name, row.Data, err))
+	case outcome == moveBack, outcome == moveUntried:
+		err = errors.Join(err, c.undoMoveIn(ctx, ss, row, outcome))
 	}
-	c.audit(context.WithoutCancel(ctx), a, "database.move", &es.project, &es.env, from.ss.String(),
-		fmt.Sprintf("moved into the shared database %s as %s (%s); %s is kept, read only", ss.svc.Name, row.Data, cmp.Or(strings.Join(services, ", "), "no service used it"), from.name))
-	return conn, nil
+	return none, conflict("%v", err)
+}
+
+// undoMoveIn ends the connection a move in made. What the new database
+// holds goes too, unless a service was started with it, which may have
+// written there.
+func (c *Core) undoMoveIn(ctx context.Context, ss svcScope, row store.ListEnvironmentConnectionsRow, outcome moveOutcome) error {
+	err := c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection)
+	if outcome == moveUntried {
+		err = errors.Join(err, c.shared.DeleteData(ctx, ss.public(), row.Data))
+	}
+	if err != nil {
+		c.log.Error("remove what a failed move left in a shared database", "database", ss.String(), "data", row.Data, "err", err)
+	}
+	if outcome == moveBack {
+		return fmt.Errorf("the copy stays in %s as %s, which no project uses (`dock db delete-data %s %s` deletes it)", ss.svc.Name, row.Data, ss.svc.Name, row.Data)
+	}
+	return nil
 }
 
 // moveOut puts what a project has in a shared database into its own
@@ -306,15 +328,19 @@ func (c *Core) moveOut(ctx context.Context, a Actor, es envScope, ss svcScope, r
 	}) {
 		return out, conflict("other projects use %s too, and can't once it left %s: disconnect them first (`dock db connections %s` lists them)", row.Data, ss.svc.Name, ss.svc.Name)
 	}
-	from, _, err := c.sharedPlace(ctx, ss, row)
+	from, err := c.sharedPlace(ctx, ss, row)
 	if err != nil {
 		return out, err
 	}
-	to, _, err := c.ownPlace(ctx, a, es, into)
+	own, err := c.loadService(ctx, a.OrgID, ServiceRef{es.project.Name, es.env.Name, into})
 	if err != nil {
 		return out, err
 	}
-	if err := c.canUseInstead(ctx, es, from.name, to); err != nil {
+	to, _, err := c.ownPlace(ctx, own)
+	if err != nil {
+		return out, err
+	}
+	if err := c.canUseInstead(ctx, es, from, to); err != nil {
 		return out, err
 	}
 	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is running; wait for it to finish", ss), "move data out of it"); err != nil {
@@ -326,16 +352,21 @@ func (c *Core) moveOut(ctx context.Context, a Actor, es envScope, ss svcScope, r
 	if err == nil {
 		err = holder.Writable(ctx, target, to.conn.owner)
 	}
-	if err == nil {
-		out.Moved, err = c.moveData(ctx, a, es, from, to, func(ctx context.Context, dump io.Reader) error {
-			_, err := c.importDump(ctx, a, to.ss, row.Data+" from "+ss.svc.Name, dump)
-			return err
-		})
-	}
 	if err != nil {
-		return out, conflict("%s stays on %s: %v", es, ss.svc.Name, err)
+		return out, err
 	}
+	var outcome moveOutcome
+	out.Moved, outcome, err = c.moveData(ctx, a, es, store.DatabaseMove{ConnectionID: row.DatabaseConnection.ID, ServiceID: to.ss.svc.ID, MovesOut: true}, from, to, func(ctx context.Context, dump io.Reader) error {
+		_, err := c.importDump(ctx, a, to.ss, row.Data+" from "+ss.svc.Name, dump)
+		return err
+	})
 	ctx = context.WithoutCancel(ctx)
+	if err != nil {
+		if outcome == moveDone {
+			c.audit(ctx, a, "database.move", &es.project, &es.env, to.ss.String(), fmt.Sprintf("moved %s out of the shared database %s, in part: %v", row.Data, ss.svc.Name, err))
+		}
+		return out, conflict("%v", err)
+	}
 	c.audit(ctx, a, "database.move", &es.project, &es.env, to.ss.String(),
 		fmt.Sprintf("moved %s out of the shared database %s (%s); what it held there is kept", row.Data, ss.svc.Name, cmp.Or(strings.Join(out.Moved, ", "), "no service used it")))
 	if err := c.shared.Disconnect(ctx, ss.public(), row.DatabaseConnection); err != nil {
@@ -367,37 +398,245 @@ func (c *Core) holder(p dataPlace) (data.Holder, data.Target, error) {
 	return nil, data.Target{}, invalid("Dock can't move the data of %s", p.ss)
 }
 
+// moveOutcome is where a move that failed left the data.
+type moveOutcome int
+
+const (
+	// moveUntried: no service was started with the new place.
+	moveUntried moveOutcome = iota
+	// moveBack: every service uses the old place again. One that didn't
+	// start may have written to the new one.
+	moveBack
+	// moveDone: services run on the new place, which has what was written
+	// since, so there is no way back.
+	moveDone
+	// moveOpen: Dock doesn't know yet, and settleMoves finds out.
+	moveOpen
+)
+
 // moveData copies from's data with load and has es's services use to, and
-// waits until they do. Writing to from waits meanwhile, and is refused
-// from then on. When anything fails, a deploy too, they use from again.
-func (c *Core) moveData(ctx context.Context, a Actor, es envScope, from, to dataPlace, load func(ctx context.Context, dump io.Reader) error) (services []string, err error) {
+// waits until they do. Writing to from waits meanwhile, and is refused from
+// then on. Any error comes with where that leaves the data.
+func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.DatabaseMove, from, to dataPlace, load func(ctx context.Context, dump io.Reader) error) (services []string, outcome moveOutcome, err error) {
+	if err := c.store.StartDatabaseMove(ctx, store.StartDatabaseMoveParams{ConnectionID: move.ConnectionID, ServiceID: move.ServiceID, MovesOut: move.MovesOut}); err != nil {
+		return nil, moveUntried, err
+	}
+	defer func() {
+		// Dock settles what is open when it starts again.
+		if c.ctx.Err() != nil {
+			outcome = moveOpen
+			return
+		}
+		ctx := context.WithoutCancel(ctx)
+		if outcome != moveOpen {
+			if derr := c.store.EndDatabaseMove(ctx, move.ConnectionID); derr != nil {
+				c.log.Error("end a database move", "environment", es.String(), "err", derr)
+			}
+			return
+		}
+		if rows, lerr := c.store.ListDatabaseMoves(ctx); lerr == nil {
+			rows = slices.DeleteFunc(rows, func(r store.ListDatabaseMovesRow) bool { return r.DatabaseMove.ConnectionID != move.ConnectionID })
+			c.goCounted("settling a database that was moving", func() { c.settleMoves(rows) })
+		}
+	}()
+	stays := func(err error) error { return fmt.Errorf("%s stays on %s: %w", es, from.name, err) }
 	holder, target, err := c.holder(from)
 	if err != nil {
-		return nil, err
+		return nil, moveUntried, err
 	}
 	hold, err := holder.Hold(ctx, target, from.conn.owner)
 	if err != nil {
-		return nil, err
+		return nil, moveUntried, stays(err)
 	}
 	defer hold.End()
 	if err := c.streamData(ctx, from, to, load); err != nil {
-		return nil, err
+		return nil, moveUntried, stays(err)
 	}
 	// Whoever asked may leave now.
 	ctx = context.WithoutCancel(ctx)
-	if err = hold.ReadOnly(ctx); err == nil {
-		if services, err = c.useInstead(ctx, a, es, from.name, to); err == nil {
-			return services, nil
+	if err := c.store.SwitchDatabaseMove(ctx, move.ConnectionID); err != nil {
+		return nil, moveUntried, stays(err)
+	}
+	rest, err := hold.ReadOnly(ctx)
+	if err == nil {
+		_, into, terr := c.holder(to)
+		as := to.login
+		if as.User == "" {
+			as = to.conn.owner
+		}
+		err = cmp.Or(terr, holder.PutRest(ctx, into, as, rest))
+	}
+	tried := false
+	if err == nil {
+		if services, tried, err = c.useInstead(ctx, a, es, from, to); err == nil {
+			return services, moveDone, nil
 		}
 	}
+	if c.ctx.Err() != nil {
+		return nil, moveOpen, err
+	}
 	hold.End()
-	if werr := holder.Writable(ctx, target, from.conn.owner); werr != nil {
-		err = errors.Join(err, fmt.Errorf("%s is still read only: %w", from.name, werr))
+	outcome, berr := c.settle(ctx, a, es, from, to)
+	switch {
+	case outcome == moveOpen:
+		return nil, outcome, fmt.Errorf("%w. %s is read only until Dock has sorted that out: %w", err, from.name, berr)
+	case outcome == moveDone:
+		return nil, outcome, fmt.Errorf("%w: %w", berr, err)
+	case !tried:
+		outcome = moveUntried
 	}
-	if _, berr := c.useInstead(ctx, a, es, to.name, from); berr != nil {
-		err = errors.Join(err, fmt.Errorf("not every service is back on %s: %w", from.name, berr))
+	return nil, outcome, stays(errors.Join(err, berr))
+}
+
+// settle finds out where a move that didn't go through left es's services,
+// once from may be read only. When one of them runs on to, all of them
+// should. Otherwise they go back to from.
+func (c *Core) settle(ctx context.Context, a Actor, es envScope, from, to dataPlace) (moveOutcome, error) {
+	on, err := c.runningOn(ctx, es, to)
+	if err != nil {
+		return moveOpen, err
 	}
-	return nil, err
+	if len(on) > 0 {
+		return moveDone, fmt.Errorf("%s runs on %s now, so the data stays there and %s stays read only. The rest of %s follows with `dock apply` once this is put right", strings.Join(on, ", "), to.name, from.name, es)
+	}
+	holder, target, err := c.holder(from)
+	if err == nil {
+		err = holder.Writable(ctx, target, from.conn.owner)
+	}
+	if err != nil {
+		return moveOpen, fmt.Errorf("make %s writable again: %w", from.name, err)
+	}
+	if err := c.useAgain(ctx, a, es, from, to); err != nil {
+		return moveDone, fmt.Errorf("not every variable is back on %s: %w", from.name, err)
+	}
+	return moveBack, nil
+}
+
+// settleMoves ends the moves that nothing knows the outcome of, because
+// Dock stopped or a database didn't answer.
+func (c *Core) settleMoves(moves []store.ListDatabaseMovesRow) {
+	for wait := time.Second; ; wait = min(2*wait, time.Minute) {
+		moves = slices.DeleteFunc(moves, func(m store.ListDatabaseMovesRow) bool {
+			err := c.settleMove(c.ctx, m)
+			if err != nil && c.ctx.Err() == nil {
+				c.log.Warn("settle a database move that didn't end", "connection", m.DatabaseConnection.Name, "err", err)
+			}
+			return err == nil
+		})
+		if len(moves) == 0 {
+			return
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) error {
+	move, err := c.store.GetDatabaseMove(ctx, m.DatabaseMove.ConnectionID)
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	row, err := c.connectionRow(ctx, m.DatabaseConnection)
+	if err != nil {
+		return err
+	}
+	ss, err := c.scopeOf(ctx, row.Service.ID)
+	if err != nil {
+		return err
+	}
+	own, err := c.scopeOf(ctx, move.ServiceID)
+	if err != nil {
+		return err
+	}
+	es, outcome := own.envScope, moveUntried
+	if move.Switching {
+		// Only the place it goes back to has to run.
+		from := dataPlace{name: own.svc.Name, host: own.svc.Name, ss: own}
+		to := dataPlace{name: row.DatabaseConnection.Name, host: row.DatabaseConnection.Host, login: data.Credentials{User: row.DatabaseConnection.Login}, ss: ss}
+		if move.MovesOut {
+			to = from
+			from, err = c.sharedPlace(ctx, ss, row)
+		} else {
+			from, _, err = c.ownPlace(ctx, own)
+		}
+		if err != nil {
+			return err
+		}
+		if outcome, err = c.settle(ctx, System, es, from, to); outcome == moveOpen {
+			return err
+		}
+		what := "a move that didn't end was undone"
+		if outcome == moveDone {
+			what = fmt.Sprintf("a move from %s to %s ended in part: %v", from.name, to.name, err)
+		}
+		c.audit(ctx, System, "database.move", &es.project, &es.env, own.String(), what)
+	}
+	if err := c.store.EndDatabaseMove(ctx, move.ConnectionID); err != nil {
+		return err
+	}
+	if !move.MovesOut && outcome != moveDone {
+		_ = c.undoMoveIn(ctx, ss, row, outcome)
+	}
+	return nil
+}
+
+// notMovingData refuses what a move of es's data is in the way of.
+func (c *Core) notMovingData(ctx context.Context, es envScope) error {
+	moves, err := c.store.ListDatabaseMoves(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(moves, func(m store.ListDatabaseMovesRow) bool { return m.DatabaseConnection.EnvironmentID == es.env.ID }) {
+		return conflict("data of %s is moving to another database; try again when that is done", es)
+	}
+	return nil
+}
+
+// runningOn are es's services whose active release reaches p. It fails
+// while one deploys.
+func (c *Core) runningOn(ctx context.Context, es envScope, p dataPlace) ([]string, error) {
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	var on []string
+	for _, s := range svcs {
+		if s.ArchivedAt != nil || s.ID == p.ss.svc.ID {
+			continue
+		}
+		if r, err := c.store.GetInFlightRelease(ctx, s.ID); err == nil {
+			return nil, deployInProgress(svcScope{es, s}, r)
+		} else if !store.IsNotFound(err) {
+			return nil, err
+		}
+		rel, err := c.store.GetActiveRelease(ctx, s.ID)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := c.openConfig(rel)
+		if err != nil {
+			return nil, err
+		}
+		vars := make([]links.Variable, 0, len(cfg.Env))
+		uses := false
+		for k, v := range cfg.Env {
+			vars = append(vars, links.Variable{Service: s.Name, Key: k, Value: v})
+			uses = uses || p.login.User != "" && strings.Contains(v, p.login.User)
+		}
+		if uses || p.login.User == "" && len(links.Find(map[string]string{p.host: p.name}, vars)) > 0 {
+			on = append(on, s.Name)
+		}
+	}
+	return on, nil
 }
 
 // streamData runs a dump of from into load, which gets an error in place
@@ -454,7 +693,10 @@ func (c *Core) streamData(ctx context.Context, from, to dataPlace, load func(ctx
 
 // canUseInstead checks that es's services can use to in place of from, and
 // that nothing else goes live with that.
-func (c *Core) canUseInstead(ctx context.Context, es envScope, from string, to dataPlace) error {
+func (c *Core) canUseInstead(ctx context.Context, es envScope, from, to dataPlace) error {
+	if err := c.notMovingData(ctx, es); err != nil {
+		return err
+	}
 	staged, err := c.pendingChanges(ctx, c.store.Queries, es, false)
 	if err != nil {
 		return err
@@ -471,25 +713,24 @@ func (c *Core) canUseInstead(ctx context.Context, es envScope, from string, to d
 			return deployInProgress(svcScope{es, s}, r)
 		}
 	}
-	using, err := c.variablesUsing(ctx, es, from)
-	if err != nil {
-		return err
-	}
-	users, err := c.databaseUsers(ctx, []int64{es.env.ID}, map[int64][]store.Service{es.env.ID: svcs}, map[int64][]string{es.env.ID: {from}})
+	users, err := c.databaseUsers(ctx, []int64{es.env.ID}, map[int64][]store.Service{es.env.ID: svcs}, map[int64][]string{es.env.ID: {from.name}})
 	if err != nil {
 		return err
 	}
 	if have := users[es.env.ID][to.name]; len(have) > 0 {
 		return conflict("%s uses %s, whose data would be replaced", strings.Join(have, ", "), to.name)
 	}
-	byAddress := slices.DeleteFunc(slices.Clone(users[es.env.ID][from]), func(s string) bool { return using[""] != nil || using[s] != nil })
+	byAddress, err := c.byAddress(ctx, es, svcs, from, to)
+	if err != nil {
+		return err
+	}
 	if len(byAddress) > 0 {
-		return conflict("%s reaches %s by its address, which Dock can't change: use a variable like ${{%s.DATABASE_URL}} there first", strings.Join(byAddress, ", "), from, from)
+		return conflict("%s has the address of %s written out, which Dock can't change: use ${{%s.DATABASE_URL}} there first", strings.Join(byAddress, ", "), from.name, from.name)
 	}
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		_, missing, err := c.rewriteReferences(ctx, q, es, from, to.name, to.keys)
+		_, missing, err := c.rewriteReferences(ctx, q, es, from.name, to.name, to.keys)
 		if err == nil && len(missing) > 0 {
-			err = invalid("%s uses %s's %s, which %s doesn't have; use its DATABASE_URL instead", es, from, strings.Join(missing, ", "), to.name)
+			err = invalid("%s uses %s's %s, which %s doesn't have; use its DATABASE_URL instead", es, from.name, strings.Join(missing, ", "), to.name)
 		}
 		return cmp.Or(err, errDryRun)
 	})
@@ -499,20 +740,104 @@ func (c *Core) canUseInstead(ctx context.Context, es envScope, from string, to d
 	return err
 }
 
-// useInstead has es's services use to in place of from, and waits until
-// they do. It names them.
-func (c *Core) useInstead(ctx context.Context, a Actor, es envScope, from string, to dataPlace) ([]string, error) {
-	if err := c.store.Tx(ctx, func(q *store.Queries) error {
-		_, _, err := c.rewriteReferences(ctx, q, es, from, to.name, to.keys)
-		return err
-	}); err != nil {
+// byAddress are the variables, as service.KEY, that name p's address
+// themselves, whatever they refer to besides. Those of p's own service and
+// of but's are left out.
+func (c *Core) byAddress(ctx context.Context, es envScope, svcs []store.Service, p, but dataPlace) ([]string, error) {
+	names := map[int64]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt == nil && s.ID != p.ss.svc.ID && s.ID != but.ss.svc.ID {
+			names[s.ID] = s.Name
+		}
+	}
+	rows, err := c.store.ListVariables(ctx, es.env.ID)
+	if err != nil {
 		return nil, err
 	}
+	var vars []links.Variable
+	for _, v := range rows {
+		name := ""
+		if v.ServiceID != nil {
+			if name = names[*v.ServiceID]; name == "" {
+				continue
+			}
+		}
+		val, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+		if err != nil {
+			return nil, err
+		}
+		if val != nil {
+			without := refRe.ReplaceAllStringFunc(*val, func(m string) string {
+				if refRe.FindStringSubmatch(m)[1] == links.Shared {
+					return m
+				}
+				return ""
+			})
+			vars = append(vars, links.Variable{Service: name, Key: v.Key, Value: without})
+		}
+	}
+	var out []string
+	for _, l := range links.Find(map[string]string{p.host: p.name}, vars) {
+		for _, key := range l.Variables {
+			out = append(out, cmp.Or(l.From, links.Shared)+"."+key)
+		}
+	}
+	return out, nil
+}
+
+// useInstead has es's services use to in place of from, and waits until
+// they do. It names them, and says whether any was started with it.
+func (c *Core) useInstead(ctx context.Context, a Actor, es envScope, from, to dataPlace) (services []string, tried bool, err error) {
+	if err := c.store.Tx(ctx, func(q *store.Queries) error {
+		staged, err := c.pendingChanges(ctx, q, es, false)
+		if err != nil {
+			return err
+		}
+		if staged.Count > 0 {
+			return conflict("changes were staged while it was copied, which would go live with it; apply or discard them, then move it again")
+		}
+		_, _, err = c.rewriteReferences(ctx, q, es, from.name, to.name, to.keys)
+		return err
+	}); err != nil {
+		return nil, false, err
+	}
+	services, err = c.applyAndWait(ctx, a, es)
+	return services, true, err
+}
+
+// useAgain takes useInstead back once nothing runs on to. The variables of
+// a service that didn't start with it are only staged, and need no deploy.
+func (c *Core) useAgain(ctx context.Context, a Actor, es envScope, from, to dataPlace) error {
+	var staged apitypes.PendingChanges
+	if err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+		if _, _, err = c.rewriteReferences(ctx, q, es, to.name, from.name, from.keys); err == nil {
+			staged, err = c.pendingChanges(ctx, q, es, false)
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	using, err := c.variablesUsing(ctx, es, to.name)
+	if err != nil || len(using) == 0 {
+		return err
+	}
+	ours := 0
+	for _, keys := range using {
+		ours += len(keys)
+	}
+	if staged.Count > ours {
+		return errors.New("other changes are staged too; `dock apply` brings them all")
+	}
+	_, err = c.applyAndWait(ctx, a, es)
+	return err
+}
+
+func (c *Core) applyAndWait(ctx context.Context, a Actor, es envScope) (services []string, err error) {
 	applied, err := c.applyEnv(ctx, a, es, nil)
 	if err != nil {
 		return nil, err
 	}
-	services := []string{}
+	services = []string{}
 	var errs []error
 	if len(applied.Skipped) > 0 {
 		errs = append(errs, fmt.Errorf("a deploy of %s started meanwhile", strings.Join(applied.Skipped, ", ")))

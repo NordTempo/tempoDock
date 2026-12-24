@@ -26,6 +26,7 @@ var valueReaders = map[string]string{
 	"Core.orgVariableUses":   "reads which organization variables values reference; returns keys and places",
 	"Core.usedBy":            "reads which services reference a database; returns their names",
 	"Core.variablesUsing":    "reads which variables reference a connection to a shared database; returns their keys",
+	"Core.byAddress":         "reads which values name a database's address; returns the names of services and variables",
 	"Core.findLinks":         "reads which services' names, domains and references are in values; returns the names of services and variables",
 	"Core.dbUsers":           "reads which services reference a database; returns their names",
 	"Core.ownValues":         "carries a database's own credentials and variables to its restored copy in the same environment, sealed again; returns them to restore code only",

@@ -784,6 +784,11 @@ func (c *Core) Start(ctx context.Context) error {
 		c.endOldPasswords(c.ctx)
 		c.shared.Run(c.ctx)
 	})
+	if moves, err := c.store.ListDatabaseMoves(ctx); err != nil {
+		return fmt.Errorf("databases that were moving: %w", err)
+	} else if len(moves) > 0 {
+		c.goCounted("settling databases that were moving", func() { c.settleMoves(moves) })
+	}
 	c.goLoop("deleting the data of closed previews", func() {
 		defer c.wg.Done()
 		c.shared.DropPreviews(c.ctx)

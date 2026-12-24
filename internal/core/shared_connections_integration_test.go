@@ -255,6 +255,8 @@ func TestIntegrationMoveIntoASharedPostgresAndBack(t *testing.T) {
 	if out := sql(count); out != "5000|12502500|5000|5000" {
 		t.Fatalf("before: %s", out)
 	}
+	// The database's own settings move along.
+	sql("CREATE SCHEMA shop; CREATE TABLE shop.orders (id int); INSERT INTO shop.orders VALUES (1); ALTER DATABASE app SET search_path = shop, public")
 
 	conn, err := c.ConnectDatabase(ctx, testSystem, name, apitypes.ConnectDatabaseRequest{Project: project, From: "db"})
 	if err != nil {
@@ -265,6 +267,9 @@ func TestIntegrationMoveIntoASharedPostgresAndBack(t *testing.T) {
 	}
 	if out := sql(count); out != "5000|12502500|5000|5000" {
 		t.Fatalf("moved in: %s", out)
+	}
+	if out := sql("SELECT count(*) FROM orders"); out != "1" {
+		t.Fatalf("orders: %s", out)
 	}
 	if out := execIn(t, c, db, "sh", "-c", "psql -U postgres -d app -tAc 'INSERT INTO entries DEFAULT VALUES' 2>&1 || true"); !strings.Contains(out, "read-only transaction") {
 		t.Fatalf("a write to the old one: %s", out)
@@ -279,6 +284,9 @@ func TestIntegrationMoveIntoASharedPostgresAndBack(t *testing.T) {
 	}
 	if out := sql(count); out != "5001|12507501|5000|5001" {
 		t.Fatalf("moved back: %s", out)
+	}
+	if out := sql("SELECT count(*) FROM orders"); out != "1" {
+		t.Fatalf("orders: %s", out)
 	}
 	sql("INSERT INTO entries (v, more) VALUES ('own again', 1)")
 	sd, err := c.SharedDatabase(ctx, testSystem, name, "")

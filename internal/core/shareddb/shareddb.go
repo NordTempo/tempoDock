@@ -444,7 +444,7 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 	if err != nil {
 		return c, err
 	}
-	if err := s.Sync(ctx, svc.Svc.ID); err != nil && !othersOnly(err, database) {
+	if err := s.SyncFor(ctx, svc.Svc.ID, database); err != nil {
 		if uerr := s.undo(context.WithoutCancel(ctx), svc, c, req.Data == ""); uerr != nil {
 			s.Log.Error("undo a connection to a shared database that failed", "database", svc.String(), "err", uerr)
 		}
@@ -824,6 +824,15 @@ func (s *Service) settle(ctx context.Context, svc scope.Service) error {
 	if serr != nil {
 		// It is about no project's database.
 		return &data.SharedDatabaseError{Err: fmt.Errorf("clean up after a restore: %w", serr)}
+	}
+	return nil
+}
+
+// SyncFor is Sync that fails only when what it couldn't do is about one
+// database, or about them all.
+func (s *Service) SyncFor(ctx context.Context, serviceID int64, database string) error {
+	if err := s.Sync(ctx, serviceID); err != nil && !othersOnly(err, database) {
+		return err
 	}
 	return nil
 }

@@ -117,3 +117,22 @@ JOIN environments ON environments.project_id = projects.id
 JOIN services ON services.environment_id = environments.id
 WHERE projects.kind = 'database' AND projects.archived_at IS NULL AND environments.archived_at IS NULL AND services.archived_at IS NULL
 ORDER BY services.id;
+
+-- name: StartDatabaseMove :exec
+INSERT INTO database_moves (connection_id, service_id, moves_out) VALUES (?, ?, ?);
+
+-- name: SwitchDatabaseMove :exec
+UPDATE database_moves SET switching = TRUE WHERE connection_id = +?;
+
+-- name: EndDatabaseMove :exec
+DELETE FROM database_moves WHERE connection_id = +?;
+
+-- name: GetDatabaseMove :one
+SELECT * FROM database_moves WHERE connection_id = +?;
+
+-- name: ListDatabaseMoves :many
+-- What is on its way, with the environment whose data it is.
+SELECT sqlc.embed(database_moves), sqlc.embed(database_connections)
+FROM database_moves
+JOIN database_connections ON database_connections.id = database_moves.connection_id
+ORDER BY database_moves.connection_id;
