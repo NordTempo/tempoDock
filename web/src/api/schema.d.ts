@@ -3083,7 +3083,7 @@ export interface paths {
         };
         /**
          * The organization's environments
-         * @description The environments its projects can have; `previews` stands for the previews of pull requests. The servers new ones are created on are only for the organization's admins and platform operators. Scope: read.
+         * @description The environments its projects can have; `previews` stands for the previews of pull requests. The servers it runs on are only for the organization's admins and platform operators. Scope: read.
          */
         get: operations["list-org-environments"];
         put?: never;
@@ -3104,7 +3104,7 @@ export interface paths {
         get?: never;
         /**
          * Set where an environment runs
-         * @description Defines the environment, or changes which servers new ones are created on: `servers`, or `any_server`. Existing environments stay where they are. Scope: admin, unlimited.
+         * @description Defines the environment, or changes which servers it runs on: `servers`, or `any_server`. New ones are created there, and moves and drains take existing ones only there; until then those stay where they are. Scope: admin, unlimited.
          */
         put: operations["set-org-environment"];
         post?: never;
@@ -4177,7 +4177,7 @@ export interface paths {
         put?: never;
         /**
          * Move an environment to another server
-         * @description Checks everything first and refuses with the reason: the target accepts the environment's kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. over_memory skips the memory check, which keeps a fifth of the target's memory free, counting the most each service used in the past week, or its limit until it is a week old. Operators only, and the environment's lock applies.
+         * @description Checks everything first and refuses with the reason: the organization runs the environment on the target, which accepts its kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. over_memory skips the memory check, which keeps a fifth of the target's memory free, counting the most each service used in the past week, or its limit until it is a week old. Operators only, and the environment's lock applies.
          */
         post: operations["move-environment"];
         delete?: never;
@@ -6268,13 +6268,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Pin a project to a server
-         * @description Puts the project's environments of a kind on a server, before any exist. The server must accept the kind; it may be disabled for placement. Operators only.
-         */
-        put: operations["pin-placement"];
+        put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Unpin a project from a server
+         * @description Ends a pin of the project's environments of a kind to a server. New ones go where the organization runs them; what is on the server stays. Pins can no longer be made. Operators only.
+         */
+        delete: operations["unpin-placement"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7464,7 +7464,7 @@ export interface paths {
         put?: never;
         /**
          * Drain a server
-         * @description Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can take a kind off, go into maintenance or be removed. Each move copies volumes while their services run, then holds requests for a few seconds while the last changes copy and the target starts: nothing is lost and callers see a slow answer, not an error. The old server forwards what still reaches it. Targets come from placement unless targets names one per project. With dry_run the answer is the plan and its problems, and nothing changes; a plan with problems doesn't start. A move that fails leaves its environment where it was and pauses the drain. Progress is published as server_drain events. Operators only.
+         * @description Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can take a kind off, go into maintenance or be removed. Each move copies volumes while their services run, then holds requests for a few seconds while the last changes copy and the target starts: nothing is lost and callers see a slow answer, not an error. The old server forwards what still reaches it. Each goes to another server its organization runs it on, unless targets names which of those for an environment or a project. With dry_run the answer is the plan and its problems, and nothing changes; a plan with problems doesn't start. A move that fails leaves its environment where it was and pauses the drain. Progress is published as server_drain events. Operators only.
          */
         post: operations["drain-server"];
         delete?: never;
@@ -10921,6 +10921,7 @@ export interface components {
             org: string;
             problem?: string;
             project: string;
+            servers?: string[] | null;
             stateful: boolean;
             /** @enum {string} */
             status: "waiting" | "moving" | "moved" | "failed" | "skipped";
@@ -12422,7 +12423,7 @@ export interface components {
             used_by: string[] | null;
         };
         OrgEnvironment: {
-            /** @description New ones go to any server the organization may use */
+            /** @description It runs on any server the organization may use */
             any_server: boolean;
             /**
              * @description The kind a new one gets
@@ -12435,7 +12436,7 @@ export interface components {
              * @description Projects that have it now
              */
             projects: number;
-            /** @description Where new ones are created; only for the organization's admins and platform operators */
+            /** @description The servers it runs on; only for the organization's admins and platform operators */
             servers?: components["schemas"]["OrgServer"][] | null;
         };
         OrgFinding: {
@@ -12725,9 +12726,6 @@ export interface components {
             settings: components["schemas"]["SettingChange"][] | null;
             variables: components["schemas"]["VariableChange"][] | null;
             volumes: components["schemas"]["VolumeAddition"][] | null;
-        };
-        PinPlacementRequest: {
-            server: string;
         };
         Place: {
             city: string;
@@ -53746,7 +53744,7 @@ export interface operations {
             };
         };
     };
-    "pin-placement": {
+    "unpin-placement": {
         parameters: {
             query?: {
                 /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
@@ -53763,20 +53761,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PinPlacementRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Placement"];
-                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {

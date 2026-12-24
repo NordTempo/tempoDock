@@ -106,9 +106,7 @@ func TestServerLimitedToOrgs(t *testing.T) {
 	p.project("shop")
 	p.mustEnv("shop", "staging", "", "big")
 	p.project("pinned")
-	if _, err := p.c.PinPlacement(p.ctx, testSystem, "pinned", apitypes.KindNonProduction, "big"); err != nil {
-		t.Fatal(err)
-	}
+	p.pin("pinned", apitypes.KindNonProduction, "big")
 	other, err := createOrgTx(p.ctx, p.store.Queries, "other", "Other")
 	if err != nil {
 		t.Fatal(err)
@@ -144,10 +142,6 @@ func TestServerLimitedToOrgs(t *testing.T) {
 			_, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"blog", "production"}, apitypes.MoveEnvironmentRequest{To: "big"})
 			return err
 		}(),
-		"pinning there": func() error {
-			_, err := p.c.PinPlacement(p.ctx, testSystem, "blog", apitypes.KindNonProduction, "big")
-			return err
-		}(),
 	} {
 		if err == nil {
 			t.Errorf("%s worked on a server the org may not use", what)
@@ -172,6 +166,67 @@ func TestDrainSkipsServersTheOrgMayNotUse(t *testing.T) {
 		if err != nil || len(plan.Problems) != 1 {
 			t.Errorf("drain to %v: problems %v, %v; want one", to, plan.Problems, err)
 		}
+	}
+}
+
+// Moves and drains take an environment only to a server its org runs it
+// on: a drain picks another of those for each, near what else the project
+// runs, and a server named for one follows the same rule.
+func TestMovesFollowTheOrgsServers(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"old", true, true, 16},
+		poolServer{"prod", true, true, 16}, poolServer{"test", true, true, 16}, poolServer{"spare", true, true, 32})
+	p.runsOn("production", "old", "prod")
+	p.runsOn("staging", "old", "test", "spare")
+	p.runsOn("qa", "test")
+	p.runsOn("demo", "old")
+	p.project("shop")
+	if p.server("shop", "production") != "old" {
+		p.setServer("shop", "production", "old")
+	}
+	p.mustEnv("shop", "qa", "", "test")
+	p.mustEnv("shop", "staging", "", "test")
+	p.setServer("shop", "staging", "old")
+
+	plan := func(to ...apitypes.DrainTarget) map[string]apitypes.DrainItem {
+		t.Helper()
+		d, err := p.c.DrainServer(p.ctx, testSystem, "old", apitypes.DrainServerRequest{DryRun: true, Targets: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]apitypes.DrainItem{}
+		for _, it := range d.Items {
+			out[it.Environment] = it
+		}
+		return out
+	}
+	got := plan()
+	if it := got["production"]; it.To != "prod" || it.Problem != "" || !slices.Equal(it.Servers, []string{"prod"}) {
+		t.Errorf("production = %+v, want prod, its only other server", it)
+	}
+	if it := got["staging"]; it.To != "test" || it.Problem != "" || !slices.Equal(it.Servers, []string{"test", "spare"}) {
+		t.Errorf("staging = %+v, want test, where qa runs", it)
+	}
+	got = plan(apitypes.DrainTarget{Project: "shop/staging", To: "spare"}, apitypes.DrainTarget{Project: "shop", To: "prod"})
+	if got["staging"].To != "spare" || got["production"].To != "prod" || got["staging"].Problem+got["production"].Problem != "" {
+		t.Errorf("with servers named: %+v", got)
+	}
+	if it := plan(apitypes.DrainTarget{Project: "shop/production", To: "spare"})["production"]; !strings.Contains(it.Problem, "doesn't run production on server spare") {
+		t.Errorf("production to a server not its own: %+v", it)
+	}
+
+	p.mustEnv("shop", "demo", "", "old")
+	if it := plan()["demo"]; it.To != "" || !strings.Contains(it.Problem, "dock org environment set demo") {
+		t.Errorf("demo has no other server: %+v", it)
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "demo"}, apitypes.MoveEnvironmentRequest{To: "spare"}); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "doesn't run demo on server spare") {
+		t.Errorf("moved by hand to a server not its own: %v", err)
+	}
+	// Off the org's list, nothing says where it runs: as with any server.
+	if err := p.c.RemoveOrgEnvironment(p.ctx, testSystem, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if it := plan()["demo"]; it.To == "" || it.Problem != "" {
+		t.Errorf("demo off the list: %+v", it)
 	}
 }
 

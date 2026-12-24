@@ -346,6 +346,7 @@ function Waiting({ view }: { view: EnvironmentView }) {
             env={ref}
             server={e.server ?? ""}
             kind={e.kind}
+            preview={!!e.preview}
             operator={operator}
           />
         </Suspense>

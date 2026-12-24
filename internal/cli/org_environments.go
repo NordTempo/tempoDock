@@ -14,8 +14,9 @@ func newOrgEnvironmentCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "environment",
 		Short: "The organization's environments and the servers they run on",
-		Long: `The environments the organization's projects use, and the servers new ones
-are created on. Every organization has production, and previews for the
+		Long: `The environments the organization's projects use, and the servers they
+run on: where new ones are created, and where moves and drains may take
+them. Every organization has production, and previews for the
 previews of pull requests; both start on any server. Existing environments
 stay where they are when this changes.`,
 	})
@@ -47,8 +48,9 @@ stay where they are when this changes.`,
 	set := &cobra.Command{
 		Use:   "set <environment> --server <name> [--server <name>...] | --any-server",
 		Short: "Add an environment, or change the servers it runs on (admin)",
-		Long: `Add an environment to the organization, or change which servers new ones
-are created on. With several servers a new one goes where its project
+		Long: `Add an environment to the organization, or change which servers it
+runs on: where new ones are created, and where moves and drains may take
+the ones there are. With several servers a new one goes where its project
 already runs while a fifth of that server's memory is free, otherwise to
 the one using the smallest share of its memory. When none of them can take
 it, creating it is refused.`,

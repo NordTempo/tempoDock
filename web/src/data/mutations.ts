@@ -479,22 +479,13 @@ export function useRemoveServer() {
   );
 }
 
-/** Pins a project's environments of a kind to a server before any exist. */
-export const usePinPlacement = () =>
+/** Ends the pin of a project's environments of a kind to a server. */
+export const useUnpinPlacement = () =>
   useAction(
-    ({
-      project,
-      kind,
-      server,
-    }: {
-      project: string;
-      kind: EnvironmentKind;
-      server: string;
-    }) =>
-      body(
-        api.PUT("/api/v1/projects/{project}/placements/{kind}", {
-          params: { path: { project, kind } },
-          body: { server },
+    (path: { project: string; kind: EnvironmentKind }) =>
+      done(
+        api.DELETE("/api/v1/projects/{project}/placements/{kind}", {
+          params: { path },
         }),
       ),
     ({ project }) => [keys.placements(project), keys.servers, ["audit"]],

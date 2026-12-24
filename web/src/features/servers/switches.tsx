@@ -177,7 +177,7 @@ export function useServerSwitches(server: Server) {
                   <b className="font-mono font-medium">{name}</b>?{" "}
                   <span className="text-mut">
                     What is there stays, and its projects keep adding
-                    environments here. Admins can still pin projects to it.
+                    environments here.
                   </span>
                   {last && (
                     <span className="mt-2 block text-warn-text">

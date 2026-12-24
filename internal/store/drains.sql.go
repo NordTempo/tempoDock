@@ -139,6 +139,20 @@ func (q *Queries) DeleteIdlePathForwards(ctx context.Context, serverID int64) (i
 	return result.RowsAffected()
 }
 
+const deleteServerDrainItem = `-- name: DeleteServerDrainItem :exec
+DELETE FROM server_drain_items WHERE drain_id = +? AND environment_id = +?
+`
+
+type DeleteServerDrainItemParams struct {
+	DrainID       int64
+	EnvironmentID int64
+}
+
+func (q *Queries) DeleteServerDrainItem(ctx context.Context, arg DeleteServerDrainItemParams) error {
+	_, err := q.db.ExecContext(ctx, deleteServerDrainItem, arg.DrainID, arg.EnvironmentID)
+	return err
+}
+
 const deleteServerDrainItems = `-- name: DeleteServerDrainItems :exec
 
 DELETE FROM server_drain_items
@@ -274,7 +288,7 @@ func (q *Queries) GetServerDrain(ctx context.Context, id int64) (ServerDrain, er
 }
 
 const listDrainableEnvironments = `-- name: ListDrainableEnvironments :many
-SELECT environments.id, environments.name, environments.kind, environments.project_id,
+SELECT environments.id, environments.name, environments.kind, environments.preview, environments.project_id,
        projects.name AS project_name, projects.org_id, orgs.slug AS org_slug
 FROM environments
 JOIN projects ON projects.id = environments.project_id
@@ -287,6 +301,7 @@ type ListDrainableEnvironmentsRow struct {
 	ID          int64
 	Name        string
 	Kind        string
+	Preview     bool
 	ProjectID   int64
 	ProjectName string
 	OrgID       int64
@@ -308,6 +323,7 @@ func (q *Queries) ListDrainableEnvironments(ctx context.Context, serverID int64)
 			&i.ID,
 			&i.Name,
 			&i.Kind,
+			&i.Preview,
 			&i.ProjectID,
 			&i.ProjectName,
 			&i.OrgID,

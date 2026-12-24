@@ -35,10 +35,12 @@ is lost, and callers see a slow answer rather than an error. The old
 server forwards what still reaches it (DNS caches, records Dock doesn't
 manage) for as long as it is there.
 
-Targets come from placement: for each project and kind, the online server
-that accepts the kind, uses the smallest share of its memory and keeps a
-fifth of it free with the environment. --to <project>=<server>
-picks one. The plan is shown first and checked like a move (memory, disk,
+Each environment goes to another server its organization runs it on (dock
+org environment list): one that is online, accepts its kind and keeps a
+fifth of its memory free with it. Of several it takes one the project
+already runs on, or else the one using the smallest share of its memory.
+--to <project>/<environment>=<server> picks one of them, and
+--to <project>=<server> does for all of the project's. The plan is shown first and checked like a move (memory, disk,
 images, tunnels); a plan with problems doesn't start. --dry-run only shows
 it.
 
@@ -46,7 +48,7 @@ A move that fails leaves its environment where it was and pauses the
 drain: --resume tries it again, --resume --skip leaves it and goes on.
 --cancel stops after the move that runs.`,
 		Example: `  dock server drain homelab --kind non-production
-  dock server drain hetzner-1 --to shop=hetzner-2 --yes
+  dock server drain hetzner-1 --to shop/staging=hetzner-2 --yes
   dock server drain hetzner-1 --status`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -89,7 +91,7 @@ drain: --resume tries it again, --resume --skip leaves it and goes on.
 			for _, t := range targets {
 				project, to, ok := strings.Cut(t, "=")
 				if !ok || project == "" || to == "" {
-					return usageError(fmt.Sprintf("--to %q isn't <project>=<server>", t), "For example --to shop=hetzner-2.")
+					return usageError(fmt.Sprintf("--to %q isn't <project>/<environment>=<server> or <project>=<server>", t), "For example --to shop/staging=hetzner-2.")
 				}
 				req.Targets = append(req.Targets, apitypes.DrainTarget{Project: project, To: to})
 			}
@@ -103,7 +105,7 @@ drain: --resume tries it again, --resume --skip leaves it and goes on.
 				}
 				if len(plan.Problems) > 0 {
 					return &output.Error{Exit: output.ExitError, Message: fmt.Sprintf("server %s can't drain as planned", args[0]),
-						Hint: "Fix the problems above, or pick other targets with --to <project>=<server>."}
+						Hint: "Fix the problems above, or pick other servers with --to <project>/<environment>=<server>."}
 				}
 				return nil
 			}
@@ -127,7 +129,7 @@ drain: --resume tries it again, --resume --skip leaves it and goes on.
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "drain only production or non-production environments")
-	cmd.Flags().StringArrayVar(&targets, "to", nil, "send a project's environments to a server: <project>=<server> (repeatable)")
+	cmd.Flags().StringArrayVar(&targets, "to", nil, "send an environment to a server: <project>/<environment>=<server>, or <project>=<server> for all of the project's (repeatable)")
 	cmd.Flags().IntVar(&hold, "max-hold", 0, "longest each move may hold requests, in seconds (default 30)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the plan and its problems, change nothing")
 	cmd.Flags().BoolVar(&status, "status", false, "show the running or latest drain and the server's forwards")

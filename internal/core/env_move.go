@@ -379,7 +379,7 @@ func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Se
 	if to.ID == from.ID {
 		return nil, nil, nil, invalid("%s is on server %s already", es, to.Name)
 	}
-	if err := canRunOn(ctx, c.store.Queries, es.project.OrgID, to, apitypes.EnvironmentKind(es.env.Kind)); err != nil {
+	if err := mayMoveTo(ctx, c.store.Queries, es, to); err != nil {
 		return nil, nil, nil, err
 	}
 	src, dst := c.connected(from.ID), c.connected(to.ID)
@@ -1293,16 +1293,16 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 		if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
 			return err
 		}
-		pinned := false
-		if pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind}); err == nil {
-			pinned = pl.Pinned
-		} else if !store.IsNotFound(err) {
+		// New ones of its kind follow it, but for a pin to another server.
+		pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind})
+		if err != nil && !store.IsNotFound(err) {
 			return err
 		}
-		if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID, Pinned: pinned}); err != nil {
-			return err
+		if !pl.Pinned || pl.ServerID == m.FromServerID {
+			if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID}); err != nil {
+				return err
+			}
 		}
-		var err error
 		if retargeted, err = q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
 			return err
 		}

@@ -24,15 +24,15 @@ func registerOrgEnvironments(s *Server, a huma.API) {
 		OperationID: "list-org-environments", Method: http.MethodGet, Path: envs,
 		Summary: "The organization's environments", Tags: tags,
 		Description: "The environments its projects can have; `previews` stands for the previews of pull requests. " +
-			"The servers new ones are created on are only for the organization's admins and platform operators. Scope: read.",
+			"The servers it runs on are only for the organization's admins and platform operators. Scope: read.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.OrgEnvironment], error) {
 		return reply(s.core.ListOrgEnvironments(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "set-org-environment", Method: http.MethodPut, Path: envs + "/{name}",
 		Summary: "Set where an environment runs", Tags: tags,
-		Description: "Defines the environment, or changes which servers new ones are created on: `servers`, or `any_server`. " +
-			"Existing environments stay where they are. Scope: admin, unlimited.",
+		Description: "Defines the environment, or changes which servers it runs on: `servers`, or `any_server`. " +
+			"New ones are created there, and moves and drains take existing ones only there; until then those stay where they are. Scope: admin, unlimited.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		OrgEnvironmentPath
 		Body apitypes.SetOrgEnvironmentRequest

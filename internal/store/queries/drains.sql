@@ -36,6 +36,9 @@ UPDATE server_drains SET status = ?, error = ?, finished_at = ? WHERE id = +?;
 -- name: SetServerDrainItem :exec
 UPDATE server_drain_items SET status = ?, move_id = ?, error = ? WHERE drain_id = +? AND environment_id = +?;
 
+-- name: DeleteServerDrainItem :exec
+DELETE FROM server_drain_items WHERE drain_id = +? AND environment_id = +?;
+
 -- name: SetServerDrainItemTarget :exec
 UPDATE server_drain_items SET to_server_id = ? WHERE drain_id = +? AND environment_id = +?;
 
@@ -145,7 +148,7 @@ DELETE FROM volume_snapshots WHERE server_id = +?;
 -- name: ListDrainableEnvironments :many
 -- The environments on a server a drain moves, with their project and
 -- org, in the order it moves them: by org, project, kind and name.
-SELECT environments.id, environments.name, environments.kind, environments.project_id,
+SELECT environments.id, environments.name, environments.kind, environments.preview, environments.project_id,
        projects.name AS project_name, projects.org_id, orgs.slug AS org_slug
 FROM environments
 JOIN projects ON projects.id = environments.project_id

@@ -380,53 +380,65 @@ func TestOfflineServerHasNoUsage(t *testing.T) {
 	}
 }
 
-func TestPinPlacement(t *testing.T) {
-	p := newPool(t,
-		poolServer{"cp", true, true, 8},
-		poolServer{"big", true, false, 64},
-		poolServer{"lab", false, true, 16},
-	)
-	p.project("shop") // production lands on big
-	if got := p.server("shop", "production"); got != "big" {
-		t.Fatalf("shop/production on %s", got)
+// setServer says an environment is on a server, without moving it.
+func (p *pool) setServer(project, env, server string) {
+	p.t.Helper()
+	es, err := p.c.loadEnv(p.ctx, 1, EnvRef{project, env})
+	if err != nil {
+		p.t.Fatal(err)
 	}
+	if _, err := p.store.DB.ExecContext(p.ctx, "UPDATE environments SET server_id = ? WHERE id = ?", p.ids[server], es.env.ID); err != nil {
+		p.t.Fatal(err)
+	}
+}
 
-	// Pin before the first non-production environment: it goes to the
-	// pinned server, even one disabled for placement.
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
-		t.Fatal(err)
+// pin puts a pin from before organizations said where environments run.
+func (p *pool) pin(project string, kind apitypes.EnvironmentKind, server string) {
+	p.t.Helper()
+	pr, err := p.c.loadProject(p.ctx, 1, project)
+	if err != nil {
+		p.t.Fatal(err)
 	}
-	pl, err := p.c.PinPlacement(p.ctx, testSystem, "shop", apitypes.KindNonProduction, "lab")
-	if err != nil || !pl.Pinned || pl.Server != "lab" {
-		t.Fatalf("pin = %+v, %v", pl, err)
+	if err := p.store.UpsertPlacement(p.ctx, store.UpsertPlacementParams{ProjectID: pr.ID, Kind: string(kind), ServerID: p.ids[server], Pinned: true}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// An old pin still says where a kind's new environments go, until an
+// operator ends it. What it put there stays.
+func TestUnpinPlacement(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"lab", false, true, 16})
+	cp := p.ids2name("cp")
+	p.runsOn("staging", cp)
+	for _, project := range []string{"shop", "blog"} {
+		p.project(project)
+		p.pin(project, apitypes.KindNonProduction, "lab")
 	}
 	p.mustEnv("shop", "staging", "", "lab")
 
-	cases := []struct {
-		name   string
-		actor  Actor
-		kind   apitypes.EnvironmentKind
-		server string
-		code   apitypes.ErrorCode
-	}{
-		{"server doesn't accept non-production", testSystem, apitypes.KindNonProduction, "big", apitypes.CodeValidation},
-		{"server doesn't accept production", testSystem, apitypes.KindProduction, "lab", apitypes.CodeValidation},
-		{"production already placed", testSystem, apitypes.KindProduction, p.ids2name("cp"), apitypes.CodeConflict},
-		{"unknown server", testSystem, apitypes.KindProduction, "nope", apitypes.CodeNotFound},
-		{"deploy scope", Actor{Kind: "token", OrgID: 1, Name: "ci", Scope: apitypes.ScopeDeploy}, apitypes.KindProduction, "big", apitypes.CodeForbidden},
-		{"limited admin", Actor{Kind: "token", OrgID: 1, Name: "ops", Scope: apitypes.ScopeAdmin, ProjectID: 1, ProjectName: "shop"}, apitypes.KindProduction, "big", apitypes.CodeForbidden},
+	admin := p.token(testSystem, apitypes.CreateTokenRequest{Name: "admin", Scope: apitypes.ScopeAdmin})
+	if err := p.c.UnpinPlacement(p.ctx, admin, "shop", apitypes.KindNonProduction); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("a non-operator unpinned: %v", err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := p.c.PinPlacement(p.ctx, tc.actor, "shop", tc.kind, tc.server); CodeOf(err) != tc.code {
-				t.Fatalf("err = %v (%s), want %s", err, CodeOf(err), tc.code)
-			}
-		})
+	for _, project := range []string{"shop", "blog"} {
+		if err := p.c.UnpinPlacement(p.ctx, testSystem, project, apitypes.KindNonProduction); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Re-pinning to where the environments already are is a no-op.
-	if _, err := p.c.PinPlacement(p.ctx, testSystem, "shop", apitypes.KindNonProduction, "lab"); err != nil {
+	if err := p.c.UnpinPlacement(p.ctx, testSystem, "shop", apitypes.KindNonProduction); CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("unpinned twice: %v", err)
+	}
+	if got := p.server("shop", "staging"); got != "lab" {
+		t.Errorf("shop/staging moved to %s", got)
+	}
+	p.mustEnv("blog", "staging", "", cp)
+	p.runsOn("dev")
+	p.project("wiki")
+	p.pin("wiki", apitypes.KindNonProduction, "lab")
+	if err := p.c.UnpinPlacement(p.ctx, testSystem, "wiki", apitypes.KindNonProduction); err != nil {
 		t.Fatal(err)
 	}
+	p.mustEnv("wiki", "dev", "", cp) // the pin left nothing behind
 }
 
 // ids2name returns the server's real name (the local one is named after

@@ -1,9 +1,14 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServers } from "../../data/queries";
 import type { EnvironmentKind, EnvRef, Server } from "../../data/types";
+import { useOrg } from "../../shell/location";
 import { clockSec, elapsed, size } from "../../ui/format";
 import { Act, actorLabel, Confirm, Panel } from "../../ui/kit";
 import { kindLabel } from "../../ui/status";
+import { orgQueries } from "../org/data";
+import { previews } from "../org/RunsOn";
 import {
   type EnvironmentMove,
   heldFor,
@@ -26,11 +31,13 @@ export default function MovePanel({
   env,
   server,
   kind,
+  preview = false,
   operator,
 }: {
   env: EnvRef;
   server: string;
   kind: EnvironmentKind;
+  preview?: boolean;
   operator: boolean;
 }) {
   const move = useMove(env);
@@ -41,6 +48,7 @@ export default function MovePanel({
           env={env}
           server={server}
           kind={kind}
+          runsAs={preview ? previews : env.environment}
           running={moveRunning(move)}
         />
       )}
@@ -64,16 +72,27 @@ function ServerRow({
   env,
   server,
   kind,
+  runsAs,
   running,
 }: {
   env: EnvRef;
   server: string;
   kind: EnvironmentKind;
+  runsAs: string;
   running: boolean;
 }) {
-  const servers = useServers().filter(
-    (s) => s.name !== server && s.status !== "revoked",
+  const runs = useSuspenseQuery(orgQueries.environments()).data.find(
+    (e) => e.name === runsAs,
   );
+  const servers = useServers().filter(
+    (s) =>
+      s.name !== server &&
+      s.status !== "revoked" &&
+      (!runs ||
+        runs.any_server ||
+        runs.servers?.some((r) => r.name === s.name)),
+  );
+  const org = useOrg();
   const move = useMoveEnvironment();
   const [to, setTo] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -84,7 +103,19 @@ function ServerRow({
         <span className="w-14 text-mut">Server</span>
         <span className="font-mono">{server}</span>
         {servers.length === 0 ? (
-          <span className="text-mut">No other server to move to.</span>
+          <span className="text-mut">
+            No other server to move to.
+            {runs && !runs.any_server && (
+              <>
+                {" "}
+                The{" "}
+                <Link to="/$org/settings/environments" params={{ org }}>
+                  organization's environments
+                </Link>{" "}
+                say where {runsAs} runs.
+              </>
+            )}
+          </span>
         ) : (
           <>
             <span className="text-faint" aria-hidden>

@@ -217,9 +217,12 @@ public address; Caddy routes only that path to a loopback listener.
   projects. What it uses is the most it used in the past week, with
   services younger than that counted by their limit (`weighServers`). Later
   ones go elsewhere once less than a fifth of its memory is free and
-  another server has more. Operators can **pin** a kind to a server before
-  anything is placed. No eligible server: the environment isn't created and
+  another server has more. Pins from before organizations
+  said where environments run hold until an operator ends them. No eligible server: the environment isn't created and
   the error names the servers that accept the kind and why they're out.
+- An organization can name the servers an environment runs on. New ones,
+  moves and drains then use only those (`environmentRunsOn`), and accepting
+  the kind is still required.
 - Core reaches a server through `runtimeFor(server)`: the local runtime for
   the control plane's own server, the node link for others; calls to a
   server that isn't connected fail with `server_offline` (503).

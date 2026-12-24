@@ -25,8 +25,8 @@ func newEnvironmentMoveCmd(g *globals) *cobra.Command {
 		Use:   "move [<environment>] --to <server> [--detach] [--yes] | --status",
 		Short: "Move an environment to another server",
 		Long: `Move an environment, with its services, volumes' data and domains, to
-another server. Everything is checked first (the server accepts the
-environment's kind, both servers are online, memory, disk, images and
+another server. Everything is checked first (the organization runs the
+environment on that server, the server accepts its kind, both servers are online, memory, disk, images and
 Cloudflare tunnels) and a move that can't work is refused before anything
 changes.
 

@@ -88,6 +88,15 @@ FROM project_placements JOIN projects ON projects.id = project_placements.projec
 WHERE project_placements.server_id = +? AND projects.archived_at IS NULL
 ORDER BY projects.name, project_placements.kind;
 
+-- UnpinPlacement leaves the pinned placement of a kind the project has
+-- environments of as one Dock chose; DropUnusedPin drops one it has none of.
+-- name: UnpinPlacement :execrows
+UPDATE project_placements SET pinned = 0 WHERE project_id = +? AND kind = +? AND pinned = 1;
+
+-- name: DropUnusedPin :execrows
+DELETE FROM project_placements WHERE project_placements.project_id = +sqlc.arg(project_id) AND project_placements.kind = +sqlc.arg(kind) AND pinned = 1
+  AND NOT EXISTS (SELECT 1 FROM environments e WHERE e.project_id = +sqlc.arg(project_id) AND e.kind = +sqlc.arg(kind));
+
 -- name: UpsertPlacement :exec
 INSERT INTO project_placements (project_id, kind, server_id, pinned) VALUES (?, ?, ?, ?)
 ON CONFLICT (project_id, kind) DO UPDATE SET server_id = excluded.server_id, pinned = excluded.pinned;

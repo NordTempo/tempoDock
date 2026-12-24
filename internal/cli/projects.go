@@ -53,7 +53,7 @@ func newProjectCmd(g *globals) *cobra.Command {
 		newProjectArchiveCmd(g),
 		newProjectDeleteCmd(g),
 		newProjectRenameCmd(g),
-		newProjectPinCmd(g),
+		newProjectUnpinCmd(g),
 		newProjectExportCmd(g),
 		newProjectCreateCmd(g),
 	)

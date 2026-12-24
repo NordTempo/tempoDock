@@ -6688,25 +6688,22 @@
     }
    }
   },
-  "project pin": {
+  "project rename": {
+   "args": [
+    2
+   ]
+  },
+  "project unpin": {
    "args": [
     1
    ],
    "flags": {
     "kind": {
      "type": "string"
-    },
-    "server": {
-     "type": "string"
     }
    },
    "examples": [
-    "dock project pin shop --kind production --server vps-2"
-   ]
-  },
-  "project rename": {
-   "args": [
-    2
+    "dock project unpin shop --kind production"
    ]
   },
   "queue": {
@@ -7520,7 +7517,7 @@
    },
    "examples": [
     "dock server drain homelab --kind non-production",
-    "dock server drain hetzner-1 --to shop=hetzner-2 --yes",
+    "dock server drain hetzner-1 --to shop/staging=hetzner-2 --yes",
     "dock server drain hetzner-1 --status"
    ]
   },

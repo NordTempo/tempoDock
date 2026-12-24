@@ -218,6 +218,7 @@ func TestMoveWaitsForEnvironmentDelete(t *testing.T) {
 func TestMoveEnvironment(t *testing.T) {
 	p, lab, db, web, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
+	p.pin("shop", apitypes.KindNonProduction, "homelab")
 	m, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +238,8 @@ func TestMoveEnvironment(t *testing.T) {
 		t.Errorf("notes = %q", notes)
 	}
 	assertMoved(t, p, lab, db, web, data)
-	// Its next environment of the kind goes where it went.
+	// Its next environment of the kind goes where it went, and the pin to
+	// the old server ended.
 	if pl, err := p.c.ListPlacements(p.ctx, testSystem, "shop"); err != nil || !slices.Contains(pl, apitypes.Placement{Kind: apitypes.KindNonProduction, Server: p.ids2name("cp")}) {
 		t.Errorf("placements = %+v, %v", pl, err)
 	}

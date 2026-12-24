@@ -67,8 +67,9 @@ https://shop.example.com is live.
 
 - Every environment shows its server's status; operators see all servers
   in the console (`dock server list`).
-- Placement is automatic. An operator can pin a project's environments of
-  one kind to a server, and move an environment later without downtime.
+- An organization says which servers each of its environments runs on, and
+  Dock picks among them. An operator can move an environment to another of
+  them later without downtime.
 
 ## Shared
 

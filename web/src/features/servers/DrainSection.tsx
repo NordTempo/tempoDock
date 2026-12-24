@@ -198,12 +198,14 @@ function Planner({ detail }: { detail: ServerDetail }) {
                   <PlanRow
                     key={`${it.org}/${it.project}/${it.environment}`}
                     item={it}
-                    servers={servers}
+                    servers={servers.filter((s) =>
+                      it.servers?.includes(s.name),
+                    )}
                     disabled={plan.isPending}
                     onTarget={(to) =>
                       replan(kind, {
                         ...targets,
-                        [`${it.org}/${it.project}`]: to,
+                        [`${it.org}/${it.project}/${it.environment}`]: to,
                       })
                     }
                   />
@@ -308,7 +310,9 @@ function PlanRow({
           disabled={disabled}
           onChange={(e) => onTarget(e.target.value)}
         >
-          {!it.to && <option value="">none</option>}
+          {!servers.some((s) => s.name === it.to) && (
+            <option value={it.to}>{it.to || "none"}</option>
+          )}
           {servers.map((s) => {
             const why = unfit(s, it.kind);
             return (
