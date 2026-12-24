@@ -171,6 +171,18 @@ func TestApplyPaths(t *testing.T) {
 			t.Errorf("a path another project has: %v, manual %v, want %v, %v", lines(plan.Changes), lines(plan.Manual), manual, err)
 		}
 	}
+	plan, err = h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: strings.Replace(file("", docs), "domains = [{ hostname = \"shop.example.com\" }]", "", 1), Prune: true})
+	if err != nil || !slices.Contains(lines(plan.Changes), "production web domain remove shop.example.com/api") {
+		t.Errorf("a removed domain doesn't name another project's path: %v, %v", lines(plan.Changes), err)
+	}
+	if err := h.c.RemovePath(h.ctx, testSystem, site, pathHost, "/api"); err != nil {
+		t.Fatal(err)
+	}
+	stage(file(v1, docs))
+	h.setPath(site, "/api")
+	if out, err := h.c.ApplyChanges(h.ctx, testSystem, EnvRef{"shop", "production"}); err != nil || len(out.Failed) != 1 {
+		t.Errorf("a staged path took another project's: %+v, %v", out, err)
+	}
 	if _, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file(v1, v1)}); err == nil || !strings.Contains(err.Error(), "goes to two services") {
 		t.Errorf("a path on two services: %v", err)
 	}

@@ -292,13 +292,22 @@ func TestPathToAnotherProject(t *testing.T) {
 	if _, err := h.c.SetPath(h.ctx, blogger, site, req); CodeOf(err) != apitypes.CodeNotFound || strings.Contains(err.Error(), "shop/") {
 		t.Errorf("a path on a domain of a project one can't see: %v", err)
 	}
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "www.example.com", RedirectTo: pathHost}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPath(h.ctx, blogger, site, apitypes.SetPathRequest{Hostname: "www.example.com", Path: "/blog"}); CodeOf(err) != apitypes.CodeNotFound || strings.Contains(err.Error(), pathHost) {
+		t.Errorf("a path on a redirect of a project one can't see: %v", err)
+	}
+	if err := h.c.RemovePath(h.ctx, blogger, site, pathHost, "/blog"); err == nil || !strings.Contains(err.Error(), "is not a domain in Dock") {
+		t.Errorf("removing a path of a project one can't see: %v", err)
+	}
 	if _, err := h.c.SetPath(h.ctx, shopper, site, req); err == nil {
 		t.Error("a path to a project one can't deploy to was added")
 	}
 	if _, err := h.c.LockEnvironment(h.ctx, testSystem, web.Env(), apitypes.LockEnvironmentRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.c.SetPath(h.ctx, both, site, req); CodeOf(err) != apitypes.CodeEnvironmentLocked {
+	if _, err := h.c.SetPath(h.ctx, both, site, req); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("a path on a domain of a locked environment: %v", err)
 	}
 	if _, err := h.c.UnlockEnvironment(h.ctx, testSystem, web.Env(), apitypes.UnlockEnvironmentRequest{}); err != nil {
@@ -384,11 +393,62 @@ func TestPathToAnotherProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if ch, err := h.c.SetPath(h.ctx, shopper, api, apitypes.SetPathRequest{Hostname: pathHost, Path: "/blog", Move: true}); err != nil || ch.Path.Service != "api" {
+		t.Errorf("the domain's project taking it back: %+v, %v", ch, err)
+	}
+	if as, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Project: "blog", Action: "domain.path_remove"}); err != nil || len(as) == 0 || !strings.Contains(as[0].Summary, "lost shop.example.com/blog") {
+		t.Errorf("the blog hears nothing of it: %+v, %v", as, err)
+	}
+	if err := h.c.RemovePath(h.ctx, shopper, api, pathHost, "/blog"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetPath(h.ctx, both, site, req); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.c.RemoveDomain(h.ctx, shopper, web, pathHost); err != nil {
 		t.Fatal(err)
 	}
 	if ps, err := h.c.ListPaths(h.ctx, both, site); err != nil || len(ps) != 0 {
 		t.Errorf("site still has %+v, %v", ps, err)
+	}
+}
+
+// Deleting either project ends the path: the domain's service gets its
+// requests again, or the other's checks on it go.
+func TestDeletingAProjectEndsItsPaths(t *testing.T) {
+	for _, gone := range []string{"blog", "shop"} {
+		h, web, _ := shopPaths(t)
+		site := ServiceRef{"blog", "production", "site"}
+		if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.c.CreateService(h.ctx, testSystem, site.Env(), apitypes.CreateServiceRequest{Name: "site", Image: "app:1", Port: 8080}); err != nil {
+			t.Fatal(err)
+		}
+		h.deploy(site, "app:1")
+		h.setPath(site, "/blog")
+		if _, err := h.c.AddUptimeCheck(h.ctx, testSystem, site, apitypes.AddUptimeCheckRequest{URL: "https://" + pathHost + "/blog/"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.c.ArchiveProject(h.ctx, testSystem, gone); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.c.DeleteProject(h.ctx, testSystem, gone, apitypes.DeleteProjectRequest{Confirm: gone}); err != nil {
+			t.Fatal(err)
+		}
+		if r, ok := pathRoute(h.rt.Routes(), "/blog"); ok {
+			t.Errorf("%s is deleted and /blog is still %+v", gone, r)
+		}
+		left := web
+		if gone == "shop" {
+			left = site
+			if cs, err := h.c.ListUptimeChecks(h.ctx, testSystem, site); err != nil || len(cs) != 0 {
+				t.Errorf("site still checks %+v, %v", cs, err)
+			}
+		}
+		if as, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Project: left.Project, Action: "domain.path_remove"}); err != nil || len(as) != 1 {
+			t.Errorf("%s hears nothing of it: %+v, %v", left.Project, as, err)
+		}
 	}
 }
 

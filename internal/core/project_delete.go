@@ -93,9 +93,14 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	if err != nil {
 		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading its tokens and grants", err, leftRemoved)
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, p.ID)
+	if err != nil {
+		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading its paths", err, leftRemoved)
+	}
 	if err := c.deleteProjectRows(ctx, p, d); err != nil {
 		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "deleting its rows", err, leftRemoved)
 	}
+	c.endedPaths(ctx, a, paths, d)
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	c.tellPreviewsDeleted(p, previews)

@@ -143,6 +143,8 @@ dock domain add shop.example.com/blog -s site -p blog -e production
 ```
 
 - Both environments are on the same server, and you can deploy in both.
+  Where the domain's environment asks for approval, someone who approves
+  there adds the path: an access request covers one environment.
   An environment with such a path can't move to another server until the
   path is removed.
 - Someone who can't see the other project sees that the path goes to
@@ -152,8 +154,8 @@ dock domain add shop.example.com/blog -s site -p blog -e production
   removes the path from `blog` too.
 - Previews and project files leave it out.
 
-In the UI, **Add path** lists the services of other projects on the same
-server under their project's name.
+In the UI, **Add path** also lists the services of other projects where you
+can deploy, under their project's name.
 
 ## Rules
 

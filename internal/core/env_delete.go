@@ -134,9 +134,14 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its tokens and grants", err, leftArchived+"; "+leftRemoved)
 	}
+	paths, err := c.store.ListProjectDomainPaths(ctx, p.ID)
+	if err != nil {
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its paths", err, leftArchived+"; "+leftRemoved)
+	}
 	if err := c.deleteEnvironmentRows(ctx, es, d); err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "deleting its rows", err, leftArchived+"; "+leftRemoved)
 	}
+	c.endedPaths(ctx, a, paths, d)
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	for _, s := range d.svcs {

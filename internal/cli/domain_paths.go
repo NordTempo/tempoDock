@@ -69,7 +69,11 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 		case !p.Running:
 			g.io.Warnf("%s isn't running, so %s answers 503 until it is.", p.Service, p.URL)
 		case p.DomainStatus != apitypes.DomainActive:
-			g.io.Warnf("%s isn't live yet (%s). See `dock domain list -s %s`.", p.Hostname, strings.ReplaceAll(string(p.DomainStatus), "_", " "), p.DomainService)
+			where := p.DomainService
+			if p.OtherProject {
+				where += " -p " + p.DomainProject + " -e " + p.DomainEnvironment
+			}
+			g.io.Warnf("%s isn't live yet (%s). See `dock domain list -s %s`.", p.Hostname, strings.ReplaceAll(string(p.DomainStatus), "_", " "), where)
 		default:
 			_, err := fmt.Fprintf(g.io.Out, "%s is live.\n", p.URL)
 			return err
@@ -81,7 +85,7 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 // pathWords is what a path does, for `domain list`: "goes to api".
 func pathWords(words string, p apitypes.DomainPath) string {
 	if !p.Running {
-		words += " (" + p.Service + " isn't running)"
+		words += " (not running)"
 	}
 	return words
 }

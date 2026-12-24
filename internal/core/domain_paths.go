@@ -125,8 +125,17 @@ func pathPlace(a Actor, r store.ListProjectDomainPathsRow, project int64) string
 // refused, unless req.Move takes it from that one. A service that never
 // had a published port is deployed again to get one.
 func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPathRequest) (apitypes.PathChange, error) {
+	return c.sendPath(ctx, a, ref, req, req.Move)
+}
+
+// sendPath is SetPath; takeOther says whether req.Move also takes the path
+// from another project, which staged changes don't.
+func (c *Core) sendPath(ctx context.Context, a Actor, ref ServiceRef, req apitypes.SetPathRequest, takeOther bool) (apitypes.PathChange, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "adding a domain")
-	if err != nil {
+	// The domain's project is asked first: an approval here is no use when
+	// it says no.
+	asks, waits := errors.AsType[*LockedError](err)
+	if err != nil && !waits {
 		return apitypes.PathChange{}, err
 	}
 	if ss.svc.ArchivedAt != nil {
@@ -138,10 +147,13 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	}
 	owner, d, err := c.pathDomain(ctx, ss, req.Hostname)
 	if err == nil {
-		err = c.pathAllowed(a, ss, owner, d.Hostname)
+		err = c.pathAllowed(a, ss, owner, d)
 	}
 	if err != nil {
 		return apitypes.PathChange{}, err
+	}
+	if waits {
+		return apitypes.PathChange{}, asks
 	}
 	forwards, err := c.store.ListServiceForwards(ctx, owner.svc.ID)
 	if err != nil {
@@ -156,7 +168,7 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		}
 	}
 	var from string
-	var left int64
+	var left, lost int64
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		if owner.project.ID != ss.project.ID {
 			if err := pathsStay(ctx, q, ss.envScope, owner.envScope); err != nil {
@@ -182,10 +194,10 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 			if exists = true; r.ServiceID == ss.svc.ID {
 				continue
 			}
-			if !req.Move {
+			if !req.Move || !takeOther && r.ProjectID != ss.project.ID {
 				return errf(apitypes.CodeHostnameTaken, "%s%s goes to %s already; move it to %s (--move), or use another path", d.Hostname, path, pathPlace(a, r, ss.project.ID), ss.svc.Name)
 			}
-			from = pathPlace(Actor{}, r, ss.project.ID)
+			from, lost = pathPlace(Actor{}, r, ss.project.ID), r.ServiceID
 		}
 		if n >= maxDomainPaths && !exists {
 			return conflict("%s has %d paths already, the most it may have", d.Hostname, maxDomainPaths)
@@ -206,6 +218,11 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if owner.project.ID != ss.project.ID {
 		c.audit(ctx, a, "domain.path", &owner.project, &owner.env, owner.String(), fmt.Sprintf("sent %s%s to a service in another project", d.Hostname, path))
 	}
+	if lost != 0 {
+		if loser, err := c.scopeOf(ctx, lost); err == nil && loser.project.ID != ss.project.ID && loser.project.ID != owner.project.ID {
+			c.audit(ctx, a, "domain.path_remove", &loser.project, &loser.env, loser.String(), fmt.Sprintf("lost %s%s to a service in another project", d.Hostname, path))
+		}
+	}
 	for _, f := range forwards {
 		c.ensureForwards(ctx, f.ServerID)
 	}
@@ -225,24 +242,25 @@ func (c *Core) SetPath(ctx context.Context, a Actor, ref ServiceRef, req apitype
 // pathAllowed says whether a path of owner's domain may go to ss: within
 // one environment, or to another project on the same server by someone
 // who can deploy in both.
-func (c *Core) pathAllowed(a Actor, ss, owner svcScope, hostname string) error {
-	if owner.env.ID == ss.env.ID {
+func (c *Core) pathAllowed(a Actor, ss, owner svcScope, d store.Domain) error {
+	switch {
+	case owner.project.ID != ss.project.ID && !a.canSee(owner.project.OrgID, owner.project.ID, owner.env.ID):
+		return noSuchDomain(d.Hostname)
+	case d.RedirectTo != "":
+		return invalid("%s redirects to %s, so it has no paths; add the path to %s", d.Hostname, d.RedirectTo, d.RedirectTo)
+	case owner.env.ID == ss.env.ID:
 		return nil
+	case owner.project.ID == ss.project.ID:
+		return invalid("%s isn't a domain of %s; a path goes to a service in the environment of its domain, or in another project", d.Hostname, ss.envScope)
 	}
-	if owner.project.ID == ss.project.ID {
-		return invalid("%s isn't a domain of %s; a path goes to a service in the environment of its domain, or in another project", hostname, ss.envScope)
+	a.ExpectedProjectID, a.checkOnly, a.askFirst = 0, false, false
+	err := a.checkEnv(apitypes.ScopeDeploy, "adding a domain", owner.project, owner.env)
+	if _, ok := errors.AsType[*LockedError](err); ok {
+		// A request is for one environment, and those who decide it there
+		// may not see the other project.
+		return errf(apitypes.CodeForbidden, "%s needs an approval of its own for this, and a request covers one environment: someone who may approve there adds the path, or unlocks it for a while (`dock env unlock`)", owner.envScope)
 	}
-	if !a.canSee(owner.project.OrgID, owner.project.ID, owner.env.ID) {
-		return noSuchDomain(hostname)
-	}
-	a.ExpectedProjectID = 0
-	if err := a.checkEnv(apitypes.ScopeDeploy, "adding a domain", owner.project, owner.env); err != nil {
-		if le, ok := errors.AsType[*LockedError](err); ok {
-			le.Service = owner.svc.Name
-		}
-		return err
-	}
-	return nil
+	return err
 }
 
 func noSuchDomain(hostname string) error {
@@ -334,6 +352,9 @@ func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname
 	i := slices.IndexFunc(rows, func(r store.ListProjectDomainPathsRow) bool {
 		return r.Hostname == d.Hostname && r.DomainServiceID == d.ServiceID && r.Path == path && (own || r.ServiceID == ss.svc.ID)
 	})
+	if i < 0 && !a.canSee(owner.project.OrgID, owner.project.ID, owner.env.ID) {
+		return noSuchDomain(d.Hostname)
+	}
 	if i < 0 {
 		return notFound("%s%s doesn't go to %s", d.Hostname, path, map[bool]string{true: "another service", false: ss.String()}[own])
 	}
@@ -341,14 +362,52 @@ func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname
 	if err != nil {
 		return err
 	}
-	if _, err := c.store.DeleteDomainPath(ctx, store.DeleteDomainPathParams{DomainID: d.ID, Path: path, ServiceID: from.svc.ID}); err != nil {
+	n, err := c.store.DeleteDomainPath(ctx, store.DeleteDomainPathParams{DomainID: d.ID, Path: path, ServiceID: from.svc.ID})
+	if err != nil {
 		return err
+	}
+	if n == 0 {
+		return conflict("%s%s changed meanwhile; look at it again", d.Hostname, path)
 	}
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
 	c.pathChecks(ctx, owner, from.svc.ID, d.Hostname, path)
 	c.auditPathEnd(ctx, a, rows, owner, from, d.Hostname, path)
 	_, err = c.publishPaths(ctx, a, owner, d.Hostname)
 	return err
+}
+
+// endedPaths settles the paths between deleted services and other
+// projects, once their rows are gone: the domains' own services get the
+// requests, and the other side loses its checks and hears of it. rows are
+// the project's paths from before.
+func (c *Core) endedPaths(ctx context.Context, a Actor, rows []store.ListProjectDomainPathsRow, d deletion) {
+	gone := map[int64]bool{}
+	for _, s := range d.svcs {
+		gone[s.ID] = true
+	}
+	servers := map[int64]bool{}
+	for _, r := range rows {
+		if gone[r.ServiceID] == gone[r.DomainServiceID] {
+			continue
+		}
+		stays, words := r.DomainServiceID, "removed %s%s, whose service was deleted"
+		if gone[r.DomainServiceID] {
+			stays, words = r.ServiceID, "removed %s%s, whose domain was deleted"
+			c.uptime.DropHost(ctx, r.ServiceID, r.Hostname)
+		}
+		ss, err := c.scopeOf(ctx, stays)
+		if err != nil {
+			c.log.Error("settle a deleted path", "domain", r.Hostname, "path", r.Path, "err", err)
+			continue
+		}
+		servers[ss.env.ServerID] = true
+		c.audit(ctx, a, "domain.path_remove", &ss.project, &ss.env, ss.String(), fmt.Sprintf(words, r.Hostname, r.Path))
+	}
+	for id := range servers {
+		if err := c.applyRoutes(ctx, id); err != nil {
+			c.log.Error("apply routes after deleting a path's service", "server", id, "err", err)
+		}
+	}
 }
 
 func (c *Core) auditPathEnd(ctx context.Context, a Actor, rows []store.ListProjectDomainPathsRow, owner, from svcScope, hostname, path string) {
@@ -422,8 +481,6 @@ func (c *Core) pathDomain(ctx context.Context, ss svcScope, hostname string) (sv
 		return svcScope{}, store.Domain{}, noSuchDomain(host)
 	case err != nil:
 		return svcScope{}, store.Domain{}, err
-	case of.RedirectTo != "":
-		return svcScope{}, store.Domain{}, invalid("%s redirects to %s, so it has no paths; add the path to %s", host, of.RedirectTo, of.RedirectTo)
 	}
 	owner, err := c.scopeOf(ctx, of.ServiceID)
 	if err != nil {
@@ -679,6 +736,10 @@ func (ep *envPlan) planPaths(line func(*[]apitypes.PlanChange, apitypes.PlanChan
 		}
 	}
 	for _, r := range le.paths {
+		if r.EnvironmentID != le.row.ID && slices.ContainsFunc(ep.domains, func(d domainStage) bool { return d.remove && d.host == r.Hostname }) {
+			line(&ep.changes, apitypes.PlanChange{Service: r.DomainServiceName, Kind: apitypes.PlanDomain, Action: apitypes.ChangeRemove, Name: r.Hostname + r.Path,
+				Note: "goes to another project, and ends as its domain leaves this service"})
+		}
 		address := r.Hostname + r.Path
 		if _, ok := live[address]; !ok || r.EnvironmentID != le.row.ID || inFile[address] || !planned[r.ServiceName] {
 			continue
