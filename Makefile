@@ -1,6 +1,11 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/NordTempo/tempoDock/internal/version.Version=$(VERSION)
 
+## Every go command builds with -trimpath, so worktrees share the build
+## cache: without it Go keeps one copy of each package per directory. The
+## same flag in your shell's GOFLAGS makes a plain `go test` share it too.
+export GOFLAGS := $(GOFLAGS) -trimpath
+
 .PHONY: build probe build-cli build-analytics test-analytics lint-analytics analytics-binary caddy-binary test-caddy lint-caddy analytics-deps release-local web check hooks test test-race test-property test-integration lint generate dev perf perf-bench perf-artifacts perf-baseline agent-eval
 
 ## Heavy targets on a host several people or agents share: with

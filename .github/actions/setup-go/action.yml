@@ -27,6 +27,7 @@ runs:
     - id: host
       shell: bash
       run: |
+        echo "GOFLAGS=-trimpath" >> "$GITHUB_ENV" # as in the Makefile
         dir=/opt/zoomies-cache
         if [ -d "$dir" ] && [ -w "$dir" ]; then
           {

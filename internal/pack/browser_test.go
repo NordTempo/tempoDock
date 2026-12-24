@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,8 +44,10 @@ for await (const chunk of stream) process.stdout.write(chunk);
 // without it.
 func TestBrowserPackerMatches(t *testing.T) {
 	node := nodeWithTypeStripping(t)
-	_, self, _, _ := runtime.Caller(0)
-	packTS := filepath.Join(filepath.Dir(self), "..", "..", "web", "src", "features", "deploy", "pack.ts")
+	packTS, err := filepath.Abs(filepath.Join("..", "..", "web", "src", "features", "deploy", "pack.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	runner := filepath.Join(t.TempDir(), "runner.mjs")
 	if err := os.WriteFile(runner, []byte(nodeRunner), 0o644); err != nil {
 		t.Fatal(err)
