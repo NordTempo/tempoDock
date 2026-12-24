@@ -208,6 +208,9 @@ WHERE s.refclassid = 'pg_authid'::regclass AND s.deptype = 'o' AND s.classid <> 
 	}
 	for _, old := range owners {
 		mine := map[string]string{}
+		if err := s.largeObjects(ctx, pg, old, own[data.SharedOwner], false); err != nil {
+			return fmt.Errorf("give %s the large objects of %s in it: %w", database, old, err)
+		}
 		for access, role := range sharedRoles(strings.TrimSuffix(old, suffix)) {
 			mine[role] = own[access]
 		}

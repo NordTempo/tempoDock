@@ -320,7 +320,7 @@ const NotRestored = "dock: databases that were not restored:"
 // filled by ROLE, a login that is only its owner's: a check or an index in
 // the dump runs a project's own functions, which must not run as the
 // server's superuser. Such a function may also never end, so the load has
-// pgAllSeconds, and a second for each 256 KB of dump. The dump's grants
+// pgAllSeconds, and a second for each 256 KB of dump or 2000 lines of grants. The dump's grants
 // come along, for its owner may have closed a function to others: the
 // superuser makes them, as some are another role's, and they run no code.
 // One that passed a grant on may not see into the schema any more, or be a
@@ -328,7 +328,7 @@ const NotRestored = "dock: databases that were not restored:"
 // own, ROLE_all. Only a new database gets extensions: no superuser runs
 // their scripts where a project can make things. The roles it makes get
 // the comment $MARK, and unload ends them.
-const pgLoad = `load() {
+const pgLoad = pgWithin + `load() {
   [ -f "$1" ] || { echo "dock: the backup holds no \"$(basename "$1" .dump)\": it wasn't there yet, or couldn't be dumped" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
 SELECT rolsuper FROM pg_roles WHERE rolname = :'owner';
@@ -365,20 +365,20 @@ SQL
   pg_restore -l "$1" > "$1.all"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + ` || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + `' "$1.all" > "$1.acl"
-  limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
-  PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
-    [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
-    return 1
-  }
+  within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" env PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" \
+    pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
   [ -s "$1.acl" ] || return 0
-  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
+  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
+BEGIN;
 CREATE ROLE :"role";
 COMMENT ON ROLE :"role" IS :'mark';
+COMMIT;
 SELECT format('GRANT USAGE ON SCHEMA %I TO %I', nspname, :'role') FROM pg_namespace WHERE nspname !~ '^pg_' \gexec
 \set ON_ERROR_STOP 0
 SELECT format('GRANT %I TO %I', :'role', rolname) FROM pg_roles WHERE NOT rolsuper AND rolname !~ '^pg_' AND rolname <> :'role' \gexec
 SQL
-  PGOPTIONS='` + pgAllOptions + ` -c synchronous_commit=off' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
+  grants="$(pg_restore --no-owner -L "$1.acl" -f - "$1" | wc -l)"
+  within $((` + pgAllSeconds + ` + grants / 2000)) "$2" env PGOPTIONS='` + pgAllOptions + ` -c synchronous_commit=off' pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
 }
 `
 
@@ -388,14 +388,26 @@ const defaultACLs = "826"
 
 const pgAllSeconds = "600"
 
+// pgWithin defines within SECONDS DATABASE COMMAND..., which fails and says
+// so when the command takes longer.
+const pgWithin = `within() {
+  limit="$1" loading="$2" began="$(date +%s)"
+  shift 2
+  timeout "$limit" "$@" && return
+  [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$loading\", which was still loading after ${limit}s" >&2
+  return 1
+}
+`
+
 // pgUnload defines unload ROLE DATABASE, which ends what load's ROLE still
-// does and drops the roles it made.
+// does and drops the roles it made. One that another project holds on to
+// stays, for data.Sharer to drop.
 const pgUnload = `unload() {
-  psql -Xq -v role="$1" >/dev/null <<'SQL'
+  PGOPTIONS='-c lock_timeout=5s' psql -Xq -v role="$1" >/dev/null <<'SQL'
 SELECT 'SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE usename = ' || quote_literal(rolname),
   format('ALTER ROLE %I NOLOGIN', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
-  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog' psql -Xq -v role="$1_all" -d "$2" >/dev/null <<'SQL' || true
+  PGOPTIONS='` + pgAllOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v role="$1_all" -d "$2" >/dev/null <<'SQL' || true
 SELECT format('DROP OWNED BY %I', rolname), format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
 }

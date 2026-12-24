@@ -265,18 +265,31 @@ func TestShare(t *testing.T) {
 	kept, newer := next, login("ledger_10", data.SharedOwner)
 	kept.Password = ""
 	do(must(writer, "ledger"), "SELECT count(lo_create(0)) FROM generate_series(1, 60000)")
+	granting := must(inbox, "in-box")
+	do(granting, "SET ROLE none; DO $$ BEGIN FOR i IN 1..40000 LOOP EXECUTE format('GRANT SELECT ON LARGE OBJECT %s TO shop_4', lo_create(0)); END LOOP; END $$")
+	_ = granting.Close(ctx)
 	first.Logins = []data.SharedLogin{kept, newer}
-	usual := sharedSettings["statement_timeout"]
-	sharedSettings["statement_timeout"] = "1s"
-	err = e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
-	_ = must(newer, "ledger").Close(ctx)
-	for n := 0; err != nil; n++ {
-		if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != "" || n == 20 {
-			t.Fatalf("clear away a login with many large objects, try %d: %v", n, err)
+	// little shares with little time, over and over, until all is done.
+	little := func(about string, plan ...data.SharedDatabase) {
+		t.Helper()
+		usual, usualClear := sharedSettings["statement_timeout"], clearTime
+		sharedSettings["statement_timeout"], clearTime = "1s", time.Second
+		defer func() { sharedSettings["statement_timeout"], clearTime = usual, usualClear }()
+		for n := range 30 {
+			err := e.Share(ctx, server, serverOwner, plan)
+			if n == 0 {
+				_ = must(newer, "ledger").Close(ctx)
+			}
+			if err == nil {
+				return
+			}
+			if failed, ok := errors.AsType[*data.SharedDatabaseError](err); !ok || failed.Database != about {
+				t.Fatalf("share with much to clear away, try %d: %v", n, err)
+			}
 		}
-		err = e.Share(ctx, server, serverOwner, []data.SharedDatabase{first, second})
+		t.Fatal("what there is to clear away never gets done")
 	}
-	sharedSettings["statement_timeout"] = usual
+	little("", first, second)
 	do(must(next, "ledger"), "SET default_transaction_read_only = off; CREATE TABLE old_made (id int)")
 	first.Logins = []data.SharedLogin{newer}
 	share(first, second)
@@ -329,6 +342,7 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	}
 	do(asLoader, "GRANT CREATE ON SCHEMA public TO loader; SET ROLE loader; CREATE DOMAIN public.word AS text; SET ROLE ledger_owner; CREATE TABLE public.words (w public.word)")
 	_ = asLoader.Close(ctx)
+	do(last, "SET default_transaction_read_only = off; SET transaction_read_only = off; SELECT count(lo_create(0)) FROM generate_series(1, 60000)")
 	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
 	// Another project gets in the way, as far as it can.
 	beside := must(inbox, "in-box")
@@ -370,7 +384,7 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	do(beside, `ALTER DATABASE "in-box" RESET transaction_timeout`)
 	_ = beside.Close(ctx)
 	old := data.SharedDatabase{Name: "ledger_1999"}
-	share(first, second, old)
+	little(old.Name, old, first, second)
 	restored()
 	if err := super.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname IN ('stand_in', 'loader')").Scan(&caught); err != nil || caught > 0 {
 		t.Fatalf("%d of a restore's own roles are still there, %v", caught, err)

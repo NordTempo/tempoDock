@@ -1,10 +1,12 @@
 package pg
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,9 +59,29 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 		return fmt.Errorf("end the sessions of the logins that were removed: %w", err)
 	}
 	fail("", "close the server's own databases: ", closeToOthers(ctx, pg, plan))
+	// What nobody uses comes last: a restore can leave much to do there.
+	plan = slices.Clone(plan)
+	slices.SortStableFunc(plan, func(a, b data.SharedDatabase) int { return cmp.Compare(min(len(b.Logins), 1), min(len(a.Logins), 1)) })
+	var ready []string
 	for _, d := range plan {
 		e.bound(ctx, pg)
-		fail(d.Name, "", e.shareDatabase(ctx, server, t, owner, d, gone, fail))
+		err := e.shareDatabase(ctx, server, t, owner, d)
+		fail(d.Name, "", err)
+		if err == nil {
+			ready = append(ready, d.Name)
+		}
+	}
+	// No login waits for what is left of others. Each time another
+	// database is first, so one with much in it doesn't keep the rest.
+	mathrand.Shuffle(len(ready), func(i, j int) { ready[i], ready[j] = ready[j], ready[i] })
+	until := time.Now().Add(clearTime)
+	for _, name := range ready {
+		if err := e.clearLogins(ctx, server, t, owner, name, gone, until); err != nil {
+			fail("", "clear away the logins that are gone from "+name+": ", err)
+		}
+		if time.Now().After(until) {
+			break
+		}
 	}
 	e.bound(ctx, pg)
 	settled := len(errs) == 0
@@ -78,6 +100,12 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 	fail("", "end the sessions of the logins that were removed: ", endSessions(ctx, pg, gone))
 	return errors.Join(errs...)
 }
+
+// clearTime is how long one Share goes on to the next login to clear away
+// what it left. The rest waits for the next time.
+var clearTime = 20 * time.Second
+
+var errClearLater = errors.New("it takes longer, and goes on the next time")
 
 // shareServer is the superuser on a shared server: pg works, and other ends
 // the sessions that hold it up (force).
@@ -374,10 +402,8 @@ WHERE EXISTS (SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))
 	return errors.Join(errs...)
 }
 
-// shareDatabase makes one database and its logins what the plan says. What
-// is left of the logins gone it clears away last, and gives what fails of
-// that to fail: no present login waits for it.
-func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, d data.SharedDatabase, gone []string, fail func(database, what string, err error)) error {
+// shareDatabase makes one database and its logins what the plan says.
+func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, d data.SharedDatabase) error {
 	roles := sharedRoles(d.Name)
 	db, ownerRole, write, read := ident(d.Name), ident(roles[data.SharedOwner]), ident(roles[data.SharedWrite]), ident(roles[data.SharedRead])
 	for _, role := range roles {
@@ -440,30 +466,63 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 			return fmt.Errorf("login %s: %w", l.User, err)
 		}
 	}
-	// What a restore replaced still names the roles of the database it was.
-	dead, err := names(ctx, pg, `SELECT DISTINCT r.rolname::text FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid JOIN pg_database d ON d.oid = s.dbid
-WHERE d.datname = current_database() AND s.refclassid = 'pg_authid'::regclass AND shobj_description(d.oid, 'pg_database') = $1 AND shobj_description(r.oid, 'pg_authid') = $2`, keptMark, leftMark)
-	fail("", "list the logins that are gone from "+d.Name+": ", err)
-	for _, login := range slices.Concat(gone, dead) {
-		fail("", "clear away the login "+login+" in "+d.Name+": ", server.handOver(ctx, pg, login, roles[data.SharedOwner]))
-	}
 	return nil
 }
 
-// handOver gives what a role has in pg's database to another one, and takes
-// its grants, those on other projects' databases too. Large objects go
-// first, some at a time: there can be more than one statement gets done in
-// its time, and what it did stays.
-func (s *shareServer) handOver(ctx context.Context, pg *pgx.Conn, from, to string) error {
-	if err := s.forceOn(ctx, pg, `DO $dock$
-DECLARE o oid; n int := 0;
+// clearLogins gives what the logins gone have in a database to its owner
+// role, and takes their grants.
+func (e *Engine) clearLogins(ctx context.Context, server *shareServer, t data.Target, owner data.Credentials, database string, gone []string, until time.Time) error {
+	t.Database = database
+	pg, err := e.sharedConn(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = pg.Close(context.Background()) }()
+	// What a restore replaced still names the roles of the database it was.
+	dead, err := names(ctx, pg, `SELECT DISTINCT r.rolname::text FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid JOIN pg_database d ON d.oid = s.dbid
+WHERE d.datname = current_database() AND s.refclassid = 'pg_authid'::regclass AND shobj_description(d.oid, 'pg_database') = $1 AND shobj_description(r.oid, 'pg_authid') = $2`, keptMark, leftMark)
+	errs := []error{err}
+	for _, login := range slices.Concat(gone, dead) {
+		if time.Now().After(until) {
+			return errors.Join(append(errs, errClearLater)...)
+		}
+		if err := server.handOver(ctx, pg, login, data.SharedOwnerRole(database)); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", login, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// largeObjects gives a role's large objects in pg's database to another one
+// and, with grants, takes what the role may do with others'. It does some
+// at a time: there can be more than one statement gets done in its time,
+// and what it did stays.
+func (s *shareServer) largeObjects(ctx context.Context, pg *pgx.Conn, from, to string, grants bool) error {
+	kinds := "'o'"
+	if grants {
+		kinds = "'o', 'a'"
+	}
+	return s.forceOn(ctx, pg, `DO $dock$
+DECLARE d record; n int := 0;
 BEGIN
-	FOR o IN SELECT m.oid FROM pg_largeobject_metadata m JOIN pg_roles r ON r.oid = m.lomowner WHERE r.rolname = `+quoteLiteral(from)+` LOOP
-		EXECUTE format('ALTER LARGE OBJECT %s OWNER TO %I', o, `+quoteLiteral(to)+`);
+	FOR d IN SELECT s.objid, s.deptype FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid
+		WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = `+quoteLiteral(from)+` AND s.classid = 'pg_largeobject'::regclass
+			AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND s.deptype IN (`+kinds+`) LOOP
+		IF d.deptype = 'o' THEN
+			EXECUTE format('ALTER LARGE OBJECT %s OWNER TO %I', d.objid, `+quoteLiteral(to)+`);
+		ELSE
+			EXECUTE format('REVOKE ALL ON LARGE OBJECT %s FROM %I CASCADE', d.objid, `+quoteLiteral(from)+`);
+		END IF;
 		n := n + 1;
 		IF n % 5000 = 0 THEN COMMIT; END IF;
 	END LOOP;
-END $dock$`); err != nil {
+END $dock$`)
+}
+
+// handOver gives what a role has in pg's database to another one, and takes
+// its grants, those on other projects' databases too.
+func (s *shareServer) handOver(ctx context.Context, pg *pgx.Conn, from, to string) error {
+	if err := s.largeObjects(ctx, pg, from, to, true); err != nil {
 		return err
 	}
 	return s.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(from)+" TO "+ident(to)+";\nDROP OWNED BY "+ident(from))
