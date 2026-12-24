@@ -2,8 +2,8 @@ package apitypes
 
 // CreateEnvironmentRequest creates an environment. It goes where the
 // project's other environments of its kind are; the first of a kind picks
-// the eligible server with the most memory left after limits. Server overrides that,
-// for platform operators only.
+// the eligible server using the smallest share of its memory. Server
+// overrides that, for platform operators only.
 type CreateEnvironmentRequest struct {
 	Name   string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"DNS-safe name"`
 	Kind   EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`

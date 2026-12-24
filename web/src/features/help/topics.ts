@@ -941,7 +941,7 @@ export const topics: Record<TopicId, Topic> = {
     ],
     watch: [
       "The memory limits on a server can add up to more than it has. Nothing is set aside for them.",
-      "A project keeps each kind of environment, production or not, on one server.",
+      "A project keeps each kind of environment, production or not, on one server while a fifth of its memory is free.",
     ],
     related: ["backups", "deploying", "access"],
     guide: "install",

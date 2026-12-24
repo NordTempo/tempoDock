@@ -36,7 +36,8 @@ server forwards what still reaches it (DNS caches, records Dock doesn't
 manage) for as long as it is there.
 
 Targets come from placement: for each project and kind, the online server
-that accepts the kind with the most memory left after limits. --to <project>=<server>
+that accepts the kind, uses the smallest share of its memory and keeps a
+fifth of it free with the environment. --to <project>=<server>
 picks one. The plan is shown first and checked like a move (memory, disk,
 images, tunnels); a plan with problems doesn't start. --dry-run only shows
 it.

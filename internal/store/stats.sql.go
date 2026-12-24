@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const addServerStats = `-- name: AddServerStats :exec
@@ -37,13 +38,14 @@ func (q *Queries) AddServerStats(ctx context.Context, arg AddServerStatsParams) 
 }
 
 const addServiceStats = `-- name: AddServiceStats :exec
-INSERT OR REPLACE INTO service_stats (res, at, service_id, cpu, memory, io_read, io_write) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT OR REPLACE INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddServiceStatsParams struct {
 	Res       int64
 	At        int64
 	ServiceID int64
+	ServerID  int64
 	Cpu       int64
 	Memory    int64
 	IoRead    int64
@@ -55,6 +57,7 @@ func (q *Queries) AddServiceStats(ctx context.Context, arg AddServiceStatsParams
 		arg.Res,
 		arg.At,
 		arg.ServiceID,
+		arg.ServerID,
 		arg.Cpu,
 		arg.Memory,
 		arg.IoRead,
@@ -83,8 +86,8 @@ func (q *Queries) DownsampleServerStats(ctx context.Context, arg DownsampleServe
 }
 
 const downsampleServiceStats = `-- name: DownsampleServiceStats :exec
-INSERT OR REPLACE INTO service_stats (res, at, service_id, cpu, memory, io_read, io_write)
-SELECT 600, ?1, m.service_id, CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
+INSERT OR REPLACE INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write)
+SELECT 600, ?1, m.service_id, CASE WHEN min(m.server_id) = max(m.server_id) THEN max(m.server_id) ELSE -1 END, CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
 FROM service_stats AS m WHERE m.res = 60 AND m.at >= +?1 AND m.at < +?2
 GROUP BY m.service_id
 `
@@ -94,9 +97,60 @@ type DownsampleServiceStatsParams struct {
 	ToAt   int64
 }
 
+// DownsampleServiceStats does the same for services. The point of one that
+// changed servers in that time has server -1.
 func (q *Queries) DownsampleServiceStats(ctx context.Context, arg DownsampleServiceStatsParams) error {
 	_, err := q.db.ExecContext(ctx, downsampleServiceStats, arg.FromAt, arg.ToAt)
 	return err
+}
+
+const listServerMemory = `-- name: ListServerMemory :many
+SELECT t.res, t.at, t.server_id, t.memory FROM server_stats t WHERE t.res = 600 AND t.at >= +?1
+UNION ALL
+SELECT m.res, m.at, m.server_id, m.memory FROM server_stats m WHERE m.res = 60 AND m.at >= +?2
+`
+
+type ListServerMemoryParams struct {
+	Since  int64
+	Recent int64
+}
+
+type ListServerMemoryRow struct {
+	Res      int64
+	At       int64
+	ServerID int64
+	Memory   int64
+}
+
+// ListServerMemory is what each server used at every point since a time:
+// the 10-minute ones and, for what they don't cover yet, the 1-minute ones
+// since recent.
+func (q *Queries) ListServerMemory(ctx context.Context, arg ListServerMemoryParams) ([]ListServerMemoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServerMemory, arg.Since, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServerMemoryRow
+	for rows.Next() {
+		var i ListServerMemoryRow
+		if err := rows.Scan(
+			&i.Res,
+			&i.At,
+			&i.ServerID,
+			&i.Memory,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listServerStats = `-- name: ListServerStats :many
@@ -133,6 +187,99 @@ func (q *Queries) ListServerStats(ctx context.Context, arg ListServerStatsParams
 			&i.Memory,
 			&i.Disk,
 			&i.Load1,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceLimits = `-- name: ListServiceLimits :many
+SELECT services.id, services.memory_mb, services.created_at, environments.server_id
+FROM services JOIN environments ON environments.id = services.environment_id
+WHERE services.archived_at IS NULL
+`
+
+type ListServiceLimitsRow struct {
+	ID        int64
+	MemoryMb  int64
+	CreatedAt time.Time
+	ServerID  int64
+}
+
+// ListServiceLimits is every live service with its memory limit and the
+// server it is on.
+func (q *Queries) ListServiceLimits(ctx context.Context) ([]ListServiceLimitsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServiceLimits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServiceLimitsRow
+	for rows.Next() {
+		var i ListServiceLimitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemoryMb,
+			&i.CreatedAt,
+			&i.ServerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceMemory = `-- name: ListServiceMemory :many
+SELECT t.res, t.at, t.service_id, t.server_id, t.memory FROM service_stats t WHERE t.res = 600 AND t.at >= +?1
+UNION ALL
+SELECT m.res, m.at, m.service_id, m.server_id, m.memory FROM service_stats m WHERE m.res = 60 AND m.at >= +?2
+`
+
+type ListServiceMemoryParams struct {
+	Since  int64
+	Recent int64
+}
+
+type ListServiceMemoryRow struct {
+	Res       int64
+	At        int64
+	ServiceID int64
+	ServerID  int64
+	Memory    int64
+}
+
+// ListServiceMemory is what each service used at the same points, and the
+// server it ran on then, -1 if it changed servers during the point.
+func (q *Queries) ListServiceMemory(ctx context.Context, arg ListServiceMemoryParams) ([]ListServiceMemoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServiceMemory, arg.Since, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServiceMemoryRow
+	for rows.Next() {
+		var i ListServiceMemoryRow
+		if err := rows.Scan(
+			&i.Res,
+			&i.At,
+			&i.ServiceID,
+			&i.ServerID,
+			&i.Memory,
 		); err != nil {
 			return nil, err
 		}

@@ -361,7 +361,7 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 			svc := targets[t].ServiceID
 			col.latest[svc] = u
 			col.services = append(col.services, store.AddServiceStatsParams{
-				Res: statsMinute, At: at, ServiceID: svc, Cpu: hundredths(u.CPUPercent),
+				Res: statsMinute, At: at, ServiceID: svc, ServerID: targets[t].ServerID, Cpu: hundredths(u.CPUPercent),
 				Memory: u.MemoryBytes, IoRead: u.IOReadBytesPerSec, IoWrite: u.IOWriteBytesPerSec,
 			})
 		}

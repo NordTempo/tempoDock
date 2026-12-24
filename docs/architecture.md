@@ -213,10 +213,11 @@ public address; Caddy routes only that path to a loopback listener.
 - A project keeps all its environments of one kind on **one server**,
   recorded as a placement `(project, kind) → server`. The first environment
   of a kind picks it: among online servers that accept the kind and aren't
-  disabled, the most memory left after limits (total memory, reported by the node,
-  minus the limits of the services placed there, or the default limit),
-  then fewer projects. One aggregate query loads every server's load, so
-  placing is O(servers). Operators can **pin** a kind to a server before
+  disabled, the one using the smallest share of its memory, then fewer
+  projects. What it uses is the most it used in the past week, with
+  services younger than that counted by their limit (`weighServers`). Later
+  ones go elsewhere once less than a fifth of its memory is free and
+  another server has more. Operators can **pin** a kind to a server before
   anything is placed. No eligible server: the environment isn't created and
   the error names the servers that accept the kind and why they're out.
 - Core reaches a server through `runtimeFor(server)`: the local runtime for

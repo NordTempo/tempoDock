@@ -1393,6 +1393,7 @@ type ServiceStat struct {
 	Memory    int64
 	IoRead    int64
 	IoWrite   int64
+	ServerID  int64
 }
 
 type Session struct {

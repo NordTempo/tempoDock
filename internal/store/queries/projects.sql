@@ -44,20 +44,17 @@ UPDATE cloudflare_tunnels SET server_name = sqlc.arg(name) WHERE server_id = +sq
 -- name: SetServerMemory :exec
 UPDATE servers SET memory_bytes = ? WHERE id = +? AND memory_bytes != +?;
 
--- ListServerLoads is everything placement weighs, for every server in one
--- query: memory reserved by its live services (their limit, or
--- default_memory_mb without one) and how many live projects are placed on
--- it. environments and projects count what is live there now: archived
--- environments (closed previews) and archived projects aren't. orgs is the
--- slugs of the organizations the server is limited to, comma-separated.
+-- ListServerLoads is what runs on every server in one query:
+-- placed_projects are the live projects placed on it, which placement
+-- weighs next to its memory (ListServerMemory). environments and projects
+-- count what is live there now: archived environments (closed previews)
+-- and archived projects aren't. orgs is the slugs of the organizations
+-- the server is limited to, comma-separated.
 -- running_services and running_limits_mb are what people see: services
 -- with a live release that aren't stopped or asleep, and their limits.
 -- name: ListServerLoads :many
 SELECT
     sqlc.embed(servers),
-    CAST((SELECT coalesce(sum(CASE WHEN sv.memory_mb > 0 THEN sv.memory_mb ELSE sqlc.arg(default_memory_mb) END), 0)
-     FROM services sv JOIN environments e ON e.id = sv.environment_id
-     WHERE e.server_id = servers.id AND sv.archived_at IS NULL) AS INTEGER) AS reserved_mb,
     CAST((SELECT count(DISTINCT pp.project_id)
      FROM project_placements pp JOIN projects p ON p.id = pp.project_id
      WHERE pp.server_id = servers.id AND p.archived_at IS NULL) AS INTEGER) AS placed_projects,

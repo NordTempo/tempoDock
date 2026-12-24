@@ -49,8 +49,9 @@ stay where they are when this changes.`,
 		Short: "Add an environment, or change the servers it runs on (admin)",
 		Long: `Add an environment to the organization, or change which servers new ones
 are created on. With several servers a new one goes where its project
-already runs, otherwise to the server with the most memory left after limits. When none
-of them can take it, creating it is refused.`,
+already runs while a fifth of that server's memory is free, otherwise to
+the one using the smallest share of its memory. When none of them can take
+it, creating it is refused.`,
 		Example: `  dock org environment set production --server tools-1
   dock org environment set staging --server lab-1 --server lab-2
   dock org environment set previews --any-server`,
