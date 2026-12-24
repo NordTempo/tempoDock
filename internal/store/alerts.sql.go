@@ -745,6 +745,59 @@ func (q *Queries) ListResolvedAlerts(ctx context.Context, arg ListResolvedAlerts
 	return items, nil
 }
 
+const listResolvedOutgoingAlerts = `-- name: ListResolvedOutgoingAlerts :many
+SELECT id, "key", kind, severity, title, message, project, environment, service, server, opened_at, updated_at, resolved_at, project_id, service_id, command, target, org_id, muted_by, count, cleared_at FROM alerts
+WHERE resolved_at >= ?1 AND kind IN ('outgoing_refused', 'outgoing_jump') AND service_id IS NOT NULL
+ORDER BY resolved_at
+`
+
+// Alerts about services' outgoing requests resolved at or after
+// resolved_since, oldest first; one resolved by hand never cleared.
+func (q *Queries) ListResolvedOutgoingAlerts(ctx context.Context, resolvedSince *time.Time) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listResolvedOutgoingAlerts, resolvedSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Severity,
+			&i.Title,
+			&i.Message,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+			&i.Server,
+			&i.OpenedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ProjectID,
+			&i.ServiceID,
+			&i.Command,
+			&i.Target,
+			&i.OrgID,
+			&i.MutedBy,
+			&i.Count,
+			&i.ClearedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openAlert = `-- name: OpenAlert :one
 INSERT INTO alerts (key, kind, severity, title, message, project, environment, service, server, opened_at, updated_at, project_id, service_id, command, target, org_id, muted_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

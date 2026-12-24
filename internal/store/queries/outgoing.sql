@@ -18,10 +18,13 @@ ON CONFLICT (service_id, at, host, status) DO UPDATE SET requests = requests + e
 INSERT INTO outgoing_paths (service_id, at, host, method, path, requests, refused) VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, at, host, method, path) DO UPDATE SET requests = requests + excluded.requests, refused = refused + excluded.refused;
 
--- SetOutgoingTraced notes that a service sent traces in an hour.
+-- SetOutgoingTraced notes that a service sent traces in an hour. After a
+-- week without any, since starts over.
 -- name: SetOutgoingTraced :exec
 INSERT INTO outgoing_traced (service_id, since, at) VALUES (+sqlc.arg(service_id), +sqlc.arg(at), +sqlc.arg(at))
-ON CONFLICT (service_id) DO UPDATE SET at = excluded.at;
+ON CONFLICT (service_id) DO UPDATE SET
+    since = CASE WHEN excluded.at - at > 7 * 86400 THEN excluded.at ELSE since END,
+    at = excluded.at;
 
 -- name: GetOutgoingTraced :one
 SELECT * FROM outgoing_traced WHERE service_id = +?;
@@ -96,3 +99,27 @@ GROUP BY status ORDER BY 2 DESC, status;
 SELECT method, path, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(refused) AS INTEGER) AS refused FROM outgoing_paths
 WHERE service_id = +sqlc.arg(service_id) AND host = +sqlc.arg(host) AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
 GROUP BY method, path ORDER BY 3 DESC, path, method LIMIT +sqlc.arg(lim);
+
+-- RecentOutgoing adds up every service's requests by host from since to
+-- until, and those from lately on by themselves.
+-- name: RecentOutgoing :many
+SELECT service_id, host, CAST(sum(requests) AS INTEGER) AS requests,
+       CAST(sum(CASE WHEN at >= +sqlc.arg(lately) THEN requests ELSE 0 END) AS INTEGER) AS lately,
+       CAST(sum(CASE WHEN at >= +sqlc.arg(lately) THEN refused ELSE 0 END) AS INTEGER) AS lately_refused
+FROM outgoing_stats WHERE res = 300 AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
+GROUP BY service_id, host ORDER BY service_id;
+
+-- UsualOutgoing is the most requests a service made to each host in one
+-- hour of a range.
+-- name: UsualOutgoing :many
+SELECT host, CAST(max(requests) AS INTEGER) AS most FROM outgoing_stats
+WHERE service_id = +sqlc.arg(service_id) AND res = 3600 AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
+GROUP BY host;
+
+-- UsualOutgoingTotal is UsualOutgoing for all hosts together.
+-- name: UsualOutgoingTotal :one
+SELECT CAST(coalesce(max(hours.requests), 0) AS INTEGER) AS most FROM (
+    SELECT sum(requests) AS requests FROM outgoing_stats
+    WHERE service_id = +sqlc.arg(service_id) AND res = 3600 AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
+    GROUP BY at
+) AS hours;

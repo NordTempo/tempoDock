@@ -489,7 +489,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	})
 	c.errorIssues = errorissues.New(errorissues.Deps{Store: c.store, Log: c.log, Host: errorIssuesHost{c}, Alerts: c.alerting})
 	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
-	c.outgoing = outgoing.New(c.store)
+	c.outgoing = outgoing.New(outgoing.Deps{Store: c.store, Alerts: c.alerting, Host: outgoingHost{c}})
 	c.pages = status.New(status.Deps{Store: c.store, Host: pagesHost{c}, Uptime: c.uptime})
 	c.passwordCost = bcrypt.DefaultCost
 	if o.PasswordCost > 0 {

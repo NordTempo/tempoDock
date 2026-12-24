@@ -144,7 +144,7 @@ func TestOutgoingAfterAFailedWrite(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
-	svc := outgoing.New(h.store)
+	svc := h.c.outgoing
 	at := time.Now().Truncate(time.Minute).Unix() - statsMinute
 	if err := svc.Tick(h.ctx, time.Now(), at); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestOutgoingAfterAFailedWrite(t *testing.T) {
 	lost, sent := h.sender(web), h.sender(web)
 	lost.Hosts = []node.OutgoingHost{called("one.example", 1, 0), called("two.example", 1, 0)}
 	ctx, cancel := context.WithCancel(h.ctx)
-	if err := svc.Add(ctx, at, []node.ReleaseOutgoing{lost}, func(_ int64, host string) bool {
+	if err := svc.Add(ctx, at, false, []node.ReleaseOutgoing{lost}, func(_ int64, host string) bool {
 		if host == "two.example" {
 			cancel()
 		}
@@ -163,7 +163,7 @@ func TestOutgoingAfterAFailedWrite(t *testing.T) {
 	for i := range node.MaxOutgoingHosts {
 		sent.Hosts = append(sent.Hosts, called(fmt.Sprintf("site%d.example", i), 1, 0))
 	}
-	if err := svc.Add(h.ctx, at, []node.ReleaseOutgoing{sent}, func(int64, string) bool { return false }); err != nil {
+	if err := svc.Add(h.ctx, at, false, []node.ReleaseOutgoing{sent}, func(int64, string) bool { return false }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := h.c.ServiceOutgoing(h.ctx, testSystem, web, OutgoingQuery{Range: apitypes.TrafficRange7d})
@@ -229,7 +229,7 @@ func TestOutgoingHostsAnHour(t *testing.T) {
 		for i := range 150 {
 			sent.Hosts = append(sent.Hosts, called(fmt.Sprintf("site%d.example", tick*150+i), 2, 0))
 		}
-		h.c.outgoing = outgoing.New(h.store) // as after a restart
+		h.c.outgoing = outgoing.New(outgoing.Deps{Store: h.store, Alerts: h.c.alerting, Host: outgoingHost{h.c}}) // as after a restart
 		h.outgoingTick(newCollector(), base.Add(time.Duration(tick)*time.Minute), sent)
 	}
 	got, err := h.c.ServiceOutgoing(h.ctx, testSystem, web, OutgoingQuery{})

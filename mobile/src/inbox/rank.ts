@@ -30,6 +30,8 @@ const harmless = new Set([
   "new_vulnerability",
   "certificate_failed",
   "host_security",
+  "outgoing_refused",
+  "outgoing_jump",
 ]);
 
 const errorKinds = new Set(["new_error", "error_regressed", "error_spike"]);

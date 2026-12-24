@@ -1,16 +1,19 @@
 // Package outgoing keeps the requests services make to other sites (ADR
 // 2026-12-23-outgoing-requests): five-minute and hour points per host, and
 // each hour's answers and paths. Core drains the servers' counts on the
-// minute tick and hands them to Add; Read answers the API.
+// minute tick and hands them to Add; Alert raises an alert
+// when a site refuses them or they jump; Read answers the API.
 package outgoing
 
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -35,17 +38,33 @@ const Keep = (keepHours + hourSeconds) * time.Second
 
 const buckets = len(node.LatencyBounds) + 1
 
-// Service stores and reads outgoing requests. Tick and Add are called from
-// one goroutine, the minute tick's.
+// Deps are what New needs.
+type Deps struct {
+	Store  *store.Store
+	Alerts *alerts.Service
+	Host   Host
+}
+
+// Service stores and reads outgoing requests. Tick, Add and Alert are
+// called from one goroutine, the minute tick's.
 type Service struct {
-	store *store.Store
+	d Deps
 
 	hour  int64
 	known map[int64]*known
+
+	watched int64
+	from    int64
+	usuals  map[int64]usual
+	raised  map[alertKey]*raised
+	drained map[int64]int64
+	late    map[int64]int64
 }
 
-// New returns a Service on st.
-func New(st *store.Store) *Service { return &Service{store: st} }
+// New returns a Service.
+func New(d Deps) *Service {
+	return &Service{d: d, usuals: map[int64]usual{}, drained: map[int64]int64{}, late: map[int64]int64{}}
+}
 
 type known struct {
 	hosts   map[string]bool
@@ -77,7 +96,7 @@ func (s *Service) Tick(ctx context.Context, now time.Time, at int64) error {
 		return nil
 	}
 	old := now.Unix() - keepHours
-	err := s.store.Tx(ctx, func(q *store.Queries) error {
+	err := s.d.Store.Tx(ctx, func(q *store.Queries) error {
 		for _, p := range []store.PruneOutgoingStatsParams{{Res: fine, At: now.Unix() - keepFine}, {Res: hourSeconds, At: old}} {
 			if err := q.PruneOutgoingStats(ctx, p); err != nil {
 				return err
@@ -91,19 +110,24 @@ func (s *Service) Tick(ctx context.Context, now time.Time, at int64) error {
 	if err != nil {
 		return err
 	}
-	return s.load(ctx, hour)
+	if err := s.load(ctx, hour); err != nil {
+		return err
+	}
+	maps.DeleteFunc(s.usuals, func(_ int64, u usual) bool { return u.hour < hour })
+	maps.DeleteFunc(s.late, func(_, until int64) bool { return until <= at })
+	return nil
 }
 
 func (s *Service) load(ctx context.Context, hour int64) error {
-	hosts, err := s.store.ListOutgoingHosts(ctx, hour)
+	hosts, err := s.d.Store.ListOutgoingHosts(ctx, hour)
 	if err != nil {
 		return err
 	}
-	paths, err := s.store.ListOutgoingPaths(ctx, hour)
+	paths, err := s.d.Store.ListOutgoingPaths(ctx, hour)
 	if err != nil {
 		return err
 	}
-	answers, err := s.store.ListOutgoingAnswers(ctx, hour)
+	answers, err := s.d.Store.ListOutgoingAnswers(ctx, hour)
 	if err != nil {
 		return err
 	}
@@ -123,17 +147,20 @@ func (s *Service) load(ctx context.Context, hour int64) error {
 // Add stores what releases called in the minute at, after its Tick. The
 // caller has checked that each release may count for its service; own
 // says whether a host is a domain of the service's own environment, which
-// isn't another site.
-func (s *Service) Add(ctx context.Context, at int64, releases []node.ReleaseOutgoing, own func(service int64, host string) bool) error {
+// isn't another site. late is what Drained said of their server.
+func (s *Service) Add(ctx context.Context, at int64, late bool, releases []node.ReleaseOutgoing, own func(service int64, host string) bool) error {
 	if hour := at - at%hourSeconds; hour != s.hour {
 		if err := s.load(ctx, hour); err != nil {
 			return err
 		}
 	}
-	err := s.store.Tx(ctx, func(q *store.Queries) error {
+	err := s.d.Store.Tx(ctx, func(q *store.Queries) error {
 		for _, r := range releases {
 			if err := q.SetOutgoingTraced(ctx, store.SetOutgoingTracedParams{ServiceID: r.Service, At: s.hour}); err != nil {
 				return err
+			}
+			if late {
+				s.late[r.Service] = at + hourSeconds + fine
 			}
 			k := s.of(r.Service)
 			for _, h := range r.Hosts {
@@ -232,7 +259,7 @@ var spans = map[apitypes.TrafficRange]struct{ res, seconds int64 }{
 // is OutgoingTraced when it sent traces in the range, and otherwise empty:
 // why it didn't is the caller's to say.
 func (s *Service) Read(ctx context.Context, service int64, q Query) (out apitypes.ServiceOutgoing, err error) {
-	err = s.store.ReadTx(ctx, func(db *store.Queries) error {
+	err = s.d.Store.ReadTx(ctx, func(db *store.Queries) error {
 		out, err = read(ctx, db, service, q)
 		return err
 	})
@@ -337,7 +364,7 @@ const noHost = " "
 // host, which is what they can ask for. With what mask hides in it, it is
 // no host at all: naming the host behind a mask doesn't confirm it.
 func (s *Service) Unmasked(ctx context.Context, service int64, host string, mask func(string) string) (string, error) {
-	return unmasked(ctx, s.store.Queries, service, hourSeconds, 0, host, mask)
+	return unmasked(ctx, s.d.Store.Queries, service, hourSeconds, 0, host, mask)
 }
 
 func unmasked(ctx context.Context, db *store.Queries, service, res, since int64, host string, mask func(string) string) (string, error) {

@@ -892,7 +892,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security; more may be added",
+            "description": "disk, memory, cpu, server_offline, update_failed, connection_failed, crash_loop, deploy_failed, domain_error, backup_failed, new_error, error_regressed, error_spike, traffic_drop, unhealthy, uptime_down, job_failed, access_request, new_vulnerability, certificate_failed, host_security, outgoing_refused, outgoing_jump; more may be added",
             "type": "string"
           },
           "message": {
@@ -1063,6 +1063,9 @@
               "array",
               "null"
             ]
+          },
+          "host": {
+            "type": "string"
           },
           "image": {
             "format": "int64",
@@ -19089,7 +19092,7 @@
             ]
           },
           "counted_since": {
-            "description": "The hour Dock first counted this service's requests",
+            "description": "The hour Dock began to count this service's requests; a week without traces starts it over",
             "format": "date-time",
             "type": "string"
           },

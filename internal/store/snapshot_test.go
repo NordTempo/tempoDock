@@ -64,7 +64,7 @@ func TestSnapshotIsConsistentDuringWrites(t *testing.T) {
 
 	last := int64(-1)
 	for k := range 6 {
-		for commits.Load() < int64(200*(k+1)) {
+		for commits.Load() < max(int64(200*(k+1)), last+1) {
 			select {
 			case err := <-done:
 				t.Fatalf("writer stopped: %v", err)
