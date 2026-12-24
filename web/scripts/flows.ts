@@ -18,7 +18,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import createClient from "openapi-fetch";
 import type { paths } from "../src/api/schema.d.ts";
-import { closeBrowsers, Page } from "./lib/browser.ts";
+import { closeBrowsers, evaluate, Page } from "./lib/browser.ts";
 import { type AxNode, findings, outline, type Target } from "./lib/check.ts";
 import { boot, killOwned, repo, seedOrg, tempRoot } from "./lib/daemon.ts";
 
@@ -225,6 +225,44 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       "the blog's path is gone",
       async () => !(await goes("ghost", ghost)),
     );
+  },
+
+  async "monitor-views"(page) {
+    const tab = (name: string): Target => ({
+      role: "link",
+      name: new RegExp(`^${name}`),
+      in: "Monitor",
+    });
+    /** How tall the charts and the tabs under them are. */
+    const height = async () => {
+      await page.settled();
+      return evaluate<number>(
+        page.cdp,
+        `document.querySelector('nav[aria-label="Monitor"]').parentElement.parentElement.offsetHeight`,
+      );
+    };
+    const charts: Target = { role: "slider", name: /^Time/ };
+    await open(page, "/acme/shop/production/web/monitor");
+    await page.sees(charts);
+    const before = await height();
+    for (const view of [
+      "Requests",
+      "Traces",
+      "Errors",
+      "Resources",
+      "Outgoing",
+    ]) {
+      await page.click(tab(view));
+      const now = await height();
+      if (now !== before)
+        throw new Error(`${view} moves the tabs ${now - before}px`);
+      await page.sees(charts);
+    }
+    await page.click(button("24h"));
+    await page.sees("Last 24 hours");
+    await page.click(charts);
+    await page.enter();
+    await page.sees(button("Show all 24h"));
   },
 
   async "stop-start"(page) {

@@ -614,7 +614,7 @@ export const topics: Record<TopicId, Topic> = {
     ],
     watch: [
       "Only services with a domain have requests and errors.",
-      "Traces and outgoing requests need an OpenTelemetry SDK in the app; Dock sets where it sends.",
+      "Dock traces requests to a domain itself. What the app does and calls needs an OpenTelemetry SDK in it; Dock sets where it sends.",
     ],
     related: ["metrics", "logs", "analytics"],
     guide: "tracing",

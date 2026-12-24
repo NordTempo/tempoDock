@@ -33,7 +33,7 @@ export function useOutgoing(
   enabled: boolean,
 ): {
   signals?: Signals;
-  /** False for a service whose requests Dock can't see. */
+  /** Whether Dock sees this service's requests; false until it has asked. */
   seen: boolean;
   error: Error | null;
   retry: () => void;
@@ -74,7 +74,6 @@ export function useOutgoing(
       sent.resolution_seconds * 1000,
       now,
     );
-    if (!over(span).requests) return { ...base, signals: [] };
     const share = (s: Span) => {
       const { requests, refused } = over(s);
       return requests ? (refused / requests) * 100 : undefined;
@@ -122,7 +121,7 @@ export function useOutgoing(
   const failed = [out, traffic, lastDay].filter((q) => q.error && !q.data);
   return {
     signals,
-    seen: !sent || sent.points.length > 0 || sendsTraces(sent),
+    seen: enabled && !!sent && (sent.points.length > 0 || sendsTraces(sent)),
     error: failed[0]?.error ?? null,
     retry: () => {
       for (const q of failed) void q.refetch();

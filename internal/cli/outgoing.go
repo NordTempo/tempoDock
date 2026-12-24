@@ -99,7 +99,7 @@ func outgoingNone(service string, o apitypes.ServiceOutgoing) string {
 	case apitypes.OutgoingOldServer:
 		return "The server of " + service + " runs an older Dock that doesn't count this; an operator updates it with `dock update apply`."
 	case apitypes.OutgoingSilent:
-		return service + " sends no traces, so Dock can't see what it calls. Add an OpenTelemetry SDK (docs/guide/tracing.md)."
+		return "The app in " + service + " doesn't report the requests it makes, so Dock can't see them. Add an OpenTelemetry SDK (docs/guide/tracing.md)."
 	case apitypes.OutgoingTraced:
 	}
 	if o.Host != "" {
