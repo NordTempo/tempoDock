@@ -313,7 +313,11 @@ func TestDeployResolvesOnlyTheOldReleasesHealthAlert(t *testing.T) {
 	if _, err := h.c.DeployImage(h.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "nginx:2"}); err != nil {
 		t.Fatal(err)
 	}
-	<-paused.at
+	select {
+	case <-paused.at:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the deploy never switched traffic to release 2")
+	}
 	h.rt.SetHealth(h.ctrID(web, 2), node.HealthUnhealthy, "the new release")
 	h.until("the new release's restart", func() bool { return h.restarts(h.ctr(web, 2)) == 1 })
 	goOn()
