@@ -577,19 +577,21 @@ func (d *deployment) cutover(ctx context.Context) error {
 
 	prev := c.getStatus(d.ss.svc.ID)
 	c.setStatus(d.ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, Health: apitypes.HealthState(ct.Health), StartedAt: startedAt(ct)})
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		if d.old != nil {
-			if err := q.SupersedeRelease(ctx, d.old.ID); err != nil {
-				return err
+	err = c.goLive(ctx, d.ss, func() error {
+		return c.store.Tx(ctx, func(q *store.Queries) error {
+			if d.old != nil {
+				if err := q.SupersedeRelease(ctx, d.old.ID); err != nil {
+					return err
+				}
 			}
-		}
-		if d.ss.svc.StoppedAt != nil {
-			// Any release that goes live runs the service again (ADR 0050).
-			if err := q.ClearServiceStopped(ctx, d.ss.svc.ID); err != nil {
-				return err
+			if d.ss.svc.StoppedAt != nil {
+				// Any release that goes live runs the service again (ADR 0050).
+				if err := q.ClearServiceStopped(ctx, d.ss.svc.ID); err != nil {
+					return err
+				}
 			}
-		}
-		return q.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: d.rel.ID})
+			return q.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: d.rel.ID})
+		})
 	})
 	if err != nil {
 		c.setStatus(d.ss, prev)
@@ -835,7 +837,9 @@ var errNotRecorded = errors.New("its container runs, but could not be recorded")
 // nowRuns takes over a container of rel that was started again, or found
 // running: the release says so, and what follows its service hears of it.
 func (c *Core) nowRuns(ctx context.Context, ss svcScope, rel store.Release, spec node.ContainerSpec, containerID string, status apitypes.ServiceStatus) error {
-	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: containerID, ID: rel.ID}); err != nil {
+	if err := c.goLive(ctx, ss, func() error {
+		return c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: containerID, ID: rel.ID})
+	}); err != nil {
 		c.ensureLater(context.WithoutCancel(ctx), ss.svc.ID)
 		return fmt.Errorf("%w: %w", errNotRecorded, err)
 	}

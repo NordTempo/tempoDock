@@ -557,6 +557,7 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 		return err
 	}
 	c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
+	c.alerting.Resolve(ctx, healthAlertKey(ss.svc.ID), time.Now())
 	c.adoptHealth(ctx, ss, rel.ContainerID)
 	return nil
 }

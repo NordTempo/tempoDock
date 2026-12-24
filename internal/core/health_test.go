@@ -1,8 +1,11 @@
 package core
 
 import (
+	"context"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -267,5 +270,54 @@ func TestUnhealthyAfterDaemonRestart(t *testing.T) {
 	}
 	if !slices.Contains(h.rt.Running(), h.ctr(web, 1)) || slices.Contains(h.rt.Running(), h.ctr(api, 1)) {
 		t.Fatalf("running = %v", h.rt.Running())
+	}
+}
+
+// pausingLog is a log that, at the line msg, closes at and waits for goOn.
+type pausingLog struct {
+	slog.Handler
+	msg      string
+	at, goOn chan struct{}
+}
+
+func (l pausingLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l pausingLog) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == l.msg {
+		close(l.at)
+		<-l.goOn
+	}
+	return nil
+}
+
+// A deploy resolves the alert about the release it replaces, and not one
+// about its own release that opens as soon as it serves.
+func TestDeployResolvesOnlyTheOldReleasesHealthAlert(t *testing.T) {
+	h := newHarness(t)
+	paused := pausingLog{slog.DiscardHandler, "Traffic switched to release 2", make(chan struct{}), make(chan struct{})}
+	h.opts.Logger = slog.New(paused)
+	h.restart()
+	goOn := sync.OnceFunc(func() { close(paused.goOn) })
+	t.Cleanup(goOn)
+
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
+	key := healthAlertKey(h.deployHealthy(web).svc.ID)
+	h.rt.SetHealth(h.ctrID(web, 1), node.HealthUnhealthy, "the old release")
+	old := h.openAlert(key, true)
+	h.healthSettled()
+
+	if _, err := h.c.DeployImage(h.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "nginx:2"}); err != nil {
+		t.Fatal(err)
+	}
+	<-paused.at
+	h.rt.SetHealth(h.ctrID(web, 2), node.HealthUnhealthy, "the new release")
+	h.until("the new release's restart", func() bool { return h.restarts(h.ctr(web, 2)) == 1 })
+	goOn()
+	h.until("release 2 to be live", func() bool {
+		rel, err := h.c.GetRelease(h.ctx, testSystem, web, 2)
+		return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 2 is live" })
+	})
+	if a := h.openAlert(key, true); a.ID == old.ID || !strings.Contains(a.Message, "the new release") {
+		t.Errorf("open alert after the deploy = %+v, want a new one about release 2", a)
 	}
 }
