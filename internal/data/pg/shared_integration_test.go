@@ -82,22 +82,42 @@ func TestShareClearsEveryDatabase(t *testing.T) {
 	}
 
 	// Both databases hold something of the login's, which a session that
-	// Share can't end keeps busy for longer than clearTime.
+	// Share can't end keeps busy until clearTime is over.
+	const limit = time.Second
 	usual := clearTime
-	clearTime = time.Second
+	clearTime = limit
 	defer func() { clearTime = usual }()
+	var busy []*pgx.Conn
 	for database, sql := range map[string]string{"one": "SELECT lo_create(4242)", "two": "SELECT lo_create(4242); GRANT SELECT ON LARGE OBJECT 4242 TO leaves_3"} {
 		cred := map[string]data.Credentials{"one": leaves.Credentials, "two": two.Credentials}[database]
 		if err := simpleExec(ctx, connect(cred, database), sql); err != nil {
 			t.Fatal(err)
 		}
-		busy := connect(serverOwner, database)
-		if err := simpleExec(ctx, busy, "BEGIN; GRANT SELECT ON LARGE OBJECT 4242 TO postgres"); err != nil {
+		holder := connect(serverOwner, database)
+		if err := simpleExec(ctx, holder, "BEGIN; GRANT SELECT ON LARGE OBJECT 4242 TO postgres"); err != nil {
 			t.Fatal(err)
 		}
-		time.AfterFunc(2*time.Second, func() { _ = busy.Close(context.Background()) })
+		busy = append(busy, holder)
 	}
+	watch := connect(serverOwner, "postgres")
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		for waits := 0; waits == 0; time.Sleep(20 * time.Millisecond) {
+			if err := watch.QueryRow(ctx, "SELECT count(*) FROM pg_locks WHERE NOT granted").Scan(&waits); err != nil {
+				return
+			}
+		}
+		time.Sleep(limit)
+		for _, holder := range busy {
+			_ = holder.Close(context.Background())
+		}
+	}()
+	t.Cleanup(func() { <-released })
 	err := e.Share(ctx, server, serverOwner, plan())
+	if !errors.Is(err, errClearLater) {
+		t.Fatalf("share with a database it had no time left for: %v", err)
+	}
 	for range 5 {
 		if err == nil {
 			break
