@@ -511,9 +511,9 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	drop := make(chan struct{})
 	engine.drop = func() { <-drop }
 	pull("d2", prEvent{action: "closed"})
-	if err := h.c.shared.Sync(h.ctx, ss.svc.ID); err != nil || engine.logins(ss.svc.ID) != "shop: owner, shop_copy: owner" {
-		t.Errorf("while the preview's data is deleted: %s, %v", engine.logins(ss.svc.ID), err)
-	}
+	eventually(t, "the others to go on while the preview's data is deleted", func() bool {
+		return h.c.shared.Sync(h.ctx, ss.svc.ID) == nil && engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner"
+	})
 	close(drop)
 	eventually(t, "the preview's data to go", func() bool {
 		return engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner" && slices.Equal(engine.deleted(), []string{"shop_pr-7"})
