@@ -288,30 +288,57 @@ func (c *Core) GetProject(ctx context.Context, a Actor, name string) (apitypes.P
 	return toProject(p), err
 }
 
-// CreateProject creates a project with a `production` environment.
+// CreateProject creates a project with the environments asked for, each
+// one of the org's; without any, `production`.
 func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreateProjectRequest) (apitypes.Project, error) {
 	if err := a.requireUnlimited(apitypes.ScopeDeploy, "creating a project"); err != nil {
 		return apitypes.Project{}, err
 	}
-	if err := validProjectName(req.Name); err != nil {
+	envs := make([]newEnv, 0, max(1, len(req.Environments)))
+	for _, name := range req.Environments {
+		kind, err := c.kindFor(ctx, a.OrgID, name, "")
+		if err != nil {
+			return apitypes.Project{}, err
+		}
+		envs = append(envs, newEnv{name: name, kind: kind})
+	}
+	if len(envs) == 0 {
+		envs = append(envs, newEnv{name: "production", kind: apitypes.KindProduction})
+	}
+	return c.createProject(ctx, a, req.Name, envs)
+}
+
+func (c *Core) createProject(ctx context.Context, a Actor, name string, envs []newEnv) (apitypes.Project, error) {
+	if err := validProjectName(name); err != nil {
 		return apitypes.Project{}, err
+	}
+	names := make([]string, len(envs))
+	for i, e := range envs {
+		if slices.Contains(names, e.name) {
+			return apitypes.Project{}, invalid("environment %s is named twice", e.name)
+		}
+		names[i] = e.name
 	}
 	var p store.Project
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
-		if p, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: req.Name}); err != nil {
+		if p, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: name}); err != nil {
 			return err
 		}
-		_, err = c.createEnv(ctx, q, p, newEnv{name: "production", kind: apitypes.KindProduction})
-		return err
+		for _, e := range envs {
+			if _, err := c.createEnv(ctx, q, p, e); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if store.IsUnique(err) {
-		return apitypes.Project{}, conflict("project %q already exists", req.Name)
+		return apitypes.Project{}, conflict("project %q already exists", name)
 	}
 	if err != nil {
 		return apitypes.Project{}, err
 	}
-	c.audit(ctx, a, "project.create", &p, nil, p.Name, "created project "+p.Name+" with environment production")
+	c.audit(ctx, a, "project.create", &p, nil, p.Name, "created project "+p.Name+" with "+plural(len(names), "environment")+" "+strings.Join(names, ", "))
 	return toProject(p), nil
 }
 
@@ -397,12 +424,9 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 	if err := validName("environment", req.Name); err != nil {
 		return apitypes.Environment{}, err
 	}
-	kind := req.Kind
-	if kind == "" {
-		kind = defaultKind(req.Name)
-	}
-	if !validKind(kind) {
-		return apitypes.Environment{}, invalid("kind must be production or non_production")
+	kind, err := c.kindFor(ctx, p.OrgID, req.Name, req.Kind)
+	if err != nil {
+		return apitypes.Environment{}, err
 	}
 	if err := c.mayChooseServer(a, req.Server); err != nil {
 		return apitypes.Environment{}, err
@@ -493,7 +517,8 @@ func (c *Core) GetProjectByID(ctx context.Context, a Actor, id int64) (apitypes.
 	return toProject(p), err
 }
 
-// RenameEnvironment changes only an environment's name and address. Its ID,
+// RenameEnvironment changes only an environment's name and address, to
+// another of the org's environments. Its ID,
 // kind, running services, domains and release snapshots stay unchanged. It
 // takes an admin of the whole project, and refuses a preview and an
 // environment that is deploying, moving or being deleted, whose work in
@@ -547,6 +572,9 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		}
 		if n > 0 {
 			return conflict("%s is deploying; rename it once that finishes", es)
+		}
+		if _, err := definedEnvironment(ctx, q, es.project.OrgID, req.Name); err != nil {
+			return err
 		}
 		e, err := q.RenameEnvironment(ctx, store.RenameEnvironmentParams{Name: req.Name, ID: es.env.ID})
 		if err != nil {

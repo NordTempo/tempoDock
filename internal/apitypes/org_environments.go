@@ -5,6 +5,8 @@ package apitypes
 // previews of pull requests.
 type OrgEnvironment struct {
 	Name string `json:"name"`
+	// Kind is what a new one gets unless --kind says otherwise.
+	Kind EnvironmentKind `json:"kind" enum:"production,non_production" doc:"The kind a new one gets"`
 	// AnyServer: a new one goes to any server the organization may use
 	// that accepts it, otherwise only to the ones in Servers.
 	AnyServer bool `json:"any_server" doc:"New ones go to any server the organization may use"`

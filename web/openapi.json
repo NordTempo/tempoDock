@@ -4486,6 +4486,17 @@
       "CreateProjectRequest": {
         "additionalProperties": false,
         "properties": {
+          "environments": {
+            "description": "The environments it starts with, from the organization's (default production)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "name": {
             "description": "DNS-safe name",
             "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$",
@@ -13412,6 +13423,14 @@
             "description": "New ones go to any server the organization may use",
             "type": "boolean"
           },
+          "kind": {
+            "description": "The kind a new one gets",
+            "enum": [
+              "production",
+              "non_production"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -13433,6 +13452,7 @@
         },
         "required": [
           "name",
+          "kind",
           "any_server",
           "projects"
         ],
@@ -53323,7 +53343,7 @@
         ]
       },
       "post": {
-        "description": "Creates the project with a `production` environment. Scope: deploy, unlimited.",
+        "description": "Creates the project with `environments`, each one the organization has (`production` without any). Scope: deploy, unlimited.",
         "operationId": "create-project",
         "parameters": [
           {
@@ -54307,7 +54327,7 @@
         ]
       },
       "post": {
-        "description": "Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most memory left after limits. A platform operator may name the `server` instead. Scope: deploy.",
+        "description": "One of the organization's environments the project doesn't have yet, created on one of the servers the organization chose for it, or on any that takes its kind. A platform operator may name the `server` instead. Scope: deploy.",
         "operationId": "create-environment",
         "parameters": [
           {

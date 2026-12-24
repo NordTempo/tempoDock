@@ -102,6 +102,7 @@ func TestIntegrationMongoDB(t *testing.T) {
 
 	// A preview copies the base's databases (masked: nothing is marked, so
 	// it is the same copy).
+	define(t, c, "pr-1")
 	if _, err := c.CloneEnvironment(ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "pr-1"}); err != nil {
 		t.Fatal(err)
 	}

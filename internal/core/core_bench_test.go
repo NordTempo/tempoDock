@@ -78,6 +78,7 @@ func (bc *benchCore) seed(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+	define(b, c, benchEnvs...)
 	must(c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: "big"}))
 	var pending []ServiceRef
 	var numbers []int64

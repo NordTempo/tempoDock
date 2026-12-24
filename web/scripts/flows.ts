@@ -50,11 +50,34 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await open(page, "/acme");
     await page.click(button("New project"));
     await page.fill(field("Name"), "flows");
-    await page.enter();
+    await page.click({ role: "checkbox", name: /^staging/ });
+    await page.click(button(/^Create project/));
     await page.sees("No services in production yet.");
-    await until("the project exists", async () => {
-      const { data } = await api.GET("/api/v1/projects");
-      return data?.some((p) => p.name === "flows");
+    await until("the project has both environments", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments",
+        { params: { path: { project: "flows" } } },
+      );
+      return (
+        data
+          ?.map((e) => e.name)
+          .sort()
+          .join() === "production,staging"
+      );
+    });
+  },
+
+  async "create-environment"(page) {
+    await open(page, "/acme/docs");
+    await page.click(button("New"));
+    await page.click(menuitem(/^Environment/));
+    await page.click(button(/^Create environment/));
+    await until("docs has staging", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments",
+        { params: { path: { project: "docs" } } },
+      );
+      return data?.some((e) => e.name === "staging");
     });
   },
 

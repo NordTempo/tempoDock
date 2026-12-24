@@ -3,7 +3,7 @@ import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 import { envPath, keys, queries, servicePath } from "../../data/queries";
-import type { EnvironmentKind, EnvRef, Project } from "../../data/types";
+import type { EnvRef, Project } from "../../data/types";
 
 type Schemas = components["schemas"];
 export type NewService = Schemas["CreateServiceRequest"];
@@ -20,17 +20,15 @@ export function useCreateOrg() {
 }
 
 /**
- * Creates a project (and its production environment). Its overview is
+ * Creates a project with some of the organization's environments. Its overview is
  * loaded before it joins the project list, so the sidebar tree and the
  * page it navigates to don't wait on it.
  */
 export function useCreateProject() {
   const queryClient = useQueryClient();
   return useAction(
-    async (name: string) => {
-      const project = await body(
-        api.POST("/api/v1/projects", { body: { name } }),
-      );
+    async (req: Schemas["CreateProjectRequest"]) => {
+      const project = await body(api.POST("/api/v1/projects", { body: req }));
       await queryClient.fetchQuery(queries.overview(project.name));
       queryClient.setQueryData<Project[]>(
         keys.projects,
@@ -38,7 +36,7 @@ export function useCreateProject() {
       );
       return project;
     },
-    () => [keys.projects, keys.servers, ["audit"]],
+    () => [keys.projects, keys.servers, ["org", "environments"], ["audit"]],
   );
 }
 
@@ -48,22 +46,25 @@ export const useCreateEnvironment = () =>
     ({
       project,
       name,
-      kind,
       server,
     }: {
       project: string;
       name: string;
-      kind: EnvironmentKind;
       /** A platform operator's choice; omitted for automatic placement. */
       server?: string;
     }) =>
       body(
         api.POST("/api/v1/projects/{project}/environments", {
           params: { path: { project } },
-          body: { name, kind, server },
+          body: { name, server },
         }),
       ),
-    ({ project }) => [keys.project(project), keys.servers, ["audit"]],
+    ({ project }) => [
+      keys.project(project),
+      keys.servers,
+      ["org", "environments"],
+      ["audit"],
+    ],
   );
 
 /**

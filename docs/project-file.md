@@ -47,7 +47,7 @@ project = "shop"
 |---|---|---|
 | `version` | top | Always `1` |
 | `project` | top | The project's name; `dock apply -p` overrides it |
-| `name`, `kind` | environment | `kind` is `production` or `non_production`; left out, `production` is production and anything else non-production. A kind never changes |
+| `name`, `kind` | environment | `name` is one of the organization's environments. `kind` is `production` or `non_production`; left out, `production` is production, so is a name the organization already runs production under, and anything else is non-production. A kind never changes |
 | `shared_variables` | environment | Names of shared variables whose values are set separately |
 | `shared_values` | environment | Shared variables with their value in the file |
 | `name` | service | Lower case letters, digits and dashes |

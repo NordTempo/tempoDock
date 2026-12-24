@@ -22,6 +22,7 @@ import (
 // project's containers reach the other's.
 func TestResourceNamesDontCollideAcrossProjects(t *testing.T) {
 	h := newHarness(t)
+	h.define("b-c", "c")
 	refs := []ServiceRef{{"a", "b-c", "s-v"}, {"a-b", "c", "s-v"}}
 	for _, ref := range refs {
 		if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: ref.Project}); err != nil {
@@ -110,7 +111,7 @@ func TestConcurrentUploadsAreLimited(t *testing.T) {
 	}
 	// Another organization still has a place: its upload is read (and
 	// refused for what it is, not for want of a place).
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "Other")
 	if err != nil {
 		t.Fatal(err)
 	}

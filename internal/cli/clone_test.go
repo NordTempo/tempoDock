@@ -36,6 +36,14 @@ func TestCloneAndExport(t *testing.T) {
 		t.Fatalf("clone: exit %d\n%s%s", code, stdout, stderr)
 	}
 
+	if code, _, stderr := exec(t, "env", "clone", "production", "preview", "-p", "shop"); code == 0 || !strings.Contains(stderr, `no environment "preview"`) {
+		t.Fatalf("clone into an environment the organization doesn't have: exit %d %s", code, stderr)
+	}
+	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeAdmin])
+	for _, name := range []string{"preview", "qa"} {
+		ok[apitypes.OrgEnvironment](t, "org", "environment", "set", name, "--any-server")
+	}
+	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeDeploy])
 	res := ok[apitypes.CloneResult](t, "environment", "clone", "production", "preview", "-p", "shop", "--kind", "non-production")
 	if res.Deploy != nil || len(res.Skipped) != 1 || res.Environment.Name != "preview" {
 		t.Fatalf("clone --json = %+v", res)

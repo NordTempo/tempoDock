@@ -8,7 +8,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/node"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // A public dashboard's address belongs to one site across every org and
@@ -20,7 +19,7 @@ func TestPublicAddressesAreUnique(t *testing.T) {
 	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	countingSite(h)
 	on, off := true, false
-	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	org, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

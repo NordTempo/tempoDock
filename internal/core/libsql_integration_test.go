@@ -114,6 +114,7 @@ func TestIntegrationLibSQL(t *testing.T) {
 		}
 	}
 
+	define(t, c, "pr-1")
 	if _, err := c.CloneEnvironment(ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "pr-1"}); err != nil {
 		t.Fatal(err)
 	}

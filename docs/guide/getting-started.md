@@ -12,7 +12,8 @@ listen on `$PORT` (default `8080`).
 #    (saved as a context in ~/.config/dock/config.json)
 dock login http://100.64.0.10:7070
 
-# 2. A project. It comes with a `production` environment
+# 2. A project. It comes with a `production` environment, unless you pick
+#    others of your organization's with --environment
 dock project create shop
 
 # 3. A service in it. Creating doesn't deploy anything
@@ -71,7 +72,9 @@ Full reference: [dock.toml](../dock-toml.md).
 
 ## Next
 
-- A `staging` environment: `dock environment create staging`, then link a
-  second directory or pass `--environment staging`.
+- A `staging` environment: an admin adds it to the organization once
+  (`dock org environment set staging --any-server`), then `dock
+  environment create staging` in each project. Link a second directory or
+  pass `--environment staging`.
 - Let an agent deploy to staging: [agents](agents.md).
 - Roll back: `dock rollback`.

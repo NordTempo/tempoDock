@@ -405,7 +405,7 @@ func TestMemoryPartsNameApps(t *testing.T) {
 // and by the organization's current slug or the backup mark.
 func TestMemoryPartsWithTheSameNames(t *testing.T) {
 	h := newHarness(t)
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

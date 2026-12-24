@@ -296,7 +296,7 @@ func TestStatusIncidentPermissions(t *testing.T) {
 	if _, err := h.c.PostIncidentUpdate(h.ctx, blog, p.Incidents[0].ID, apitypes.PostIncidentUpdateRequest{State: apitypes.IncidentResolved, Message: "Not ours."}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("blog's token resolved shop's incident: %v", err)
 	}
-	other, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
+	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

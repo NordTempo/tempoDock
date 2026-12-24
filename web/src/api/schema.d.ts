@@ -3662,7 +3662,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project
-         * @description Creates the project with a `production` environment. Scope: deploy, unlimited.
+         * @description Creates the project with `environments`, each one the organization has (`production` without any). Scope: deploy, unlimited.
          */
         post: operations["create-project"];
         delete?: never;
@@ -3748,7 +3748,7 @@ export interface paths {
         put?: never;
         /**
          * Create an environment
-         * @description Placed where the project's environments of the same kind are; the first of a kind goes to the eligible server with the most memory left after limits. A platform operator may name the `server` instead. Scope: deploy.
+         * @description One of the organization's environments the project doesn't have yet, created on one of the servers the organization chose for it, or on any that takes its kind. A platform operator may name the `server` instead. Scope: deploy.
          */
         post: operations["create-environment"];
         delete?: never;
@@ -9557,6 +9557,8 @@ export interface components {
             role: "operator" | "viewer";
         };
         CreateProjectRequest: {
+            /** @description The environments it starts with, from the organization's (default production) */
+            environments?: string[] | null;
             /** @description DNS-safe name */
             name: string;
         };
@@ -12165,6 +12167,11 @@ export interface components {
         OrgEnvironment: {
             /** @description New ones go to any server the organization may use */
             any_server: boolean;
+            /**
+             * @description The kind a new one gets
+             * @enum {string}
+             */
+            kind: "production" | "non_production";
             name: string;
             /**
              * Format: int64

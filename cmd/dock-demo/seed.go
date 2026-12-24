@@ -136,8 +136,8 @@ func (s *seeder) org() {
 // release history, domains, variables with a staged change, uptime
 // checks, jobs, a volume and a snapshot, and a staging environment.
 func (s *seeder) shop() {
-	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "shop"}, nil)
-	s.call(http.MethodPost, "/projects/shop/environments", apitypes.CreateEnvironmentRequest{Name: "staging", Kind: apitypes.KindNonProduction}, nil)
+	s.call(http.MethodPut, "/org/environments/staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}, nil)
+	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "shop", Environments: []string{"production", "staging"}}, nil)
 
 	s.webService = s.service("shop", "production", apitypes.CreateServiceRequest{Name: "web", Image: "ghcr.io/acme/shop-web:1.0.0", Port: 3000, HealthCheckPath: "/healthz"})
 	s.service("shop", "production", apitypes.CreateServiceRequest{Name: "api", Image: "ghcr.io/acme/shop-api:2.3.0", Port: 8080, HealthCheckPath: "/health"})
@@ -191,8 +191,7 @@ func (s *seeder) shop() {
 
 // blog is a Ghost blog on MySQL whose domain waits for DNS.
 func (s *seeder) blog() {
-	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "blog"}, nil)
-	s.call(http.MethodPost, "/projects/blog/environments", apitypes.CreateEnvironmentRequest{Name: "staging", Kind: apitypes.KindNonProduction}, nil)
+	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "blog", Environments: []string{"production", "staging"}}, nil)
 	s.service("blog", "production", apitypes.CreateServiceRequest{Name: "ghost", Image: "ghost:5", Port: 2368})
 	s.service("blog", "production", apitypes.CreateServiceRequest{Name: "mysql", Template: apitypes.TemplateMySQL})
 	s.service("blog", "staging", apitypes.CreateServiceRequest{Name: "ghost", Image: "ghost:5", Port: 2368})

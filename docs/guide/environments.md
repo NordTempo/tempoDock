@@ -32,11 +32,10 @@ dock environment clone production staging --deploy     # and run the same images
 ```
 
 Creates a new environment with the source's services, settings, variables
-and volumes as they are live there.
+and volumes as they are live there. The new name is one of
+[the organization's environments](servers.md#which-servers-an-environment-runs-on).
 It is placed like `dock environment create`: the kind comes from `--kind`
-or the name, and it goes to one of
-[the environment's servers](servers.md#which-servers-an-environment-runs-on),
-to the project's server for that kind, or to the one an operator names
+or the name, and it goes to one of the environment's servers, to the project's server for that kind, or to the one an operator names
 with `--server`.
 
 | What | In the clone |
@@ -102,6 +101,8 @@ move itself. To empty a whole server, see
 dock environment rename prod production -p shop
 ```
 
+The new name is one of
+[the organization's environments](servers.md#which-servers-an-environment-runs-on).
 Its ID, kind, services, containers, volumes, domains, tokens and history
 stay, and nothing is redeployed. It takes an admin of the whole project. A
 preview keeps its name, and a rename is refused while a service of the

@@ -67,6 +67,22 @@ func openTestStore(t testing.TB, path string) *store.Store {
 	return storetest.Open(t, path)
 }
 
+// define adds environments to the test org, on any server.
+func (h *harness) define(names ...string) {
+	h.t.Helper()
+	define(h.t, h.c, names...)
+}
+
+// define gives the test's organization environments, on any server.
+func define(tb testing.TB, c *Core, names ...string) {
+	tb.Helper()
+	for _, name := range names {
+		if _, err := c.SetOrgEnvironment(tb.Context(), testSystem, name, apitypes.SetOrgEnvironmentRequest{AnyServer: true}); err != nil {
+			tb.Fatal(err)
+		}
+	}
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx := context.Background()

@@ -14,6 +14,7 @@ import (
 // alerts, and frees the old name.
 func TestRenameEnvironmentPreservesIdentityAndHistory(t *testing.T) {
 	h := newHarness(t)
+	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
 	h.rt.FailPull(errors.New("missing image"))
@@ -144,6 +145,7 @@ func TestRenameEnvironmentRefusesPreview(t *testing.T) {
 // approving it later must not reach an environment that took the old name.
 func TestRenameEnvironmentEndsWaitingRequests(t *testing.T) {
 	h := newRequestHarness(t)
+	h.define("live")
 	r := h.ask("1", "")
 	if _, err := h.c.RenameEnvironment(h.ctx, h.admin, EnvRef{"shop", "production"}, apitypes.RenameEnvironmentRequest{Name: "live"}); err != nil {
 		t.Fatal(err)
@@ -162,6 +164,7 @@ func TestRenameEnvironmentEndsWaitingRequests(t *testing.T) {
 // old one never gets its alerts or events.
 func TestRenameEnvironmentWithWorkRunning(t *testing.T) {
 	h := newHarness(t)
+	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
 	if err != nil {
@@ -188,6 +191,7 @@ func TestRenameEnvironmentWithWorkRunning(t *testing.T) {
 // loaded the environment under its old name stops before it changes anything.
 func TestRenameEnvironmentAndDelete(t *testing.T) {
 	h := newHarness(t)
+	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	es, err := h.c.envFor(h.ctx, testSystem, web.Env(), apitypes.ScopeRead, "testing")
 	if err != nil {

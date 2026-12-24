@@ -29,20 +29,23 @@ pick from them. Organizations and projects themselves run on no server.
 | An organization loses a server | What runs there stays and still deploys; the server drops off its environments, and its projects' pins to it end. A move already running finishes |
 | Kind | Stays what protects production (data access, locks, sleeping, builders). It decides placement only for "any server" |
 
-It lands in steps, and this first one changes nothing until someone
-chooses a server:
+It lands in steps. Where things run changes only when someone chooses a
+server:
 
 - An upgrade gives every organization its two fixed environments and the
   names its projects use, all on "any server", which places by kind as
   0015 does. So every next environment lands where it did before.
 - The switches on a server and the pins keep working. A chosen server
   still has to accept the kind and take new placements.
-- An environment the organization hasn't defined can still be created,
-  since neither the UI nor a project file can pick from the list yet.
+- A project has only environments its organization defines. Another name
+  is refused when creating, cloning or renaming an environment and in a
+  project file; an upgrade first defines every name in use.
+- A project file never names a server, and a new project gets only the
+  environments its file lists.
 
-The next steps replace the switches in the UI (turning "any server" into
-the servers that accept each environment then), have projects pick from
-the list and refuse other names, and have drains follow the list.
+The next steps have moves and drains follow the list and end pinning,
+then replace the switches, turning "any server" into the servers that
+accept each environment then.
 
 ## Consequences
 

@@ -207,6 +207,7 @@ func TestOrgAgentDataAccess(t *testing.T) {
 // giving access. A second start changes nothing.
 func TestConvertDataPolicies(t *testing.T) {
 	h := newHarness(t)
+	h.define("qa")
 	for _, p := range []string{"shop", "blog"} {
 		if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: p}); err != nil {
 			t.Fatal(err)

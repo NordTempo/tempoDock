@@ -52,6 +52,7 @@ func TestIntegrationPreviewDataCopy(t *testing.T) {
 
 	// A preview environment cloned from production, as createPreview
 	// makes one, without the GitHub side.
+	define(t, c, "pr-1")
 	if _, err := c.CloneEnvironment(ctx, testSystem, base.Env(), apitypes.CloneEnvironmentRequest{Name: "pr-1"}); err != nil {
 		t.Fatal(err)
 	}

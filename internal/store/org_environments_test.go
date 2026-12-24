@@ -41,3 +41,27 @@ func TestOrgEnvironmentsMigration(t *testing.T) {
 		t.Errorf("servers closed to an org after the upgrade: %v, %v", closed, err)
 	}
 }
+
+// Names projects use that were never defined are defined by the upgrade.
+func TestDefinedEnvironmentsMigration(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, openBefore(t, "_defined_environments.sql",
+		`INSERT INTO orgs (id, slug, name) VALUES (1, 'one', 'One')`,
+		`INSERT INTO org_environments (org_id, name, any_server) VALUES (1, 'production', 0), (1, 'previews', 1)`,
+		`INSERT INTO servers (id, name, local) VALUES (1, 'vps', 1)`,
+		`INSERT INTO projects (id, org_id, name) VALUES (1, 1, 'shop')`,
+		`INSERT INTO environments (project_id, name, server_id, preview) VALUES (1, 'production', 1, 0), (1, 'qa', 1, 0), (1, 'pr-7', 1, 1)`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	rows, err := s.ListDefinedEnvironments(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OrgEnvironment{{OrgID: 1, Name: "previews", AnyServer: true}, {OrgID: 1, Name: "production"}, {OrgID: 1, Name: "qa", AnyServer: true}}
+	if !slices.Equal(rows, want) {
+		t.Errorf("the org has %+v, want %+v", rows, want)
+	}
+}

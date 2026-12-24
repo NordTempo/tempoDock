@@ -75,6 +75,9 @@ func TestOneWebhooksDeliveriesHoldUpNoOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SeedOrgEnvironments(ctx, org.ID); err != nil {
+		t.Fatal(err)
+	}
 	theirs := connect(core.System.InOrg(org.ID), "theirs", "acme/shop")
 
 	// More trickling deliveries to one webhook than there are read slots.

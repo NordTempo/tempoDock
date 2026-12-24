@@ -19,6 +19,7 @@ d org env set SHARED_TOKEN=org-secret-1234 SENTRY_DSN=https://k@sentry.example/1
 
 say "project shop: production + staging"
 d project create shop
+d org environment set staging --any-server 2>/dev/null || true # versions that have it require it
 d environment create staging -p shop --kind non-production
 P=(-p shop -e production)
 
