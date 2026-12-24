@@ -134,6 +134,7 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 	p, _, _, _, _ := movePool(t)
 	p.runsOn("qa", "homelab")
 	p.mustEnv("shop", "qa", "", "homelab")
+	p.runsOn("qa")
 	for _, env := range []string{"staging", "qa"} {
 		if _, err := p.c.CreateService(p.ctx, testSystem, EnvRef{"shop", env}, apitypes.CreateServiceRequest{Name: "big", Image: "nginx", MemoryMB: 3 << 10}); err != nil {
 			t.Fatal(err)
@@ -143,7 +144,7 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Items) != 2 || len(plan.Problems) != 1 || !strings.Contains(plan.Problems[0], "less than a fifth of its memory free") {
+	if len(plan.Items) != 2 || len(plan.Problems) != 1 || !strings.Contains(plan.Problems[0], "a fifth of its memory free") {
 		t.Fatalf("plan = %+v", plan)
 	}
 }

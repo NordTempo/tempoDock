@@ -42,7 +42,7 @@ func TestPlatformEndpointsNeedOperator(t *testing.T) {
 		{"PATCH", server, apitypes.UpdateServerRequest{DisabledForPlacement: new(bool)}, 200},
 		{"GET", server + "/stats?range=24h", nil, 200},
 		{"GET", server + "/stats/live", nil, 0},
-		{"PUT", "/api/v1/projects/blog/placements/non_production", apitypes.PinPlacementRequest{Server: servers[0].Name}, 200},
+		{"DELETE", "/api/v1/projects/blog/placements/non_production", nil, 404}, // never pinned
 		{"POST", "/api/v1/users", apitypes.CreateUserRequest{Email: "eve@example.com", Name: "Eve", Password: "eve's long password", Role: apitypes.ScopeRead}, 403},
 		{"POST", user + "/reset-password", nil, 403},
 		{"POST", user + "/disable", nil, 403},

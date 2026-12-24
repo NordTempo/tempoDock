@@ -33,8 +33,9 @@ type DrainServerRequest struct {
 	// stops the server accepting that kind; a full one disables it for
 	// placement.
 	Kind EnvironmentKind `json:"kind,omitempty" enum:"production,non_production"`
-	// Targets pick a project's target server instead of placement's
-	// choice. A project's environments of a kind always go together.
+	// Targets pick the server of an environment, or of all of a
+	// project's, instead of Dock's choice. It has to be one the
+	// organization runs the environment on.
 	Targets []DrainTarget `json:"targets,omitempty"`
 	// MaxHold is each move's hold budget in seconds (default
 	// DefaultMaxHold).
@@ -44,7 +45,9 @@ type DrainServerRequest struct {
 	DryRun bool `json:"dry_run,omitempty"`
 }
 
-// DrainTarget sends a project's environments to a server.
+// DrainTarget sends an environment, or all of a project's, to a server:
+// "shop/staging" or "shop", with the organization before it
+// ("acme/shop") where two have a project of that name.
 type DrainTarget struct {
 	Project string `json:"project" minLength:"1"`
 	To      string `json:"to" minLength:"1"`
@@ -92,6 +95,9 @@ type DrainItem struct {
 	// plan.
 	Stateful  bool  `json:"stateful"`
 	DataBytes int64 `json:"data_bytes,omitempty"`
+	// Servers are the ones a planned item may go to: where its
+	// organization runs the environment, but for the one it leaves.
+	Servers []string `json:"servers,omitempty"`
 	// Problem keeps a planned item from moving.
 	Problem string `json:"problem,omitempty"`
 	Error   string `json:"error,omitempty"`

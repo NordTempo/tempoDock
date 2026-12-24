@@ -1,14 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { usePinPlacement } from "../../data/mutations";
+import { useUnpinPlacement } from "../../data/mutations";
 import {
   usePlacements,
   useProjectOverview,
   useSeesPlatform,
-  useServers,
 } from "../../data/queries";
 import type { EnvironmentKind } from "../../data/types";
-import { Button, ErrorText, Long, Panel } from "../../ui/kit";
+import { Act, ErrorText, Long, Panel } from "../../ui/kit";
 import { kindLabel } from "../../ui/status";
 
 const kinds: EnvironmentKind[] = ["production", "non_production"];
@@ -16,8 +14,8 @@ const kinds: EnvironmentKind[] = ["production", "non_production"];
 /**
  * Which server each kind of the project's environments lives on: Project
  * settings › New environments (operators). A kind
- * with nothing placed yet goes to the emptiest eligible server on its
- * first environment; operators can pin it before that.
+ * may still be pinned to a server from before organizations said where each
+ * environment runs; operators can end that.
  */
 export function Placements({ project }: { project: string }) {
   const placements = usePlacements(project);
@@ -74,15 +72,15 @@ export function Placements({ project }: { project: string }) {
                   </td>
                   <td className="w-full whitespace-normal text-mut">
                     {placed ? (
-                      placed.pinned ? (
-                        "pinned by an operator"
-                      ) : (
+                      !placed.pinned ? (
                         "chosen automatically"
+                      ) : operator ? (
+                        <Unpin project={project} kind={kind} />
+                      ) : (
+                        "pinned by an operator"
                       )
-                    ) : operator ? (
-                      <Pin project={project} kind={kind} />
                     ) : (
-                      "The first one goes to the server using the smallest share of its memory."
+                      "The first one goes to one of its environment's servers."
                     )}
                   </td>
                 </tr>
@@ -95,50 +93,20 @@ export function Placements({ project }: { project: string }) {
   );
 }
 
-function Pin({ project, kind }: { project: string; kind: EnvironmentKind }) {
-  const servers = useServers().filter((s) =>
-    kind === "production" ? s.accepts_production : s.accepts_non_production,
-  );
-  const pin = usePinPlacement();
-  const [server, setServer] = useState("");
-  const words = kindLabel[kind];
-  if (servers.length === 0) {
-    return (
-      <span>
-        No server accepts {words} environments.{" "}
-        <Link to="/console/servers">Servers</Link>
-      </span>
-    );
-  }
+function Unpin({ project, kind }: { project: string; kind: EnvironmentKind }) {
+  const unpin = useUnpinPlacement();
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <span>Automatic, or pin to</span>
-      <select
-        aria-label={`Server for ${words} environments`}
-        value={server}
-        onChange={(e) => setServer(e.target.value)}
-        className="field py-[3px]"
-      >
-        <option value="">choose a server</option>
-        {servers.map((s) => (
-          <option key={s.id} value={s.name}>
-            {s.name}
-            {s.status === "offline" ? " (offline)" : ""}
-            {s.disabled_for_placement ? " (no new placements)" : ""}
-          </option>
-        ))}
-      </select>
-      <Button
+      <span>pinned by an operator</span>
+      <Act
         small
-        disabled={!server || pin.isPending}
-        onClick={() => pin.mutate({ project, kind, server })}
+        cli={`dock project unpin ${project} --kind ${kindLabel[kind]}`}
+        disabled={unpin.isPending}
+        onClick={() => unpin.mutate({ project, kind })}
       >
-        Pin
-      </Button>
-      <code className="font-mono text-2xs">
-        dock project pin {project} --kind {words} --server {server || "<name>"}
-      </code>
-      <ErrorText error={pin.error} />
+        Unpin
+      </Act>
+      <ErrorText error={unpin.error} />
     </span>
   );
 }

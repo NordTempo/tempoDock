@@ -35,7 +35,9 @@ server:
 - An upgrade gives every organization its two fixed environments and the
   names its projects use, all on "any server", which places by kind as
   0015 does. So every next environment lands where it did before.
-- The switches on a server and the pins keep working. A chosen server
+- Moves, drains and pins follow in
+  [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md).
+- The switches on a server keep working. A chosen server
   still has to accept the kind and take new placements.
 - A project has only environments its organization defines. Another name
   is refused when creating, cloning or renaming an environment and in a
@@ -43,8 +45,7 @@ server:
 - A project file never names a server, and a new project gets only the
   environments its file lists.
 
-The next steps have moves and drains follow the list and end pinning,
-then replace the switches, turning "any server" into the servers that
+The last step replaces the switches, turning "any server" into the servers that
 accept each environment then.
 
 ## Consequences
@@ -53,5 +54,3 @@ accept each environment then.
   operator who doesn't want that limits those servers first.
 - `previews` as a project's own environment shares its line with the
   previews.
-- A moved environment can end up on a server its organization's list
-  doesn't name; the list is about new ones.

@@ -198,12 +198,14 @@ function Planner({ detail }: { detail: ServerDetail }) {
                   <PlanRow
                     key={`${it.org}/${it.project}/${it.environment}`}
                     item={it}
-                    servers={servers}
+                    servers={servers.filter((s) =>
+                      it.servers?.includes(s.name),
+                    )}
                     disabled={plan.isPending}
                     onTarget={(to) =>
                       replan(kind, {
                         ...targets,
-                        [`${it.org}/${it.project}`]: to,
+                        [`${it.org}/${it.project}/${it.environment}`]: to,
                       })
                     }
                   />

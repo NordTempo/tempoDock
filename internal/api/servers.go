@@ -242,14 +242,13 @@ func registerServers(s *Server, a huma.API) {
 		return reply(s.core.ListPlacements(ctx, actor, in.Project))
 	})
 	authed(s, a, huma.Operation{
-		OperationID: "pin-placement", Method: http.MethodPut, Path: projectPathT + "/placements/{kind}",
-		Summary: "Pin a project to a server", Tags: []string{"projects"},
-		Description: "Puts the project's environments of a kind on a server, before any exist. The server must accept the kind; it may be disabled for placement. Operators only.",
+		OperationID: "unpin-placement", Method: http.MethodDelete, Path: projectPathT + "/placements/{kind}",
+		Summary: "Unpin a project from a server", Tags: []string{"projects"}, DefaultStatus: http.StatusNoContent,
+		Description: "Ends a pin of the project's environments of a kind to a server. New ones go where the organization runs them; what is on the server stays. Pins can no longer be made. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ProjectPath
 		Kind apitypes.EnvironmentKind `path:"kind" enum:"production,non_production"`
-		Body apitypes.PinPlacementRequest
-	}) (*out[apitypes.Placement], error) {
-		return reply(s.core.PinPlacement(ctx, actor, in.Project, in.Kind, in.Body.Server))
+	}) (*struct{}, error) {
+		return nil, s.core.UnpinPlacement(ctx, actor, in.Project, in.Kind)
 	})
 }

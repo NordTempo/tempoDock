@@ -413,12 +413,10 @@ func loadOf(loads []serverLoad, serverID int64) int {
 	return slices.IndexFunc(loads, func(l serverLoad) bool { return l.server.ID == serverID })
 }
 
-// pickNamed picks one of the servers an org's environment names: one where
-// the project runs environments of the same kind, or else any of its
-// environments, if a fifth of its memory is free, or else any of them; the
-// best one if there are several.
+// pickNamed picks one of the servers an org's environment names, as
+// pickNear does, or the best one when none has a fifth of its memory free.
 func pickNamed(ctx context.Context, q *store.Queries, defined store.OrgEnvironment, projectID int64, kind apitypes.EnvironmentKind, loads []serverLoad) (int64, error) {
-	rows, err := q.ListOrgEnvironmentServers(ctx, defined.OrgID)
+	on, err := namedServers(ctx, q, defined)
 	if err != nil {
 		return 0, err
 	}
@@ -426,15 +424,23 @@ func pickNamed(ctx context.Context, q *store.Queries, defined store.OrgEnvironme
 	if err != nil {
 		return 0, err
 	}
-	var named, runs, runsKind []serverLoad
+	named := on.among(loads)
+	l, err := pickNear(envs, kind, withRoom(named, 0))
+	if err != nil {
+		l, err = pickServer(kind, named)
+	}
+	if err != nil {
+		return 0, noNamedServerError(defined.Name, kind, named)
+	}
+	return l.server.ID, nil
+}
+
+// pickNear picks a server for an environment of a project that has envs:
+// one where it runs environments of the same kind, or else any of its
+// environments, or else any of loads; the best one if there are several.
+func pickNear(envs []store.Environment, kind apitypes.EnvironmentKind, loads []serverLoad) (serverLoad, error) {
+	var runs, runsKind []serverLoad
 	for _, l := range loads {
-		if !slices.Contains(rows, store.OrgEnvironmentServer{OrgID: defined.OrgID, Name: defined.Name, ServerID: l.server.ID}) {
-			continue
-		}
-		named = append(named, l)
-		if !l.roomFor(0) {
-			continue
-		}
 		if slices.ContainsFunc(envs, func(e store.Environment) bool { return e.ServerID == l.server.ID }) {
 			runs = append(runs, l)
 		}
@@ -442,12 +448,71 @@ func pickNamed(ctx context.Context, q *store.Queries, defined store.OrgEnvironme
 			runsKind = append(runsKind, l)
 		}
 	}
-	for _, among := range [][]serverLoad{runsKind, runs, named} {
+	for _, among := range [][]serverLoad{runsKind, runs} {
 		if l, err := pickServer(kind, among); err == nil {
-			return l.server.ID, nil
+			return l, nil
 		}
 	}
-	return 0, noNamedServerError(defined.Name, kind, named)
+	return pickServer(kind, loads)
+}
+
+// runsOn is where an org's environment runs: any server, or named ones.
+type runsOn struct {
+	name    string
+	any     bool
+	servers []int64
+}
+
+func (r runsOn) allows(serverID int64) bool { return r.any || slices.Contains(r.servers, serverID) }
+
+// among returns those of loads the environment runs on.
+func (r runsOn) among(loads []serverLoad) []serverLoad {
+	return slices.DeleteFunc(slices.Clone(loads), func(l serverLoad) bool { return !r.allows(l.server.ID) })
+}
+
+func namedServers(ctx context.Context, q *store.Queries, defined store.OrgEnvironment) (runsOn, error) {
+	out := runsOn{name: defined.Name, any: defined.AnyServer}
+	if out.any {
+		return out, nil
+	}
+	rows, err := q.ListOrgEnvironmentServers(ctx, defined.OrgID)
+	for _, r := range rows {
+		if r.Name == defined.Name {
+			out.servers = append(out.servers, r.ServerID)
+		}
+	}
+	return out, err
+}
+
+// environmentRunsOn says where the org lets a project's environment run:
+// on any server too if the org took it off its list.
+func environmentRunsOn(ctx context.Context, q *store.Queries, orgID int64, name string, preview bool) (runsOn, error) {
+	defined, err := q.GetOrgEnvironment(ctx, store.GetOrgEnvironmentParams{OrgID: orgID, Name: newEnv{name: name, preview: preview}.definedName()})
+	if store.IsNotFound(err) {
+		return runsOn{name: name, any: true}, nil
+	}
+	if err != nil {
+		return runsOn{}, err
+	}
+	return namedServers(ctx, q, defined)
+}
+
+// mayMoveTo refuses a server that doesn't accept the environment's kind,
+// or that its org may not use or doesn't run it on. For operators, as
+// mayUseServer is.
+func mayMoveTo(ctx context.Context, q *store.Queries, es envScope, to store.Server) error {
+	if kind := apitypes.EnvironmentKind(es.env.Kind); !acceptsKind(to, kind) {
+		return invalid("server %s doesn't accept %s environments; allow them with `dock server update %s --%s`", to.Name, kindWords(kind), to.Name, kindWords(kind))
+	}
+	if err := mayUseServer(ctx, q, es.project.OrgID, to); err != nil {
+		return err
+	}
+	on, err := environmentRunsOn(ctx, q, es.project.OrgID, es.env.Name, es.env.Preview)
+	if err != nil || on.allows(to.ID) {
+		return err
+	}
+	return conflict("this organization doesn't run %s on server %s; an admin of the organization can add it to the environment's servers first (`dock org environment set %s --server %s`, with a --server for each other one to keep)",
+		on.name, to.Name, on.name, to.Name)
 }
 
 func noNamedServerError(name string, kind apitypes.EnvironmentKind, named []serverLoad) error {
@@ -587,10 +652,10 @@ func acceptsEnvironment(srv store.Server, name string, used []store.ListOrgEnvir
 }
 
 // SetOrgEnvironment defines an environment for the org, or changes which
-// servers new ones are created on: the named ones, or any server the org
-// may use. Existing environments stay where they are, and a server already
-// named may stay so when it stops accepting the environment. Unlimited
-// admins.
+// servers it runs on: the named ones, or any server the org may use. New
+// ones are created there, and moves and drains go only there. Existing
+// environments stay where they are, and a server already named may stay so
+// when it stops accepting the environment. Unlimited admins.
 func (c *Core) SetOrgEnvironment(ctx context.Context, a Actor, name string, req apitypes.SetOrgEnvironmentRequest) (apitypes.OrgEnvironment, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing the organization's environments"); err != nil {
 		return apitypes.OrgEnvironment{}, err
@@ -731,15 +796,6 @@ func mayUseServer(ctx context.Context, q *store.Queries, orgID int64, srv store.
 	return conflict("organization %s may not use server %s; let it with `dock server update %s --allow-org %s`", o.Slug, srv.Name, srv.Name, o.Slug)
 }
 
-// canRunOn refuses a server the org may not use, or one that doesn't
-// accept the kind. For operators, as mayUseServer is.
-func canRunOn(ctx context.Context, q *store.Queries, orgID int64, srv store.Server, kind apitypes.EnvironmentKind) error {
-	if !acceptsKind(srv, kind) {
-		return invalid("server %s doesn't accept %s environments; allow them with `dock server update %s --%s`", srv.Name, kindWords(kind), srv.Name, kindWords(kind))
-	}
-	return mayUseServer(ctx, q, orgID, srv)
-}
-
 // setServerOrgs says which orgs may use the server: every one, or those
 // with these slugs. An org that no longer may loses the server from its
 // environments and its projects' pins to it; what it runs there stays.
@@ -796,53 +852,29 @@ func (c *Core) ListPlacements(ctx context.Context, a Actor, project string) ([]a
 	return out, nil
 }
 
-// PinPlacement puts a project's environments of kind on a server chosen by
-// an admin. Only before the project has any of that kind: moving placed
-// environments (and their volumes) is a later feature. The server must
-// accept the kind; being disabled for placement doesn't stop a pin.
-func (c *Core) PinPlacement(ctx context.Context, a Actor, project string, kind apitypes.EnvironmentKind, server string) (apitypes.Placement, error) {
-	if err := a.requirePlatform(ServersManage, "pinning a project to a server"); err != nil {
-		return apitypes.Placement{}, err
-	}
-	if !validKind(kind) {
-		return apitypes.Placement{}, invalid("kind must be production or non_production")
+// UnpinPlacement ends the pin of a project's environments of kind to a
+// server, from before organizations said where each environment runs: new
+// ones go where the org's list says. What runs there stays. Operators only.
+func (c *Core) UnpinPlacement(ctx context.Context, a Actor, project string, kind apitypes.EnvironmentKind) error {
+	if err := a.requirePlatform(ServersManage, "unpinning a project from a server"); err != nil {
+		return err
 	}
 	p, err := c.loadProject(ctx, a.OrgID, project)
 	if err != nil {
-		return apitypes.Placement{}, err
+		return err
 	}
-	if err := notArchived(p); err != nil {
-		return apitypes.Placement{}, err
+	n, err := c.store.DropUnusedPin(ctx, store.DropUnusedPinParams{ProjectID: p.ID, Kind: string(kind)})
+	if err == nil && n == 0 {
+		n, err = c.store.UnpinPlacement(ctx, store.UnpinPlacementParams{ProjectID: p.ID, Kind: string(kind)})
 	}
-	srv, err := c.loadServer(ctx, server)
 	if err != nil {
-		return apitypes.Placement{}, err
+		return err
 	}
-	if err := canRunOn(ctx, c.store.Queries, p.OrgID, srv, kind); err != nil {
-		return apitypes.Placement{}, err
+	if n == 0 {
+		return notFound("project %s isn't pinned to a server for %s environments", p.Name, kindWords(kind))
 	}
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		n, err := q.CountKindEnvironments(ctx, store.CountKindEnvironmentsParams{ProjectID: p.ID, Kind: string(kind)})
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: p.ID, Kind: string(kind)})
-			if err != nil {
-				return err
-			}
-			if pl.ServerID == srv.ID {
-				return nil
-			}
-			return conflict("project %s already has %s environments on another server; moving them isn't supported yet", p.Name, kindWords(kind))
-		}
-		return q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: p.ID, Kind: string(kind), ServerID: srv.ID, Pinned: true})
-	})
-	if err != nil {
-		return apitypes.Placement{}, err
-	}
-	c.audit(ctx, a, "project.pin", &p, nil, p.Name, fmt.Sprintf("pinned %s environments to server %s", kindWords(kind), srv.Name))
-	return apitypes.Placement{Kind: kind, Server: srv.Name, Pinned: true}, nil
+	c.audit(ctx, a, "project.unpin", &p, nil, p.Name, fmt.Sprintf("unpinned %s environments from their server", kindWords(kind)))
+	return nil
 }
 
 func (c *Core) loadServer(ctx context.Context, name string) (store.Server, error) {

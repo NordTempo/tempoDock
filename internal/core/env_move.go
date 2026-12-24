@@ -379,7 +379,7 @@ func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Se
 	if to.ID == from.ID {
 		return nil, nil, nil, invalid("%s is on server %s already", es, to.Name)
 	}
-	if err := canRunOn(ctx, c.store.Queries, es.project.OrgID, to, apitypes.EnvironmentKind(es.env.Kind)); err != nil {
+	if err := mayMoveTo(ctx, c.store.Queries, es, to); err != nil {
 		return nil, nil, nil, err
 	}
 	src, dst := c.connected(from.ID), c.connected(to.ID)

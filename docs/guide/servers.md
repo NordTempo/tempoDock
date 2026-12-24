@@ -25,15 +25,10 @@ server's memory free: past that, new environments go to a server with more
 room when there is one, and moves and drains to it are refused. Turning a kind off on a server only
 stops new placements; environments already there stay.
 
-To choose the server yourself, pin the project before its first
-environment of that kind exists:
-
-```sh
-dock project pin shop --kind production --server vps-2
-```
-
-Or name the server when you create or clone an environment (the New
-environment dialog's Server, or `--server`), which puts
+To say where an environment runs, name its servers in the
+[organization's environments](#which-servers-an-environment-runs-on). An
+operator can also name the server when creating or cloning one environment
+(the New environment dialog's Server, or `--server`), which puts
 that one environment there (and its kind's later ones, if the project
 has no server for the kind yet). The server has to accept the kind, be
 online and not be disabled for placement, unless it is the project's
@@ -70,9 +65,14 @@ New environments with that name then go only to those servers: where the
 project already runs, or else to the one using the smallest share of its
 memory. The servers still have to accept the environment's kind and take new
 placements. When none of them can, creating it is refused. Environments
-that exist stay where they are. An environment on any server is placed by
-its kind as above. A pin, and a
-server an operator names, come before the list.
+that exist stay where they are until someone moves them. A move or a drain
+takes an environment only to one of its servers. An environment on any
+server is placed by its kind as above. A server an operator names for a
+new environment comes before the list.
+
+Projects could be pinned to a server before. Those pins still say where a
+project's new environments of a kind go, until an operator ends them in
+the project's settings or with `dock project unpin shop --kind production`.
 
 Every organization may use every server until an operator says which may,
 on the server's page under Organizations or from the CLI:
@@ -109,13 +109,17 @@ empty a server for maintenance or before removing it, drain it:
 
 ```sh
 dock server drain hetzner-1 --dry-run                 # the plan: each environment and its target
-dock server drain hetzner-1 --to shop=hetzner-2 --yes
+dock server drain hetzner-1 --to shop/staging=hetzner-2 --yes
 dock server drain hetzner-1 --status                  # progress and the server's forwards
 ```
 
 A drain moves the server's environments (or one kind's, `--kind`) one at a
-time, to the server placement would pick or the one `--to` names, and
-stops the server taking new ones. A failed move pauses it: `--resume`
+time and stops the server taking new ones. Each goes to another server its
+organization runs it on: one the project already runs on, or else the one
+using the smallest share of its memory. `--to` picks one of them, for one
+environment or for all of a project's (`--to shop=hetzner-2`). An
+environment without another server is a problem in the plan, and an admin
+of its organization has to add one first. A failed move pauses it: `--resume`
 tries again, `--resume --skip` leaves that environment where it is,
 `--cancel` stops after the move that runs. Drains are for operators.
 

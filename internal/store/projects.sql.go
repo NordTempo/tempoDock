@@ -208,6 +208,24 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Ser
 	return i, err
 }
 
+const dropUnusedPin = `-- name: DropUnusedPin :execrows
+DELETE FROM project_placements WHERE project_placements.project_id = +?1 AND project_placements.kind = +?2 AND pinned = 1
+  AND NOT EXISTS (SELECT 1 FROM environments e WHERE e.project_id = +?1 AND e.kind = +?2)
+`
+
+type DropUnusedPinParams struct {
+	ProjectID int64
+	Kind      string
+}
+
+func (q *Queries) DropUnusedPin(ctx context.Context, arg DropUnusedPinParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dropUnusedPin, arg.ProjectID, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getEnvironment = `-- name: GetEnvironment :one
 SELECT id, project_id, name, server_id, created_at, network, apply_error, kind, locked_at, locked_by, lock_reason, open_until, archived_at, sleep_after_minutes, asleep_at, slept_by, freed_bytes, woke_at, woke_by, preview, lock_people FROM environments WHERE id = +?
 `
@@ -1243,6 +1261,25 @@ func (q *Queries) TouchLocalServer(ctx context.Context, arg TouchLocalServerPara
 		&i.AllOrgs,
 	)
 	return i, err
+}
+
+const unpinPlacement = `-- name: UnpinPlacement :execrows
+UPDATE project_placements SET pinned = 0 WHERE project_id = +? AND kind = +? AND pinned = 1
+`
+
+type UnpinPlacementParams struct {
+	ProjectID int64
+	Kind      string
+}
+
+// UnpinPlacement leaves the pinned placement of a kind the project has
+// environments of as one Dock chose; DropUnusedPin drops one it has none of.
+func (q *Queries) UnpinPlacement(ctx context.Context, arg UnpinPlacementParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unpinPlacement, arg.ProjectID, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateServerPlacement = `-- name: UpdateServerPlacement :one

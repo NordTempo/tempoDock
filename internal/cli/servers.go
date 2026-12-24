@@ -650,16 +650,15 @@ func parseKind(s string) (apitypes.EnvironmentKind, error) {
 	return "", usageError(fmt.Sprintf("unknown kind %q", s), "Use production or non-production.")
 }
 
-func newProjectPinCmd(g *globals) *cobra.Command {
-	var kind, server string
+func newProjectUnpinCmd(g *globals) *cobra.Command {
+	var kind string
 	cmd := &cobra.Command{
-		Use:   "pin <project> --kind production|non-production --server <name>",
-		Short: "Pin a project's environments of a kind to a server (admin)",
-		Long: `Pin where a project's environments of one kind will live, before any of
-them exist. Without a pin, the first environment of a kind goes to the
-eligible server using the smallest share of its memory. The server must
-accept the kind.`,
-		Example:           "  dock project pin shop --kind production --server vps-2",
+		Use:   "unpin <project> --kind production|non-production",
+		Short: "End a project's pin to a server (operator)",
+		Long: `End the pin of a project's environments of one kind to a server. New ones
+go where the organization runs them (dock org environment list). What is on
+the server stays there.`,
+		Example:           "  dock project unpin shop --kind production",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeProjectArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -667,25 +666,21 @@ accept the kind.`,
 			if err != nil {
 				return err
 			}
-			if k == "" || server == "" {
-				return usageError("--kind and --server are required", "")
+			if k == "" {
+				return usageError("--kind is required", "Use production or non-production.")
 			}
 			s, err := g.connect()
 			if err != nil {
 				return err
 			}
 			t := target{Project: args[0]}
-			p, err := send[apitypes.Placement](cmd.Context(), s, http.MethodPut, t.projectPath()+"/placements/"+string(k), apitypes.PinPlacementRequest{Server: server})
-			if err != nil {
+			if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, t.projectPath()+"/placements/"+string(k), nil); err != nil {
 				return err
 			}
-			return g.io.Print(p, func() error {
-				g.io.Successf("Pinned %s environments of %s to %s", kindWords(p.Kind), t.Project, p.Server)
-				return nil
-			})
+			g.io.Successf("Unpinned %s environments of %s", kindWords(k), t.Project)
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production")
-	cmd.Flags().StringVar(&server, "server", "", "server name")
 	return cmd
 }

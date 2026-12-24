@@ -606,11 +606,10 @@ server_is() { [[ $(api GET /servers | jq -r --arg n "$1" '.[] | select(.name == 
 scenario_nodedown() {
 	local p=e2e2-down-$RUN node=${E2E_NODE_CONTAINER:-$SLOT-node1} h n
 	fresh $p || return
-	# Its staging environment goes on the node: pinned before it exists.
+	# Its staging environment goes on the node.
 	local ENV_NAME=staging
-	check "pin the project's non-production to $node" api PUT "/projects/$p/placements/non_production" "{\"server\":\"$node\"}"
 	check "the organization has staging" dk org environment set staging --any-server
-	check "create staging" dk environment create staging -p $p
+	check "create staging on $node" dk environment create staging -p $p --server "$node"
 	if [[ $(env_server $p) != "$node" ]]; then fail "staging is on $(env_server $p), not $node"; return; fi
 	use_proxy_of $p
 	h=$(busybox_web $p web node-up) || return
@@ -629,14 +628,12 @@ scenario_nodedown() {
 	expect_release $p web "$n" active
 }
 
-# on_node P: put P's staging environment on the node (pinned before it
-# exists) and use it as ENV_NAME in the caller (declare `local ENV_NAME=$ENV_NAME`).
+# on_node P: put P's staging environment on the node and use it as ENV_NAME in the caller (declare `local ENV_NAME=$ENV_NAME`).
 on_node() {
 	local node=${E2E_NODE_CONTAINER:-$SLOT-node1}
 	ENV_NAME=staging
-	api PUT "/projects/$1/placements/non_production" "{\"server\":\"$node\"}" >/dev/null &&
-		dk org environment set staging --any-server >/dev/null 2>&1 &&
-		dk environment create staging -p "$1" >/dev/null 2>&1 &&
+	dk org environment set staging --any-server >/dev/null 2>&1 &&
+		dk environment create staging -p "$1" --server "$node" >/dev/null 2>&1 &&
 		[[ $(env_server "$1") == "$node" ]] || { fail "$1: staging is not on $node"; return 1; }
 	use_proxy_of "$1"
 }

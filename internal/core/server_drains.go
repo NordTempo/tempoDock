@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -144,7 +145,7 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 			loads[i].server.DisabledForPlacement = true
 		}
 	}
-	chosen := map[string]store.Server{}
+	projects := map[int64][]store.Environment{}
 	for _, e := range envs {
 		kind := apitypes.EnvironmentKind(e.Kind)
 		if req.Kind != "" && kind != req.Kind {
@@ -161,17 +162,31 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 			return plan, err
 		}
 		it.Stateful = stateful
-		key := fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)
-		to, ok := chosen[key]
-		if !ok {
-			to, err = c.drainTarget(ctx, req, e, mem, loads)
-			if err != nil {
-				it.Problem = err.Error()
-			} else {
-				chosen[key] = to
+		if _, ok := projects[e.ProjectID]; !ok {
+			if projects[e.ProjectID], err = c.store.ListEnvironments(ctx, e.ProjectID); err != nil {
+				return plan, err
 			}
 		}
-		if it.Problem == "" {
+		on, open, err := c.drainServers(ctx, e, loads)
+		if err != nil {
+			return plan, err
+		}
+		it.Servers = []string{}
+		for _, l := range open {
+			if l.server.ID != srv.ID && l.server.RevokedAt == nil {
+				it.Servers = append(it.Servers, l.server.Name)
+			}
+		}
+		to, err := c.drainTarget(ctx, req, e, on, mem, open, projects[e.ProjectID])
+		if err != nil {
+			it.Problem = err.Error()
+		} else {
+			// The project's next ones go along if they can.
+			for i, other := range projects[e.ProjectID] {
+				if other.ID == e.ID {
+					projects[e.ProjectID][i].ServerID = to.ID
+				}
+			}
 			it.To, it.toID = to.Name, to.ID
 			if err = takeIn(loads, to, es, mem); err == nil {
 				it.DataBytes, err = c.checkDrainItem(ctx, es, srv, to)
@@ -207,23 +222,41 @@ func (c *Core) envNeeds(ctx context.Context, envID int64, needs map[int64]int64)
 	return need, len(vols) > 0, nil
 }
 
-func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, mem int64, loads []serverLoad) (store.Server, error) {
-	for _, t := range req.Targets {
-		if p := strings.TrimSpace(t.Project); p == e.ProjectName || p == e.OrgSlug+"/"+e.ProjectName {
-			return c.loadServer(ctx, strings.TrimSpace(t.To))
+// drainServers returns where the org runs an environment, and those of
+// loads it may go to.
+func (c *Core) drainServers(ctx context.Context, e store.ListDrainableEnvironmentsRow, loads []serverLoad) (runsOn, []serverLoad, error) {
+	on, err := environmentRunsOn(ctx, c.store.Queries, e.OrgID, e.Name, e.Preview)
+	if err != nil {
+		return on, nil, err
+	}
+	open, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
+	return on, on.among(open), err
+}
+
+// drainTarget is the server the request names for an environment, the
+// environment's own before its project's, or else one of open that keeps
+// a fifth of its memory free with it, near what else its project runs.
+func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, on runsOn, mem int64, open []serverLoad, envs []store.Environment) (store.Server, error) {
+	project := e.OrgSlug + "/" + e.ProjectName
+	for _, names := range [][]string{{project + "/" + e.Name, e.ProjectName + "/" + e.Name}, {project, e.ProjectName}} {
+		for _, t := range req.Targets {
+			if slices.Contains(names, strings.TrimSpace(t.Project)) {
+				return c.loadServer(ctx, strings.TrimSpace(t.To))
+			}
 		}
 	}
-	loads, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
-	if err != nil {
-		return store.Server{}, err
-	}
 	kind := apitypes.EnvironmentKind(e.Kind)
-	l, err := pickServer(kind, withRoom(loads, mem))
-	if err != nil {
+	l, err := pickNear(envs, kind, withRoom(open, mem))
+	switch {
+	case err == nil:
+		return l.server, nil
+	case !on.any:
+		return store.Server{}, conflict("no other server organization %s runs %s on can take it now: one that is online, takes %s environments and keeps a fifth of its memory free with the %s this one needs; an admin of the organization can add one (`dock org environment set %s --server <name>`, with a --server for each other one to keep)",
+			e.OrgSlug, on.name, kindWords(kind), humanBytes(mem), on.name)
+	default:
 		return store.Server{}, conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
 			kindWords(kind), e.OrgSlug, humanBytes(mem), kindWords(kind), e.OrgSlug)
 	}
-	return l.server, nil
 }
 
 // checkDrainItem checks everything about a drain's move but the memory it
@@ -474,12 +507,8 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		return false, err
 	}
 	had := map[int64]bool{}
-	went := map[string]int64{}
 	for _, it := range items {
 		had[it.ServerDrainItem.EnvironmentID] = true
-		if e, err := c.store.GetEnvironment(ctx, it.ServerDrainItem.EnvironmentID); err == nil {
-			went[fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)] = it.ServerDrainItem.ToServerID
-		}
 	}
 	var loads []serverLoad
 	var needs map[int64]int64
@@ -488,40 +517,41 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		if had[e.ID] || (d.Kind != "" && e.Kind != d.Kind) {
 			continue
 		}
-		to, ok := went[fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)]
-		if !ok {
-			if loads == nil {
-				if loads, needs, err = c.weighedServers(ctx); err != nil {
-					return added, err
-				}
-				for i := range loads {
-					if loads[i].server.ID == d.ServerID {
-						loads[i].server.DisabledForPlacement = true
-					}
-				}
-			}
-			open, err := openToOrg(ctx, c.store.Queries, e.OrgID, loads)
-			if err != nil {
+		if loads == nil {
+			if loads, needs, err = c.weighedServers(ctx); err != nil {
 				return added, err
 			}
-			need, _, err := c.envNeeds(ctx, e.ID, needs)
-			if err != nil {
-				return added, err
+			for i := range loads {
+				if loads[i].server.ID == d.ServerID {
+					loads[i].server.DisabledForPlacement = true
+				}
 			}
-			// Without room anywhere it is queued all the same: its move is
-			// refused and can be skipped.
-			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), withRoom(open, need))
-			if err != nil {
-				l, err = pickServer(apitypes.EnvironmentKind(e.Kind), open)
-			}
-			if err != nil {
-				return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
-					fmt.Sprintf("%s/%s came to the server while it drained, and no other server can take it: %v", e.ProjectName, e.Name, err))
-			}
-			to = l.server.ID
+		}
+		_, open, err := c.drainServers(ctx, e, loads)
+		if err != nil {
+			return added, err
+		}
+		need, _, err := c.envNeeds(ctx, e.ID, needs)
+		if err != nil {
+			return added, err
+		}
+		others, err := c.store.ListEnvironments(ctx, e.ProjectID)
+		if err != nil {
+			return added, err
+		}
+		// Without room anywhere it is queued all the same: its move is
+		// refused and can be skipped.
+		kind := apitypes.EnvironmentKind(e.Kind)
+		l, err := pickNear(others, kind, withRoom(open, need))
+		if err != nil {
+			l, err = pickNear(others, kind, open)
+		}
+		if err != nil {
+			return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
+				fmt.Sprintf("%s/%s came to the server while it drained, and no other server can take it: %v", e.ProjectName, e.Name, err))
 		}
 		if err := c.store.AddServerDrainItem(ctx, store.AddServerDrainItemParams{
-			DrainID: d.ID, EnvironmentID: e.ID, ToServerID: to, Position: int64(len(items)),
+			DrainID: d.ID, EnvironmentID: e.ID, ToServerID: l.server.ID, Position: int64(len(items)),
 		}); err != nil {
 			return added, err
 		}

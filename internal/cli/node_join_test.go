@@ -120,10 +120,10 @@ func TestNodeJoinAndRun(t *testing.T) {
 		t.Errorf("facts from hello: %+v", s)
 	}
 
-	// A non-production environment pinned to the node deploys there.
+	// An environment the organization runs on the node deploys there.
 	for _, args := range [][]string{
 		{"project", "create", "shop"},
-		{"project", "pin", "shop", "--kind", "non-production", "--server", "homelab"},
+		{"org", "environment", "set", "staging", "--server", "homelab"},
 		{"environment", "create", "staging", "-p", "shop"},
 	} {
 		if code, _, stderr := exec(t, args...); code != 0 {
