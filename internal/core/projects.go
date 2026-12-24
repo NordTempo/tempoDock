@@ -171,7 +171,8 @@ func (c *Core) ListProjects(ctx context.Context, a Actor, archived bool) ([]apit
 // in the background, volumes and history kept. Its environments' networks
 // go once their containers are stopped (removeNetworks). The project is
 // hidden from lists and gets no new environments or services. Refused
-// while any of its services is deploying.
+// while any of its services is deploying, or an environment moves to
+// another server.
 func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apitypes.Project, error) {
 	p, err := c.projectFor(ctx, a, name, apitypes.ScopeAdmin, "archiving a project")
 	if err != nil {
@@ -192,6 +193,11 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 		}
 		if envs, err = q.ListEnvironments(ctx, p.ID); err != nil {
 			return err
+		}
+		for _, e := range envs {
+			if err := notMovingIn(ctx, q, envScope{p, e}, "archive the project"); err != nil {
+				return err
+			}
 		}
 		svcs, err := q.ListProjectServices(ctx, p.ID)
 		if err != nil {

@@ -927,21 +927,30 @@ func (c *Core) removePreviewVolumes(es envScope, done []archivedService, vols []
 	})
 }
 
-func (c *Core) previewReleaseDone(ss svcScope) {
-	pv, err := c.store.GetPreviewByEnvironment(c.ctx, ss.env.ID)
+// previewReleaseDone brings a preview up to date once a deploy or a server
+// move of es ended: one closed meanwhile is archived now.
+func (c *Core) previewReleaseDone(es envScope) {
+	pv, err := c.store.GetPreviewByEnvironment(c.ctx, es.env.ID)
 	if err != nil {
 		if !store.IsNotFound(err) && c.ctx.Err() == nil {
-			c.log.Error("preview after deploy", "service", ss.String(), "err", err)
+			c.log.Error("preview after a deploy or move", "env", es.String(), "err", err)
 		}
 		return
 	}
 	if pv.ClosedAt != nil {
 		c.previews.mu.Lock()
-		c.archivePreview(c.ctx, ss.envScope, pv)
+		c.archivePreview(c.ctx, es, pv)
 		c.previews.mu.Unlock()
 		return
 	}
 	c.refreshPreview(pv.ID)
+}
+
+// afterMove goes on with what waited for the server move of es, which ended:
+// its deploys, and archiving a preview that closed meanwhile.
+func (c *Core) afterMove(es envScope) {
+	c.signalMoveEnded()
+	c.previewReleaseDone(es)
 }
 
 func (c *Core) resumePreviews(ctx context.Context) error {
