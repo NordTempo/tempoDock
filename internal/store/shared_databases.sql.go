@@ -164,7 +164,7 @@ func (q *Queries) ForgetOldDatabaseLogin(ctx context.Context, arg ForgetOldDatab
 }
 
 const getDatabaseMove = `-- name: GetDatabaseMove :one
-SELECT connection_id, service_id, moves_out, switching FROM database_moves WHERE connection_id = +?
+SELECT connection_id, service_id, moves_out, switched_after FROM database_moves WHERE connection_id = +?
 `
 
 func (q *Queries) GetDatabaseMove(ctx context.Context, connectionID int64) (DatabaseMove, error) {
@@ -174,7 +174,7 @@ func (q *Queries) GetDatabaseMove(ctx context.Context, connectionID int64) (Data
 		&i.ConnectionID,
 		&i.ServiceID,
 		&i.MovesOut,
-		&i.Switching,
+		&i.SwitchedAfter,
 	)
 	return i, err
 }
@@ -351,7 +351,7 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 }
 
 const listDatabaseMoves = `-- name: ListDatabaseMoves :many
-SELECT database_moves.connection_id, database_moves.service_id, database_moves.moves_out, database_moves.switching, database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at
+SELECT database_moves.connection_id, database_moves.service_id, database_moves.moves_out, database_moves.switched_after, database_connections.id, database_connections.database_id, database_connections.environment_id, database_connections.name, database_connections.host, database_connections.access, database_connections.login, database_connections.password, database_connections.connection_limit, database_connections.created_at, database_connections.created_by, database_connections.old_login, database_connections.password_set_at
 FROM database_moves
 JOIN database_connections ON database_connections.id = database_moves.connection_id
 ORDER BY database_moves.connection_id
@@ -376,7 +376,7 @@ func (q *Queries) ListDatabaseMoves(ctx context.Context) ([]ListDatabaseMovesRow
 			&i.DatabaseMove.ConnectionID,
 			&i.DatabaseMove.ServiceID,
 			&i.DatabaseMove.MovesOut,
-			&i.DatabaseMove.Switching,
+			&i.DatabaseMove.SwitchedAfter,
 			&i.DatabaseConnection.ID,
 			&i.DatabaseConnection.DatabaseID,
 			&i.DatabaseConnection.EnvironmentID,
@@ -818,11 +818,16 @@ func (q *Queries) StartDatabaseMove(ctx context.Context, arg StartDatabaseMovePa
 	return err
 }
 
-const switchDatabaseMove = `-- name: SwitchDatabaseMove :exec
-UPDATE database_moves SET switching = TRUE WHERE connection_id = +?
+const switchDatabaseMove = `-- name: SwitchDatabaseMove :one
+UPDATE database_moves SET switched_after = (SELECT coalesce(max(id), 0) FROM releases) WHERE connection_id = +?
+RETURNING switched_after
 `
 
-func (q *Queries) SwitchDatabaseMove(ctx context.Context, connectionID int64) error {
-	_, err := q.db.ExecContext(ctx, switchDatabaseMove, connectionID)
-	return err
+// Says that the services switch from now on, and answers with the newest
+// release from before.
+func (q *Queries) SwitchDatabaseMove(ctx context.Context, connectionID int64) (*int64, error) {
+	row := q.db.QueryRowContext(ctx, switchDatabaseMove, connectionID)
+	var switched_after *int64
+	err := row.Scan(&switched_after)
+	return switched_after, err
 }

@@ -113,9 +113,10 @@ const unread = "$"
 
 var (
 	portRe    = regexp.MustCompile(`:(\d+|\$)$`)
-	hostKeyRe = regexp.MustCompile(`(?i)(^|_|^(pg|db|database|postgres|mysql|redis|mongo))(host|hostname|server|addr|address)$`)
-	// pairRe matches the host in "host=db user=app" and "Server=db;Port=1".
-	pairRe = regexp.MustCompile(`(?i)(?:^|[;\s])(?:host|hostaddr|server|data source)\s*=\s*'?([^;\s']+)`)
+	hostKeyRe = regexp.MustCompile(`(?i)(^|_|^(pg|db|database|postgres|mysql|redis|mongo))(host|hostname|server|addr|address)(_(rw?|ro|read|write|reader|writer|primary|replica))?$`)
+	// pairRe matches the host in "host=db user=app", "Server=db;Port=1",
+	// "postgresql:///app?host=db" and `{"host":"db"}`.
+	pairRe = regexp.MustCompile(`(?i)(?:^|[;\s?&{"'])(?:host|hostaddr|hostname|server|data source)["']?\s*[=:]\s*["']?([^;\s"'&}]+)`)
 )
 
 // address is the host of a URL or host:port, or of a bare name when the

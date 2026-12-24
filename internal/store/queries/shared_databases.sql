@@ -121,8 +121,11 @@ ORDER BY services.id;
 -- name: StartDatabaseMove :exec
 INSERT INTO database_moves (connection_id, service_id, moves_out) VALUES (?, ?, ?);
 
--- name: SwitchDatabaseMove :exec
-UPDATE database_moves SET switching = TRUE WHERE connection_id = +?;
+-- name: SwitchDatabaseMove :one
+-- Says that the services switch from now on, and answers with the newest
+-- release from before.
+UPDATE database_moves SET switched_after = (SELECT coalesce(max(id), 0) FROM releases) WHERE connection_id = +?
+RETURNING switched_after;
 
 -- name: EndDatabaseMove :exec
 DELETE FROM database_moves WHERE connection_id = +?;

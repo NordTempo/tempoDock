@@ -8,6 +8,9 @@ type Holder interface {
 	// Hold makes whoever writes to t's database wait until the hold ends,
 	// as owner. Reading goes on.
 	Hold(ctx context.Context, t Target, owner Credentials) (Hold, error)
+	// TrySettings fails when PutRest would for one of settings. It changes
+	// nothing.
+	TrySettings(ctx context.Context, t Target, as Credentials, settings []Setting) error
 	// PutRest gives t's database what a dump of another one lacks, as who
 	// owns it.
 	PutRest(ctx context.Context, t Target, as Credentials, rest Rest) error

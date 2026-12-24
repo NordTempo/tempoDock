@@ -31,6 +31,14 @@ SELECT * FROM releases WHERE service_id = +? ORDER BY number DESC LIMIT +?;
 -- number undoes.
 SELECT * FROM releases WHERE service_id = +? AND number > +? ORDER BY number;
 
+-- name: ListEnvironmentReleasesLiveSince :many
+-- An environment's releases after the one with an ID that went live, with
+-- those replaced since.
+SELECT releases.* FROM releases
+JOIN services ON services.id = releases.service_id
+WHERE services.environment_id = +? AND releases.id > +? AND releases.status IN ('active', 'superseded')
+ORDER BY releases.id;
+
 -- name: ServingReleaseAt :one
 -- The number of the release a service ran at a time: the last that went
 -- live before it.

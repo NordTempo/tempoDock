@@ -446,10 +446,10 @@ type DatabaseConnection struct {
 }
 
 type DatabaseMove struct {
-	ConnectionID int64
-	ServiceID    int64
-	MovesOut     bool
-	Switching    bool
+	ConnectionID  int64
+	ServiceID     int64
+	MovesOut      bool
+	SwitchedAfter *int64
 }
 
 type Diagnosis struct {

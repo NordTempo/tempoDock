@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/node"
 )
 
 // shareEngine is a Postgres that remembers who may log in where.
@@ -143,6 +144,8 @@ type sharedHarness struct {
 	engine *shareEngine
 	db     ServiceRef
 	id     int64
+	// preDeploy, when set, runs as each pre-deploy command (moves).
+	preDeploy func(node.JobSpec)
 }
 
 func newSharedHarness(t *testing.T) *sharedHarness {

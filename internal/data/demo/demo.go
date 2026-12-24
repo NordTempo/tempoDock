@@ -67,6 +67,11 @@ func (e *Postgres) Hold(context.Context, data.Target, data.Credentials) (data.Ho
 	return hold{}, nil
 }
 
+// TrySettings implements data.Holder.
+func (e *Postgres) TrySettings(context.Context, data.Target, data.Credentials, []data.Setting) error {
+	return nil
+}
+
 // PutRest implements data.Holder.
 func (e *Postgres) PutRest(context.Context, data.Target, data.Credentials, data.Rest) error {
 	return nil

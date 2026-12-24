@@ -46,6 +46,10 @@ func (e *shareEngine) PutRest(_ context.Context, t data.Target, as data.Credenti
 	return nil
 }
 
+func (e *shareEngine) TrySettings(context.Context, data.Target, data.Credentials, []data.Setting) error {
+	return nil
+}
+
 func (heldDatabase) Settings(context.Context) ([]data.Setting, error) { return nil, nil }
 
 func (h heldDatabase) ReadOnly(context.Context) (data.Rest, error) {
@@ -91,6 +95,9 @@ func (h *sharedHarness) movable() (web, db ServiceRef) {
 func (h *sharedHarness) moves(load func()) {
 	h.rt.OnJobContext(func(_ context.Context, spec node.JobSpec) (node.JobResult, error) {
 		if spec.Stream == nil {
+			if h.preDeploy != nil && spec.Env["DATABASE_URL"] != "" {
+				h.preDeploy(spec)
+			}
 			return node.JobResult{}, fake.ErrDefault
 		}
 		if strings.Contains(spec.Name, "move_") {
@@ -214,7 +221,7 @@ func TestMoveADatabaseIntoASharedOneAndBack(t *testing.T) {
 // on, there is no way back: the ones that didn't start follow.
 func TestMoveADatabaseInPart(t *testing.T) {
 	h := newSharedHarness(t)
-	web, _ := h.movable()
+	web, db := h.movable()
 	worker := ServiceRef{"shop", "production", "worker"}
 	if _, err := h.c.CreateService(h.ctx, testSystem, worker.Env(), apitypes.CreateServiceRequest{Name: "worker", Image: "app:1"}); err != nil {
 		t.Fatal(err)
@@ -236,13 +243,14 @@ func TestMoveADatabaseInPart(t *testing.T) {
 		return nil
 	})
 	_, err := h.moveIn("db")
-	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "web runs on main now") || !strings.Contains(err.Error(), "Deploy worker again") {
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "web started with main") || !strings.Contains(err.Error(), "Deploy worker again") {
 		t.Fatalf("a move that one of two services didn't follow: %v", err)
 	}
 	h.did("hold app", "read only app")
 	if got := h.engine.logins(h.id); got != "shop: owner" {
 		t.Errorf("web lost its database: logins %q", got)
 	}
+	h.itsOwn(db)
 	h.rt.FailHealthCheck(nil)
 	for ref, release := range map[ServiceRef]int64{web: 5, worker: 3} {
 		h.deploy(ref, "app:2")
@@ -262,6 +270,103 @@ func TestMoveADatabaseInPart(t *testing.T) {
 		t.Errorf("move out onto a database that is used: %v", err)
 	}
 	h.did()
+}
+
+// itsOwn checks that a move left the variables of the project's own
+// Postgres alone, which refer to one another.
+func (h *sharedHarness) itsOwn(db ServiceRef) {
+	h.t.Helper()
+	if got := h.revealed(db)["DATABASE_URL"]; !strings.Contains(got, "${{db.POSTGRES_USER}}") || strings.Contains(got, "main") {
+		h.t.Errorf("db's own DATABASE_URL is %s", got)
+	}
+}
+
+// A move out that no service followed is undone.
+func TestMoveADatabaseOutThatFails(t *testing.T) {
+	h := newSharedHarness(t)
+	web, db := h.movable()
+	h.moves(nil)
+	if _, err := h.moveIn("db"); err != nil {
+		t.Fatal(err)
+	}
+	moveOut := func() error {
+		_, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", web.Env(), "", "db")
+		return err
+	}
+	h.rt.FailStart(errors.New("no more memory"))
+	if err := moveOut(); CodeOf(err) != apitypes.CodeConflict {
+		t.Fatalf("a move out that fails: %v", err)
+	}
+	h.rt.FailStart(nil)
+	h.itsOwn(db)
+	if got := h.revealed(web)["DATABASE_URL"]; got != "${{main.DATABASE_URL}}" {
+		t.Errorf("web uses %s", got)
+	}
+	if err := moveOut(); err != nil {
+		t.Fatal(err)
+	}
+	h.itsOwn(db)
+}
+
+// What a service wrote to the new database counts, though a deploy put it
+// back on the old one before the move ended.
+func TestMoveRemembersWhoWroteToTheNewDatabase(t *testing.T) {
+	h := newSharedHarness(t)
+	web, db := h.movable()
+	h.set(web.Env(), "", map[string]string{"DATABASE_URL": "${{db.DATABASE_URL}}"}, false)
+	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Unset: []string{"DATABASE_URL"}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(web, 3, apitypes.ReleaseActive)
+	for _, name := range []string{"slow", "worker"} {
+		ref := ServiceRef{"shop", "production", name}
+		if _, err := h.c.CreateService(h.ctx, testSystem, ref.Env(), apitypes.CreateServiceRequest{Name: name, Image: "app:1", PreDeployCommand: "migrate"}); err != nil {
+			t.Fatal(err)
+		}
+		h.set(ref.Env(), name, map[string]string{"NAME": name}, false)
+		h.deploy(ref, "app:1")
+		h.waitStatus(ref, 1, apitypes.ReleaseActive)
+	}
+	h.moves(nil)
+	hold := make(chan struct{})
+	h.rt.FailHealthCheck(func(s node.ContainerSpec) error {
+		if !strings.Contains(s.Env["DATABASE_URL"], "@main:") || s.Env["NAME"] == "" {
+			return nil
+		}
+		return errors.New("no table jobs")
+	})
+	h.preDeploy = func(spec node.JobSpec) {
+		if spec.Env["NAME"] == "slow" {
+			<-hold
+		}
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := h.moveIn("db")
+		ended <- err
+	}()
+	worker := ServiceRef{"shop", "production", "worker"}
+	eventually(t, "the services to switch", func() bool {
+		_, err := h.c.GetRelease(h.ctx, testSystem, web, 4)
+		_, other := h.c.GetRelease(h.ctx, testSystem, worker, 2)
+		return err == nil && other == nil
+	})
+	h.waitStatus(web, 4, apitypes.ReleaseActive)
+	h.waitStatus(worker, 2, apitypes.ReleaseFailed)
+	h.deploy(web, "app:2")
+	h.waitStatus(web, 5, apitypes.ReleaseActive)
+	if spec, _ := h.rt.Spec(h.ctr(web, 5)); !strings.Contains(spec.Env["DATABASE_URL"], "@db:") {
+		t.Fatalf("web's deploy during the move uses %s", spec.Env["DATABASE_URL"])
+	}
+	close(hold)
+	if err := <-ended; CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "web started with main") {
+		t.Fatalf("a move after which web went back: %v", err)
+	}
+	h.did("hold app", "read only app")
+	if got := h.engine.logins(h.id); got != "shop: owner" {
+		t.Errorf("what web wrote is on its own: logins %q", got)
+	}
+	h.itsOwn(db)
 }
 
 // A move that Dock's end cut short is undone when it starts again.

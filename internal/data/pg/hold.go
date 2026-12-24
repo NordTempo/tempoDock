@@ -161,14 +161,48 @@ func (h *hold) ReadOnly(ctx context.Context) (data.Rest, error) {
 
 func (h *hold) End() { _ = h.pg.Close(context.Background()) }
 
+// TrySettings implements data.Holder. A copy that is loaded with the
+// settings in place isn't always the same (array_nulls), so it leaves none.
+func (e *Engine) TrySettings(ctx context.Context, t data.Target, as data.Credentials, settings []data.Setting) error {
+	if len(settings) == 0 {
+		return nil
+	}
+	pg, err := e.restConn(ctx, t, as)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = pg.Close(context.Background()) }()
+	if err := simpleExec(ctx, pg, "BEGIN"); err != nil {
+		return err
+	}
+	if err := putSettings(ctx, pg, t.Database, settings); err != nil {
+		return err
+	}
+	return simpleExec(ctx, pg, "ROLLBACK")
+}
+
+func (e *Engine) restConn(ctx context.Context, t data.Target, as data.Credentials) (*pgx.Conn, error) {
+	pg, _, err := e.ownerConnWith(ctx, t, as, map[string]string{
+		"search_path": "pg_catalog", "client_encoding": "UTF8", "standard_conforming_strings": "on", "default_transaction_read_only": "off",
+	})
+	return pg, err
+}
+
+func putSettings(ctx context.Context, pg *pgx.Conn, database string, settings []data.Setting) error {
+	for _, s := range settings {
+		if err := simpleExec(ctx, pg, settingSQL("ALTER DATABASE "+ident(database), s)); err != nil {
+			return fmt.Errorf("its setting %s can't come along, reset it first (ALTER DATABASE ... RESET %s): %w", s.Name, s.Name, err)
+		}
+	}
+	return nil
+}
+
 // PutRest implements data.Holder.
 func (e *Engine) PutRest(ctx context.Context, t data.Target, as data.Credentials, rest data.Rest) error {
 	if len(rest.Sequences) == 0 && len(rest.Settings) == 0 {
 		return nil
 	}
-	pg, _, err := e.ownerConnWith(ctx, t, as, map[string]string{
-		"search_path": "pg_catalog", "client_encoding": "UTF8", "standard_conforming_strings": "on", "default_transaction_read_only": "off",
-	})
+	pg, err := e.restConn(ctx, t, as)
 	if err != nil {
 		return err
 	}
@@ -178,12 +212,7 @@ func (e *Engine) PutRest(ctx context.Context, t data.Target, as data.Credentials
 			return fmt.Errorf("set the sequence %s: %w", s.Name, err)
 		}
 	}
-	for _, s := range rest.Settings {
-		if err := simpleExec(ctx, pg, settingSQL("ALTER DATABASE "+ident(t.Database), s)); err != nil {
-			return fmt.Errorf("its setting %s can't come along, reset it first (ALTER DATABASE ... RESET %s): %w", s.Name, s.Name, err)
-		}
-	}
-	return nil
+	return putSettings(ctx, pg, t.Database, rest.Settings)
 }
 
 // Writable implements data.Holder. It ends every session in the database:

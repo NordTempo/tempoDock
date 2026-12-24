@@ -88,6 +88,13 @@ func TestHold(t *testing.T) {
 			t.Fatal(err)
 		}
 		must("SET default_transaction_read_only = off; ALTER SEQUENCE public.t_n_seq RESTART; ALTER SEQUENCE public.again RESTART; ALTER DATABASE \"" + database + "\" RESET search_path")
+		if err := e.TrySettings(ctx, at, as, rest.Settings); err != nil || len(rest.Settings) == 0 {
+			t.Fatalf("%s: try %v: %v", database, rest.Settings, err)
+		}
+		must(`DO $$ BEGIN IF current_setting('search_path') LIKE 'mine%' THEN RAISE 'a setting that was only tried is there'; END IF; END $$`)
+		if err := e.TrySettings(ctx, at, login.Credentials, []data.Setting{{Name: "log_statement", Value: "all"}}); err == nil {
+			t.Fatalf("%s: a setting only a superuser makes went unseen", database)
+		}
 		if err := e.PutRest(ctx, at, as, rest); err != nil {
 			t.Fatal(err)
 		}

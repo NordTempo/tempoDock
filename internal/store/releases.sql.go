@@ -572,6 +572,74 @@ func (q *Queries) ListEnvironmentActiveReleases(ctx context.Context, environment
 	return items, nil
 }
 
+const listEnvironmentReleasesLiveSince = `-- name: ListEnvironmentReleasesLiveSince :many
+SELECT releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers FROM releases
+JOIN services ON services.id = releases.service_id
+WHERE services.environment_id = +? AND releases.id > +? AND releases.status IN ('active', 'superseded')
+ORDER BY releases.id
+`
+
+type ListEnvironmentReleasesLiveSinceParams struct {
+	EnvironmentID int64
+	ID            int64
+}
+
+// An environment's releases after the one with an ID that went live, with
+// those replaced since.
+func (q *Queries) ListEnvironmentReleasesLiveSince(ctx context.Context, arg ListEnvironmentReleasesLiveSinceParams) ([]Release, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentReleasesLiveSince, arg.EnvironmentID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Release
+	for rows.Next() {
+		var i Release
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Number,
+			&i.Status,
+			&i.Source,
+			&i.FromRelease,
+			&i.ImageRef,
+			&i.ImageID,
+			&i.Config,
+			&i.ContainerID,
+			&i.HostPort,
+			&i.Error,
+			&i.ErrorCode,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.FinishedAt,
+			&i.Carried,
+			&i.ImageDigest,
+			&i.BuiltOnServerID,
+			&i.PromotedFromReleaseID,
+			&i.CommitSha,
+			&i.CommitMessage,
+			&i.CommitAuthor,
+			&i.HistoryTrimmed,
+			&i.LogsServerID,
+			&i.ImageScanID,
+			&i.PinnedRef,
+			&i.BaseImage,
+			&i.BaseDigest,
+			&i.SecurityHeaders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInFlightReleases = `-- name: ListInFlightReleases :many
 SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE status IN ('queued', 'building', 'starting', 'health_checking')
 `
