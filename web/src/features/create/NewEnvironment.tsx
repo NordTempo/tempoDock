@@ -266,7 +266,7 @@ function usePlacement(project: string, environment?: OrgEnvironment) {
       const why = chosen && unfit(chosen);
       if (why) return `${server} can't take it now: ${why}.`;
       if (server || !environment) return "";
-      if (kept) return `Goes to ${kept} while it has room.`;
+      if (kept) return `Goes to ${kept} while it's online and has room.`;
       const named = chosenServers(environment, " or ");
       if (named) return `Goes to ${named}.`;
       return environment.any_server && (servers.length || !all.length)

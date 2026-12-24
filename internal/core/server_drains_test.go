@@ -157,6 +157,25 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 	}
 }
 
+// A drain waits for a move that was on its way before the server closed,
+// then moves what came.
+func TestDrainWaitsForWhatIsComing(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	p.setServer("shop", "production", "homelab")
+	arrive := holdMoveAt(p, apitypes.MoveCopy)
+	if _, err := p.c.DrainServer(p.ctx, testSystem, p.ids2name("cp"), apitypes.DrainServerRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	arrive()
+	d := p.waitDrain(p.ids2name("cp"))
+	if d.Status != apitypes.DrainSucceeded || len(d.Items) != 1 || d.Items[0].Status != apitypes.DrainMoved {
+		t.Fatalf("drain = %+v", d)
+	}
+	if on := p.server("shop", "staging"); on != "homelab" {
+		t.Errorf("staging is on %s", on)
+	}
+}
+
 // An environment that comes to a draining server and may run on no other
 // pauses the drain, which can leave it there or look again.
 func TestDrainArrivalWithNowhereToGo(t *testing.T) {

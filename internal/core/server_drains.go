@@ -546,6 +546,18 @@ func (c *Core) driveServerDrain(ctx context.Context, id int64) error {
 			}
 		}
 		if next == nil {
+			coming, err := c.moveComing(ctx, d)
+			if err != nil {
+				return err
+			}
+			if coming {
+				select {
+				case <-ended:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				continue
+			}
 			if added, err := c.addDrainLeftovers(ctx, d, items); err != nil || added {
 				if err != nil {
 					return err
@@ -584,6 +596,17 @@ func (c *Core) driveServerDrain(ctx context.Context, id int64) error {
 			return err
 		}
 	}
+}
+
+// moveComing says whether an environment is still moving to the server d
+// empties: its move began before the server closed. A drain of one kind
+// closes nothing, so it waits for none.
+func (c *Core) moveComing(ctx context.Context, d store.ServerDrain) (bool, error) {
+	if d.Kind != "" {
+		return false, nil
+	}
+	open, err := c.store.ListOpenEnvironmentMoves(ctx)
+	return slices.ContainsFunc(open, func(m store.EnvironmentMove) bool { return m.ToServerID == d.ServerID }), err
 }
 
 func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items []store.ListServerDrainItemsRow) (bool, error) {
