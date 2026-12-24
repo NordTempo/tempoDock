@@ -23,6 +23,16 @@ func (p *pool) waitDrain(server string) apitypes.ServerDrain {
 	return d
 }
 
+// driverEnds waits until no goroutine works through a drain.
+func (p *pool) driverEnds() {
+	p.t.Helper()
+	eventually(p.t, "the drain's driver ends", func() bool {
+		p.c.drains.mu.Lock()
+		defer p.c.drains.mu.Unlock()
+		return len(p.c.drains.driving) == 0
+	})
+}
+
 // TestDrainServer plans a drain, runs it, and removes the drained server:
 // the environment and its data are on the other server, and the old one
 // goes with its history.
@@ -95,11 +105,7 @@ func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
 	if d := p.waitDrain("homelab"); d.Status != apitypes.DrainCancelled {
 		t.Fatalf("drain = %+v", d)
 	}
-	eventually(t, "the drain's driver ends", func() bool {
-		p.c.drains.mu.Lock()
-		defer p.c.drains.mu.Unlock()
-		return len(p.c.drains.driving) == 0
-	})
+	p.driverEnds()
 	if m, err := p.store.GetOpenEnvironmentMove(p.ctx, p.envID("staging")); err == nil {
 		t.Fatalf("the cancelled drain started move %+v", m)
 	}
@@ -133,6 +139,35 @@ func TestDrainServerPausesAndSkips(t *testing.T) {
 	}
 	if err := p.c.RemoveServer(p.ctx, testSystem, "homelab"); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("removed a server that still has an environment: %v", err)
+	}
+}
+
+// A drain resumed while the goroutine that paused it is about to end is
+// worked through again, once.
+func TestDrainResumedAsItsDriverEnds(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	p.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
+	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	id := p.waitDrain("homelab").ID
+	p.driverEnds()
+	p.c.drains.driving[id] = false
+	passes := 0
+	p.c.drains.drive(id, func() {
+		if passes++; passes > 1 {
+			if err := p.c.driveServerDrain(p.ctx, id); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		if _, err := p.c.ResumeServerDrain(p.ctx, testSystem, "homelab", apitypes.ResumeDrainRequest{Skip: true}); err != nil {
+			t.Error(err)
+		}
+	})
+	d, err := p.c.ServerDrainStatus(p.ctx, testSystem, "homelab")
+	if err != nil || d.Status != apitypes.DrainSucceeded || passes != 2 || len(p.c.drains.driving) != 0 {
+		t.Errorf("after %d passes the drain = %+v, %v, still driven: %v", passes, d, err, p.c.drains.driving)
 	}
 }
 

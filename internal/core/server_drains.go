@@ -24,12 +24,29 @@ import (
 // pauses the drain until an operator retries or skips it; a restart, or
 // a server coming back, picks a running drain up again.
 
+// serverDrainState has an entry in driving for each drain a goroutine
+// works through: whether it was started again meanwhile.
 type serverDrainState struct {
 	mu      sync.Mutex
 	driving map[int64]bool
 }
 
 func newServerDrainState() serverDrainState { return serverDrainState{driving: map[int64]bool{}} }
+
+// drive runs pass for drain id, and once more whenever the drain was
+// started again meanwhile. After it the next start needs a new goroutine.
+func (s *serverDrainState) drive(id int64, pass func()) {
+	for again := true; again; {
+		pass()
+		s.mu.Lock()
+		if again = s.driving[id]; again {
+			s.driving[id] = false
+		} else {
+			delete(s.driving, id)
+		}
+		s.mu.Unlock()
+	}
+}
 
 var drainBusyWait = 15 * time.Second
 
@@ -503,21 +520,20 @@ func (c *Core) resumeServerDrains(ctx context.Context) {
 
 func (c *Core) startServerDrain(id int64) {
 	c.drains.mu.Lock()
-	if c.drains.driving[id] {
-		c.drains.mu.Unlock()
+	defer c.drains.mu.Unlock()
+	if _, ok := c.drains.driving[id]; ok {
+		c.drains.driving[id] = true
 		return
 	}
-	c.drains.driving[id] = true
-	c.drains.mu.Unlock()
-	c.goCounted("draining a server", func() {
-		defer func() {
-			c.drains.mu.Lock()
-			delete(c.drains.driving, id)
-			c.drains.mu.Unlock()
-		}()
-		if err := c.driveServerDrain(c.ctx, id); err != nil && c.ctx.Err() == nil {
-			c.log.Error("server drain", "drain", id, "err", err)
-		}
+	c.drains.driving[id] = false
+	const what = "draining a server"
+	c.goCounted(what, func() {
+		c.drains.drive(id, func() {
+			err := caughtErr(c.log, what, func() error { return c.driveServerDrain(c.ctx, id) })
+			if err != nil && c.ctx.Err() == nil {
+				c.log.Error("server drain", "drain", id, "err", err)
+			}
+		})
 	})
 }
 
