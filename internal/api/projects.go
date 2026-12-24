@@ -199,7 +199,7 @@ func registerProjects(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "apply-project-file", Method: http.MethodPost, Path: projectPathT + "/apply",
 		Summary: "Stage a project file", Tags: []string{"projects"},
-		Description: "Turns a project file's plan into staged changes in each of its environments; nothing goes live. A missing project and missing environments are created empty. " +
+		Description: "Turns a project file's plan into staged changes in each of its environments; nothing goes live but its shared databases, which are connected at once. A missing project and missing environments are created empty. " +
 			"Removals only with `prune` (archiving services needs admin). With `deploy`, each touched environment's staged changes are applied afterwards, as `changes/apply` does. Scope: deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ProjectPath

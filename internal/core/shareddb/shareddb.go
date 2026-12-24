@@ -980,6 +980,12 @@ func nameFree(ctx context.Context, q *store.Queries, name string, serviceID int6
 
 // connectionName is what an environment calls a connection: the shared
 // database's name, with the data's for a second one.
+var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// ValidName says whether a connection may have this name: it is an address
+// in the project's network, and can be longer than a service's.
+func ValidName(name string) bool { return nameRe.MatchString(name) }
+
 func connectionName(ctx context.Context, q *store.Queries, server, database string, to scope.Env) (string, error) {
 	svcs, err := q.ListServices(ctx, to.Env.ID)
 	if err != nil {
@@ -996,7 +1002,7 @@ func connectionName(ctx context.Context, q *store.Queries, server, database stri
 	if !taken(server) {
 		return server, nil
 	}
-	name := fmt.Sprintf("%.63s", server+"-"+strings.ReplaceAll(database, "_", "-"))
+	name := strings.TrimRight(fmt.Sprintf("%.63s", server+"-"+strings.ReplaceAll(database, "_", "-")), "-")
 	if taken(name) {
 		return "", refuse(apitypes.CodeConflict, "%s has a service named %s and one named %s; rename or remove one first", to, server, name)
 	}

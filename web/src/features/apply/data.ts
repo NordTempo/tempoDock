@@ -22,7 +22,8 @@ export const usePlanFile = () =>
 
 /**
  * Stages a file in each of its environments (creating missing ones);
- * nothing goes live until an environment's changes are applied.
+ * nothing goes live until an environment's changes are applied, but for
+ * shared databases, which connect at once.
  */
 export const useStageFile = () =>
   useAction(

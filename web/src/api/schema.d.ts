@@ -3815,7 +3815,7 @@ export interface paths {
         put?: never;
         /**
          * Stage a project file
-         * @description Turns a project file's plan into staged changes in each of its environments; nothing goes live. A missing project and missing environments are created empty. Removals only with `prune` (archiving services needs admin). With `deploy`, each touched environment's staged changes are applied afterwards, as `changes/apply` does. Scope: deploy.
+         * @description Turns a project file's plan into staged changes in each of its environments; nothing goes live but its shared databases, which are connected at once. A missing project and missing environments are created empty. Removals only with `prune` (archiving services needs admin). With `deploy`, each touched environment's staged changes are applied afterwards, as `changes/apply` does. Scope: deploy.
          */
         post: operations["apply-project-file"];
         delete?: never;

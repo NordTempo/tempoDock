@@ -222,12 +222,6 @@ func (c *Core) planSharedDatabases(ctx context.Context, q *store.Queries, a Acto
 	inFile := map[string]bool{}
 	for _, want := range fe.SharedDatabases {
 		inFile[want.Name] = true
-		if err := validName("shared database", want.Name); err != nil {
-			return err
-		}
-		if want.Name == sharedScope || want.Name == orgScope {
-			return invalid("shared database name %q is reserved for variable references (${{%s.KEY}})", want.Name, want.Name)
-		}
 		op := connectOp{database: cmp.Or(want.Database, want.Name), req: shareddb.Request{
 			Name: want.Name, Data: want.Data, Access: want.Access, Limit: cmp.Or(want.ConnectionLimit, shareddb.DefaultLimit), By: ep.by,
 		}}
@@ -238,6 +232,12 @@ func (c *Core) planSharedDatabases(ctx context.Context, q *store.Queries, a Acto
 		ch := apitypes.PlanChange{Kind: apitypes.PlanSharedDatabase, Name: want.Name, New: sharedText(want)}
 		i := slices.IndexFunc(le.connections, func(r store.ListEnvironmentConnectionsRow) bool { return r.DatabaseConnection.Name == want.Name })
 		if i < 0 {
+			if !shareddb.ValidName(want.Name) {
+				return invalid("shared database name %q must be 1-63 lowercase letters, digits or dashes, not starting or ending with a dash", want.Name)
+			}
+			if want.Name == sharedScope || want.Name == orgScope {
+				return invalid("shared database name %q is reserved for variable references (${{%s.KEY}})", want.Name, want.Name)
+			}
 			if le.svcs[want.Name] != nil {
 				return conflict("%s has a service named %s; give the shared database another name in the file, and say which it is with database = %q", fe.Name, want.Name, op.database)
 			}

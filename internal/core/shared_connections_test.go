@@ -644,6 +644,28 @@ func TestProjectFileConnectsSharedDatabases(t *testing.T) {
 	}
 }
 
+// Dock's own name for a second connection is longer than a service's may be.
+func TestProjectFileWithALongConnectionName(t *testing.T) {
+	h := newSharedHarness(t)
+	h.app("ledger")
+	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
+	long := strings.Repeat("a", 32)
+	web := h.app(long)
+	h.connect(apitypes.ConnectDatabaseRequest{Project: long, Data: "ledger", Variable: "LEDGER_URL"})
+	h.waitStatus(web, 2, apitypes.ReleaseActive)
+	h.connect(apitypes.ConnectDatabaseRequest{Project: long})
+	ex, file := h.exportTOML(long)
+	if got := ex.Environments[0].SharedDatabases; len(got) != 2 || got[1].Name != "main-"+long {
+		t.Fatalf("exported: %+v", got)
+	}
+	for project, changes := range map[string]bool{long: false, "copy": true} {
+		p, err := h.c.PlanProject(h.ctx, testSystem, project, apitypes.ApplyRequest{File: file})
+		if err != nil || len(p.Changes) > 0 != changes {
+			t.Errorf("the file for %s plans %q, %v", project, lines(p.Changes), err)
+		}
+	}
+}
+
 // A project file whose connections can't be made, or that would take a
 // project's data, makes nothing at all.
 func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
