@@ -325,6 +325,9 @@ type releaseSpec struct {
 	copied *copyStep
 
 	applyStaged bool
+	// routed says a domain or path is added once the release exists, so it
+	// needs a published port already.
+	routed bool
 	// commit is the pushed commit an upload was fetched from (ADR 0018).
 	// Releases that copy an image copy its commit instead.
 	commit *apitypes.Commit
@@ -603,6 +606,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	} else if cfg, err = c.resolveConfig(ctx, q, ss, repo); err != nil {
 		return ss, rel, err
 	}
+	cfg.Published = cfg.Published || spec.routed
 	params.SecurityHeaders = cfg.SecurityHeaders
 	if err := notStillCopied(ctx, q, ss, cfg.Env); err != nil {
 		return ss, rel, err

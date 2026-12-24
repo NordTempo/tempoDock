@@ -72,6 +72,42 @@ func TestApplyExportRoundTrip(t *testing.T) {
 	}
 }
 
+// A new service whose domain or path is in the file gets its published
+// port with its first release, also when the file gives it no port.
+func TestApplyPublishesANewServiceWithADomain(t *testing.T) {
+	h := newHarness(t)
+	file := "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
+		"[[environments.services]]\nname = \"api\"\nimage = \"app:1\"\ndomains = [{ hostname = \"shop.example.com\", path = \"/api\" }]\n" +
+		"[[environments.services]]\nname = \"web\"\nimage = \"app:1\"\ndomains = [{ hostname = \"shop.example.com\" }]\n" +
+		"[[environments.services]]\nname = \"worker\"\nimage = \"app:1\"\n"
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file, Deploy: true}); err != nil {
+		t.Fatal(err)
+	}
+	for name, routed := range map[string]bool{"api": true, "web": true, "worker": false} {
+		ref := ServiceRef{"shop", "production", name}
+		h.wait(ref, 1)
+		rel, err := h.c.store.GetActiveRelease(h.ctx, h.serviceID(ref))
+		if err != nil || (rel.HostPort != 0) != routed {
+			t.Errorf("%s has port %d, %v", name, rel.HostPort, err)
+		}
+	}
+	for _, path := range []string{"", "/api"} {
+		if r, ok := pathRoute(h.rt.Routes(), path); !ok || r.Stopped != "" {
+			t.Errorf("shop.example.com%s = %+v (%v)", path, r, ok)
+		}
+	}
+
+	worker := ServiceRef{"shop", "production", "worker"}
+	staged := strings.Replace(file, "name = \"worker\"\nimage = \"app:1\"\n", "name = \"worker\"\nimage = \"app:1\"\ndomains = [{ hostname = \"worker.example.com\" }]\n", 1)
+	if res, err := h.c.ApplyProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: staged}); err != nil || len(res.Staged) != 1 || len(res.Staged[0].Domains) != 1 {
+		t.Fatalf("staging: %+v, %v", res.Staged, err)
+	}
+	h.deploy(worker, "app:2")
+	if rel, err := h.c.store.GetActiveRelease(h.ctx, h.serviceID(worker)); err != nil || rel.HostPort != 0 {
+		t.Errorf("a domain nobody applied gave worker port %d, %v", rel.HostPort, err)
+	}
+}
+
 // A path is a domain with a path, on the service that gets it: exported
 // so, and a file adds, changes, moves and prunes paths, after the domains
 // they are on.

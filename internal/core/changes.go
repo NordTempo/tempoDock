@@ -524,7 +524,18 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 		if err != nil {
 			return err
 		}
+		domains, err := q.ListEnvironmentStagedDomains(ctx, es.env.ID)
+		if err != nil {
+			return err
+		}
+		routed := map[int64]bool{}
+		for _, d := range domains {
+			if d.Action == "add" && d.RedirectTo == "" {
+				routed[d.ServiceID] = true
+			}
+		}
 		queue := func(s store.Service, spec releaseSpec) error {
+			spec.routed = routed[s.ID]
 			ss, rel, err := c.createRelease(ctx, q, a, svcScope{es, s}, spec)
 			switch {
 			case errors.Is(err, errNoActiveRelease):
