@@ -2627,6 +2627,49 @@
     }
    }
   },
+  "db connect": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "data": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "variable": {
+     "type": "string"
+    },
+    "write": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "db connections": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    }
+   }
+  },
   "db create": {
    "args": [
     1
@@ -2643,6 +2686,24 @@
      "type": "string"
     },
     "type": {
+     "type": "string"
+    }
+   }
+  },
+  "db disconnect": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "data": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
      "type": "string"
     }
    }

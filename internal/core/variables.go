@@ -108,8 +108,11 @@ func (c *Core) ServiceLinks(ctx context.Context, a Actor, ref EnvRef) ([]apitype
 	return c.findLinks(svcs, domains, paths, rows)
 }
 
-func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, paths []store.ListProjectDomainPathsRow, rows []store.Variable) ([]apitypes.ServiceLink, error) {
+func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, paths []store.ListProjectDomainPathsRow, rows []store.Variable, connections ...string) ([]apitypes.ServiceLink, error) {
 	names, hosts := map[int64]string{}, map[string]string{}
+	for _, name := range connections {
+		hosts[name] = name
+	}
 	for _, s := range svcs {
 		if s.ArchivedAt == nil {
 			names[s.ID], hosts[s.Name] = s.Name, s.Name
@@ -359,7 +362,7 @@ func (r *resolver) value(scope, key string) (string, error) {
 		refScope, refKey := sub[1], sub[2]
 		vars, ok := r.vars[refScope]
 		if !ok {
-			broken(m, fmt.Sprintf("there is no service %q in %s", refScope, r.env), true)
+			broken(m, fmt.Sprintf("there is no service %q or connected database of that name in %s", refScope, r.env), true)
 			return ""
 		}
 		if _, ok := vars[refKey]; !ok && refScope == orgScope {

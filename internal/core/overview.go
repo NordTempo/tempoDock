@@ -377,7 +377,7 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 	for _, b := range backupRows {
 		backups[b.ServiceID] = b
 	}
-	usedBy, err := c.databaseUsers(ctx, linkEnvs, siblings)
+	usedBy, err := c.databaseUsers(ctx, linkEnvs, siblings, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -406,8 +406,9 @@ func (c *Core) ListDatabases(ctx context.Context, a Actor) ([]apitypes.OrgDataba
 }
 
 // databaseUsers says, for each of envs, which services point at each
-// service. A shared variable counts for every service that gets it.
-func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int64][]store.Service) (map[int64]map[string][]string, error) {
+// service, and at each of their connections to shared databases. A shared
+// variable counts for every service that gets it.
+func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int64][]store.Service, connections map[int64][]string) (map[int64]map[string][]string, error) {
 	domainRows, err := c.store.ListEnvironmentsDomains(ctx, envs)
 	if err != nil {
 		return nil, err
@@ -439,7 +440,7 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 	}
 	out := make(map[int64]map[string][]string, len(envs))
 	for _, env := range envs {
-		found, err := c.findLinks(services[env], domains[env], nil, variables[env])
+		found, err := c.findLinks(services[env], domains[env], nil, variables[env], connections[env]...)
 		if err != nil {
 			return nil, err
 		}

@@ -41,3 +41,49 @@ const (
 	DatabaseWrite DatabaseAccess = "write"
 	DatabaseRead  DatabaseAccess = "read"
 )
+
+// ConnectDatabaseRequest connects a project to a shared database.
+type ConnectDatabaseRequest struct {
+	Project     string         `json:"project"`
+	Environment string         `json:"environment,omitempty" doc:"Default: production. A production environment connects to a production database, others to one that isn't"`
+	Service     string         `json:"service,omitempty" doc:"The service that gets the variable. Default: the environment's only one that isn't a database"`
+	Data        string         `json:"data,omitempty" doc:"The database to use, one that another project has here: the same tables. Default: a new one, the project's own"`
+	Access      DatabaseAccess `json:"access,omitempty" enum:"read,write" doc:"What it may do with another project's data. Default: read. Only the project that owns the tables changes them"`
+	Variable    string         `json:"variable,omitempty" doc:"The variable the service gets. Default: DATABASE_URL"`
+	Limit       int            `json:"connection_limit,omitempty" minimum:"1" maximum:"1000" doc:"How many connections it may have open at once. Default: 10"`
+}
+
+// DatabaseConnection is a project's login to a shared database.
+type DatabaseConnection struct {
+	Name            string         `json:"name" doc:"What the project's services call it: ${{name.DATABASE_URL}}"`
+	Project         string         `json:"project"`
+	Environment     string         `json:"environment"`
+	Services        []string       `json:"services" doc:"The services whose variables use it"`
+	Data            string         `json:"data" doc:"The database it opens"`
+	Access          DatabaseAccess `json:"access" enum:"owner,write,read"`
+	Owner           string         `json:"owner,omitempty" doc:"The project whose data it is, when that is another one"`
+	Login           string         `json:"login"`
+	ConnectionLimit int            `json:"connection_limit"`
+	CreatedAt       time.Time      `json:"created_at"`
+	CreatedBy       string         `json:"created_by"`
+}
+
+// SharedDatabase is a database several projects can use, in one
+// environment.
+type SharedDatabase struct {
+	Name            string               `json:"name"`
+	Environment     string               `json:"environment"`
+	EnvironmentKind EnvironmentKind      `json:"environment_kind" enum:"production,non_production"`
+	Connections     []DatabaseConnection `json:"connections"`
+	Hidden          int                  `json:"hidden,omitempty" doc:"Connections of projects you can't see"`
+	Unused          []string             `json:"unused" doc:"Databases no project is connected to any more"`
+	MaxConnections  int                  `json:"max_connections" doc:"How many connections its server takes"`
+	ConnectionsLeft int                  `json:"connections_left" doc:"How many can still be given to projects"`
+	Trouble         string               `json:"trouble,omitempty" doc:"Why its server isn't up to date with who is connected; Dock keeps trying"`
+}
+
+// DatabaseDisconnected is the answer to removing a project's access.
+type DatabaseDisconnected struct {
+	Unset []string `json:"unset" doc:"The variables that used it and are gone, as service.KEY"`
+	Note  string   `json:"note,omitempty" doc:"What is left to do"`
+}

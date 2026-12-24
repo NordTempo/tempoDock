@@ -562,13 +562,18 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 			}
 		}
 		dst = envScope{p, e}
-		if _, err := c.cloneInto(ctx, q, base, dst, rules, base.env.Kind != string(apitypes.KindNonProduction), &clone); err != nil {
+		left, err := c.cloneInto(ctx, q, base, dst, rules, base.env.Kind != string(apitypes.KindNonProduction), &clone)
+		if err != nil {
 			return err
+		}
+		event := "created for " + repohost.ShortSHA(head.sha)
+		if s := left.withoutShared(); s != "" {
+			event += " without its " + s
 		}
 		if pv, err = q.CreatePreview(ctx, store.CreatePreviewParams{
 			ProjectID: p.ID, EnvironmentID: e.ID, BaseEnvironmentID: base.env.ID, Repo: repo, Number: number, Title: head.title, Author: head.author, HtmlUrl: head.url,
 			HeadBranch: head.branch, HeadSha: head.sha, Fork: head.fork, PrUpdatedAt: head.updated,
-			LastEvent: "created for " + repohost.ShortSHA(head.sha), CreatedAt: t, UpdatedAt: t,
+			LastEvent: event, CreatedAt: t, UpdatedAt: t,
 		}); err != nil {
 			return err
 		}

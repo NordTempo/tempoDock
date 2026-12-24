@@ -2970,6 +2970,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/org/databases/{database}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a shared database
+         * @description The projects connected to a shared database, what each may do and how many connections it has. Connections of projects you can't see are counted only. Scope: read.
+         */
+        get: operations["get-shared-database"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/databases/{database}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect a project to a shared database
+         * @description Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.
+         */
+        post: operations["connect-database"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/org/databases/{database}/connections/{project}/{environment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a project's access to a shared database
+         * @description Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.
+         */
+        delete: operations["disconnect-database"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/org/environments": {
         parameters: {
             query?: never;
@@ -9415,6 +9475,27 @@ export interface components {
             /** @description no longer settable, see repository */
             secret_access_key?: string;
         };
+        ConnectDatabaseRequest: {
+            /**
+             * @description What it may do with another project's data. Default: read. Only the project that owns the tables changes them
+             * @enum {string}
+             */
+            access?: "read" | "write";
+            /**
+             * Format: int64
+             * @description How many connections it may have open at once. Default: 10
+             */
+            connection_limit?: number;
+            /** @description The database to use, one that another project has here: the same tables. Default: a new one, the project's own */
+            data?: string;
+            /** @description Default: production. A production environment connects to a production database, others to one that isn't */
+            environment?: string;
+            project: string;
+            /** @description The service that gets the variable. Default: the environment's only one that isn't a database */
+            service?: string;
+            /** @description The variable the service gets. Default: DATABASE_URL */
+            variable?: string;
+        };
         ConnectInfo: {
             access: components["schemas"]["DataPermission"];
             confirm: boolean;
@@ -10338,6 +10419,32 @@ export interface components {
             reason: string;
             /** @enum {string} */
             view: "overview" | "queries" | "sessions" | "tables" | "indexes" | "keys";
+        };
+        DatabaseConnection: {
+            /** @enum {string} */
+            access: "owner" | "write" | "read";
+            /** Format: int64 */
+            connection_limit: number;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** @description The database it opens */
+            data: string;
+            environment: string;
+            login: string;
+            /** @description What the project's services call it: ${{name.DATABASE_URL}} */
+            name: string;
+            /** @description The project whose data it is, when that is another one */
+            owner?: string;
+            project: string;
+            /** @description The services whose variables use it */
+            services: string[] | null;
+        };
+        DatabaseDisconnected: {
+            /** @description What is left to do */
+            note?: string;
+            /** @description The variables that used it and are gone, as service.KEY */
+            unset: string[] | null;
         };
         DayCount: {
             /** Format: int64 */
@@ -14289,6 +14396,32 @@ export interface components {
             /** @example port */
             field: string;
             service: string;
+        };
+        SharedDatabase: {
+            connections: components["schemas"]["DatabaseConnection"][] | null;
+            /**
+             * Format: int64
+             * @description How many can still be given to projects
+             */
+            connections_left: number;
+            environment: string;
+            /** @enum {string} */
+            environment_kind: "production" | "non_production";
+            /**
+             * Format: int64
+             * @description Connections of projects you can't see
+             */
+            hidden?: number;
+            /**
+             * Format: int64
+             * @description How many connections its server takes
+             */
+            max_connections: number;
+            name: string;
+            /** @description Why its server isn't up to date with who is connected; Dock keeps trying */
+            trouble?: string;
+            /** @description Databases no project is connected to any more */
+            unused: string[] | null;
         };
         SignInButton: {
             /** @enum {string} */
@@ -32642,6 +32775,301 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Service"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-shared-database": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description The database's environment. Default: production, or its only one */
+                environment?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shared database's name */
+                database: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedDatabase"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "connect-database": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shared database's name */
+                database: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectDatabaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseConnection"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "disconnect-database": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description Which database's connection, when the project has several here */
+                data?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The shared database's name */
+                database: string;
+                project: string;
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseDisconnected"];
                 };
             };
             /** @description Bad Request */

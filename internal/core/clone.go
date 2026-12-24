@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -112,7 +113,24 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	return out, nil
 }
 
-type clonedLeft struct{ domains, git, staged int }
+type clonedLeft struct {
+	domains, git, staged, shared int
+	// sharedVars reference a shared database the source is connected to.
+	sharedVars []apitypes.VariableRef
+}
+
+// withoutShared says which shared databases' variables a copy lacks: its
+// source's logins are the source's alone.
+func (l clonedLeft) withoutShared() string {
+	if l.shared == 0 {
+		return ""
+	}
+	s := count(l.shared, "shared database connection")
+	if len(l.sharedVars) > 0 {
+		s += " (" + joinNames(l.sharedVars) + ")"
+	}
+	return s
+}
 
 func (l clonedLeft) describe() []string {
 	var out []string
@@ -127,6 +145,9 @@ func (l clonedLeft) describe() []string {
 	count(l.domains, "domain", "domains")
 	count(l.git, "git connection", "git connections")
 	count(l.staged, "staged change", "staged changes")
+	if s := l.withoutShared(); s != "" {
+		out = append(out, s)
+	}
 	return append(out, "releases", "backups")
 }
 
@@ -149,6 +170,19 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		return left, err
 	}
 	gits, err := q.ListProjectGitConnections(ctx, src.project.ID)
+	if err != nil {
+		return left, err
+	}
+	connections, err := q.ListEnvironmentConnections(ctx, src.env.ID)
+	if err != nil {
+		return left, err
+	}
+	left.shared = len(connections)
+	names := make(map[int64]string, len(svcs))
+	for _, s := range svcs {
+		names[s.ID] = s.Name
+	}
+	reach, err := c.reachShared(connections, vars, names)
 	if err != nil {
 		return left, err
 	}
@@ -206,6 +240,10 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 			continue
 		}
 		name := apitypes.VariableRef{Service: cl.svc.Name, Key: v.Key}
+		if reach[name.String()] {
+			left.sharedVars = append(left.sharedVars, name)
+			continue
+		}
 		value, how, err := c.clonedValue(v, variableAAD(dst.env.ID, serviceID, v.Key), cl.gen, rules.literal(name), rules)
 		if err != nil {
 			return left, err
@@ -241,6 +279,44 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		}
 	}
 	return left, nil
+}
+
+// reachShared are the live variables ("web.KEY", "shared.KEY") that
+// reference one of the connections, by themselves or through another
+// variable. names are the services' by ID.
+func (c *Core) reachShared(connections []store.ListEnvironmentConnectionsRow, vars []store.Variable, names map[int64]string) (map[string]bool, error) {
+	reach := map[string]bool{}
+	if len(connections) == 0 {
+		return reach, nil
+	}
+	scopes := map[string]bool{}
+	for _, conn := range connections {
+		scopes[conn.DatabaseConnection.Name] = true
+	}
+	refs := map[string][][]string{}
+	for _, v := range vars {
+		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+		if err != nil {
+			return nil, err
+		}
+		if value == nil {
+			continue
+		}
+		name := apitypes.VariableRef{Key: v.Key}
+		if v.ServiceID != nil {
+			name.Service = names[*v.ServiceID]
+		}
+		refs[name.String()] = refRe.FindAllStringSubmatch(*value, -1)
+	}
+	for more := true; more; {
+		more = false
+		for name, to := range refs {
+			if !reach[name] && slices.ContainsFunc(to, func(m []string) bool { return scopes[m[1]] || reach[m[1]+"."+m[2]] }) {
+				reach[name], more = true, true
+			}
+		}
+	}
+	return reach, nil
 }
 
 func copyService(ctx context.Context, q *store.Queries, dst envScope, s store.Service, name string) (store.Service, error) {

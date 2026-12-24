@@ -27,4 +27,42 @@ func registerDatabases(s *Server, a huma.API) {
 	}) (*out[apitypes.Service], error) {
 		return reply(s.core.CreateSharedDatabase(ctx, actor, in.Body))
 	})
+	one := Prefix + "/org/databases/{database}"
+	authed(s, a, huma.Operation{
+		OperationID: "get-shared-database", Method: http.MethodGet, Path: one,
+		Summary: "Read a shared database", Tags: []string{"databases"},
+		Description: "The projects connected to a shared database, what each may do and how many connections it has. Connections of projects you can't see are counted only. Scope: read.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Environment string `query:"environment" doc:"The database's environment. Default: production, or its only one"`
+	}) (*out[apitypes.SharedDatabase], error) {
+		return reply(s.core.SharedDatabase(ctx, actor, in.Database, in.Environment))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "connect-database", Method: http.MethodPost, Path: one + "/connections",
+		Summary: "Connect a project to a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusCreated,
+		Description: "Gives a project's environment a login of its own, to a new database or to one another project has there (data), and sets a service's variable to its address, which deploys the service. Both must be on the same server. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Body apitypes.ConnectDatabaseRequest
+	}) (*out[apitypes.DatabaseConnection], error) {
+		return reply(s.core.ConnectDatabase(ctx, actor, in.Database, in.Body))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "disconnect-database", Method: http.MethodDelete, Path: one + "/connections/{project}/{environment}",
+		Summary: "Remove a project's access to a shared database", Tags: []string{"databases"},
+		Description: "Its password stops working at once and the variables that used it are unset, which deploys their services. The data stays. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Project     string `path:"project"`
+		Environment string `path:"environment"`
+		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
+	}) (*out[apitypes.DatabaseDisconnected], error) {
+		return reply(s.core.DisconnectDatabase(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data))
+	})
+}
+
+// SharedDatabasePath names a shared database.
+type SharedDatabasePath struct {
+	Database string `path:"database" doc:"The shared database's name"`
 }

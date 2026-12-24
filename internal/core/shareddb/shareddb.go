@@ -134,6 +134,18 @@ func (s *Service) behind() []int64 {
 	return ids
 }
 
+// Replaced has Run bring a shared database up to date, whose container is
+// a new one: it is in no project's network yet, and may hold older data.
+func (s *Service) Replaced(serviceID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failing[serviceID] = errors.New("it was started again and isn't connected yet")
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
 // Trouble is why a shared database isn't up to date with who is connected
 // to it, nil when it is.
 func (s *Service) Trouble(serviceID int64) error {

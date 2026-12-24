@@ -196,6 +196,9 @@ type moveOpts struct {
 // goroutine. MoveEnvironment and drains call it, having checked the
 // caller.
 func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o moveOpts) (apitypes.EnvironmentMove, error) {
+	if err := c.staysPut(ctx, es); err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
 	// An asleep environment wakes first: a move starts its services on
 	// the target and copies what runs (ADR 0070). It doesn't sleep again
 	// until the move ends (putToSleep's notMoving).
@@ -477,18 +480,6 @@ func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, 
 		out = append(out, m)
 	}
 	return out, nil
-}
-
-func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
-	_, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
-	switch {
-	case err == nil:
-		return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)
-	case store.IsNotFound(err):
-		return nil
-	default:
-		return err
-	}
 }
 
 func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {

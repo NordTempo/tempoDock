@@ -220,9 +220,9 @@
       "allocs_op": 9245
     },
     "core.BenchmarkCoreReads/ResolveVariables/services=20": {
-      "ns_op": 746278,
-      "bytes_op": 254500,
-      "allocs_op": 3141
+      "ns_op": 450993.5,
+      "bytes_op": 257357,
+      "allocs_op": 3249
     },
     "core.BenchmarkErrorFollowerLine": {
       "ns_op": 73.42,
