@@ -153,7 +153,8 @@ export function PathForm({
             {groups.map((g) => {
               const options = g.choices.map((c) => (
                 <option key={c.ref.service} value={address(c.ref)}>
-                  {c.ref.service} :{c.port}
+                  {c.ref.service}
+                  {g.label && ` in ${c.ref.project}`} :{c.port}
                 </option>
               ));
               return g.label ? (
