@@ -7,7 +7,7 @@ const H = 100;
 /**
  * One signal as a static line with a faint wash under it, filling its
  * box: no axis or text of its own. The line breaks where nothing is
- * known. 5xx is red, everything else white.
+ * known. 5xx is red, refused requests amber, everything else white.
  */
 export const Plot = memo(function Plot({
   signal: { key, values, top },
@@ -40,7 +40,7 @@ export const Plot = memo(function Plot({
     <svg
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="none"
-      className={`absolute inset-0 size-full overflow-visible ${key === "failed" ? "text-fail" : "text-fg"}`}
+      className={`absolute inset-0 size-full overflow-visible ${key === "failed" ? "text-fail" : key === "refused" ? "text-warn" : "text-fg"}`}
       aria-hidden
     >
       <path d={area} fill="currentColor" fillOpacity={0.09} />

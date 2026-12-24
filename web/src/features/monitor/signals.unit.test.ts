@@ -1,10 +1,14 @@
 // The numbers behind Monitor's charts, and which release gets the blame.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { OutgoingPoint } from "../../data/outgoing.ts";
 import type { Release, TrafficPoint } from "../../data/types.ts";
 import { rangeOf } from "./range.ts";
 import {
+  aroundRelease,
   failingSince,
+  outgoingSeries,
+  perMinute,
   quantile,
   releaseAt,
   served,
@@ -155,4 +159,66 @@ test("no release is blamed without reason", () => {
     undefined,
     "too few requests since",
   );
+});
+
+test("outgoing requests a minute count only whole points and the time so far", () => {
+  const over = outgoingSeries(
+    [
+      [15, 100, 0],
+      [10, 50, 25],
+      [5, 30, 0],
+      [0, 8, 1],
+    ].map(
+      ([m = 0, requests = 0, refused = 0]) =>
+        ({
+          time: new Date(ago(m)).toISOString(),
+          requests,
+          refused,
+          failed: 0,
+          latency: [requests, 0],
+        }) as OutgoingPoint,
+    ),
+    5 * minute,
+    now + 2 * minute,
+  );
+  assert.deepEqual(over([ago(12), ago(3)]), {
+    requests: 50,
+    refused: 25,
+    latency: [50, 0],
+    minutes: 5,
+  });
+  assert.equal(perMinute(over([ago(5), now + 2 * minute])), 38 / 7);
+  assert.equal(perMinute(over([now, now + minute])), 4);
+  assert.equal(perMinute({ requests: 9, minutes: 1 }), undefined);
+});
+
+test("rates around a release leave out time Dock wasn't counting", () => {
+  const steady = Array.from(
+    { length: 48 },
+    (_, i) =>
+      ({
+        time: new Date(ago((i + 1) * 60)).toISOString(),
+        requests: 600,
+        refused: 0,
+        failed: 0,
+        latency: [600],
+      }) as OutgoingPoint,
+  );
+  const around = (from: number, to: number, live: number, counted: number) =>
+    aroundRelease(
+      steady,
+      60 * minute,
+      [ago(from), ago(to)],
+      ago(live),
+      ago(counted),
+      now,
+    );
+  const day = 24 * 60;
+  assert.deepEqual(around(30 * day, 0, day, 2 * day), {
+    before: 10,
+    since: 10,
+  });
+  assert.equal(around(30 * day, 0, day, day), undefined, "counted since then");
+  assert.equal(around(605, 595, 600, 2 * day), undefined, "within one hour");
+  assert.deepEqual(around(1000, 500, 750, 2 * day), { before: 10, since: 10 });
 });

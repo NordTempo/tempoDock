@@ -6,6 +6,7 @@ import {
   retainSearchParams,
   useMatches,
   useNavigate,
+  useSearch,
 } from "@tanstack/react-router";
 import { queries, servicePath, useService } from "../data/queries";
 import { errorsQuery } from "../features/errors/data";
@@ -22,6 +23,7 @@ import {
 } from "../features/monitor/range";
 import { SignalLanes } from "../features/monitor/SignalLanes";
 import type { Span } from "../features/monitor/signals";
+import { useOutgoing } from "../features/monitor/useOutgoing";
 import { timeText, useSignals } from "../features/monitor/useSignals";
 import { viewsFor } from "../features/monitor/views";
 import { ErrorCount, Warning } from "../features/service/Marks";
@@ -35,8 +37,9 @@ import { TabStrip } from "../ui/TabStrip";
 
 // A service's Monitor tab: its signals on one time axis with a line where
 // each release went live, and under them what explains a bump: Logs (the
-// index), Requests, Traces, Errors or Resources, each its own route. The
-// range and the stretch picked on the charts are in the address
+// index), Requests, Outgoing (with charts of its own), Traces, Errors or
+// Resources, each its own route. The range and the stretch picked on the
+// charts are in the address
 // (?range=24h&from=…&to=…), hold for every view, and stay from one service
 // to the next.
 export const Route = createFileRoute(
@@ -64,9 +67,14 @@ function Monitor() {
   const view = useService(ref);
   const at = useMatches({ select: (ms) => ms.at(-1)?.routeId });
   const web = view.domains.length > 0;
-  const range = shownRange(rangeOf(search), web);
+  const outgoing = !!at?.endsWith("/monitor/outgoing");
+  const asked = useSearch({ strict: false }).host;
+  const host = outgoing ? asked : undefined;
+  const range = shownRange(rangeOf(search), web || outgoing);
   const picked = pickedSpan(search);
-  const { signals, error, retry } = useSignals(ref, range);
+  const usual = useSignals(ref, range, !outgoing);
+  const out = useOutgoing(ref, { ...search, range, host }, outgoing);
+  const { signals, error, retry } = outgoing ? out : usual;
   const issues = useQuery({ ...errorsQuery(ref), enabled: web }).data?.issues;
   const { uptime } = useTabMarks(ref, view);
   const logs = at === "/_app/$org/$project/$environment/$service/monitor/";
@@ -77,10 +85,13 @@ function Monitor() {
       `${el.offsetHeight}px`,
     ),
   );
-  const measured =
-    !signals ||
-    signals.signals.some((s) => s.values.some((v) => v !== undefined));
-  const lanes = measured && !(resources && !web);
+  const measured = outgoing
+    ? out.seen
+    : !signals ||
+      signals.signals.some((s) => s.values.some((v) => v !== undefined));
+  const lanes =
+    measured && !(resources && !web) && signals?.signals.length !== 0;
+  const height = (outgoing ? (web && !host ? 4 : 3) : web ? 4 : 2) * 42 + 43;
   const pick = (span: Span | undefined) =>
     navigate({
       to: ".",
@@ -101,11 +112,27 @@ function Monitor() {
         <div className="mx-auto w-full max-w-page px-4 pt-2 sm:px-7">
           {measured && (
             <div className="flex min-h-8 flex-wrap items-center gap-x-3">
-              <h2 className="font-semibold">
-                {picked
-                  ? `${timeText(picked[0], signals?.span ?? picked)} to ${timeText(picked[1], signals?.span ?? picked)}`
-                  : rangeText[range]}
-              </h2>
+              {host && (
+                <>
+                  <h2 className="min-w-0 truncate font-mono font-semibold">
+                    {host}
+                  </h2>
+                  <Link
+                    to="/$org/$project/$environment/$service/monitor/outgoing"
+                    params={{ org, ...ref }}
+                    className="btn sm"
+                  >
+                    All hosts
+                  </Link>
+                </>
+              )}
+              {(picked || !host) && (
+                <h2 className="font-semibold">
+                  {picked
+                    ? `${timeText(picked[0], signals?.span ?? picked)} to ${timeText(picked[1], signals?.span ?? picked)}`
+                    : rangeText[range]}
+                </h2>
+              )}
               {picked ? (
                 <button
                   type="button"
@@ -115,7 +142,8 @@ function Monitor() {
                   Show all {range}
                 </button>
               ) : (
-                lanes && (
+                lanes &&
+                !host && (
                   <span className="text-xs text-mut max-md:hidden">
                     Drag over the charts to pick a time
                   </span>
@@ -124,7 +152,9 @@ function Monitor() {
               <span className="ml-auto text-xs">
                 <RangeSwitch
                   value={range}
-                  options={web ? monitorRanges : monitorRanges.slice(0, 3)}
+                  options={
+                    web || outgoing ? monitorRanges : monitorRanges.slice(0, 3)
+                  }
                   onChange={(r) => {
                     monitorRange.set(r);
                     navigate({
@@ -149,7 +179,7 @@ function Monitor() {
             ) : error ? (
               <ErrorBlock error={error} onRetry={retry} />
             ) : (
-              <div className={web ? "h-[211px]" : "h-[127px]"} />
+              <div style={{ height }} />
             ))}
         </div>
         <TabStrip label="Monitor">

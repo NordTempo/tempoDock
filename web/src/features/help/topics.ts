@@ -565,12 +565,17 @@ export const topics: Record<TopicId, Topic> = {
   requests: {
     title: "Requests and traces",
     group: "Watch",
-    what: "What reached a service: traffic by route and status, and traces from apps that send them.",
+    what: "What reached a service, what it calls itself, and traces from apps that send them.",
     do: [
       {
         what: "Traffic by route and status",
         cli: "dock traffic -s {service} -e {env}",
         at: { s: "requests" },
+      },
+      {
+        what: "Which sites it calls, and who refuses it",
+        cli: "dock outgoing -s {service} -e {env}",
+        at: { s: "outgoing" },
       },
       {
         what: "The slowest requests",
@@ -588,12 +593,13 @@ export const topics: Record<TopicId, Topic> = {
       { what: "Turn tracing on (operators)", cli: "dock tracing on" },
     ],
     watch: [
-      "Only services with a domain have requests, traces and errors.",
-      "Traces need an OpenTelemetry SDK in the app; Dock sets where it sends.",
+      "Only services with a domain have requests and errors.",
+      "Traces and outgoing requests need an OpenTelemetry SDK in the app; Dock sets where it sends.",
     ],
     related: ["metrics", "logs", "analytics"],
     guide: "tracing",
-    words: "traffic latency slow spans otel opentelemetry http",
+    words:
+      "traffic latency slow spans otel opentelemetry http outgoing external api rate limit 429",
   },
 
   metrics: {

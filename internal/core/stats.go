@@ -382,15 +382,15 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	if err == nil {
 		point = new(time.Unix(at, 0).UTC())
 	}
+	c.trafficTick(ctx, col, now, at)
+	c.outgoingTick(ctx, col, now, at)
+
 	for _, e := range col.events {
 		e.ev.Usage.Point = point
 		c.bus.publish(e)
 	}
 	clear(col.events)
 	col.events = col.events[:0]
-
-	c.trafficTick(ctx, col, now, at)
-	c.outgoingTick(ctx, col, now, at)
 
 	c.sleepTick(now, col.traffic.services)
 	// Error issues are written on the tick too (ADR 0062).

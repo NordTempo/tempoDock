@@ -12,13 +12,15 @@ import type { Span } from "./signals";
 import { type Signal, useSignals } from "./useSignals";
 import { monitorViews } from "./views";
 
-const [logs, requests, , errors, resources] = monitorViews;
+const [logs, requests, outgoing, , errors, resources] = monitorViews;
 const opens: Record<Signal["key"], string> = {
   requests: requests.to,
   failed: errors.to,
   time: requests.to,
   cpu: resources.to,
   memory: resources.to,
+  out: outgoing.to,
+  refused: outgoing.to,
 };
 const ranges = ["3h", "24h", "7d"] as const;
 
@@ -36,7 +38,7 @@ export function OverviewSignals({
   const org = useOrg();
   const [picked, setPicked] = useState(monitorRange.get);
   const range = shownRange(picked, false);
-  const { signals: data, error, retry } = useSignals(ref, range);
+  const { signals: data, error, retry } = useSignals(ref, range, true);
   const failing = useFailingRelease(ref)?.release.number;
   const at = Math.max(
     0,
@@ -85,9 +87,7 @@ export function OverviewSignals({
               <span className="whitespace-nowrap tabular-nums">
                 {now ? (
                   <>
-                    <b
-                      className={`text-lg font-semibold ${now.bad ? "text-fail" : ""}`}
-                    >
+                    <b className={`text-lg font-semibold ${now.tone ?? ""}`}>
                       {now.value}
                     </b>{" "}
                     <span className="text-xs text-mut">{now.of}</span>
