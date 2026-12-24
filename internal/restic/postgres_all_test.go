@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,7 @@ func runAll(t *testing.T, script string, tools map[string]string) (output, sql s
 			t.Fatal(err)
 		}
 	}
-	script = strings.NewReplacer(pgAllDir, work, mysqlAllDir, work, "$(("+pgAllSeconds, "$((1").Replace(script)
+	script = strings.NewReplacer(pgAllDir, work, mysqlAllDir, work, "$(("+pgAllSeconds, "$((1", "timeout 30 ", "timeout 1 ").Replace(script)
 	cmd := exec.Command("sh", "-c", "set -eu\nR=restic\n"+script)
 	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "PGDATABASE=postgres", "DOCK_SNAPSHOT=aaaa", "DOCK_DB_HOST=db", "DOCK_DB_PORT=3306"}
 	out, err := cmd.CombinedOutput()
@@ -37,13 +38,30 @@ func runAll(t *testing.T, script string, tools map[string]string) (output, sql s
 	return string(out), string(sent)
 }
 
+// noPasswordInArgs fails when a tool that notes its arguments, on a line
+// that starts with "args", was given a password it also got as SQL.
+func noPasswordInArgs(t *testing.T, sql string) {
+	t.Helper()
+	made := regexp.MustCompile(`(?:PASSWORD|IDENTIFIED BY) '([0-9a-f]{48})'`).FindAllStringSubmatch(sql, -1)
+	if len(made) == 0 {
+		t.Errorf("no login is made:\n%s", sql)
+	}
+	for line := range strings.Lines(sql) {
+		for _, m := range made {
+			if strings.HasPrefix(line, "args ") && strings.Contains(line, m[1]) {
+				t.Errorf("a password in a command's arguments: %s", line)
+			}
+		}
+	}
+}
+
 // A database whose own code never lets its load end is given up on and
 // named, and the ones after it load.
 func TestSharedPostgresRestoreGoesOnPastAHang(t *testing.T) {
 	out, sql := runAll(t, pgAllLoad, map[string]string{
 		"restic": `printf 'blog|blog_owner\ndocs|docs_owner\n' > $D/owners; touch $D/roles.sql $D/blog.dump $D/docs.dump`,
 		"psql": `case "$*" in *" owner="*-XAtq*|*-XAtq*" owner="*) echo f; exit ;; esac
-case "$*" in *-f*) ;; *) cat >> $SQL ;; esac`,
+case "$*" in *-f*) ;; *) echo "args $*" >> $SQL; cat >> $SQL ;; esac`,
 		"pg_restore": `case "$*" in -l*) echo toc ;; *"-d blog"*) sleep 60 ;; esac`,
 	})
 	if got := Named(out, NotRestored); got != "blog" || !strings.Contains(out, `gave up on "blog"`) {
@@ -52,16 +70,17 @@ case "$*" in *-f*) ;; *) cat >> $SQL ;; esac`,
 	if !strings.Contains(sql, "pg_terminate_backend") {
 		t.Errorf("its session goes on:\n%s", sql)
 	}
+	noPasswordInArgs(t, sql)
 }
 
 // So is one that a lock keeps from being dumped.
 func TestSharedPostgresBackupGoesOnPastAHang(t *testing.T) {
 	out, _ := runAll(t, pgAllDump, map[string]string{
 		"pg_dumpall": ``,
-		"psql":       `case "$*" in *pg_database_size*) echo 1024 ;; *) printf 'blog|blog_owner\ndocs|docs_owner\n' ;; esac`,
+		"psql":       `case "$*" in *pg_database_size*) echo 1024 ;; *) printf 'blog|blog_owner\nmy shop|postgres\ndocs|docs_owner\n' ;; esac`,
 		"pg_dump":    `case "$*" in *"-d blog"*) sleep 60 ;; esac`,
 	})
-	if got := Named(out, NotBackedUp); got != "blog" || !strings.Contains(out, `gave up on "blog"`) {
+	if got := Named(out, NotBackedUp); got != "blog, my?shop" || !strings.Contains(out, `gave up on "blog"`) {
 		t.Errorf("not backed up: %q\n%s", got, out)
 	}
 }

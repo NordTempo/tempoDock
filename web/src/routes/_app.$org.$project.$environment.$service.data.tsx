@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
-import { useService } from "../data/queries";
+import { useIsSharedDatabase, useService } from "../data/queries";
 import { ImportDrop } from "../features/backups/ImportDrop";
 import type { Engine } from "../features/backups/importDump";
 import { ConnectHint } from "../features/connect/ConnectHint";
@@ -49,6 +49,7 @@ function DataTab() {
   }>();
   if (dropped && dropped.target !== target) setDropped(undefined);
   const template = !!useService(ref).service.template;
+  const shared = useIsSharedDatabase(project);
   return (
     <div className="dock-g flex flex-col gap-3">
       <DataSourceContext value={source}>
@@ -57,7 +58,7 @@ function DataTab() {
           onView={(next) => navigate({ search: viewSearch(next) })}
           className="h-[calc(100vh-var(--shell-top)-var(--service-top)-100px)] min-h-[480px] max-sm:h-[720px]"
           empty={
-            template
+            template && !shared
               ? (engine) =>
                   engine !== "clickhouse" && (
                     <ImportDrop

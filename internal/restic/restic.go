@@ -286,6 +286,13 @@ const PostgresOptions = `-c role=none -c local_preload_libraries= -c idle_sessio
 // snapshot.
 const NotBackedUp = "dock: databases that were not backed up:"
 
+// oddName is the case of a shared database's backup for a database, $db,
+// whose name can't be a file's: it is named in $failed, and skipped.
+const oddName = `-*|*[!A-Za-z0-9_-]*)
+    echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2
+    failed="$failed $(printf %s "$db" | sed 's/[^A-Za-z0-9_.-]/?/g; s/^-/?/')"
+    continue ;;`
+
 const pgAllDump = `D=` + pgAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
@@ -295,7 +302,7 @@ psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database W
 dumped=0 failed=
 while IFS='|' read -r db owner; do
   case "$db" in
-  -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
+  ` + oddName + `
   esac
   size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
   limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
@@ -359,15 +366,17 @@ SQL
 SELECT 'CREATE EXTENSION IF NOT EXISTS vector' FROM pg_available_extensions WHERE name = 'vector' \gexec
 SQL
   fi
-  psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v pw="$P" -v mark="$MARK" >/dev/null <<'SQL'
-CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
+  psql -Xq -1 -v ON_ERROR_STOP=1 -v owner="$3" -v role="$4" -v mark="$MARK" >/dev/null <<SQL
+CREATE ROLE :"role" LOGIN PASSWORD '$P' IN ROLE :"owner";
 COMMENT ON ROLE :"role" IS :'mark';
 SQL
   pg_restore -l "$1" > "$1.all"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + ` || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
   awk '$4 == "ACL" || $2 == ` + defaultACLs + `' "$1.all" > "$1.acl"
-  within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" env PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P" \
-    pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
+  (
+    export PGOPTIONS="-c synchronous_commit=off" PGUSER="$4" PGPASSWORD="$P"
+    within $((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) "$2" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1"
+  )
   [ -s "$1.acl" ] || return 0
   PGOPTIONS='` + PostgresOptions + ` -c search_path=pg_catalog -c lock_timeout=5s' psql -Xq -v ON_ERROR_STOP=1 -v role="$4_all" -v mark="$MARK" -d "$2" >/dev/null <<'SQL'
 BEGIN;
@@ -500,13 +509,14 @@ const mysqlOwn = `^(information_schema|performance_schema|mysql|sys)$`
 const mysqlAllDump = mysqlTools + `D=` + mysqlAllDir + `
 trap 'rm -rf "$D"' EXIT
 rm -rf "$D" && mkdir -p "$D"
-$CLIENT $AT -N -e "SELECT s.SCHEMA_NAME, CAST(COALESCE(SUM(t.DATA_LENGTH), 0) AS UNSIGNED) FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME GROUP BY s.SCHEMA_NAME" > "$D/sizes"
+$CLIENT $AT -N -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA" > "$D/all"
 dumped=0 failed=
-while read -r db size; do
+while IFS= read -r db; do
   echo "$db" | grep -Eq '` + mysqlOwn + `' && continue
   case "$db" in
-  -*|*[!A-Za-z0-9_-]*) echo "dock: the database \"$db\" has a name a backup can't hold; rename it to letters, digits, dashes and underscores" >&2; exit 1 ;;
+  ` + oddName + `
   esac
+  size="$(timeout 30 $CLIENT $AT -N -e "SELECT CAST(COALESCE(SUM(DATA_LENGTH), 0) AS UNSIGNED) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db'" </dev/null)" || size=0
   echo "$db" >> "$D/` + mysqlAllNames + `"
   limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
   if timeout "$limit" $DUMP $AT --single-transaction --routines --triggers --events --databases "$db" > "$D/$db.sql" </dev/null; then
@@ -516,8 +526,8 @@ while read -r db size; do
     rm -f "$D/$db.sql"
     failed="$failed $db"
   fi
-done < "$D/sizes"
-rm "$D/sizes"
+done < "$D/all"
+rm "$D/all"
 echo "` + NotBackedUp + `${failed:- -}" >&2
 [ "$dumped" -gt 0 ]
 cd "$D"
@@ -535,10 +545,11 @@ load() {
   [ -f "$D/$1.sql" ] || { echo "dock: the backup holds no \"$1\", which couldn't be dumped" >&2; return 1; }
   P="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
   on="$(echo "$1" | sed 's/_/\\_/g')"
-  $CLIENT $AT -e "CREATE USER '$2'@'%' IDENTIFIED BY '$P'; GRANT ALL PRIVILEGES ON \` + "`" + `$on\` + "`" + `.* TO '$2'@'%'"
+  printf '%s\n' "CREATE USER '$2'@'%' IDENTIFIED BY '$P'; GRANT ALL PRIVILEGES ON \` + "`" + `$on\` + "`" + `.* TO '$2'@'%';" | $CLIENT $AT
+  export MYSQL_PWD="$P"
   sed -E '` + mysqlDefiners + `' "$D/$1.sql" > "$D/$1.load"
   rm "$D/$1.sql"
-  within $((` + pgAllSeconds + ` + $(wc -c < "$D/$1.load") / 1048576)) "$1" env MYSQL_PWD="$P" \
+  within $((` + pgAllSeconds + ` + $(wc -c < "$D/$1.load") / 1048576)) "$1" \
     sh -c 'f="$1"; shift; exec "$@" < "$f"' sh "$D/$1.load" "$CLIENT" -h "$DOCK_DB_HOST" -P "$DOCK_DB_PORT" -u "$2" --binary-mode
 }
 n=0 loaded=0 failed=
@@ -558,7 +569,11 @@ echo "` + NotRestored + `${failed:- -}" >&2
 
 // mysqlDefiners takes out of a dump who its views, triggers, routines and
 // events work as. A row never starts a line like these do.
-const mysqlDefiners = `s/^(CREATE |\/\*!50[0-9]+ (CREATE\*\/ \/\*!50[0-9]+ )?)DEFINER=` + "`" + `([^` + "`" + `]|` + "`" + `` + "`" + `)*` + "`" + `@` + "`" + `([^` + "`" + `]|` + "`" + `` + "`" + `)*` + "`" + ` ?/\1/`
+const mysqlDefiners = `s/^(CREATE |\/\*!50[0-9]+ (CREATE\*\/ \/\*!50[0-9]+ )?)DEFINER=` + mysqlQuoted + "@" + mysqlQuoted + ` ?/\1/`
+
+// mysqlQuoted is a name as a dump quotes it: in double quotes for a routine
+// or trigger that was made under ANSI_QUOTES.
+const mysqlQuoted = "(`([^`]|``)*`|\"([^\"]|\"\")*\")"
 
 // Named are the databases a job names on the last line that starts with
 // prefix (NotBackedUp, NotRestored), such as "docs, my-app"; empty when it

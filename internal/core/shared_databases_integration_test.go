@@ -116,6 +116,7 @@ func TestIntegrationSharedPostgresBackup(t *testing.T) {
 // another's and changes nothing there. The backup holds each by itself, and
 // restores without what one project broke in its own.
 func TestIntegrationSharedMySQL(t *testing.T) {
+	t.Parallel()
 	for _, template := range []apitypes.Template{apitypes.TemplateMySQL, apitypes.TemplateMariaDB} {
 		t.Run(string(template), func(t *testing.T) {
 			t.Parallel()
@@ -167,6 +168,9 @@ MYSQL_PWD="${login#*:}" "$client" -u "${login%%:*}" -h "${at%%:*}" -N -e "$1" "$
 				CREATE PROCEDURE wipe() DELETE FROM notes;
 				CREATE FUNCTION most() RETURNS int READS SQL DATA RETURN (SELECT MAX(len) FROM notes);
 				CREATE EVENT tidy ON SCHEDULE EVERY 1 DAY STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY DO CALL wipe();
+				SET SESSION sql_mode = CONCAT(@@sql_mode, ',ANSI_QUOTES');
+				CREATE TRIGGER "quoted" BEFORE UPDATE ON notes FOR EACH ROW SET NEW.len = 0;
+				CREATE PROCEDURE "quoted"() SELECT 1;
 				INSERT INTO notes (body) VALUES ('Hello'), ('CREATE DEFINER=\` + "`" + `x\` + "`" + `@\` + "`" + `y\` + "`" + ` stays')`); out != "" {
 				t.Fatalf("docs fills its database: %s", out)
 			}

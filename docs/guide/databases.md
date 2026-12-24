@@ -152,6 +152,9 @@ rest.
   it, a command or job included; `--end-old` ends it now. A stopped
   service keeps the old one alive until it starts. A rollback to a release
   from before gets the new one.
+- On MySQL and MariaDB a view made before the new password is changed with
+  `CREATE OR REPLACE VIEW`; `ALTER VIEW` is refused, for it still works as
+  the old login.
 - `dock db delete-data` deletes a database no project is connected to,
   with all in it. Backups keep it for as long as they are kept.
 - A shared database can't be archived or deleted while a project uses it.
@@ -166,7 +169,9 @@ rest.
   says which and why.
 
 A project's own Postgres moves into a shared one with its data, and back.
-MySQL and MariaDB don't yet: load a dump with `dock db import` instead.
+MySQL and MariaDB don't yet: load a dump with the `mysql` client from a
+service of the project, at the address in its variable. `dock db import`
+replaces all a server holds, so it refuses a shared database.
 
 ```sh
 dock db connect main -p shop --from db       # db's data moves into main

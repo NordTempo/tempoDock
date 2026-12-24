@@ -111,6 +111,9 @@ func importTemplate(ss svcScope) (dbtemplates.Template, error) {
 	if ss.svc.ArchivedAt != nil {
 		return dbtemplates.Template{}, invalid("service %s is archived", ss)
 	}
+	if ss.project.Kind == string(apitypes.ProjectDatabase) {
+		return dbtemplates.Template{}, invalid("%s is a shared database, and an import replaces all a server holds; load the dump with the database's own client from a service of the project it is for, as that project's login", ss)
+	}
 	t, ok := dbtemplates.Of(ss.svc)
 	if !ok {
 		return dbtemplates.Template{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey or libSQL service made with `dock create`", ss)

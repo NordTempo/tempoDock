@@ -6,14 +6,15 @@ import (
 	"testing"
 )
 
-// A database that a lock keeps from being dumped is given up on and named,
-// and the ones after it are dumped.
+// A database that a lock keeps from being measured is dumped all the same.
+// One that can't be dumped, or whose name no file can have, is named, and
+// the ones after it are dumped.
 func TestSharedMySQLBackupGoesOnPastAHang(t *testing.T) {
 	out, _ := runAll(t, mysqlAllDump, map[string]string{
-		"mysql":     `printf 'blog\t0\ndocs\t0\nsys\t0\n'`,
-		"mysqldump": `case "$*" in *"--databases blog") sleep 60 ;; *sys) echo "dumped sys" >&2 ;; esac`,
+		"mysql":     `case "$*" in *"= 'docs'"*) sleep 60 ;; *DATA_LENGTH*) echo 1024 ;; *) printf 'blog\nmy shop.old\ndocs\nsys\n' ;; esac`,
+		"mysqldump": `case "$*" in *"--databases blog") sleep 60 ;; *) echo "DUMP $*" >&2 ;; esac`,
 	})
-	if got := Named(out, NotBackedUp); got != "blog" || !strings.Contains(out, `gave up on "blog"`) || strings.Contains(out, "dumped sys") {
+	if got := Named(out, NotBackedUp); got != "blog, my?shop.old" || !strings.Contains(out, `gave up on "blog"`) || strings.Count(out, "DUMP ") != 1 || !strings.Contains(out, "--databases docs") {
 		t.Errorf("not backed up: %q\n%s", got, out)
 	}
 }
@@ -26,12 +27,13 @@ func TestSharedMySQLRestoreLocksItsLogins(t *testing.T) {
 		"mysqldump": ``,
 		"mysql": `case "$*" in
 *--binary-mode*) read -r line; echo "$line by $*" >> $SQL; [ "$line" != one ] ;;
-*) echo "$*" >> $SQL ;;
+*) echo "args $*" >> $SQL; cat >> $SQL ;;
 esac`,
 	})
 	if got := Named(out, NotRestored); got != "blog, lost" {
 		t.Errorf("not restored: %q\n%s", got, out)
 	}
+	noPasswordInArgs(t, sql)
 	for _, want := range []string{
 		"GRANT ALL PRIVILEGES ON `my\\_app`.* TO 'dock_restored_2'@'%'",
 		"-u dock_restored_2 --binary-mode",
@@ -45,11 +47,13 @@ esac`,
 
 func TestMySQLDefiners(t *testing.T) {
 	for line, want := range map[string]string{
-		"CREATE DEFINER=`shop_1`@`%` PROCEDURE `wipe`()":                     "CREATE PROCEDURE `wipe`()",
-		"/*!50003 CREATE*/ /*!50017 DEFINER=`a``b`@`%`*/ /*!50003 TRIGGER t": "/*!50003 CREATE*/ /*!50017 */ /*!50003 TRIGGER t",
-		"/*!50106 CREATE*/ /*!50117 DEFINER=`a`@`%`*/ /*!50106 EVENT e":      "/*!50106 CREATE*/ /*!50117 */ /*!50106 EVENT e",
-		"/*!50013 DEFINER=`a`@`%` SQL SECURITY DEFINER */":                   "/*!50013 SQL SECURITY DEFINER */",
-		"INSERT INTO `t` VALUES ('CREATE DEFINER=`a`@`%` stays');":           "INSERT INTO `t` VALUES ('CREATE DEFINER=`a`@`%` stays');",
+		"CREATE DEFINER=`shop_1`@`%` PROCEDURE `wipe`()":                         "CREATE PROCEDURE `wipe`()",
+		`CREATE DEFINER="shop_1"@"%" FUNCTION "most"() RETURNS int`:              `CREATE FUNCTION "most"() RETURNS int`,
+		`/*!50003 CREATE*/ /*!50017 DEFINER="a""b"@"%"*/ /*!50003 TRIGGER t "@"`: `/*!50003 CREATE*/ /*!50017 */ /*!50003 TRIGGER t "@"`,
+		"/*!50003 CREATE*/ /*!50017 DEFINER=`a``b`@`%`*/ /*!50003 TRIGGER t":     "/*!50003 CREATE*/ /*!50017 */ /*!50003 TRIGGER t",
+		"/*!50106 CREATE*/ /*!50117 DEFINER=`a`@`%`*/ /*!50106 EVENT e":          "/*!50106 CREATE*/ /*!50117 */ /*!50106 EVENT e",
+		"/*!50013 DEFINER=`a`@`%` SQL SECURITY DEFINER */":                       "/*!50013 SQL SECURITY DEFINER */",
+		"INSERT INTO `t` VALUES ('CREATE DEFINER=`a`@`%` stays');":               "INSERT INTO `t` VALUES ('CREATE DEFINER=`a`@`%` stays');",
 	} {
 		cmd := exec.Command("sed", "-E", mysqlDefiners)
 		cmd.Stdin = strings.NewReader(line)

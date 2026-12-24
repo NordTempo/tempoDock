@@ -33,7 +33,7 @@ var sharedPrivileges = map[data.SharedAccess][]string{
 // Share implements data.Sharer. A login has privileges on its one database
 // and may not pass them on. What an owner's login makes there (a view, a
 // trigger) works as that login for good, so one that is replaced stays,
-// locked, until nothing names it.
+// locked, until its database is deleted.
 func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credentials, plan []data.SharedDatabase) error {
 	c, err := e.serverConn(ctx, t, owner)
 	if err != nil {
@@ -176,14 +176,19 @@ func (c *conn) sharedLogins(ctx context.Context) (map[string]bool, error) {
 	return logins, nil
 }
 
+// grantPattern is a database's name in a grant, where _ and % stand for
+// other names too.
+func grantPattern(database string) string {
+	return strings.NewReplacer(`\`, `\\`, "_", `\_`, "%", `\%`).Replace(database)
+}
+
 func (c *conn) shareLogin(ctx context.Context, database string, l data.SharedLogin) error {
 	login := account(l.User)
 	alter := "ALTER USER " + login
 	if l.Password != "" {
 		alter += " IDENTIFIED BY " + quoteString(l.Password)
 	}
-	// In a grant, _ and % stand for other names too.
-	pattern := strings.NewReplacer(`\`, `\\`, "_", `\_`, "%", `\%`).Replace(database)
+	pattern := grantPattern(database)
 	sql := []string{
 		"CREATE USER IF NOT EXISTS " + login + " IDENTIFIED BY " + quoteString(rand.Text()) + " ACCOUNT LOCK",
 		"GRANT " + sharedRole + " TO " + login,
@@ -210,24 +215,29 @@ func (c *conn) shareLogin(ctx context.Context, database string, l data.SharedLog
 	return nil
 }
 
-// dropLocked drops the locked logins that nothing works as.
+// dropLocked drops the locked logins whose databases are gone. While one is
+// there, something in it may work as the login. The server can't be asked
+// what does: MariaDB leaves out the triggers of a table that is locked.
 func (c *conn) dropLocked(ctx context.Context) error {
 	logins, err := c.sharedLogins(ctx)
 	if err != nil {
 		return err
 	}
-	var definers []string
+	databases, err := userDatabases(ctx, c, "")
+	if err != nil {
+		return err
+	}
+	needed := map[string]bool{}
+	if err := c.query(ctx, "SELECT DISTINCT GRANTEE, TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES", 2, func(r [][]byte) error {
+		if slices.ContainsFunc(databases, func(d string) bool { return grantPattern(d) == string(r[1]) }) {
+			needed[string(r[0])] = true
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	for login, locked := range logins {
-		if !locked {
-			continue
-		}
-		if definers == nil {
-			if definers, err = c.names(ctx, `SELECT DEFINER FROM information_schema.VIEWS UNION SELECT DEFINER FROM information_schema.TRIGGERS
-UNION SELECT DEFINER FROM information_schema.ROUTINES UNION SELECT DEFINER FROM information_schema.EVENTS UNION SELECT ''`); err != nil {
-				return err
-			}
-		}
-		if slices.Contains(definers, login+"@%") {
+		if !locked || needed[account(login)] {
 			continue
 		}
 		if err := c.exec(ctx, "DROP USER "+account(login)); err != nil {

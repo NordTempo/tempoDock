@@ -275,6 +275,9 @@ func TestSharedMySQL(t *testing.T) {
 		t.Errorf("DATABASE_URL = %s", url)
 	}
 
+	if _, err := h.c.ImportDump(h.ctx, testSystem, db, "shop.sql", strings.NewReader("-- MySQL dump 10.13\nCREATE TABLE t (n int);\n")); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "shared database") {
+		t.Errorf("an import, which would replace every project's data: %v", err)
+	}
 	for what, call := range map[string]func() error{
 		"move in": func() error {
 			_, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: name, From: "web"})

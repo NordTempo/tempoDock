@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/mysql/wire"
@@ -139,22 +140,44 @@ func TestShare(t *testing.T) {
 		do(now, "INSERT INTO entries VALUES (4)")
 		reads(now, "SELECT n FROM seen", "4")
 
-		// It goes for good once nothing works as it.
-		const logins = "SELECT User FROM mysql.user WHERE User IN ('ledger_1', 'shop_4', 'ledger_5') ORDER BY User"
-		reads(root, logins, "ledger_1 ledger_5")
-		do(now, "DROP TRIGGER see", "DROP VIEW total")
+		// A table that is being made holds no other project up.
+		filling := make(chan error, 1)
+		go func() { filling <- now.exec(ctx, "CREATE TABLE slow AS SELECT SLEEP(8) AS n") }()
+		for n := 0; ; n++ {
+			busy, err := root.names(ctx, "SELECT 1 FROM information_schema.PROCESSLIST WHERE USER = 'ledger_5' AND INFO LIKE 'CREATE TABLE slow%'")
+			if err != nil || n == 100 {
+				t.Fatalf("the table isn't being made: %v", err)
+			}
+			if len(busy) > 0 {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		share(first, second)
-		reads(root, logins, "ledger_5")
+		if _, err := e.SharedUsage(ctx, tg, owner); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-filling:
+			t.Fatalf("sharing waited for the table: %v", err)
+		default:
+		}
+		if err := <-filling; err != nil {
+			t.Fatal(err)
+		}
 
-		// Deleting a database takes its last logins along and leaves the
-		// others, also when its owner closed it to changes.
-		do(now, "CREATE VIEW last AS SELECT 1 AS n")
+		// The new login takes over what the old one made. Deleting a database
+		// takes all its logins along and leaves the others, also when its
+		// owner closed it to changes.
+		const logins = "SELECT User FROM mysql.user WHERE User IN ('ledger_1', 'shop_4', 'ledger_5') ORDER BY User"
+		refused(now, "ALTER VIEW total AS SELECT COUNT(*) AS n FROM entries")
+		do(now, "CREATE OR REPLACE VIEW total AS SELECT COUNT(*) AS n FROM entries")
 		if !strings.Contains(root.Version, "MariaDB") {
 			do(now, "ALTER DATABASE my_app READ ONLY = 1")
 		}
 		first.Logins = nil
 		share(first, second)
-		reads(root, logins, "ledger_5")
+		reads(root, logins, "ledger_1 ledger_5 shop_4")
 		gone, cancel := context.WithCancel(ctx)
 		cancel()
 		for range 2 {

@@ -10,6 +10,7 @@ import {
   useCanDeploy,
   useEnvironment,
   useIsOperator,
+  useIsSharedDatabase,
 } from "../../data/queries";
 import type { ServiceBackups, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
@@ -93,6 +94,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const [askSnapshot, setAskSnapshot] = useState(false);
   const { environment } = useEnvironment(ref);
+  const shared = useIsSharedDatabase(ref.project);
   const close = () => setOpen(null);
   const flags = `-s ${ref.service} -e ${ref.environment}`;
   const intoNew = snaps.into_new;
@@ -152,7 +154,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       title="Backups"
       actions={
         <>
-          {takesDumps(backups.kind) && (
+          {takesDumps(backups.kind) && !shared && (
             <Act
               cli={`dock db import <file> ${flags}`}
               disabled={!!why}
