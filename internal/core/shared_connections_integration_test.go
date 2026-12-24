@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Two projects on one shared Postgres reach it by its name from their own
@@ -54,7 +55,7 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 		ready(ref, 2)
 		return ref, conn
 	}
-	sql := func(ref ServiceRef, query string) (string, error) {
+	active := func(ref ServiceRef) store.Release {
 		t.Helper()
 		ss, err := c.loadService(ctx, testSystem.OrgID, ref)
 		if err != nil {
@@ -64,7 +65,20 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := exec.Command("docker", "exec", rel.ContainerID, "sh", "-c", `psql "$SHARED_URL" -v ON_ERROR_STOP=1 -tAc "$1"`, "sh", query).CombinedOutput()
+		return rel
+	}
+	// over waits for the deploy of a release to end, not only for it to be
+	// live: after that it still ends the logins nothing runs with any more.
+	over := func(ref ServiceRef, release int64) {
+		t.Helper()
+		ready(ref, release)
+		if run := c.deploys.get(active(ref).ID); run != nil {
+			<-run.done
+		}
+	}
+	sql := func(ref ServiceRef, query string) (string, error) {
+		t.Helper()
+		out, err := exec.Command("docker", "exec", active(ref).ContainerID, "sh", "-c", `psql "$SHARED_URL" -v ON_ERROR_STOP=1 -tAc "$1"`, "sh", query).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
 	must := func(ref ServiceRef, query, want string) {
@@ -107,7 +121,7 @@ func TestIntegrationProjectsShareAPostgres(t *testing.T) {
 	if out, err := c.NewDatabasePassword(ctx, testSystem, name, ledger.Env(), ""); err != nil || !slices.Equal(out.Deploying, []string{"app"}) {
 		t.Fatalf("new password: %+v, %v", out, err)
 	}
-	ready(ledger, 3)
+	over(ledger, 3)
 	must(ledger, "INSERT INTO entries VALUES (4); SELECT sum(n) FROM entries", "INSERT 0 1\n7")
 	eventually(t, "the old login gone", func() bool {
 		out, err := sql(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+old+"'")
@@ -174,6 +188,7 @@ ALTER VIEW "ACL".v ALTER COLUMN x SET DEFAULT '{1}'::baited[]`, reader, own.Data
 	if _, err := c.NewDatabasePassword(ctx, testSystem, name, stats.Env(), ""); err != nil {
 		t.Fatal(err)
 	}
+	over(stats, 3)
 	eventually(t, "the reader's old login gone", func() bool {
 		out, err := sql(ledger, "SELECT count(*) FROM pg_roles WHERE rolname = '"+reader+"'")
 		return err == nil && out == "0"
