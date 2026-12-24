@@ -370,6 +370,12 @@ function Cloned({
           <span className="font-mono">{names(result.generated)}</span>
         </p>
       )}
+      {(result.databases?.length ?? 0) > 0 && (
+        <p className="text-mut">
+          New, empty database in:{" "}
+          <span className="font-mono">{result.databases?.join(", ")}</span>
+        </p>
+      )}
       <p className="text-mut">
         Not copied: {(result.not_copied ?? []).join(", ")}.
       </p>

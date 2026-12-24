@@ -3101,6 +3101,16 @@
               "null"
             ]
           },
+          "databases": {
+            "description": "Shared databases the clone has a new, empty database in",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "deploy": {
             "$ref": "#/components/schemas/CopyResult"
           },
@@ -3180,6 +3190,7 @@
           "copied_across_kinds",
           "source_kind",
           "volumes",
+          "databases",
           "not_copied"
         ],
         "type": "object"

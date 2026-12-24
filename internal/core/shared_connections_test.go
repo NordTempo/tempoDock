@@ -18,8 +18,10 @@ type shareEngine struct {
 	drillEngine
 	mu   sync.Mutex
 	plan map[int64][]data.SharedDatabase
-	// dropped are the databases it was asked to delete.
+	// dropped are the databases it was asked to delete. drop, when set, is
+	// called before that.
 	dropped []string
+	drop    func()
 	// restoring are the servers that hold a database a restore fills, and
 	// kept the databases that restores replaced. finish, when set, stands
 	// in for a restore's last step.
@@ -52,11 +54,15 @@ func (e *shareEngine) SharedUsage(_ context.Context, t data.Target, _ data.Crede
 	return usage, e.err
 }
 
-func (e *shareEngine) DropShared(_ context.Context, _ data.Target, _ data.Credentials, database string) error {
+func (e *shareEngine) DropShared(_ context.Context, t data.Target, _ data.Credentials, database string) error {
+	if e.drop != nil {
+		e.drop()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.err == nil {
 		e.dropped = append(e.dropped, database)
+		e.plan[t.ServiceID] = slices.DeleteFunc(slices.Clone(e.plan[t.ServiceID]), func(d data.SharedDatabase) bool { return d.Name == database })
 	}
 	return e.err
 }
@@ -96,6 +102,13 @@ func (e *shareEngine) loading(serviceID int64) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.restoring[serviceID]
+}
+
+// deleted are the databases it was asked to delete.
+func (e *shareEngine) deleted() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.dropped)
 }
 
 func (e *shareEngine) fail(err error) {
@@ -435,39 +448,101 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 	}
 }
 
-// A copy of an environment gets none of its shared databases' logins, and
-// says which variables that leaves out.
-func TestCopiesStartWithoutTheSharedDatabase(t *testing.T) {
+// A copy of an environment gets a new database in the shared one, under
+// the same name, and a preview's goes when it closes. Where that can't be,
+// the copy lacks the variables for it and says so.
+func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	h, _, _, appHook := previewHarness(t)
-	h.opts.DataEngines = []data.Engine{&shareEngine{plan: map[int64][]data.SharedDatabase{}}}
+	engine := &shareEngine{plan: map[int64][]data.SharedDatabase{}}
+	h.opts.DataEngines = []data.Engine{engine}
 	h.restart()
-	h.define("copy")
-	h.sharedDB("main", "staging")
+	h.define("copy", "live", "mine")
+	db := h.sharedDB("main", "staging")
+	ss, err := h.c.loadService(h.ctx, testSystem.OrgID, db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	web := ServiceRef{"shop", "staging", "web"}
 	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "shop", Environment: "staging", Service: "web", Variable: "MAIN_URL"}); err != nil {
 		t.Fatal(err)
 	}
 	h.set(web.Env(), "", map[string]string{"SHARED_URL": "${{main.DATABASE_URL}}"}, true)
 	h.set(web.Env(), "web", map[string]string{"VIA": "${{shared.SHARED_URL}}"}, true)
-	res, err := h.c.CloneEnvironment(h.ctx, testSystem, web.Env(), apitypes.CloneEnvironmentRequest{Name: "copy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const without = "1 shared database connection (shared.SHARED_URL, web.MAIN_URL, web.VIA)"
-	if !slices.Contains(res.NotCopied, without) {
-		t.Errorf("not copied: %q", res.NotCopied)
-	}
-	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	pv, err := h.c.GetPreview(h.ctx, testSystem, EnvRef{"shop", "pr-7"})
-	if err != nil || !strings.HasSuffix(pv.Event, " without its "+without) {
-		t.Errorf("preview: %q, %v", pv.Event, err)
-	}
-	for _, env := range []string{"copy", "pr-7"} {
-		got := h.revealed(ServiceRef{"shop", env, "web"})
-		if got["MAIN_URL"]+got["VIA"] != "" || got["API"] == "" {
-			t.Errorf("%s's variables: %v", env, got)
+	clone := func(a Actor, name string, kind apitypes.EnvironmentKind) apitypes.CloneResult {
+		t.Helper()
+		res, err := h.c.CloneEnvironment(h.ctx, a, web.Env(), apitypes.CloneEnvironmentRequest{Name: name, Kind: kind})
+		if err != nil {
+			t.Fatal(err)
 		}
+		return res
+	}
+	pull := func(id string, ev prEvent) {
+		t.Helper()
+		ev.number, ev.sha, ev.updated = 7, shaA, time.Now()
+		if _, err := h.deliver(appHook, id, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	urls := func(env string) string {
+		got := h.revealed(ServiceRef{"shop", env, "web"})
+		return got["MAIN_URL"] + got["VIA"]
+	}
+
+	if res := clone(testSystem, "copy", ""); !slices.Equal(res.Databases, []string{"main"}) || strings.Contains(strings.Join(res.NotCopied, ""), "shared") {
+		t.Errorf("a clone's databases: %q, not copied: %q", res.Databases, res.NotCopied)
+	}
+	pull("d1", prEvent{action: "opened"})
+	h.settled("pr-7")
+	for _, env := range []string{"copy", "pr-7"} {
+		if got := urls(env); got != "${{main.DATABASE_URL}}${{shared.SHARED_URL}}" {
+			t.Errorf("%s's variables: %s", env, got)
+		}
+	}
+	if got := engine.logins(ss.svc.ID); got != "shop: owner, shop_copy: owner, shop_pr-7: owner" {
+		t.Errorf("logins: %s", got)
+	}
+	if _, err := h.c.ConnectDatabase(h.ctx, testSystem, "main", apitypes.ConnectDatabaseRequest{Project: "shop", Environment: "copy", Service: "web", Variable: "OTHER_URL", Data: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("connect to a preview's data: %v", err)
+	}
+	if _, err := h.c.RestoreBackup(h.ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: "aaaa1111", Database: "shop_pr-7"}); CodeOf(err) != apitypes.CodeConflict {
+		t.Errorf("restore a preview's data: %v", err)
+	}
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", EnvRef{"shop", "pr-7"}, ""); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("disconnect a preview: %v", err)
+	}
+	// Deleting it may take long, and holds up nobody.
+	dropping, drop := make(chan struct{}), make(chan struct{})
+	started, finish := sync.OnceFunc(func() { close(dropping) }), sync.OnceFunc(func() { close(drop) })
+	t.Cleanup(finish)
+	engine.drop = func() { started(); <-drop }
+	pull("d2", prEvent{action: "closed"})
+	select {
+	case <-dropping:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the preview's data isn't deleted")
+	}
+	eventually(t, "the others to go on while the preview's data is deleted", func() bool {
+		return h.c.shared.Sync(h.ctx, ss.svc.ID) == nil && engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner"
+	})
+	finish()
+	eventually(t, "the preview's data to go", func() bool {
+		return engine.logins(ss.svc.ID) == "shop: owner, shop_copy: owner" && slices.Equal(engine.deleted(), []string{"shop_pr-7"})
+	})
+
+	const vars = "the shared database main (shared.SHARED_URL, web.MAIN_URL, web.VIA): "
+	deployer := testSystem
+	deployer.Scope = apitypes.ScopeDeploy
+	for name, res := range map[string]apitypes.CloneResult{
+		"live": clone(testSystem, "live", apitypes.KindProduction), "mine": clone(deployer, "mine", ""),
+	} {
+		if len(res.Databases) > 0 || !slices.ContainsFunc(res.NotCopied, func(s string) bool { return strings.HasPrefix(s, vars) }) || urls(name) != "" {
+			t.Errorf("%s: databases %q, not copied %q, variables %s", name, res.Databases, res.NotCopied, urls(name))
+		}
+	}
+	h.servicePreviews(web, apitypes.SetServicePreviewsRequest{Build: true, AllowForks: true})
+	pull("d3", prEvent{action: "reopened", fork: true})
+	pv, err := h.c.GetPreview(h.ctx, testSystem, EnvRef{"shop", "pr-7"})
+	if err != nil || !strings.Contains(pv.Event, "without "+vars) || urls("pr-7") != "" {
+		t.Errorf("a fork's preview: %q, %v", pv.Event, err)
 	}
 }

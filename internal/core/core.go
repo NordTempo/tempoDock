@@ -770,7 +770,7 @@ func (c *Core) Start(ctx context.Context) error {
 			c.log.Error("apply routes with edge traces on start", "err", err)
 		}
 	}
-	c.wg.Add(10)
+	c.wg.Add(11)
 	c.goCaught("watching containers", func() { c.watchRuntime(events) })
 	c.goLoop("checking domains", c.checkDomains)
 	c.goCaught("collecting statistics", func() { c.collectStats() })
@@ -783,6 +783,10 @@ func (c *Core) Start(ctx context.Context) error {
 		defer c.wg.Done()
 		c.endOldPasswords(c.ctx)
 		c.shared.Run(c.ctx)
+	})
+	c.goLoop("deleting the data of closed previews", func() {
+		defer c.wg.Done()
+		c.shared.DropPreviews(c.ctx)
 	})
 
 	c.kickJobs()

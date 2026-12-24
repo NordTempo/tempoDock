@@ -87,22 +87,24 @@ func (q *Queries) CreateDatabaseConnection(ctx context.Context, arg CreateDataba
 }
 
 const createSharedDatabase = `-- name: CreateSharedDatabase :one
-INSERT INTO shared_databases (service_id, name) VALUES (?, ?) RETURNING id, service_id, name, created_at
+INSERT INTO shared_databases (service_id, name, preview) VALUES (?, ?, ?) RETURNING id, service_id, name, created_at, preview
 `
 
 type CreateSharedDatabaseParams struct {
 	ServiceID int64
 	Name      string
+	Preview   bool
 }
 
 func (q *Queries) CreateSharedDatabase(ctx context.Context, arg CreateSharedDatabaseParams) (SharedDatabase, error) {
-	row := q.db.QueryRowContext(ctx, createSharedDatabase, arg.ServiceID, arg.Name)
+	row := q.db.QueryRowContext(ctx, createSharedDatabase, arg.ServiceID, arg.Name, arg.Preview)
 	var i SharedDatabase
 	err := row.Scan(
 		&i.ID,
 		&i.ServiceID,
 		&i.Name,
 		&i.CreatedAt,
+		&i.Preview,
 	)
 	return i, err
 }
@@ -113,6 +115,15 @@ DELETE FROM database_connections WHERE id = +?
 
 func (q *Queries) DeleteDatabaseConnection(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteDatabaseConnection, id)
+	return err
+}
+
+const deletePreviewDatabase = `-- name: DeletePreviewDatabase :exec
+DELETE FROM shared_databases WHERE id = +? AND preview = 1
+`
+
+func (q *Queries) DeletePreviewDatabase(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deletePreviewDatabase, id)
 	return err
 }
 
@@ -300,6 +311,44 @@ func (q *Queries) ListDatabaseConnections(ctx context.Context, serviceID int64) 
 			&i.Project.CreatedAt,
 			&i.Project.ArchivedAt,
 			&i.Project.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEndedPreviewDatabases = `-- name: ListEndedPreviewDatabases :many
+SELECT id, service_id, name, created_at, preview FROM shared_databases
+WHERE preview = 1 AND NOT EXISTS (
+    SELECT 1 FROM database_connections JOIN environments ON environments.id = database_connections.environment_id
+    WHERE database_connections.database_id = shared_databases.id AND environments.archived_at IS NULL
+)
+`
+
+// The databases inside shared ones whose preview is closed.
+func (q *Queries) ListEndedPreviewDatabases(ctx context.Context) ([]SharedDatabase, error) {
+	rows, err := q.db.QueryContext(ctx, listEndedPreviewDatabases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SharedDatabase
+	for rows.Next() {
+		var i SharedDatabase
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.Preview,
 		); err != nil {
 			return nil, err
 		}
@@ -569,7 +618,7 @@ func (q *Queries) ListReplacedDatabaseLogins(ctx context.Context, environmentID 
 }
 
 const listSharedDatabases = `-- name: ListSharedDatabases :many
-SELECT id, service_id, name, created_at FROM shared_databases WHERE service_id = +? ORDER BY name
+SELECT id, service_id, name, created_at, preview FROM shared_databases WHERE service_id = +? ORDER BY name
 `
 
 // The databases inside a shared database's server.
@@ -587,6 +636,7 @@ func (q *Queries) ListSharedDatabases(ctx context.Context, serviceID int64) ([]S
 			&i.ServiceID,
 			&i.Name,
 			&i.CreatedAt,
+			&i.Preview,
 		); err != nil {
 			return nil, err
 		}

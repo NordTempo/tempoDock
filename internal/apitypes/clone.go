@@ -47,6 +47,7 @@ type CloneResult struct {
 	CopiedAcrossKinds []VariableRef   `json:"copied_across_kinds" doc:"Literal values copied from an environment of the other kind (copy_values)"`
 	SourceKind        EnvironmentKind `json:"source_kind" enum:"production,non_production"`
 	Volumes           int             `json:"volumes" doc:"New, empty volumes, staged until each service's first deploy"`
+	Databases         []string        `json:"databases" doc:"Shared databases the clone has a new, empty database in"`
 	// NotCopied names what a clone never copies, with counts, e.g.
 	// "2 domains".
 	NotCopied []string `json:"not_copied"`

@@ -288,7 +288,12 @@ func notArchived(p store.Project) error {
 }
 
 func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
-	_, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
+	return notMovingIn(ctx, c.store.Queries, es, what)
+}
+
+// notMovingIn is notMoving inside q's transaction.
+func notMovingIn(ctx context.Context, q *store.Queries, es envScope, what string) error {
+	_, err := q.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
 	case err == nil:
 		return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)

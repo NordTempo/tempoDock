@@ -9291,6 +9291,8 @@ export interface components {
         CloneResult: {
             /** @description Literal values copied from an environment of the other kind (copy_values) */
             copied_across_kinds: components["schemas"]["VariableRef"][] | null;
+            /** @description Shared databases the clone has a new, empty database in */
+            databases: string[] | null;
             deploy?: components["schemas"]["CopyResult"];
             deploy_error?: string;
             environment: components["schemas"]["Environment"];

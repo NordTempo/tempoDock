@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,8 @@ import (
 // Otherwise a template service's own variables are set anew (a new
 // password, the template's defaults) and the rest are skipped and listed.
 // Never copied: domains, git connections, releases, backups and staged
-// changes; the result counts them.
+// changes; the result counts them. A shared database from is connected to
+// gets a new, empty one for the clone, when the actor may connect it.
 //
 // With req.Deploy the images serving in from are deployed through
 // copyImages, each release taking its service's staged volumes with
@@ -41,7 +43,7 @@ import (
 func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req apitypes.CloneEnvironmentRequest) (apitypes.CloneResult, error) {
 	out := apitypes.CloneResult{
 		From: from.Environment, Services: []string{}, Generated: []apitypes.VariableRef{}, Skipped: []apitypes.VariableRef{},
-		CopiedAcrossKinds: []apitypes.VariableRef{}, NotCopied: []string{},
+		CopiedAcrossKinds: []apitypes.VariableRef{}, Databases: []string{}, NotCopied: []string{},
 	}
 	src, err := c.envFor(ctx, a, from, apitypes.ScopeRead, "cloning an environment")
 	if err != nil {
@@ -75,7 +77,8 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	out.SourceKind = apitypes.EnvironmentKind(src.env.Kind)
 	cross := out.SourceKind != kind
 	copyLiterals := a.revealsIn(src) && (!cross || req.CopyValues)
-	rules := cloneRules{literal: func(apitypes.VariableRef) bool { return copyLiterals }, noOrgRefs: !a.addsOrgRefs()}
+	rules := cloneRules{literal: func(apitypes.VariableRef) bool { return copyLiterals }, noOrgRefs: !a.addsOrgRefs(),
+		by: a.Name, mayNotConnect: a.requireUnlimited(apitypes.ScopeAdmin, "connecting a project to a shared database")}
 
 	var dst envScope
 	var left clonedLeft
@@ -101,6 +104,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	out.Environment = c.toEnvironment(a, p, dst.env, srv)
 	out.NotCopied = left.describe()
 	c.audit(ctx, a, "environment.clone", &p, &dst.env, dst.String(), cloneSummary(src, out))
+	c.openCopied(ctx, a, dst, left.connected)
 
 	if req.Deploy {
 		res, err := c.copyImages(ctx, a, src, dst, nil)
@@ -114,22 +118,12 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 }
 
 type clonedLeft struct {
-	domains, git, staged, shared int
-	// sharedVars reference a shared database the source is connected to.
-	sharedVars []apitypes.VariableRef
-}
-
-// withoutShared says which shared databases' variables a copy lacks: its
-// source's logins are the source's alone.
-func (l clonedLeft) withoutShared() string {
-	if l.shared == 0 {
-		return ""
-	}
-	s := count(l.shared, "shared database connection")
-	if len(l.sharedVars) > 0 {
-		s += " (" + joinNames(l.sharedVars) + ")"
-	}
-	return s
+	domains, git, staged int
+	// shared says which shared databases the copy has no connection to,
+	// though its source has: the variables it lacks for that, and why.
+	shared []string
+	// connected are its own connections; openCopied gets them working.
+	connected []copiedConnection
 }
 
 func (l clonedLeft) describe() []string {
@@ -145,10 +139,7 @@ func (l clonedLeft) describe() []string {
 	count(l.domains, "domain", "domains")
 	count(l.git, "git connection", "git connections")
 	count(l.staged, "staged change", "staged changes")
-	if s := l.withoutShared(); s != "" {
-		out = append(out, s)
-	}
-	return append(out, "releases", "backups")
+	return append(append(out, l.shared...), "releases", "backups")
 }
 
 func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScope, rules cloneRules, cross bool, out *apitypes.CloneResult) (clonedLeft, error) {
@@ -177,14 +168,32 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 	if err != nil {
 		return left, err
 	}
-	left.shared = len(connections)
+	connected, lost, err := c.copyConnections(ctx, q, dst, connections, rules)
+	if err != nil {
+		return left, err
+	}
+	left.connected = connected
+	for _, conn := range connected {
+		out.Databases = append(out.Databases, conn.ss.svc.Name)
+	}
 	names := make(map[int64]string, len(svcs))
 	for _, s := range svcs {
 		names[s.ID] = s.Name
 	}
-	reach, err := c.reachShared(connections, vars, names)
-	if err != nil {
-		return left, err
+	reach := map[string]bool{}
+	for _, l := range lost {
+		vars, err := c.reachShared(l.name, vars, names)
+		if err != nil {
+			return left, err
+		}
+		s := "the shared database " + l.name
+		if len(vars) > 0 {
+			s += " (" + strings.Join(vars, ", ") + ")"
+		}
+		left.shared = append(left.shared, s+": "+l.why)
+		for _, v := range vars {
+			reach[v] = true
+		}
 	}
 
 	type clone struct {
@@ -241,7 +250,6 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		}
 		name := apitypes.VariableRef{Service: cl.svc.Name, Key: v.Key}
 		if reach[name.String()] {
-			left.sharedVars = append(left.sharedVars, name)
 			continue
 		}
 		value, how, err := c.clonedValue(v, variableAAD(dst.env.ID, serviceID, v.Key), cl.gen, rules.literal(name), rules)
@@ -282,17 +290,10 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 }
 
 // reachShared are the live variables ("web.KEY", "shared.KEY") that
-// reference one of the connections, by themselves or through another
-// variable. names are the services' by ID.
-func (c *Core) reachShared(connections []store.ListEnvironmentConnectionsRow, vars []store.Variable, names map[int64]string) (map[string]bool, error) {
+// reference the connection, by themselves or through another variable.
+// names are the services' by ID.
+func (c *Core) reachShared(connection string, vars []store.Variable, names map[int64]string) ([]string, error) {
 	reach := map[string]bool{}
-	if len(connections) == 0 {
-		return reach, nil
-	}
-	scopes := map[string]bool{}
-	for _, conn := range connections {
-		scopes[conn.DatabaseConnection.Name] = true
-	}
 	refs := map[string][][]string{}
 	for _, v := range vars {
 		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
@@ -311,12 +312,12 @@ func (c *Core) reachShared(connections []store.ListEnvironmentConnectionsRow, va
 	for more := true; more; {
 		more = false
 		for name, to := range refs {
-			if !reach[name] && slices.ContainsFunc(to, func(m []string) bool { return scopes[m[1]] || reach[m[1]+"."+m[2]] }) {
+			if !reach[name] && slices.ContainsFunc(to, func(m []string) bool { return m[1] == connection || reach[m[1]+"."+m[2]] }) {
 				reach[name], more = true, true
 			}
 		}
 	}
-	return reach, nil
+	return slices.Sorted(maps.Keys(reach)), nil
 }
 
 func copyService(ctx context.Context, q *store.Queries, dst envScope, s store.Service, name string) (store.Service, error) {
@@ -385,6 +386,11 @@ type cloneRules struct {
 	orgRefsLiteral bool
 
 	noOrgRefs bool
+
+	// by connects the copy to its source's shared databases, unless
+	// mayNotConnect says why not.
+	by            string
+	mayNotConnect error
 }
 
 func refersToOrg(v string) bool {

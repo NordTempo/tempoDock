@@ -123,6 +123,9 @@ func (c *Core) restoreSharedData(ctx context.Context, a Actor, ss svcScope, req 
 	if i < 0 {
 		return none, notFound("%s holds no database named %s (`dock db connections %s` lists them)", ss.svc.Name, req.Database, ss.svc.Name)
 	}
+	if databases[i].Preview {
+		return none, conflict("%s is a pull request's: it goes when that closes, and isn't restored", req.Database)
+	}
 	conns, err := c.store.ListDatabaseConnections(ctx, ss.svc.ID)
 	if err != nil {
 		return none, err

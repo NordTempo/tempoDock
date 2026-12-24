@@ -3,7 +3,18 @@
 SELECT * FROM shared_databases WHERE service_id = +? ORDER BY name;
 
 -- name: CreateSharedDatabase :one
-INSERT INTO shared_databases (service_id, name) VALUES (?, ?) RETURNING *;
+INSERT INTO shared_databases (service_id, name, preview) VALUES (?, ?, ?) RETURNING *;
+
+-- name: ListEndedPreviewDatabases :many
+-- The databases inside shared ones whose preview is closed.
+SELECT * FROM shared_databases
+WHERE preview = 1 AND NOT EXISTS (
+    SELECT 1 FROM database_connections JOIN environments ON environments.id = database_connections.environment_id
+    WHERE database_connections.database_id = shared_databases.id AND environments.archived_at IS NULL
+);
+
+-- name: DeletePreviewDatabase :exec
+DELETE FROM shared_databases WHERE id = +? AND preview = 1;
 
 -- name: DeleteUnusedSharedDatabase :exec
 DELETE FROM shared_databases
