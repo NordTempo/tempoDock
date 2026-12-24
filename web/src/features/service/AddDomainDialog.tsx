@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAddDomain } from "../../data/mutations";
-import { queries } from "../../data/queries";
+import { queries, useProjectTree } from "../../data/queries";
 import type { Domain, DomainPath, ServiceRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
 import { shellArg } from "../../ui/format";
@@ -10,16 +10,23 @@ import { providers, useDNSZones } from "../dns/data";
 import { defaultName, defaultZone, takenBy } from "./defaultZone";
 import { Moving, pathCli, StripPrefix } from "./PathForm";
 import { useSetPath } from "./pathActions";
-import { pathAbove, splitAddress } from "./paths";
+import {
+  goesTo,
+  pathAbove,
+  same,
+  servicesOf,
+  splitAddress,
+  toName,
+} from "./paths";
 
 /**
- * Adds a hostname, or a path of another service's in the environment
- * (typed as shop.example.com/api): your own (you create its DNS record), or from a zone
- * connected to Dock, whose records Dock creates: through the server's
- * tunnel in a Cloudflare zone (ADR 0036), A/AAAA records to its addresses
- * in another provider's. The zone choice only shows once a zone is
- * connected. onAdded gets the new domain once it is added, onAddedPath
- * the path.
+ * Adds a hostname, or a path of another service's (typed as
+ * shop.example.com/api) in the environment or another project: your own
+ * (you create its DNS record), or from a zone connected to Dock, whose
+ * records Dock creates: through the server's tunnel in a Cloudflare zone
+ * (ADR 0036), A/AAAA records to its addresses in another provider's. The
+ * zone choice only shows once a zone is connected. onAdded gets the new
+ * domain once it is added, onAddedPath the path.
  */
 export default function AddDomainDialog({
   serviceRef: ref,
@@ -50,6 +57,9 @@ export default function AddDomainDialog({
       )?.environment,
     }),
   }).data;
+  const elsewhere = servicesOf(
+    useProjectTree().filter((p) => p.project.name !== ref.project),
+  ).flatMap((s) => s.domains);
   const [name, setName] = useState(() => defaultName(environment));
   const [zone, setZone] = useState("");
   const picked =
@@ -75,21 +85,27 @@ export default function AddDomainDialog({
   const v = useValidation();
   const path = fromZone ? "" : address.path;
   const on = path
-    ? domains.find(
-        (d) => d.hostname === address.host && d.environment === ref.environment,
-      )
+    ? [
+        ...domains.filter((d) => d.environment === ref.environment),
+        ...elsewhere,
+      ].find((d) => d.hostname === address.host)
     : undefined;
   const taken = on?.paths?.find((p) => p.path === path);
   const strip = stripped ?? taken?.strip_prefix ?? false;
-  const moves = !!taken && taken.service !== ref.service;
+  const moves = !!taken && !!on && !same(goesTo(taken, on), ref);
+  const isOwn = on?.project === ref.project && on.service === ref.service;
+  const onName =
+    on?.project === ref.project
+      ? on.service
+      : `${on?.service} in ${on?.project}`;
   const pathError =
     path && !on
-      ? `${address.host} isn't a domain in ${ref.environment}. Add it first, to the service that gets the rest of it.`
+      ? `${address.host} isn't a domain in ${ref.environment} or of another project you can see. Add it first, to the service that gets the rest of it.`
       : on?.redirect_to
         ? `${address.host} redirects to ${on.redirect_to}. Add the path to that one.`
-        : on?.service === ref.service && !pathAbove(path, on.paths ?? [])
+        : isOwn && on && !pathAbove(path, on.paths ?? [])
           ? taken
-            ? `${path} goes to ${taken.service}. Remove that path and ${ref.service} gets it, as ${address.host} is its own.`
+            ? `${path} goes to ${toName(taken)}. Remove that path and ${ref.service} gets it, as ${address.host} is its own.`
             : `${path} already goes to ${ref.service}, as ${address.host} is its own. Add it to the service that should get it.`
           : undefined;
   const hostError =
@@ -114,6 +130,7 @@ export default function AddDomainDialog({
             addPath.mutate(
               {
                 ref,
+                domainProject: on?.project ?? ref.project,
                 hostname: address.host,
                 path,
                 strip_prefix: strip,
@@ -154,7 +171,7 @@ export default function AddDomainDialog({
           />
           <span className="flex min-w-0 flex-1 flex-col gap-2">
             <span>
-              Your own hostname, or a path of one in {ref.environment}
+              Your own hostname, or a path of one already in Dock
               <span className="block text-mut">
                 You point a hostname's DNS here; until it resolves, its row
                 shows the record.
@@ -195,7 +212,7 @@ export default function AddDomainDialog({
         {on && !pathError && (
           <div className="flex flex-col gap-2.5">
             <p>
-              {on.hostname} is a domain of {on.service}.{" "}
+              {on.hostname} is a domain of {onName}.{" "}
               <span className="font-mono">{path}</span> and everything under it
               goes to {ref.service}, the rest stays there.
             </p>
@@ -207,7 +224,7 @@ export default function AddDomainDialog({
               onChange={setStripped}
             />
             {moves && (
-              <Moving path={path} from={taken.service} to={ref.service} />
+              <Moving path={path} from={toName(taken)} to={ref.service} />
             )}
           </div>
         )}
@@ -295,10 +312,10 @@ export default function AddDomainDialog({
           cli={[
             path
               ? pathCli({
-                  env: ref,
+                  to: ref,
+                  here: ref.project,
                   hostname: address.host,
                   path,
-                  service: ref.service,
                   strip,
                   moves,
                 })

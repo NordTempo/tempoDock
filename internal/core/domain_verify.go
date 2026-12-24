@@ -86,7 +86,7 @@ func (c *Core) tellLosers(ctx context.Context, host string, services []int64) {
 			continue
 		}
 		c.audit(ctx, System.InOrg(ss.project.OrgID), "domain.lost", &ss.project, &ss.env, ss.String(), lostReason(host))
-		doms, err := c.domainsOf(ctx, ss)
+		doms, err := c.domainsOf(ctx, Actor{}, ss)
 		if err != nil {
 			continue
 		}
@@ -186,7 +186,7 @@ func (c *Core) CheckDomainNow(ctx context.Context, a Actor, ref ServiceRef, host
 	c.checkDomain(cctx, d, &dnsOK)
 	cancel()
 	c.kickDomains()
-	doms, err := c.domainsOf(ctx, ss)
+	doms, err := c.domainsOf(ctx, a, ss)
 	if err != nil {
 		return apitypes.Domain{}, err
 	}

@@ -1,6 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { listenPort, useEnvironment } from "../../data/queries";
+import {
+  listenPort,
+  useEnvironment,
+  useProjectTreeIf,
+} from "../../data/queries";
 import type { DomainPath, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import {
@@ -14,7 +18,17 @@ import {
 import { notify } from "../../ui/notice";
 import { PathForm } from "./PathForm";
 import { useRemovePath } from "./pathActions";
-import { ownAccess, pathAbove, pathState, pathsOf } from "./paths";
+import {
+  goesTo,
+  ofName,
+  ownAccess,
+  pathAbove,
+  pathState,
+  pathsOf,
+  same,
+  servicesOf,
+  toName,
+} from "./paths";
 
 /** Past this many a domain's paths fold after the first SHOWN. */
 const FOLD_PAST = 8;
@@ -68,7 +82,7 @@ export function PathsOfDomain({
         <PathRow
           key={p.path}
           path={p}
-          serviceRef={{ ...ref, service: p.service }}
+          serviceRef={ref}
           access={access}
           fresh={p.path === added}
         />
@@ -110,7 +124,7 @@ export function PathRow({
   fresh = false,
   received = false,
 }: {
-  /** The service the path goes to. */
+  /** The service whose page this is. */
   serviceRef: ServiceRef;
   path: DomainPath;
   /** Who can open the service whose page this is. */
@@ -119,19 +133,35 @@ export function PathRow({
   received?: boolean;
 }) {
   const org = useOrg();
-  const { services } = useEnvironment(ref);
-  const to = services.find((s) => s.service.name === p.service);
+  const inEnvironment = useEnvironment(ref).services;
+  const everywhere = useProjectTreeIf(!!p.other_project);
+  const services = p.other_project ? servicesOf(everywhere) : inEnvironment;
+  const goal = received ? ref : goesTo(p, ref);
+  const to = services.find(({ service: s }) =>
+    same({ ...s, service: s.name }, goal),
+  );
   const paths = pathsOf(services, p.hostname);
-  const next = pathAbove(p.path, paths)?.service ?? p.domain_service;
+  const above = pathAbove(p.path, paths);
+  const getter = received ? ref.service : toName(p);
+  const rest = received ? ofName(p) : p.domain_service;
+  const next = above ? toName(above) : rest;
+  // Changing a path takes both services, which are both shown to you.
+  const domainEnv =
+    received && p.other_project
+      ? p.domain_project && p.domain_environment
+        ? { project: p.domain_project, environment: p.domain_environment }
+        : undefined
+      : { project: ref.project, environment: ref.environment };
+  const stays = !!above && !!domainEnv && same(goesTo(above, domainEnv), goal);
   const [changing, setChanging] = useState(false);
   const [removing, setRemoving] = useState(false);
   const remove = useRemovePath();
   const address = `${p.hostname}${p.path}`;
-  const removeCli = `dock domain remove ${address} -s ${p.service} -e ${ref.environment}`;
+  const removeCli = `dock domain remove ${address} -s ${ref.service} -e ${ref.environment}`;
   const state = pathState(p, to);
   const port = to ? `:${listenPort(to.service)}` : "";
   const words = [
-    received && `the rest goes to ${p.domain_service}`,
+    received && `the rest goes to ${rest}`,
     p.strip_prefix && `without ${p.path}`,
     ownAccess(p, access),
   ].filter(Boolean);
@@ -139,14 +169,18 @@ export function PathRow({
     <>
       {!received && (
         <>
-          <Link
-            to="/$org/$project/$environment/$service/settings"
-            params={{ org, ...ref }}
-            hash="domains"
-            className="text-fg no-underline hover:underline"
-          >
-            {p.service}
-          </Link>{" "}
+          {goal ? (
+            <Link
+              to="/$org/$project/$environment/$service/settings"
+              params={{ org, ...goal }}
+              hash="domains"
+              className="text-fg no-underline hover:underline"
+            >
+              {getter}
+            </Link>
+          ) : (
+            getter
+          )}{" "}
         </>
       )}
       {[port, ...words].filter(Boolean).join(" · ")}
@@ -195,9 +229,11 @@ export function PathRow({
                 >
                   Copy its address
                 </MoreItem>
-                <MoreItem close={close} onClick={() => setChanging(true)}>
-                  Change {p.path}…
-                </MoreItem>
+                {goal && domainEnv && (
+                  <MoreItem close={close} onClick={() => setChanging(true)}>
+                    Change {p.path}…
+                  </MoreItem>
+                )}
                 <MoreSeparator />
                 <MoreItem
                   close={close}
@@ -229,26 +265,28 @@ export function PathRow({
               }}
             >
               Requests to <b>{address}</b>{" "}
-              {next === p.service
-                ? `still go to ${next}, by a shorter path.`
-                : `go to ${next} instead of ${p.service}.`}
+              {stays
+                ? `still go to ${getter}, by a shorter path.`
+                : above && next === getter
+                  ? `go where ${above.path} goes instead.`
+                  : `go to ${next} instead of ${getter}.`}
             </Confirm>
           )}
         </td>
       </tr>
-      {changing && (
+      {changing && domainEnv && (
         <tr>
           <td
             colSpan={4}
             className={`whitespace-normal ${received ? "" : "pl-[18px]!"}`}
           >
             <PathForm
-              env={ref}
+              env={domainEnv}
               hostname={p.hostname}
               owner={p.domain_service}
               paths={paths}
               path={p}
-              to={received ? p.service : undefined}
+              to={received ? goal : undefined}
               onDone={() => setChanging(false)}
             />
           </td>

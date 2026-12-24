@@ -121,9 +121,7 @@ func (c *Core) findLinks(svcs []store.Service, domains []store.Domain, paths []s
 		}
 	}
 	for _, p := range paths {
-		if name, ok := names[p.ServiceID]; ok {
-			hosts[p.Hostname+p.Path] = name
-		}
+		hosts[p.Hostname+p.Path] = names[p.ServiceID]
 	}
 	vars := make([]links.Variable, 0, len(rows))
 	for _, v := range rows {

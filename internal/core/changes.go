@@ -644,7 +644,7 @@ func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, dom
 		case isPath && d.Action == "remove":
 			err = c.RemovePath(ctx, a, ref, host, path)
 		case isPath:
-			_, err = c.SetPath(ctx, a, ref, apitypes.SetPathRequest{Hostname: host, Path: path, StripPrefix: d.StripPrefix, Move: true})
+			_, err = c.sendPath(ctx, a, ref, apitypes.SetPathRequest{Hostname: host, Path: path, StripPrefix: d.StripPrefix, Move: true}, false)
 		case d.Action == "remove":
 			err = c.RemoveDomain(ctx, a, ref, d.Hostname)
 		case d.Generated:

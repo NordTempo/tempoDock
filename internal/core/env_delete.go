@@ -134,9 +134,11 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its tokens and grants", err, leftArchived+"; "+leftRemoved)
 	}
-	if err := c.deleteEnvironmentRows(ctx, es, d); err != nil {
+	paths, err := c.deleteEnvironmentRows(ctx, es, d)
+	if err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "deleting its rows", err, leftArchived+"; "+leftRemoved)
 	}
+	c.endedPaths(ctx, a, paths, d)
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	for _, s := range d.svcs {
@@ -251,13 +253,13 @@ func (c *Core) archiveForDelete(ctx context.Context, d deletion) ([]string, erro
 	return notes, nil
 }
 
-func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletion) error {
+func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletion) (paths []store.ListProjectDomainPathsRow, err error) {
 	defer c.alerting.Exclusive()()
 	ids := make([]int64, 0, len(d.envs))
 	for _, e := range d.envs {
 		ids = append(ids, e.ID)
 	}
-	err := c.store.DeleteEnvironments(ctx, ids, func(q *store.Queries) error {
+	err = c.store.DeleteEnvironments(ctx, ids, func(q *store.Queries) error {
 		now, err := q.GetEnvironment(ctx, es.env.ID)
 		if store.IsNotFound(err) {
 			return notFound("environment %s not found", es)
@@ -329,13 +331,16 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		if remainingEnvs(envs, pvs, es.env.ID) == 0 {
 			return onlyEnvironment(es)
 		}
+		if paths, err = q.ListProjectDomainPaths(ctx, es.project.ID); err != nil {
+			return err
+		}
 		return d.leaveImages(ctx, q)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c.forgetDeleted(d)
-	return nil
+	return paths, nil
 }
 
 func (d deletion) leaveImages(ctx context.Context, q *store.Queries) error {

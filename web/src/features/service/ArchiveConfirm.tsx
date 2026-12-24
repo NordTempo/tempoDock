@@ -24,10 +24,9 @@ export function ArchiveConfirm({
   const archive = useArchiveService();
   const { services } = useEnvironment(ref);
   const alsoDown = takenDown(useService(ref).domains, ref.service);
-  const received = pathsTo(
-    services.filter((s) => s.service.name !== ref.service),
-    ref.service,
-  ).map((p) => p.hostname + p.path);
+  const received = pathsTo(services, ref.service).map(
+    (p) => p.hostname + p.path,
+  );
   return (
     <Confirm
       title={`Archive ${ref.service}?`}

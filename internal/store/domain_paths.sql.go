@@ -50,17 +50,19 @@ func (q *Queries) GetPathOfHostname(ctx context.Context, arg GetPathOfHostnamePa
 
 const listProjectDomainPaths = `-- name: ListProjectDomainPaths :many
 SELECT domains.hostname, domains.status AS domain_status, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
-       owners.environment_id AS domain_environment_id,
+       owners.environment_id AS domain_environment_id, homes.name AS domain_environment_name, homes.project_id AS domain_project_id, home_projects.name AS domain_project_name,
        domain_paths.path, domain_paths.strip_prefix, domain_paths.created_at,
-       services.id AS service_id, services.name AS service_name, services.environment_id,
+       services.id AS service_id, services.name AS service_name, services.environment_id, environments.name AS environment_name, environments.project_id, projects.name AS project_name, projects.org_id,
        CAST(coalesce(service_access.mode, domain_access.mode, 'public') AS TEXT) AS access_mode,
        CAST(services.stopped_at IS NULL AND services.archived_at IS NULL AND coalesce(active.host_port, 0) > 0 AS BOOLEAN) AS running
 FROM domain_paths
 JOIN domains ON domains.id = domain_paths.domain_id
 JOIN services AS owners ON owners.id = domains.service_id
 JOIN environments AS homes ON homes.id = owners.environment_id
+JOIN projects AS home_projects ON home_projects.id = homes.project_id
 JOIN services ON services.id = domain_paths.service_id
 JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
 LEFT JOIN service_access ON service_access.service_id = services.id
 LEFT JOIN service_access AS domain_access ON domain_access.service_id = owners.id
 LEFT JOIN releases AS active ON active.service_id = services.id AND active.status = 'active'
@@ -69,19 +71,26 @@ ORDER BY domains.id, domain_paths.path
 `
 
 type ListProjectDomainPathsRow struct {
-	Hostname            string
-	DomainStatus        string
-	DomainServiceID     int64
-	DomainServiceName   string
-	DomainEnvironmentID int64
-	Path                string
-	StripPrefix         bool
-	CreatedAt           time.Time
-	ServiceID           int64
-	ServiceName         string
-	EnvironmentID       int64
-	AccessMode          string
-	Running             bool
+	Hostname              string
+	DomainStatus          string
+	DomainServiceID       int64
+	DomainServiceName     string
+	DomainEnvironmentID   int64
+	DomainEnvironmentName string
+	DomainProjectID       int64
+	DomainProjectName     string
+	Path                  string
+	StripPrefix           bool
+	CreatedAt             time.Time
+	ServiceID             int64
+	ServiceName           string
+	EnvironmentID         int64
+	EnvironmentName       string
+	ProjectID             int64
+	ProjectName           string
+	OrgID                 int64
+	AccessMode            string
+	Running               bool
 }
 
 // ListProjectDomainPaths returns the paths of a project's domains and
@@ -102,12 +111,19 @@ func (q *Queries) ListProjectDomainPaths(ctx context.Context, projectID int64) (
 			&i.DomainServiceID,
 			&i.DomainServiceName,
 			&i.DomainEnvironmentID,
+			&i.DomainEnvironmentName,
+			&i.DomainProjectID,
+			&i.DomainProjectName,
 			&i.Path,
 			&i.StripPrefix,
 			&i.CreatedAt,
 			&i.ServiceID,
 			&i.ServiceName,
 			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.OrgID,
 			&i.AccessMode,
 			&i.Running,
 		); err != nil {

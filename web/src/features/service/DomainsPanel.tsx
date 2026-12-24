@@ -82,10 +82,7 @@ export function DomainsPanel({
 }) {
   const { service, domains } = useService(ref);
   const { services } = useEnvironment(ref);
-  const received = pathsTo(
-    services.filter((s) => s.service.name !== ref.service),
-    ref.service,
-  );
+  const received = pathsTo(services, ref.service);
   const access = useAccess(ref).data?.mode;
   const port = listenPort(service);
   const [added, setAdded] = useState<string | null>(null);

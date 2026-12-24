@@ -15,17 +15,19 @@ SELECT EXISTS (SELECT 1 FROM domain_paths WHERE service_id = +?);
 -- service's access, or the domain's service's when that has none.
 -- name: ListProjectDomainPaths :many
 SELECT domains.hostname, domains.status AS domain_status, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
-       owners.environment_id AS domain_environment_id,
+       owners.environment_id AS domain_environment_id, homes.name AS domain_environment_name, homes.project_id AS domain_project_id, home_projects.name AS domain_project_name,
        domain_paths.path, domain_paths.strip_prefix, domain_paths.created_at,
-       services.id AS service_id, services.name AS service_name, services.environment_id,
+       services.id AS service_id, services.name AS service_name, services.environment_id, environments.name AS environment_name, environments.project_id, projects.name AS project_name, projects.org_id,
        CAST(coalesce(service_access.mode, domain_access.mode, 'public') AS TEXT) AS access_mode,
        CAST(services.stopped_at IS NULL AND services.archived_at IS NULL AND coalesce(active.host_port, 0) > 0 AS BOOLEAN) AS running
 FROM domain_paths
 JOIN domains ON domains.id = domain_paths.domain_id
 JOIN services AS owners ON owners.id = domains.service_id
 JOIN environments AS homes ON homes.id = owners.environment_id
+JOIN projects AS home_projects ON home_projects.id = homes.project_id
 JOIN services ON services.id = domain_paths.service_id
 JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
 LEFT JOIN service_access ON service_access.service_id = services.id
 LEFT JOIN service_access AS domain_access ON domain_access.service_id = owners.id
 LEFT JOIN releases AS active ON active.service_id = services.id AND active.status = 'active'

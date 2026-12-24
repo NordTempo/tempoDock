@@ -75,7 +75,15 @@ type DomainPath struct {
 	Hostname string `json:"hostname"`
 	Path     string `json:"path" example:"/api"`
 	URL      string `json:"url" example:"https://shop.example.com/api"`
-	Service  string `json:"service"`
+	// Service is empty when it is of a project the caller can't see.
+	Service string `json:"service"`
+	// OtherProject says that Service and the domain are of different
+	// projects. The names of both follow, of those the caller can see.
+	OtherProject      bool   `json:"other_project,omitempty"`
+	Project           string `json:"project,omitempty"`
+	Environment       string `json:"environment,omitempty"`
+	DomainProject     string `json:"domain_project,omitempty"`
+	DomainEnvironment string `json:"domain_environment,omitempty"`
 	// Running is whether Service is up; while it isn't, the path answers
 	// 503. A sleeping one is, as a visit wakes it.
 	Running bool `json:"running"`
@@ -91,9 +99,28 @@ type DomainPath struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+// To names the service the path goes to: "api", or "site in
+// blog/production" when that is another project's.
+func (p DomainPath) To() string { return p.place(p.Service, p.Project, p.Environment) }
+
+// Of names the service the domain belongs to, as To does.
+func (p DomainPath) Of() string {
+	return p.place(p.DomainService, p.DomainProject, p.DomainEnvironment)
+}
+
+func (p DomainPath) place(service, project, environment string) string {
+	switch {
+	case !p.OtherProject:
+		return service
+	case service == "":
+		return "a service in another project"
+	}
+	return service + " in " + project + "/" + environment
+}
+
 // SetPathRequest sends a path of another service's domain to a service.
 type SetPathRequest struct {
-	Hostname    string `json:"hostname" maxLength:"253" doc:"A domain of a service in the same environment"`
+	Hostname    string `json:"hostname" maxLength:"253" doc:"A domain of a service in the same environment, or in another project whose environment is on the same server and where you can deploy too"`
 	Path        string `json:"path" maxLength:"250" example:"/api" doc:"Takes everything under it too. Letters, digits and - . _ ~ between slashes; case doesn't matter"`
 	StripPrefix bool   `json:"strip_prefix,omitempty" doc:"Give the service the URL without the path in front"`
 	Move        bool   `json:"move,omitempty" doc:"Take the path from the service it goes to; without it a path that goes to another service is refused (hostname_taken)"`
@@ -191,4 +218,11 @@ type DomainStaging struct {
 	Generated   bool         `json:"generated,omitempty"`
 	RedirectTo  string       `json:"redirect_to,omitempty"`
 	StripPrefix bool         `json:"strip_prefix,omitempty"`
+}
+
+// DomainRef names a staged domain change of a service; an empty hostname
+// is a generated domain still to be generated.
+type DomainRef struct {
+	Service  string `json:"service"`
+	Hostname string `json:"hostname,omitempty"`
 }

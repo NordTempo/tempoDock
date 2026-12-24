@@ -219,7 +219,8 @@ func TestDeleteEnvironmentRefusesWhatCameMeanwhile(t *testing.T) {
 	if _, err := h.c.ArchiveService(h.ctx, testSystem, late); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, "a service made meanwhile", h.c.deleteEnvironmentRows(h.ctx, es, d), apitypes.CodeConflict)
+	_, err = h.c.deleteEnvironmentRows(h.ctx, es, d)
+	wantCode(t, "a service made meanwhile", err, apitypes.CodeConflict)
 	if _, err := h.c.GetEnvironment(h.ctx, testSystem, staging); err != nil {
 		t.Errorf("the refused delete deleted: %v", err)
 	}

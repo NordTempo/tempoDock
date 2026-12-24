@@ -458,7 +458,7 @@ paths_serve() {
 }
 
 scenario_paths() {
-	local p=e2e2-paths-$RUN h n from to next
+	local p=e2e2-paths-$RUN o=e2e2-paths-other-$RUN h n from to next
 	fresh $p || return
 	from=$(env_server $p)
 	h=$(busybox_web $p web paths-web) || return
@@ -482,6 +482,19 @@ scenario_paths() {
 	check "/api is back" paths_serve "$h"
 
 	to=$(api GET /servers | jq -r --arg f "$from" '[.[] | select(.name != $f and .status == "online")][0].name')
+	fresh $o || return
+	[[ $(env_server $o) == "$from" ]] || check "$o moves to $from" dk env move "$ENV_NAME" -p $o --to "$from" --yes
+	use_proxy_of $p
+	ensure_service $o site '{"image":"traefik/whoami:v1.11","port":80}'
+	n=$(api POST "$(svc_path $o site)/releases" '{}' | jq -r .number)
+	expect_release $o site "$n" active
+	check "dock domain add $h/blog from another project" dk domain add "$h/blog" -s site $(pe $o)
+	check "/blog goes to the other project" wait_for 60 body_has "$h" /blog/a 'GET /blog/a HTTP'
+	check "web's list names it" out_has "goes to site in $o" dk domain list -s web $(pe $p)
+	check "the environment stays while it has the path" out_has 'on the same server' dk env move "$ENV_NAME" -p $p --to "$to" --yes
+	check "web removes it" dk domain remove "$h/blog" -s web $(pe $p) --yes
+	check "/blog goes to web again" wait_for 30 code_is "$h" /blog/a 404
+
 	check "the environment moves to $to" dk env move "$ENV_NAME" -p $p --to "$to" --yes
 	check "$h still serves both through $from" paths_serve "$h"
 	next=$(api GET "$(svc_path $p web)/domains" | jq -r --arg h "$h" '[.[] | select(.generated and .hostname != $h)][0].hostname // empty')

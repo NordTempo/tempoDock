@@ -123,7 +123,8 @@ path** there takes `shop.example.com/api`.
   `shop.example.com/api` stops too, though `api` still runs.
 - Requests and errors count for the service that answers. Visitors in
   [Analytics](analytics.md) stay with the domain.
-- Both services are in the same environment. A path that goes to another
+- The domain is in the same environment, or in
+  [another project](#a-path-to-another-project). A path that goes to another
   service already is refused; `--move` takes it from that one.
 - Redirects and [wildcards](generated-domains.md#wildcard-domains) have no
   paths. `/_dock` is Dock's own. A domain has at most 100.
@@ -132,6 +133,29 @@ path** there takes `shop.example.com/api`.
 - `dock domain remove shop.example.com/api -s api` gives the path back to
   `web`; `/api/admin` would go to `api`. Removing the domain removes its
   paths.
+
+### A path to another project
+
+`shop.example.com/blog` can go to a service of project `blog`:
+
+```sh
+dock domain add shop.example.com/blog -s site -p blog -e production
+```
+
+- Both environments are on the same server, and you can deploy in both.
+  Where the domain's environment asks for approval, someone who approves
+  there adds the path: an access request covers one environment.
+  An environment with such a path can't move to another server until the
+  path is removed.
+- Someone who can't see the other project sees that the path goes to
+  another project, not to which.
+- Either side ends it: `dock domain remove shop.example.com/blog` with the
+  service that gets it, or with the domain's own. Removing the domain
+  removes the path from `blog` too.
+- Previews and project files leave it out.
+
+In the UI, **Add path** also lists the services of other projects where you
+can deploy, under their project's name.
 
 ## Rules
 

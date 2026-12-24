@@ -91,11 +91,11 @@ its paths.`,
 					}
 					tb.Row(row...)
 					for _, p := range d.Paths {
-						pathRow("  "+p.Path, pathWords("goes to "+p.Service, p), p)
+						pathRow("  "+p.Path, pathWords("goes to "+p.To(), p), p)
 					}
 				}
 				for _, p := range paths {
-					pathRow(p.Hostname+p.Path, pathWords("path of "+p.DomainService+"'s domain", p), p)
+					pathRow(p.Hostname+p.Path, pathWords("path of the domain of "+p.Of(), p), p)
 				}
 				return tb.Flush()
 			})
@@ -154,8 +154,10 @@ A wildcard, *.<zone>, serves every subdomain of a connected zone that no
 other domain names. It is always added from Cloudflare: one proxied
 wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.
 
-With a path, that path of another service's domain in the same environment
-goes to this service, with everything under it: /api takes /api/users too.
+With a path, that path of another service's domain goes to this service,
+with everything under it: /api takes /api/users too. The domain is in the
+same environment, or in another project on the same server where you can
+deploy too.
 The domain's own service keeps the rest, and the longest path that fits
 wins. --strip-prefix gives the service the URL without the path in front;
 --move takes a path that goes to another service already.`,
@@ -414,7 +416,8 @@ func newDomainRemoveCmd(g *globals) *cobra.Command {
 		Aliases: []string{"rm"},
 		Short:   "Remove a hostname, or a path of one; it stops routing right away",
 		Long: `Remove a hostname from the service, with all its paths, or with a path stop
-sending that path to the service: a shorter path's service gets it, or the
+sending that path to the service, which is the one that gets it or the
+domain's own: a shorter path's service gets it, or the
 domain's own.`,
 		Example: `  dock domain remove shop.example.com -s web
   dock domain remove shop.example.com/api -s api`,
@@ -484,7 +487,7 @@ func withItsPaths(domains []apitypes.Domain, host string) string {
 	}
 	names := make([]string, len(domains[i].Paths))
 	for j, p := range domains[i].Paths {
-		names[j] = p.Path + " (" + p.Service + ")"
+		names[j] = p.Path + " (" + p.To() + ")"
 	}
 	return ", and so do its paths: " + strings.Join(names, ", ")
 }

@@ -20,7 +20,8 @@ proxy service of its own in front.
 | Sign-ins | One cookie per protection on a hostname, and the callback is under the path (`/api/.dock/access`). Dock's cookies are taken out before a request reaches an app, since two services now share a hostname |
 | Numbers | Requests and errors count for the service that answers; visitors in Analytics stay with the domain, whose site it is |
 | Taken paths | Refused, naming the service. `move` takes it from there, as one step |
-| Where | Within one environment. Another project on the same server comes next; two servers can't share a hostname without a proxy between them |
+| Where | Within one environment, or to another project of the organization on the same server, by someone who can deploy in both. Two servers can't share a hostname without a proxy between them, so such an environment stays until the path is removed. Two environments of one project don't share a domain: staging has no business under production's |
+| Who sees what | The other project's names are left out for those who can't see it, and always from events, which go to everyone in the domain's project. Either side removes the path |
 
 ## Consequences
 

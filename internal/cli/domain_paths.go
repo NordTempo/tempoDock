@@ -53,7 +53,7 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 	}
 	p := pc.Path
 	if !g.io.JSON {
-		_, _ = fmt.Fprintf(g.io.Out, "%s%s and everything under it → %s; the rest of %s stays with %s\n", p.Hostname, p.Path, p.Service, p.Hostname, p.DomainService)
+		_, _ = fmt.Fprintf(g.io.Out, "%s%s and everything under it → %s; the rest of %s stays with %s\n", p.Hostname, p.Path, p.Service, p.Hostname, p.Of())
 	}
 	if pc.Release != nil {
 		if err := g.followPublish(ctx, s, w, p.Service, *pc.Release); err != nil {
@@ -69,7 +69,11 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 		case !p.Running:
 			g.io.Warnf("%s isn't running, so %s answers 503 until it is.", p.Service, p.URL)
 		case p.DomainStatus != apitypes.DomainActive:
-			g.io.Warnf("%s isn't live yet (%s). See `dock domain list -s %s`.", p.Hostname, strings.ReplaceAll(string(p.DomainStatus), "_", " "), p.DomainService)
+			where := p.DomainService
+			if p.OtherProject {
+				where += " -p " + p.DomainProject + " -e " + p.DomainEnvironment
+			}
+			g.io.Warnf("%s isn't live yet (%s). See `dock domain list -s %s`.", p.Hostname, strings.ReplaceAll(string(p.DomainStatus), "_", " "), where)
 		default:
 			_, err := fmt.Fprintf(g.io.Out, "%s is live.\n", p.URL)
 			return err
@@ -81,7 +85,7 @@ func (g *globals) addPath(ctx context.Context, f domainFlags, req apitypes.SetPa
 // pathWords is what a path does, for `domain list`: "goes to api".
 func pathWords(words string, p apitypes.DomainPath) string {
 	if !p.Running {
-		words += " (" + p.Service + " isn't running)"
+		words += " (not running)"
 	}
 	return words
 }
@@ -114,7 +118,7 @@ func (g *globals) removePath(ctx context.Context, f targetFlags, host, path stri
 		return err
 	}
 	if !yes {
-		if err := g.io.Confirm(fmt.Sprintf("Stop sending %s%s to %s? A shorter path's service gets it immediately, or the domain's own.", host, path, t), "yes"); err != nil {
+		if err := g.io.Confirm(fmt.Sprintf("Remove the path %s%s from %s? A shorter path's service gets it immediately, or the domain's own.", host, path, t), "yes"); err != nil {
 			return err
 		}
 	}
@@ -128,7 +132,7 @@ func (g *globals) removePath(ctx context.Context, f targetFlags, host, path stri
 		Removed  bool   `json:"removed"`
 	}{host, path, true}
 	return g.io.Print(v, func() error {
-		g.io.Successf("%s%s no longer goes to %s", host, path, t)
+		g.io.Successf("Removed the path %s%s", host, path)
 		return nil
 	})
 }

@@ -29,7 +29,7 @@ func TestDomainPathTools(t *testing.T) {
 	if got, bad := do("list_domains", map[string]any{"service": "path-api"}); bad || !strings.Contains(got, "It also gets https://shop.example.com/api") {
 		t.Errorf("list: %s", got)
 	}
-	if got, bad := do("remove_domain", path); bad || !strings.Contains(got, "shop.example.com/api no longer goes to") {
+	if got, bad := do("remove_domain", path); bad || !strings.Contains(got, "Removed the path shop.example.com/api") {
 		t.Errorf("remove the path: %s", got)
 	}
 	if got, bad := do("list_domains", map[string]any{"service": "path-web"}); bad || !strings.Contains(got, "1 domains") {

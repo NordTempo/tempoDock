@@ -804,13 +804,6 @@ func (r DiscardChangesRequest) Empty() bool {
 	return len(r.Variables)+len(r.Settings)+len(r.Volumes)+len(r.Services)+len(r.Domains) == 0
 }
 
-// DomainRef names a staged domain change of a service; an empty hostname
-// is a generated domain still to be generated.
-type DomainRef struct {
-	Service  string `json:"service"`
-	Hostname string `json:"hostname,omitempty"`
-}
-
 // VariableRef names a variable: a service's, or a shared one when Service
 // is empty.
 type VariableRef struct {
@@ -1295,6 +1288,9 @@ type ServiceOverview struct {
 	// succeeds. It may be LatestRelease itself.
 	LastFailedDeploy *ReleaseSummary `json:"last_failed_deploy,omitempty"`
 	Domains          []Domain        `json:"domains"`
+	// Paths are of other projects' domains, and go to this service. Those
+	// of the environment's domains are in Domains, on the domain.
+	Paths []DomainPath `json:"paths,omitempty"`
 	// Backup is the latest backup run of a stateful service, if any.
 	Backup *BackupRun `json:"backup,omitempty"`
 	// Uptime sums up the service's uptime checks, if it has any.
