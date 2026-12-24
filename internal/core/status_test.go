@@ -35,10 +35,15 @@ func statusHarness(t *testing.T) (*harness, []apitypes.UptimeCheck) {
 		}
 		checks = append(checks, chk)
 	}
+	h.until("the scheduler to load the checks", func() bool {
+		return !slices.ContainsFunc(checks, func(c apitypes.UptimeCheck) bool { return h.c.uptime.State(c.ID) == "" })
+	})
 	return h, checks
 }
 
-// setCheck puts a check's state in memory, as its probes would.
+// setCheck puts a check's state in memory, as its probes would. The
+// scheduler must have loaded the check: it drops the state of one it
+// doesn't know.
 func (h *harness) setCheck(id int64, state apitypes.UptimeState) {
 	h.c.uptime.Seed(id, state)
 }

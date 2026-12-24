@@ -28,16 +28,12 @@ func TestAlertsBelongToTheirOrg(t *testing.T) {
 	if deploy.OrgID == nil || *deploy.OrgID != 1 {
 		t.Fatalf("deploy alert org = %v, want 1", deploy.OrgID)
 	}
-	local, err := h.store.GetServer(h.ctx, h.c.localID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	at := time.Now()
 	for range 2 {
 		at = at.Add(time.Minute)
-		h.c.diskAlert(h.ctx, local, apitypes.ServerUsage{Disks: []apitypes.DiskUsage{{UsedBytes: 99, TotalBytes: 100}}}, at)
+		h.c.diskAlert(h.ctx, unsampled, diskUsage(99), at)
 	}
-	if disk := h.openAlert("disk:"+itoa(local.ID), true); disk.OrgID != nil {
+	if disk := h.openAlert("disk:"+itoa(unsampled.ID), true); disk.OrgID != nil {
 		t.Fatalf("disk alert org = %v, want the platform", *disk.OrgID)
 	}
 	// Each alert is queued for delivery just after it opens.

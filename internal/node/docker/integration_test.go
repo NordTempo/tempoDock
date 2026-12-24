@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -436,19 +437,28 @@ func TestHealthCheckTCP(t *testing.T) {
 	}
 }
 
+// fixedPort is a free host port outside the ranges the kernel (32768 and
+// up) and the core package's tests (21000 to 31999) take ports from, so it
+// is still free when a container stops and starts again on it.
+func fixedPort(t *testing.T) int {
+	t.Helper()
+	for range 50 {
+		port := 12000 + rand.IntN(8000)
+		if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			_ = l.Close()
+			return port
+		}
+	}
+	t.Fatal("no free host port")
+	return 0
+}
+
 // A fixed host port survives restarts, so proxy upstreams stay valid while
 // the daemon is down.
 func TestFixedHostPortSurvivesRestart(t *testing.T) {
 	e := newEnv(t)
 	ctx := ctxTimeout(t, time.Minute)
-
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
+	port := fixedPort(t)
 	c := e.start(node.ContainerSpec{Name: e.name("fixed"), Image: httpImage, Port: 80, HostPort: port})
 	if c.HostPort != port {
 		t.Fatalf("HostPort = %d, want %d", c.HostPort, port)
@@ -472,12 +482,7 @@ func TestFixedHostPortSurvivesRestart(t *testing.T) {
 func TestResumeKeepsContainerAndPort(t *testing.T) {
 	e := newEnv(t)
 	ctx := ctxTimeout(t, time.Minute)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
+	port := fixedPort(t)
 	c := e.start(node.ContainerSpec{Name: e.name("nap"), Image: httpImage, Port: 80, HostPort: port})
 	if err := e.Stop(ctx, c.ID, 5*time.Second); err != nil {
 		t.Fatal(err)
