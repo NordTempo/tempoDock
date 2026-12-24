@@ -67,9 +67,7 @@ export function ConnectToDatabase({
     free.find((c) => !target?.projects?.includes(c.project)) ??
     free[0] ??
     candidates[0];
-  const [picked, setPicked] = useState<EnvRef | undefined>(
-    first && { project: first.project, environment },
-  );
+  const [picked, setPicked] = useState<EnvRef>();
   const at = candidates.find((c) => c.project === picked?.project) ?? first;
   const view =
     at?.views.find((e) => e.environment.name === picked?.environment) ??
@@ -81,6 +79,7 @@ export function ConnectToDatabase({
         <ConnectForm
           database={target}
           to={view}
+          onSubmit={setPicked}
           onClose={onClose}
           head={
             <Field label="Project">
@@ -233,12 +232,15 @@ function ConnectForm({
   to: view,
   head,
   more,
+  onSubmit,
   onClose,
 }: {
   database: OrgDatabase;
   to: EnvironmentView;
   head: ReactNode;
   more?: ReactNode;
+  /** Told what is being connected, to keep it picked when that fails. */
+  onSubmit?: (to: EnvRef) => void;
   onClose: () => void;
 }) {
   const connect = useConnectDatabase();
@@ -297,6 +299,7 @@ function ConnectForm({
   const submit = async () => {
     if (wrong) flushSync(() => setOpen(true));
     if (!service || !v.check(!wrong)) return;
+    onSubmit?.(to);
     await connect.mutateAsync({
       database: db.project,
       project,
