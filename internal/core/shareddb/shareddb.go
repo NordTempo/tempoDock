@@ -77,6 +77,12 @@ type Deps struct {
 	Install string
 }
 
+// place is a database inside a shared one's server.
+type place struct {
+	service int64
+	name    string
+}
+
 // Service connects and disconnects projects. Make one with New, and keep
 // Run going.
 type Service struct {
@@ -85,13 +91,14 @@ type Service struct {
 	mu      sync.Mutex
 	locks   map[int64]*sync.Mutex
 	failing map[int64]error
+	taken   map[place]int
 	kick    chan struct{}
 }
 
 // New returns a Service. Every shared database is brought up to date once
 // Run starts.
 func New(d Deps) *Service {
-	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, kick: make(chan struct{}, 1)}
+	return &Service{Deps: d, locks: map[int64]*sync.Mutex{}, failing: map[int64]error{}, taken: map[place]int{}, kick: make(chan struct{}, 1)}
 }
 
 // Run brings every shared database up to date, and tries again those that
@@ -198,14 +205,20 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 	if svc.Svc.ArchivedAt != nil {
 		return nil
 	}
-	databases, err := s.Store.ListSharedDatabases(ctx, serviceID)
-	if err != nil {
-		return err
-	}
 	conns, err := s.Store.ListDatabaseConnections(ctx, serviceID)
 	if err != nil {
 		return err
 	}
+	return s.share(ctx, svc, conns)
+}
+
+// share makes svc's server and networks what conns say.
+func (s *Service) share(ctx context.Context, svc scope.Service, conns []store.ListDatabaseConnectionsRow) error {
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
+	limits := limitsOf(svc.Svc, conns)
 	plan := make([]data.SharedDatabase, len(databases))
 	for i, d := range databases {
 		plan[i] = data.SharedDatabase{Name: d.Name, Extensions: extensions[apitypes.Template(svc.Svc.Template)]}
@@ -217,10 +230,15 @@ func (s *Service) sync(ctx context.Context, serviceID int64) error {
 			if err != nil {
 				return err
 			}
-			plan[i].Logins = append(plan[i].Logins, data.SharedLogin{
-				User: c.DatabaseConnection.Login, Password: password,
-				Access: data.SharedAccess(c.DatabaseConnection.Access), Limit: int(c.DatabaseConnection.ConnectionLimit),
-			})
+			access, limit := data.SharedAccess(c.DatabaseConnection.Access), limits[c.DatabaseConnection.ID]
+			if old := c.DatabaseConnection.OldLogin; old != "" {
+				password, err := s.oldPassword(ctx, c.DatabaseConnection)
+				if err != nil {
+					return err
+				}
+				plan[i].Logins = append(plan[i].Logins, data.SharedLogin{User: old, Password: password, Access: access, Limit: limit.old})
+			}
+			plan[i].Logins = append(plan[i].Logins, data.SharedLogin{User: c.DatabaseConnection.Login, Password: password, Access: access, Limit: limit.now})
 		}
 	}
 	server, err := s.Host.Open(ctx, svc)
@@ -262,6 +280,20 @@ func (s *Service) password(c store.DatabaseConnection) (string, error) {
 		return "", fmt.Errorf("open the password of connection %s: %w", c.Name, err)
 	}
 	return string(b), nil
+}
+
+// oldPassword is the password of c's old login, "" while Renew makes the
+// login that replaces it.
+func (s *Service) oldPassword(ctx context.Context, c store.DatabaseConnection) (string, error) {
+	sealed, err := s.Store.GetReplacedDatabasePassword(ctx, store.GetReplacedDatabasePasswordParams{ConnectionID: c.ID, Login: c.OldLogin})
+	if store.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	c.Password = sealed
+	return s.password(c)
 }
 
 // Variables are the variables an environment's connections offer its
@@ -334,7 +366,7 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 			}
 		} else {
 			i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == req.Data })
-			if i < 0 {
+			if i < 0 || s.Busy(svc.Svc.ID, req.Data) {
 				return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, req.Data, svc.Svc.Name)
 			}
 			db = databases[i]
@@ -362,13 +394,13 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 		if i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.EnvironmentID == to.Env.ID }); i >= 0 {
 			host = conns[i].DatabaseConnection.Host
 		}
-		password, err := s.Box.Seal([]byte(rand.Text()+rand.Text()[:6]), s.Sealed.AAD(strconv.FormatInt(to.Env.ID, 10), name))
+		login, password, err := s.newLogin(to, name)
 		if err != nil {
 			return err
 		}
 		c, err = q.CreateDatabaseConnection(ctx, store.CreateDatabaseConnectionParams{
 			DatabaseID: db.ID, EnvironmentID: to.Env.ID, Name: name, Host: host, Access: string(access),
-			Login: fmt.Sprintf("%.32s_%s", roleName(to.Project), strings.ToLower(rand.Text()[:6])), Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
+			Login: login, Password: password, ConnectionLimit: int64(req.Limit), CreatedBy: req.By,
 		})
 		return err
 	})
@@ -385,6 +417,158 @@ func (s *Service) Connect(ctx context.Context, svc scope.Service, to scope.Env, 
 		return c, fmt.Errorf("connect %s to %s: %w", to, svc.Svc.Name, err)
 	}
 	return c, nil
+}
+
+// newLogin makes up a login and a sealed password for an environment's
+// connection.
+func (s *Service) newLogin(of scope.Env, connection string) (login string, password []byte, err error) {
+	password, err = s.Box.Seal([]byte(rand.Text()+rand.Text()[:6]), s.Sealed.AAD(strconv.FormatInt(of.Env.ID, 10), connection))
+	return fmt.Sprintf("%.32s_%s", roleName(of.Project), strings.ToLower(rand.Text()[:6])), password, err
+}
+
+// Renew gives connection id of of's a new login with a new password, and
+// answers with the connection as it is then. The old login works until
+// EndOld. While there is an old one it makes none.
+func (s *Service) Renew(ctx context.Context, svc scope.Service, of scope.Env, id int64) (c store.DatabaseConnection, made bool, err error) {
+	defer s.hold(svc.Svc.ID)()
+	conns, err := s.Store.ListDatabaseConnections(ctx, svc.Svc.ID)
+	if err != nil {
+		return c, false, err
+	}
+	i := slices.IndexFunc(conns, func(o store.ListDatabaseConnectionsRow) bool { return o.DatabaseConnection.ID == id })
+	if i < 0 {
+		return c, false, refuse(apitypes.CodeConflict, "%s was disconnected from %s meanwhile", of, svc.Svc.Name)
+	}
+	was := conns[i].DatabaseConnection
+	if was.OldLogin != "" {
+		return was, false, nil
+	}
+	login, password, err := s.newLogin(of, was.Name)
+	if err != nil {
+		return was, false, err
+	}
+	c = was
+	c.OldLogin, c.Login, c.Password, c.PasswordSetAt = was.Login, login, password, new(time.Now().UTC())
+	conns[i].DatabaseConnection = c
+	// The server knows it before anything can deploy with it.
+	err = s.share(ctx, svc, conns)
+	if err == nil || othersOnly(err, conns[i].Data) {
+		err = s.Store.Tx(ctx, func(q *store.Queries) error {
+			if _, err := q.RenewDatabaseLogin(ctx, store.RenewDatabaseLoginParams{Login: login, Password: password, PasswordSetAt: c.PasswordSetAt, ID: id}); err != nil {
+				return err
+			}
+			return q.AddReplacedDatabaseLogin(ctx, store.AddReplacedDatabaseLoginParams{ConnectionID: id, Login: was.Login, Password: was.Password})
+		})
+	}
+	if err == nil {
+		return c, true, nil
+	}
+	if errors.Is(err, datapanel.ErrNotRunning) {
+		return was, false, refuse(apitypes.CodeConflict, "%s isn't running; start it first", svc.Svc.Name)
+	}
+	if uerr := s.sync(context.WithoutCancel(ctx), svc.Svc.ID); uerr != nil {
+		s.Log.Warn("remove a new login that failed", "database", svc.String(), "login", login, "err", uerr)
+		s.Replaced(svc.Svc.ID)
+	}
+	return was, false, fmt.Errorf("give %s a new password for %s: %w", of, svc.Svc.Name, err)
+}
+
+// EndOld ends the login c had before its latest new password, at the
+// latest when the server starts. It reports false when that was done
+// already.
+func (s *Service) EndOld(ctx context.Context, serviceID int64, c store.DatabaseConnection) (bool, error) {
+	n, err := s.Store.ForgetOldDatabaseLogin(ctx, store.ForgetOldDatabaseLoginParams{ID: c.ID, Login: c.OldLogin})
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if err := s.Sync(ctx, serviceID); err != nil && !errors.Is(err, datapanel.ErrNotRunning) {
+		return true, err
+	}
+	return true, nil
+}
+
+// Current replaces the logins that an environment's connections had before,
+// and their passwords, with those they have; nil when there are none.
+func (s *Service) Current(ctx context.Context, q *store.Queries, environmentID int64) (*strings.Replacer, error) {
+	rows, err := q.ListReplacedDatabaseLogins(ctx, environmentID)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	var pairs []string
+	for _, r := range rows {
+		now, err := s.password(r.DatabaseConnection)
+		if err != nil {
+			return nil, err
+		}
+		was := r.DatabaseConnection
+		was.Password = r.Password
+		old, err := s.password(was)
+		if err != nil {
+			return nil, err
+		}
+		pairs = append(pairs, r.Login, r.DatabaseConnection.Login, old, now)
+	}
+	return strings.NewReplacer(pairs...), nil
+}
+
+// DeleteData deletes a database of a shared one that no project is
+// connected to.
+func (s *Service) DeleteData(ctx context.Context, svc scope.Service, name string) error {
+	defer s.hold(svc.Svc.ID)()
+	databases, err := s.Store.ListSharedDatabases(ctx, svc.Svc.ID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(databases, func(d store.SharedDatabase) bool { return d.Name == name })
+	if i < 0 {
+		return refuse(apitypes.CodeNotFound, "%s holds no database named %s (`dock db connections %s` lists them)", svc.Svc.Name, name, svc.Svc.Name)
+	}
+	server, err := s.Host.Open(ctx, svc)
+	if errors.Is(err, datapanel.ErrNotRunning) {
+		return refuse(apitypes.CodeConflict, "%s isn't running; start it first", svc.Svc.Name)
+	}
+	if err != nil {
+		return err
+	}
+	defer s.busy(svc.Svc.ID, name)()
+	// After whoever is connecting now.
+	err = s.Store.Tx(ctx, func(q *store.Queries) error {
+		n, err := q.CountDataConnections(ctx, databases[i].ID)
+		if err == nil && n > 0 {
+			err = refuse(apitypes.CodeConflict, "%s is a project's: disconnect it first, or delete the project if it is archived", name)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := server.Engine.DropShared(ctx, server.Target, server.Owner, name); err != nil {
+		return fmt.Errorf("delete %s from %s: %w", name, svc.Svc.Name, err)
+	}
+	return s.Store.DeleteUnusedSharedDatabase(context.WithoutCancel(ctx), databases[i].ID)
+}
+
+// busy marks a database that is being deleted: nobody can connect to it
+// until release.
+func (s *Service) busy(serviceID int64, name string) (release func()) {
+	at := place{serviceID, name}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.taken[at]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.taken[at]--; s.taken[at] == 0 {
+			delete(s.taken, at)
+		}
+	}
+}
+
+// Busy reports whether a database is nobody's to use now.
+func (s *Service) Busy(serviceID int64, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.taken[place{serviceID, name}] > 0
 }
 
 // othersOnly reports whether err is only about databases other than name.
@@ -460,6 +644,31 @@ func ConnectionsLeft(svc store.Service, conns []store.ListDatabaseConnectionsRow
 		left -= int(c.DatabaseConnection.ConnectionLimit)
 	}
 	return max(left, 0)
+}
+
+type loginLimits struct{ now, old int }
+
+// limitsOf are how many connections each connection's logins may have open.
+// While an old login works beside the present one they share what the
+// connection has, and what the server has left.
+func limitsOf(svc store.Service, conns []store.ListDatabaseConnectionsRow) map[int64]loginLimits {
+	two := 0
+	for _, c := range conns {
+		if c.DatabaseConnection.OldLogin != "" {
+			two++
+		}
+	}
+	out := map[int64]loginLimits{}
+	for _, c := range conns {
+		limit := int(c.DatabaseConnection.ConnectionLimit)
+		l := loginLimits{now: limit}
+		if c.DatabaseConnection.OldLogin != "" {
+			both := min(2*limit, limit+ConnectionsLeft(svc, conns)/two)
+			l = loginLimits{now: both - both/2, old: max(both/2, 1)}
+		}
+		out[c.DatabaseConnection.ID] = l
+	}
+	return out
 }
 
 func refuse(code apitypes.ErrorCode, format string, args ...any) error {

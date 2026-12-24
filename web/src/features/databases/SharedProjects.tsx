@@ -6,13 +6,27 @@ import { useOrg } from "../../shell/location";
 import { ago, plural, size } from "../../ui/format";
 import { Button, Confirm, MoreItem, MoreMenu, Panel } from "../../ui/kit";
 import { openCreate } from "../create/open";
-import { sharedDatabaseQuery, useDisconnectDatabase } from "./connections";
+import {
+  sharedDatabaseQuery,
+  useDeleteSharedData,
+  useDisconnectDatabase,
+  useEndDatabasePassword,
+  useNewDatabasePassword,
+} from "./connections";
 import { accessText, type DatabaseConnection } from "./list";
+
+/** What a row's menu asks to confirm. */
+type Asking =
+  | {
+      kind: "password" | "end old" | "remove";
+      connection: DatabaseConnection;
+    }
+  | { kind: "delete"; data: string };
 
 /**
  * The projects connected to a shared database, a row each: whose data it
- * uses and how, and how to end that. What no project uses any more comes
- * last.
+ * uses and how, and how to change its password or end that. What no
+ * project uses any more comes last, until someone deletes it.
  */
 export function SharedProjects({
   database,
@@ -25,7 +39,7 @@ export function SharedProjects({
   const { data: d, error } = useQuery(
     sharedDatabaseQuery(database, environment),
   );
-  const [removing, setRemoving] = useState<DatabaseConnection>();
+  const [asking, setAsking] = useState<Asking>();
   if (!d)
     return (
       <p className="text-mut">
@@ -76,13 +90,32 @@ export function SharedProjects({
                 key={c.login}
                 connection={c}
                 environment={environment}
-                onRemove={admin ? () => setRemoving(c) : undefined}
+                ask={
+                  admin
+                    ? (kind) => setAsking({ kind, connection: c })
+                    : undefined
+                }
               />
             ))}
             {d.unused.map((data) => (
               <tr key={data} className="text-mut">
                 <td>not used</td>
-                <td colSpan={6}>{data}, kept</td>
+                <td colSpan={5}>{data}, kept</td>
+                <td className="text-right">
+                  {admin && (
+                    <MoreMenu label={`Actions for ${data}`}>
+                      {(close) => (
+                        <MoreItem
+                          close={close}
+                          danger
+                          onClick={() => setAsking({ kind: "delete", data })}
+                        >
+                          Delete
+                        </MoreItem>
+                      )}
+                    </MoreMenu>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -93,12 +126,33 @@ export function SharedProjects({
           And {plural(d.hidden, "connection")} of projects you can't see.
         </p>
       )}
-      {removing && (
+      {asking?.kind === "delete" ? (
+        <DeleteData
+          database={database}
+          environment={environment}
+          data={asking.data}
+          onClose={() => setAsking(undefined)}
+        />
+      ) : asking?.kind === "remove" ? (
         <RemoveAccess
           database={database}
-          connection={removing}
-          onClose={() => setRemoving(undefined)}
+          connection={asking.connection}
+          onClose={() => setAsking(undefined)}
         />
+      ) : asking?.kind === "end old" ? (
+        <EndPassword
+          database={database}
+          connection={asking.connection}
+          onClose={() => setAsking(undefined)}
+        />
+      ) : (
+        asking && (
+          <NewPassword
+            database={database}
+            connection={asking.connection}
+            onClose={() => setAsking(undefined)}
+          />
+        )
       )}
     </section>
   );
@@ -107,12 +161,12 @@ export function SharedProjects({
 function Row({
   connection: c,
   environment,
-  onRemove,
+  ask,
 }: {
   connection: DatabaseConnection;
   /** The database's environment; a connection from another one names its own. */
   environment: string;
-  onRemove: (() => void) | undefined;
+  ask: ((kind: "password" | "end old" | "remove") => void) | undefined;
 }) {
   const org = useOrg();
   const services = (c.services ?? []).join(", ");
@@ -121,6 +175,7 @@ function Row({
     c.open_connections === undefined
       ? `up to ${c.connection_limit}`
       : `${c.open_connections} of ${c.connection_limit}`;
+  const old = c.old_password ?? [];
   return (
     <tr>
       <td>
@@ -140,7 +195,7 @@ function Row({
           ? "its own"
           : `${c.owner ? `${c.owner}'s` : c.data}, ${accessText[c.access]}`}
         <div className="@min-[760px]:hidden">
-          {services && `${services}, `}password set {ago(c.created_at)}
+          {services && `${services}, `}password set {ago(c.password_set_at)}
         </div>
         <div className="@min-[560px]:hidden">
           {bytes && `${bytes}, `}
@@ -150,19 +205,129 @@ function Row({
       <td className="@max-[760px]:hidden">{services}</td>
       <td className="text-right @max-[560px]:hidden">{bytes}</td>
       <td className="text-right @max-[560px]:hidden">{open}</td>
-      <td className="text-right @max-[760px]:hidden">{ago(c.created_at)}</td>
+      <td className="text-right @max-[760px]:hidden">
+        {ago(c.password_set_at)}
+        {old.length > 0 && (
+          <span className="text-warn">, {old.join(", ")} on the old</span>
+        )}
+      </td>
       <td className="text-right">
-        {onRemove && (
+        {ask && (
           <MoreMenu label={`Actions for ${c.project}`}>
             {(close) => (
-              <MoreItem close={close} danger onClick={onRemove}>
-                Remove access
-              </MoreItem>
+              <>
+                <MoreItem close={close} onClick={() => ask("password")}>
+                  {old.length > 0 ? "Finish new password" : "New password"}
+                </MoreItem>
+                {old.length > 0 && (
+                  <MoreItem close={close} danger onClick={() => ask("end old")}>
+                    End old password
+                  </MoreItem>
+                )}
+                <MoreItem close={close} danger onClick={() => ask("remove")}>
+                  Remove access
+                </MoreItem>
+              </>
             )}
           </MoreMenu>
         )}
       </td>
     </tr>
+  );
+}
+
+function NewPassword({
+  database,
+  connection: c,
+  onClose,
+}: {
+  database: string;
+  connection: DatabaseConnection;
+  onClose: () => void;
+}) {
+  const renew = useNewDatabasePassword(database);
+  const { old_password: old } = c;
+  const services = (old ?? c.services ?? []).join(", ");
+  return (
+    <Confirm
+      title={
+        old
+          ? `Finish ${c.project}'s new password for ${database}?`
+          : `Give ${c.project} a new password for ${database}?`
+      }
+      action={old ? "Deploy" : "New password"}
+      cli={`dock db password ${database} -p ${c.project} -e ${c.environment} --data ${c.data}`}
+      pending={renew.isPending}
+      error={renew.error}
+      onConfirm={() => renew.mutate(c, { onSuccess: onClose })}
+      onCancel={onClose}
+    >
+      <b>
+        {services
+          ? `${services} in ${c.project} ${c.environment} deploys with it.`
+          : "No service uses it now."}
+      </b>{" "}
+      The old one works until then.
+    </Confirm>
+  );
+}
+
+function EndPassword({
+  database,
+  connection: c,
+  onClose,
+}: {
+  database: string;
+  connection: DatabaseConnection;
+  onClose: () => void;
+}) {
+  const end = useEndDatabasePassword(database);
+  return (
+    <Confirm
+      title={`End ${c.project}'s old password for ${database}?`}
+      action="End old password"
+      cli={`dock db password ${database} -p ${c.project} -e ${c.environment} --data ${c.data} --end-old`}
+      danger
+      pending={end.isPending}
+      error={end.error}
+      onConfirm={() => end.mutate(c, { onSuccess: onClose })}
+      onCancel={onClose}
+    >
+      <b>
+        {(c.old_password ?? []).join(", ")} can't reach the database until it
+        has deployed with the new one.
+      </b>
+    </Confirm>
+  );
+}
+
+function DeleteData({
+  database,
+  environment,
+  data,
+  onClose,
+}: {
+  database: string;
+  environment: string;
+  data: string;
+  onClose: () => void;
+}) {
+  const remove = useDeleteSharedData(database, environment);
+  return (
+    <Confirm
+      title={`Delete ${data}?`}
+      action="Delete"
+      cli={`dock db delete-data ${database} ${data} -e ${environment}`}
+      danger
+      typed={data}
+      pending={remove.isPending}
+      error={remove.error}
+      onConfirm={() => remove.mutate(data, { onSuccess: onClose })}
+      onCancel={onClose}
+    >
+      <b>Every table in it goes.</b> No project uses it. Only a backup of{" "}
+      {database} brings it back.
+    </Confirm>
   );
 }
 

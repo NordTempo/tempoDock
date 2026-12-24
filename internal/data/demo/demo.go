@@ -4,6 +4,7 @@ package demo
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -29,6 +30,14 @@ func (e *Postgres) Share(_ context.Context, t data.Target, _ data.Credentials, p
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.shared[t.ServiceID] = plan
+	return nil
+}
+
+// DropShared implements data.Sharer.
+func (e *Postgres) DropShared(_ context.Context, t data.Target, _ data.Credentials, database string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.shared[t.ServiceID] = slices.DeleteFunc(slices.Clone(e.shared[t.ServiceID]), func(d data.SharedDatabase) bool { return d.Name == database })
 	return nil
 }
 

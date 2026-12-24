@@ -597,6 +597,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if cfg, err = c.openConfig(*spec.from); err != nil {
 			return ss, rel, err
 		}
+		if err := c.renewLogins(ctx, q, ss, &cfg); err != nil {
+			return ss, rel, err
+		}
 	} else if cfg, err = c.resolveConfig(ctx, q, ss, repo); err != nil {
 		return ss, rel, err
 	}

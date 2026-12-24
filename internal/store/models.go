@@ -440,6 +440,8 @@ type DatabaseConnection struct {
 	ConnectionLimit int64
 	CreatedAt       time.Time
 	CreatedBy       string
+	OldLogin        string
+	PasswordSetAt   *time.Time
 }
 
 type Diagnosis struct {
@@ -1164,6 +1166,13 @@ type ReleaseEvent struct {
 	ReleaseID int64
 	Message   string
 	CreatedAt time.Time
+}
+
+type ReplacedDatabaseLogin struct {
+	ID           int64
+	ConnectionID int64
+	Login        string
+	Password     []byte
 }
 
 type Role struct {

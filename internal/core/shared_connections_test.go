@@ -18,7 +18,9 @@ type shareEngine struct {
 	drillEngine
 	mu   sync.Mutex
 	plan map[int64][]data.SharedDatabase
-	err  error
+	// dropped are the databases it was asked to delete.
+	dropped []string
+	err     error
 }
 
 func (e *shareEngine) Share(_ context.Context, t data.Target, _ data.Credentials, plan []data.SharedDatabase) error {
@@ -42,6 +44,15 @@ func (e *shareEngine) SharedUsage(_ context.Context, t data.Target, _ data.Crede
 		}
 	}
 	return usage, e.err
+}
+
+func (e *shareEngine) DropShared(_ context.Context, _ data.Target, _ data.Credentials, database string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.err == nil {
+		e.dropped = append(e.dropped, database)
+	}
+	return e.err
 }
 
 func (e *shareEngine) fail(err error) {

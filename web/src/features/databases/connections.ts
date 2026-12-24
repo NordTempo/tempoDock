@@ -58,19 +58,22 @@ export const useConnectDatabase = () =>
     ({ project, database }) => `Connected ${project} to ${database}`,
   );
 
+/** The connection's place in the API. */
+const place = (
+  database: string,
+  { project, environment, data }: DatabaseConnection,
+) => ({
+  params: { path: { database, project, environment }, query: { data } },
+});
+
 /** Removes a connection: its password stops working, its data stays. */
 export const useDisconnectDatabase = (database: string) =>
   useAction(
-    ({ project, environment, data }: DatabaseConnection) =>
+    (c: DatabaseConnection) =>
       body(
         api.DELETE(
           "/api/v1/org/databases/{database}/connections/{project}/{environment}",
-          {
-            params: {
-              path: { database, project, environment },
-              query: { data },
-            },
-          },
+          place(database, c),
         ),
       ),
     touched,
@@ -78,6 +81,59 @@ export const useDisconnectDatabase = (database: string) =>
       note
         ? [`Removed ${project}'s access: ${note}`, "info"]
         : `Removed ${project}'s access to ${database}`,
+  );
+
+/**
+ * Gives a project a new password and deploys what uses it. The old one
+ * ends once nothing runs with it.
+ */
+export const useNewDatabasePassword = (database: string) =>
+  useAction(
+    (c: DatabaseConnection) =>
+      body(
+        api.POST(
+          "/api/v1/org/databases/{database}/connections/{project}/{environment}/password",
+          place(database, c),
+        ),
+      ),
+    touched,
+    ({ project }, { made, left }) => {
+      if (left && left.length > 0)
+        return [
+          `${left.join(", ")} in ${project} still has the old password: start or deploy it`,
+          "info",
+        ];
+      return made
+        ? `${project} has a new password for ${database}`
+        : `${project} is still changing to its latest password for ${database}`;
+    },
+  );
+
+/** Ends the password a project had before its latest new one. */
+export const useEndDatabasePassword = (database: string) =>
+  useAction(
+    (c: DatabaseConnection) =>
+      body(
+        api.DELETE(
+          "/api/v1/org/databases/{database}/connections/{project}/{environment}/password",
+          place(database, c),
+        ),
+      ),
+    touched,
+    ({ project }) => `Ended ${project}'s old password for ${database}`,
+  );
+
+/** Deletes data of a shared database that no project is connected to. */
+export const useDeleteSharedData = (database: string, environment: string) =>
+  useAction(
+    (data: string) =>
+      body(
+        api.DELETE("/api/v1/org/databases/{database}/data/{data}", {
+          params: { path: { database, data }, query: { environment } },
+        }),
+      ),
+    () => [databasesKey, ["audit"]],
+    (data) => `Deleted ${data} from ${database}`,
   );
 
 /**

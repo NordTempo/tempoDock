@@ -484,6 +484,7 @@ func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes
 		}
 	}
 	c.images.PruneArchived(online, stopped)
+	c.endOldPasswords(ctx)
 	return notes, stopped
 }
 

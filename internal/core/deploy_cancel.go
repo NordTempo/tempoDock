@@ -86,6 +86,22 @@ func (r *deployRun) switching() bool {
 	return true
 }
 
+// going are the releases whose deploy still has something to do: stopping
+// the release before it, for one that is live.
+func (d *deployRuns) going() []int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ids []int64
+	for id, r := range d.runs {
+		r.mu.Lock()
+		if r.state != runFinished {
+			ids = append(ids, id)
+		}
+		r.mu.Unlock()
+	}
+	return ids
+}
+
 func (r *deployRun) finish() (by string, canceled bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

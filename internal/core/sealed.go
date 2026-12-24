@@ -29,7 +29,12 @@ var (
 	sealedRegistrySecret  = secrets.Column{Table: "registry_credentials", Name: "secret", Key: []string{"org_id", "host"}}
 	// sealedDatabasePassword is a project's login to a shared database.
 	sealedDatabasePassword = secrets.Column{Table: "database_connections", Name: "password", Key: []string{"environment_id", "name"}}
-	sealedReleaseConfig    = secrets.Column{Table: "releases", Name: "config", Key: []string{"service_id", "number"}}
+	// sealedReplacedPassword is one it had before a new password.
+	sealedReplacedPassword = secrets.Column{Table: "replaced_database_logins", Name: "password", Slot: "database_connections.password", Key: []string{
+		"(SELECT environment_id FROM database_connections WHERE database_connections.id = connection_id)",
+		"(SELECT name FROM database_connections WHERE database_connections.id = connection_id)",
+	}}
+	sealedReleaseConfig = secrets.Column{Table: "releases", Name: "config", Key: []string{"service_id", "number"}}
 
 	sealedAlertChannel    = secrets.Column{Table: "alert_channels", Name: "config", Key: []string{"ifnull(org_id || '/', '') || name"}}
 	sealedLogDrain        = secrets.Column{Table: "log_drains", Name: "config", Key: []string{"environment_id", "name"}}
@@ -78,7 +83,7 @@ var (
 		sealedBackupPassword, sealedAnalyticsToken, sealedAppKey, sealedAppWebhookSecret, sealedAppClientSecret,
 		sealedDataReader, sealedDataWriter, sealedRequestArgs, sealedLogDrain, sealedRegistrySecret, sealedUserFactor,
 		sealedSSOSecret, sealedSessionIDToken, sealedStatusHook, sealedEmailPassword, sealedEmailBody, sealedWildcardKey, sealedACMEKey,
-		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt, sealedDNSCredentials, sealedDatabasePassword,
+		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt, sealedDNSCredentials, sealedDatabasePassword, sealedReplacedPassword,
 	}
 )
 

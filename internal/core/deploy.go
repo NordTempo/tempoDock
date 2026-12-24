@@ -111,6 +111,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		c.backupSched.Kick()
 	}
 	if c.ctx.Err() == nil {
+		c.endOldPasswords(context.WithoutCancel(ctx))
 
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		if d.unhold == nil && c.leftToDeploy(fctx, d.ss) {

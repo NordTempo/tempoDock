@@ -114,7 +114,7 @@ func TestShare(t *testing.T) {
 	own := must(ledger, "ledger")
 	do(own, "CREATE TABLE before (id serial PRIMARY KEY, v text); INSERT INTO before (v) VALUES ('a')")
 	do(own, "CREATE SCHEMA more; CREATE TABLE more.t (id int)")
-	do(must(inbox, "in-box"), "CREATE TABLE mine (id int)")
+	do(must(inbox, "in-box"), "CREATE TABLE mine (id int); GRANT SELECT ON mine TO ledger_read, ledger_owner")
 
 	// Each project's login opens its own database and no other.
 	for _, database := range []string{"in-box", "app", "postgres", "template1"} {
@@ -243,4 +243,53 @@ func TestShare(t *testing.T) {
 	first.Logins = append(first.Logins, next)
 	share(first, second)
 	do(must(next, "ledger"), "SET default_transaction_read_only = off; ALTER TABLE before ADD x int; DROP TABLE after")
+
+	// A login keeps the password it has beside a newer login, and goes
+	// with it when that is all there is to it.
+	kept, newer := next, login("ledger_10", data.SharedOwner)
+	kept.Password = ""
+	first.Logins = []data.SharedLogin{kept, newer}
+	share(first, second)
+	do(must(next, "ledger"), "SET default_transaction_read_only = off; CREATE TABLE old_made (id int)")
+	first.Logins = []data.SharedLogin{newer}
+	share(first, second)
+	if _, err := open(next, "ledger"); err == nil {
+		t.Fatal("the login before a new password still opens the database")
+	}
+	last := must(newer, "ledger")
+	do(last, "SET default_transaction_read_only = off; DROP TABLE old_made")
+
+	// Deleting a database takes its roles along, whatever its settings,
+	// and leaves the others.
+	do(last, "ALTER DATABASE ledger WITH IS_TEMPLATE true")
+	share(data.SharedDatabase{Name: "ledger"}, second)
+	// One whose deletion was cut short holds up no other, and still goes.
+	broken := server
+	broken.Database = "postgres"
+	super, err := e.sharedConn(ctx, broken, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = super.Close(context.Background()) }()
+	do(super, "UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'ledger'")
+	second.Logins[0].Limit = 3
+	if err := e.Share(ctx, server, serverOwner, []data.SharedDatabase{{Name: "ledger"}, second}); !errors.Is(err, errHalfDropped) {
+		t.Fatalf("share a server with a half deleted database: %v", err)
+	}
+	if err := super.QueryRow(ctx, "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'inbox_2'").Scan(&caught); err != nil || caught != 3 {
+		t.Fatalf("the other database's login may open %d connections, %v", caught, err)
+	}
+	gone, cancelGone := context.WithCancel(ctx)
+	cancelGone()
+	for range 2 {
+		if err := e.DropShared(gone, server, serverOwner, "ledger"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	share(second)
+	theirs = must(inbox, "in-box")
+	do(theirs, "SELECT * FROM mine")
+	if err := theirs.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ledger%'").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("%d roles of a deleted database are left, %v", caught, err)
+	}
 }

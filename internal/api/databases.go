@@ -60,6 +60,41 @@ func registerDatabases(s *Server, a huma.API) {
 	}) (*out[apitypes.DatabaseDisconnected], error) {
 		return reply(s.core.DisconnectDatabase(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data))
 	})
+	authed(s, a, huma.Operation{
+		OperationID: "renew-database-password", Method: http.MethodPost, Path: one + "/connections/{project}/{environment}/password",
+		Summary: "Give a project a new password for a shared database", Tags: []string{"databases"},
+		Description: "Makes a new login beside the old one and deploys the services that use it. The old one ends once nothing runs with it. Asked again before that, it makes no other one and deploys those that are left. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Project     string `path:"project"`
+		Environment string `path:"environment"`
+		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
+	}) (*out[apitypes.NewDatabasePassword], error) {
+		return reply(s.core.NewDatabasePassword(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "end-database-password", Method: http.MethodDelete, Path: one + "/connections/{project}/{environment}/password",
+		Summary: "End a project's old password for a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusNoContent,
+		Description: "Ends the password from before the latest new one now. What still runs with it loses the database until it deploys. Refused when no old one works any more. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Project     string `path:"project"`
+		Environment string `path:"environment"`
+		Data        string `query:"data" doc:"Which database's connection, when the project has several here"`
+	}) (*struct{}, error) {
+		return nil, s.core.EndDatabasePassword(ctx, actor, in.Database, core.EnvRef{Project: in.Project, Environment: in.Environment}, in.Data)
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "delete-shared-data", Method: http.MethodDelete, Path: one + "/data/{data}",
+		Summary: "Delete data of a shared database", Tags: []string{"databases"}, DefaultStatus: http.StatusNoContent,
+		Description: "Deletes a database inside a shared one, with all in it. Refused while a project is connected to it. Backups keep it for as long as they are kept. Scope: admin.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SharedDatabasePath
+		Data        string `path:"data" doc:"The database inside it, one of its unused ones"`
+		Environment string `query:"environment" doc:"The shared database's environment. Default: production, or its only one"`
+	}) (*struct{}, error) {
+		return nil, s.core.DeleteSharedData(ctx, actor, in.Database, in.Environment, in.Data)
+	})
 }
 
 // SharedDatabasePath names a shared database.

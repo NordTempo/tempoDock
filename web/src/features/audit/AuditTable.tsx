@@ -144,9 +144,18 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "data.terminate": ["end session", "ended a session on"],
   "database.connect": ["connect to a shared database", "connected"],
   "database.create": ["create shared database", "created the shared database"],
+  "database.delete_data": ["delete a database's data", "deleted data from"],
   "database.disconnect": ["disconnect from a shared database", "disconnected"],
+  "database.end_password": [
+    "end an old password for a shared database",
+    "ended the old database password of",
+  ],
   "database.import": ["import dump", "imported a dump into"],
   "database.import_failed": ["import failed", "failed to import a dump into"],
+  "database.password": [
+    "new password for a shared database",
+    "gave a new database password to",
+  ],
   "dns.connection_add": ["add DNS connection", "added DNS connection"],
   "dns.connection_refresh": ["refresh DNS connection", "refreshed"],
   "dns.connection_remove": ["remove DNS connection", "removed DNS connection"],

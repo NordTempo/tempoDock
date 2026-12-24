@@ -141,6 +141,101 @@ func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Cred
 	return data.SharedUsage{Bytes: bytes, Open: open}, err
 }
 
+// dropTimeout is how long deleting a database may take.
+const dropTimeout = 5 * time.Minute
+
+// errHalfDropped is about a database whose deletion was cut short: all
+// that Postgres still does with it is to drop it.
+var errHalfDropped = errors.New("its deletion was cut short: delete it again")
+
+// inServer reports whether the server has a database, and errHalfDropped.
+func (s *shareServer) inServer(ctx context.Context, database string) (bool, error) {
+	limits, err := counts[int](ctx, s.pg, "SELECT datname::text, datconnlimit FROM pg_database")
+	limit, ok := limits[database]
+	if err == nil && ok && limit == -2 {
+		err = errHalfDropped
+	}
+	return ok, err
+}
+
+// DropShared implements data.Sharer. It goes on when ctx is canceled: a
+// drop that stops halfway breaks the database.
+func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
+	defer cancel()
+	server, err := e.shareServer(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer server.close()
+	have, err := server.inServer(ctx, database)
+	half := errors.Is(err, errHalfDropped)
+	if err != nil && !half {
+		return err
+	}
+	if err := server.dropGrants(ctx, t, owner, database); err != nil {
+		return err
+	}
+	if have && !half {
+		if err := server.force(ctx, "ALTER DATABASE "+ident(database)+" WITH IS_TEMPLATE false"); err != nil {
+			return err
+		}
+	}
+	if have {
+		if err := server.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)"); err != nil {
+			return err
+		}
+	}
+	for _, role := range sharedRoles(database) {
+		have, err := names(ctx, server.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
+		if err != nil {
+			return err
+		}
+		if len(have) == 0 {
+			continue
+		}
+		if err := server.force(ctx, "DROP OWNED BY "+ident(role)+";\nDROP ROLE "+ident(role)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropGrants takes from the roles of a database what other databases'
+// owners granted them, which would keep the roles from being dropped.
+func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, database string) error {
+	var roles []string
+	for _, role := range sharedRoles(database) {
+		roles = append(roles, role)
+	}
+	others, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
+WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname <> $2`, roles, database)
+	if err != nil {
+		return err
+	}
+	for _, other := range others {
+		t.Database = other
+		pg, err := s.e.sharedConn(ctx, t, owner)
+		if err != nil {
+			return err
+		}
+		for _, role := range roles {
+			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
+			if err = nerr; err == nil && len(have) > 0 {
+				err = s.forceOn(ctx, pg, "DROP OWNED BY "+ident(role))
+			}
+			if err != nil {
+				break
+			}
+		}
+		_ = pg.Close(context.Background())
+		if err != nil {
+			return fmt.Errorf("take the grants of %s in %s: %w", database, other, err)
+		}
+	}
+	return nil
+}
+
 // counts reads rows of a name and its number.
 func counts[N int | int64](ctx context.Context, pg *pgx.Conn, sql string) (map[string]N, error) {
 	rows, err := pg.Query(ctx, sql)
@@ -254,11 +349,11 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 			return err
 		}
 	}
-	made, err := names(ctx, server.pg, "SELECT datname::text FROM pg_database WHERE datname = $1", d.Name)
+	made, err := server.inServer(ctx, d.Name)
 	if err != nil {
 		return err
 	}
-	if len(made) == 0 {
+	if !made {
 		if err := server.force(ctx, "CREATE DATABASE "+db+" OWNER "+ownerRole); err != nil {
 			return err
 		}
@@ -286,13 +381,13 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 		return err
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
-	if len(made) == 0 {
+	if !made {
 		for _, ext := range d.Extensions {
 			if _, err := pg.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+ident(ext)+" SCHEMA public"); err != nil {
 				// Only a new database gets them: once a project can make
 				// things in one, no superuser runs their scripts there.
 				_ = pg.Close(context.Background())
-				return errors.Join(err, server.force(ctx, "DROP DATABASE "+db))
+				return errors.Join(err, server.force(context.WithoutCancel(ctx), "DROP DATABASE "+db))
 			}
 		}
 	}
@@ -402,12 +497,16 @@ func sharedGrantsSQL(schemas []string, owner, write, read string) string {
 }
 
 func (s *shareServer) shareLogin(ctx context.Context, database string, l data.SharedLogin, roles map[data.SharedAccess]string) error {
-	verifier, err := scramVerifier(l.Password)
-	if err != nil {
-		return err
+	with := " LOGIN CONNECTION LIMIT " + strconv.Itoa(l.Limit)
+	if l.Password != "" {
+		verifier, err := scramVerifier(l.Password)
+		if err != nil {
+			return err
+		}
+		with += " PASSWORD " + quoteLiteral(verifier)
 	}
 	login := ident(l.User)
-	if err := s.makeRole(ctx, l.User, " LOGIN CONNECTION LIMIT "+strconv.Itoa(l.Limit)+" PASSWORD "+quoteLiteral(verifier)); err != nil {
+	if err := s.makeRole(ctx, l.User, with); err != nil {
 		return err
 	}
 	as := "RESET role"

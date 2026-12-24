@@ -385,6 +385,14 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
         (c) => c.project === "flows-app" && c.access === "owner",
       ),
     );
+    const [{ login } = {}] = (await connections()) ?? [];
+    await page.click(button("Actions for flows-app"));
+    await page.click(menuitem("New password"));
+    await page.click(button("New password"));
+    await until("only the new password works", async () => {
+      const [c] = (await connections()) ?? [];
+      return !!c && c.login !== login && !c.old_password;
+    });
     await page.click(button("Actions for flows-app"));
     await page.click(menuitem("Remove access"));
     await page.click(button("Remove access"));
@@ -392,7 +400,16 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       const left = await connections();
       return left?.length === 0;
     });
-    await page.sees("flows-app, kept");
+    await page.click(button("Actions for flows-app"));
+    await page.click(menuitem("Delete"));
+    await page.fill(field(/^Type flows-app/), "flows-app");
+    await page.click(button("Delete"));
+    await until("its data is gone", async () => {
+      const { data } = await api.GET("/api/v1/org/databases/{database}", {
+        params: { path: { database: "flows-db" } },
+      });
+      return !data?.unused?.length;
+    });
   },
 
   async "switch-org"(page) {
