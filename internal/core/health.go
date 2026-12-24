@@ -31,6 +31,11 @@ const healthCalm = 30 * time.Minute
 const ownRestartWindow = stopTimeout + time.Minute
 
 type healthWatch struct {
+	// serving is held while another container starts to serve and the alert
+	// about the one before resolves (goLive), and while an alert about the
+	// one that serves is raised.
+	serving sync.Mutex
+
 	mu sync.Mutex
 
 	svc map[int64]*serviceHealth
@@ -234,17 +239,13 @@ func (c *Core) handleUnhealthy(ss svcScope, containerID string, now time.Time) {
 		next = now.Add(backoffAfter(streak + 1))
 	}
 	sig := unhealthyAlert(ss, ct.HealthOutput, since, streak, restart, inflight, next)
-	if streak > 0 {
+	var ref *apitypes.DiagnosisRef
+	if streak > 0 && !c.alerting.HasCause(sig.Key) {
 		// A restart didn't help: diagnosed once per alert (ADR 0071),
 		// before the next restart, while its output is there.
-		if !c.alerting.HasCause(sig.Key) {
-			if ref := c.diagnoseRunning(ctx, ss, apitypes.DiagnosisUnhealthy); ref != nil {
-				c.alerting.SetCause(sig.Key, c.causeOf(ss, ref))
-			}
-		}
+		ref = c.diagnoseRunning(ctx, ss, apitypes.DiagnosisUnhealthy)
 	}
-	c.alerting.Raise(ctx, sig, now)
-	if !restart {
+	if !c.raiseUnhealthy(ctx, ss, containerID, sig, ref, now) || !restart {
 		return
 	}
 
@@ -267,6 +268,36 @@ func (c *Core) handleUnhealthy(ss svcScope, containerID string, now time.Time) {
 		return
 	}
 	restarted = true
+}
+
+// raiseUnhealthy raises sig about containerID, with its diagnosis if there is
+// one, unless another container serves ss by now.
+func (c *Core) raiseUnhealthy(ctx context.Context, ss svcScope, containerID string, sig alerts.Signal, ref *apitypes.DiagnosisRef, now time.Time) bool {
+	c.health.serving.Lock()
+	defer c.health.serving.Unlock()
+	if rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err != nil || rel.ContainerID != containerID {
+		return false
+	}
+	if ref != nil {
+		c.alerting.SetCause(sig.Key, c.causeOf(ss, ref))
+	}
+	c.alerting.Raise(ctx, sig, now)
+	return true
+}
+
+// goLive runs activate, which makes another container the one that serves
+// ss, and resolves the health alert about the one before. An alert about the
+// new one is raised after that, so it stays.
+func (c *Core) goLive(ctx context.Context, ss svcScope, activate func() error) error {
+	c.health.serving.Lock()
+	defer c.health.serving.Unlock()
+	if err := activate(); err != nil {
+		return err
+	}
+	key := healthAlertKey(ss.svc.ID)
+	c.alerting.ForgetCause(key)
+	c.alerting.Resolve(ctx, key, time.Now())
+	return nil
 }
 
 func (c *Core) healthDone(serviceID int64, containerID string, restarted bool, now time.Time) {
@@ -295,7 +326,6 @@ func (c *Core) healthDone(serviceID int64, containerID string, restarted bool, n
 }
 
 func (c *Core) adoptHealth(ctx context.Context, ss svcScope, containerID string) {
-	c.alerting.Resolve(ctx, healthAlertKey(ss.svc.ID), time.Now())
 	ct, err := c.runtime(ss.env.ServerID).Inspect(ctx, containerID)
 	if err != nil || ct.Health == "" {
 		return

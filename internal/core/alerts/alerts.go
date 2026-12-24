@@ -200,6 +200,13 @@ func (s *Service) SetCause(key string, c Cause) {
 	s.causes[key] = c
 }
 
+// ForgetCause drops the cause under key: what comes next has its own.
+func (s *Service) ForgetCause(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.causes, key)
+}
+
 // HasCause says whether the condition under key was diagnosed.
 func (s *Service) HasCause(key string) bool {
 	s.mu.Lock()
