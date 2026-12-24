@@ -53,16 +53,32 @@ export function heldFor(move: EnvironmentMove) {
   return ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : elapsed(ms);
 }
 
+/** Whether a move was refused because others have to move along. */
+export const movesTogether = (err: Error | null) =>
+  err instanceof ApiError && err.code === "moves_together";
+
 /**
  * Starts a move; it runs in the background. The answer is the move at its
- * first step: events that already moved it further win.
+ * first step: events that already moved it further win. `together` takes
+ * the environments along that share a database with it.
  */
 export function useMoveEnvironment() {
   const queryClient = useQueryClient();
   return useAction(
-    async ({ env, to }: { env: EnvRef; to: string }) => {
+    async ({
+      env,
+      to,
+      together,
+    }: {
+      env: EnvRef;
+      to: string;
+      together: boolean;
+    }) => {
       const m = await body(
-        api.POST(movePath, { params: { path: envPath(env) }, body: { to } }),
+        api.POST(movePath, {
+          params: { path: envPath(env) },
+          body: { to, together },
+        }),
       );
       queryClient.setQueryData<EnvironmentMove | null>(moveKey(env), (old) =>
         old?.id === m.id ? old : m,

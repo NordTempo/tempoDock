@@ -82,6 +82,7 @@ Validation errors add `errors: [{"message", "location"}]`.
 | `not_found` | 404 | No such project, environment, service, release, domain |
 | `conflict` | 409 | Already exists |
 | `deploy_in_progress` | 409 | Another deploy of the service is running |
+| `moves_together` | 409 | The environment shares a database with others, named in `detail`: send `together` to move them all |
 | `hostname_taken` | 409 | The hostname belongs to another service |
 | `too_large` | 413 | Source upload, or a dump kept for approval, over `max_upload_mb` |
 | `rate_limited` | 429 | Too many attempts (logins); wait and retry |

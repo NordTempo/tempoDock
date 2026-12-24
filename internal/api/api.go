@@ -265,7 +265,7 @@ func statusForCode(code apitypes.ErrorCode) int {
 		return http.StatusForbidden
 	case apitypes.CodeNotFound:
 		return http.StatusNotFound
-	case apitypes.CodeConflict, apitypes.CodeDeployInProgress, apitypes.CodeHostnameTaken:
+	case apitypes.CodeConflict, apitypes.CodeDeployInProgress, apitypes.CodeHostnameTaken, apitypes.CodeMovesTogether:
 		return http.StatusConflict
 	case apitypes.CodeTooLarge:
 		return http.StatusRequestEntityTooLarge

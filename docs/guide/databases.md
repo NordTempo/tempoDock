@@ -141,8 +141,9 @@ rest.
   Dock never gives out more than the server takes.
 - Projects reach it by its name from their own private networks, and
   still don't reach each other.
-- Both must be on the same server, and neither moves to another while
-  they are connected. A production environment connects to a production
+- Both must be on the same server, and they
+  [move to another together](environments.md#move-an-environment-to-another-server).
+  A production environment connects to a production
   database, others to one that isn't.
 - Disconnecting ends the login at once and unsets the variables that used
   it. So does archiving or deleting the project. The data stays; the next

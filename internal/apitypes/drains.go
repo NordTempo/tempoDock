@@ -35,7 +35,8 @@ type DrainServerRequest struct {
 	Kind EnvironmentKind `json:"kind,omitempty" enum:"production,non_production"`
 	// Targets pick the server of an environment, or of all of a
 	// project's, instead of Dock's choice. It has to be one the
-	// organization runs the environment on.
+	// organization runs the environment on. One for an environment that
+	// shares a database counts for all that share it.
 	Targets []DrainTarget `json:"targets,omitempty"`
 	// MaxHold is each move's hold budget in seconds (default
 	// DefaultMaxHold).
@@ -55,8 +56,9 @@ type DrainTarget struct {
 
 // ResumeDrainRequest goes on with a paused drain.
 type ResumeDrainRequest struct {
-	// Skip leaves the environment that failed where it is and goes on
-	// with the next; without it the failed one is tried again.
+	// Skip leaves the environment that failed, and those that share its
+	// database, where they are and goes on with the next; without it the
+	// failed ones are tried again.
 	Skip bool `json:"skip,omitempty"`
 }
 
@@ -96,7 +98,8 @@ type DrainItem struct {
 	Stateful  bool  `json:"stateful"`
 	DataBytes int64 `json:"data_bytes,omitempty"`
 	// Servers are the ones a planned item may go to: where its
-	// organization runs the environment, but for the one it leaves.
+	// organization runs the environment, and those that share its
+	// database, but for the one it leaves.
 	Servers []string `json:"servers,omitempty"`
 	// Problem keeps a planned item from moving.
 	Problem string `json:"problem,omitempty"`

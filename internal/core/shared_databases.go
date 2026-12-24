@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -17,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -712,6 +714,9 @@ func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, 
 	if err := c.notMovingData(ctx, es); err != nil {
 		return es, ss, conn, err
 	}
+	if err := c.notMoving(ctx, es, "try again"); err != nil {
+		return es, ss, conn, err
+	}
 	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
 	if err != nil {
 		return es, ss, conn, err
@@ -1215,27 +1220,71 @@ func (c *Core) dropConnections(ctx context.Context, envs []store.Environment) {
 	}
 }
 
-// staysPut refuses moving an environment that a shared database ties to
-// its server.
-func (c *Core) staysPut(ctx context.Context, es envScope) error {
-	svcs, err := c.store.ListServices(ctx, es.env.ID)
-	if err != nil {
-		return err
+// movesTogether are the environments that go to another server with es, as
+// they share databases with it, or with one another: es too, and those of
+// shared databases first.
+func movesTogether(ctx context.Context, q *store.Queries, es envScope) ([]envScope, error) {
+	found := map[int64]bool{es.env.ID: true}
+	var envs []envScope
+	next := []envScope{es}
+	add := func(p store.Project, e store.Environment) {
+		if !found[e.ID] {
+			found[e.ID] = true
+			next = append(next, envScope{p, e})
+		}
 	}
-	for _, s := range svcs {
-		users, err := shareddb.Users(ctx, c.store.Queries, svcScope{es, s}.public())
+	for len(next) > 0 {
+		at := next[0]
+		envs, next = append(envs, at), next[1:]
+		if at.project.Kind == string(apitypes.ProjectDatabase) {
+			svcs, err := q.ListServices(ctx, at.env.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range svcs {
+				conns, err := q.ListDatabaseConnections(ctx, s.ID)
+				if err != nil {
+					return nil, err
+				}
+				for _, conn := range conns {
+					add(conn.Project, conn.Environment)
+				}
+			}
+		}
+		conns, err := q.ListEnvironmentConnections(ctx, at.env.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if len(users) > 0 {
-			return conflict("%s can't move to another server while projects use it there: %s", es, strings.Join(users, ", "))
+		for _, conn := range conns {
+			ss, err := scopeIn(ctx, q, conn.Service)
+			if err != nil {
+				return nil, err
+			}
+			add(ss.project, ss.env)
 		}
 	}
-	conns, err := c.store.ListEnvironmentConnections(ctx, es.env.ID)
-	if err != nil || len(conns) == 0 {
-		return err
+	slices.SortFunc(envs, databaseFirst)
+	return envs, nil
+}
+
+// databaseFirst orders environments as they start: shared databases before
+// the projects that use them.
+func databaseFirst(a, b envScope) int {
+	rank := func(es envScope) int {
+		if es.project.Kind == string(apitypes.ProjectDatabase) {
+			return 0
+		}
+		return 1
 	}
-	return conflict("%s can't move to another server while it uses the shared database %s, which stays on this one", es, conns[0].Service.Name)
+	return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.env.ID, b.env.ID))
+}
+
+func envNames(envs []envScope) string {
+	names := make([]string, len(envs))
+	for i, es := range envs {
+		names[i] = es.String()
+	}
+	return strings.Join(names, ", ")
 }
 
 // createService adds a service row, unless a connection to a shared
@@ -1256,4 +1305,88 @@ func notAConnection(conns []store.ListEnvironmentConnectionsRow, service string)
 		return conflict("%s is the name of a connection to a shared database here; pick another", service)
 	}
 	return nil
+}
+
+// movePart is one environment of those that move together, databases that
+// projects share first.
+type movePart struct {
+	es   envScope
+	m    store.EnvironmentMove
+	svcs []movingService
+	// routed are the services with domains, and fresh those of them whose
+	// requests wait on a port of the hold's own.
+	routed, fresh map[int64]bool
+	// back is set once a move that failed runs on its old server again.
+	back bool
+}
+
+func (p movePart) shared() bool { return p.es.project.Kind == string(apitypes.ProjectDatabase) }
+
+// named says which environment err is of, when several move.
+func (p movePart) named(parts []movePart, err error) error {
+	if err == nil || len(parts) == 1 {
+		return err
+	}
+	return fmt.Errorf("%s: %w", p.es, err)
+}
+
+// databasesFirst splits parts into those of shared databases and the
+// projects that use them.
+func databasesFirst(parts []movePart) (databases, rest []movePart) {
+	i := slices.IndexFunc(parts, func(p movePart) bool { return !p.shared() })
+	if i < 0 {
+		i = len(parts)
+	}
+	return parts[:i], parts[i:]
+}
+
+// atOnce runs f for all of parts side by side.
+func (c *Core) atOnce(ctx context.Context, parts []movePart, what string, f func(context.Context, *movePart) error) error {
+	var wg sync.WaitGroup
+	errs := make([]error, len(parts))
+	for i := range parts {
+		p := &parts[i]
+		goErr(&wg, c.log, what, &errs[i], func() error { return p.named(parts, f(ctx, p)) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// onlyWaits reports whether nothing is left of err once the server is back.
+func onlyWaits(err error) bool {
+	type joined interface {
+		error
+		Unwrap() []error
+	}
+	if all, ok := errors.AsType[joined](err); ok {
+		return !slices.ContainsFunc(all.Unwrap(), func(e error) bool { return !onlyWaits(e) })
+	}
+	return errors.Is(err, errMoveWaits)
+}
+
+// readyAgain waits until a shared database that was started again answers
+// and its projects reach it, as they start next. What fails here is only
+// logged: they are better off started, and Run tries the networks again.
+func (c *Core) readyAgain(ctx context.Context, s movingService, src node.Runtime) {
+	err := func() error {
+		rel, err := c.store.GetRelease(ctx, s.rel.ID)
+		if err != nil {
+			return err
+		}
+		cfg, err := c.openConfig(rel)
+		if err != nil {
+			return err
+		}
+		if err := c.shared.Join(ctx, s.ss.public(), src, rel.ContainerID); err != nil {
+			return err
+		}
+		ctr, err := src.Inspect(ctx, rel.ContainerID)
+		if err != nil {
+			return err
+		}
+		return src.HealthCheck(ctx, ctr, cfg.HealthCheck(healthGrace))
+	}()
+	if err != nil {
+		c.log.Warn("a shared database that was started again isn't ready", "database", s.ss.String(), "err", err)
+	}
 }

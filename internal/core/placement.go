@@ -8,12 +8,16 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/images"
+	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -1083,10 +1087,196 @@ func (o offlineRuntime) ImportScanDatabase(context.Context, node.ScanDatabaseReq
 	return node.ScanDatabase{}, o.err
 }
 
-// checkMoveMemory refuses a move of es to a server that wouldn't keep a
+const moveSizeScript = `set -eu
+echo "dock-move: kib $(du -sk /volumes | cut -f1)"
+`
+
+var moveKiB = regexp.MustCompile(`dock-move: kib (\d+)`)
+
+func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Server) ([]movingService, node.Runtime, node.Runtime, error) {
+	if to.ID == from.ID {
+		return nil, nil, nil, invalid("%s is on server %s already", es, to.Name)
+	}
+	if err := mayMoveTo(ctx, c.store.Queries, es, to); err != nil {
+		return nil, nil, nil, err
+	}
+	src, dst := c.connected(from.ID), c.connected(to.ID)
+	for _, s := range []struct {
+		srv store.Server
+		rt  node.Runtime
+	}{{from, src}, {to, dst}} {
+		if s.rt == nil {
+			return nil, nil, nil, errf(apitypes.CodeServerOffline, "server %s is offline; a move needs both servers online from start to end", s.srv.Name)
+		}
+		if !s.srv.Local && c.nodes.State(s.srv.ID).Hello.Protocol < remote.MoveSyncProtocol {
+			return nil, nil, nil, invalid("server %s runs a dock too old to move environments without downtime; update the platform first (`dock update apply`)", s.srv.Name)
+		}
+	}
+	if _, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
+		return nil, nil, nil, busy("%s is moving already; follow it with `dock env move %s --status`", es, es.env.Name)
+	} else if !store.IsNotFound(err) {
+		return nil, nil, nil, err
+	}
+	if err := pathsHold(ctx, c.store.Queries, es); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := c.pathsSupported(to.ID); err != nil {
+		rows, _, lerr := c.pathsOf(ctx, svcScope{envScope: es})
+		if lerr != nil {
+			return nil, nil, nil, lerr
+		}
+		if slices.ContainsFunc(rows, func(r store.ListProjectDomainPathsRow) bool { return r.EnvironmentID == es.env.ID }) {
+			return nil, nil, nil, invalid("server %s runs a dock too old for the paths of %s's domains; update the platform first (`dock update apply`)", to.Name, es)
+		}
+	}
+	svcs, err := c.moveServices(ctx, es)
+	return svcs, src, dst, err
+}
+
+func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, error) {
+	svcs, err := c.store.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	vols, err := c.store.ListEnvironmentVolumes(ctx, es.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []movingService
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		ss := svcScope{es, s}
+		if r, err := c.store.GetInFlightRelease(ctx, s.ID); err == nil {
+			return nil, deployInProgress(ss, r)
+		}
+		if c.claims.Busy(s.ID) {
+			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", ss)
+		}
+		m := movingService{ss: ss}
+		if rel, err := c.store.GetActiveRelease(ctx, s.ID); err == nil {
+			m.rel = &rel
+		} else if !store.IsNotFound(err) {
+			return nil, err
+		}
+		for _, v := range vols {
+			if v.ServiceID == s.ID && !v.Pending {
+				m.vols = append(m.vols, v)
+			}
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (c *Core) checkMove(ctx context.Context, envs []envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService, overMemory bool) (int64, error) {
+	services := make([]int64, 0, len(svcs))
+	var vols []node.Mount
+	for _, s := range svcs {
+		services = append(services, s.ss.svc.ID)
+		for _, v := range s.vols {
+			vols = append(vols, node.Mount{Volume: v.DockerName, Path: "/volumes/" + v.DockerName, ReadOnly: true})
+		}
+		if s.rel == nil {
+			continue
+		}
+		if ok, err := c.imageReaches(ctx, s.rel, dst); err != nil {
+			return 0, c.nodeErr(to.ID, err)
+		} else if !ok {
+			return 0, invalid("%s's image %s was built on a server without the platform registry, so server %s can't get it; deploy %s with the registry set up, then move", s.ss, s.rel.ImageRef, to.Name, s.ss.svc.Name)
+		}
+	}
+	if !overMemory {
+		if err := c.checkMoveMemory(ctx, envs, to, services); err != nil {
+			return 0, err
+		}
+	}
+	for _, es := range envs {
+		n, err := c.store.CountEnvironmentCloudflareRecords(ctx, es.env.ID)
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			continue
+		}
+		t, err := c.store.GetCloudflareTunnelByServer(ctx, &to.ID)
+		if store.IsNotFound(err) || (err == nil && (t.Status != "ok" || t.TunnelID == "")) {
+			return 0, invalid("%s has domains Dock routes through Cloudflare, and server %s has no tunnel Dock runs; create one with `dock server tunnel create %s` first", es, to.Name, to.Name)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	if len(vols) == 0 {
+		return 0, nil
+	}
+	out, err := c.runToolJob(ctx, from.ID, src, node.JobSpec{
+		Name:   fmt.Sprintf("dock_p%d_e%d_move_size_%d", envs[0].project.ID, envs[0].env.ID, now().UnixNano()),
+		Labels: node.Labels{ControlPlane: c.install}, Script: moveSizeScript, Mounts: vols,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("measure the volumes on %s: %w", from.Name, err)
+	}
+	m := moveKiB.FindStringSubmatch(out)
+	if m == nil {
+		return 0, fmt.Errorf("measure the volumes on %s: no size%s", from.Name, jobrun.WithOutput(out))
+	}
+	need, _ := strconv.ParseInt(m[1], 10, 64)
+	need <<= 10
+	host, err := dst.HostStats(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("read server %s's disk: %w", to.Name, c.nodeErr(to.ID, err))
+	}
+	if len(host.Disks) > 0 {
+		d := host.Disks[0]
+		if free := int64(d.Total) - int64(d.Used); need > free-int64(d.Total)/10 {
+			return need, conflict("server %s has %s of disk free and %s's volumes take %s, of which a tenth of the disk stays free; free disk there first", to.Name, humanBytes(max(free, 0)), envNames(envs), humanBytes(need))
+		}
+	}
+	return need, nil
+}
+
+func cmpOr(v, def int64) int64 {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Runtime) (bool, error) {
+	if rel.ImageDigest != "" && c.reg != nil || !strings.HasPrefix(rel.ImageRef, images.TagPrefix) {
+		return true, nil
+	}
+	return rt.HasImage(ctx, rel.ImageRef)
+}
+
+// canShareOn refuses moving envs together to a server whose dock can't put
+// their database in their networks.
+func (c *Core) canShareOn(envs []envScope, to store.Server) error {
+	if len(envs) > 1 && !to.Local && c.nodes.State(to.ID).Hello.Protocol < remote.JoinNetworksProtocol {
+		return invalid("server %s runs a dock too old for shared databases; update the platform first (`dock update apply`)", to.Name)
+	}
+	return nil
+}
+
+// checkTogether is what a drain checks of environments as a group, besides
+// the memory they need.
+func (c *Core) checkTogether(ctx context.Context, envs []envScope, from, to store.Server) error {
+	if len(envs) == 1 {
+		return nil
+	}
+	if err := c.canShareOn(envs, to); err != nil {
+		return err
+	}
+	_, err := c.checkDrainItems(ctx, envs, from, to)
+	return err
+}
+
+// checkMoveMemory refuses a move of envs to a server that wouldn't keep a
 // fifth of its memory free with the services in it.
 // MoveEnvironmentRequest.OverMemory skips it.
-func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server, services []int64) error {
+func (c *Core) checkMoveMemory(ctx context.Context, envs []envScope, to store.Server, services []int64) error {
 	loads, needs, err := c.weighedServers(ctx)
 	if err != nil {
 		return err
@@ -1095,20 +1285,24 @@ func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server
 	for _, id := range services {
 		need += needs[id]
 	}
-	return takeIn(loads, to, es, need)
+	return takeIn(loads, to, envs, need)
 }
 
-// takeIn counts es, which needs need, as moved to a server of loads, or
-// refuses it when less than a fifth of its memory would stay free.
-func takeIn(loads []serverLoad, to store.Server, es envScope, need int64) error {
+// takeIn counts envs, which need need, as moved to a server of loads, or
+// refuses them when less than a fifth of its memory would stay free.
+func takeIn(loads []serverLoad, to store.Server, envs []envScope, need int64) error {
 	i := loadOf(loads, to.ID)
 	if i < 0 {
 		return conflict("server %s was added or removed just now; try again", to.Name)
 	}
 	l := &loads[i]
 	if !l.roomFor(need) {
-		return conflict("server %s uses %s of its %s and %s needs %s, which leaves less than a fifth of its memory free; pick another server, or move it anyway with `dock env move %s -p %s --to %s --over-memory`",
-			to.Name, humanBytes(l.used), humanBytes(l.server.MemoryBytes), es, humanBytes(need), es.env.Name, es.project.Name, to.Name)
+		es, together := envs[len(envs)-1], ""
+		if len(envs) > 1 {
+			together = " --together"
+		}
+		return conflict("server %s uses %s of its %s, and %s more for %s leaves less than a fifth of its memory free; pick another server, or move anyway with `dock env move %s -p %s --to %s --over-memory%s`",
+			to.Name, humanBytes(l.used), humanBytes(l.server.MemoryBytes), humanBytes(need), envNames(envs), es.env.Name, es.project.Name, to.Name, together)
 	}
 	l.used += need
 	return nil

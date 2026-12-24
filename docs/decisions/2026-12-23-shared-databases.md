@@ -34,6 +34,7 @@ that belongs to no single project.
 | Restoring one project's data | In place, from the shared snapshot: into a new database first, then both databases change names in one transaction. The new one belongs to the same roles from the start, so the policies and grants in the backup hold; a load that can't make one of them fails. What was there gets roles of its own and stays as data no project uses. The server says what a restore replaced and what one that was cut short left, and Dock follows it. A failure changes nothing |
 | Project files | They name a connection, the shared database and whose data it is, never a login. Applying makes what is missing at once and changes limits. It never disconnects, and never changes whose data a connection opens: both could take data away from a project without anyone deciding it |
 | Moving in and out | The project's own Postgres is locked for writing, dumped straight into the other server as the project's login, and made read only. Numbers its sequences gave out meanwhile and the database's settings follow; anything else made or changed in the database meanwhile, other than grants, fails the move. Then every reference changes and its services deploy, and Dock waits for them. When none went live on the new place, the old one is writable again and the references go back. Once one did, even if a later deploy put it back, the move stands, as only the new place has what was written since: the others stay on the old one, read only, until their next deploy, as every variable names the new place from then on. The source is kept. Grants stay behind, as they name its server's logins. A move is written down before anything changes, so Dock settles by the same rule what it was doing when it stopped |
+| Moving to another server | A database and the projects connected to it, and what those share others with, go as one move: every step is done for all before the next, projects stop before the database and start after it, and one transaction switches them. Each environment keeps a move of its own, so what a restart finds is settled one by one, and before the switch that always means back. Someone has to ask for it (`--together`), as it holds requests of projects they didn't name. Nobody connects or disconnects meanwhile. When one fails, all run on the old server again, the database first, before anything is cleaned up on the other. They go only to a server the organization runs every one of them on. A drain takes them together too, to one such server, and fails or skips them together |
 | Restore to a time | Refused: it would take every project back at once |
 
 ## Alternatives
@@ -53,5 +54,5 @@ that belongs to no single project.
 - A project and a shared database can't have the same name.
 - Projects see the names of the server's other databases and logins:
   Postgres shows them to everyone.
-- Until they can be moved together, a shared database and the projects
-  connected to it stay on their server.
+- A shared database and the projects connected to it are on one server, so
+  a server has to have room for all of them.

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 
@@ -164,4 +165,40 @@ func toRegistryCredential(r store.RegistryCredential) apitypes.RegistryCredentia
 		Host: r.Host, Username: r.Username,
 		CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy,
 	}
+}
+
+func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release, rt node.Runtime, srv store.Server) error {
+	ref := rel.ImageRef
+	if ok, err := rt.HasImage(ctx, ref); err != nil || ok {
+		return c.nodeErr(srv.ID, err)
+	}
+	from := ref
+	if rel.ImageDigest != "" && c.reg != nil {
+		from = c.images.RegistryRef(ref, rel.ImageDigest)
+		if ok, err := rt.HasImage(ctx, from); err != nil || ok {
+			return c.nodeErr(srv.ID, err)
+		}
+	}
+	var opts node.PullOptions
+	if repo, ok := c.images.InRegistry(from); ok {
+		if !images.PullAllowed(ss.project.ID, repo) {
+			return fmt.Errorf("image %s of %s belongs to another project", from, ss)
+		}
+		release, err := c.regUpkeep.Use(ctx)
+		if err != nil {
+			return fmt.Errorf("pull %s on %s for %s: waiting for the registry: %w", from, srv.Name, ss.svc.Name, err)
+		}
+		defer release()
+		opts = node.PullOptions{Token: c.reg.Token("server "+srv.Name, repo, false)}
+	} else {
+		login, _, err := c.registryLogin(ctx, ss.project.OrgID, from)
+		if err != nil {
+			return fmt.Errorf("pull %s on %s for %s: %w", from, srv.Name, ss.svc.Name, err)
+		}
+		opts = login
+	}
+	if _, err := rt.Pull(ctx, from, io.Discard, opts); err != nil {
+		return fmt.Errorf("pull %s on %s for %s: %w", from, srv.Name, ss.svc.Name, c.nodeErr(srv.ID, err))
+	}
+	return nil
 }

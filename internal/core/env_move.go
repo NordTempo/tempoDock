@@ -15,10 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/images"
-	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
-	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -37,11 +34,16 @@ import (
 // and the last changes copy and are checked (copy). The target starts,
 // the switch points everything at it, and the source forwards what still
 // reaches it to the target (forwards.go).
+//
+// Environments that share a database move together: each has a move of its
+// own, and one goroutine takes them all through every step (movePart).
 
 type moveState struct {
 	mu sync.Mutex
 
 	driving map[int64]func()
+	// again are driven moves to look at once more: a server came back.
+	again map[int64]bool
 
 	beginning map[int64]uint64
 	begun     uint64
@@ -64,7 +66,7 @@ type moveState struct {
 }
 
 func newMoveState() moveState {
-	return moveState{driving: map[int64]func(){}, beginning: map[int64]uint64{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
+	return moveState{driving: map[int64]func(){}, again: map[int64]bool{}, beginning: map[int64]uint64{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
 }
 
 func (c *Core) heldServices() map[int64]bool {
@@ -124,12 +126,6 @@ func (c *Core) waitForMove(ctx context.Context, envID int64) (bool, error) {
 
 var errMoveWaits = errors.New("waiting for a server to be back")
 
-const moveSizeScript = `set -eu
-echo "dock-move: kib $(du -sk /volumes | cut -f1)"
-`
-
-var moveKiB = regexp.MustCompile(`dock-move: kib (\d+)`)
-
 type movingService struct {
 	ss   svcScope
 	rel  *store.Release
@@ -162,6 +158,19 @@ func (c *Core) MoveEnvironment(ctx context.Context, a Actor, ref EnvRef, req api
 	if err := notArchived(es.project); err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
+	envs, err := movesTogether(ctx, c.store.Queries, es)
+	if err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
+	if len(envs) > 1 && !req.Together {
+		return apitypes.EnvironmentMove{}, errf(apitypes.CodeMovesTogether, "%s shares a database, so these move together: %s", es, envNames(envs))
+	}
+	for _, other := range envs {
+		if a.checkLock(other, action) != nil {
+			// A request is for one environment.
+			return apitypes.EnvironmentMove{}, errf(apitypes.CodeForbidden, "%s moves along and is locked, and a request covers one environment: someone who may approve there moves them, or unlocks it for a while (`dock env unlock`)", other)
+		}
+	}
 	to, err := c.loadServer(ctx, strings.TrimSpace(req.To))
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
@@ -191,64 +200,65 @@ type moveOpts struct {
 	actor      Actor
 }
 
-// beginMove checks a move of es to server to and starts it: the
-// pre-flight of ADR 0053, then the move's rows, its audit and its
-// goroutine. MoveEnvironment and drains call it, having checked the
-// caller.
+// beginMove checks a move of es, and of the environments it shares
+// databases with, to server to and starts it: the pre-flight of ADR 0053,
+// then the moves' rows, their audit and their goroutine. MoveEnvironment
+// and drains call it, having checked the caller. It answers with es's move.
 func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o moveOpts) (apitypes.EnvironmentMove, error) {
-	if err := c.staysPut(ctx, es); err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	// An asleep environment wakes first: a move starts its services on
-	// the target and copies what runs (ADR 0070). It doesn't sleep again
-	// until the move ends (putToSleep's notMoving).
-	if es.env.AsleepAt != nil || c.isAsleep(es.env.ID) {
-		if err := c.wake(ctx, es, o.by); err != nil {
-			return apitypes.EnvironmentMove{}, fmt.Errorf("wake %s before moving it: %w", es, err)
-		}
-		env, err := c.store.GetEnvironment(ctx, es.env.ID)
-		if err != nil {
-			return apitypes.EnvironmentMove{}, err
-		}
-		es.env = env
+	var none apitypes.EnvironmentMove
+	envs, err := movesTogether(ctx, c.store.Queries, es)
+	if err != nil {
+		return none, err
 	}
 	from, err := c.store.GetServer(ctx, es.env.ServerID)
 	if err != nil {
-		return apitypes.EnvironmentMove{}, err
+		return none, err
 	}
-	svcs, src, dst, err := c.preflightMove(ctx, es, from, to)
-	if err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	if _, err := c.checkMove(ctx, es, from, to, src, dst, svcs, o.overMemory); err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-
-	release, err := c.claimMoving(ctx, svcs)
-	if err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	c.moves.mu.Lock()
-	c.moves.begun++
-	begun := c.moves.begun
-	c.moves.beginning[es.env.ID] = begun
-	c.moves.mu.Unlock()
-
-	defer func() {
-		c.moves.mu.Lock()
-		if c.moves.beginning[es.env.ID] == begun {
-			delete(c.moves.beginning, es.env.ID)
+	var src, dst node.Runtime
+	parts := make([]movePart, len(envs))
+	for i, env := range envs {
+		if err := c.notMovingData(ctx, env); err != nil {
+			return none, err
 		}
-		c.moves.mu.Unlock()
-	}()
+		if envs[i], err = c.awake(ctx, env, o.by); err != nil {
+			return none, err
+		}
+		parts[i].es = envs[i]
+		if parts[i].svcs, src, dst, err = c.preflightMove(ctx, envs[i], from, to); err != nil {
+			return none, err
+		}
+	}
+	if err := c.canShareOn(envs, to); err != nil {
+		return none, err
+	}
+	if _, err := c.checkMove(ctx, envs, from, to, src, dst, servicesOf(parts), o.overMemory); err != nil {
+		return none, err
+	}
 
-	var row store.EnvironmentMove
+	releases := make([]func(), 0, len(parts))
+	release := func() {
+		for _, end := range releases {
+			end()
+		}
+	}
+	for _, p := range parts {
+		end, err := c.claimMoving(ctx, p.svcs)
+		if err != nil {
+			release()
+			return none, err
+		}
+		releases = append(releases, end)
+	}
+	defer c.beginning(envs)()
+
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-
-		if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
-			return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
+		now, err := movesTogether(ctx, q, es)
+		if err != nil {
+			return err
 		}
-
+		if !slices.EqualFunc(now, envs, func(a, b envScope) bool { return a.env.ID == b.env.ID }) {
+			return busy("who shares a database with %s changed while the move was being checked; move the environment again", es)
+		}
 		if o.drainID != nil {
 			d, err := q.GetServerDrain(ctx, *o.drainID)
 			if err != nil {
@@ -258,43 +268,8 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 				return errDrainStopped
 			}
 		}
-		var err error
-		row, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
-			EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
-			DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
-		})
-		if store.IsUnique(err) {
-			return conflict("%s is moving already", es)
-		}
-		if err != nil {
-			return err
-		}
-
-		if err := pathsHold(ctx, q, es); err != nil {
-			return err
-		}
-		if err := unchangedSince(ctx, q, es, svcs); err != nil {
-			return err
-		}
-		for _, s := range svcs {
-
-			if r, err := q.GetInFlightRelease(ctx, s.ss.svc.ID); err == nil {
-				return deployInProgress(s.ss, r)
-			}
-			var relID *int64
-			var port int64
-			if s.rel != nil {
-				relID = &s.rel.ID
-				if s.rel.HostPort > 0 {
-
-					if port, err = c.allocateHostPort(ctx, q, to.ID); err != nil {
-						return err
-					}
-				}
-			}
-			if err := q.AddEnvironmentMoveService(ctx, store.AddEnvironmentMoveServiceParams{
-				MoveID: row.ID, ServiceID: s.ss.svc.ID, ReleaseID: relID, Stateful: s.stateful(), HostPort: port,
-			}); err != nil {
+		for i := range parts {
+			if err := c.createMove(ctx, q, &parts[i], from, to, o); err != nil {
 				return err
 			}
 		}
@@ -302,24 +277,122 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	})
 	if err != nil {
 		release()
-		return apitypes.EnvironmentMove{}, err
+		return none, err
 	}
 	a := o.actor
 	if a.Name == "" {
 		a = System
 	}
-	c.audit(ctx, a, "environment.move", &es.project, &es.env, es.String(), "moving to another server")
-	out, err := c.toMove(ctx, es, row)
-	if err == nil {
-		c.publishMove(es, out)
-	} else {
-		out.ID = row.ID
+	var out apitypes.EnvironmentMove
+	ids := make([]int64, len(parts))
+	for i, p := range parts {
+		ids[i] = p.m.ID
+		c.audit(ctx, a, "environment.move", &p.es.project, &p.es.env, p.es.String(), "moving to another server")
+		mv, merr := c.toMove(ctx, p.es, p.m)
+		if merr == nil {
+			c.publishMove(p.es, mv)
+		} else {
+			mv.ID = p.m.ID
+		}
+		if p.es.env.ID == es.env.ID {
+			out, err = mv, merr
+		}
+		if c.moves.beginHook != nil {
+			c.moves.beginHook(p.m.ID)
+		}
 	}
-	if c.moves.beginHook != nil {
-		c.moves.beginHook(row.ID)
-	}
-	c.startMove(row.ID, release)
+	c.startMoves(ids, releases)
 	return out, err
+}
+
+// createMove writes down p's move and the services it takes along.
+func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, from, to store.Server, o moveOpts) error {
+	es := p.es
+	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
+		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
+	}
+	var err error
+	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
+		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
+		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
+	})
+	if store.IsUnique(err) {
+		return conflict("%s is moving already", es)
+	}
+	if err != nil {
+		return err
+	}
+	if err := pathsHold(ctx, q, es); err != nil {
+		return err
+	}
+	if err := unchangedSince(ctx, q, es, p.svcs); err != nil {
+		return err
+	}
+	for _, s := range p.svcs {
+		if r, err := q.GetInFlightRelease(ctx, s.ss.svc.ID); err == nil {
+			return deployInProgress(s.ss, r)
+		}
+		var relID *int64
+		var port int64
+		if s.rel != nil {
+			relID = &s.rel.ID
+			if s.rel.HostPort > 0 {
+				if port, err = c.allocateHostPort(ctx, q, to.ID); err != nil {
+					return err
+				}
+			}
+		}
+		if err := q.AddEnvironmentMoveService(ctx, store.AddEnvironmentMoveServiceParams{
+			MoveID: p.m.ID, ServiceID: s.ss.svc.ID, ReleaseID: relID, Stateful: s.stateful(), HostPort: port,
+		}); err != nil {
+			return err
+		}
+	}
+	if o.drainID == nil {
+		return nil
+	}
+	return q.MoveServerDrainItem(ctx, store.MoveServerDrainItemParams{MoveID: &p.m.ID, ToServerID: to.ID, DrainID: *o.drainID, EnvironmentID: es.env.ID})
+}
+
+// awake is es, woken first when it sleeps: a move starts its services on
+// the target and copies what runs (ADR 0070). It doesn't sleep again until
+// the move ends (putToSleep's notMoving).
+func (c *Core) awake(ctx context.Context, es envScope, by string) (envScope, error) {
+	if es.env.AsleepAt == nil && !c.isAsleep(es.env.ID) {
+		return es, nil
+	}
+	if err := c.wake(ctx, es, by); err != nil {
+		return es, fmt.Errorf("wake %s before moving it: %w", es, err)
+	}
+	return c.envByID(ctx, es.env.ID)
+}
+
+// beginning keeps resumeMoves off the moves of envs until end, when their
+// own goroutine has them.
+func (c *Core) beginning(envs []envScope) (end func()) {
+	c.moves.mu.Lock()
+	defer c.moves.mu.Unlock()
+	c.moves.begun++
+	begun := c.moves.begun
+	for _, es := range envs {
+		c.moves.beginning[es.env.ID] = begun
+	}
+	return func() {
+		c.moves.mu.Lock()
+		defer c.moves.mu.Unlock()
+		for _, es := range envs {
+			if c.moves.beginning[es.env.ID] == begun {
+				delete(c.moves.beginning, es.env.ID)
+			}
+		}
+	}
+}
+
+func servicesOf(parts []movePart) (all []movingService) {
+	for _, p := range parts {
+		all = append(all, p.svcs...)
+	}
+	return all
 }
 
 func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release func(), err error) {
@@ -375,46 +448,6 @@ func unchangedSince(ctx context.Context, q *store.Queries, es envScope, svcs []m
 	return stillNamed(ctx, q, es)
 }
 
-func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Server) ([]movingService, node.Runtime, node.Runtime, error) {
-	if to.ID == from.ID {
-		return nil, nil, nil, invalid("%s is on server %s already", es, to.Name)
-	}
-	if err := mayMoveTo(ctx, c.store.Queries, es, to); err != nil {
-		return nil, nil, nil, err
-	}
-	src, dst := c.connected(from.ID), c.connected(to.ID)
-	for _, s := range []struct {
-		srv store.Server
-		rt  node.Runtime
-	}{{from, src}, {to, dst}} {
-		if s.rt == nil {
-			return nil, nil, nil, errf(apitypes.CodeServerOffline, "server %s is offline; a move needs both servers online from start to end", s.srv.Name)
-		}
-		if !s.srv.Local && c.nodes.State(s.srv.ID).Hello.Protocol < remote.MoveSyncProtocol {
-			return nil, nil, nil, invalid("server %s runs a dock too old to move environments without downtime; update the platform first (`dock update apply`)", s.srv.Name)
-		}
-	}
-	if _, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
-		return nil, nil, nil, conflict("%s is moving already; follow it with `dock env move %s --status`", es, es.env.Name)
-	} else if !store.IsNotFound(err) {
-		return nil, nil, nil, err
-	}
-	if err := pathsHold(ctx, c.store.Queries, es); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := c.pathsSupported(to.ID); err != nil {
-		rows, _, lerr := c.pathsOf(ctx, svcScope{envScope: es})
-		if lerr != nil {
-			return nil, nil, nil, lerr
-		}
-		if slices.ContainsFunc(rows, func(r store.ListProjectDomainPathsRow) bool { return r.EnvironmentID == es.env.ID }) {
-			return nil, nil, nil, invalid("server %s runs a dock too old for the paths of %s's domains; update the platform first (`dock update apply`)", to.Name, es)
-		}
-	}
-	svcs, err := c.moveServices(ctx, es)
-	return svcs, src, dst, err
-}
-
 // EnvironmentMoveStatus returns an environment's running or latest move;
 // not found if it never moved. Read scope.
 func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (apitypes.EnvironmentMove, error) {
@@ -436,52 +469,6 @@ func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (
 	return out, err
 }
 
-func withoutServers(m apitypes.EnvironmentMove) apitypes.EnvironmentMove {
-	m.From, m.To, m.Error, m.Notes = "", "", "", []string{}
-	m.Services = slices.Clone(m.Services)
-	for i := range m.Services {
-		m.Services[i].Error = ""
-	}
-	return m
-}
-
-func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, error) {
-	svcs, err := c.store.ListServices(ctx, es.env.ID)
-	if err != nil {
-		return nil, err
-	}
-	vols, err := c.store.ListEnvironmentVolumes(ctx, es.env.ID)
-	if err != nil {
-		return nil, err
-	}
-	var out []movingService
-	for _, s := range svcs {
-		if s.ArchivedAt != nil {
-			continue
-		}
-		ss := svcScope{es, s}
-		if r, err := c.store.GetInFlightRelease(ctx, s.ID); err == nil {
-			return nil, deployInProgress(ss, r)
-		}
-		if c.claims.Busy(s.ID) {
-			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", ss)
-		}
-		m := movingService{ss: ss}
-		if rel, err := c.store.GetActiveRelease(ctx, s.ID); err == nil {
-			m.rel = &rel
-		} else if !store.IsNotFound(err) {
-			return nil, err
-		}
-		for _, v := range vols {
-			if v.ServiceID == s.ID && !v.Pending {
-				m.vols = append(m.vols, v)
-			}
-		}
-		out = append(out, m)
-	}
-	return out, nil
-}
-
 func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
@@ -495,114 +482,56 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
 }
 
-func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService, overMemory bool) (int64, error) {
-	services := make([]int64, 0, len(svcs))
-	var vols []node.Mount
-	for _, s := range svcs {
-		services = append(services, s.ss.svc.ID)
-		for _, v := range s.vols {
-			vols = append(vols, node.Mount{Volume: v.DockerName, Path: "/volumes/" + v.DockerName, ReadOnly: true})
-		}
-		if s.rel == nil {
-			continue
-		}
-		if ok, err := c.imageReaches(ctx, s.rel, dst); err != nil {
-			return 0, c.nodeErr(to.ID, err)
-		} else if !ok {
-			return 0, invalid("%s's image %s was built on a server without the platform registry, so server %s can't get it; deploy %s with the registry set up, then move", s.ss, s.rel.ImageRef, to.Name, s.ss.svc.Name)
-		}
-	}
-	if !overMemory {
-		if err := c.checkMoveMemory(ctx, es, to, services); err != nil {
-			return 0, err
-		}
-	}
-	if n, err := c.store.CountEnvironmentCloudflareRecords(ctx, es.env.ID); err != nil {
-		return 0, err
-	} else if n > 0 {
-		t, err := c.store.GetCloudflareTunnelByServer(ctx, &to.ID)
-		if store.IsNotFound(err) || (err == nil && (t.Status != "ok" || t.TunnelID == "")) {
-			return 0, invalid("%s has domains Dock routes through Cloudflare, and server %s has no tunnel Dock runs; create one with `dock server tunnel create %s` first", es, to.Name, to.Name)
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-	if len(vols) == 0 {
-		return 0, nil
-	}
-	out, err := c.runToolJob(ctx, from.ID, src, node.JobSpec{
-		Name:   fmt.Sprintf("dock_p%d_e%d_move_size_%d", es.project.ID, es.env.ID, now().UnixNano()),
-		Labels: node.Labels{ControlPlane: c.install}, Script: moveSizeScript, Mounts: vols,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("measure the volumes on %s: %w", from.Name, err)
-	}
-	m := moveKiB.FindStringSubmatch(out)
-	if m == nil {
-		return 0, fmt.Errorf("measure the volumes on %s: no size%s", from.Name, jobrun.WithOutput(out))
-	}
-	need, _ := strconv.ParseInt(m[1], 10, 64)
-	need <<= 10
-	host, err := dst.HostStats(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("read server %s's disk: %w", to.Name, c.nodeErr(to.ID, err))
-	}
-	if len(host.Disks) > 0 {
-		d := host.Disks[0]
-		if free := int64(d.Total) - int64(d.Used); need > free-int64(d.Total)/10 {
-			return need, conflict("server %s has %s of disk free and %s's volumes take %s, of which a tenth of the disk stays free; free disk there first", to.Name, humanBytes(max(free, 0)), es, humanBytes(need))
-		}
-	}
-	return need, nil
-}
-
-func cmpOr(v, def int64) int64 {
-	if v > 0 {
-		return v
-	}
-	return def
-}
-
-func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Runtime) (bool, error) {
-	if rel.ImageDigest != "" && c.reg != nil || !strings.HasPrefix(rel.ImageRef, images.TagPrefix) {
-		return true, nil
-	}
-	return rt.HasImage(ctx, rel.ImageRef)
-}
-
-func (c *Core) startMove(id int64, release func()) {
+// startMoves drives moves that go together, in one goroutine, and ends each
+// one's release when it is done. One that is driven already stays with its
+// goroutine.
+func (c *Core) startMoves(all []int64, releases []func()) {
+	var ids []int64
 	c.moves.mu.Lock()
-	if held, ok := c.moves.driving[id]; ok {
-		if held == nil {
-			c.moves.mu.Unlock()
-			release()
-			return
+	var unneeded []func()
+	for i, id := range all {
+		held, ok := c.moves.driving[id]
+		if ok {
+			c.moves.again[id] = true
 		}
-		c.moves.driving[id] = func() { held(); release() }
-		c.moves.mu.Unlock()
+		switch {
+		case !ok:
+			c.moves.driving[id] = releases[i]
+			ids = append(ids, id)
+		case held == nil:
+			unneeded = append(unneeded, releases[i])
+		default:
+			c.moves.driving[id] = func() { held(); releases[i]() }
+		}
+	}
+	c.moves.mu.Unlock()
+	for _, release := range unneeded {
+		release()
+	}
+	if len(ids) == 0 {
 		return
 	}
-	c.moves.driving[id] = release
-	c.moves.mu.Unlock()
-	c.goCounted("moving an environment", func() {
+	c.goCounted("moving environments", func() {
+		left := false
 		defer func() {
-			c.releaseMoving(id)
-			c.moves.mu.Lock()
-			delete(c.moves.driving, id)
-			c.moves.mu.Unlock()
+			if !left {
+				c.leaveMoves(ids, true)
+			}
 		}()
 		// A move copies volumes and holds requests: no image scan runs
 		// next to it (ADR 0074).
 		c.scans.Busy()
 		defer c.scans.Done()
 
-		for wait := 5 * time.Second; ; wait = min(wait*2, 5*time.Minute) {
-			err := c.driveMove(c.ctx, id)
-			if err == nil || errors.Is(err, errMoveWaits) || c.ctx.Err() != nil {
-				return
+		for wait := 5 * c.moves.holdUnit; ; wait = min(wait*2, 5*time.Minute) {
+			err := c.driveMoves(c.ctx, ids)
+			if err == nil || onlyWaits(err) || c.ctx.Err() != nil {
+				if left = c.leaveMoves(ids, c.ctx.Err() != nil); left {
+					return
+				}
+				continue
 			}
-			c.log.Error("environment move; trying again", "move", id, "in", wait, "err", err)
+			c.log.Error("environment move; trying again", "moves", ids, "in", wait, "err", err)
 			select {
 			case <-time.After(wait):
 			case <-c.ctx.Done():
@@ -610,6 +539,29 @@ func (c *Core) startMove(id int64, release func()) {
 			}
 		}
 	})
+}
+
+// leaveMoves ends the driving of moves, unless one is to be looked at once
+// more and it isn't forced.
+func (c *Core) leaveMoves(ids []int64, force bool) bool {
+	c.moves.mu.Lock()
+	again := slices.ContainsFunc(ids, func(id int64) bool { return c.moves.again[id] })
+	var releases []func()
+	for _, id := range ids {
+		delete(c.moves.again, id)
+		if again && !force {
+			continue
+		}
+		if release := c.moves.driving[id]; release != nil {
+			releases = append(releases, release)
+		}
+		delete(c.moves.driving, id)
+	}
+	c.moves.mu.Unlock()
+	for _, release := range releases {
+		release()
+	}
+	return force || !again
 }
 
 func (c *Core) releaseMoving(id int64) {
@@ -636,6 +588,9 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 		c.log.Error("list moves to resume", "err", err)
 		return
 	}
+	// Those between the same servers may share a network: what one leaves
+	// on it keeps the other from removing it.
+	between := map[[2]int64][]int64{}
 	for _, m := range rows {
 		c.moves.mu.Lock()
 		_, beginning := c.moves.beginning[m.EnvironmentID]
@@ -650,7 +605,11 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 				continue
 			}
 		}
-		c.startMove(m.ID, func() {})
+		servers := [2]int64{m.FromServerID, m.ToServerID}
+		between[servers] = append(between[servers], m.ID)
+	}
+	for _, ids := range between {
+		c.startMoves(ids, slices.Repeat([]func(){func() {}}, len(ids)))
 	}
 	if restarted {
 		c.moves.mu.Lock()
@@ -663,50 +622,84 @@ func moveBeforeSwitch(s apitypes.MoveStep) bool {
 	return s != apitypes.MoveCleanup && s != apitypes.MoveDone
 }
 
-func (c *Core) driveMove(ctx context.Context, id int64) error {
-	m, err := c.store.GetEnvironmentMove(ctx, id)
+func (c *Core) driveMoves(ctx context.Context, ids []int64) error {
+	parts, err := c.openParts(ctx, ids)
 	if err != nil {
 		return err
 	}
-	if m.Status != string(apitypes.MoveRunning) && m.Status != string(apitypes.MoveRollingBack) {
-		return nil
+	forward := func(p movePart) bool {
+		return p.m.Status == string(apitypes.MoveRunning) && moveBeforeSwitch(apitypes.MoveStep(p.m.Step))
 	}
-	es, err := c.envByID(ctx, m.EnvironmentID)
-	if err != nil {
+	if len(parts) > 0 && !slices.ContainsFunc(parts, func(p movePart) bool { return !forward(p) }) {
+		if err := c.forwardMove(ctx, parts); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			msg := err.Error()
+			if errors.Is(err, errMoveWaits) {
+				msg = "a server went offline during the move: " + msg
+			}
+			if err := c.store.Tx(ctx, func(q *store.Queries) error {
+				for _, p := range parts {
+					if err := q.SetEnvironmentMoveStatus(ctx, store.SetEnvironmentMoveStatusParams{Status: string(apitypes.MoveRollingBack), Error: msg, ID: p.m.ID}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		if parts, err = c.openParts(ctx, ids); err != nil {
+			return err
+		}
+	}
+	databases, rest := databasesFirst(parts)
+	// A database on the target is in the networks of the rest: it goes first.
+	if err := errors.Join(
+		c.atOnce(ctx, databases, "bringing a shared database back", c.bringBack),
+		c.atOnce(ctx, rest, "bringing an environment back", c.bringBack),
+		c.atOnce(ctx, databases, "ending a shared database's move", c.endMove),
+	); err != nil {
 		return err
 	}
-	switch {
-	case m.Status == string(apitypes.MoveRollingBack):
-		return c.rollbackMove(ctx, es, m)
-	case !moveBeforeSwitch(apitypes.MoveStep(m.Step)):
-		return c.cleanupMove(ctx, es, m)
-	}
-	err = c.forwardMove(ctx, es, m)
-	if err == nil {
+	return c.atOnce(ctx, rest, "ending a move", c.endMove)
+}
 
-		if es, err = c.envByID(ctx, es.env.ID); err != nil {
-			return err
+// openParts are the moves of ids that haven't ended, databases that
+// projects share first.
+func (c *Core) openParts(ctx context.Context, ids []int64) (parts []movePart, err error) {
+	for _, id := range ids {
+		m, err := c.store.GetEnvironmentMove(ctx, id)
+		if err != nil {
+			return nil, err
 		}
-		if m, err = c.store.GetEnvironmentMove(ctx, m.ID); err != nil {
-			return err
+		if m.Status != string(apitypes.MoveRunning) && m.Status != string(apitypes.MoveRollingBack) {
+			continue
 		}
-		return c.cleanupMove(ctx, es, m)
+		es, err := c.envByID(ctx, m.EnvironmentID)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, movePart{es: es, m: m})
 	}
-	if ctx.Err() != nil {
-		return err
+	slices.SortFunc(parts, func(a, b movePart) int { return databaseFirst(a.es, b.es) })
+	return parts, nil
+}
+
+// endMove cleans up after a move, on the server that isn't the
+// environment's: the target of one that failed, once it is back.
+func (c *Core) endMove(ctx context.Context, p *movePart) error {
+	switch {
+	case p.m.Status == string(apitypes.MoveRollingBack):
+		if !p.back {
+			return nil
+		}
+		return c.rollbackMove(ctx, p)
+	case !moveBeforeSwitch(apitypes.MoveStep(p.m.Step)):
+		return c.cleanupMove(ctx, p.es, p.m)
 	}
-	msg := err.Error()
-	if errors.Is(err, errMoveWaits) {
-		msg = "a server went offline during the move: " + msg
-	}
-	if err := c.store.SetEnvironmentMoveStatus(ctx, store.SetEnvironmentMoveStatusParams{Status: string(apitypes.MoveRollingBack), Error: msg, ID: m.ID}); err != nil {
-		return err
-	}
-	if m, err = c.store.GetEnvironmentMove(ctx, m.ID); err != nil {
-		return err
-	}
-	c.publishMoveRow(ctx, es, m)
-	return c.rollbackMove(ctx, es, m)
+	return fmt.Errorf("the move of %s is still at %s", p.es, p.m.Step)
 }
 
 func (c *Core) envByID(ctx context.Context, id int64) (envScope, error) {
@@ -761,14 +754,16 @@ func (c *Core) moveRuntimes(m store.EnvironmentMove) (node.Runtime, node.Runtime
 	return src, dst, nil
 }
 
-func (c *Core) forwardMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
-	svcs, err := c.loadMoving(ctx, es, m.ID)
-	if err != nil {
-		return err
+func (c *Core) forwardMove(ctx context.Context, parts []movePart) (err error) {
+	for i := range parts {
+		p := &parts[i]
+		if p.svcs, err = c.loadMoving(ctx, p.es, p.m.ID); err != nil {
+			return err
+		}
 	}
 	steps := []struct {
 		step apitypes.MoveStep
-		run  func(context.Context, envScope, store.EnvironmentMove, []movingService) error
+		run  func(context.Context, []movePart) error
 	}{
 		{apitypes.MovePrepare, c.movePrepare},
 		{apitypes.MoveSync, c.moveSync},
@@ -777,17 +772,21 @@ func (c *Core) forwardMove(ctx context.Context, es envScope, m store.Environment
 		{apitypes.MoveStart, c.moveStart},
 		{apitypes.MoveSwitch, c.moveSwitch},
 	}
-	i := slices.IndexFunc(steps, func(s struct {
-		step apitypes.MoveStep
-		run  func(context.Context, envScope, store.EnvironmentMove, []movingService) error
-	}) bool {
-		return s.step == apitypes.MoveStep(m.Step)
-	})
-	for _, s := range steps[max(i, 0):] {
-		if err := c.moveStep(ctx, es, &m, s.step); err != nil {
-			return err
+	from := len(steps)
+	for _, p := range parts {
+		for i, s := range steps {
+			if s.step == apitypes.MoveStep(p.m.Step) {
+				from = min(from, i)
+			}
 		}
-		if err := s.run(ctx, es, m, svcs); err != nil {
+	}
+	for _, s := range steps[from%len(steps):] {
+		for i := range parts {
+			if err := c.moveStep(ctx, parts[i].es, &parts[i].m, s.step); err != nil {
+				return err
+			}
+		}
+		if err := s.run(ctx, parts); err != nil {
 			return err
 		}
 	}
@@ -819,7 +818,17 @@ func (c *Core) setMoveService(ctx context.Context, es envScope, m store.Environm
 	c.publishMoveRow(ctx, es, m)
 }
 
-func (c *Core) movePrepare(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
+func (c *Core) movePrepare(ctx context.Context, parts []movePart) error {
+	for i := range parts {
+		if err := parts[i].named(parts, c.preparePart(ctx, parts[i])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Core) preparePart(ctx context.Context, p movePart) error {
+	es, m, svcs := p.es, p.m, p.svcs
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
 		return err
@@ -855,42 +864,6 @@ func (c *Core) movePrepare(ctx context.Context, es envScope, m store.Environment
 	return c.jobrun.EnsureImage(ctx, to.ID, dst, c.cfg.Backup.ResticImage)
 }
 
-func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release, rt node.Runtime, srv store.Server) error {
-	ref := rel.ImageRef
-	if ok, err := rt.HasImage(ctx, ref); err != nil || ok {
-		return c.nodeErr(srv.ID, err)
-	}
-	from := ref
-	if rel.ImageDigest != "" && c.reg != nil {
-		from = c.images.RegistryRef(ref, rel.ImageDigest)
-		if ok, err := rt.HasImage(ctx, from); err != nil || ok {
-			return c.nodeErr(srv.ID, err)
-		}
-	}
-	var opts node.PullOptions
-	if repo, ok := c.images.InRegistry(from); ok {
-		if !images.PullAllowed(ss.project.ID, repo) {
-			return fmt.Errorf("image %s of %s belongs to another project", from, ss)
-		}
-		release, err := c.regUpkeep.Use(ctx)
-		if err != nil {
-			return fmt.Errorf("pull %s on %s for %s: waiting for the registry: %w", from, srv.Name, ss.svc.Name, err)
-		}
-		defer release()
-		opts = node.PullOptions{Token: c.reg.Token("server "+srv.Name, repo, false)}
-	} else {
-		login, _, err := c.registryLogin(ctx, ss.project.OrgID, from)
-		if err != nil {
-			return fmt.Errorf("pull %s on %s for %s: %w", from, srv.Name, ss.svc.Name, err)
-		}
-		opts = login
-	}
-	if _, err := rt.Pull(ctx, from, io.Discard, opts); err != nil {
-		return fmt.Errorf("pull %s on %s for %s: %w", from, srv.Name, ss.svc.Name, c.nodeErr(srv.ID, err))
-	}
-	return nil
-}
-
 // Live passes (ADR 0063): a service's volumes copy again and again while
 // it serves, each pass sending only what changed, until a pass is quick
 // (syncQuick), stops getting quicker, or syncMaxPasses ran. The last
@@ -900,7 +873,25 @@ const (
 	syncQuick     = 2 * time.Second
 )
 
-func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
+func (c *Core) moveSync(ctx context.Context, parts []movePart) error {
+	var predicted time.Duration
+	var slowest string
+	for i := range parts {
+		if err := parts[i].named(parts, c.syncPart(ctx, &parts[i], &predicted, &slowest)); err != nil {
+			return err
+		}
+	}
+	if budget := time.Duration(parts[0].m.MaxHoldS) * c.moves.holdUnit; predicted > budget/2 {
+		return fmt.Errorf("%s's data keeps changing faster than the copy catches up: the final copy would take about %s, and the hold may take at most %s; move at a quieter time, or allow a longer hold (--max-hold)",
+			slowest, predicted.Round(100*time.Millisecond), budget)
+	}
+	return nil
+}
+
+// syncPart is moveSync for one environment. It adds what the final copy
+// will take to predicted, and names the service that takes most of it.
+func (c *Core) syncPart(ctx context.Context, p *movePart, predicted *time.Duration, slowest *string) error {
+	es, m, svcs := p.es, p.m, p.svcs
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
 		return err
@@ -908,8 +899,6 @@ func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMov
 	if err := c.syncSnapshots(ctx, es, m, src, dst, svcs); err != nil {
 		return err
 	}
-	var predicted time.Duration
-	var slowest string
 	for i := range svcs {
 		s := &svcs[i]
 		if !s.stateful() {
@@ -944,15 +933,11 @@ func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMov
 			}
 			prev = took
 		}
-		if took > predicted/2 {
-			slowest = s.ss.svc.Name
+		if took > *predicted/2 {
+			*slowest = s.ss.svc.Name
 		}
-		predicted += took
+		*predicted += took
 		c.setMoveService(ctx, es, m, s, "synced", "", s.row.CopiedBytes, "")
-	}
-	if budget := time.Duration(m.MaxHoldS) * c.moves.holdUnit; predicted > budget/2 {
-		return fmt.Errorf("%s's data keeps changing faster than the copy catches up: the final copy would take about %s, and the hold may take at most %s; move at a quieter time, or allow a longer hold (--max-hold)",
-			slowest, predicted.Round(100*time.Millisecond), budget)
 	}
 	return nil
 }
@@ -1069,15 +1054,16 @@ var moveDrain = time.Second
 // stateless ones first so no request is in flight when the databases
 // stop. A service that got no fresh port has its own port listened on
 // once it stopped (holdPort).
-func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
-	if _, _, err := c.moveRuntimes(m); err != nil {
+func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
+	if _, _, err := c.moveRuntimes(parts[0].m); err != nil {
 		return err
 	}
 
 	deadline := time.Now().Add(moveRunsWait)
-	for c.runningRuns(svcs) > 0 {
+	for c.runningRuns(servicesOf(parts)) > 0 {
 		if time.Now().After(deadline) {
-			return fmt.Errorf("a command still runs in %s after %s; move once it ended", es, moveRunsWait)
+			i := slices.IndexFunc(parts, func(p movePart) bool { return c.runningRuns(p.svcs) > 0 })
+			return fmt.Errorf("a command still runs in %s after %s; move once it ended", parts[max(i, 0)].es, moveRunsWait)
 		}
 		select {
 		case <-time.After(time.Second):
@@ -1085,31 +1071,15 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 			return ctx.Err()
 		}
 	}
-	routed, err := c.routedServices(ctx, es)
-	if err != nil {
-		return err
-	}
 
-	fresh := map[int64]bool{}
-	for _, s := range svcs {
-		if !s.runs() || !routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
-			continue
+	fresh := false
+	for i := range parts {
+		if err := parts[i].named(parts, c.holdPart(ctx, &parts[i])); err != nil {
+			return err
 		}
-		if _, err := c.holdFreshPort(ctx, m.FromServerID, s.ss.svc.ID); err != nil {
-			c.log.Warn("hold a moving service on a fresh port; it waits on its own port once stopped", "move", m.ID, "service", s.ss.svc.ID, "err", err)
-			continue
-		}
-		fresh[s.ss.svc.ID] = true
+		fresh = fresh || len(parts[i].fresh) > 0
 	}
-	c.hold(svcs, true)
-	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
-		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
-	}
-	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID}); err != nil {
-		return err
-	}
-	if len(fresh) > 0 {
-
+	if fresh {
 		select {
 		case <-time.After(moveDrain):
 		case <-ctx.Done():
@@ -1117,24 +1087,57 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 		}
 	}
 
+	databases, rest := databasesFirst(parts)
+	if err := c.atOnce(ctx, rest, "stopping a moving environment", c.stopPart); err != nil {
+		return err
+	}
+	return c.atOnce(ctx, databases, "stopping a moving shared database", c.stopPart)
+}
+
+// holdPart starts the hold of an environment's requests.
+func (c *Core) holdPart(ctx context.Context, p *movePart) error {
+	m := p.m
+	var err error
+	if p.routed, err = c.routedServices(ctx, p.es); err != nil {
+		return err
+	}
+	p.fresh = map[int64]bool{}
+	for _, s := range p.svcs {
+		if !s.runs() || !p.routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
+			continue
+		}
+		if _, err := c.holdFreshPort(ctx, m.FromServerID, s.ss.svc.ID); err != nil {
+			c.log.Warn("hold a moving service on a fresh port; it waits on its own port once stopped", "move", m.ID, "service", s.ss.svc.ID, "err", err)
+			continue
+		}
+		p.fresh[s.ss.svc.ID] = true
+	}
+	c.hold(p.svcs, true)
+	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
+		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
+	}
+	return c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID})
+}
+
+func (c *Core) stopPart(ctx context.Context, p *movePart) error {
 	for _, stateful := range []bool{false, true} {
 		var wg sync.WaitGroup
-		errs := make([]error, len(svcs))
-		for i := range svcs {
-			s := &svcs[i]
+		errs := make([]error, len(p.svcs))
+		for i := range p.svcs {
+			s := &p.svcs[i]
 			if s.stateful() != stateful || !s.runs() {
 				continue
 			}
 			goErr(&wg, c.log, "stopping a moving service", &errs[i], func() error {
 				if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, keepData); err != nil {
-					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(m.FromServerID, err))
+					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(p.m.FromServerID, err))
 				}
 
-				if routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !fresh[s.ss.svc.ID] {
-					c.holdPort(ctx, m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
+				if p.routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !p.fresh[s.ss.svc.ID] {
+					c.holdPort(ctx, p.m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
 				}
 				c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
-				c.setMoveService(ctx, es, m, s, "stopped", "", s.row.CopiedBytes, "")
+				c.setMoveService(ctx, p.es, p.m, s, "stopped", "", s.row.CopiedBytes, "")
 				return nil
 			})
 		}
@@ -1146,7 +1149,12 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 	return nil
 }
 
-func (c *Core) moveCopy(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
+func (c *Core) moveCopy(ctx context.Context, parts []movePart) error {
+	return c.atOnce(ctx, parts, "copying a moving environment", c.copyPart)
+}
+
+func (c *Core) copyPart(ctx context.Context, p *movePart) error {
+	es, m, svcs := p.es, p.m, p.svcs
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
 		return err
@@ -1177,7 +1185,16 @@ func (c *Core) moveCopy(ctx context.Context, es envScope, m store.EnvironmentMov
 	return errors.Join(errs...)
 }
 
-func (c *Core) moveStart(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
+func (c *Core) moveStart(ctx context.Context, parts []movePart) error {
+	databases, rest := databasesFirst(parts)
+	if err := c.atOnce(ctx, databases, "starting a moved shared database", c.startPart); err != nil {
+		return err
+	}
+	return c.atOnce(ctx, rest, "starting a moved environment", c.startPart)
+}
+
+func (c *Core) startPart(ctx context.Context, p *movePart) error {
+	es, m, svcs := p.es, p.m, p.svcs
 	_, dst, err := c.moveRuntimes(m)
 	if err != nil {
 		return err
@@ -1222,6 +1239,11 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 		c.setMoveService(ctx, es, m, s, "failed", ctr.ID, s.row.CopiedBytes, err.Error())
 		return err
 	}
+	if es.project.Kind == string(apitypes.ProjectDatabase) {
+		if err := c.shared.Join(ctx, s.ss.public(), dst, ctr.ID); err != nil {
+			return fmt.Errorf("connect %s to its projects on the target: %w", s.ss.svc.Name, c.nodeErr(m.ToServerID, err))
+		}
+	}
 	c.setMoveService(ctx, es, m, s, "healthy", ctr.ID, s.row.CopiedBytes, "")
 	return nil
 }
@@ -1251,100 +1273,67 @@ func serviceIDs(svcs []movingService) []int64 {
 	return ids
 }
 
-func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
-	if _, _, err := c.moveRuntimes(m); err != nil {
+func (c *Core) moveSwitch(ctx context.Context, parts []movePart) (err error) {
+	from, to := parts[0].m.FromServerID, parts[0].m.ToServerID
+	if _, _, err := c.moveRuntimes(parts[0].m); err != nil {
 		return err
 	}
-
-	routed, err := c.routedServices(ctx, es)
-	if err != nil {
-		return err
+	for i := range parts {
+		if parts[i].routed, err = c.routedServices(ctx, parts[i].es); err != nil {
+			return err
+		}
 	}
 
-	holdPorts := c.holdPorts(m.FromServerID)
+	holdPorts := c.holdPorts(from)
 	var retargeted []string
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-
-		if err := q.ClearEnvironmentRetiredHostPorts(ctx, es.env.ID); err != nil {
-			return err
-		}
-		if err := switchServer(ctx, q, es.env.ID, m.ToServerID); err != nil {
-			return err
-		}
-		if err := q.DeleteEnvironmentForwardsOn(ctx, store.DeleteEnvironmentForwardsOnParams{ServerID: m.ToServerID, EnvironmentID: es.env.ID}); err != nil {
-			return err
-		}
-		for _, s := range svcs {
-			if s.rel == nil {
-				continue
+		retargeted = nil
+		for _, p := range parts {
+			records, err := switchPart(ctx, q, p, holdPorts)
+			if err != nil {
+				return p.named(parts, err)
 			}
-			if s.runs() && s.rel.HostPort > 0 && routed[s.ss.svc.ID] {
-				port := cmp.Or(holdPorts[s.ss.svc.ID], s.rel.HostPort)
-				if err := q.CreateServerForward(ctx, store.CreateServerForwardParams{
-					ServerID: m.FromServerID, HostPort: port, ServiceID: s.ss.svc.ID, MoveID: m.ID, CreatedAt: now(),
-				}); err != nil {
-					return err
-				}
-			}
-			if err := q.MoveReleaseServing(ctx, store.MoveReleaseServingParams{HostPort: s.row.HostPort, ContainerID: s.row.ContainerID, ID: s.rel.ID}); err != nil {
-				return err
-			}
+			retargeted = append(retargeted, records...)
 		}
-		if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
-			return err
-		}
-		// New ones of its kind follow it, but for a pin to another server.
-		pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind})
-		if err != nil && !store.IsNotFound(err) {
-			return err
-		}
-		if !pl.Pinned || pl.ServerID == m.FromServerID {
-			if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID}); err != nil {
-				return err
-			}
-		}
-		if retargeted, err = q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
-			return err
-		}
-		if err := q.RetryEnvironmentDNSRecords(ctx, store.RetryEnvironmentDNSRecordsParams{UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
-			return err
-		}
-		return q.SetEnvironmentMoveStep(ctx, store.SetEnvironmentMoveStepParams{Step: string(apitypes.MoveCleanup), ID: m.ID})
+		return nil
 	})
 	if err != nil {
 		return err
 	}
 
-	c.endPortHolds(m.FromServerID, serviceIDs(svcs), nil)
+	svcs := servicesOf(parts)
+	c.endPortHolds(from, serviceIDs(svcs), nil)
 
 	c.reloadSleep(ctx)
-	moved := es
-	moved.env.ServerID = m.ToServerID
-	rt := c.runtime(m.ToServerID)
+	rt := c.runtime(to)
 	for _, s := range svcs {
 		if s.runs() {
-			ss := svcScope{moved, s.ss.svc}
-
+			s.ss.env.ServerID = to
 			ct, err := rt.Inspect(ctx, s.row.ContainerID)
 			if err != nil {
 				ct = node.Container{}
 			}
-			c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
+			c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
+			if s.ss.project.Kind == string(apitypes.ProjectDatabase) {
+				c.shared.Replaced(s.ss.svc.ID)
+			}
 		}
 	}
 
-	if err := c.applyRoutes(ctx, m.ToServerID); err != nil {
-		c.log.Warn("apply routes after a move", "server", m.ToServerID, "err", err)
+	if err := c.applyRoutes(ctx, to); err != nil {
+		c.log.Warn("apply routes after a move", "server", to, "err", err)
 	}
-	c.ensureForwards(ctx, m.ToServerID)
-	c.ensureForwards(ctx, m.FromServerID)
+	c.ensureForwards(ctx, to)
+	c.ensureForwards(ctx, from)
 
-	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: new(now()), ID: m.ID}); err != nil {
-		c.log.Warn("record the end of a move's hold", "move", m.ID, "err", err)
+	for _, p := range parts {
+		if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: new(now()), ID: p.m.ID}); err != nil {
+			c.log.Warn("record the end of a move's hold", "move", p.m.ID, "err", err)
+		}
 	}
 	c.hold(svcs, false)
-	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
-		c.log.Warn("apply routes after a move", "server", m.FromServerID, "err", err)
+	if err := c.applyRoutes(ctx, from); err != nil {
+		c.log.Warn("apply routes after a move", "server", from, "err", err)
 	}
 	if len(retargeted) > 0 {
 		c.kickCloudflare()
@@ -1352,6 +1341,58 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	c.dnsConns.Kick()
 	c.kickDomains()
 	return nil
+}
+
+// switchPart points an environment at its new server. It answers with the
+// Cloudflare records that go there now.
+func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map[int64]int64) ([]string, error) {
+	es, m := p.es, p.m
+	if err := q.ClearEnvironmentRetiredHostPorts(ctx, es.env.ID); err != nil {
+		return nil, err
+	}
+	if err := switchServer(ctx, q, es.env.ID, m.ToServerID); err != nil {
+		return nil, err
+	}
+	if err := q.DeleteEnvironmentForwardsOn(ctx, store.DeleteEnvironmentForwardsOnParams{ServerID: m.ToServerID, EnvironmentID: es.env.ID}); err != nil {
+		return nil, err
+	}
+	for _, s := range p.svcs {
+		if s.rel == nil {
+			continue
+		}
+		if s.runs() && s.rel.HostPort > 0 && p.routed[s.ss.svc.ID] {
+			port := cmp.Or(holdPorts[s.ss.svc.ID], s.rel.HostPort)
+			if err := q.CreateServerForward(ctx, store.CreateServerForwardParams{
+				ServerID: m.FromServerID, HostPort: port, ServiceID: s.ss.svc.ID, MoveID: m.ID, CreatedAt: now(),
+			}); err != nil {
+				return nil, err
+			}
+		}
+		if err := q.MoveReleaseServing(ctx, store.MoveReleaseServingParams{HostPort: s.row.HostPort, ContainerID: s.row.ContainerID, ID: s.rel.ID}); err != nil {
+			return nil, err
+		}
+	}
+	if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
+		return nil, err
+	}
+	// New ones of its kind follow it, but for a pin to another server.
+	pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind})
+	if err != nil && !store.IsNotFound(err) {
+		return nil, err
+	}
+	if !pl.Pinned || pl.ServerID == m.FromServerID {
+		if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID}); err != nil {
+			return nil, err
+		}
+	}
+	retargeted, err := q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID})
+	if err != nil {
+		return nil, err
+	}
+	if err := q.RetryEnvironmentDNSRecords(ctx, store.RetryEnvironmentDNSRecordsParams{UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
+		return nil, err
+	}
+	return retargeted, q.SetEnvironmentMoveStep(ctx, store.SetEnvironmentMoveStepParams{Step: string(apitypes.MoveCleanup), ID: m.ID})
 }
 
 func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
@@ -1438,14 +1479,22 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	return nil
 }
 
-func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
-	if c.connected(m.FromServerID) == nil {
+// bringBack runs an environment whose move failed on its old server again,
+// and lets its requests through. Moves that switched have nothing to do.
+func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
+	es, m := p.es, p.m
+	if m.Status != string(apitypes.MoveRollingBack) {
+		return nil
+	}
+	c.publishMoveRow(ctx, es, m)
+	src := c.connected(m.FromServerID)
+	if src == nil {
 		return errMoveWaits
 	}
-	svcs, err := c.loadMoving(ctx, es, m.ID)
-	if err != nil {
+	if p.svcs, err = c.loadMoving(ctx, es, m.ID); err != nil {
 		return err
 	}
+	svcs := p.svcs
 
 	ids := serviceIDs(svcs)
 	own := map[int64]int64{}
@@ -1462,6 +1511,8 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 		}
 		if err := c.ensureRunning(ctx, s.ss, *s.rel); err != nil {
 			errs = append(errs, fmt.Errorf("start %s again on the source: %w", s.ss.svc.Name, err))
+		} else if p.shared() {
+			c.readyAgain(ctx, s, src)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -1473,6 +1524,12 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 		c.log.Warn("end a rolled back move's hold", "move", m.ID, "err", err)
 	}
 	c.endPortHolds(m.FromServerID, ids, func(int64, int64) bool { return true })
+	p.back = true
+	return nil
+}
+
+func (c *Core) rollbackMove(ctx context.Context, p *movePart) (err error) {
+	es, m, svcs := p.es, p.m, p.svcs
 	dst := c.connected(m.ToServerID)
 	if dst == nil {
 		return errMoveWaits
@@ -1512,61 +1569,4 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 		fmt.Sprintf("moving to another server failed during %s and was rolled back; the environment stays where it was", m.Step))
 	c.publishMoveRow(ctx, es, m)
 	return nil
-}
-
-func (c *Core) toMove(ctx context.Context, es envScope, m store.EnvironmentMove) (apitypes.EnvironmentMove, error) {
-	names, err := c.serverNames(ctx)
-	if err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
-	if err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	svcs, err := c.store.ListServices(ctx, es.env.ID)
-	if err != nil {
-		return apitypes.EnvironmentMove{}, err
-	}
-	svcNames := map[int64]string{}
-	for _, s := range svcs {
-		svcNames[s.ID] = s.Name
-	}
-	out := apitypes.EnvironmentMove{
-		ID: m.ID, Project: es.project.Name, Environment: es.env.Name, From: names[m.FromServerID], To: names[m.ToServerID],
-		MaxHold: int(m.MaxHoldS), Drain: derefOr(m.DrainID),
-		Status: apitypes.MoveStatus(m.Status), Step: apitypes.MoveStep(m.Step), Services: []apitypes.MoveService{},
-		DowntimeFrom: m.DowntimeFrom, DowntimeTo: m.DowntimeTo, Error: m.Error, Notes: []string{},
-		CreatedBy: m.CreatedBy, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt,
-	}
-	if m.Notes != "" {
-		out.Notes = strings.Split(m.Notes, "\n")
-	}
-	for _, r := range rows {
-		out.Services = append(out.Services, apitypes.MoveService{
-			Service: svcNames[r.ServiceID], Stateful: r.Stateful, Status: r.Status, CopiedBytes: r.CopiedBytes, Error: r.Error,
-			Passes: int(r.Passes), LastPassMS: r.LastPassMs,
-		})
-	}
-	return out, nil
-}
-
-func (c *Core) publishMoveRow(ctx context.Context, es envScope, m store.EnvironmentMove) {
-	out, err := c.toMove(ctx, es, m)
-	if err != nil {
-		c.log.Warn("publish a move", "move", m.ID, "err", err)
-		return
-	}
-	c.publishMove(es, out)
-}
-
-func (c *Core) publishMove(es envScope, m apitypes.EnvironmentMove) {
-	if m.Drain != 0 {
-		defer c.publishMoveDrain(c.ctx, m.Drain)
-	}
-	shown := withoutServers(m)
-	for _, e := range []busEvent{{serverStats: true, ev: apitypes.Event{Move: &m}}, {noServers: true, ev: apitypes.Event{Move: &shown}}} {
-		e.orgID, e.projectID, e.envID = es.project.OrgID, es.project.ID, es.env.ID
-		e.ev.Type, e.ev.Project, e.ev.Environment = apitypes.EventEnvironmentMove, es.project.Name, es.env.Name
-		c.bus.publish(e)
-	}
 }

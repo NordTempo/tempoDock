@@ -4043,6 +4043,10 @@
     "to": {
      "type": "string"
     },
+    "together": {
+     "type": "bool",
+     "bare": "true"
+    },
     "yes": {
      "short": "y",
      "type": "bool",
@@ -4052,6 +4056,7 @@
    "examples": [
     "dock env move staging --to homelab",
     "dock env move production --to hetzner-2 --yes --detach",
+    "dock env move staging -p docs --to homelab --together",
     "dock env move production --status"
    ]
   },
@@ -4453,6 +4458,10 @@
     "to": {
      "type": "string"
     },
+    "together": {
+     "type": "bool",
+     "bare": "true"
+    },
     "yes": {
      "short": "y",
      "type": "bool",
@@ -4462,6 +4471,7 @@
    "examples": [
     "dock env move staging --to homelab",
     "dock env move production --to hetzner-2 --yes --detach",
+    "dock env move staging -p docs --to homelab --together",
     "dock env move production --status"
    ]
   },

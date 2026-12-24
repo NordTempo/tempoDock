@@ -46,6 +46,9 @@ type MoveEnvironmentRequest struct {
 	// OverMemory moves the environment even when less than a fifth of the
 	// target's memory would stay free.
 	OverMemory bool `json:"over_memory,omitempty"`
+	// Together moves the environments along that share a database with it.
+	// Without it such a move is refused, naming them (CodeMovesTogether).
+	Together bool `json:"together,omitempty"`
 }
 
 // DefaultMaxHold is a move's hold budget when the request sets none, in

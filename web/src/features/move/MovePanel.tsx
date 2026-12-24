@@ -14,6 +14,7 @@ import {
   heldFor,
   type MoveStep,
   moveRunning,
+  movesTogether,
   useMove,
   useMoveEnvironment,
 } from "./data";
@@ -96,7 +97,10 @@ function ServerRow({
   const move = useMoveEnvironment();
   const [to, setTo] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const cli = `dock env move ${env.environment} --to ${to || "<server>"}`;
+  // Why others have to move along, once Dock said so.
+  const [along, setAlong] = useState("");
+  const together = along !== "";
+  const cli = `dock env move ${env.environment} --to ${to || "<server>"}${together ? " --together" : ""}`;
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
@@ -128,6 +132,7 @@ function ServerRow({
               onChange={(e) => {
                 setTo(e.target.value);
                 setConfirming(false);
+                setAlong("");
               }}
               className="field py-[3px]"
             >
@@ -156,23 +161,28 @@ function ServerRow({
       </div>
       {confirming && to && (
         <Confirm
-          action={`Move to ${to}`}
+          action={together ? `Move all to ${to}` : `Move to ${to}`}
           cli={cli}
           pending={move.isPending}
-          error={move.error}
+          error={movesTogether(move.error) ? null : move.error}
           onConfirm={() =>
             move.mutate(
-              { env, to },
+              { env, to, together },
               {
+                onError: (err) => {
+                  if (movesTogether(err)) setAlong(err.message);
+                },
                 onSuccess: () => {
                   setConfirming(false);
                   setTo("");
+                  setAlong("");
                 },
               },
             )
           }
           onCancel={() => {
             setConfirming(false);
+            setAlong("");
             move.reset();
           }}
         >
@@ -182,6 +192,12 @@ function ServerRow({
           then requests wait a few seconds while it switches. Domains not routed
           through Cloudflare need their DNS changed after; the old server
           forwards them meanwhile.
+          {together && (
+            <p className="mt-2 text-warn">
+              {along}. All of them wait while they switch, and all stay if one
+              fails.
+            </p>
+          )}
         </Confirm>
       )}
     </>

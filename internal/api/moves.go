@@ -21,6 +21,7 @@ func registerMoves(s *Server, a huma.API) {
 			"Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. " +
 			"A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. " +
 			"over_memory skips the memory check, which keeps a fifth of the target's memory free, counting the most each service used in the past week, or its limit until it is a week old. " +
+			"Environments that share a database move together, or not at all: without together such a move is refused with the code moves_together and names them. The answer is this environment's move; each of the others has its own. " +
 			"Operators only, and the environment's lock applies.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath

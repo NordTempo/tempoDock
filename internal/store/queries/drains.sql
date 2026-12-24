@@ -39,8 +39,8 @@ UPDATE server_drain_items SET status = ?, move_id = ?, error = ? WHERE drain_id 
 -- name: DeleteServerDrainItem :exec
 DELETE FROM server_drain_items WHERE drain_id = +? AND environment_id = +?;
 
--- name: SetServerDrainItemTarget :exec
-UPDATE server_drain_items SET to_server_id = ? WHERE drain_id = +? AND environment_id = +?;
+-- name: MoveServerDrainItem :exec
+UPDATE server_drain_items SET status = 'moving', error = '', move_id = ?, to_server_id = ? WHERE drain_id = +? AND environment_id = +?;
 
 -- name: CreateServerForward :exec
 INSERT INTO server_forwards (server_id, host_port, service_id, move_id, created_at) VALUES (?, ?, ?, ?, ?);
