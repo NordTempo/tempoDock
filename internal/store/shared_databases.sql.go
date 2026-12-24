@@ -819,12 +819,18 @@ func (q *Queries) StartDatabaseMove(ctx context.Context, arg StartDatabaseMovePa
 }
 
 const switchDatabaseMove = `-- name: SwitchDatabaseMove :one
-UPDATE database_moves SET switched_after = (SELECT coalesce(max(id), 0) FROM releases) WHERE connection_id = +?
+UPDATE database_moves SET switched_after = (
+    SELECT coalesce(max(releases.id), 0) FROM releases
+    JOIN services ON services.id = releases.service_id
+    JOIN database_connections ON database_connections.environment_id = services.environment_id
+    WHERE database_connections.id = database_moves.connection_id
+) WHERE connection_id = +?
 RETURNING switched_after
 `
 
 // Says that the services switch from now on, and answers with the newest
-// release from before.
+// release of the environment from before. (An id of another project's could
+// be given out again once that is deleted.)
 func (q *Queries) SwitchDatabaseMove(ctx context.Context, connectionID int64) (*int64, error) {
 	row := q.db.QueryRowContext(ctx, switchDatabaseMove, connectionID)
 	var switched_after *int64

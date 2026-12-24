@@ -604,6 +604,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, err
 	}
 	params.SecurityHeaders = cfg.SecurityHeaders
+	if err := notStillCopied(ctx, q, ss, cfg.Env); err != nil {
+		return ss, rel, err
+	}
 
 	if params.Config, err = c.sealConfig(cfg, params.ServiceID, params.Number); err != nil {
 		return ss, rel, err

@@ -123,8 +123,14 @@ INSERT INTO database_moves (connection_id, service_id, moves_out) VALUES (?, ?, 
 
 -- name: SwitchDatabaseMove :one
 -- Says that the services switch from now on, and answers with the newest
--- release from before.
-UPDATE database_moves SET switched_after = (SELECT coalesce(max(id), 0) FROM releases) WHERE connection_id = +?
+-- release of the environment from before. (An id of another project's could
+-- be given out again once that is deleted.)
+UPDATE database_moves SET switched_after = (
+    SELECT coalesce(max(releases.id), 0) FROM releases
+    JOIN services ON services.id = releases.service_id
+    JOIN database_connections ON database_connections.environment_id = services.environment_id
+    WHERE database_connections.id = database_moves.connection_id
+) WHERE connection_id = +?
 RETURNING switched_after;
 
 -- name: EndDatabaseMove :exec

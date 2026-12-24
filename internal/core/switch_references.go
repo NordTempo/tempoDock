@@ -444,7 +444,7 @@ func (c *Core) moveData(ctx context.Context, a Actor, es envScope, move store.Da
 		}
 	}()
 	stays := func(err error) error { return fmt.Errorf("%s stays on %s: %w", es, from.name, err) }
-	// Nothing goes back to an older release from here on (Rollback).
+	// No release can start with it from here on (notStillCopied).
 	if on, err := c.runningOn(ctx, es, to); err != nil {
 		return nil, moveUntried, stays(err)
 	} else if len(on) > 0 {
@@ -649,6 +649,37 @@ func (c *Core) notMovingData(ctx context.Context, es envScope) error {
 	return nil
 }
 
+// notStillCopied refuses a release of ss with variables env that reach the
+// database a move is copying to: what it writes there would be replaced, or
+// go when the copy fails.
+func notStillCopied(ctx context.Context, q *store.Queries, ss svcScope, env map[string]string) error {
+	moves, err := q.ListDatabaseMoves(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range moves {
+		conn := m.DatabaseConnection
+		if conn.EnvironmentID != ss.env.ID || m.DatabaseMove.SwitchedAfter != nil {
+			continue
+		}
+		to := dataPlace{name: conn.Name, login: data.Credentials{User: conn.Login}}
+		if m.DatabaseMove.MovesOut {
+			own, err := q.GetService(ctx, m.DatabaseMove.ServiceID)
+			if err != nil {
+				return err
+			}
+			if own.ID == ss.svc.ID {
+				continue
+			}
+			to = dataPlace{name: own.Name, host: own.Name}
+		}
+		if to.reachedBy(env) {
+			return conflict("%s would use %s, which data is still being copied to; deploy it again when that is done", ss, to.name)
+		}
+	}
+	return nil
+}
+
 // runningOn are es's services whose active release reaches p. It fails
 // while one deploys.
 func (c *Core) runningOn(ctx context.Context, es envScope, p dataPlace) ([]string, error) {
@@ -690,14 +721,18 @@ func (c *Core) reaches(rel store.Release, p dataPlace) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	vars := make([]links.Variable, 0, len(cfg.Env))
-	for k, v := range cfg.Env {
+	return p.reachedBy(cfg.Env), nil
+}
+
+func (p dataPlace) reachedBy(env map[string]string) bool {
+	vars := make([]links.Variable, 0, len(env))
+	for k, v := range env {
 		if p.login.User != "" && strings.Contains(v, p.login.User) {
-			return true, nil
+			return true
 		}
 		vars = append(vars, links.Variable{Key: k, Value: v})
 	}
-	return p.login.User == "" && len(links.Find(map[string]string{p.host: p.name}, vars)) > 0, nil
+	return p.login.User == "" && len(links.Find(map[string]string{p.host: p.name}, vars)) > 0
 }
 
 // ranOn are es's services that went live on p with a release after since,

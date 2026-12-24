@@ -308,6 +308,32 @@ func TestMoveADatabaseOutThatFails(t *testing.T) {
 	h.itsOwn(db)
 }
 
+// Until all of it is there, nothing starts with the database that data is
+// copied to: what it writes would be lost.
+func TestNothingUsesADatabaseStillCopiedTo(t *testing.T) {
+	h := newSharedHarness(t)
+	web, _ := h.movable()
+	early := func(name string) func() {
+		return func() {
+			_, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"DATABASE_URL": "${{" + name + ".DATABASE_URL}}"}, Apply: true})
+			if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "still being copied to") {
+				t.Errorf("web uses %s before its data is there: %v", name, err)
+			}
+			if _, err := h.c.DiscardChanges(h.ctx, testSystem, web.Env(), apitypes.DiscardChangesRequest{}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	h.moves(early("main"))
+	if _, err := h.moveIn("db"); err != nil {
+		t.Fatal(err)
+	}
+	h.moves(early("db"))
+	if _, err := h.c.DisconnectDatabase(h.ctx, testSystem, "main", web.Env(), "", "db"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // What a service wrote to the new database counts, though a deploy put it
 // back on the old one before the move ended.
 func TestMoveRemembersWhoWroteToTheNewDatabase(t *testing.T) {
@@ -326,6 +352,19 @@ func TestMoveRemembersWhoWroteToTheNewDatabase(t *testing.T) {
 		h.set(ref.Env(), name, map[string]string{"NAME": name}, false)
 		h.deploy(ref, "app:1")
 		h.waitStatus(ref, 1, apitypes.ReleaseActive)
+	}
+	// The newest releases are another project's, which goes in between.
+	blog := h.app("blog")
+	for n := int64(2); n <= 4; n++ {
+		h.deploy(blog, "app:1")
+		h.waitStatus(blog, n, apitypes.ReleaseActive)
+	}
+	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "blog"); err != nil {
+		t.Fatal(err)
+	}
+	h.engine.readOnly = func() (data.Rest, error) {
+		_, err := h.c.DeleteProject(h.ctx, testSystem, "blog", apitypes.DeleteProjectRequest{Confirm: "blog"})
+		return data.Rest{}, err
 	}
 	h.moves(nil)
 	hold := make(chan struct{})
