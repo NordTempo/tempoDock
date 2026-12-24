@@ -64,7 +64,7 @@ func (s *seeder) stress() {
 	s.call(http.MethodPut, path+"/analytics", nil, nil)
 	s.call(http.MethodPost, path+"/uptime-checks", apitypes.AddUptimeCheckRequest{URL: "https://" + stressHost + "/internal/health/dependencies/payment-gateway?verbose=true&timeout=10", IntervalSeconds: 60}, nil)
 	s.call(http.MethodPost, path+"/volumes", apitypes.AddVolumeRequest{Name: "undelivered-webhook-dead-letters", MountPath: "/var/lib/payment-gateway/webhooks/undelivered/dead-letters", Apply: true}, nil)
-	s.call(http.MethodPut, path+"/jobs/reconcile-undelivered-payments", apitypes.SetJobRequest{Command: "node --enable-source-maps dist/jobs/reconcile-undelivered-payments.js --since 7d --batch 500", Schedule: "*/15 6-22 * * 1-5", Timezone: "America/Argentina/ComodRivadavia"}, nil)
+	s.call(http.MethodPut, path+"/jobs/reconcile-undelivered-payments", apitypes.SetJobRequest{Command: "node --enable-source-maps dist/jobs/reconcile-undelivered-payments.js --since 7d --batch 500", Schedule: "*/15 6-22 * * 1-5", Timezone: "America/Argentina/Buenos_Aires"}, nil)
 	s.call(http.MethodPost, path+"/jobs/reconcile-undelivered-payments/runs", nil, nil)
 
 	s.call(http.MethodPut, "/org/registry-credentials/"+registry, apitypes.SetRegistryCredentialRequest{Username: email("payment-gateway-robot"), Password: rand.Text()}, nil)

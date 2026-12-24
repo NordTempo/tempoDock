@@ -27,6 +27,10 @@ func shopPaths(t *testing.T) (h *harness, web, api ServiceRef) {
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: pathHost}); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the domain to be checked", func() bool {
+		doms, err := h.c.ListDomains(h.ctx, testSystem, web)
+		return err == nil && len(doms) == 1 && doms[0].Status == apitypes.DomainActive
+	})
 	return h, web, api
 }
 

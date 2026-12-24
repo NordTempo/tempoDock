@@ -389,18 +389,23 @@ function DnsSteps({
             <thead>
               <tr>
                 <th>Type</th>
-                <th>Name</th>
-                <th>Value</th>
+                <th>
+                  Name<span className="sm:hidden"> and value</span>
+                </th>
+                <th className="max-sm:hidden">Value</th>
               </tr>
             </thead>
             <tbody>
               {records.map((r) => (
                 <tr key={`${r.type} ${r.value}`}>
                   <td>{r.type}</td>
-                  <td>
+                  <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
                     {r.name} <CopyButton text={r.name} />
+                    <span className="mt-1.5 block sm:hidden">
+                      {r.value} <CopyButton text={r.value} />
+                    </span>
                   </td>
-                  <td className="w-full">
+                  <td className="w-full max-sm:hidden">
                     {r.value} <CopyButton text={r.value} />
                   </td>
                 </tr>
