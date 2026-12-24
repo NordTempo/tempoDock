@@ -183,6 +183,12 @@ func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []anal
 		dur := total / 3
 		client := base(service, next(), serverID, t, dur)
 		client.Kind, client.Name, client.Kept = analytics.SpanClient, "POST other", kept
+		client.Host, client.HostPath = fmt.Sprintf("api%d.example", route%20), fmt.Sprintf("/v1/items/%d", r.IntN(1e6))
+		client.Method, client.HTTPStatus = "POST", 200
+		client.Attrs = []byte(fmt.Sprintf(`{"url.full":"https://%s%s","http.request.method":"POST"}`, client.Host, client.HostPath))
+		if failed {
+			client.HTTPStatus, client.Status = 429, analytics.StatusError
+		}
 		inner := base(other, next(), client.ID, t.Add(100*time.Microsecond), dur-200*time.Microsecond)
 		inner.Kind, inner.Entry, inner.Name, inner.Method, inner.Route, inner.HTTPStatus, inner.Kept = analytics.SpanServer, true, "POST /internal", "POST", "/internal", 200, kept
 		db := base(other, next(), inner.ID, t.Add(300*time.Microsecond), dur/2)
@@ -222,6 +228,7 @@ type TraceOptions struct {
 const (
 	CaseServiceList   = "service list"
 	CaseServiceFilter = "service list, filtered"
+	CaseHostCalls     = "calls to a host"
 	CaseOrgList       = "org list, filtered"
 	CaseTraceAt       = "trace, with its time"
 	CaseTraceAnywhere = "trace, without a time"
@@ -234,7 +241,7 @@ const (
 
 // RunTraces times the trace views on a store SeedSpans filled: the busy
 // service's list (newest and slowest) over an hour, a day and a week,
-// filtered by route, by errors and by release, the org's list of errors
+// filtered by route, by errors and by release, its calls to one host, the org's list of errors
 // over every service, and opening traces from the list with and without
 // their time.
 func RunTraces(ctx context.Context, q TraceQuerier, opts TraceOptions) ([]TraceCase, error) {
@@ -294,6 +301,13 @@ func RunTraces(ctx context.Context, q TraceQuerier, opts TraceOptions) ([]TraceC
 			q1 := base
 			f(&q1)
 			if err := time1(CaseServiceFilter, rg.name, func() error { _, err := q.Traces(ctx, q1); return err }); err != nil {
+				return out, err
+			}
+		}
+		for _, refused := range []bool{false, true} {
+			q1 := base
+			q1.Host, q1.Refused = "api1.example", refused
+			if err := time1(CaseHostCalls, rg.name, func() error { _, err := q.Traces(ctx, q1); return err }); err != nil {
 				return out, err
 			}
 		}

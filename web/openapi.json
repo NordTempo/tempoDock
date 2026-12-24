@@ -75850,6 +75850,26 @@
             }
           },
           {
+            "description": "The calls the service made to this site, as its outgoing requests name it, instead of the traces that entered it; route is then the path asked for",
+            "explode": false,
+            "in": "query",
+            "name": "host",
+            "schema": {
+              "description": "The calls the service made to this site, as its outgoing requests name it, instead of the traces that entered it; route is then the path asked for",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With host: only calls answered 403 or 429",
+            "explode": false,
+            "in": "query",
+            "name": "refused",
+            "schema": {
+              "description": "With host: only calls answered 403 or 429",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Only traces at least this long",
             "explode": false,
             "in": "query",

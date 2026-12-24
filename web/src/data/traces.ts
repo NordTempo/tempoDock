@@ -23,6 +23,11 @@ export type TraceFilter = {
   route?: string;
   /** One release, by number. */
   release?: number;
+  /** The calls the service made to this site, instead of what entered it. */
+  host?: string;
+  /** With host: only those answered 403 or 429. */
+  refused?: boolean;
+  limit?: number;
 };
 
 export const traceKeys = {
@@ -67,6 +72,9 @@ export const tracesQuery = (ref: ServiceRef, f: TraceFilter) =>
                 slowest: f.slowest || undefined,
                 route: f.route || undefined,
                 release: f.release || undefined,
+                host: f.host,
+                refused: f.refused || undefined,
+                limit: f.limit,
               },
             },
           },

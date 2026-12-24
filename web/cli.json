@@ -8765,6 +8765,9 @@
      "type": "bool",
      "bare": "true"
     },
+    "host": {
+     "type": "string"
+    },
     "limit": {
      "type": "int"
     },
@@ -8782,6 +8785,10 @@
       "24h",
       "7d"
      ]
+    },
+    "refused": {
+     "type": "bool",
+     "bare": "true"
     },
     "release": {
      "type": "int64"
@@ -8807,6 +8814,7 @@
    "examples": [
     "dock traces --slowest --since-release 42",
     "dock traces --errors --route /orders",
+    "dock traces --host api.example.com --refused",
     "dock traces show 4f2a9c1e0000000000000000000000ab"
    ]
   },

@@ -23,6 +23,7 @@ they started to refuse it.
 | Storage | `outgoing_stats` per host: five-minute points for 24 hours, hours for 30 days. `outgoing_answers` and `outgoing_paths` per hour. `outgoing_traced`: since when a service sends traces, to tell "calls nobody" from "can't see" |
 | Who may count | As spans: the token's service must run on the server that sent the counts, and its release be the service's (`releaseSenders`) |
 | Transport | `drain-outgoing`, protocol 48, on the minute tick beside `drain-traffic` |
+| Calls to a host | Client spans keep `host` and `host_path`, the path as counted; `dock traces --host` lists them |
 | Reading | `GET …/services/{service}/outgoing`, `dock outgoing` |
 
 Not taken:
@@ -49,4 +50,7 @@ Not taken:
   are lost, as incoming traffic's are.
 - Past 200 hosts, calls to the environment's own domains are among the
   "other hosts": the server doesn't know which those are.
+- If an update fails after the new trace store added those columns, the
+  store before it can't write to the day's table: spans wait in the spool
+  until the update succeeds.
 - Requests in flight when an app is killed are lost with its last batch.

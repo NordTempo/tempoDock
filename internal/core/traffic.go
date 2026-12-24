@@ -430,6 +430,18 @@ func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSampl
 	})
 }
 
+func (c *Core) outgoingMasks(ctx context.Context, a Actor, ss svcScope) (path, host func(string) string, err error) {
+	if a.revealsIn(ss.envScope) {
+		return nil, nil, nil
+	}
+	values, err := c.keptValues(ctx, ss.svc.ID, now())
+	if err != nil {
+		return nil, nil, err
+	}
+	red := redact.New(values)
+	return func(path string) string { path, _ = red.Line(path); return path }, hostMask(values), nil
+}
+
 // OutgoingQuery is what ServiceOutgoing reads: TrafficQuery's range and
 // part of it, and optionally one host.
 type OutgoingQuery struct {
@@ -453,14 +465,8 @@ func (c *Core) ServiceOutgoing(ctx context.Context, a Actor, ref ServiceRef, q O
 		return none, err
 	}
 	read := outgoing.Query{Range: q.Range, Since: q.Since, Until: q.Until, Host: q.Host}
-	if !a.revealsIn(ss.envScope) {
-		values, err := c.keptValues(ctx, ss.svc.ID, time.Now())
-		if err != nil {
-			return none, err
-		}
-		paths := redact.New(values)
-		read.Mask = func(path string) string { path, _ = paths.Line(path); return path }
-		read.MaskHost = hostMask(values)
+	if read.Mask, read.MaskHost, err = c.outgoingMasks(ctx, a, ss); err != nil {
+		return none, err
 	}
 	out, err := c.outgoing.Read(ctx, ss.svc.ID, read)
 	if err != nil {

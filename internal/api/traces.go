@@ -21,6 +21,8 @@ type TracesQuery struct {
 	Method       string              `query:"method" doc:"Only this HTTP method"`
 	Route        string              `query:"route" doc:"Only this route, as the app names it (http.route), e.g. /orders/{id}"`
 	Errors       bool                `query:"errors" doc:"Only traces whose entry span failed: an error status or a 5xx"`
+	Host         string              `query:"host" doc:"The calls the service made to this site, as its outgoing requests name it, instead of the traces that entered it; route is then the path asked for"`
+	Refused      bool                `query:"refused" doc:"With host: only calls answered 403 or 429"`
 	SlowerThanMS int64               `query:"slower_than_ms" doc:"Only traces at least this long"`
 	Slowest      bool                `query:"slowest" doc:"Slowest first instead of newest first"`
 	Limit        int                 `query:"limit" minimum:"0" maximum:"200" doc:"At most this many (0: 50)"`
@@ -40,7 +42,7 @@ func registerTraces(s *Server, a huma.API) {
 		q := in.TracesQuery
 		return reply(s.core.ListTraces(ctx, actor, in.ref(), core.TraceFilter{
 			Range: q.Range, Since: q.Since, Until: q.Until, Release: q.Release, SinceRelease: q.SinceRelease, Method: q.Method, Route: q.Route,
-			Errors: q.Errors, SlowerThan: time.Duration(q.SlowerThanMS) * time.Millisecond, Slowest: q.Slowest, Limit: q.Limit,
+			Host: q.Host, Refused: q.Refused, Errors: q.Errors, SlowerThan: time.Duration(q.SlowerThanMS) * time.Millisecond, Slowest: q.Slowest, Limit: q.Limit,
 		}))
 	})
 	authed(s, a, huma.Operation{

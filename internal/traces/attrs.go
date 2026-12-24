@@ -32,7 +32,7 @@ var longValues = map[string]bool{
 }
 
 var urlValues = map[string]bool{
-	"url.full": true, "http.url": true, "url.original": true, "url.query": true, "http.target": true,
+	"url.full": true, "http.url": true, "url.original": true, "url.path": true, "url.query": true, "http.target": true,
 }
 
 var queryParts = map[string]bool{"url.query": true, "url.fragment": true}

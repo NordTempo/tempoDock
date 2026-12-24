@@ -115,7 +115,9 @@ CREATE TABLE IF NOT EXISTS %s (
     error_fp    VARCHAR NOT NULL,
     kept        UTINYINT NOT NULL,
     attrs       VARCHAR NOT NULL,
-    events      VARCHAR NOT NULL
+    events      VARCHAR NOT NULL,
+    host        VARCHAR DEFAULT '',
+    host_path   VARCHAR DEFAULT ''
 )`
 
 const spanColumns = `org_id, project_id, env_id, service_id, release_id, trace_hi, trace_lo, span_id, parent_id,
@@ -176,6 +178,13 @@ func (s *Traces) load(ctx context.Context) error {
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	for d := range s.days {
+		for _, col := range [...]string{"host", "host_path"} {
+			if _, err := s.db.ExecContext(ctx, "ALTER TABLE "+dayTable(d)+" ADD COLUMN IF NOT EXISTS "+col+" VARCHAR DEFAULT ''"); err != nil {
+				return fmt.Errorf("add %s to the spans of %s: %w", col, d.Format(time.DateOnly), err)
+			}
+		}
 	}
 	rolled, err := s.db.QueryContext(ctx, "SELECT day FROM metric_rolled")
 	if err != nil {
@@ -273,7 +282,7 @@ func utcDay(t time.Time) time.Time {
 func dayTable(day time.Time) string { return "spans_" + day.Format("20060102") }
 
 func spanBytes(sp *analytics.Span) int64 {
-	return int64(64 + len(sp.Name) + len(sp.Method) + len(sp.Route) + len(sp.ErrorFP) + len(sp.Attrs) + len(sp.Events))
+	return int64(64 + len(sp.Name) + len(sp.Method) + len(sp.Route) + len(sp.ErrorFP) + len(sp.Host) + len(sp.HostPath) + len(sp.Attrs) + len(sp.Events))
 }
 
 // WriteSpans appends spans from source, a spool whose spans up to
@@ -492,7 +501,7 @@ func appendSpans(c driver.Conn, table string, spans []*analytics.Span) error {
 		hi, lo := sp.Trace.Halves()
 		err := a.AppendRow(sp.Start, sp.Duration, uint32(sp.Org), uint32(sp.Project), uint32(sp.Env), uint32(sp.Service), uint32(sp.Release),
 			int64(hi), int64(lo), int64(sp.ID), int64(sp.Parent), sp.Name, uint8(sp.Kind), uint8(sp.Status), sp.Entry,
-			sp.Method, sp.Route, uint16(min(max(sp.HTTPStatus, 0), 999)), sp.ErrorFP, uint8(sp.Kept), string(sp.Attrs), string(sp.Events))
+			sp.Method, sp.Route, uint16(min(max(sp.HTTPStatus, 0), 999)), sp.ErrorFP, uint8(sp.Kept), string(sp.Attrs), string(sp.Events), sp.Host, sp.HostPath)
 		if err != nil {
 			_ = a.Close()
 			return err
@@ -547,11 +556,12 @@ func spansOf(days []time.Time, cols string) string {
 
 const traceSlack = time.Hour
 
-// Traces lists the entry spans that match q, in two queries however many
-// rows. The first finds the page by start and duration alone, reading
-// only the columns its filters need: every column it selects is carried
-// through the sort (DuckDB's late materialization doesn't reach through
-// the UNION ALL of day tables), and five columns took twice as long. The
+// Traces lists the entry spans that match q, or with q.Host the calls to
+// it, in two queries however many rows. The first finds the page by start
+// and duration alone, reading only the columns its filters need: every
+// column it selects is carried through the sort (DuckDB's late
+// materialization doesn't reach through the UNION ALL of day tables), and
+// five columns took twice as long. The
 // second reads the page's columns with the same filters within the box of
 // starts and durations the page spans, which holds the page and nothing
 // else but ties: for the newest a few minutes of starts, which zone maps
@@ -559,7 +569,7 @@ const traceSlack = time.Hour
 // which a comparison of one column narrows to the page. At 10M spans over
 // a week, looking the page up by its IDs instead took 250 ms.
 func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics.TracesResult, error) {
-	res := analytics.TracesResult{Traces: []analytics.TraceSummary{}}
+	res := analytics.TracesResult{Traces: []analytics.TraceSummary{}, Host: q.Host}
 	limit := q.Limit
 	if limit == 0 {
 		limit = analytics.DefaultTraces
@@ -575,8 +585,12 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		return res, &QueryError{fmt.Sprintf("unknown order %q; use newest or slowest", q.Sort)}
 	}
 
-	where := "entry AND org_id = $1 AND service_id IN (" + intList(q.Services) + ") AND start_us >= $2 AND start_us < $3"
-	cols := []string{"start_us", "dur_us", "entry", "org_id", "service_id"}
+	where, which, route := "entry", "entry", "route"
+	if q.Host != "" {
+		where, which, route = fmt.Sprintf("kind = %d", analytics.SpanClient), "kind", "host_path"
+	}
+	where += " AND org_id = $1 AND service_id IN (" + intList(q.Services) + ") AND start_us >= $2 AND start_us < $3"
+	cols := []string{"start_us", "dur_us", which, "org_id", "service_id"}
 	args := []any{uint32(q.Org), q.From, q.To}
 	add := func(cond, col string, v any) {
 		args = append(args, v)
@@ -616,7 +630,17 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		add("method = $%d", "method", q.Method)
 	}
 	if q.Route != "" {
-		add("route = $%d", "route", q.Route)
+		add(route+" = $%d", route, q.Route)
+	}
+	switch {
+	case q.Host != "":
+		add("host = $%d", "host", q.Host)
+	case q.Refused:
+		return res, &QueryError{"refused calls need the host they went to"}
+	}
+	if q.Refused {
+		where += " AND http_status IN (403, 429)"
+		cols = append(cols, "http_status")
 	}
 	if q.MinDuration > 0 {
 		add("dur_us >= $%d", "", q.MinDuration)
@@ -663,21 +687,22 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 	}
 	args = append(args[:len(args)-1], first, last, shortest, longest)
 	n := len(args)
-	rows, err = s.db.QueryContext(ctx, fmt.Sprintf(`SELECT start_us, dur_us, trace_hi, trace_lo, span_id, service_id, release_id, name, kind, method, route, http_status, status, kept, error_fp
+	rows, err = s.db.QueryContext(ctx, fmt.Sprintf(`SELECT start_us, dur_us, trace_hi, trace_lo, span_id, service_id, release_id, name, kind, method, %s, http_status, status, kept, error_fp, parent_id
     FROM %s WHERE %s AND start_us >= $%d AND start_us <= $%d AND dur_us >= $%d AND dur_us <= $%d`,
-		spansOf(s.daysIn(first, last+1), columnList(append(cols, "trace_hi", "trace_lo", "span_id", "release_id", "name", "kind", "method", "route", "http_status", "status", "kept", "error_fp"))), where, n-3, n-2, n-1, n),
+		route, spansOf(s.daysIn(first, last+1), columnList(append(cols, "trace_hi", "trace_lo", "span_id", "parent_id", "release_id", "name", "kind", "method", route, "http_status", "status", "kept", "error_fp"))), where, n-3, n-2, n-1, n),
 		args...)
 	if err != nil {
 		return res, err
 	}
 	entries := make([]*analytics.TraceSummary, len(page))
+	calls := make([]*analytics.Call, len(page))
 	for rows.Next() {
 		var k pageKey
-		var hi, lo, span int64
-		var t analytics.TraceSummary
+		var hi, lo, span, parent int64
+		var t analytics.Call
 		var kind, st, kept uint8
 		var code uint16
-		if err := rows.Scan(&k.start, &k.dur, &hi, &lo, &span, &t.Service, &t.Release, &t.Name, &kind, &t.Method, &t.Route, &code, &st, &kept, &t.ErrorFP); err != nil {
+		if err := rows.Scan(&k.start, &k.dur, &hi, &lo, &span, &t.Service, &t.Release, &t.Name, &kind, &t.Method, &t.Route, &code, &st, &kept, &t.ErrorFP, &parent); err != nil {
 			_ = rows.Close()
 			return res, err
 		}
@@ -689,13 +714,18 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		at[k] = slots[1:]
 		t.Trace, t.Span, t.Start, t.Duration = analytics.TraceIDOf(uint64(hi), uint64(lo)), analytics.SpanID(span), k.start, k.dur
 		t.Kind, t.Status, t.Kept, t.HTTPStatus = analytics.SpanKind(kind), analytics.SpanStatus(st), analytics.Kept(kept), int(code)
-		entries[i] = &t
+		t.Parent = analytics.SpanID(parent)
+		entries[i], calls[i] = &t.TraceSummary, &t
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
-	res.Traces = analytics.OnePerTrace(res.Traces, entries)
+	if q.Host != "" {
+		res.Traces = analytics.Calls(res.Traces, calls)
+	} else {
+		res.Traces = analytics.OnePerTrace(res.Traces, entries)
+	}
 	if len(res.Traces) > limit {
 		res.Traces, res.More = res.Traces[:limit], true
 	}

@@ -147,6 +147,11 @@ type Span struct {
 	Method     string `json:"method,omitzero"`
 	Route      string `json:"route,omitzero"`
 	HTTPStatus int    `json:"http_status,omitzero"`
+	// Host is the other site a client span's HTTP request went to, as
+	// ServiceOutgoing names it, and HostPath the path it asked for, with
+	// IDs as :id.
+	Host     string `json:"host,omitzero"`
+	HostPath string `json:"host_path,omitzero"`
 	// ErrorFP is the Errors issue fingerprint of the span's exception.
 	ErrorFP string `json:"error_fp,omitzero"`
 	Kept    Kept   `json:"kept,omitzero"`
@@ -219,6 +224,12 @@ type TracesQuery struct {
 	Method       string      `json:"method,omitzero"`
 	Route        string      `json:"route,omitzero"`
 	Status       TraceStatus `json:"status,omitzero"`
+	// Host lists the calls the services made to a site (Span.Host) in
+	// place of their entry spans: each call a row, whatever its trace,
+	// its Route the span's HostPath. Refused keeps those answered 403 or
+	// 429.
+	Host    string `json:"host,omitzero"`
+	Refused bool   `json:"refused,omitzero"`
 	// MinDuration is in microseconds.
 	MinDuration int64     `json:"min_duration,omitzero"`
 	Sort        TraceSort `json:"sort,omitzero"`
@@ -277,6 +288,35 @@ func OnePerTrace(out []TraceSummary, entries []*TraceSummary) []TraceSummary {
 	return out
 }
 
+// Call is a client span in a list of calls to a host.
+type Call struct {
+	TraceSummary
+	Parent SpanID
+}
+
+// Calls appends calls to one host to out, without a call that has another
+// one with its method and path inside it: an HTTP client traced by two
+// libraries. Nil calls are skipped.
+func Calls(out []TraceSummary, calls []*Call) []TraceSummary {
+	type span struct {
+		trace         TraceID
+		id            SpanID
+		method, route string
+	}
+	around := make(map[span]bool, len(calls))
+	for _, c := range calls {
+		if c != nil {
+			around[span{c.Trace, c.Parent, c.Method, c.Route}] = true
+		}
+	}
+	for _, c := range calls {
+		if c != nil && !around[span{c.Trace, c.Span, c.Method, c.Route}] {
+			out = append(out, c.TraceSummary)
+		}
+	}
+	return out
+}
+
 func outer(a, b *TraceSummary) bool {
 	if ea, eb := a.Kind == SpanEdge, b.Kind == SpanEdge; ea != eb {
 		return ea
@@ -287,6 +327,8 @@ func outer(a, b *TraceSummary) bool {
 // TracesResult answers a TracesQuery.
 type TracesResult struct {
 	Traces []TraceSummary `json:"traces"`
+	// Host is the query's: a store from before it lists entry spans.
+	Host string `json:"host,omitzero"`
 	// More says the range has more matching traces than Limit.
 	More bool `json:"more,omitzero"`
 }
@@ -422,7 +464,13 @@ func (c *Client) SpansCursor(ctx context.Context, source string) (uint64, error)
 // Traces lists traces (TracesPath).
 func (c *Client) Traces(ctx context.Context, q TracesQuery) (TracesResult, error) {
 	var res TracesResult
-	return res, c.post(ctx, TracesPath, q, &res)
+	if err := c.post(ctx, TracesPath, q, &res); err != nil {
+		return res, err
+	}
+	if res.Host != q.Host {
+		return res, ErrOldTraces
+	}
+	return res, nil
 }
 
 // Trace reads one trace (TracePath).

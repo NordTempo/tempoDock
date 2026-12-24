@@ -1,9 +1,12 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Outgoing, OutgoingHost } from "../../data/outgoing";
-import type { Release } from "../../data/types";
+import { tracesQuery } from "../../data/traces";
+import type { Release, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { Panel } from "../../ui/kit";
+import { clockSec } from "../../ui/format";
+import { Panel, SectionHead } from "../../ui/kit";
 import { wentLive } from "../service/releaseMarkers";
 import { TracingOff } from "../traces/TracingOff";
 import { aroundRelease, type Span } from "./signals";
@@ -124,7 +127,7 @@ export function OutgoingHosts({
   outgoing: Outgoing;
   releases: Release[];
   until: number;
-  params: { project: string; environment: string; service: string };
+  params: ServiceRef;
 }) {
   const org = useOrg();
   const [all, setAll] = useState(false);
@@ -293,24 +296,85 @@ function SinceRelease({
   );
 }
 
+/** The newest calls the host refused, each opening its trace. */
+function LastRefused({
+  serviceRef: ref,
+  host,
+  span: [from, to],
+}: {
+  serviceRef: ServiceRef;
+  host: string;
+  span: Span;
+}) {
+  const org = useOrg();
+  const { data } = useQuery({
+    ...tracesQuery(ref, {
+      host,
+      refused: true,
+      limit: 5,
+      since: new Date(from).toISOString(),
+      until: new Date(to).toISOString(),
+    }),
+    placeholderData: keepPreviousData,
+  });
+  if (!data?.traces.length) return null;
+  return (
+    <section aria-labelledby="refused" className="mt-8">
+      <SectionHead id="refused">Last refused</SectionHead>
+      <Panel>
+        <table className="tabular-nums">
+          <tbody>
+            {data.traces.map((t) => (
+              <tr key={t.span} className="relative hover:bg-hover">
+                <td className="text-mut">{clockSec(t.start)}</td>
+                <td className="font-mono text-mut max-sm:hidden">{t.method}</td>
+                <td className="w-full max-w-0 min-w-[100px] truncate font-mono">
+                  <Link
+                    to="/$org/$project/$environment/$service/monitor/traces/$trace"
+                    params={{ org, ...ref, trace: t.trace }}
+                    search={{ at: t.start }}
+                    className="no-underline after:absolute after:inset-0"
+                  >
+                    {t.route}
+                  </Link>
+                </td>
+                <td className="text-right text-warn">{t.http_status}</td>
+                <td className="text-right">{msText(t.duration_ms)}</td>
+                <td aria-hidden className="w-px text-right text-faint">
+                  ›
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
+    </section>
+  );
+}
+
 /**
  * What a service asked one host over `span`, and what the host answered,
  * with the counts read at `now`. Paths and answers are counted by the
  * hour: `hours` says which ones, where that is more than `span`.
  */
 export function OutgoingHostPage({
+  serviceRef: ref,
+  host,
   outgoing,
   releases,
   span,
   now,
   hours,
 }: {
+  serviceRef: ServiceRef;
+  host: string;
   outgoing: Outgoing;
   releases: Release[];
   span: Span;
   now: number;
   hours?: Span;
 }) {
+  const org = useOrg();
   const { paths, answers } = outgoing;
   return (
     <>
@@ -375,6 +439,19 @@ export function OutgoingHostPage({
         span={span}
         now={now}
       />
+      {outgoing.totals.refused > 0 && (
+        <LastRefused key={host} serviceRef={ref} host={host} span={span} />
+      )}
+      <p className="mt-3">
+        <Link
+          to="/$org/$project/$environment/$service/monitor/traces"
+          params={{ org, ...ref }}
+          search={{ host }}
+          className="btn sm"
+        >
+          All traces of this host
+        </Link>
+      </p>
     </>
   );
 }

@@ -76,6 +76,8 @@ function OutgoingRequests() {
   const span = picked ?? ([now - plans[range].ms, now] as const);
   return (
     <OutgoingHostPage
+      serviceRef={ref}
+      host={search.host}
       outgoing={outgoing}
       releases={releases}
       span={span}

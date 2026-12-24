@@ -149,6 +149,7 @@ Measured on CI's run of the pull request that added it (#212,
 | Idle memory, after start | ≤ 40 MB anonymous RSS | 27.1 MB (8.0 MB on an 8-core VM) |
 | Idle CPU, wake-ups | ≤ 1 tick in 30 s, ≤ 0.1/s | 0, 0.00/s |
 | A service's list p95, newest, slowest and filtered, up to 7 days | ≤ 60 ms | 29 ms (7 days) |
+| A service's calls to one host, refused or all, p95, up to 7 days | ≤ 120 ms | 60 ms (on a busy machine) |
 | The org's errors over 18 services p95, up to 7 days | ≤ 120 ms | 48 ms |
 | Opening a trace p95, with its time or without | ≤ 30 ms | 9 ms |
 | Span ingest over HTTP, batches of 1,000, the slower of two loads of 100k | ≥ 15,000 spans/s | 24.4k spans/s |

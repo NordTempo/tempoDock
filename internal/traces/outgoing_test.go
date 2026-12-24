@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -135,6 +137,26 @@ func TestOutgoingReleases(t *testing.T) {
 	}
 	if got := drain(t, in); len(got) != node.MaxOutgoingReleases {
 		t.Errorf("%d releases, want %d", len(got), node.MaxOutgoingReleases)
+	}
+}
+
+// The spans Dock keeps say which site they called, as the counts do.
+func TestSpansNameTheirHost(t *testing.T) {
+	in, sp := newIngest()
+	send(t, in,
+		clientSpan{id: 1, attrs: []*common.KeyValue{str("http.request.method", "GET"), str("url.full", "https://API.example:8443/bot12:AbC/send?q=shoes")}},
+		clientSpan{id: 2, attrs: []*common.KeyValue{str("http.request.method", "GET"), str("server.address", "api.example"), str("url.path", "/cb#access_token=abc def")}},
+		clientSpan{id: 3, attrs: []*common.KeyValue{str("db.system", "mysql"), str("server.address", "db.example")}})
+	got := sp.spans(t)
+	var hosts []string
+	for _, s := range got {
+		hosts = append(hosts, s.Host+" "+s.HostPath+" "+s.Route)
+	}
+	if want := []string{"api.example:8443 /:id/send ", "api.example /cb ", "  "}; !slices.Equal(hosts, want) {
+		t.Errorf("hosts = %q, want %q", hosts, want)
+	}
+	if strings.Contains(string(got[1].Attrs), "token") {
+		t.Errorf("a path's fragment is kept: %s", got[1].Attrs)
 	}
 }
 

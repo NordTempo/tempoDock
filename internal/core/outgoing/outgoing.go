@@ -277,7 +277,7 @@ func read(ctx context.Context, db *store.Queries, service int64, q Query) (apity
 
 	host := q.Host
 	if host != "" && q.MaskHost != nil {
-		if host, err = unmasked(ctx, db, service, res, since, now, q); err != nil {
+		if host, err = unmasked(ctx, db, service, res, since, host, q.MaskHost); err != nil {
 			return none, err
 		}
 	}
@@ -333,19 +333,27 @@ func read(ctx context.Context, db *store.Queries, service int64, q Query) (apity
 
 const noHost = " "
 
-// unmasked is the busiest host the reader sees as q.Host, noHost when none
-// is: naming the host behind a mask doesn't confirm it.
-func unmasked(ctx context.Context, db *store.Queries, service, res, since, until int64, q Query) (string, error) {
-	rows, err := db.TopOutgoingHosts(ctx, store.TopOutgoingHostsParams{ServiceID: service, Res: res, Since: since, Until: until, Lim: math.MaxInt32})
+// Unmasked is the busiest host of the 30 days kept that a reader sees as
+// host, which is what they can ask for. With what mask hides in it, it is
+// no host at all: naming the host behind a mask doesn't confirm it.
+func (s *Service) Unmasked(ctx context.Context, service int64, host string, mask func(string) string) (string, error) {
+	return unmasked(ctx, s.store.Queries, service, hourSeconds, 0, host, mask)
+}
+
+func unmasked(ctx context.Context, db *store.Queries, service, res, since int64, host string, mask func(string) string) (string, error) {
+	if mask(host) != host {
+		return noHost, nil
+	}
+	rows, err := db.TopOutgoingHosts(ctx, store.TopOutgoingHostsParams{ServiceID: service, Res: res, Since: since, Until: math.MaxInt64, Lim: math.MaxInt32})
 	if err != nil {
 		return "", err
 	}
 	for _, r := range rows {
-		if q.MaskHost(r.Host) == q.Host {
+		if mask(r.Host) == host {
 			return r.Host, nil
 		}
 	}
-	return noHost, nil
+	return host, nil
 }
 
 func readHosts(ctx context.Context, db *store.Queries, service int64, host string, res, from, until int64, rest sum, out *apitypes.ServiceOutgoing) error {

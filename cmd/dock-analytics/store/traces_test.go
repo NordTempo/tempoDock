@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -206,6 +208,75 @@ func TestTracesListsEntriesWithTheirTraces(t *testing.T) {
 	}
 	if _, err := s.Traces(ctx, hour(analytics.TracesQuery{Services: []int64{}})); err == nil {
 		t.Error("a list of no services answered")
+	}
+}
+
+func TestTracesListsCallsToAHost(t *testing.T) {
+	s, _ := openTraces(t)
+	call := func(n byte, id, parent analytics.SpanID, at time.Duration, host string, code int, path string) analytics.Span {
+		sp := mkSpan(n, id, parent, 10, at, 40*time.Millisecond)
+		sp.Kind, sp.Method, sp.HTTPStatus, sp.Host, sp.HostPath = analytics.SpanClient, "GET", code, host, path
+		return sp
+	}
+	writeSpans(t, s, 1, analytics.TraceLimits{},
+		entry(mkSpan(1, 1, 0, 10, time.Minute, time.Second), "GET", "/", 200),
+		call(1, 2, 1, 2*time.Minute, "api.example", 200, "/v1/items/:id"),
+		call(1, 3, 1, 3*time.Minute, "api.example", 429, "/v1/søk"),
+		// Traced by two libraries: the inner one is the call.
+		call(1, 4, 1, 4*time.Minute, "api.example", 403, "/"),
+		call(1, 5, 4, 4*time.Minute+time.Millisecond, "api.example", 403, "/"),
+		call(1, 6, 1, 5*time.Minute, "other.example", 429, "/"))
+	for name, c := range map[string]struct {
+		q    analytics.TracesQuery
+		want string
+	}{
+		"calls":   {analytics.TracesQuery{Host: "api.example"}, "5 / 403, 3 /v1/søk 429, 2 /v1/items/:id 200"},
+		"by path": {analytics.TracesQuery{Host: "api.example", Route: "/v1/items/:id"}, "2 /v1/items/:id 200"},
+		"refused": {analytics.TracesQuery{Host: "api.example", Refused: true, Limit: 1}, "5 / 403"},
+		"none":    {analytics.TracesQuery{Host: "nope.example"}, ""},
+	} {
+		res, err := s.Traces(context.Background(), hour(c.q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, x := range res.Traces {
+			got = append(got, fmt.Sprintf("%d %s %d", x.Span, x.Route, x.HTTPStatus))
+		}
+		if strings.Join(got, ", ") != c.want || res.Host != c.q.Host {
+			t.Errorf("%s of %q: %q, want %q", name, res.Host, got, c.want)
+		}
+	}
+}
+
+// A database from before spans had a host gets the column when opened.
+func TestOldDaysGetTheHost(t *testing.T) {
+	s, path := openTraces(t)
+	writeSpans(t, s, 1, analytics.TraceLimits{}, entry(mkSpan(1, 1, 0, 10, time.Minute, time.Second), "GET", "/", 200))
+	if _, err := s.db.Exec("ALTER TABLE " + dayTable(utcDay(traceNow)) + " DROP COLUMN host"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE " + dayTable(utcDay(traceNow)) + " DROP COLUMN host_path"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenTraces(context.Background(), path, Options{MemoryLimit: 128 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	s.now = func() time.Time { return traceNow }
+	call := mkSpan(1, 2, 1, 10, 2*time.Minute, time.Second)
+	call.Kind, call.Host = analytics.SpanClient, "api.example"
+	writeSpans(t, s, 2, analytics.TraceLimits{}, call)
+	res, err := s.Traces(context.Background(), hour(analytics.TracesQuery{Host: "api.example"}))
+	if err != nil || len(res.Traces) != 1 {
+		t.Errorf("calls = %+v, %v", res.Traces, err)
+	}
+	if res, err := s.Traces(context.Background(), hour(analytics.TracesQuery{})); err != nil || len(res.Traces) != 1 {
+		t.Errorf("entries = %+v, %v", res.Traces, err)
 	}
 }
 
