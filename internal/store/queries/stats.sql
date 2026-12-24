@@ -38,9 +38,11 @@ SELECT 600, sqlc.arg(from_at), m.server_id, CAST(avg(m.cpu) AS INTEGER), CAST(av
 FROM server_stats AS m WHERE m.res = 60 AND m.at >= +sqlc.arg(from_at) AND m.at < +sqlc.arg(to_at)
 GROUP BY m.server_id;
 
+-- DownsampleServiceStats does the same for services. The point of one that
+-- changed servers in that time has server -1.
 -- name: DownsampleServiceStats :exec
 INSERT OR REPLACE INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write)
-SELECT 600, sqlc.arg(from_at), m.service_id, max(m.server_id), CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
+SELECT 600, sqlc.arg(from_at), m.service_id, CASE WHEN min(m.server_id) = max(m.server_id) THEN max(m.server_id) ELSE -1 END, CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
 FROM service_stats AS m WHERE m.res = 60 AND m.at >= +sqlc.arg(from_at) AND m.at < +sqlc.arg(to_at)
 GROUP BY m.service_id;
 
@@ -67,7 +69,7 @@ UNION ALL
 SELECT m.res, m.at, m.server_id, m.memory FROM server_stats m WHERE m.res = 60 AND m.at >= +sqlc.arg(recent);
 
 -- ListServiceMemory is what each service used at the same points, and the
--- server it ran on then.
+-- server it ran on then, -1 if it changed servers during the point.
 -- name: ListServiceMemory :many
 SELECT t.res, t.at, t.service_id, t.server_id, t.memory FROM service_stats t WHERE t.res = 600 AND t.at >= +sqlc.arg(since)
 UNION ALL

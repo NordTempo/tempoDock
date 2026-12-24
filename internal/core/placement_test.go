@@ -683,7 +683,7 @@ func TestServersAreWeighedByUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	service(blog.ID, "idle", at, 5*gib)
-	host("cp", at, 0)
+	exec("DELETE FROM server_stats WHERE server_id = ?", p.ids["cp"])
 	host("cp", at+600, gib)
 	service(blog.ID, "idle", at+1200, 6*gib)
 	exec("UPDATE services SET created_at = ? WHERE id = ?", old, blog.ID)
@@ -693,5 +693,19 @@ func TestServersAreWeighedByUse(t *testing.T) {
 	}
 	if got := used("cp"); got != 7 {
 		t.Errorf("cp needs %v GiB, want its own 1 and the 6 that came", got)
+	}
+
+	// The ten minutes it moved in say nothing: part of its memory is in
+	// each server's average.
+	moved := at + 1800
+	for i, server := range []string{"idle", "cp"} {
+		exec("INSERT INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write) VALUES (60, ?, ?, ?, 0, ?, 0, 0)", moved+int64(i)*60, blog.ID, p.ids[server], 6*gib)
+		host(server, moved, 4*gib)
+	}
+	if err := p.store.DownsampleServiceStats(p.ctx, store.DownsampleServiceStatsParams{FromAt: moved, ToAt: moved + 600}); err != nil {
+		t.Fatal(err)
+	}
+	if got := [2]float64{used("idle"), used("cp")}; got != [2]float64{2, 7} {
+		t.Errorf("after the move's ten minutes the two need %v GiB, want 2 and 7 still", got)
 	}
 }

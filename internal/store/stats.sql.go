@@ -87,7 +87,7 @@ func (q *Queries) DownsampleServerStats(ctx context.Context, arg DownsampleServe
 
 const downsampleServiceStats = `-- name: DownsampleServiceStats :exec
 INSERT OR REPLACE INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write)
-SELECT 600, ?1, m.service_id, max(m.server_id), CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
+SELECT 600, ?1, m.service_id, CASE WHEN min(m.server_id) = max(m.server_id) THEN max(m.server_id) ELSE -1 END, CAST(avg(m.cpu) AS INTEGER), CAST(avg(m.memory) AS INTEGER), CAST(avg(m.io_read) AS INTEGER), CAST(avg(m.io_write) AS INTEGER)
 FROM service_stats AS m WHERE m.res = 60 AND m.at >= +?1 AND m.at < +?2
 GROUP BY m.service_id
 `
@@ -97,6 +97,8 @@ type DownsampleServiceStatsParams struct {
 	ToAt   int64
 }
 
+// DownsampleServiceStats does the same for services. The point of one that
+// changed servers in that time has server -1.
 func (q *Queries) DownsampleServiceStats(ctx context.Context, arg DownsampleServiceStatsParams) error {
 	_, err := q.db.ExecContext(ctx, downsampleServiceStats, arg.FromAt, arg.ToAt)
 	return err
@@ -262,7 +264,7 @@ type ListServiceMemoryRow struct {
 }
 
 // ListServiceMemory is what each service used at the same points, and the
-// server it ran on then.
+// server it ran on then, -1 if it changed servers during the point.
 func (q *Queries) ListServiceMemory(ctx context.Context, arg ListServiceMemoryParams) ([]ListServiceMemoryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listServiceMemory, arg.Since, arg.Recent)
 	if err != nil {

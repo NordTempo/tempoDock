@@ -196,7 +196,7 @@ decided.
 | [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) | A project's Activity is every environment's | accepted |
 | [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) | CLI sessions over WebSocket | accepted |
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
-| [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted |
+| [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted; superseded in part by [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) |
 | [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) | Monitor is back, and no More menu | accepted |
 | [2026-12-23-outgoing-requests](2026-12-23-outgoing-requests.md) | The requests a service makes to other sites | accepted |
 | [2026-12-23-paths-on-a-domain](2026-12-23-paths-on-a-domain.md) | Paths on a domain | accepted |

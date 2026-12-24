@@ -218,13 +218,7 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 		return store.Server{}, err
 	}
 	kind := apitypes.EnvironmentKind(e.Kind)
-	roomy := make([]serverLoad, 0, len(loads))
-	for _, l := range loads {
-		if l.roomFor(mem) {
-			roomy = append(roomy, l)
-		}
-	}
-	l, err := pickServer(kind, roomy)
+	l, err := pickServer(kind, withRoom(loads, mem))
 	if err != nil {
 		return store.Server{}, conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
 			kindWords(kind), e.OrgSlug, humanBytes(mem), kindWords(kind), e.OrgSlug)
@@ -488,6 +482,7 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		}
 	}
 	var loads []serverLoad
+	var needs map[int64]int64
 	added := false
 	for _, e := range envs {
 		if had[e.ID] || (d.Kind != "" && e.Kind != d.Kind) {
@@ -496,7 +491,7 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		to, ok := went[fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)]
 		if !ok {
 			if loads == nil {
-				if loads, _, err = c.weighedServers(ctx); err != nil {
+				if loads, needs, err = c.weighedServers(ctx); err != nil {
 					return added, err
 				}
 				for i := range loads {
@@ -509,9 +504,17 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 			if err != nil {
 				return added, err
 			}
-			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), open)
+			need, _, err := c.envNeeds(ctx, e.ID, needs)
 			if err != nil {
-
+				return added, err
+			}
+			// Without room anywhere it is queued all the same: its move is
+			// refused and can be skipped.
+			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), withRoom(open, need))
+			if err != nil {
+				l, err = pickServer(apitypes.EnvironmentKind(e.Kind), open)
+			}
+			if err != nil {
 				return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
 					fmt.Sprintf("%s/%s came to the server while it drained, and no other server can take it: %v", e.ProjectName, e.Name, err))
 			}

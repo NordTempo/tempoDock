@@ -85,6 +85,10 @@ func (l serverLoad) roomFor(need int64) bool {
 	return l.server.MemoryBytes == 0 || l.used+need <= usable(l.server)
 }
 
+func withRoom(loads []serverLoad, need int64) []serverLoad {
+	return slices.DeleteFunc(slices.Clone(loads), func(l serverLoad) bool { return !l.roomFor(need) })
+}
+
 func usable(s store.Server) int64 { return s.MemoryBytes / 5 * 4 }
 
 // share is the part of the server's memory in use; unknown is the most.
@@ -213,24 +217,38 @@ func weighServers(ctx context.Context, q *store.Queries, loads []serverLoad, def
 	// What services used at each point, by the server they were on then
 	// and the one they are on now.
 	then, today := map[point]int64{}, map[point]int64{}
+	// A point a service changed servers in is part one server, part the
+	// other: no server is weighed by it.
+	mixed := map[point]bool{}
 	for _, m := range shown {
+		if m.ServerID < 0 {
+			mixed[point{res: m.Res, at: m.At}] = true
+		}
 		then[point{m.Res, m.At, m.ServerID}] += m.Memory
 		if server, live := on[m.ServiceID]; live {
 			today[point{m.Res, m.At, server}] += m.Memory
 			need[m.ServiceID] = max(need[m.ServiceID], m.Memory)
 		}
 	}
-	// rest is the most a server used besides services, for the points from
-	// before it joined.
+	// rest is what a server uses besides services, for the points from
+	// before it joined: the least it did, since a container that just
+	// started has no reading of its own yet.
 	rest, used := map[int64]int64{}, map[int64]int64{}
 	for _, h := range hosts {
 		p := point{h.Res, h.At, h.ServerID}
-		other := max(h.Memory-then[p], 0)
-		rest[p.server] = max(rest[p.server], other)
-		used[p.server] = max(used[p.server], other+today[p])
+		if !mixed[point{res: p.res, at: p.at}] {
+			other := h.Memory - then[p]
+			if least, seen := rest[p.server]; !seen || other < least {
+				rest[p.server] = max(other, 0)
+			}
+			used[p.server] = max(used[p.server], other+today[p])
+		}
 		delete(today, p)
 	}
 	for p, memory := range today {
+		if mixed[point{res: p.res, at: p.at}] {
+			continue
+		}
 		used[p.server] = max(used[p.server], rest[p.server]+memory)
 	}
 

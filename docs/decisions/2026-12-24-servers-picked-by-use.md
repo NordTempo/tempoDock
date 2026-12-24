@@ -1,6 +1,6 @@
 # Servers are picked by the memory they use
 
-Status: accepted (decided by the owner, 2026-12-23). Supersedes in part [0015](0015-server-pools-and-placement.md) and [0063](0063-moves-without-downtime-and-server-drains.md) (how a server's room is counted)
+Status: accepted (decided by the owner, 2026-12-23). Supersedes in part [0015](0015-server-pools-and-placement.md) and [0063](0063-moves-without-downtime-and-server-drains.md) (how a server's room is counted), and [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) (which of several servers)
 
 ## Context
 
@@ -22,7 +22,7 @@ to them.
 | A service that hasn't run for a week | Counts nothing: it used nothing |
 | Kept free | A fifth of every server's memory |
 | Moves and drains to a server without it | Refused with the numbers. `--over-memory` moves anyway |
-| New environments | Go to a server that has it, even when the project already runs on one that doesn't. When none has, the least full one takes it: an empty environment uses nothing yet, and an install with one server must not stop working |
+| New environments | Go to a server that has it, even when the project already runs on one that doesn't. When none has, it goes to the project's own server, or else the least full one: an empty environment uses nothing yet, and an install with one server must not stop working |
 
 ## Consequences
 

@@ -1,5 +1,12 @@
 import { ago, since } from "../../ui/format";
-import { ErrorText, Glyph, MoreItem, MoreMenu, Panel } from "../../ui/kit";
+import {
+  ErrorText,
+  Glyph,
+  Long,
+  MoreItem,
+  MoreMenu,
+  Panel,
+} from "../../ui/kit";
 import { toneText } from "../../ui/status";
 import { type Alert, type AlertScope, useResolveAlert } from "./data";
 import { AlertLink, alertText } from "./source";
@@ -104,7 +111,9 @@ function AlertRow({
           {age}
         </span>
       </td>
-      <td className="py-2 pr-7 font-mono text-mut max-sm:hidden">{where(a)}</td>
+      <td className="py-2 pr-7 font-mono text-mut max-sm:hidden">
+        <Long className="max-w-[clamp(160px,22vw,340px)]">{where(a)}</Long>
+      </td>
       <td className="py-2 whitespace-nowrap text-mut max-sm:hidden">{age}</td>
       <td className="py-1.5 text-right max-sm:col-start-2 max-sm:p-0 max-sm:text-left">
         <span className="inline-flex items-center gap-2 whitespace-nowrap">
