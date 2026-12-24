@@ -323,9 +323,10 @@ const NotRestored = "dock: databases that were not restored:"
 // pgAllSeconds, and a second for each 256 KB of dump. The dump's grants
 // come along, for its owner may have closed a function to others: the
 // superuser makes them, as some are another role's, and they run no code.
-// Only a new database
-// gets extensions: no superuser runs their scripts where a project can
-// make things. ROLE gets the comment $MARK.
+// The roles that stand in for others (comment $MARK) are the owner's
+// meanwhile, to pass on what theirs did. Only a new database gets
+// extensions: no superuser runs their scripts where a project can make
+// things. ROLE gets the comment $MARK too.
 const pgLoad = `load() {
   [ -f "$1" ] || { echo "dock: the backup holds no \"$(basename "$1" .dump)\": it wasn't there yet, or couldn't be dumped" >&2; return 1; }
   super="$(psql -XAtq -v ON_ERROR_STOP=1 -v owner="$3" <<'SQL'
@@ -361,16 +362,31 @@ CREATE ROLE :"role" LOGIN PASSWORD :'pw' IN ROLE :"owner";
 COMMENT ON ROLE :"role" IS :'mark';
 SQL
   pg_restore -l "$1" > "$1.all"
-  awk '$4 == "ACL" || ($4 == "DEFAULT" && $5 == "ACL") || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
-  awk '$4 == "ACL" || ($4 == "DEFAULT" && $5 == "ACL")' "$1.all" > "$1.acl"
+  awk '$4 == "ACL" || $2 == ` + defaultACLs + ` || ($4 == "COMMENT" && $6 == "EXTENSION") { next } 1' "$1.all" > "$1.toc"
+  awk '$4 == "ACL" || $2 == ` + defaultACLs + `' "$1.all" > "$1.acl"
   limit=$((` + pgAllSeconds + ` + $(wc -c < "$1") / 262144)) began="$(date +%s)"
   PGUSER="$4" PGPASSWORD="$P" timeout "$limit" pg_restore --no-owner --no-acl --role="$3" --exit-on-error -L "$1.toc" -d "$2" "$1" || {
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$2\", which was still loading after ${limit}s" >&2
     return 1
   }
-  [ ! -s "$1.acl" ] || PGOPTIONS='` + pgAllOptions + `' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1"
+  [ -s "$1.acl" ] || return 0
+  standins GRANT TO "$3" && PGOPTIONS='` + pgAllOptions + `' timeout ` + pgAllSeconds + ` pg_restore --no-owner --exit-on-error -L "$1.acl" -d "$2" "$1" || {
+    standins REVOKE FROM "$3"
+    return 1
+  }
+  standins REVOKE FROM "$3"
+}
+standins() {
+  [ -z "$MARK" ] || psql -Xq -v ON_ERROR_STOP=1 -v verb="$1" -v to="$2" -v owner="$3" -v mark="$MARK" >/dev/null <<'SQL'
+SELECT format('%s %I %s %I', :'verb', :'owner', :'to', rolname) FROM pg_roles
+WHERE NOT rolcanlogin AND shobj_description(oid, 'pg_authid') = :'mark' \gexec
+SQL
 }
 `
+
+// defaultACLs is pg_default_acl's number in Postgres, by which a dump's
+// list tells default grants from what a project named "ACL".
+const defaultACLs = "826"
 
 const pgAllSeconds = "600"
 

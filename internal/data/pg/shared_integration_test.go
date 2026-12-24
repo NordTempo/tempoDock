@@ -172,14 +172,22 @@ func TestShare(t *testing.T) {
 	do(own, "ALTER DATABASE ledger RESET ALL")
 
 	// An owner can let another project's login in, until the next Share.
-	do(own, "GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION")
-	outsider := must(inbox, "ledger")
-	share(first, second)
-	if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
-		t.Fatal("an outsider's session goes on")
-	}
-	if _, err := open(inbox, "ledger"); err == nil {
-		t.Fatal("another project's login opens ledger")
+	// So can its login by itself, though the right to is taken from it.
+	for _, let := range []string{
+		"GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION",
+		"GRANT CONNECT ON DATABASE ledger TO ledger_1 WITH GRANT OPTION; SET ROLE none; GRANT CONNECT ON DATABASE ledger TO inbox_2, docs_3, PUBLIC; SET ROLE ledger_owner; REVOKE GRANT OPTION FOR CONNECT ON DATABASE ledger FROM ledger_1 CASCADE",
+		"GRANT CONNECT ON DATABASE ledger TO docs_3 WITH GRANT OPTION; GRANT CONNECT ON DATABASE ledger TO ledger_1 WITH GRANT OPTION; SET ROLE none; GRANT CONNECT ON DATABASE ledger TO inbox_2 WITH GRANT OPTION; SET ROLE ledger_owner",
+	} {
+		do(own, let)
+		outsider := must(inbox, "ledger")
+		share(first, second)
+		if _, err := outsider.Exec(ctx, "SELECT 1"); err == nil {
+			t.Fatalf("an outsider's session goes on after %s", let)
+		}
+		if _, err := open(inbox, "ledger"); err == nil {
+			t.Fatalf("another project's login opens ledger after %s", let)
+		}
+		do(own, "SELECT * FROM before")
 	}
 
 	// A lock one project holds is its own trouble.
@@ -219,6 +227,11 @@ func TestShare(t *testing.T) {
 	do(own, "ALTER DATABASE ledger CONNECTION LIMIT 0")
 	theirs := must(inbox, "in-box")
 	do(theirs, `GRANT CONNECT ON DATABASE "in-box" TO ledger_1`)
+	hold := func(role string) {
+		t.Helper()
+		do(theirs, fmt.Sprintf(`GRANT SELECT ON mine TO inbox_2 WITH GRANT OPTION; SET ROLE none; GRANT SELECT ON mine TO %s; SET ROLE "in-box_owner"`, role))
+	}
+	hold("ledger_1, ledger_owner")
 	do(theirs, `BEGIN; GRANT TEMP ON DATABASE "in-box" TO docs_3`)
 	do(own, "BEGIN; SET ROLE none; ALTER ROLE ledger_1 PASSWORD 'other'; SET ROLE ledger_owner; GRANT CONNECT ON DATABASE ledger TO PUBLIC")
 	first.Logins = []data.SharedLogin{reader, writer}
@@ -293,8 +306,16 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 		do(loader, `SET ROLE ledger_owner; CREATE TABLE kept (v text); INSERT INTO kept VALUES ('restored')`)
 		// The second goes through; what the first left is gone by then.
 	}
-	do(super, "CREATE ROLE stand_in; COMMENT ON ROLE stand_in IS '"+data.RestoreMark+"'")
+	do(super, "CREATE ROLE stand_in; COMMENT ON ROLE stand_in IS '"+data.RestoreMark+"'; CREATE ROLE loader IN ROLE ledger_owner; COMMENT ON ROLE loader IS '"+data.RestoreMark+"'")
 	do(loader, "GRANT SELECT ON kept TO stand_in, ledger_read")
+	filling := postgres
+	filling.Database = "ledger" + data.RestoringSuffix
+	asLoader, err := e.sharedConn(ctx, filling, serverOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(asLoader, "GRANT CREATE ON SCHEMA public TO loader; SET ROLE loader; CREATE DOMAIN public.word AS text; SET ROLE ledger_owner; CREATE TABLE public.words (w public.word)")
+	_ = asLoader.Close(ctx)
 	do(last, "BEGIN; ALTER DATABASE ledger SET timezone = 'UTC'")
 	// Another project gets in the way, as far as it can.
 	beside := must(inbox, "in-box")
@@ -338,8 +359,8 @@ ALTER TABLE kept ENABLE ROW LEVEL SECURITY; CREATE POLICY shown ON kept TO ledge
 	old := data.SharedDatabase{Name: "ledger_1999"}
 	share(first, second, old)
 	restored()
-	if err := super.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname = 'stand_in'").Scan(&caught); err != nil || caught > 0 {
-		t.Fatalf("a restore's own role is still there, %v", err)
+	if err := super.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname IN ('stand_in', 'loader')").Scan(&caught); err != nil || caught > 0 {
+		t.Fatalf("%d of a restore's own roles are still there, %v", caught, err)
 	}
 	var foreign int
 	if err := super.QueryRow(ctx, `SELECT count(*) FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
@@ -347,7 +368,7 @@ WHERE d.datname = 'ledger_1999' AND r.rolname = 'ledger_owner' AND s.deptype = '
 		t.Fatalf("%d things in what was replaced belong to the restored database, %v", foreign, err)
 	}
 	last = must(newer, "ledger")
-	do(last, "SET transaction_read_only = off; ALTER TABLE public.kept ADD x int")
+	do(last, "SET transaction_read_only = off; ALTER TABLE public.kept ADD x int; DROP DOMAIN public.word CASCADE")
 	maker, looker := login("maker_1", data.SharedOwner), login("looker_1", data.SharedRead)
 	old.Logins = []data.SharedLogin{maker, looker}
 	share(first, second, old)
@@ -398,6 +419,17 @@ WHERE d.datname = 'ledger_1999' AND r.rolname = 'ledger_owner' AND s.deptype = '
 	do(theirs, "SELECT * FROM mine")
 	if err := theirs.QueryRow(ctx, "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'ledger%'").Scan(&caught); err != nil || caught > 0 {
 		t.Fatalf("%d roles of a deleted database are left, %v", caught, err)
+	}
+	// Those the other project holds on to do nothing, until it lets go.
+	const leftOver = `SELECT count(*), count(*) FILTER (WHERE rolcanlogin OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)) FROM pg_roles r WHERE rolname LIKE 'dock-left-%'`
+	var able int
+	if err := super.QueryRow(ctx, leftOver).Scan(&caught, &able); err != nil || caught == 0 || able > 0 {
+		t.Fatalf("%d roles left, %d of them able to do something, %v", caught, able, err)
+	}
+	do(theirs, "DROP TABLE mine; DROP FUNCTION f")
+	share(second, data.SharedDatabase{Name: "precious"})
+	if err := super.QueryRow(ctx, leftOver).Scan(&caught, &able); err != nil || caught > 0 {
+		t.Fatalf("%d roles left that nothing names, %v", caught, err)
 	}
 	postgres.Database = "precious"
 	what, err := e.sharedConn(ctx, postgres, serverOwner)

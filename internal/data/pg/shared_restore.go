@@ -142,25 +142,53 @@ func (s *shareServer) dropLeftovers(ctx context.Context) error {
 }
 
 // dropHelpers drops the roles a restore made for itself (data.RestoreMark),
-// with what the backup and other projects grant them.
+// with what the backup and other projects grant them. What fails in one
+// project's database keeps none of them.
 func (s *shareServer) dropHelpers(ctx context.Context, t data.Target, owner data.Credentials) error {
 	roles, err := names(ctx, s.pg, "SELECT rolname::text FROM pg_roles WHERE shobj_description(oid, 'pg_authid') = $1", data.RestoreMark)
 	if err != nil || len(roles) == 0 {
 		return err
 	}
+	var errs []error
 	for _, role := range roles {
-		if err := s.stopLogin(ctx, role); err != nil {
-			return err
+		errs = append(errs, s.stopLogin(ctx, role))
+	}
+	errs = append(errs, endSessions(ctx, s.pg, roles))
+	where, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
+WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1)`, roles)
+	errs = append(errs, err)
+	for _, database := range where {
+		if err := s.clear(ctx, t, owner, database, roles); err != nil {
+			errs = append(errs, &data.SharedDatabaseError{Database: database, Err: fmt.Errorf("take what restores left to %s: %w", strings.Join(roles, ", "), err)})
 		}
 	}
-	if err := endSessions(ctx, s.pg, roles); err != nil {
+	if ctx.Err() == nil {
+		for _, role := range roles {
+			errs = append(errs, s.dropRole(ctx, role, leftName()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// clear gives what roles have in a database to its owner, and takes their
+// grants.
+func (s *shareServer) clear(ctx context.Context, t data.Target, owner data.Credentials, database string, roles []string) error {
+	// Its owner may have closed it, to Dock too.
+	if err := s.force(ctx, "ALTER DATABASE "+ident(database)+" WITH ALLOW_CONNECTIONS true"); err != nil {
 		return err
 	}
-	if err := s.dropGrants(ctx, t, owner, roles, ""); err != nil {
+	to, err := names(ctx, s.pg, "SELECT pg_get_userbyid(datdba)::text FROM pg_database WHERE datname = $1", database)
+	if err != nil || len(to) == 0 {
 		return err
 	}
+	t.Database = database
+	pg, err := s.e.sharedConn(ctx, t, owner)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = pg.Close(context.Background()) }()
 	for _, role := range roles {
-		err = errors.Join(err, s.force(ctx, "DROP ROLE "+ident(role)))
+		err = errors.Join(err, s.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(role)+" TO "+ident(to[0])+";\nDROP OWNED BY "+ident(role)))
 	}
 	return err
 }

@@ -2,15 +2,16 @@ package pg
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/NordTempo/tempoDock/internal/data"
 )
@@ -18,6 +19,10 @@ import (
 // sharedMark is the comment on the logins Share made, by which it finds
 // the ones to remove.
 const sharedMark = "dock connection"
+
+// leftMark is the comment on a role that is of no use any more and that
+// something a project made still names (dropRole).
+const leftMark = "dock left"
 
 // plainRole takes every power over the server from a role.
 const plainRole = " NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
@@ -57,8 +62,18 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 		fail(d.Name, "", e.shareDatabase(ctx, server, t, owner, d, gone))
 	}
 	e.bound(ctx, pg)
+	settled := len(errs) == 0
 	for _, login := range gone {
-		fail("", "remove the login "+login+", which no longer works: ", server.force(ctx, "DROP ROLE "+ident(login)))
+		left := ""
+		if settled {
+			left = leftName()
+		}
+		fail("", "remove the login "+login+", which no longer works: ", server.dropRole(ctx, login, left))
+	}
+	left, err := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE shobj_description(oid, 'pg_authid') = $1", leftMark)
+	fail("", "list the roles that are of no use: ", err)
+	for _, role := range left {
+		fail("", "remove the role "+role+": ", server.dropRole(ctx, role, ""))
 	}
 	fail("", "end the sessions of the logins that were removed: ", endSessions(ctx, pg, gone))
 	return errors.Join(errs...)
@@ -137,12 +152,44 @@ LEFT JOIN pg_stat_activity a ON a.pid = b.pid LEFT JOIN pg_roles r ON r.oid = a.
 		err = simpleExec(ctx, pg, sql)
 		close(done)
 		<-ended
-		if err == nil || ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil || hasCode(err, dependedOn) || hasCode(err, canceled) {
 			return err
 		}
 	}
 	return err
 }
+
+// Postgres's codes for a role that something still names, and for a
+// statement that took longer than it may.
+const dependedOn, canceled = "2BP01", "57014"
+
+func hasCode(err error, code string) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == code
+}
+
+// dropRole drops a role that nobody needs. Any project can grant it
+// something, in a way that keeps Postgres from dropping it: then it stays,
+// as one that can do nothing and with the name left, for Share to try
+// again. Without a left it stays as it is.
+func (s *shareServer) dropRole(ctx context.Context, role, left string) error {
+	err := s.force(ctx, "DROP ROLE "+ident(role))
+	if !hasCode(err, dependedOn) {
+		return err
+	}
+	if left == "" {
+		return nil
+	}
+	if err := s.stopLogin(ctx, role); err != nil {
+		return err
+	}
+	r := ident(role)
+	return s.force(ctx, "ALTER ROLE "+r+" RESET ALL;\nCOMMENT ON ROLE "+r+" IS "+quoteLiteral(leftMark)+";\nALTER ROLE "+r+" RENAME TO "+ident(left))
+}
+
+// leftName is a new name for a role that dropRole leaves, or for the
+// database whose roles they were.
+func leftName() string { return "dock-left-" + strings.ToLower(rand.Text()[:16]) }
 
 // SharedUsage implements data.Sharer.
 func (e *Engine) SharedUsage(ctx context.Context, t data.Target, owner data.Credentials) (data.SharedUsage, error) {
@@ -186,14 +233,11 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		return err
 	}
 	defer server.close()
-	roles := slices.Collect(maps.Values(sharedRoles(database)))
-	if err := server.dropGrants(ctx, t, owner, roles, database); err != nil {
-		return err
-	}
 	if err := server.dropDatabase(ctx, database); err != nil {
 		return err
 	}
-	for _, role := range roles {
+	left := sharedRoles(leftName())
+	for access, role := range sharedRoles(database) {
 		have, err := names(ctx, server.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
 		if err != nil {
 			return err
@@ -201,7 +245,10 @@ func (e *Engine) DropShared(ctx context.Context, t data.Target, owner data.Crede
 		if len(have) == 0 {
 			continue
 		}
-		if err := server.force(ctx, "DROP OWNED BY "+ident(role)+";\nDROP ROLE "+ident(role)); err != nil {
+		if err := server.force(ctx, "DROP OWNED BY "+ident(role)); err != nil {
+			return err
+		}
+		if err := server.dropRole(ctx, role, left[access]); err != nil {
 			return err
 		}
 	}
@@ -220,44 +267,6 @@ func (s *shareServer) dropDatabase(ctx context.Context, database string) error {
 		return err
 	}
 	return s.force(ctx, "DROP DATABASE "+ident(database)+" WITH (FORCE)")
-}
-
-// dropGrants takes from roles what the owners of databases other than
-// database granted them, which would keep the roles from being dropped.
-func (s *shareServer) dropGrants(ctx context.Context, t data.Target, owner data.Credentials, roles []string, database string) error {
-	others, err := names(ctx, s.pg, `SELECT DISTINCT d.datname::text FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.refobjid
-WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ANY($1) AND d.datname <> $2`, roles, database)
-	if err != nil {
-		return err
-	}
-	for _, other := range others {
-		// Its owner may have closed it, to Dock too.
-		if err := s.force(ctx, "ALTER DATABASE "+ident(other)+" WITH ALLOW_CONNECTIONS true"); err != nil {
-			return err
-		}
-		t.Database = other
-		pg, err := s.e.sharedConn(ctx, t, owner)
-		if err != nil {
-			return err
-		}
-		// What a replaced database holds is still another one's roles'
-		// until it adopts it, and would go with them.
-		err = s.adopt(ctx, pg, other)
-		for _, role := range roles {
-			if err != nil {
-				break
-			}
-			have, nerr := names(ctx, pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
-			if err = nerr; err == nil && len(have) > 0 {
-				err = s.dropOwned(ctx, pg, role)
-			}
-		}
-		_ = pg.Close(context.Background())
-		if err != nil {
-			return fmt.Errorf("take the grants of %s in %s: %w", strings.Join(roles, ", "), other, err)
-		}
-	}
-	return nil
 }
 
 // counts reads rows of a name and its number.
@@ -416,13 +425,15 @@ func (e *Engine) shareDatabase(ctx context.Context, server *shareServer, t data.
 	if err := server.adopt(ctx, pg, d.Name); err != nil {
 		return err
 	}
-	for _, login := range gone {
+	// What a restore replaced still names the roles of the database it was.
+	dead, err := names(ctx, pg, `SELECT DISTINCT r.rolname::text FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid JOIN pg_database d ON d.oid = s.dbid
+WHERE d.datname = current_database() AND s.refclassid = 'pg_authid'::regclass AND shobj_description(d.oid, 'pg_database') = $1 AND shobj_description(r.oid, 'pg_authid') = $2`, keptMark, leftMark)
+	if err != nil {
+		return err
+	}
+	for _, login := range slices.Concat(gone, dead) {
 		// It drops the login's grants on every database, others' too.
-		err := server.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(login)+" TO "+ownerRole)
-		if err == nil {
-			err = server.dropOwned(ctx, pg, login)
-		}
-		if err != nil {
+		if err := server.forceOn(ctx, pg, "REASSIGN OWNED BY "+ident(login)+" TO "+ownerRole+";\nDROP OWNED BY "+ident(login)); err != nil {
 			return err
 		}
 	}
@@ -484,38 +495,52 @@ WHERE a.datname = $1 AND r.rolname <> ALL($2::text[]) AND shobj_description(r.oi
 	return err
 }
 
-// dropOwned is DROP OWNED in pg's database, with the grants a role has
-// from someone who isn't the owner of the thing: Postgres leaves those, and
-// they keep the role from being dropped. They go with the right to pass
-// that thing's grants on, which everyone but its owner loses.
-func (s *shareServer) dropOwned(ctx context.Context, pg *pgx.Conn, role string) error {
-	passedOn, err := names(ctx, pg, `SELECT DISTINCT format('REVOKE GRANT OPTION FOR ALL PRIVILEGES ON %s %s FROM %I CASCADE', o.kind, o.name, r.rolname)
-FROM (
-	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, oid::regclass::text, relowner, relacl FROM pg_class
-	UNION ALL SELECT 'TABLE', c.oid::regclass::text, c.relowner, a.attacl FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE a.attacl IS NOT NULL
-	UNION ALL SELECT 'ROUTINE', oid::regprocedure::text, proowner, proacl FROM pg_proc
-	UNION ALL SELECT 'SCHEMA', quote_ident(nspname), nspowner, nspacl FROM pg_namespace
-	UNION ALL SELECT 'TYPE', oid::regtype::text, typowner, typacl FROM pg_type
-	UNION ALL SELECT 'LARGE OBJECT', oid::text, lomowner, lomacl FROM pg_largeobject_metadata
-) o(kind, name, owner, acl), aclexplode(o.acl) h JOIN pg_roles r ON r.oid = h.grantee
-WHERE h.is_grantable AND h.grantee <> o.owner AND h.grantor = o.owner
-	AND EXISTS (SELECT 1 FROM aclexplode(o.acl) g JOIN pg_roles t ON t.oid = g.grantee WHERE t.rolname = $1 AND g.grantor <> o.owner)`, role)
-	if err != nil {
-		return err
-	}
-	return s.forceOn(ctx, pg, strings.Join(append(passedOn, "DROP OWNED BY "+ident(role)), ";\n"))
-}
-
-// closeSQL takes a database from everyone but its owner.
+// closeSQL takes a database from everyone but its owner, whoever let them
+// in. Postgres takes back only what the owner granted, and what others then
+// passed on, but not from a member of the owner role: that one always may
+// pass on. So the members leave the role meanwhile, and each one who passed
+// something on takes that back itself.
 func (s *shareServer) closeSQL(ctx context.Context, database string) (string, error) {
-	granted, err := names(ctx, s.pg, `SELECT DISTINCT r.rolname::text FROM pg_database d, aclexplode(d.datacl) a JOIN pg_roles r ON r.oid = a.grantee
-WHERE d.datname = $1 AND a.grantee <> d.datdba`, database)
-	db := ident(database)
-	sql := "REVOKE ALL ON DATABASE " + db + " FROM PUBLIC CASCADE;\n"
-	for _, role := range granted {
-		sql += "REVOKE ALL ON DATABASE " + db + " FROM " + ident(role) + " CASCADE;\n"
+	const from = " FROM pg_database d, aclexplode(d.datacl) a LEFT JOIN pg_roles r ON r.oid = "
+	granted, err := names(ctx, s.pg, "SELECT DISTINCT coalesce(quote_ident(r.rolname), 'PUBLIC')"+from+"a.grantee WHERE d.datname = $1", database)
+	if err != nil {
+		return "", err
 	}
-	return sql, err
+	passers, err := names(ctx, s.pg, "SELECT DISTINCT quote_ident(r.rolname)"+from+"a.grantor WHERE d.datname = $1 AND a.grantor <> d.datdba", database)
+	if err != nil {
+		return "", err
+	}
+	owner, err := names(ctx, s.pg, "SELECT quote_ident(r.rolname) FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE d.datname = $1", database)
+	if err != nil || len(owner) == 0 {
+		return "", err
+	}
+	all := " ALL ON DATABASE " + ident(database)
+	revoke := func(from []string) (sql string) {
+		for _, role := range from {
+			sql += "REVOKE" + all + " FROM " + role + " CASCADE;\n"
+		}
+		return sql
+	}
+	others := slices.DeleteFunc(slices.Clone(granted), func(role string) bool { return role == owner[0] })
+	if len(passers) == 0 {
+		return revoke(append(others, "PUBLIC")), nil
+	}
+	members, err := names(ctx, s.pg, "SELECT DISTINCT quote_ident(r.rolname) FROM pg_auth_members m JOIN pg_database d ON d.datdba = m.roleid JOIN pg_roles r ON r.oid = m.member WHERE d.datname = $1", database)
+	if err != nil {
+		return "", err
+	}
+	var sql, back string
+	for _, member := range members {
+		sql += "REVOKE " + owner[0] + " FROM " + member + ";\n"
+		back += "GRANT " + owner[0] + " TO " + member + ";\n"
+	}
+	for _, role := range passers {
+		sql += "GRANT" + all + " TO " + role + " WITH GRANT OPTION;\n"
+	}
+	for _, role := range passers {
+		sql += "SET ROLE " + role + ";\n" + revoke(granted)
+	}
+	return sql + "SET ROLE none;\n" + revoke(slices.Concat(others, passers, []string{"PUBLIC"})) + back, nil
 }
 
 func sharedRoles(database string) map[data.SharedAccess]string {
@@ -525,15 +550,19 @@ func sharedRoles(database string) map[data.SharedAccess]string {
 }
 
 func (s *shareServer) makeRole(ctx context.Context, role, with string) error {
-	have, err := names(ctx, s.pg, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", role)
+	have, err := names(ctx, s.pg, "SELECT coalesce(shobj_description(oid, 'pg_authid'), '') FROM pg_roles WHERE rolname = $1", role)
 	if err != nil {
 		return err
 	}
 	verb := "ALTER"
 	if len(have) == 0 {
 		verb = "CREATE"
+	} else if have[0] == data.RestoreMark {
+		// It stood in for a role that was gone, in groups of its own.
+		if err := s.stopLogin(ctx, role); err != nil {
+			return err
+		}
 	}
-	// It may be one a restore made to stand in for a role that was gone.
 	return s.force(ctx, verb+" ROLE "+ident(role)+" WITH"+with+plainRole+";\nCOMMENT ON ROLE "+ident(role)+" IS NULL")
 }
 

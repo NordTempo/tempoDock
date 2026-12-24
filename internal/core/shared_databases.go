@@ -507,23 +507,22 @@ func (c *Core) runWith(ctx context.Context, es envScope, logins ...string) ([]lo
 		if s.ArchivedAt != nil {
 			continue
 		}
-		active, err := c.store.GetActiveRelease(ctx, s.ID)
-		live, err := has(active, err)
+		// In the order a release goes through them, so one that moves on
+		// meanwhile is in the next.
+		next, err := c.store.GetInFlightRelease(ctx, s.ID)
+		deploying := err == nil
+		soon, err := has(next, err)
 		if err != nil {
 			return nil, err
 		}
-		u, uses := loginUse{svc: s, newest: live}, live
-		next, err := c.store.GetInFlightRelease(ctx, s.ID)
-		deploying := err == nil
-		if u.newest, err = has(next, err); err != nil {
+		live, err := has(c.store.GetActiveRelease(ctx, s.ID))
+		if err != nil {
 			return nil, err
 		}
+		u, uses := loginUse{svc: s, newest: live}, live || soon
 		if deploying {
-			u.replacing, uses = live && !u.newest, uses || u.newest
-		} else {
-			u.newest = live
+			u.newest, u.replacing = soon, live && !soon
 		}
-		// Read last: a release that takes over meanwhile is in one of them.
 		stopping, err := c.stoppingReleases(ctx)
 		if err != nil {
 			return nil, err
