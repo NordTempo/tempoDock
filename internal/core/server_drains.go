@@ -133,7 +133,7 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 	if err != nil {
 		return plan, err
 	}
-	loads, err := c.serverLoads(ctx, c.store.Queries)
+	loads, needs, err := c.weighedServers(ctx)
 	if err != nil {
 		return plan, err
 	}
@@ -156,7 +156,7 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 		}
 		it := plannedItem{envID: e.ID,
 			Project: e.ProjectName, Org: e.OrgSlug, Environment: e.Name, Kind: kind, Status: apitypes.DrainWaiting}
-		mem, stateful, err := c.envReserve(ctx, e.ID)
+		mem, stateful, err := c.envNeeds(ctx, e.ID, needs)
 		if err != nil {
 			return plan, err
 		}
@@ -173,12 +173,9 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 		}
 		if it.Problem == "" {
 			it.To, it.toID = to.Name, to.ID
-			for i := range loads {
-				if loads[i].server.ID == to.ID {
-					loads[i].reserved += mem << 20
-				}
+			if err = takeIn(loads, to, es, mem); err == nil {
+				it.DataBytes, err = c.checkDrainItem(ctx, es, srv, to)
 			}
-			it.DataBytes, err = c.checkDrainItem(ctx, es, srv, to)
 			if err != nil {
 				it.Problem = err.Error()
 			}
@@ -192,7 +189,9 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 	return plan, nil
 }
 
-func (c *Core) envReserve(ctx context.Context, envID int64) (int64, bool, error) {
+// envNeeds is the memory an environment's services need (weighServers), and
+// whether it has volumes.
+func (c *Core) envNeeds(ctx context.Context, envID int64, needs map[int64]int64) (int64, bool, error) {
 	svcs, err := c.store.ListServices(ctx, envID)
 	if err != nil {
 		return 0, false, err
@@ -201,17 +200,14 @@ func (c *Core) envReserve(ctx context.Context, envID int64) (int64, bool, error)
 	if err != nil {
 		return 0, false, err
 	}
-	var mb int64
+	var need int64
 	for _, s := range svcs {
-		if s.ArchivedAt == nil {
-			mb += cmpOr(s.MemoryMb, int64(c.cfg.Defaults.MemoryMB))
-		}
+		need += needs[s.ID]
 	}
-	return mb, len(vols) > 0, nil
+	return need, len(vols) > 0, nil
 }
 
 func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, e store.ListDrainableEnvironmentsRow, mem int64, loads []serverLoad) (store.Server, error) {
-	kind := apitypes.EnvironmentKind(e.Kind)
 	for _, t := range req.Targets {
 		if p := strings.TrimSpace(t.Project); p == e.ProjectName || p == e.OrgSlug+"/"+e.ProjectName {
 			return c.loadServer(ctx, strings.TrimSpace(t.To))
@@ -221,20 +217,23 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 	if err != nil {
 		return store.Server{}, err
 	}
-	eligible := make([]serverLoad, 0, len(loads))
+	kind := apitypes.EnvironmentKind(e.Kind)
+	roomy := make([]serverLoad, 0, len(loads))
 	for _, l := range loads {
-		if l.server.MemoryBytes == 0 || l.free() >= mem<<20 {
-			eligible = append(eligible, l)
+		if l.roomFor(mem) {
+			roomy = append(roomy, l)
 		}
 	}
-	l, err := pickServer(kind, eligible)
+	l, err := pickServer(kind, roomy)
 	if err != nil {
-		return store.Server{}, conflict("no other online server takes %s environments of organization %s with %d MB left after its services' memory limits; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
-			kindWords(kind), e.OrgSlug, mem, kindWords(kind), e.OrgSlug)
+		return store.Server{}, conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
+			kindWords(kind), e.OrgSlug, humanBytes(mem), kindWords(kind), e.OrgSlug)
 	}
 	return l.server, nil
 }
 
+// checkDrainItem checks everything about a drain's move but the memory it
+// needs, which planDrain adds up over the whole drain.
 func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.Server) (int64, error) {
 	svcs, src, dst, err := c.preflightMove(ctx, es, from, to)
 	if CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err) {
@@ -243,7 +242,7 @@ func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.S
 	if err != nil {
 		return 0, err
 	}
-	return c.checkMove(ctx, es, from, to, src, dst, svcs, false)
+	return c.checkMove(ctx, es, from, to, src, dst, svcs, true)
 }
 
 var errWaitable = errors.New("waits")
@@ -497,7 +496,7 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		to, ok := went[fmt.Sprintf("%d/%s", e.ProjectID, e.Kind)]
 		if !ok {
 			if loads == nil {
-				if loads, err = c.serverLoads(ctx, c.store.Queries); err != nil {
+				if loads, _, err = c.weighedServers(ctx); err != nil {
 					return added, err
 				}
 				for i := range loads {

@@ -657,7 +657,8 @@ func newProjectPinCmd(g *globals) *cobra.Command {
 		Short: "Pin a project's environments of a kind to a server (admin)",
 		Long: `Pin where a project's environments of one kind will live, before any of
 them exist. Without a pin, the first environment of a kind goes to the
-eligible server with the most memory left after limits. The server must accept the kind.`,
+eligible server using the smallest share of its memory. The server must
+accept the kind.`,
 		Example:           "  dock project pin shop --kind production --server vps-2",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeProjectArg,

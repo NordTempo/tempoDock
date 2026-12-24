@@ -505,10 +505,10 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 }
 
 func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService, overMemory bool) (int64, error) {
-	var needMB int64
+	services := make([]int64, 0, len(svcs))
 	var vols []node.Mount
 	for _, s := range svcs {
-		needMB += cmpOr(s.ss.svc.MemoryMb, int64(c.cfg.Defaults.MemoryMB))
+		services = append(services, s.ss.svc.ID)
 		for _, v := range s.vols {
 			vols = append(vols, node.Mount{Volume: v.DockerName, Path: "/volumes/" + v.DockerName, ReadOnly: true})
 		}
@@ -522,7 +522,7 @@ func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server
 		}
 	}
 	if !overMemory {
-		if err := c.checkMoveMemory(ctx, es, to, needMB); err != nil {
+		if err := c.checkMoveMemory(ctx, es, to, services); err != nil {
 			return 0, err
 		}
 	}

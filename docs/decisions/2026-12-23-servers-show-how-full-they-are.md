@@ -19,10 +19,8 @@ memory was free, which read as a bug or an emergency.
 | Limits | On the server's page (Memory) and in `dock server show`, as what the limits of its running services add up to. Stopped, asleep and never deployed services aren't counted |
 | API | `running_services` and `running_limit_bytes` replace `reserved_memory_bytes` |
 | New environment | A server's free memory is what is free now |
-| Placement and moves | Unchanged: they still weigh every service's limit, and the texts say "left after limits" instead of "free" |
+| Placement and moves | Unchanged here; since decided in [servers are picked by the memory they use](2026-12-24-servers-picked-by-use.md) |
 
 ## Consequences
 
 - Scripts reading `reserved_memory_bytes` have to change.
-- The New environment dialog can show a server with free memory that
-  automatic placement passes over, until placement is decided again.

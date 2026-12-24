@@ -18,10 +18,10 @@ import (
 
 const gib = int64(1) << 30
 
-func load(id int64, name string, prod, nonProd bool, memGiB, reservedGiB int64, projects int) serverLoad {
+func load(id int64, name string, prod, nonProd bool, memGiB, usedGiB int64, projects int) serverLoad {
 	return serverLoad{
 		server: store.Server{ID: id, Name: name, AcceptsProduction: prod, AcceptsNonProduction: nonProd, MemoryBytes: memGiB * gib},
-		online: true, reserved: reservedGiB * gib, projects: projects,
+		online: true, used: usedGiB * gib, projects: projects,
 	}
 }
 
@@ -37,8 +37,8 @@ func TestPickServer(t *testing.T) {
 		code  apitypes.ErrorCode
 		msg   []string
 	}{
-		{"free room, not total memory", prod, []serverLoad{
-			load(1, "big", true, false, 32, 30, 1), load(2, "small", true, false, 8, 1, 3),
+		{"the smallest share in use, not the most free", prod, []serverLoad{
+			load(1, "big", true, false, 32, 20, 1), load(2, "small", true, false, 8, 1, 3),
 		}, "small", "", nil},
 		{"tie goes to fewer projects", nonProd, []serverLoad{
 			load(1, "a", false, true, 8, 2, 3), load(2, "b", false, true, 8, 2, 1),
@@ -55,7 +55,7 @@ func TestPickServer(t *testing.T) {
 		{"unknown memory only wins alone", prod, []serverLoad{
 			load(1, "new", true, false, 0, 0, 0), load(2, "known", true, false, 4, 3, 2),
 		}, "known", "", nil},
-		{"overcommitted still placeable", prod, []serverLoad{load(1, "a", true, false, 2, 5, 1)}, "a", "", nil},
+		{"a full server still takes one alone", prod, []serverLoad{load(1, "a", true, false, 2, 5, 1)}, "a", "", nil},
 		{"nobody accepts the kind", nonProd, []serverLoad{load(1, "a", true, false, 8, 0, 0)}, "",
 			apitypes.CodeConflict, []string{"no server accepts non-production", "a platform operator"}},
 		{"accepting server offline", nonProd, []serverLoad{
@@ -601,5 +601,97 @@ func TestChooseServer(t *testing.T) {
 	login.Factor = factorLogin
 	if _, err := create(login, "with-factor", "lab2"); err != nil {
 		t.Fatalf("org login with a second factor: %v", err)
+	}
+}
+
+// Servers are weighed by what they really used over the past week, new
+// services by their limit, and a fifth of each stays free.
+func TestServersAreWeighedByUse(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"idle", true, true, 8}, poolServer{"busy", true, true, 8})
+	old := now().Add(-9 * 24 * time.Hour)
+	at := now().Add(-3 * 24 * time.Hour).Unix()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := p.store.DB.ExecContext(p.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := func(server string, at, used int64) {
+		exec("INSERT OR REPLACE INTO server_stats (res, at, server_id, cpu, memory, disk, load1) VALUES (600, ?, ?, 0, ?, 0, 0)", at, p.ids[server], used)
+	}
+	used := func(server string) float64 {
+		t.Helper()
+		loads, _, err := p.c.weighedServers(p.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return float64(loads[loadOf(loads, p.ids[server])].used) / float64(gib)
+	}
+	p.runsOn("production", "idle")
+	p.project("shop")
+	svc, err := p.c.CreateService(p.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.CreateServiceRequest{Name: "web", Image: "nginx", MemoryMB: 7 << 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := func(id int64, server string, at, used int64) {
+		exec("INSERT INTO service_stats (res, at, service_id, server_id, cpu, memory, io_read, io_write) VALUES (600, ?, ?, ?, 0, ?, 0, 0)", at, id, p.ids[server], used)
+	}
+
+	// New: its limit counts, less what it already shows.
+	host("idle", at, 2*gib)
+	service(svc.ID, "idle", at, gib)
+	if got := used("idle"); got != 8 {
+		t.Fatalf("with a new service idle needs %v GiB, want 2 used + the 6 it may still take", got)
+	}
+	// With a week behind it, only what it used does: 2 of 8 GiB beats 4.
+	exec("UPDATE services SET created_at = ? WHERE id = ?", old, svc.ID)
+	host("busy", at, 4*gib)
+	host("cp", at, 5*gib)
+	if got := used("idle"); got != 2 {
+		t.Fatalf("idle needs %v GiB, want the 2 it used", got)
+	}
+	p.runsOn("staging", "idle", "busy")
+	p.project("blog")
+	p.mustEnv("blog", "staging", "", "idle")
+
+	// Past four fifths, new environments go elsewhere, the project's own
+	// server or not, and back only when every server is that full.
+	host("idle", at, 7*gib)
+	p.mustEnv("shop", "staging", "", "busy")
+	p.runsOn("qa")
+	p.mustEnv("blog", "qa", "", "busy")
+	host("busy", at, 7*gib+gib/2)
+	host("cp", at, 7*gib+gib/2)
+	p.mustEnv("shop", "qa", "", "busy")
+	p.runsOn("demo", "idle", "busy")
+	p.project("wiki")
+	p.mustEnv("wiki", "demo", "", "idle")
+
+	// Older than a week no longer counts.
+	host("idle", at, gib)
+	host("idle", old.Unix(), 8*gib)
+	if got := used("idle"); got != 1 {
+		t.Fatalf("idle needs %v GiB, want last week's peak forgotten", got)
+	}
+
+	// A service's past goes with it: to its new server, also for the time
+	// before that joined, and away from the old one.
+	host("idle", at, 7*gib)
+	blog, err := p.c.CreateService(p.ctx, testSystem, EnvRef{"blog", "staging"}, apitypes.CreateServiceRequest{Name: "web", Image: "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service(blog.ID, "idle", at, 5*gib)
+	host("cp", at, 0)
+	host("cp", at+600, gib)
+	service(blog.ID, "idle", at+1200, 6*gib)
+	exec("UPDATE services SET created_at = ? WHERE id = ?", old, blog.ID)
+	exec("UPDATE environments SET server_id = ? WHERE id = (SELECT environment_id FROM services WHERE id = ?)", p.ids["cp"], blog.ID)
+	if got := used("idle"); got != 2 {
+		t.Errorf("idle needs %v GiB, want the 2 that stayed", got)
+	}
+	if got := used("cp"); got != 7 {
+		t.Errorf("cp needs %v GiB, want its own 1 and the 6 that came", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"slices"
 	"strings"
@@ -73,11 +74,26 @@ func acceptsKind(s store.Server, k apitypes.EnvironmentKind) bool {
 type serverLoad struct {
 	server   store.Server
 	online   bool
-	reserved int64
+	used     int64
 	projects int
 }
 
-func (l serverLoad) free() int64 { return l.server.MemoryBytes - l.reserved }
+// roomFor reports whether a fifth of the server's memory stays free with
+// need more bytes in use. A server that hasn't said how much it has
+// always does.
+func (l serverLoad) roomFor(need int64) bool {
+	return l.server.MemoryBytes == 0 || l.used+need <= usable(l.server)
+}
+
+func usable(s store.Server) int64 { return s.MemoryBytes / 5 * 4 }
+
+// share is the part of the server's memory in use; unknown is the most.
+func (l serverLoad) share() float64 {
+	if l.server.MemoryBytes == 0 {
+		return math.Inf(1)
+	}
+	return float64(l.used) / float64(l.server.MemoryBytes)
+}
 
 func (l serverLoad) takes(kind apitypes.EnvironmentKind) bool {
 	return l.online && !l.server.DisabledForPlacement && acceptsKind(l.server, kind)
@@ -101,8 +117,11 @@ func pickServer(kind apitypes.EnvironmentKind, loads []serverLoad) (serverLoad, 
 }
 
 func better(a, b serverLoad) bool {
-	if c := cmp.Compare(a.free(), b.free()); c != 0 {
-		return c > 0
+	if c := cmp.Compare(a.share(), b.share()); c != 0 {
+		return c < 0
+	}
+	if a.server.MemoryBytes != b.server.MemoryBytes {
+		return a.server.MemoryBytes > b.server.MemoryBytes
 	}
 	if a.projects != b.projects {
 		return a.projects < b.projects
@@ -151,6 +170,7 @@ func (c *Core) mayChooseServer(a Actor, server string) error {
 	return a.requirePlatform(ServersManage, "choosing an environment's server")
 }
 
+// serverLoads returns every server, not yet weighed (weighServers).
 func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad, error) {
 	rows, err := q.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
 	if err != nil {
@@ -158,9 +178,83 @@ func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad,
 	}
 	out := make([]serverLoad, len(rows))
 	for i, r := range rows {
-		out[i] = serverLoad{server: r.Server, online: c.online(r.Server.ID), reserved: r.ReservedMb << 20, projects: int(r.PlacedProjects)}
+		out[i] = serverLoad{server: r.Server, online: c.online(r.Server.ID), projects: int(r.PlacedProjects)}
 	}
 	return out, nil
+}
+
+// weighServers fills in the memory each of loads uses, and returns what
+// each service needs: the most it used in the past week, or its limit
+// until it is a week old. A server uses the most it did in that week had
+// the services on it now been there all along, and the ones that left it
+// not, plus what its new services haven't shown yet.
+func weighServers(ctx context.Context, q *store.Queries, loads []serverLoad, defaultMB int64) (map[int64]int64, error) {
+	week := now().Add(-statsKeep10m * time.Second)
+	since := week.Unix()
+	recent := now().Unix() - 2*statsTen
+	hosts, err := q.ListServerMemory(ctx, store.ListServerMemoryParams{Since: since, Recent: recent})
+	if err != nil {
+		return nil, err
+	}
+	shown, err := q.ListServiceMemory(ctx, store.ListServiceMemoryParams{Since: since, Recent: recent})
+	if err != nil {
+		return nil, err
+	}
+	services, err := q.ListServiceLimits(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	on, need := make(map[int64]int64, len(services)), make(map[int64]int64, len(services))
+	for _, s := range services {
+		on[s.ID] = s.ServerID
+	}
+	type point struct{ res, at, server int64 }
+	// What services used at each point, by the server they were on then
+	// and the one they are on now.
+	then, today := map[point]int64{}, map[point]int64{}
+	for _, m := range shown {
+		then[point{m.Res, m.At, m.ServerID}] += m.Memory
+		if server, live := on[m.ServiceID]; live {
+			today[point{m.Res, m.At, server}] += m.Memory
+			need[m.ServiceID] = max(need[m.ServiceID], m.Memory)
+		}
+	}
+	// rest is the most a server used besides services, for the points from
+	// before it joined.
+	rest, used := map[int64]int64{}, map[int64]int64{}
+	for _, h := range hosts {
+		p := point{h.Res, h.At, h.ServerID}
+		other := max(h.Memory-then[p], 0)
+		rest[p.server] = max(rest[p.server], other)
+		used[p.server] = max(used[p.server], other+today[p])
+		delete(today, p)
+	}
+	for p, memory := range today {
+		used[p.server] = max(used[p.server], rest[p.server]+memory)
+	}
+
+	for _, s := range services {
+		if s.CreatedAt.After(week) {
+			limit := cmpOr(s.MemoryMb, defaultMB) << 20
+			used[s.ServerID] += max(limit-need[s.ID], 0)
+			need[s.ID] = max(limit, need[s.ID])
+		}
+	}
+	for i := range loads {
+		loads[i].used = used[loads[i].server.ID]
+	}
+	return need, nil
+}
+
+// weighedServers is serverLoads and weighServers in one.
+func (c *Core) weighedServers(ctx context.Context) ([]serverLoad, map[int64]int64, error) {
+	loads, err := c.serverLoads(ctx, c.store.Queries)
+	if err != nil {
+		return nil, nil, err
+	}
+	need, err := weighServers(ctx, c.store.Queries, loads, int64(c.cfg.Defaults.MemoryMB))
+	return loads, need, err
 }
 
 // chosenServer is the server an operator named for a new environment,
@@ -215,9 +309,10 @@ func (e newEnv) definedName() string {
 // placeEnvironment returns the server a new environment goes to, refusing
 // a name the org hasn't defined: the one an operator chose, or the one its
 // project is pinned to for the kind, or one of those the org's environment
-// names. On any server it follows the project's placement for the kind,
-// and without one goes to the best eligible server. The first server of a
-// kind becomes its placement.
+// names. On any server it follows the project's placement for the kind
+// while a fifth of that server's memory is free, or no other has it, and
+// without one goes to the best eligible server. The first server of a kind
+// becomes its placement.
 func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.Project, e newEnv) (int64, error) {
 	defined, err := definedEnvironment(ctx, q, p.OrgID, e.definedName())
 	if err != nil {
@@ -238,6 +333,11 @@ func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.P
 		own = placements[i]
 	}
 
+	if e.server == "" && !own.Pinned {
+		if _, err := weighServers(ctx, q, loads, int64(c.cfg.Defaults.MemoryMB)); err != nil {
+			return 0, err
+		}
+	}
 	var to int64
 	switch {
 	case e.server != "":
@@ -252,6 +352,11 @@ func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.P
 			return 0, err
 		}
 	case own.ServerID != 0:
+		if !loads[loadOf(loads, own.ServerID)].roomFor(0) {
+			if l, err := pickServer(e.kind, loads); err == nil && l.roomFor(0) {
+				return l.server.ID, nil
+			}
+		}
 		return own.ServerID, nil
 	default:
 		l, err := pickServer(e.kind, loads)
@@ -292,7 +397,8 @@ func loadOf(loads []serverLoad, serverID int64) int {
 
 // pickNamed picks one of the servers an org's environment names: one where
 // the project runs environments of the same kind, or else any of its
-// environments, or else any of them; the best one if there are several.
+// environments, if a fifth of its memory is free, or else any of them; the
+// best one if there are several.
 func pickNamed(ctx context.Context, q *store.Queries, defined store.OrgEnvironment, projectID int64, kind apitypes.EnvironmentKind, loads []serverLoad) (int64, error) {
 	rows, err := q.ListOrgEnvironmentServers(ctx, defined.OrgID)
 	if err != nil {
@@ -308,6 +414,9 @@ func pickNamed(ctx context.Context, q *store.Queries, defined store.OrgEnvironme
 			continue
 		}
 		named = append(named, l)
+		if !l.roomFor(0) {
+			continue
+		}
 		if slices.ContainsFunc(envs, func(e store.Environment) bool { return e.ServerID == l.server.ID }) {
 			runs = append(runs, l)
 		}
@@ -924,22 +1033,33 @@ func (o offlineRuntime) ImportScanDatabase(context.Context, node.ScanDatabaseReq
 	return node.ScanDatabase{}, o.err
 }
 
-// checkMoveMemory refuses a move of es to a server whose memory, less the
-// limits of the services already placed there, doesn't fit needMB. It
-// counts limits, not use, so MoveEnvironmentRequest.OverMemory skips it.
-func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server, needMB int64) error {
-	loads, err := c.store.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
+// checkMoveMemory refuses a move of es to a server that wouldn't keep a
+// fifth of its memory free with the services in it.
+// MoveEnvironmentRequest.OverMemory skips it.
+func (c *Core) checkMoveMemory(ctx context.Context, es envScope, to store.Server, services []int64) error {
+	loads, needs, err := c.weighedServers(ctx)
 	if err != nil {
 		return err
 	}
-	for _, l := range loads {
-		if l.Server.ID != to.ID || l.Server.MemoryBytes == 0 {
-			continue
-		}
-		if free := l.Server.MemoryBytes>>20 - l.ReservedMb; needMB > free {
-			return conflict("server %s has %d MB left after its services' memory limits and %s's limits add up to %d MB; lower limits there, pick another server, or move it anyway with `dock env move %s -p %s --to %s --over-memory`",
-				to.Name, max(free, 0), es, needMB, es.env.Name, es.project.Name, to.Name)
-		}
+	var need int64
+	for _, id := range services {
+		need += needs[id]
 	}
+	return takeIn(loads, to, es, need)
+}
+
+// takeIn counts es, which needs need, as moved to a server of loads, or
+// refuses it when less than a fifth of its memory would stay free.
+func takeIn(loads []serverLoad, to store.Server, es envScope, need int64) error {
+	i := loadOf(loads, to.ID)
+	if i < 0 {
+		return conflict("server %s was added or removed just now; try again", to.Name)
+	}
+	l := &loads[i]
+	if !l.roomFor(need) {
+		return conflict("server %s uses %s of its %s and %s needs %s, which leaves less than a fifth of its memory free; pick another server, or move it anyway with `dock env move %s -p %s --to %s --over-memory`",
+			to.Name, humanBytes(l.used), humanBytes(l.server.MemoryBytes), es, humanBytes(need), es.env.Name, es.project.Name, to.Name)
+	}
+	l.used += need
 	return nil
 }

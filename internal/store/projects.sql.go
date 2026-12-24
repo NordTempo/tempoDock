@@ -707,9 +707,6 @@ func (q *Queries) ListServerEnvironments(ctx context.Context, serverID int64) ([
 const listServerLoads = `-- name: ListServerLoads :many
 SELECT
     servers.id, servers.name, servers.builder, servers.local, servers.status, servers.last_seen_at, servers.created_at, servers.accepts_production, servers.accepts_non_production, servers.disabled_for_placement, servers.memory_bytes, servers.version, servers.key_fingerprint, servers.next_key_fingerprint, servers.revoked_at, servers.ingress, servers.public_ips, servers.tunnel_hostname, servers.docker_version, servers.base_domain, servers.connected_at, servers.disconnect_reason, servers.plain_http, servers.scan_db_built_at, servers.scan_error, servers.scan_db_checked_at, servers.scan_db_import, servers.through_tunnel, servers.builds_production, servers.builds_non_production, servers.scans_production, servers.scans_non_production, servers.parallel_builds, servers.build_memory_mb, servers.build_cpus, servers.build_timeout_minutes, servers.build_from_file, servers.builds_previews, servers.builds_limited, servers.shell, servers.all_orgs,
-    CAST((SELECT coalesce(sum(CASE WHEN sv.memory_mb > 0 THEN sv.memory_mb ELSE ?1 END), 0)
-     FROM services sv JOIN environments e ON e.id = sv.environment_id
-     WHERE e.server_id = servers.id AND sv.archived_at IS NULL) AS INTEGER) AS reserved_mb,
     CAST((SELECT count(DISTINCT pp.project_id)
      FROM project_placements pp JOIN projects p ON p.id = pp.project_id
      WHERE pp.server_id = servers.id AND p.archived_at IS NULL) AS INTEGER) AS placed_projects,
@@ -734,7 +731,6 @@ FROM servers ORDER BY servers.id
 
 type ListServerLoadsRow struct {
 	Server          Server
-	ReservedMb      int64
 	PlacedProjects  int64
 	Projects        int64
 	Environments    int64
@@ -743,12 +739,12 @@ type ListServerLoadsRow struct {
 	Orgs            string
 }
 
-// ListServerLoads is everything placement weighs, for every server in one
-// query: memory reserved by its live services (their limit, or
-// default_memory_mb without one) and how many live projects are placed on
-// it. environments and projects count what is live there now: archived
-// environments (closed previews) and archived projects aren't. orgs is the
-// slugs of the organizations the server is limited to, comma-separated.
+// ListServerLoads is what runs on every server in one query:
+// placed_projects are the live projects placed on it, which placement
+// weighs next to its memory (ListServerMemory). environments and projects
+// count what is live there now: archived environments (closed previews)
+// and archived projects aren't. orgs is the slugs of the organizations
+// the server is limited to, comma-separated.
 // running_services and running_limits_mb are what people see: services
 // with a live release that aren't stopped or asleep, and their limits.
 func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface{}) ([]ListServerLoadsRow, error) {
@@ -802,7 +798,6 @@ func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface
 			&i.Server.BuildsLimited,
 			&i.Server.Shell,
 			&i.Server.AllOrgs,
-			&i.ReservedMb,
 			&i.PlacedProjects,
 			&i.Projects,
 			&i.Environments,
