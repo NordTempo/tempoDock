@@ -93,11 +93,8 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	if err != nil {
 		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading its tokens and grants", err, leftRemoved)
 	}
-	paths, err := c.store.ListProjectDomainPaths(ctx, p.ID)
+	paths, err := c.deleteProjectRows(ctx, p, d)
 	if err != nil {
-		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading its paths", err, leftRemoved)
-	}
-	if err := c.deleteProjectRows(ctx, p, d); err != nil {
 		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "deleting its rows", err, leftRemoved)
 	}
 	c.endedPaths(ctx, a, paths, d)
@@ -350,9 +347,9 @@ func (c *Core) deleteProjectAnalytics(ctx context.Context, sites []int64) []stri
 	return nil
 }
 
-func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletion) error {
+func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletion) (paths []store.ListProjectDomainPathsRow, err error) {
 	defer c.alerting.Exclusive()()
-	err := c.store.DeleteProject(ctx, p.ID, func(q *store.Queries) error {
+	err = c.store.DeleteProject(ctx, p.ID, func(q *store.Queries) error {
 		now, err := q.GetProject(ctx, p.ID)
 		if store.IsNotFound(err) {
 			return notFound("project %q not found", p.Name)
@@ -363,13 +360,16 @@ func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletio
 		if now.Name != p.Name || now.ArchivedAt == nil {
 			return conflict("project %s changed meanwhile; refresh it before deleting", p.Name)
 		}
+		if paths, err = q.ListProjectDomainPaths(ctx, p.ID); err != nil {
+			return err
+		}
 		return d.leaveImages(ctx, q)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c.forgetDeleted(d)
-	return nil
+	return paths, nil
 }
 
 func (c *Core) forgetDeleted(d deletion) {

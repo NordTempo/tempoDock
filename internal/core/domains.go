@@ -475,9 +475,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	}
 	c.kickCloudflare()
 	c.dnsConns.Kick()
-	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after removing domain", "domain", host, "err", err)
-	}
+	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
 	c.uptime.DropHost(ctx, ss.svc.ID, host)
 	for _, p := range paths {
@@ -876,7 +874,8 @@ func routeSetupReason(r store.CloudflareRecord) string {
 }
 
 func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngress, d store.Domain, status apitypes.DomainStatus, reason string, route *store.CloudflareRecord) {
-	if string(status) != d.Status || reason != d.StatusReason {
+	changed := string(status) != d.Status
+	if changed || reason != d.StatusReason {
 		if err := c.store.UpdateDomainStatus(ctx, store.UpdateDomainStatusParams{Status: string(status), StatusReason: reason, ID: d.ID}); err != nil {
 			c.log.Error("update domain status", "domain", d.Hostname, "err", err)
 			return
@@ -903,6 +902,9 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 		c.log.Error("read a domain's paths", "domain", d.Hostname, "err", err)
 	}
 	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &doms[0]})
+	if changed {
+		c.tellReceivers(ctx, ss, d.Hostname)
+	}
 }
 
 func ipRecordType(ip string) string {

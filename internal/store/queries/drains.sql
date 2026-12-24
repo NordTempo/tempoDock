@@ -68,6 +68,16 @@ DELETE FROM server_forwards WHERE server_id = +sqlc.arg(server_id) AND service_i
     SELECT id FROM services WHERE environment_id = +sqlc.arg(environment_id)
 );
 
+-- name: DeleteIdlePathForwards :execrows
+-- Ends a server's forwards made for a path (move_id 0) once no path goes
+-- to their service from a domain the server still forwards.
+DELETE FROM server_forwards WHERE server_forwards.server_id = +sqlc.arg(server_id) AND server_forwards.move_id = 0 AND server_forwards.service_id NOT IN (
+    SELECT domain_paths.service_id FROM domain_paths
+    JOIN domains ON domains.id = domain_paths.domain_id
+    JOIN server_forwards AS homes ON homes.service_id = domains.service_id
+    WHERE homes.server_id = +sqlc.arg(server_id) AND homes.move_id != 0
+);
+
 -- name: DeleteServerForwards :exec
 DELETE FROM server_forwards WHERE server_id = +?;
 
@@ -75,8 +85,10 @@ DELETE FROM server_forwards WHERE server_id = +?;
 DELETE FROM server_forwards WHERE service_id = +?;
 
 -- name: ListForwardedDomains :many
--- The verified domains of the services a server forwards, with the
--- forward's port as host port and the rest like ListRoutableDomains.
+-- The verified domains of the services a server forwards since they moved
+-- away, with the forward's port as host port and the rest like
+-- ListRoutableDomains. A forward made for a path (move_id 0) carries that
+-- path only, not the service's own domains.
 SELECT domains.hostname, domains.redirect_to, domains.service_id, domains.generated,
        services.name AS service_name,
        CAST(services.stopped_at IS NOT NULL AS BOOLEAN) AS stopped,
@@ -97,7 +109,7 @@ JOIN projects ON projects.id = environments.project_id
 JOIN domains ON domains.service_id = services.id
 LEFT JOIN releases AS active ON active.service_id = services.id AND active.status = 'active'
 LEFT JOIN service_access ON service_access.service_id = services.id
-WHERE server_forwards.server_id = +? AND services.archived_at IS NULL AND domains.verified_at IS NOT NULL
+WHERE server_forwards.server_id = +? AND server_forwards.move_id != 0 AND services.archived_at IS NULL AND domains.verified_at IS NOT NULL
 ORDER BY domains.service_id, domains.id;
 
 -- name: CountServerForwards :one

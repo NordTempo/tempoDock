@@ -152,6 +152,7 @@ export function PathRow({
         ? { project: p.domain_project, environment: p.domain_environment }
         : undefined
       : { project: ref.project, environment: ref.environment };
+  const stays = !!above && !!domainEnv && same(goesTo(above, domainEnv), goal);
   const [changing, setChanging] = useState(false);
   const [removing, setRemoving] = useState(false);
   const remove = useRemovePath();
@@ -264,9 +265,11 @@ export function PathRow({
               }}
             >
               Requests to <b>{address}</b>{" "}
-              {next === toName(p)
+              {stays
                 ? `still go to ${getter}, by a shorter path.`
-                : `go to ${next} instead of ${getter}.`}
+                : above && next === getter
+                  ? `go where ${above.path} goes instead.`
+                  : `go to ${next} instead of ${getter}.`}
             </Confirm>
           )}
         </td>

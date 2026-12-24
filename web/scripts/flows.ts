@@ -165,7 +165,8 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
         "/api/v1/projects/{project}/environments/{environment}/services/{service}/paths",
         { params: { path: { ...env, service } } },
       );
-      return data?.find((p) => p.path === "/flows");
+      if (!data) throw new Error(`the paths of ${service} can't be read`);
+      return data.find((p) => p.path === "/flows");
     };
     await open(page, "/acme/shop/production/web/settings");
     await page.click(button("Add path to shop.example.com"));

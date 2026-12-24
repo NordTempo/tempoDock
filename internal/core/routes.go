@@ -290,18 +290,28 @@ func addAnalyticsHost(r *node.Route, hostname string, group node.AnalyticsHosts)
 // still forward one of services since it moved away.
 func (c *Core) applyRoutesOf(ctx context.Context, on []int64, services ...int64) {
 	servers := slices.Clone(on)
+	var forwarding []int64
 	for _, id := range services {
 		fwd, err := c.store.ListServiceForwardServers(ctx, id)
 		if err != nil {
 			c.log.Error("list the servers forwarding a service", "service", id, "err", err)
 			continue
 		}
-		servers = append(servers, fwd...)
+		servers, forwarding = append(servers, fwd...), append(forwarding, fwd...)
 	}
 	slices.Sort(servers)
 	for _, srv := range slices.Compact(servers) {
 		if err := c.applyRoutes(ctx, srv); err != nil {
 			c.log.Error("apply routes", "server", srv, "err", err)
+			continue
+		}
+		if !slices.Contains(forwarding, srv) {
+			continue
+		}
+		if n, err := c.store.DeleteIdlePathForwards(ctx, srv); err != nil {
+			c.log.Error("end the forwards of ended paths", "server", srv, "err", err)
+		} else if n > 0 {
+			c.ensureForwards(ctx, srv)
 		}
 	}
 }

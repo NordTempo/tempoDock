@@ -157,7 +157,7 @@ func (h *handler) addServiceTools(s *mcpkit.Server[core.Actor]) {
 		})
 
 	mcpkit.AddTool(s, "remove_domain", "Remove a domain",
-		"Remove a hostname from a service, with its paths; it stops serving at once. With path, only stop sending that path to the service: a shorter path's service gets it, or the domain's own. Only when asked.",
+		"Remove a hostname from a service, with its paths; it stops serving at once. With path, only stop sending that path to the service that gets it, named by that service or by the domain's own: a shorter path's service gets it, or the domain's own. Only when asked.",
 		mcpkit.Destructive, func(ctx context.Context, c *call, in struct {
 			ServiceInput
 			Hostname string `json:"hostname"`

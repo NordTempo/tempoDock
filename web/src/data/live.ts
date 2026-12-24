@@ -268,6 +268,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
       // Events leave out the names of other projects, which you may see.
       if (!removed && domain.paths?.some((p) => p.other_project)) {
         queryClient.invalidateQueries({ queryKey: keys.overview(ref.project) });
+        invalidatePreviews(queryClient, ref);
         return;
       }
       patchService(queryClient, ref, (s) => {

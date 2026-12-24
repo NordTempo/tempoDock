@@ -161,6 +161,7 @@ func (c *Core) sendPath(ctx context.Context, a Actor, ref ServiceRef, req apityp
 	if err != nil {
 		return apitypes.PathChange{}, err
 	}
+	forwards = slices.DeleteFunc(forwards, func(f store.ServerForward) bool { return f.MoveID == 0 })
 	if err := c.pathsSupported(ss.env.ServerID); err != nil {
 		return apitypes.PathChange{}, err
 	}
@@ -281,7 +282,9 @@ func pathsStay(ctx context.Context, q *store.Queries, envs ...envScope) error {
 		if server != 0 && e.ServerID != server {
 			return invalid("%s and %s are on different servers; a path of a domain goes to a service on the domain's server", envs[0], envs[1])
 		}
-		server = e.ServerID
+		if server = e.ServerID; server != es.env.ServerID {
+			return conflict("%s moved to another server meanwhile; add the path again", es)
+		}
 		if _, err := q.GetOpenEnvironmentMove(ctx, e.ID); err == nil {
 			return conflict("%s is moving to another server; add the path once the move ends", es)
 		} else if !store.IsNotFound(err) {
@@ -373,6 +376,9 @@ func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname
 	}
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, owner.svc.ID)
 	c.pathChecks(ctx, owner, from.svc.ID, d.Hostname, path)
+	if rows, err = c.store.ListProjectDomainPaths(ctx, owner.project.ID); err != nil {
+		return err
+	}
 	c.auditPathEnd(ctx, a, rows, owner, from, d.Hostname, path)
 	_, err = c.publishPaths(ctx, a, owner, d.Hostname)
 	return err
@@ -383,11 +389,12 @@ func (c *Core) RemovePath(ctx context.Context, a Actor, ref ServiceRef, hostname
 // requests, and the other side loses its checks and hears of it. rows are
 // the project's paths from before.
 func (c *Core) endedPaths(ctx context.Context, a Actor, rows []store.ListProjectDomainPathsRow, d deletion) {
+	ctx = context.WithoutCancel(ctx)
 	gone := map[int64]bool{}
 	for _, s := range d.svcs {
 		gone[s.ID] = true
 	}
-	servers := map[int64]bool{}
+	var servers, left []int64
 	for _, r := range rows {
 		if gone[r.ServiceID] == gone[r.DomainServiceID] {
 			continue
@@ -402,14 +409,10 @@ func (c *Core) endedPaths(ctx context.Context, a Actor, rows []store.ListProject
 			c.log.Error("settle a deleted path", "domain", r.Hostname, "path", r.Path, "err", err)
 			continue
 		}
-		servers[ss.env.ServerID] = true
+		servers, left = append(servers, ss.env.ServerID), append(left, stays)
 		c.audit(ctx, a, "domain.path_remove", &ss.project, &ss.env, ss.String(), fmt.Sprintf(words, r.Hostname, r.Path))
 	}
-	for id := range servers {
-		if err := c.applyRoutes(ctx, id); err != nil {
-			c.log.Error("apply routes after deleting a path's service", "server", id, "err", err)
-		}
-	}
+	c.applyRoutesOf(ctx, servers, left...)
 }
 
 func (c *Core) auditPathEnd(ctx context.Context, a Actor, rows []store.ListProjectDomainPathsRow, owner, from svcScope, hostname, path string) {
@@ -432,7 +435,8 @@ func (c *Core) auditPathEnd(ctx context.Context, a Actor, rows []store.ListProje
 }
 
 // forwardPath has the servers that forward a domain's service since it
-// moved away forward one that gets a path of the domain too.
+// moved away forward one that gets a path of the domain too, for that path
+// only.
 func (c *Core) forwardPath(ctx context.Context, q *store.Queries, serviceID int64, domain []store.ServerForward) error {
 	if len(domain) == 0 {
 		return nil
@@ -449,7 +453,7 @@ func (c *Core) forwardPath(ctx context.Context, q *store.Queries, serviceID int6
 		if err != nil {
 			return err
 		}
-		if err := q.CreateServerForward(ctx, store.CreateServerForwardParams{ServerID: f.ServerID, HostPort: port, ServiceID: serviceID, MoveID: f.MoveID, CreatedAt: now()}); err != nil {
+		if err := q.CreateServerForward(ctx, store.CreateServerForwardParams{ServerID: f.ServerID, HostPort: port, ServiceID: serviceID, CreatedAt: now()}); err != nil {
 			return err
 		}
 	}
@@ -513,6 +517,28 @@ func (c *Core) publishPaths(ctx context.Context, a Actor, owner svcScope, hostna
 	c.publish(owner, apitypes.Event{Type: apitypes.EventDomain, Domain: &doms[i]})
 	rows, ing, err := c.pathsOf(ctx, owner)
 	return pathsOn(a, rows, owner.svc.ID, hostname, ing), err
+}
+
+// tellReceivers has open pages of other projects read a path again once
+// the status of its domain, one of owner's, changed. The event has the
+// path alone: the domain isn't theirs.
+func (c *Core) tellReceivers(ctx context.Context, owner svcScope, hostname string) {
+	rows, ing, err := c.pathsOf(ctx, owner)
+	if err != nil {
+		c.log.Error("read a domain's paths", "domain", hostname, "err", err)
+		return
+	}
+	for _, r := range rows {
+		if r.Hostname != hostname || r.DomainServiceID != owner.svc.ID || r.ProjectID == owner.project.ID {
+			continue
+		}
+		to, err := c.scopeOf(ctx, r.ServiceID)
+		if err != nil {
+			c.log.Error("tell a path's service about its domain", "domain", hostname, "path", r.Path, "err", err)
+			continue
+		}
+		c.publish(to, apitypes.Event{Type: apitypes.EventDomain, Domain: &apitypes.Domain{Hostname: hostname, Paths: []apitypes.DomainPath{toDomainPath(Actor{}, r, ing)}}})
+	}
 }
 
 // accessOwner is the service whose protection a visitor of d signs in to,
@@ -738,9 +764,16 @@ func (ep *envPlan) planPaths(line func(*[]apitypes.PlanChange, apitypes.PlanChan
 		}
 	}
 	for _, r := range le.paths {
-		if r.EnvironmentID != le.row.ID && slices.ContainsFunc(ep.domains, func(d domainStage) bool { return d.remove && d.host == r.Hostname }) {
-			line(&ep.changes, apitypes.PlanChange{Service: r.DomainServiceName, Kind: apitypes.PlanDomain, Action: apitypes.ChangeRemove, Name: r.Hostname + r.Path,
-				Note: "goes to another project, and ends as its domain leaves this service"})
+		note := ""
+		switch {
+		case r.DomainEnvironmentID != le.row.ID || r.EnvironmentID == le.row.ID:
+		case slices.Contains(ep.archive, r.DomainServiceName):
+			note = "goes to another project, and stops as " + r.DomainServiceName + " is archived"
+		case slices.ContainsFunc(ep.domains, func(d domainStage) bool { return d.remove && d.host == r.Hostname }):
+			note = "goes to another project, and ends as its domain leaves this service"
+		}
+		if note != "" {
+			line(&ep.changes, apitypes.PlanChange{Service: r.DomainServiceName, Kind: apitypes.PlanDomain, Action: apitypes.ChangeRemove, Name: r.Hostname + r.Path, Note: note})
 		}
 		address := r.Hostname + r.Path
 		if _, ok := live[address]; !ok || r.EnvironmentID != le.row.ID || inFile[address] || !planned[r.ServiceName] {

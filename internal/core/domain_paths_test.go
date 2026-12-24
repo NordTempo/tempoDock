@@ -405,6 +405,35 @@ func TestPathToAnotherProject(t *testing.T) {
 	if _, err := h.c.SetPath(h.ctx, both, site, req); err != nil {
 		t.Fatal(err)
 	}
+
+	at, err := h.c.scopeOf(h.ctx, h.serviceID(web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, d, err := h.c.pathDomain(h.ctx, at, pathHost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blog := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventDomain && e.ev.Project == "blog" })
+	defer blog.close()
+	h.c.saveDomainStatus(h.ctx, owner, serverIngress{}, d, apitypes.DomainWaitingForDNS, "", nil)
+	select {
+	case e := <-blog.ch:
+		if got := e.Domain; e.Service != "site" || got.Status != "" || len(got.Paths) != 1 || got.Paths[0].DomainStatus != apitypes.DomainWaitingForDNS || got.Paths[0].DomainProject != "" {
+			t.Errorf("the blog hears of its path's domain as %+v", e)
+		}
+	default:
+		t.Error("the blog hears nothing of its path's domain")
+	}
+
+	file := "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n[[environments.services]]\nname = \"api\"\nimage = \"app:1\"\nport = 8080\n"
+	plan, err := h.c.PlanProject(h.ctx, testSystem, "shop", apitypes.ApplyRequest{File: file, Prune: true})
+	if err != nil || !slices.ContainsFunc(plan.Changes, func(c apitypes.PlanChange) bool {
+		return c.Name == pathHost+"/blog" && strings.Contains(c.Note, "stops as web is archived")
+	}) {
+		t.Errorf("a plan that archives web says nothing of /blog: %+v, %v", plan.Changes, err)
+	}
+
 	if err := h.c.RemoveDomain(h.ctx, shopper, web, pathHost); err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +609,13 @@ func TestPathsMoveWithTheirEnvironment(t *testing.T) {
 	// had nothing of docs to forward.
 	docs := p.createService("staging", "docs", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	p.deploy(docs, "app:1")
+	if _, err := p.c.AddDomain(p.ctx, testSystem, docs, apitypes.AddDomainRequest{Hostname: "docs.example.com"}); err != nil {
+		t.Fatal(err)
+	}
 	p.setPath(docs, "/docs")
+	if slices.ContainsFunc(lab.Routes(), func(r node.Route) bool { return slices.Contains(r.Hostnames, "docs.example.com") }) {
+		t.Error("homelab routes docs' own domain, which was never there")
+	}
 	r, ok := pathRoute(lab.Routes(), "/docs")
 	if !ok || r.Stopped != "" || r.Upstream == own.Upstream || r.Upstream == fwd.Upstream {
 		t.Errorf("homelab's /docs = %+v (%v)", r, ok)
@@ -590,6 +625,9 @@ func TestPathsMoveWithTheirEnvironment(t *testing.T) {
 	}
 	if r, ok := pathRoute(lab.Routes(), "/docs"); ok {
 		t.Errorf("homelab still has the removed /docs: %+v", r)
+	}
+	if on, err := p.c.store.ListServiceForwardServers(p.ctx, p.serviceID(docs)); err != nil || len(on) != 0 {
+		t.Errorf("docs is still forwarded on %v, %v", on, err)
 	}
 
 	p.nodes.add(labID, lab, remote.Hello{Protocol: remote.PathProtocol - 1, Ingress: remote.IngressDirect})
