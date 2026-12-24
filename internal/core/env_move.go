@@ -311,7 +311,11 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 	}
-	var err error
+	// The server may have closed since the checks.
+	err := mayMoveTo(ctx, q, es, to.ID)
+	if err != nil {
+		return err
+	}
 	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
 		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
@@ -1375,15 +1379,8 @@ func switchPart(ctx context.Context, q *store.Queries, p movePart, holdPorts map
 	if err := q.MoveEnvironmentSnapshots(ctx, store.MoveEnvironmentSnapshotsParams{ToServerID: m.ToServerID, FromServerID: m.FromServerID, EnvironmentID: es.env.ID}); err != nil {
 		return nil, err
 	}
-	// New ones of its kind follow it, but for a pin to another server.
-	pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind})
-	if err != nil && !store.IsNotFound(err) {
+	if err := q.EndProjectEnvironmentServer(ctx, store.EndProjectEnvironmentServerParams{ProjectID: es.project.ID, Name: newEnv{name: es.env.Name, preview: es.env.Preview}.definedName(), ServerID: m.FromServerID}); err != nil {
 		return nil, err
-	}
-	if !pl.Pinned || pl.ServerID == m.FromServerID {
-		if err := q.UpsertPlacement(ctx, store.UpsertPlacementParams{ProjectID: es.project.ID, Kind: es.env.Kind, ServerID: m.ToServerID}); err != nil {
-			return nil, err
-		}
 	}
 	retargeted, err := q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID})
 	if err != nil {

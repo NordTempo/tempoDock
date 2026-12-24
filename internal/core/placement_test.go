@@ -1,7 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,69 +21,34 @@ import (
 
 const gib = int64(1) << 30
 
-func load(id int64, name string, prod, nonProd bool, memGiB, usedGiB int64, projects int) serverLoad {
+func load(id int64, name string, memGiB, usedGiB int64, projects int) serverLoad {
 	return serverLoad{
-		server: store.Server{ID: id, Name: name, AcceptsProduction: prod, AcceptsNonProduction: nonProd, MemoryBytes: memGiB * gib},
+		server: store.Server{ID: id, Name: name, MemoryBytes: memGiB * gib},
 		online: true, used: usedGiB * gib, projects: projects,
 	}
 }
 
 func TestPickServer(t *testing.T) {
-	prod, nonProd := apitypes.KindProduction, apitypes.KindNonProduction
-	disabled := func(l serverLoad) serverLoad { l.server.DisabledForPlacement = true; return l }
+	leaving := func(l serverLoad) serverLoad { l.leaving = true; return l }
 	offline := func(l serverLoad) serverLoad { l.online = false; return l }
-	cases := []struct {
+	for _, tc := range []struct {
 		name  string
-		kind  apitypes.EnvironmentKind
 		loads []serverLoad
 		want  string
-		code  apitypes.ErrorCode
-		msg   []string
 	}{
-		{"the smallest share in use, not the most free", prod, []serverLoad{
-			load(1, "big", true, false, 32, 20, 1), load(2, "small", true, false, 8, 1, 3),
-		}, "small", "", nil},
-		{"tie goes to fewer projects", nonProd, []serverLoad{
-			load(1, "a", false, true, 8, 2, 3), load(2, "b", false, true, 8, 2, 1),
-		}, "b", "", nil},
-		{"full tie goes to the oldest server", nonProd, []serverLoad{
-			load(2, "b", false, true, 8, 0, 0), load(1, "a", false, true, 8, 0, 0),
-		}, "a", "", nil},
-		{"only servers accepting the kind", nonProd, []serverLoad{
-			load(1, "prod", true, false, 64, 0, 0), load(2, "lab", false, true, 4, 3, 9),
-		}, "lab", "", nil},
-		{"offline and disabled servers are skipped", prod, []serverLoad{
-			offline(load(1, "a", true, true, 64, 0, 0)), disabled(load(2, "b", true, true, 64, 0, 0)), load(3, "c", true, true, 2, 1, 0),
-		}, "c", "", nil},
-		{"unknown memory only wins alone", prod, []serverLoad{
-			load(1, "new", true, false, 0, 0, 0), load(2, "known", true, false, 4, 3, 2),
-		}, "known", "", nil},
-		{"a full server still takes one alone", prod, []serverLoad{load(1, "a", true, false, 2, 5, 1)}, "a", "", nil},
-		{"nobody accepts the kind", nonProd, []serverLoad{load(1, "a", true, false, 8, 0, 0)}, "",
-			apitypes.CodeConflict, []string{"no server accepts non-production", "a platform operator"}},
-		{"accepting server offline", nonProd, []serverLoad{
-			load(1, "a", true, false, 8, 0, 0), offline(load(2, "lab", false, true, 8, 0, 0)), disabled(load(3, "lab2", false, true, 8, 0, 0)),
-		}, "", apitypes.CodeServerOffline, []string{"1 server offline, 1 server disabled for placement"}},
-		{"accepting server disabled", prod, []serverLoad{disabled(load(1, "a", true, false, 8, 0, 0))}, "",
-			apitypes.CodeConflict, []string{"(1 server disabled for placement)"}},
-		{"no servers", prod, nil, "", apitypes.CodeConflict, []string{"no server accepts production"}},
-	}
-	for _, tc := range cases {
+		{"the smallest share in use, not the most free", []serverLoad{load(1, "big", 32, 20, 1), load(2, "small", 8, 1, 3)}, "small"},
+		{"tie goes to fewer projects", []serverLoad{load(1, "a", 8, 2, 3), load(2, "b", 8, 2, 1)}, "b"},
+		{"full tie goes to the oldest server", []serverLoad{load(2, "b", 8, 0, 0), load(1, "a", 8, 0, 0)}, "a"},
+		{"offline and draining servers are skipped", []serverLoad{
+			offline(load(1, "a", 64, 0, 0)), leaving(load(2, "b", 64, 0, 0)), load(3, "c", 2, 1, 0),
+		}, "c"},
+		{"unknown memory only wins alone", []serverLoad{load(1, "new", 0, 0, 0), load(2, "known", 4, 3, 2)}, "known"},
+		{"a full server still takes one alone", []serverLoad{load(1, "a", 2, 5, 1)}, "a"},
+		{"none that can", []serverLoad{offline(load(1, "a", 8, 0, 0)), leaving(load(2, "b", 8, 0, 0))}, ""},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := pickServer(tc.kind, tc.loads)
-			if tc.code != "" {
-				if CodeOf(err) != tc.code {
-					t.Fatalf("err = %v (%s), want code %s", err, CodeOf(err), tc.code)
-				}
-				for _, m := range tc.msg {
-					if !strings.Contains(err.Error(), m) {
-						t.Errorf("error %q doesn't mention %q", err, m)
-					}
-				}
-				return
-			}
-			if err != nil || got.server.Name != tc.want {
-				t.Fatalf("picked %q, %v; want %q", got.server.Name, err, tc.want)
+			if got, ok := pickServer(tc.loads); got.server.Name != tc.want || ok != (tc.want != "") {
+				t.Fatalf("picked %q, %v; want %q", got.server.Name, ok, tc.want)
 			}
 		})
 	}
@@ -125,11 +93,16 @@ func TestFanOutIsolatesHungServers(t *testing.T) {
 // ones that tests can take offline.
 type pool struct {
 	*harness
-	ids   map[string]int64
-	nodes *fakeNodes
-	rts   map[int64]*fake.Runtime
+	ids map[string]int64
+	// takes is what each server runs, and byKind the environments listed
+	// by it (define), until runsOn names their servers.
+	takes  map[int64]poolServer
+	byKind map[string]apitypes.EnvironmentKind
+	nodes  *fakeNodes
+	rts    map[int64]*fake.Runtime
 }
 
+// poolServer is a server and the kinds of environment the org runs on it.
 type poolServer struct {
 	name          string
 	prod, nonProd bool
@@ -139,7 +112,9 @@ type poolServer struct {
 // newPool starts a control plane whose local server is local, plus remotes.
 func newPool(t *testing.T, local poolServer, remotes ...poolServer) *pool {
 	h := newHarness(t)
-	p := &pool{harness: h, ids: map[string]int64{}, nodes: newFakeNodes(), rts: map[int64]*fake.Runtime{}}
+	p := &pool{harness: h, ids: map[string]int64{}, takes: map[int64]poolServer{}, byKind: map[string]apitypes.EnvironmentKind{
+		"production": apitypes.KindProduction, "staging": apitypes.KindNonProduction, previewsName: apitypes.KindNonProduction,
+	}, nodes: newFakeNodes(), rts: map[int64]*fake.Runtime{}}
 	// The local server reports its memory through the runtime; make the
 	// collector agree with what the test sets.
 	h.rt.SetHostStats(node.HostStats{CPUs: 4, MemoryTotal: uint64(local.memGiB * gib)})
@@ -172,10 +147,45 @@ func newPool(t *testing.T, local poolServer, remotes ...poolServer) *pool {
 
 func (p *pool) configure(id int64, s poolServer) {
 	p.t.Helper()
-	if _, err := p.store.UpdateServerPlacement(p.ctx, store.UpdateServerPlacementParams{AcceptsProduction: s.prod, AcceptsNonProduction: s.nonProd, ID: id}); err != nil {
-		p.t.Fatal(err)
+	p.takes[id] = s
+	for name, kind := range p.byKind {
+		p.listByKind(name, kind)
 	}
 	if err := p.store.SetServerMemory(p.ctx, store.SetServerMemoryParams{MemoryBytes: s.memGiB * gib, ID: id, MemoryBytes_2: s.memGiB * gib}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// define gives the org non-production environments, on the servers that
+// run those.
+func (p *pool) define(names ...string) {
+	p.t.Helper()
+	for _, name := range names {
+		p.listByKind(name, apitypes.KindNonProduction)
+	}
+}
+
+// listByKind runs an environment on every server of the pool that takes
+// its kind: any server when they all do.
+func (p *pool) listByKind(name string, kind apitypes.EnvironmentKind) {
+	p.t.Helper()
+	p.byKind[name] = kind
+	var on []int64
+	for id, s := range p.takes {
+		if kind == apitypes.KindProduction && s.prod || kind == apitypes.KindNonProduction && s.nonProd {
+			on = append(on, id)
+		}
+	}
+	err := p.store.UpsertOrgEnvironment(p.ctx, store.UpsertOrgEnvironmentParams{OrgID: testSystem.OrgID, Name: name, AnyServer: len(on) == len(p.takes)})
+	if err == nil {
+		err = p.store.ClearOrgEnvironmentServers(p.ctx, store.ClearOrgEnvironmentServersParams{OrgID: testSystem.OrgID, Name: name})
+	}
+	for _, id := range on {
+		if err == nil && len(on) < len(p.takes) {
+			err = p.store.AddOrgEnvironmentServer(p.ctx, store.AddOrgEnvironmentServerParams{OrgID: testSystem.OrgID, Name: name, ServerID: id})
+		}
+	}
+	if err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -189,12 +199,12 @@ func (p *pool) project(name string) {
 	}
 }
 
-// env creates an environment, on any server unless runsOn said where, and
-// returns the server it was placed on.
+// env creates an environment, where its kind runs unless runsOn said
+// where, and returns the server it was placed on.
 func (p *pool) env(project, name string, kind apitypes.EnvironmentKind) (string, error) {
 	p.t.Helper()
 	if _, err := definedEnvironment(p.ctx, p.store.Queries, testSystem.OrgID, name); err != nil {
-		p.runsOn(name)
+		p.listByKind(name, cmp.Or(kind, defaultKind(name)))
 	}
 	e, err := p.c.CreateEnvironment(p.ctx, testSystem, project, apitypes.CreateEnvironmentRequest{Name: name, Kind: kind})
 	return e.Server, err
@@ -256,26 +266,21 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 	// Equal free memory on the labs: the one with fewer projects wins.
 	p.mustEnv("blog", "staging", "", "lab2")
 
-	// Placements stick even when the server stops taking new ones.
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
-		t.Fatal(err)
-	}
-	p.mustEnv("shop", "preview", "", "homelab")
-
-	// New projects can't go anywhere for non-production now: one lab is
-	// disabled, the other offline.
+	// New ones can't go anywhere for non-production now: both labs are
+	// offline. The refused environment leaves nothing behind.
+	p.setOffline("homelab", true)
 	p.setOffline("lab2", true)
 	p.project("wiki")
 	_, err := p.env("wiki", "staging", "")
-	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "1 server offline, 1 server disabled for placement") {
-		t.Fatalf("placing with no eligible server: %v", err)
+	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "no server of environment staging is online") {
+		t.Fatalf("placing with no server online: %v", err)
 	}
-	// The failed placement left nothing behind.
-	if pls, _ := p.c.ListPlacements(p.ctx, testSystem, "wiki"); len(pls) != 1 || pls[0].Kind != apitypes.KindProduction {
-		t.Fatalf("wiki placements = %+v", pls)
+	if envs, _ := p.c.ListEnvironments(p.ctx, testSystem, "wiki"); len(envs) != 1 {
+		t.Fatalf("wiki environments = %+v", envs)
 	}
+	p.setOffline("homelab", false)
 	p.setOffline("lab2", false)
-	p.mustEnv("wiki", "staging", "", "lab2")
+	p.mustEnv("wiki", "staging", "", "homelab")
 
 	// The server list reports load and placements.
 	servers, err := p.c.ListServers(p.ctx, testSystem)
@@ -287,9 +292,19 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 			t.Errorf("vps2 = %+v", s)
 		}
 	}
+	// So does a server, by organization and environment: what the org
+	// runs there, and what is still there.
+	p.runsOn("dev", "lab2")
 	d, err := p.c.GetServer(p.ctx, testSystem, "homelab")
-	if err != nil || len(d.Placements) != 1 || d.Placements[0].Project != "shop" || strings.Join(d.Placements[0].Environments, ",") != "dev,preview,staging" {
-		t.Fatalf("homelab detail = %+v, %v", d, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var on []string
+	for _, e := range d.Server.OrgEnvironments {
+		on = append(on, fmt.Sprintf("%s %s %v %v", e.Org, e.Name, e.Listed, e.Projects))
+	}
+	if want := []string{"test dev false [shop]", "test staging true [shop wiki]", "test previews true []"}; !slices.Equal(on, want) {
+		t.Fatalf("homelab runs %q, want %q", on, want)
 	}
 }
 
@@ -392,53 +407,49 @@ func (p *pool) setServer(project, env, server string) {
 	}
 }
 
-// pin puts a pin from before organizations said where environments run.
-func (p *pool) pin(project string, kind apitypes.EnvironmentKind, server string) {
+// pin keeps a project's new environments of a name on a server, as pins did.
+func (p *pool) pin(project, env, server string) { p.keep(project, env, server, true) }
+
+// keep is pin, or only while the server has room, as an update does.
+func (p *pool) keep(project, env, server string, pinned bool) {
 	p.t.Helper()
 	pr, err := p.c.loadProject(p.ctx, 1, project)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	if err := p.store.UpsertPlacement(p.ctx, store.UpsertPlacementParams{ProjectID: pr.ID, Kind: string(kind), ServerID: p.ids[server], Pinned: true}); err != nil {
+	if _, err := p.store.DB.ExecContext(p.ctx, "INSERT INTO project_environment_servers (project_id, name, server_id, pinned) VALUES (?, ?, ?, ?)", pr.ID, env, p.ids[server], pinned); err != nil {
 		p.t.Fatal(err)
 	}
 }
 
-// An old pin still says where a kind's new environments go, until an
-// operator ends it. What it put there stays.
+// What a project keeps on a server goes there whatever the org's list
+// says, until an operator ends it. What is there stays.
 func TestUnpinPlacement(t *testing.T) {
 	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"lab", false, true, 16})
 	cp := p.ids2name("cp")
 	p.runsOn("staging", cp)
 	for _, project := range []string{"shop", "blog"} {
 		p.project(project)
-		p.pin(project, apitypes.KindNonProduction, "lab")
+		p.pin(project, "staging", "lab")
 	}
 	p.mustEnv("shop", "staging", "", "lab")
 
 	admin := p.token(testSystem, apitypes.CreateTokenRequest{Name: "admin", Scope: apitypes.ScopeAdmin})
-	if err := p.c.UnpinPlacement(p.ctx, admin, "shop", apitypes.KindNonProduction); CodeOf(err) != apitypes.CodeForbidden {
+	if err := p.c.UnpinPlacement(p.ctx, admin, "shop", "staging"); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("a non-operator unpinned: %v", err)
 	}
 	for _, project := range []string{"shop", "blog"} {
-		if err := p.c.UnpinPlacement(p.ctx, testSystem, project, apitypes.KindNonProduction); err != nil {
+		if err := p.c.UnpinPlacement(p.ctx, testSystem, project, "staging"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := p.c.UnpinPlacement(p.ctx, testSystem, "shop", apitypes.KindNonProduction); CodeOf(err) != apitypes.CodeNotFound {
+	if err := p.c.UnpinPlacement(p.ctx, testSystem, "shop", "staging"); CodeOf(err) != apitypes.CodeNotFound {
 		t.Fatalf("unpinned twice: %v", err)
 	}
 	if got := p.server("shop", "staging"); got != "lab" {
 		t.Errorf("shop/staging moved to %s", got)
 	}
 	p.mustEnv("blog", "staging", "", cp)
-	p.runsOn("dev")
-	p.project("wiki")
-	p.pin("wiki", apitypes.KindNonProduction, "lab")
-	if err := p.c.UnpinPlacement(p.ctx, testSystem, "wiki", apitypes.KindNonProduction); err != nil {
-		t.Fatal(err)
-	}
-	p.mustEnv("wiki", "dev", "", cp) // the pin left nothing behind
 }
 
 // ids2name returns the server's real name (the local one is named after
@@ -458,7 +469,7 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 		{Kind: "token", OrgID: 1, Name: "ci", Scope: apitypes.ScopeDeploy},
 		{Kind: "token", OrgID: 1, Name: "ops", Scope: apitypes.ScopeAdmin, ProjectID: 1, ProjectName: "shop"},
 	} {
-		if _, err := h.c.UpdateServer(h.ctx, a, name, apitypes.UpdateServerRequest{AcceptsProduction: new(false)}); CodeOf(err) != apitypes.CodeForbidden {
+		if _, err := h.c.UpdateServer(h.ctx, a, name, apitypes.UpdateServerRequest{Shell: new(true)}); CodeOf(err) != apitypes.CodeForbidden {
 			t.Errorf("%s: %v", a, err)
 		}
 		if _, err := h.c.GetServer(h.ctx, a, name); CodeOf(err) != apitypes.CodeForbidden {
@@ -467,15 +478,6 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 		if _, err := h.c.ServerStats(h.ctx, a, name, apitypes.Range1h); CodeOf(err) != apitypes.CodeForbidden {
 			t.Errorf("%s: %v", a, err)
 		}
-	}
-	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{AcceptsNonProduction: new(false), DisabledForPlacement: new(true)})
-	if err != nil || !s.AcceptsProduction || s.AcceptsNonProduction || !s.DisabledForPlacement {
-		t.Fatalf("update = %+v, %v", s, err)
-	}
-	// The new local server accepted both kinds before.
-	audit, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "server.update", Limit: 1, Platform: true})
-	if len(audit) != 1 || !strings.Contains(audit[0].Summary, "no longer accepts non-production, disabled for new placements") {
-		t.Fatalf("audit = %+v", audit)
 	}
 }
 
@@ -503,18 +505,17 @@ func TestServerUpdatesKeepEachOther(t *testing.T) {
 		_, err := p.c.UpdateServer(p.ctx, testSystem, "lab", req)
 		return err
 	}
-	on := apitypes.UpdateServerRequest{Shell: new(true), AcceptsProduction: new(true), AcceptsNonProduction: new(true), DisabledForPlacement: new(false)}
-	off := apitypes.UpdateServerRequest{Shell: new(false), AcceptsProduction: new(false)}
+	on := apitypes.UpdateServerRequest{Shell: new(true), ScansProduction: new(true), Builder: new(true), AllOrgs: new(true)}
 	for i := range 20 {
 		if err := update(on); err != nil {
 			t.Fatal(err)
 		}
 		drains := i%2 == 1
 		var g errgroup.Group
-		g.Go(func() error { return update(off) })
+		g.Go(func() error { return update(apitypes.UpdateServerRequest{Shell: new(false)}) })
 		g.Go(func() error {
 			if !drains {
-				return update(apitypes.UpdateServerRequest{AcceptsNonProduction: new(false)})
+				return update(apitypes.UpdateServerRequest{ScansProduction: new(false)})
 			}
 			_, err := p.c.DrainServer(p.ctx, testSystem, "lab", apitypes.DrainServerRequest{})
 			return err
@@ -526,8 +527,8 @@ func TestServerUpdatesKeepEachOther(t *testing.T) {
 			p.waitDrain("lab")
 		}
 		srv, err := p.store.GetServer(p.ctx, p.ids["lab"])
-		if err != nil || srv.Shell || srv.AcceptsProduction || srv.AcceptsNonProduction != drains || srv.DisabledForPlacement != drains {
-			t.Fatalf("round %d (drain %v): shell %v, production %v, non-production %v, disabled %v, %v", i, drains, srv.Shell, srv.AcceptsProduction, srv.AcceptsNonProduction, srv.DisabledForPlacement, err)
+		if err != nil || srv.Shell || srv.ScansProduction != drains || srv.AllOrgs == drains {
+			t.Fatalf("round %d (drain %v): shell %v, scans production %v, open to every org %v, %v", i, drains, srv.Shell, srv.ScansProduction, srv.AllOrgs, err)
 		}
 	}
 }
@@ -538,10 +539,12 @@ func TestChooseServer(t *testing.T) {
 		poolServer{"lab", false, true, 16},
 		poolServer{"lab2", false, true, 8},
 		poolServer{"off", false, true, 64},
+		poolServer{"theirs", false, true, 8},
 	)
 	p.setOffline("off", true)
+	p.limitTo("theirs")
 	p.project("shop")
-	p.define("load", "staging-2", "demo", "x", "by-login", "no-factor", "with-factor")
+	p.define("load", "staging-2", "x", "by-login", "no-factor", "with-factor")
 	create := func(a Actor, name, server string) (string, error) {
 		e, err := p.c.CreateEnvironment(p.ctx, a, "shop", apitypes.CreateEnvironmentRequest{Name: name, Server: server})
 		return e.Server, err
@@ -557,18 +560,10 @@ func TestChooseServer(t *testing.T) {
 	if got, err := create(testSystem, "load", "lab"); err != nil || got != "lab" {
 		t.Fatalf("load on %q, %v; want lab", got, err)
 	}
-	p.mustEnv("shop", "qa", "", "lab2")
+	p.mustEnv("shop", "qa", "", "lab") // it runs on both: the one with most room
 	res, err := p.c.CloneEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CloneEnvironmentRequest{Name: "staging-2", Server: "lab"})
 	if err != nil || res.Environment.Server != "lab" {
 		t.Fatalf("clone on %q, %v; want lab", res.Environment.Server, err)
-	}
-
-	// The project's own server is fine even once it stops taking new ones.
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab2", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := create(testSystem, "demo", "lab2"); err != nil || got != "lab2" {
-		t.Fatalf("demo on %q, %v; want lab2", got, err)
 	}
 
 	cases := []struct {
@@ -577,7 +572,7 @@ func TestChooseServer(t *testing.T) {
 		code         apitypes.ErrorCode
 	}{
 		{"unknown server", "nope", testSystem, apitypes.CodeNotFound},
-		{"doesn't accept the kind", p.ids2name("cp"), testSystem, apitypes.CodeValidation},
+		{"not open to the org", "theirs", testSystem, apitypes.CodeConflict},
 		{"offline", "off", testSystem, apitypes.CodeServerOffline},
 		{"org admin", "lab", Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}, apitypes.CodeForbidden},
 		{"platform viewer", "lab", Actor{Kind: "user", OrgID: 1, Name: "viewer", Scope: apitypes.ScopeAdmin, Platform: apitypes.PlatformViewer}, apitypes.CodeForbidden},
@@ -588,12 +583,6 @@ func TestChooseServer(t *testing.T) {
 				t.Fatalf("err = %v (%s), want %s", err, CodeOf(err), tc.code)
 			}
 		})
-	}
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := create(testSystem, "x", "lab"); CodeOf(err) != apitypes.CodeConflict {
-		t.Fatalf("disabled server: %v", err)
 	}
 	if _, err := p.c.CloneEnvironment(p.ctx, Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}, EnvRef{"shop", "staging"}, apitypes.CloneEnvironmentRequest{Name: "x", Server: "lab2"}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("clone by an org admin: %v", err)
@@ -668,14 +657,14 @@ func TestServersAreWeighedByUse(t *testing.T) {
 	p.mustEnv("blog", "staging", "", "idle")
 
 	// Past four fifths, new environments go elsewhere, the project's own
-	// server or not, and back only when every server is that full.
+	// server or not; with every server that full, to the least full one.
 	host("idle", at, 7*gib)
 	p.mustEnv("shop", "staging", "", "busy")
 	p.runsOn("qa")
 	p.mustEnv("blog", "qa", "", "busy")
 	host("busy", at, 7*gib+gib/2)
 	host("cp", at, 7*gib+gib/2)
-	p.mustEnv("shop", "qa", "", "busy")
+	p.mustEnv("shop", "qa", "", "idle")
 	p.runsOn("demo", "idle", "busy")
 	p.project("wiki")
 	p.mustEnv("wiki", "demo", "", "idle")

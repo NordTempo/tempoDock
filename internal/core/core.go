@@ -648,8 +648,8 @@ func (c *Core) registerLocalServer(ctx context.Context) error {
 func (c *Core) localName() string { return *c.localNow.Load() }
 
 // createLocalServer registers this server, named after its host. The
-// first server takes every kind of environment; once a second one joins,
-// an admin decides which kinds go where. A control plane restored next to
+// first server runs every environment until an organization names others.
+// A control plane restored next to
 // its old server (ADR 0021) can find the name taken by that server, now
 // waiting to join as a node: then it is "<host>-2", and so on.
 func (c *Core) createLocalServer(ctx context.Context, now time.Time) (store.Server, error) {
@@ -658,8 +658,7 @@ func (c *Core) createLocalServer(ctx context.Context, now time.Time) (store.Serv
 		name = "local"
 	}
 	params := store.CreateServerParams{
-		Name: name, AcceptsProduction: true, AcceptsNonProduction: true,
-		Builder: c.cfg.BuildKit.Enabled, Local: true, LastSeenAt: &now, Version: version.Version,
+		Name: name, Builder: c.cfg.BuildKit.Enabled, Local: true, LastSeenAt: &now, Version: version.Version,
 	}
 	for i := 2; ; i++ {
 		srv, err := c.store.CreateServer(ctx, params)

@@ -17,6 +17,7 @@ import type {
   StatsRange,
 } from "../data/types";
 import { BuilderLine } from "../features/builders/BuilderLine";
+import { previews } from "../features/org/RunsOn";
 import { DiskBreakdown, DiskSummary } from "../features/servers/DiskBreakdown";
 import { DrainSection } from "../features/servers/DrainSection";
 import { drainQuery } from "../features/servers/drain";
@@ -28,12 +29,14 @@ import {
 } from "../features/servers/inventory";
 import { LinkSection } from "../features/servers/LinkSection";
 import { MemoryBreakdown } from "../features/servers/MemoryBreakdown";
+import { RunsHere } from "../features/servers/RunsHere";
+import { environmentLabel, runsOnServer } from "../features/servers/runs";
 import {
   ServerActions,
   type ServerAsk,
 } from "../features/servers/ServerActions";
 import { ServerOrgs, serverOrgsSummary } from "../features/servers/ServerOrgs";
-import { useServerSwitches } from "../features/servers/switches";
+import { ShellSwitch } from "../features/servers/switches";
 import { TunnelSection } from "../features/servers/TunnelSection";
 import { LineChart } from "../features/stats/LineChart";
 import { useLiveServer } from "../features/stats/live";
@@ -45,12 +48,10 @@ import {
   serverRange,
   validateRange,
 } from "../features/stats/series";
-import { useOrg } from "../shell/location";
 import { CliHint } from "../ui/CliHint";
 import { ago, pct, plural, size } from "../ui/format";
 import {
   Act,
-  ErrorText,
   Glyph,
   MoreItem,
   MoreMenu,
@@ -60,12 +61,12 @@ import {
   Panel,
   StateText,
 } from "../ui/kit";
-import { containerState, kindLabel, serverState } from "../ui/status";
+import { containerState, serverState } from "../ui/status";
 
 const RenameServer = lazy(() => import("../features/servers/RenameServer"));
 const Containers = lazy(() => import("../features/servers/Containers"));
 
-// One server: live usage and history, then a row per section (placement,
+// One server: live usage and history, then a row per section (environments,
 // services, memory, disk, network, shell, drain) that opens in place
 // (ADR 0099).
 // /console/servers/homelab?range=24h
@@ -133,8 +134,6 @@ function ServerPage() {
   const detail = useServer(name);
   const { server } = detail;
   const live = useLiveServer(name);
-  const switches = useServerSwitches(server);
-  const { accepts, placement, confirm, error } = switches;
   const operator = useIsOperator();
   const [renaming, setRenaming] = useState(false);
   const [ask, setAsk] = useState<ServerAsk>();
@@ -156,7 +155,6 @@ function ServerPage() {
   const facts = [
     server.version && `dock ${server.version}`,
     server.local && "control plane",
-    server.builder && "builds images",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -273,6 +271,11 @@ function ServerPage() {
         <div className="flex flex-col gap-1">
           <StatusSentence detail={detail} />
           {facts && <p className="text-mut">{facts}</p>}
+          {!joining && (
+            <p>
+              <BuilderLine server={server} />
+            </p>
+          )}
         </div>
 
         {!joining && (
@@ -305,22 +308,13 @@ function ServerPage() {
 
         <div>
           <Fold
-            id="placement"
-            label="Placement"
-            summary={placementSummary(detail)}
-            open={open.has("placement")}
-            onToggle={() => toggle("placement")}
+            id="environments"
+            label="Environments"
+            summary={environmentsSummary(server)}
+            open={open.has("environments")}
+            onToggle={() => toggle("environments")}
           >
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-              <span>
-                <span className="text-mut">Accepts</span> {accepts}
-              </span>
-              {placement}
-              <BuilderLine server={server} />
-            </div>
-            {confirm}
-            <ErrorText error={error} />
-            <Placements detail={detail} />
+            <ServerEnvironments server={server} />
           </Fold>
           {server.id > 0 && (
             <Fold
@@ -396,14 +390,12 @@ function ServerPage() {
             open={open.has("shell")}
             onToggle={() => toggle("shell")}
           >
-            {switches.shell}
+            <ShellSwitch server={server} />
             {server.shell && (
               <p className="text-mut">
                 Turning it off ends every open shell on {name}.
               </p>
             )}
-            {switches.shellConfirm}
-            <ErrorText error={switches.shellError} />
           </Fold>
           {canDrain && (
             <Fold
@@ -468,23 +460,11 @@ function ShellButton({
   );
 }
 
-function placementSummary({ server: s, placements }: ServerDetail) {
-  const kinds = [
-    s.accepts_production && "production",
-    s.accepts_non_production && "non-production",
-  ].filter(Boolean);
-  const takes = s.disabled_for_placement
-    ? "takes nothing new"
-    : kinds.length
-      ? `takes ${kinds.join(" and ")}${s.builder ? ", builds images" : ""}`
-      : "takes no environment kinds";
-  const envs = placements.reduce(
-    (n, p) => n + (p.environments?.length ?? 0),
-    0,
-  );
-  const pinned = placements.filter((p) => p.pinned).length;
-  return `${takes} · ${plural(envs, "environment")} placed${pinned ? `, ${pinned} pinned` : ""}`;
-}
+const environmentsSummary = (server: Server) =>
+  runsOnServer(server)
+    .map(({ org, names }) => `${org} ${names}`)
+    .join(" · ") ||
+  (server.org_environments?.length ? "nothing new goes here" : "none yet");
 
 function servicesSummary(services: ServerService[]) {
   if (services.length === 0) return "no services";
@@ -581,13 +561,10 @@ function StatusSentence({ detail }: { detail: ServerDetail }) {
   }
   return (
     <p className="text-md leading-normal">
-      <span className="text-ok">●</span> Online, running {what}.{" "}
-      <span className="text-mut">
-        {s.disabled_for_placement && "Takes no new projects. "}
-        {!s.accepts_production &&
-          !s.accepts_non_production &&
-          "Accepts no environment kinds."}
-      </span>
+      <span className="text-ok">●</span> Online, running {what}.
+      {!s.all_orgs && !s.orgs?.length && (
+        <span className="text-mut"> Closed to every organization.</span>
+      )}
     </p>
   );
 }
@@ -693,38 +670,41 @@ function History({
 
 const peak = (points: Point[]) => Math.max(1, ...points.map((p) => p.v)) * 1.2;
 
-function Placements({ detail }: { detail: ServerDetail }) {
-  const org = useOrg();
-  if (detail.placements.length === 0) {
-    return <p className="text-mut">No projects are placed here yet.</p>;
-  }
+/** What organizations run here, and what is still here of theirs. */
+function ServerEnvironments({ server }: { server: Server }) {
+  const environments = server.org_environments ?? [];
+  if (environments.length === 0) return <RunsHere server={server} />;
   return (
     <Panel>
       <table>
         <thead>
           <tr>
-            <th>Project</th>
-            <th>Environments</th>
-            <th className="max-sm:hidden">Kind</th>
-            <th className="max-sm:hidden">Placed</th>
+            <th>Organization</th>
+            <th>Environment</th>
+            <th>Now</th>
           </tr>
         </thead>
         <tbody>
-          {detail.placements.map((p) => (
-            <tr key={`${p.project}:${p.kind}`}>
-              <td>
-                <Link to="/$org/$project" params={{ org, project: p.project }}>
-                  {p.project}
-                </Link>
+          {environments.map((e) => (
+            <tr key={`${e.org}/${e.name}`}>
+              <td className="max-sm:whitespace-normal">{e.org_name}</td>
+              <td
+                className={`max-sm:whitespace-normal max-sm:wrap-anywhere ${e.name === previews ? "" : "font-mono"}`}
+              >
+                {environmentLabel(e.name)}
               </td>
-              <td className="font-mono max-sm:w-full max-sm:whitespace-normal">
-                {(p.environments ?? []).join(", ") || (
-                  <span className="font-sans text-mut">none yet</span>
+              <td className="whitespace-normal max-sm:wrap-anywhere sm:w-full">
+                {e.projects?.length ? (
+                  <span className="font-mono">{e.projects.join(", ")}</span>
+                ) : (
+                  <span className="text-mut">none</span>
                 )}
-              </td>
-              <td className="max-sm:hidden">{kindLabel[p.kind]}</td>
-              <td className="w-full text-mut max-sm:hidden">
-                {p.pinned ? "pinned by an operator" : "automatically"}
+                {!e.listed && (
+                  <span className="text-mut">
+                    {" "}
+                    · not on the list for new ones
+                  </span>
+                )}
               </td>
             </tr>
           ))}

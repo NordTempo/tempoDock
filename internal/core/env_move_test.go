@@ -218,7 +218,7 @@ func TestMoveWaitsForEnvironmentDelete(t *testing.T) {
 func TestMoveEnvironment(t *testing.T) {
 	p, lab, db, web, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
-	p.pin("shop", apitypes.KindNonProduction, "homelab")
+	p.pin("shop", "staging", "homelab")
 	m, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
 	if err != nil {
 		t.Fatal(err)
@@ -240,8 +240,8 @@ func TestMoveEnvironment(t *testing.T) {
 	assertMoved(t, p, lab, db, web, data)
 	// Its next environment of the kind goes where it went, and the pin to
 	// the old server ended.
-	if pl, err := p.c.ListPlacements(p.ctx, testSystem, "shop"); err != nil || !slices.Contains(pl, apitypes.Placement{Kind: apitypes.KindNonProduction, Server: p.ids2name("cp")}) {
-		t.Errorf("placements = %+v, %v", pl, err)
+	if pl, err := p.c.ListPlacements(p.ctx, testSystem, "shop"); err != nil || len(pl) != 0 {
+		t.Errorf("new ones are kept on the server it left: %+v, %v", pl, err)
 	}
 	// Recorded just after the move reads as succeeded.
 	eventually(t, "the move's audit event", func() bool {
@@ -272,8 +272,8 @@ func TestMoveEnvironmentRefused(t *testing.T) {
 		}
 	}
 	p.configure(p.ids["cp"], poolServer{"cp", true, false, 8})
-	if err := move(testSystem, p.ids2name("cp")); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "accept") {
-		t.Errorf("kind: %v", err)
+	if err := move(testSystem, p.ids2name("cp")); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "doesn't run staging on server") {
+		t.Errorf("not on the list: %v", err)
 	}
 	p.configure(p.ids["cp"], poolServer{"cp", true, true, 1})
 	p.createService("staging", "big", apitypes.CreateServiceRequest{MemoryMB: 2048})

@@ -2,11 +2,10 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServers } from "../../data/queries";
-import type { EnvironmentKind, EnvRef, Server } from "../../data/types";
+import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { clockSec, elapsed, size } from "../../ui/format";
 import { Act, actorLabel, Confirm, Panel } from "../../ui/kit";
-import { kindLabel } from "../../ui/status";
 import { orgQueries } from "../org/data";
 import { previews } from "../org/RunsOn";
 import {
@@ -31,13 +30,11 @@ import {
 export default function MovePanel({
   env,
   server,
-  kind,
   preview = false,
   operator,
 }: {
   env: EnvRef;
   server: string;
-  kind: EnvironmentKind;
   preview?: boolean;
   operator: boolean;
 }) {
@@ -48,7 +45,6 @@ export default function MovePanel({
         <ServerRow
           env={env}
           server={server}
-          kind={kind}
           runsAs={preview ? previews : env.environment}
           running={moveRunning(move)}
         />
@@ -62,23 +58,14 @@ export default function MovePanel({
   );
 }
 
-function unfit(s: Server, kind: EnvironmentKind) {
-  if (s.status !== "online") return s.status;
-  const accepts =
-    kind === "production" ? s.accepts_production : s.accepts_non_production;
-  return accepts ? "" : `no ${kindLabel[kind]}`;
-}
-
 function ServerRow({
   env,
   server,
-  kind,
   runsAs,
   running,
 }: {
   env: EnvRef;
   server: string;
-  kind: EnvironmentKind;
   runsAs: string;
   running: boolean;
 }) {
@@ -89,9 +76,7 @@ function ServerRow({
     (s) =>
       s.name !== server &&
       s.status !== "revoked" &&
-      (!runs ||
-        runs.any_server ||
-        runs.servers?.some((r) => r.name === s.name)),
+      runs?.servers?.some((r) => r.name === s.name),
   );
   const org = useOrg();
   const move = useMoveEnvironment();
@@ -109,7 +94,7 @@ function ServerRow({
         {servers.length === 0 ? (
           <span className="text-mut">
             No other server to move to.
-            {runs && !runs.any_server && (
+            {!runs?.any_server && (
               <>
                 {" "}
                 The{" "}
@@ -138,7 +123,7 @@ function ServerRow({
             >
               <option value="">choose a server</option>
               {servers.map((s) => {
-                const why = unfit(s, kind);
+                const why = s.status !== "online" && s.status;
                 return (
                   <option key={s.id} value={s.name} disabled={!!why}>
                     {s.name}

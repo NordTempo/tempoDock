@@ -325,7 +325,7 @@ export const useSetOrgEnvironment = () =>
           body: any_server ? { any_server } : { servers },
         }),
       ),
-    () => [orgKeys.environments, orgKeys.servers, ["audit"]],
+    () => [orgKeys.environments, orgKeys.servers, ["servers"], ["audit"]],
   );
 
 export const useRemoveOrgEnvironment = () =>
@@ -336,7 +336,7 @@ export const useRemoveOrgEnvironment = () =>
           params: { path: { name } },
         }),
       ),
-    () => [orgKeys.environments, ["audit"]],
+    () => [orgKeys.environments, ["servers"], ["audit"]],
   );
 
 export const useDeleteRegistryCredential = () =>

@@ -105,13 +105,12 @@ export type ProjectOverview = {
   environments: EnvironmentView[];
 };
 
-/** A server with its latest sample and what is placed on it. */
+/** A server with its latest sample and its services. */
 export type ServerDetail = Omit<
   Schemas["ServerDetail"],
-  "server" | "placements" | "services"
+  "server" | "services"
 > & {
   server: Server;
-  placements: Schemas["ServerPlacement"][];
   services: ServerService[];
 };
 

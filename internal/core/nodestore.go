@@ -103,8 +103,7 @@ func (s nodeStore) Join(ctx context.Context, req remote.JoinRequest) (remote.Ser
 			return fmt.Errorf("%w: %w", remote.ErrJoinRejected, err)
 		}
 		srv, err = q.RegisterNodeServer(ctx, store.RegisterNodeServerParams{
-			Name: tok.ServerName, AcceptsProduction: tok.AcceptsProduction, AcceptsNonProduction: tok.AcceptsNonProduction,
-			Builder: tok.Builder, KeyFingerprint: req.Fingerprint,
+			Name: tok.ServerName, Builder: tok.Builder, KeyFingerprint: req.Fingerprint,
 		})
 		if store.IsNotFound(err) {
 			return fmt.Errorf("%w: a server named %s already exists; remove or revoke it on the control plane, then add it again", remote.ErrJoinRejected, tok.ServerName)

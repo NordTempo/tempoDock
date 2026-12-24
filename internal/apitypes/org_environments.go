@@ -7,8 +7,8 @@ type OrgEnvironment struct {
 	Name string `json:"name"`
 	// Kind is what a new one gets unless --kind says otherwise.
 	Kind EnvironmentKind `json:"kind" enum:"production,non_production" doc:"The kind a new one gets"`
-	// AnyServer: it runs on any server the organization may use that
-	// accepts it, otherwise only on the ones in Servers.
+	// AnyServer: it runs on any server the organization may use,
+	// otherwise only on the ones in Servers.
 	AnyServer bool `json:"any_server" doc:"It runs on any server the organization may use"`
 	// Servers are the ones named for it, or with any_server the ones that
 	// could take it. Unset for anyone but the organization's admins and
@@ -44,9 +44,9 @@ type NewOrgEnvironment struct {
 	SetOrgEnvironmentRequest
 }
 
-// Placement is where a project's environments of one kind live.
+// Placement is a server a project's new environments of one name are kept
+// on, whatever its organization's list says.
 type Placement struct {
-	Kind   EnvironmentKind `json:"kind" enum:"production,non_production"`
-	Server string          `json:"server"`
-	Pinned bool            `json:"pinned"`
+	Environment string `json:"environment" doc:"previews stands for the previews of pull requests"`
+	Server      string `json:"server"`
 }

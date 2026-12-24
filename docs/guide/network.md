@@ -190,7 +190,7 @@ never points DNS at an IP and makes no wildcard record.
 
    Dock checks the token and lists the zones domains can come from
    (`dock cloudflare zones`).
-4. **A new server:** `dock server add homelab --non-production --tunnel`,
+4. **A new server:** `dock server add homelab --tunnel`,
    then run the command it prints on the server (it has
    `INGRESS=cloudflare_tunnel` and no tunnel token). Once the server
    joins, Dock creates the tunnel `dock-<install id>-homelab`, routes it

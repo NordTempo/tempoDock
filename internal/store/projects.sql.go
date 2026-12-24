@@ -133,29 +133,23 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 }
 
 const createServer = `-- name: CreateServer :one
-INSERT INTO servers (name, accepts_production, accepts_non_production, builder, local, status, last_seen_at, version, builds_production, scans_production)
-VALUES (?1, ?2, ?3, ?4, ?5, 'online',
-    ?6, ?7, ?2, ?2)
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
+INSERT INTO servers (name, builder, local, status, last_seen_at, version, builds_production, scans_production)
+VALUES (?1, ?2, ?3, 'online', ?4, ?5, ?3, ?3)
+RETURNING id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
 `
 
 type CreateServerParams struct {
-	Name                 string
-	AcceptsProduction    bool
-	AcceptsNonProduction bool
-	Builder              bool
-	Local                bool
-	LastSeenAt           *time.Time
-	Version              string
+	Name       string
+	Builder    bool
+	Local      bool
+	LastSeenAt *time.Time
+	Version    string
 }
 
-// A new server builds and scans images for the kinds it accepts (a
-// builder that accepts production may build and scan production's).
+// The control plane's own server builds and scans production's images too.
 func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Server, error) {
 	row := q.db.QueryRowContext(ctx, createServer,
 		arg.Name,
-		arg.AcceptsProduction,
-		arg.AcceptsNonProduction,
 		arg.Builder,
 		arg.Local,
 		arg.LastSeenAt,
@@ -170,9 +164,6 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Ser
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -208,22 +199,43 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Ser
 	return i, err
 }
 
-const dropUnusedPin = `-- name: DropUnusedPin :execrows
-DELETE FROM project_placements WHERE project_placements.project_id = +?1 AND project_placements.kind = +?2 AND pinned = 1
-  AND NOT EXISTS (SELECT 1 FROM environments e WHERE e.project_id = +?1 AND e.kind = +?2)
+const deleteProjectEnvironmentServer = `-- name: DeleteProjectEnvironmentServer :execrows
+DELETE FROM project_environment_servers WHERE project_id = +? AND name = +?
 `
 
-type DropUnusedPinParams struct {
+type DeleteProjectEnvironmentServerParams struct {
 	ProjectID int64
-	Kind      string
+	Name      string
 }
 
-func (q *Queries) DropUnusedPin(ctx context.Context, arg DropUnusedPinParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, dropUnusedPin, arg.ProjectID, arg.Kind)
+func (q *Queries) DeleteProjectEnvironmentServer(ctx context.Context, arg DeleteProjectEnvironmentServerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteProjectEnvironmentServer, arg.ProjectID, arg.Name)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const endProjectEnvironmentServer = `-- name: EndProjectEnvironmentServer :exec
+DELETE FROM project_environment_servers
+WHERE project_environment_servers.project_id = +?1 AND project_environment_servers.server_id = +?2
+  AND (project_environment_servers.name = +?3 OR (pinned = 0 AND NOT EXISTS (
+    SELECT 1 FROM environments e
+    WHERE e.project_id = project_environment_servers.project_id AND e.server_id = project_environment_servers.server_id AND e.archived_at IS NULL
+      AND CASE WHEN e.preview THEN 'previews' ELSE e.name END = project_environment_servers.name)))
+`
+
+type EndProjectEnvironmentServerParams struct {
+	ProjectID int64
+	ServerID  int64
+	Name      string
+}
+
+// Stops keeping a project's environment on the server it moved away from,
+// and others that aren't pinned there and that it doesn't run there.
+func (q *Queries) EndProjectEnvironmentServer(ctx context.Context, arg EndProjectEnvironmentServerParams) error {
+	_, err := q.db.ExecContext(ctx, endProjectEnvironmentServer, arg.ProjectID, arg.ServerID, arg.Name)
+	return err
 }
 
 const getEnvironment = `-- name: GetEnvironment :one
@@ -298,7 +310,7 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, arg GetEnvironmentBy
 }
 
 const getLocalServer = `-- name: GetLocalServer :one
-SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE local = 1 ORDER BY id LIMIT 1
+SELECT id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE local = 1 ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetLocalServer(ctx context.Context) (Server, error) {
@@ -312,9 +324,6 @@ func (q *Queries) GetLocalServer(ctx context.Context) (Server, error) {
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -346,28 +355,6 @@ func (q *Queries) GetLocalServer(ctx context.Context) (Server, error) {
 		&i.BuildsLimited,
 		&i.Shell,
 		&i.AllOrgs,
-	)
-	return i, err
-}
-
-const getPlacement = `-- name: GetPlacement :one
-SELECT project_id, kind, server_id, pinned, created_at FROM project_placements WHERE project_id = +? AND kind = +?
-`
-
-type GetPlacementParams struct {
-	ProjectID int64
-	Kind      string
-}
-
-func (q *Queries) GetPlacement(ctx context.Context, arg GetPlacementParams) (ProjectPlacement, error) {
-	row := q.db.QueryRowContext(ctx, getPlacement, arg.ProjectID, arg.Kind)
-	var i ProjectPlacement
-	err := row.Scan(
-		&i.ProjectID,
-		&i.Kind,
-		&i.ServerID,
-		&i.Pinned,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -413,8 +400,31 @@ func (q *Queries) GetProjectByName(ctx context.Context, arg GetProjectByNamePara
 	return i, err
 }
 
+const getProjectEnvironmentServer = `-- name: GetProjectEnvironmentServer :one
+SELECT server_id, pinned FROM project_environment_servers WHERE project_id = +? AND name = +?
+`
+
+type GetProjectEnvironmentServerParams struct {
+	ProjectID int64
+	Name      string
+}
+
+type GetProjectEnvironmentServerRow struct {
+	ServerID int64
+	Pinned   bool
+}
+
+// The server a project's new environments of a name are kept on: always
+// when pinned, or else while it has room.
+func (q *Queries) GetProjectEnvironmentServer(ctx context.Context, arg GetProjectEnvironmentServerParams) (GetProjectEnvironmentServerRow, error) {
+	row := q.db.QueryRowContext(ctx, getProjectEnvironmentServer, arg.ProjectID, arg.Name)
+	var i GetProjectEnvironmentServerRow
+	err := row.Scan(&i.ServerID, &i.Pinned)
+	return i, err
+}
+
 const getServer = `-- name: GetServer :one
-SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE id = +?
+SELECT id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE id = +?
 `
 
 func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
@@ -428,9 +438,6 @@ func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -467,7 +474,7 @@ func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
 }
 
 const getServerByName = `-- name: GetServerByName :one
-SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE name = +?
+SELECT id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers WHERE name = +?
 `
 
 func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, error) {
@@ -481,9 +488,6 @@ func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, err
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -607,26 +611,31 @@ func (q *Queries) ListEnvironments(ctx context.Context, projectID int64) ([]Envi
 	return items, nil
 }
 
-const listPlacements = `-- name: ListPlacements :many
-SELECT project_id, kind, server_id, pinned, created_at FROM project_placements WHERE project_id = +? ORDER BY kind
+const listProjectEnvironmentServers = `-- name: ListProjectEnvironmentServers :many
+SELECT project_environment_servers.name, servers.name AS server
+FROM project_environment_servers JOIN servers ON servers.id = project_environment_servers.server_id
+JOIN projects ON projects.id = project_environment_servers.project_id
+WHERE project_environment_servers.project_id = +?
+  AND (servers.all_orgs = 1 OR EXISTS (SELECT 1 FROM server_orgs WHERE server_orgs.server_id = servers.id AND server_orgs.org_id = projects.org_id))
+ORDER BY project_environment_servers.name
 `
 
-func (q *Queries) ListPlacements(ctx context.Context, projectID int64) ([]ProjectPlacement, error) {
-	rows, err := q.db.QueryContext(ctx, listPlacements, projectID)
+type ListProjectEnvironmentServersRow struct {
+	Name   string
+	Server string
+}
+
+// Those on a server the project's organization may use.
+func (q *Queries) ListProjectEnvironmentServers(ctx context.Context, projectID int64) ([]ListProjectEnvironmentServersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectEnvironmentServers, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ProjectPlacement
+	var items []ListProjectEnvironmentServersRow
 	for rows.Next() {
-		var i ProjectPlacement
-		if err := rows.Scan(
-			&i.ProjectID,
-			&i.Kind,
-			&i.ServerID,
-			&i.Pinned,
-			&i.CreatedAt,
-		); err != nil {
+		var i ListProjectEnvironmentServersRow
+		if err := rows.Scan(&i.Name, &i.Server); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -724,10 +733,7 @@ func (q *Queries) ListServerEnvironments(ctx context.Context, serverID int64) ([
 
 const listServerLoads = `-- name: ListServerLoads :many
 SELECT
-    servers.id, servers.name, servers.builder, servers.local, servers.status, servers.last_seen_at, servers.created_at, servers.accepts_production, servers.accepts_non_production, servers.disabled_for_placement, servers.memory_bytes, servers.version, servers.key_fingerprint, servers.next_key_fingerprint, servers.revoked_at, servers.ingress, servers.public_ips, servers.tunnel_hostname, servers.docker_version, servers.base_domain, servers.connected_at, servers.disconnect_reason, servers.plain_http, servers.scan_db_built_at, servers.scan_error, servers.scan_db_checked_at, servers.scan_db_import, servers.through_tunnel, servers.builds_production, servers.builds_non_production, servers.scans_production, servers.scans_non_production, servers.parallel_builds, servers.build_memory_mb, servers.build_cpus, servers.build_timeout_minutes, servers.build_from_file, servers.builds_previews, servers.builds_limited, servers.shell, servers.all_orgs,
-    CAST((SELECT count(DISTINCT pp.project_id)
-     FROM project_placements pp JOIN projects p ON p.id = pp.project_id
-     WHERE pp.server_id = servers.id AND p.archived_at IS NULL) AS INTEGER) AS placed_projects,
+    servers.id, servers.name, servers.builder, servers.local, servers.status, servers.last_seen_at, servers.created_at, servers.memory_bytes, servers.version, servers.key_fingerprint, servers.next_key_fingerprint, servers.revoked_at, servers.ingress, servers.public_ips, servers.tunnel_hostname, servers.docker_version, servers.base_domain, servers.connected_at, servers.disconnect_reason, servers.plain_http, servers.scan_db_built_at, servers.scan_error, servers.scan_db_checked_at, servers.scan_db_import, servers.through_tunnel, servers.builds_production, servers.builds_non_production, servers.scans_production, servers.scans_non_production, servers.parallel_builds, servers.build_memory_mb, servers.build_cpus, servers.build_timeout_minutes, servers.build_from_file, servers.builds_previews, servers.builds_limited, servers.shell, servers.all_orgs,
     CAST((SELECT count(DISTINCT e.project_id)
      FROM environments e JOIN projects p ON p.id = e.project_id
      WHERE e.server_id = servers.id AND e.archived_at IS NULL AND p.archived_at IS NULL) AS INTEGER) AS projects,
@@ -749,7 +755,6 @@ FROM servers ORDER BY servers.id
 
 type ListServerLoadsRow struct {
 	Server          Server
-	PlacedProjects  int64
 	Projects        int64
 	Environments    int64
 	RunningServices int64
@@ -758,11 +763,9 @@ type ListServerLoadsRow struct {
 }
 
 // ListServerLoads is what runs on every server in one query:
-// placed_projects are the live projects placed on it, which placement
-// weighs next to its memory (ListServerMemory). environments and projects
-// count what is live there now: archived environments (closed previews)
-// and archived projects aren't. orgs is the slugs of the organizations
-// the server is limited to, comma-separated.
+// environments and projects count what is live there now: archived
+// environments (closed previews) and archived projects aren't. orgs is
+// the slugs of the organizations the server is limited to, comma-separated.
 // running_services and running_limits_mb are what people see: services
 // with a live release that aren't stopped or asleep, and their limits.
 func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface{}) ([]ListServerLoadsRow, error) {
@@ -782,9 +785,6 @@ func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface
 			&i.Server.Status,
 			&i.Server.LastSeenAt,
 			&i.Server.CreatedAt,
-			&i.Server.AcceptsProduction,
-			&i.Server.AcceptsNonProduction,
-			&i.Server.DisabledForPlacement,
 			&i.Server.MemoryBytes,
 			&i.Server.Version,
 			&i.Server.KeyFingerprint,
@@ -816,54 +816,11 @@ func (q *Queries) ListServerLoads(ctx context.Context, defaultMemoryMb interface
 			&i.Server.BuildsLimited,
 			&i.Server.Shell,
 			&i.Server.AllOrgs,
-			&i.PlacedProjects,
 			&i.Projects,
 			&i.Environments,
 			&i.RunningServices,
 			&i.RunningLimitsMb,
 			&i.Orgs,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listServerPlacements = `-- name: ListServerPlacements :many
-SELECT project_placements.project_id, project_placements.kind, project_placements.server_id, project_placements.pinned, project_placements.created_at, projects.name AS project_name
-FROM project_placements JOIN projects ON projects.id = project_placements.project_id
-WHERE project_placements.server_id = +? AND projects.archived_at IS NULL
-ORDER BY projects.name, project_placements.kind
-`
-
-type ListServerPlacementsRow struct {
-	ProjectPlacement ProjectPlacement
-	ProjectName      string
-}
-
-func (q *Queries) ListServerPlacements(ctx context.Context, serverID int64) ([]ListServerPlacementsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listServerPlacements, serverID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListServerPlacementsRow
-	for rows.Next() {
-		var i ListServerPlacementsRow
-		if err := rows.Scan(
-			&i.ProjectPlacement.ProjectID,
-			&i.ProjectPlacement.Kind,
-			&i.ProjectPlacement.ServerID,
-			&i.ProjectPlacement.Pinned,
-			&i.ProjectPlacement.CreatedAt,
-			&i.ProjectName,
 		); err != nil {
 			return nil, err
 		}
@@ -927,7 +884,7 @@ func (q *Queries) ListServerServiceScopes(ctx context.Context, serverID int64) (
 }
 
 const listServers = `-- name: ListServers :many
-SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers ORDER BY id
+SELECT id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs FROM servers ORDER BY id
 `
 
 func (q *Queries) ListServers(ctx context.Context) ([]Server, error) {
@@ -947,9 +904,6 @@ func (q *Queries) ListServers(ctx context.Context) ([]Server, error) {
 			&i.Status,
 			&i.LastSeenAt,
 			&i.CreatedAt,
-			&i.AcceptsProduction,
-			&i.AcceptsNonProduction,
-			&i.DisabledForPlacement,
 			&i.MemoryBytes,
 			&i.Version,
 			&i.KeyFingerprint,
@@ -1058,7 +1012,7 @@ func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (P
 
 const renameServer = `-- name: RenameServer :one
 UPDATE servers SET name = ?1 WHERE id = +?2
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
+RETURNING id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
 `
 
 type RenameServerParams struct {
@@ -1079,9 +1033,6 @@ func (q *Queries) RenameServer(ctx context.Context, arg RenameServerParams) (Ser
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -1203,7 +1154,7 @@ func (q *Queries) SetServerMemory(ctx context.Context, arg SetServerMemoryParams
 
 const touchLocalServer = `-- name: TouchLocalServer :one
 UPDATE servers SET status = 'online', last_seen_at = ?, version = ? WHERE id = +?
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
+RETURNING id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
 `
 
 type TouchLocalServerParams struct {
@@ -1225,9 +1176,6 @@ func (q *Queries) TouchLocalServer(ctx context.Context, arg TouchLocalServerPara
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,
@@ -1261,112 +1209,4 @@ func (q *Queries) TouchLocalServer(ctx context.Context, arg TouchLocalServerPara
 		&i.AllOrgs,
 	)
 	return i, err
-}
-
-const unpinPlacement = `-- name: UnpinPlacement :execrows
-UPDATE project_placements SET pinned = 0 WHERE project_id = +? AND kind = +? AND pinned = 1
-`
-
-type UnpinPlacementParams struct {
-	ProjectID int64
-	Kind      string
-}
-
-// UnpinPlacement leaves the pinned placement of a kind the project has
-// environments of as one Dock chose; DropUnusedPin drops one it has none of.
-func (q *Queries) UnpinPlacement(ctx context.Context, arg UnpinPlacementParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, unpinPlacement, arg.ProjectID, arg.Kind)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateServerPlacement = `-- name: UpdateServerPlacement :one
-UPDATE servers SET accepts_production = ?, accepts_non_production = ?, disabled_for_placement = ?
-WHERE id = +?
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
-`
-
-type UpdateServerPlacementParams struct {
-	AcceptsProduction    bool
-	AcceptsNonProduction bool
-	DisabledForPlacement bool
-	ID                   int64
-}
-
-func (q *Queries) UpdateServerPlacement(ctx context.Context, arg UpdateServerPlacementParams) (Server, error) {
-	row := q.db.QueryRowContext(ctx, updateServerPlacement,
-		arg.AcceptsProduction,
-		arg.AcceptsNonProduction,
-		arg.DisabledForPlacement,
-		arg.ID,
-	)
-	var i Server
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Builder,
-		&i.Local,
-		&i.Status,
-		&i.LastSeenAt,
-		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
-		&i.MemoryBytes,
-		&i.Version,
-		&i.KeyFingerprint,
-		&i.NextKeyFingerprint,
-		&i.RevokedAt,
-		&i.Ingress,
-		&i.PublicIps,
-		&i.TunnelHostname,
-		&i.DockerVersion,
-		&i.BaseDomain,
-		&i.ConnectedAt,
-		&i.DisconnectReason,
-		&i.PlainHttp,
-		&i.ScanDbBuiltAt,
-		&i.ScanError,
-		&i.ScanDbCheckedAt,
-		&i.ScanDbImport,
-		&i.ThroughTunnel,
-		&i.BuildsProduction,
-		&i.BuildsNonProduction,
-		&i.ScansProduction,
-		&i.ScansNonProduction,
-		&i.ParallelBuilds,
-		&i.BuildMemoryMb,
-		&i.BuildCpus,
-		&i.BuildTimeoutMinutes,
-		&i.BuildFromFile,
-		&i.BuildsPreviews,
-		&i.BuildsLimited,
-		&i.Shell,
-		&i.AllOrgs,
-	)
-	return i, err
-}
-
-const upsertPlacement = `-- name: UpsertPlacement :exec
-INSERT INTO project_placements (project_id, kind, server_id, pinned) VALUES (?, ?, ?, ?)
-ON CONFLICT (project_id, kind) DO UPDATE SET server_id = excluded.server_id, pinned = excluded.pinned
-`
-
-type UpsertPlacementParams struct {
-	ProjectID int64
-	Kind      string
-	ServerID  int64
-	Pinned    bool
-}
-
-func (q *Queries) UpsertPlacement(ctx context.Context, arg UpsertPlacementParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPlacement,
-		arg.ProjectID,
-		arg.Kind,
-		arg.ServerID,
-		arg.Pinned,
-	)
-	return err
 }

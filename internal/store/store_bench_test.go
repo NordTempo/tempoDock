@@ -30,7 +30,7 @@ func BenchmarkPreparedQuery(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = s.Close() })
-	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", AcceptsProduction: true, AcceptsNonProduction: true, Local: true})
+	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
 		b.Fatal(err)
 	}

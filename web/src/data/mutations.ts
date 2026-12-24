@@ -12,7 +12,6 @@ import { currentMe, envPath, keys, servicePath } from "./queries";
 import { rememberTyped } from "./typed";
 import type {
   DiscardSelection,
-  EnvironmentKind,
   EnvRef,
   NewClone,
   NewServer,
@@ -402,8 +401,8 @@ export const useResetPassword = () =>
   );
 
 /**
- * What a server accepts, whether it takes new placements and builds
- * images, and its base domain.
+ * Who may use a server, what it builds and scans, its shell and its base
+ * domain.
  */
 export const useUpdateServer = () =>
   useAction(
@@ -479,12 +478,12 @@ export function useRemoveServer() {
   );
 }
 
-/** Ends the pin of a project's environments of a kind to a server. */
+/** Stops keeping a project's new environments of a name on a server. */
 export const useUnpinPlacement = () =>
   useAction(
-    (path: { project: string; kind: EnvironmentKind }) =>
+    (path: { project: string; environment: string }) =>
       done(
-        api.DELETE("/api/v1/projects/{project}/placements/{kind}", {
+        api.DELETE("/api/v1/projects/{project}/placements/{environment}", {
           params: { path },
         }),
       ),

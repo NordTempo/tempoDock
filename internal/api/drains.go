@@ -17,7 +17,7 @@ func registerServerDrains(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "drain-server", Method: http.MethodPost, Path: serverPathT + "/drain",
 		Summary: "Drain a server", Tags: tags, DefaultStatus: http.StatusAccepted, Errors: withOffline,
-		Description: "Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can take a kind off, go into maintenance or be removed. " +
+		Description: "Moves every environment on the server (or every one of a kind) to other servers, one at a time, so it can go into maintenance or be removed. " +
 			"Each move copies volumes while their services run, then holds requests for a few seconds while the last changes copy and the target starts: nothing is lost and callers see a slow answer, not an error. The old server forwards what still reaches it. " +
 			"Each goes to another server its organization runs it on, unless targets names which of those for an environment or a project. Environments that share a database go together, to a server the organization runs each of them on, and a target for one counts for all. With dry_run the answer is the plan and its problems, and nothing changes; a plan with problems doesn't start. " +
 			"A move that fails leaves its environment where it was and pauses the drain. Progress is published as server_drain events. Operators only.",

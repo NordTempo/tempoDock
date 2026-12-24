@@ -316,8 +316,8 @@ func newEnvironmentCmd(g *globals) *cobra.Command {
 		Short: "Create an environment; it is placed on a server automatically",
 		Long: `Create an environment, one of those the organization has
 (` + "`dock org environment list`" + `). It runs on one of the servers
-the organization chose for it, or on any that takes its kind; a platform
-operator may pick one with --server.
+the organization runs it on; a platform operator may pick one with
+--server.
 
 Its kind (production or non-production) never changes. Without --kind it
 is production when named production, or when the organization already runs

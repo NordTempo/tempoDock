@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,7 +133,7 @@ func TestOneInFlightReleasePerService(t *testing.T) {
 	}
 	defer func() { _ = s.Close() }()
 
-	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", AcceptsProduction: true, Local: true})
+	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,32 +215,23 @@ func TestMigrationKeepsLegacyNetworks(t *testing.T) {
 	}
 }
 
-// Servers' single role becomes the two accept switches; environments get
-// their kind and keep their server, and each project's placement per kind
-// comes from its environments (the newest one's server where they are
-// split across servers).
-func TestMigrationToServerPools(t *testing.T) {
+// Servers' single role, by way of the switches and placements that came
+// after it, becomes each organization's list; environments get their kind
+// and keep their server, and a project whose newest one was elsewhere
+// keeps that server.
+func TestMigrationFromServerRoles(t *testing.T) {
 	ctx := context.Background()
-	path := openV1(t,
+	s, err := Open(ctx, openV1(t,
 		`INSERT INTO servers (id, name, role, local) VALUES (1, 'hetzner', 'production', 1), (2, 'homelab', 'non-production', 0)`,
 		`INSERT INTO projects (id, name) VALUES (1, 'shop'), (2, 'split')`,
 		`INSERT INTO environments (id, project_id, name, server_id) VALUES
 			(1, 1, 'production', 1), (2, 1, 'staging', 2), (3, 1, 'dev', 2),
 			(4, 2, 'staging', 2), (5, 2, 'preview', 1)`,
-	)
-	s, err := Open(ctx, path)
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-
-	servers, err := s.ListServers(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !servers[0].AcceptsProduction || servers[0].AcceptsNonProduction || servers[1].AcceptsProduction || !servers[1].AcceptsNonProduction {
-		t.Errorf("accepts = %+v", servers)
-	}
 	for id, want := range map[int64]struct {
 		kind   string
 		server int64
@@ -251,33 +244,33 @@ func TestMigrationToServerPools(t *testing.T) {
 			t.Errorf("environment %d = %s on %d, want %s on %d", id, e.Kind, e.ServerID, want.kind, want.server)
 		}
 	}
-	for _, want := range []ProjectPlacement{
-		{ProjectID: 1, Kind: "production", ServerID: 1},
-		{ProjectID: 1, Kind: "non_production", ServerID: 2},
-		{ProjectID: 2, Kind: "non_production", ServerID: 1},
-	} {
-		got, err := s.GetPlacement(ctx, GetPlacementParams{ProjectID: want.ProjectID, Kind: want.Kind})
-		if err != nil || got.ServerID != want.ServerID || got.Pinned {
-			t.Errorf("placement %d/%s = %+v, %v; want server %d", want.ProjectID, want.Kind, got, err, want.ServerID)
-		}
-	}
-	if _, err := s.GetPlacement(ctx, GetPlacementParams{ProjectID: 2, Kind: "production"}); !IsNotFound(err) {
-		t.Errorf("project without production environments has a production placement: %v", err)
-	}
-}
-
-// A lone server took every environment under the old rules, so it keeps
-// accepting both kinds whatever its role said.
-func TestMigrationLoneServerAcceptsBoth(t *testing.T) {
-	ctx := context.Background()
-	s, err := Open(ctx, openV1(t, `INSERT INTO servers (id, name, role, local) VALUES (1, 'vps', 'production', 1)`))
+	rows, err := s.ListOrgEnvironmentServers(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = s.Close() }()
-	srv, err := s.GetServer(ctx, 1)
-	if err != nil || !srv.AcceptsProduction || !srv.AcceptsNonProduction {
-		t.Fatalf("server = %+v, %v", srv, err)
+	lists := map[string][]int64{}
+	for _, r := range rows {
+		lists[r.Name] = append(lists[r.Name], r.ServerID)
+	}
+	want := map[string][]int64{"production": {1}, "staging": {2}, "dev": {2}, "preview": {2}, "previews": {2}}
+	if !maps.EqualFunc(lists, want, slices.Equal) {
+		t.Errorf("lists = %v, want %v", lists, want)
+	}
+	for project, want := range map[int64]string{1: "", 2: "dev preview previews staging"} {
+		rows, err := s.ListProjectEnvironmentServers(ctx, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept []string
+		for _, r := range rows {
+			if r.Server != "hetzner" {
+				t.Errorf("project %d keeps %s on %s", project, r.Name, r.Server)
+			}
+			kept = append(kept, r.Name)
+		}
+		if got := strings.Join(kept, " "); got != want {
+			t.Errorf("project %d keeps %q on its server, want %q", project, got, want)
+		}
 	}
 }
 

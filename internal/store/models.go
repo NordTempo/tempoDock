@@ -852,18 +852,16 @@ type Install struct {
 }
 
 type JoinToken struct {
-	ID                   int64
-	Hash                 string
-	ServerName           string
-	AcceptsProduction    bool
-	AcceptsNonProduction bool
-	Builder              bool
-	CreatedBy            string
-	CreatedAt            time.Time
-	ExpiresAt            time.Time
-	UsedAt               *time.Time
-	UsedByServerID       *int64
-	CloudflareID         *int64
+	ID             int64
+	Hash           string
+	ServerName     string
+	Builder        bool
+	CreatedBy      string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+	UsedByServerID *int64
+	CloudflareID   *int64
 }
 
 type LeftImage struct {
@@ -1111,12 +1109,11 @@ type Project struct {
 	Kind       string
 }
 
-type ProjectPlacement struct {
+type ProjectEnvironmentServer struct {
 	ProjectID int64
-	Kind      string
+	Name      string
 	ServerID  int64
 	Pinned    bool
-	CreatedAt time.Time
 }
 
 type RecoveryCode struct {
@@ -1216,47 +1213,44 @@ type SensitiveKey struct {
 }
 
 type Server struct {
-	ID                   int64
-	Name                 string
-	Builder              bool
-	Local                bool
-	Status               string
-	LastSeenAt           *time.Time
-	CreatedAt            time.Time
-	AcceptsProduction    bool
-	AcceptsNonProduction bool
-	DisabledForPlacement bool
-	MemoryBytes          int64
-	Version              string
-	KeyFingerprint       *string
-	NextKeyFingerprint   *string
-	RevokedAt            *time.Time
-	Ingress              string
-	PublicIps            string
-	TunnelHostname       string
-	DockerVersion        string
-	BaseDomain           string
-	ConnectedAt          *time.Time
-	DisconnectReason     string
-	PlainHttp            bool
-	ScanDbBuiltAt        *int64
-	ScanError            string
-	ScanDbCheckedAt      *int64
-	ScanDbImport         string
-	ThroughTunnel        bool
-	BuildsProduction     bool
-	BuildsNonProduction  bool
-	ScansProduction      bool
-	ScansNonProduction   bool
-	ParallelBuilds       int64
-	BuildMemoryMb        int64
-	BuildCpus            float64
-	BuildTimeoutMinutes  int64
-	BuildFromFile        bool
-	BuildsPreviews       bool
-	BuildsLimited        bool
-	Shell                bool
-	AllOrgs              bool
+	ID                  int64
+	Name                string
+	Builder             bool
+	Local               bool
+	Status              string
+	LastSeenAt          *time.Time
+	CreatedAt           time.Time
+	MemoryBytes         int64
+	Version             string
+	KeyFingerprint      *string
+	NextKeyFingerprint  *string
+	RevokedAt           *time.Time
+	Ingress             string
+	PublicIps           string
+	TunnelHostname      string
+	DockerVersion       string
+	BaseDomain          string
+	ConnectedAt         *time.Time
+	DisconnectReason    string
+	PlainHttp           bool
+	ScanDbBuiltAt       *int64
+	ScanError           string
+	ScanDbCheckedAt     *int64
+	ScanDbImport        string
+	ThroughTunnel       bool
+	BuildsProduction    bool
+	BuildsNonProduction bool
+	ScansProduction     bool
+	ScansNonProduction  bool
+	ParallelBuilds      int64
+	BuildMemoryMb       int64
+	BuildCpus           float64
+	BuildTimeoutMinutes int64
+	BuildFromFile       bool
+	BuildsPreviews      bool
+	BuildsLimited       bool
+	Shell               bool
+	AllOrgs             bool
 }
 
 type ServerDrain struct {

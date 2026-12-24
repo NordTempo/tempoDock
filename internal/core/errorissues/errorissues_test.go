@@ -49,7 +49,7 @@ func newFixture(t testing.TB) *fixture {
 	st := storetest.Open(t, filepath.Join(t.TempDir(), "dock.db"))
 	t.Cleanup(func() { _ = st.Close() })
 	ctx := context.Background()
-	srv, err := st.CreateServer(ctx, store.CreateServerParams{Name: "cp", Local: true, AcceptsProduction: true, AcceptsNonProduction: true})
+	srv, err := st.CreateServer(ctx, store.CreateServerParams{Name: "cp", Local: true})
 	if err != nil {
 		t.Fatal(err)
 	}

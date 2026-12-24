@@ -1,112 +1,70 @@
 import { Link } from "@tanstack/react-router";
 import { useUnpinPlacement } from "../../data/mutations";
-import {
-  usePlacements,
-  useProjectOverview,
-  useSeesPlatform,
-} from "../../data/queries";
-import type { EnvironmentKind } from "../../data/types";
-import { Act, ErrorText, Long, Panel } from "../../ui/kit";
-import { kindLabel } from "../../ui/status";
-
-const kinds: EnvironmentKind[] = ["production", "non_production"];
+import { useIsOperator, usePlacements } from "../../data/queries";
+import { useOrg } from "../../shell/location";
+import { Act, ErrorText, Panel } from "../../ui/kit";
+import { environmentLabel } from "../servers/runs";
 
 /**
- * Which server each kind of the project's environments lives on: Project
- * settings › New environments (operators). A kind
- * may still be pinned to a server from before organizations said where each
- * environment runs; operators can end that.
+ * The environments a project keeps on a server, whatever its organization
+ * says: Project settings › New environments (operators). Pins, and what an
+ * update left in place; an operator ends them.
  */
 export function Placements({ project }: { project: string }) {
   const placements = usePlacements(project);
-  const { environments } = useProjectOverview(project);
-  const operator = useSeesPlatform();
+  const operator = useIsOperator();
+  const org = useOrg();
+  const unpin = useUnpinPlacement();
   return (
-    <section aria-labelledby="placement-kinds" className="min-w-0">
-      <p id="placement-kinds" className="mb-1.5 text-mut">
-        the server each kind of environment goes to
+    <div className="flex min-w-0 flex-col items-start gap-2">
+      <p>
+        {placements.length === 0
+          ? "They go"
+          : "These keep to a server. Others go"}{" "}
+        where the{" "}
+        <Link to="/$org/settings/environments" params={{ org }} className="lnk">
+          organization's environments
+        </Link>{" "}
+        run.
       </p>
-      <Panel>
-        <table>
-          <thead>
-            <tr>
-              <th>Kind</th>
-              <th>Server</th>
-              <th>Environments</th>
-              <th>How</th>
-            </tr>
-          </thead>
-          <tbody>
-            {kinds.map((kind) => {
-              const placed = placements.find((p) => p.kind === kind);
-              const envs = environments
-                .filter((e) => e.environment.kind === kind)
-                .map((e) => e.environment.name);
-              return (
-                <tr key={kind}>
-                  <td className="max-sm:whitespace-normal">
-                    {kindLabel[kind]}
-                  </td>
+      {placements.length > 0 && (
+        <Panel>
+          <table>
+            <thead>
+              <tr>
+                <th>Environment</th>
+                <th>Server</th>
+                <th aria-hidden />
+              </tr>
+            </thead>
+            <tbody>
+              {placements.map(({ environment, server }) => (
+                <tr key={environment}>
+                  <td className="font-mono">{environmentLabel(environment)}</td>
                   <td className="font-mono">
-                    {placed ? (
-                      operator ? (
-                        <Link
-                          to="/console/servers/$server"
-                          params={{ server: placed.server }}
-                        >
-                          {placed.server}
-                        </Link>
-                      ) : (
-                        placed.server
-                      )
-                    ) : (
-                      <span className="font-sans text-mut">not placed yet</span>
-                    )}
+                    <Link to="/console/servers/$server" params={{ server }}>
+                      {server}
+                    </Link>
                   </td>
-                  <td className="font-mono">
-                    <Long className="max-w-[clamp(160px,30vw,420px)]">
-                      {envs.join(", ") || (
-                        <span className="font-sans text-mut">none</span>
-                      )}
-                    </Long>
-                  </td>
-                  <td className="w-full whitespace-normal text-mut">
-                    {placed ? (
-                      !placed.pinned ? (
-                        "chosen automatically"
-                      ) : operator ? (
-                        <Unpin project={project} kind={kind} />
-                      ) : (
-                        "pinned by an operator"
-                      )
-                    ) : (
-                      "The first one goes to one of its environment's servers."
+                  <td className="w-full text-right">
+                    {operator && (
+                      <Act
+                        small
+                        cli={`dock project unpin ${project} ${environment}`}
+                        disabled={unpin.isPending}
+                        onClick={() => unpin.mutate({ project, environment })}
+                      >
+                        Unpin
+                      </Act>
                     )}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </Panel>
-    </section>
-  );
-}
-
-function Unpin({ project, kind }: { project: string; kind: EnvironmentKind }) {
-  const unpin = useUnpinPlacement();
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <span>pinned by an operator</span>
-      <Act
-        small
-        cli={`dock project unpin ${project} --kind ${kindLabel[kind]}`}
-        disabled={unpin.isPending}
-        onClick={() => unpin.mutate({ project, kind })}
-      >
-        Unpin
-      </Act>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      )}
       <ErrorText error={unpin.error} />
-    </span>
+    </div>
   );
 }

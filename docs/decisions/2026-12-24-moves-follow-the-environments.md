@@ -1,6 +1,6 @@
 # Moves and drains follow the organization's environments
 
-Status: accepted (decided by the owner, 2026-12-23). Amends [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md). Supersedes in part [0015](0015-server-pools-and-placement.md) (pins) and [0063](0063-moves-without-downtime-and-server-drains.md) (a drain's targets)
+Status: accepted (decided by the owner, 2026-12-23); superseded in part by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) (an environment off the list, and what is left of pins). Amends [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md). Supersedes in part [0015](0015-server-pools-and-placement.md) (pins) and [0063](0063-moves-without-downtime-and-server-drains.md) (a drain's targets)
 
 ## Context
 

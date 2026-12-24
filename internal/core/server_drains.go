@@ -36,8 +36,8 @@ var drainBusyWait = 15 * time.Second
 // DrainServer drains a server, or with req.DryRun answers with the plan:
 // each environment, the server it goes to and its data, and the
 // problems that keep it from starting. Nothing starts while the plan has
-// a problem. Starting stops the server taking new environments (of the
-// kind, for a kind drain). Operators only.
+// a problem. Starting closes the server to every organization, unless
+// req.Kind limits what moves. Operators only.
 func (c *Core) DrainServer(ctx context.Context, a Actor, name string, req apitypes.DrainServerRequest) (apitypes.ServerDrain, error) {
 	if err := a.requirePlatform(ServersManage, "draining a server"); err != nil {
 		return apitypes.ServerDrain{}, err
@@ -90,21 +90,10 @@ func (c *Core) DrainServer(ctx context.Context, a Actor, name string, req apityp
 				return err
 			}
 		}
-		current, err := q.GetServer(ctx, srv.ID)
-		if err != nil {
-			return err
+		if req.Kind != "" {
+			return nil
 		}
-		p := serverPlacement(current)
-		switch req.Kind {
-		case apitypes.KindProduction:
-			p.AcceptsProduction = false
-		case apitypes.KindNonProduction:
-			p.AcceptsNonProduction = false
-		default:
-			p.DisabledForPlacement = true
-		}
-		_, err = q.UpdateServerPlacement(ctx, p)
-		return err
+		return closeServer(ctx, q, srv.ID)
 	})
 	if err != nil {
 		return apitypes.ServerDrain{}, err
@@ -130,22 +119,26 @@ type drainPlan struct {
 	Items []plannedItem
 }
 
+// drainLoads is weighedServers for emptying a server: it and every other
+// one being emptied are leaving.
+func (c *Core) drainLoads(ctx context.Context, serverID int64) ([]serverLoad, map[int64]int64, error) {
+	loads, needs, err := c.weighedServers(ctx)
+	for i := range loads {
+		_, err := c.store.GetOpenServerDrain(ctx, loads[i].server.ID)
+		loads[i].leaving = err == nil || loads[i].server.ID == serverID
+	}
+	return loads, needs, err
+}
+
 func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.DrainServerRequest) (drainPlan, error) {
 	plan := drainPlan{ServerDrain: apitypes.ServerDrain{Server: srv.Name, Kind: req.Kind, Items: []apitypes.DrainItem{}, Problems: []string{}, Forwards: []apitypes.ServerForward{}}}
 	envs, err := c.store.ListDrainableEnvironments(ctx, srv.ID)
 	if err != nil {
 		return plan, err
 	}
-	loads, needs, err := c.weighedServers(ctx)
+	loads, needs, err := c.drainLoads(ctx, srv.ID)
 	if err != nil {
 		return plan, err
-	}
-	for i := range loads {
-		if loads[i].server.ID == srv.ID {
-			loads[i].server.DisabledForPlacement = true
-		} else if _, err := c.store.GetOpenServerDrain(ctx, loads[i].server.ID); err == nil {
-			loads[i].server.DisabledForPlacement = true
-		}
 	}
 	went := map[int64]store.Server{}
 	for _, e := range envs {
@@ -308,29 +301,32 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 			}
 		}
 	}
-	l, err := pickNear(near, apitypes.EnvironmentKind(e.Kind), withRoom(at.open, mem))
-	if err != nil {
+	l, ok := pickNear(near, apitypes.EnvironmentKind(e.Kind), withRoom(at.open, mem))
+	if !ok {
 		return store.Server{}, noDrainTarget(e, at, mem)
 	}
 	return l.server, nil
 }
 
 func noDrainTarget(e store.ListDrainableEnvironmentsRow, at drainPlaces, mem int64) error {
-	kind, on := kindWords(apitypes.EnvironmentKind(e.Kind)), at.on
+	on := at.on
 	if len(at.envs) > 1 {
 		together := envNames(at.envs) + " share a database, so they go to one server together, "
-		if slices.ContainsFunc(at.open, func(l serverLoad) bool { return l.takes(apitypes.EnvironmentKind(e.Kind)) }) {
+		if _, ok := pickServer(at.open); ok {
 			return conflict("%sand none that can take them keeps a fifth of its memory free with the %s they need; free some there or add a server", together, humanBytes(mem))
 		}
-		return conflict("%sand no other server can take them now: one that is online, takes %s environments and that organization %s runs each of them on (now %s); an admin of the organization can add one to each (`dock org environment set <environment> --server <name>`, with a --server for each other one to keep)",
-			together, kind, e.OrgSlug, strings.Join(at.where, "; "))
+		return conflict("%sand no other server can take them now: one that is online and that organization %s runs each of them on (now %s); an admin of the organization can add one to each (`dock org environment set <environment> --server <name>`, with a --server for each other one to keep)",
+			together, e.OrgSlug, strings.Join(at.where, "; "))
 	}
-	if on.any {
-		return conflict("no other online server takes %s environments of organization %s and keeps a fifth of its memory free with the %s this one needs; let one take them (`dock server update <name> --%s`, and `--allow-org %s` if it is limited to others) or add a server",
-			kind, e.OrgSlug, humanBytes(mem), kind, e.OrgSlug)
+	switch {
+	case on.any:
+		return conflict("no other online server organization %s may use keeps a fifth of its memory free with the %s this one needs; let it use another (`dock server update <name> --allow-org %s`) or add a server",
+			e.OrgSlug, humanBytes(mem), e.OrgSlug)
+	case on.unlisted:
+		return conflict("%s", on.add("<name>"))
 	}
-	return conflict("no other server organization %s runs %s on can take it now: one that is online, takes %s environments and keeps a fifth of its memory free with the %s this one needs; an admin of the organization can add one (`dock org environment set %s --server <name>`, with a --server for each other one to keep)",
-		e.OrgSlug, on.name, kind, humanBytes(mem), on.name)
+	return conflict("no other server organization %s runs %s on can take it now: one that is online and keeps a fifth of its memory free with the %s this one needs; %s",
+		e.OrgSlug, on.name, humanBytes(mem), on.add("<name>"))
 }
 
 // checkDrainItems checks everything about a drain's move of envs but the
@@ -607,13 +603,8 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 			continue
 		}
 		if loads == nil {
-			if loads, needs, err = c.weighedServers(ctx); err != nil {
+			if loads, needs, err = c.drainLoads(ctx, d.ServerID); err != nil {
 				return added, err
-			}
-			for i := range loads {
-				if loads[i].server.ID == d.ServerID {
-					loads[i].server.DisabledForPlacement = true
-				}
 			}
 		}
 		es, err := c.envByID(ctx, e.ID)
@@ -639,12 +630,12 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 		// Without room anywhere they are queued all the same: their move is
 		// refused and can be skipped.
 		kind := apitypes.EnvironmentKind(e.Kind)
-		l, err := pickNear(near, kind, withRoom(at.open, need))
-		if err != nil {
-			l, err = pickNear(near, kind, at.open)
+		l, ok := pickNear(near, kind, withRoom(at.open, need))
+		if !ok {
+			l, ok = pickNear(near, kind, at.open)
 		}
 		to := l.server.ID
-		if err != nil {
+		if !ok {
 			to = d.ServerID // nowhere to go: ResumeServerDrain looks again
 		}
 		for _, g := range together {

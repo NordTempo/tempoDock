@@ -31,7 +31,7 @@ func (q *Queries) AdoptNodeAsLocal(ctx context.Context, id int64) (int64, error)
 const detachLocalServer = `-- name: DetachLocalServer :one
 UPDATE servers SET local = 0, key_fingerprint = NULL, next_key_fingerprint = NULL, revoked_at = ?
 WHERE local = 1
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
+RETURNING id, name, builder, local, status, last_seen_at, created_at, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited, shell, all_orgs
 `
 
 // Turns the local server into a remote server waiting to join again,
@@ -49,9 +49,6 @@ func (q *Queries) DetachLocalServer(ctx context.Context, revokedAt *time.Time) (
 		&i.Status,
 		&i.LastSeenAt,
 		&i.CreatedAt,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.DisabledForPlacement,
 		&i.MemoryBytes,
 		&i.Version,
 		&i.KeyFingerprint,

@@ -40,7 +40,7 @@ decided.
 | [0012](0012-name-tempo-dock.md) | Name: Tempo Dock, CLI `dock` | accepted |
 | [0013](0013-homelab-ingress-cloudflare-tunnel.md) | Homelab ingress through Cloudflare Tunnel | accepted; superseded in part by [0036](0036-cloudflare-api.md) |
 | [0014](0014-node-protocol.md) | Node protocol | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md); amended by [0034](0034-registry-object-storage.md), [0036](0036-cloudflare-api.md), [0043](0043-ongoing-health-checks.md), [0050](0050-stop-start-service.md), [0051](0051-registry-credentials.md), [0052](0052-anonymous-volumes-of-served-containers.md), [0070](0070-sleeping-environments.md), [0074](0074-image-vulnerability-scanning.md), [0084](0084-registry-storage-gateway.md), [0102](0102-nodes-over-any-network.md), [0113](0113-builders-set-from-dock.md) |
-| [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | accepted; superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md), [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md), [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md), [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md); amended by [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md) |
+| [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | superseded by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) |
 | [0016](0016-database-panel.md) | Database panel | accepted; superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md), [0115](0115-data-access-in-grants.md); amended by [0072](0072-mysql-and-redis-in-the-data-panel.md) |
 | [0017](0017-mcp-endpoint.md) | MCP endpoint | accepted; amended by [0051](0051-registry-credentials.md), [0074](0074-image-vulnerability-scanning.md) |
 | [0018](0018-git-push-deploy.md) | GitHub push-to-deploy | accepted; superseded in part by [0031](0031-github-app.md); amended by [0086](0086-cancel-a-deploy.md) |
@@ -196,7 +196,7 @@ decided.
 | [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) | A project's Activity is every environment's | accepted |
 | [2026-12-23-cli-sessions-over-websocket](2026-12-23-cli-sessions-over-websocket.md) | CLI sessions over WebSocket | accepted |
 | [2026-12-23-connections-on-the-overview](2026-12-23-connections-on-the-overview.md) | Connections on a service's Overview | accepted |
-| [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted; superseded in part by [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md); amended by [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md) |
+| [2026-12-23-environments-run-on-servers](2026-12-23-environments-run-on-servers.md) | Environments run on servers, and organizations say which | accepted; superseded in part by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md), [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md); amended by [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md) |
 | [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md) | Monitor is back, and no More menu | accepted |
 | [2026-12-23-outgoing-requests](2026-12-23-outgoing-requests.md) | The requests a service makes to other sites | accepted |
 | [2026-12-23-paths-on-a-domain](2026-12-23-paths-on-a-domain.md) | Paths on a domain | accepted |
@@ -205,7 +205,8 @@ decided.
 | [2026-12-23-shared-databases](2026-12-23-shared-databases.md) | A database several projects can use | accepted |
 | [2026-12-23-templates-that-build](2026-12-23-templates-that-build.md) | Templates that build from source | accepted |
 | [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) | The project page lists its environments | accepted; superseded in part by [2026-12-23-a-projects-activity-is-every-environments](2026-12-23-a-projects-activity-is-every-environments.md) |
-| [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md) | Moves and drains follow the organization's environments | accepted |
+| [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md) | Moves and drains follow the organization's environments | accepted; superseded in part by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) |
+| [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) | Servers have no kinds, only the organizations' lists | accepted |
 | [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) | Servers are picked by the memory they use | accepted |
 
 ## Template

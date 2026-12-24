@@ -1,13 +1,13 @@
 package apitypes
 
-// CreateEnvironmentRequest creates an environment. It goes where the
-// project's other environments of its kind are; the first of a kind picks
-// the eligible server using the smallest share of its memory. Server
-// overrides that, for platform operators only.
+// CreateEnvironmentRequest creates an environment on one of the servers
+// the organization runs it on: where the project already is, or else the
+// one using the smallest share of its memory. Server overrides that, for
+// platform operators only.
 type CreateEnvironmentRequest struct {
 	Name   string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"DNS-safe name"`
 	Kind   EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
-	Server string          `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement. It must accept the kind, be online and not be disabled for placement, unless automatic placement would pick it too (the project's server for the kind)."`
+	Server string          `json:"server,omitempty" doc:"Platform operators only: the server to put it on, instead of automatic placement. It must be online and open to the organization."`
 }
 
 // CloneEnvironmentRequest copies an environment into a new one of the same

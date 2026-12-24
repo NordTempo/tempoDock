@@ -41,10 +41,10 @@ func newServerListCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.io.Print(servers, func() error {
-				t := g.io.Table("name", "status", "version", "ingress", "accepts", "builds", "memory", "projects", "environments")
+				t := g.io.Table("name", "status", "version", "ingress", "environments", "builds", "memory", "projects")
 				for _, sv := range servers {
-					t.Row(sv.Name, serverStatus(sv), dash(sv.Version), dash(ingressWords(sv.Ingress)), accepts(sv), dash(builds(sv)), memoryUse(sv),
-						strconv.Itoa(sv.Projects), strconv.Itoa(sv.Environments))
+					t.Row(sv.Name, serverStatus(sv), dash(sv.Version), dash(ingressWords(sv.Ingress)), dash(runsWords(sv)), dash(builds(sv)), memoryUse(sv),
+						strconv.Itoa(sv.Projects))
 				}
 				return t.Flush()
 			})
@@ -85,36 +85,34 @@ func ingressWords(ingress apitypes.Ingress) string {
 }
 
 func newServerAddCmd(g *globals) *cobra.Command {
-	var prod, nonProd, builder, tunnel bool
+	var builder, tunnel bool
 	var cloudflare string
 	cmd := &cobra.Command{
-		Use:   "add <name> [--production] [--non-production] [--builder] [--tunnel]",
+		Use:   "add <name> [--builder] [--tunnel]",
 		Short: "Add a server: create its join token and print the install command (admin)",
 		Long: `Add a server as a node of this control plane. Prints a join token, valid
 for an hour and usable once, and the install.sh command to run on the new
 server. The token is shown only here. The server shows as joining until it
 connects.
 
-Choose which environment kinds it takes (both is fine), and --builder for a
-server that builds images for others. All of it can be changed later with
-` + "`dock server update`" + `.
+What runs on it is each organization's to say, with
+` + "`dock org environment set <environment> --server <name>`" + `. --builder is for a
+server that builds images for others: everything but production's, which get
+its variables, until ` + "`dock server update <name> --builds all`" + `.
 
 --tunnel puts the server behind a Cloudflare tunnel that Dock creates once it
 joins, with a platform Cloudflare connection (` + "`dock cloudflare add --platform`" + `): it needs no
 open ports, and domains added from Cloudflare go through the tunnel.`,
-		Example: `  dock server add homelab --non-production --builder --tunnel
-  dock server add vps-2 --production`,
+		Example: `  dock server add homelab --builder --tunnel
+  dock server add vps-2`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !prod && !nonProd {
-				return usageError("choose what the server takes", "Pass --production, --non-production or both.")
-			}
 			s, err := g.connect()
 			if err != nil {
 				return err
 			}
 			a, err := send[apitypes.AddedServer](cmd.Context(), s, http.MethodPost, apiPrefix+"/servers", apitypes.AddServerRequest{
-				Name: args[0], AcceptsProduction: prod, AcceptsNonProduction: nonProd, Builder: builder,
+				Name: args[0], Builder: builder,
 				Tunnel: tunnel, Cloudflare: cloudflare,
 			})
 			if err != nil {
@@ -123,19 +121,17 @@ open ports, and domains added from Cloudflare go through the tunnel.`,
 			return g.io.Print(a, func() error {
 				builds := ""
 				if a.Server.Builder {
-					builds = " and builds images"
+					builds = "; it builds images"
 				}
-				g.io.Successf("Server %s added; it accepts %s%s", a.Server.Name, accepts(a.Server), builds)
+				g.io.Successf("Server %s added%s", a.Server.Name, builds)
 				_, _ = fmt.Fprintf(g.io.Out, "\nOn the new server (Debian or Ubuntu; Docker is installed if missing), run:\n\n  %s\n\n", a.Command)
 				_, _ = fmt.Fprintf(g.io.Out, "It dials this control plane at %s, in that order.\n", strings.Join(a.Addrs, " or "))
-				_, _ = fmt.Fprintf(g.io.Out, "The token works once, until %s, and is not shown again.\nThen check it is online: dock server list\n", a.ExpiresAt.Local().Format("15:04"))
+				_, _ = fmt.Fprintf(g.io.Out, "The token works once, until %s, and is not shown again.\nThen check it is online: dock server list\nand choose what runs on it: dock org environment set <environment> --server %s\n", a.ExpiresAt.Local().Format("15:04"), a.Server.Name)
 				return nil
 			})
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&prod, "production", false, "accept production environments")
-	f.BoolVar(&nonProd, "non-production", false, "accept non-production environments")
 	f.BoolVar(&builder, "builder", false, "build images on this server")
 	f.BoolVar(&tunnel, "tunnel", false, "put it behind a Cloudflare tunnel Dock creates once it joins")
 	f.StringVar(&cloudflare, "cloudflare", "", "Cloudflare connection for --tunnel (default: the only one)")
@@ -359,22 +355,20 @@ func kindList(prod, nonProd bool) string {
 	return strings.Join(kinds, ", ")
 }
 
-func accepts(s apitypes.Server) string {
-	var kinds []string
-	if s.AcceptsProduction {
-		kinds = append(kinds, "production")
+// runsWords is what organizations run on a server: "Acme production, staging".
+func runsWords(s apitypes.Server) string {
+	var out []string
+	last := ""
+	for _, e := range s.OrgEnvironments {
+		switch {
+		case !e.Listed:
+		case e.Org == last:
+			out[len(out)-1] += ", " + e.Name
+		default:
+			out, last = append(out, e.OrgName+" "+e.Name), e.Org
+		}
 	}
-	if s.AcceptsNonProduction {
-		kinds = append(kinds, "non-production")
-	}
-	out := strings.Join(kinds, ", ")
-	if out == "" {
-		out = "nothing"
-	}
-	if s.DisabledForPlacement {
-		out += " (placement disabled)"
-	}
-	return out
+	return strings.Join(out, "; ")
 }
 
 func serverOrgs(s apitypes.Server) string {
@@ -402,7 +396,7 @@ func memoryUse(s apitypes.Server) string {
 func newServerShowCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <name>",
-		Short: "Show a server: what is placed on it and its current usage (admin)",
+		Short: "Show a server: the environments on it and its current usage (admin)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := g.connect()
@@ -415,7 +409,7 @@ func newServerShowCmd(g *globals) *cobra.Command {
 			}
 			return g.io.Print(d, func() error {
 				sv := d.Server
-				_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s\naccepts %s\n", sv.Name, serverStatus(sv), dash(sv.Version), accepts(sv))
+				_, _ = fmt.Fprintf(g.io.Out, "%s  %s  %s\n", sv.Name, serverStatus(sv), dash(sv.Version))
 				if sv.RunningServices > 0 {
 					_, _ = fmt.Fprintf(g.io.Out, "memory limits of its %s add up to %s\n", plural(sv.RunningServices, "running service"), bytesize(sv.RunningLimitBytes))
 				}
@@ -439,18 +433,18 @@ func newServerShowCmd(g *globals) *cobra.Command {
 						_, _ = fmt.Fprintf(g.io.Out, "disk %s of %s (%s)\n", bytesize(disk.UsedBytes), bytesize(disk.TotalBytes), strings.Join(disk.Paths, ", "))
 					}
 				}
-				if len(d.Placements) == 0 {
-					_, _ = fmt.Fprintln(g.io.Out, "\nNothing placed here yet.")
+				if len(sv.OrgEnvironments) == 0 {
+					_, _ = fmt.Fprintln(g.io.Out, "\nNo organization runs an environment here yet.")
 					return nil
 				}
 				_, _ = fmt.Fprintln(g.io.Out)
-				t := g.io.Table("project", "kind", "environments", "pinned")
-				for _, p := range d.Placements {
-					pinned := ""
-					if p.Pinned {
-						pinned = "yes"
+				t := g.io.Table("organization", "environment", "projects here", "listed")
+				for _, e := range sv.OrgEnvironments {
+					listed := "no"
+					if e.Listed {
+						listed = "yes"
 					}
-					t.Row(p.Project, kindWords(p.Kind), dash(strings.Join(p.Environments, ", ")), dash(pinned))
+					t.Row(e.OrgName, e.Name, dash(strings.Join(e.Projects, ", ")), listed)
 				}
 				return t.Flush()
 			})
@@ -459,21 +453,20 @@ func newServerShowCmd(g *globals) *cobra.Command {
 }
 
 func newServerUpdateCmd(g *globals) *cobra.Command {
-	var prod, noProd, nonProd, noNonProd, disable, enable, builder, noBuilder, tunnel, noTunnel, shell, noShell bool
+	var builder, noBuilder, tunnel, noTunnel, shell, noShell bool
 	var baseDomain, buildKinds, scanKinds string
 	var parallel int
 	var orgs []string
 	var allOrgs bool
 	cmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Change what a server accepts, builds and scans, its base domain, ingress and shell (admin)",
-		Long: `Change which environment kinds a server accepts, whether it takes new
-placements, whether it builds images and for which kinds, which kinds'
+		Short: "Change what a server builds and scans, who may use it, its base domain, ingress and shell (admin)",
+		Long: `Change whether a server builds images and for which kinds, which kinds'
 images it scans for vulnerabilities, how many builds it runs at once,
-and the base domain of the hostnames generated for services on it (` + "`--base-domain \"\"`" + `
+which organizations may use it, and the base domain of the hostnames generated for services on it (` + "`--base-domain \"\"`" + `
 turns them off). Environments already on the server stay where they are.
 
-What a server builds is apart from what it accepts: a homelab that hosts
+What a server builds is apart from what runs on it: a homelab that hosts
 only staging can build production's images too (--builds all). A
 production build gets the environment's variables, so only let servers
 you trust with production's secrets build it. The control plane builds
@@ -506,28 +499,18 @@ turns it off again and ends the shells open there.
 Every organization may use a server until --allow-org names the ones that
 may (repeat it; the list replaces the last one). An organization that no
 longer may keeps what it runs there, but nothing new goes there and its
-environments no longer list the server. --allow-every-org opens it again.`,
-		Example: `  dock server update homelab --non-production --no-production
-  dock server update homelab --builds all --base-domain example-apps.dev
+environments no longer list the server. --allow-org "" closes it to every
+organization. --allow-every-org opens it again.`,
+		Example: `  dock server update homelab --builds all --base-domain example-apps.dev
   dock server update homelab --scans all
   dock server update homelab --parallel-builds 3
   dock server update homelab --tunnel
   dock server update homelab --shell
-  dock server update vps-2 --disable-placement
   dock server update tools-1 --allow-org tools`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var req apitypes.UpdateServerRequest
 			var err error
-			if req.AcceptsProduction, err = switchFlag(prod, noProd, "production"); err != nil {
-				return err
-			}
-			if req.AcceptsNonProduction, err = switchFlag(nonProd, noNonProd, "non-production"); err != nil {
-				return err
-			}
-			if req.DisabledForPlacement, err = switchFlag(disable, enable, "disable-placement"); err != nil {
-				return err
-			}
 			if req.Builder, err = switchFlag(builder, noBuilder, "builder"); err != nil {
 				return err
 			}
@@ -571,7 +554,7 @@ environments no longer list the server. --allow-every-org opens it again.`,
 				req.AllOrgs = &allOrgs
 			}
 			if req == (apitypes.UpdateServerRequest{}) {
-				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel, --no-tunnel, --shell, --no-shell, --allow-org or --allow-every-org.")
+				return usageError("nothing to change", "Pass --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel, --no-tunnel, --shell, --no-shell, --allow-org or --allow-every-org.")
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -593,18 +576,12 @@ environments no longer list the server. --allow-every-org opens it again.`,
 				if sv.Shell {
 					shell = "root shell on"
 				}
-				g.io.Successf("Server %s accepts %s; %s; %s; %s ingress; %s", sv.Name, accepts(sv), built, base, ingressWords(sv.Ingress), shell)
+				g.io.Successf("Server %s %s; %s; %s ingress; %s; organizations: %s", sv.Name, built, base, ingressWords(sv.Ingress), shell, serverOrgs(sv))
 				return nil
 			})
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&prod, "production", false, "accept production environments")
-	f.BoolVar(&noProd, "no-production", false, "stop accepting production environments")
-	f.BoolVar(&nonProd, "non-production", false, "accept non-production environments")
-	f.BoolVar(&noNonProd, "no-non-production", false, "stop accepting non-production environments")
-	f.BoolVar(&disable, "disable-placement", false, "place nothing new here (pins still work)")
-	f.BoolVar(&enable, "enable-placement", false, "take new placements again")
 	f.BoolVar(&builder, "builder", false, "build images here")
 	f.BoolVar(&noBuilder, "no-builder", false, "stop building images here")
 	f.StringVar(&buildKinds, "builds", "", "build images here for all, production or non-production environments")
@@ -651,38 +628,28 @@ func parseKind(s string) (apitypes.EnvironmentKind, error) {
 }
 
 func newProjectUnpinCmd(g *globals) *cobra.Command {
-	var kind string
-	cmd := &cobra.Command{
-		Use:   "unpin <project> --kind production|non-production",
-		Short: "End a project's pin to a server (operator)",
-		Long: `End the pin of a project's environments of one kind to a server. New ones
-go where the organization runs them (dock org environment list). What is on
-the server stays there.`,
-		Example:           "  dock project unpin shop --kind production",
-		Args:              cobra.ExactArgs(1),
+	return &cobra.Command{
+		Use:   "unpin <project> <environment>",
+		Short: "Stop keeping a project's environment on a server (operator)",
+		Long: `Stop keeping a project's new environments of one name on a server: a pin,
+or what an update left in place. New ones go where the organization runs
+them (dock org environment list). What is on the server stays there.`,
+		Example:           "  dock project unpin shop staging",
+		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: completeProjectArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			k, err := parseKind(kind)
-			if err != nil {
-				return err
-			}
-			if k == "" {
-				return usageError("--kind is required", "Use production or non-production.")
-			}
 			s, err := g.connect()
 			if err != nil {
 				return err
 			}
 			t := target{Project: args[0]}
-			if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, t.projectPath()+"/placements/"+string(k), nil); err != nil {
+			if _, err := send[struct{}](cmd.Context(), s, http.MethodDelete, t.projectPath()+"/placements/"+url.PathEscape(args[1]), nil); err != nil {
 				return err
 			}
-			return g.io.Print(map[string]string{"unpinned": t.Project, "kind": string(k)}, func() error {
-				g.io.Successf("Unpinned %s environments of %s", kindWords(k), t.Project)
+			return g.io.Print(map[string]string{"unpinned": t.Project, "environment": args[1]}, func() error {
+				g.io.Successf("New %s environments of %s go where the organization runs them", args[1], t.Project)
 				return nil
 			})
 		},
 	}
-	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production")
-	return cmd
 }

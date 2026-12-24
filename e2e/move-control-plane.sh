@@ -134,7 +134,7 @@ check "a backup of db" dk backup run db -p "$P" -e "$ENV_NAME"
 
 # ---- the old server comes back as a node ---------------------------------------
 
-token=$(dk server add "$OLD" --production --non-production --builder --json | jq -r '.token // .join_token')
+token=$(dk server add "$OLD" --builder --json | jq -r '.token // .join_token')
 install_on "$OLD" -e NODE_JOIN_TOKEN="$token" -e DISABLE_TLS=true -e PUBLIC_IP="$OLD_IP" "$OLD" /root/dock/deploy/install.sh --node >"$TMP/node.log" 2>&1 ||
 	{ tail -30 "$TMP/node.log" >&2; fail "install.sh --node failed on $OLD"; }
 check "$OLD is a node" wait_for 60 server_is "$OLD" online

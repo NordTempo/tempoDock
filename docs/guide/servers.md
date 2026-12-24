@@ -1,38 +1,27 @@
 # Servers and nodes
 
-The server `install.sh` sets up is the first server. It accepts both kinds
-of environment, production and non-production, so a single-server install
-needs no setup. More servers [join as nodes](#add-a-server); then an admin
-decides which kinds go where:
+The server `install.sh` sets up is the first server, and everything runs
+on it: a single-server install needs no setup. More servers
+[join as nodes](#add-a-server). Each organization then says
+[which servers its environments run on](#which-servers-an-environment-runs-on).
 
 ```sh
-dock server list                                       # status, version, accepted kinds, builds, memory used
-dock server update vps --no-non-production              # production only from now on
-dock server update homelab --non-production --no-production
-dock server update vps-2 --disable-placement            # nothing new lands here
-dock server show homelab                                # what's placed there, current CPU, memory, disk
+dock server list                     # status, version, what runs there, builds, memory used
+dock server show homelab             # its environments, current CPU, memory, disk
 ```
 
-An environment's kind comes from its name (`production` is production, and
-so is a name the organization already runs production under; everything
-else is non-production) unless `dock environment create --kind`
-says otherwise, and never changes. A project keeps all its environments of
-one kind on one server: the first one picks the online server accepting the
-kind that uses the smallest share of its memory, and later ones follow it.
-What a server uses is the most it used in the past week, and a service
-younger than that counts with its memory limit. Dock keeps a fifth of each
-server's memory free: past that, new environments go to a server with more
-room when there is one, and moves and drains to it are refused. Turning a kind off on a server only
-stops new placements; environments already there stay.
+A new environment goes where its project already runs, if that is one of
+the environment's servers and has room, or else to the online one using
+the smallest share of its memory. What a server uses is the most it used
+in the past week, and a service younger than that counts with its memory
+limit. Dock keeps a fifth of each server's memory free: past that, new
+environments go to another of the servers when one has more room, and
+moves and drains to it are refused.
 
-To say where an environment runs, name its servers in the
-[organization's environments](#which-servers-an-environment-runs-on). An
-operator can also name the server when creating or cloning one environment
-(the New environment dialog's Server, or `--server`), which puts
-that one environment there (and its kind's later ones, if the project
-has no server for the kind yet). The server has to accept the kind, be
-online and not be disabled for placement, unless it is the project's
-server for the kind anyway:
+An operator can also name the server when creating or cloning one
+environment (the New environment dialog's Server, or `--server`). That puts
+only that environment there. The server has to be online and open to the
+organization:
 
 ```sh
 dock org environment set load-test --any-server       # the organization's environments, below
@@ -40,8 +29,11 @@ dock environment create load-test --server homelab-2
 dock environment clone production staging --server homelab-2
 ```
 
-When no server can take an environment, creating it fails and names the
-servers that accept the kind and why each is out (offline or disabled).
+An environment's kind, production or not, comes from its name
+(`production` is production, and so is a name the organization already
+runs production under) unless `dock environment create --kind` says
+otherwise, and never changes. It says how the environment is protected and
+which builders build it, not where it runs.
 
 ### Which servers an environment runs on
 
@@ -61,19 +53,23 @@ dock org environment set staging --server lab-1 --server lab-2
 dock org environment set previews --any-server        # previews of pull requests
 ```
 
-New environments with that name then go only to those servers: where the
-project already runs, or else to the one using the smallest share of its
-memory. The servers still have to accept the environment's kind and take new
-placements. When none of them can, creating it is refused. Environments
-that exist stay where they are until someone moves them. A move or a drain
-takes an environment only to one of its servers. An environment on any
-server is placed by its kind as above. A server an operator names for a
-new environment comes before the list.
+New environments with that name then go only to those servers. When none of
+them is online, creating it is refused. Environments that exist stay where
+they are until someone moves them. A move or a drain takes an environment
+only to one of its servers. "Any server" is every one the organization may
+use, those added later too. A server an operator names for a new
+environment comes before the list.
 
-Projects could be pinned to a server before. Those pins still say where a
-project's new environments of a kind go, until an operator ends them in
-the project's settings or with `dock project unpin shop --kind production`,
-or moves such an environment to another server.
+An environment taken off the organization's list stays with the projects
+that have it, but no project gets a new one, and it moves nowhere until an
+admin puts it back.
+
+A project can keep an environment on a server whatever the list says: from
+a pin, which could be made before, or from an update that would otherwise
+have sent its next one somewhere new. The project's settings show these,
+and an operator ends them there or with `dock project unpin shop staging`.
+Moving the environment off that server ends it too. One from an update
+holds while the server has room, as before.
 
 Every organization may use every server until an operator says which may,
 on the server's page under Organizations or from the CLI:
@@ -84,8 +80,8 @@ dock server update tools-1 --allow-every-org
 ```
 
 An organization that no longer may use a server keeps what it runs there,
-but its environments no longer list it, its projects' pins to it end, and
-nothing new of the organization's goes or moves there. A move already
+but its environments no longer list it, its projects are no longer kept on
+it, and nothing new of the organization's goes or moves there. A move already
 running finishes.
 
 ## How full a server is
@@ -128,12 +124,17 @@ failed move pauses the drain: `--resume` tries again, `--resume --skip` leaves
 that environment, and those that share its database, where they are, and
 `--cancel` stops after the move that runs. Drains are for operators.
 
-Upgrading from a version with server roles keeps every environment where it
-is. A production-role server accepts production, a non-production one
-non-production; a lone server accepts both. Each project's placement per
-kind is taken from its environments; a project whose environments of one
-kind were already spread over servers keeps them there, and new ones follow
-the most recently created.
+Emptying a whole server closes it to every organization, so nothing new
+lands there. To use it again, open it on its page under Organizations, or
+with `dock server update hetzner-1` and `--allow-every-org`, or an
+`--allow-org acme` for each organization when it was limited to some: each of those organizations' environments has it
+again as before. `--kind` moves only production or
+the rest and leaves the server open.
+
+Updating from a version where servers accepted production or
+non-production moves nothing. Each organization's environments get the
+servers that took them before, and a server that took nothing new stays
+open only to the organizations already on it.
 
 ## Every container on a server
 
@@ -207,15 +208,14 @@ each node uses ("connected 3h ago via Tailscale").
    sudo REGISTRY=1 DOCK_BINARY=./dock ./deploy/install.sh
    ```
 
-2. **Anywhere you're logged in as an admin:** add the server. Choose the
-   environment kinds it takes (`--production`, `--non-production` or both)
-   and `--builder` if it builds images. It prints a join token, valid for an
+2. **Anywhere you're logged in as an admin:** add the server, with
+   `--builder` if it builds images. It prints a join token, valid for an
    hour and usable once, inside the exact command for step 3. The token is
    not shown again; `dock server list` shows the server as `joining` until
    it connects.
 
    ```sh
-   dock server add homelab --non-production --builder
+   dock server add homelab --builder
    ```
 
 3. **The new server:** run the printed command. On a bare Debian or
@@ -266,9 +266,13 @@ each node uses ("connected 3h ago via Tailscale").
    dock server update homelab --base-domain example-apps.dev
    ```
 
-   A builder builds images for the kinds it accepts. Once it has joined,
-   it can take production's builds off the control plane too:
-   let it build production (`dock builder update homelab --builds all`,
+   Then say what runs on it, in each organization's Environments settings
+   or with `dock org environment set staging --server homelab` (that is the
+   whole list: add a `--server` for each other one to keep).
+
+   A builder builds every image but production's. Once it has joined, it
+   can take production's builds off the control plane too: let it build
+   production (`dock builder update homelab --builds all`,
    or the Builders page in the console). Production builds get production's
    variables, so only do that for a server you trust with them. The
    control plane then builds only while no other builder is online.

@@ -6,14 +6,15 @@ import { usePlatformOpenAlerts } from "../features/alerts/data";
 import { ConsoleTabs } from "../features/console/ConsoleTabs";
 import { AddServer } from "../features/servers/AddServer";
 import { statusTitle, Version } from "../features/servers/parts";
+import { RunsHere } from "../features/servers/RunsHere";
 import { useShortcuts } from "../shell/keys";
 import { pct, plural, since, size, until } from "../ui/format";
 import { Act, Glyph, Page, PageBar, Panel, StateText } from "../ui/kit";
 import { serverState } from "../ui/status";
 
-// Every server: link status, version, ingress, what it accepts, how full
-// it is. Add servers (A), switch accepted kinds and builds inline, and open
-// a server for its link, statistics and placements. The list carries each
+// Every server: link status, version, ingress, what organizations run on
+// it, how full it is. Add servers (N), and open a server for its link and
+// statistics. The list carries each
 // server's latest sample; usage and server status events keep it current.
 export const Route = createFileRoute("/_app/console/servers")({
   loader: ({ context: { queryClient } }) =>
@@ -61,7 +62,7 @@ function Servers() {
               <tr>
                 <th>Server</th>
                 <th>Status</th>
-                <th className="max-sm:hidden">Takes</th>
+                <th className="max-sm:hidden">Environments</th>
                 <th className="text-right max-sm:hidden">CPU</th>
                 <th className="text-right max-sm:hidden">Memory</th>
                 <th className="text-right max-md:hidden">Disk</th>
@@ -105,20 +106,6 @@ function Warnings({ servers, full }: { servers: Server[]; full: Server[] }) {
       ))}
     </div>
   );
-}
-
-function takes(s: Server): string {
-  const kinds = [
-    s.accepts_production && "production",
-    s.accepts_non_production && "non-production",
-  ].filter(Boolean);
-  return [
-    kinds.join(" and ") || "no environments",
-    s.disabled_for_placement && "no new projects",
-    s.builder && "builds",
-  ]
-    .filter(Boolean)
-    .join(", ");
 }
 
 function statusNote(s: Server) {
@@ -196,7 +183,7 @@ const ServerRow = memo(function ServerRow({
         {note && <div className="text-xs text-mut">{note}</div>}
       </td>
       <td className="w-full py-2.5 whitespace-normal text-sec max-sm:hidden">
-        {takes(s)}
+        <RunsHere server={s} />
         {s.ingress === "cloudflare_tunnel" && s.status !== "joining" && (
           <span className="block text-xs text-mut">
             through a Cloudflare tunnel

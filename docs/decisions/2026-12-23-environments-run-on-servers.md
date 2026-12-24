@@ -1,6 +1,6 @@
 # Environments run on servers, and organizations say which
 
-Status: accepted (decided by the owner, 2026-12-23). Supersedes in part [0015](0015-server-pools-and-placement.md) (an environment with chosen servers isn't placed by kind) and [0062](0062-org-alerts-and-operators.md) (an org's admins see the servers it may use). Amends [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md)
+Status: accepted (decided by the owner, 2026-12-23). Supersedes in part [0015](0015-server-pools-and-placement.md) (an environment with chosen servers isn't placed by kind) and [0062](0062-org-alerts-and-operators.md) (an org's admins see the servers it may use). Superseded in part by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) (the switches and placing by kind are gone). Amends [2026-12-17-choosing-a-new-environments-server](2026-12-17-choosing-a-new-environments-server.md)
 
 ## Context
 

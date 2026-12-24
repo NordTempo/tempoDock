@@ -901,7 +901,7 @@ func TestRenameServer(t *testing.T) {
 // keep it from being removed.
 func TestServerLifecycle(t *testing.T) {
 	p, _ := labPool(t)
-	added, err := p.c.AddServer(p.ctx, testSystem, apitypes.AddServerRequest{Name: "lab2", AcceptsNonProduction: true, Builder: true})
+	added, err := p.c.AddServer(p.ctx, testSystem, apitypes.AddServerRequest{Name: "lab2", Builder: true})
 	if err != nil {
 		t.Fatal(err)
 	}

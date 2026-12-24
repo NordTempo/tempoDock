@@ -53,8 +53,9 @@ Tailscale address with the old port, if the old control plane took any.
    ```
 
    Add `PUBLIC_IP`, `BASE_DOMAIN` or `CLOUDFLARE_TUNNEL_TOKEN` as for a new
-   install. The old server's environments stay placed on it; this server
-   registers as a new server that accepts both kinds of environment.
+   install. The old server's environments stay on it, and the
+   organizations' environments still name it; this server registers as a
+   new server that no named list has yet.
 5. **Laptops and CI:** the API moved, the tokens didn't. Log in again at
    the new address and check:
 
@@ -63,12 +64,11 @@ Tailscale address with the old port, if the old control plane took any.
    dock server list            # the old server: revoked (waiting to join); this one: online
    ```
 
-6. **The old server joins.** Add it under its old name (the command wants
-   a kind, but a server joining again keeps the kinds and builder setting
-   it had), then run the printed command on it:
+6. **The old server joins.** Add it under its old name (a server joining
+   again keeps its settings), then run the printed command on it:
 
    ```sh
-   dock server add dock-lab --non-production
+   dock server add dock-lab
    # on the old server (paste the token, Enter):
    read -rs NODE_JOIN_TOKEN && export NODE_JOIN_TOKEN
    sudo --preserve-env=NODE_JOIN_TOKEN DOCK_BINARY=./dock ./deploy/install.sh --node
@@ -86,7 +86,8 @@ Tailscale address with the old port, if the old control plane took any.
    sudo dock node set-control-plane 100.64.0.20:7443
    ```
 
-8. **Settle:** decide which kinds go where (`dock server update`), move
+8. **Settle:** decide what runs on the new server (`dock org environment
+   set`), move
    DNS for anything that pointed at the old server itself (the
    `[hooks] public_host`, the UI's name), and check `dock backup status`.
    Then delete `/var/lib/dock-retired-*` on the old server and every copy

@@ -512,7 +512,7 @@ func TestServerOfflineAlert(t *testing.T) {
 	h := newHarness(t)
 	// Last seen before the daemon started: offline counts from the start.
 	seen := time.Now().Add(-time.Hour).UTC()
-	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", AcceptsProduction: true, LastSeenAt: &seen})
+	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", LastSeenAt: &seen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestServerOfflineAlert(t *testing.T) {
 func TestServerOfflineAlertWaitsForUpdate(t *testing.T) {
 	h := newHarness(t)
 	seen := time.Now().Add(-time.Hour).UTC()
-	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", AcceptsProduction: true, LastSeenAt: &seen})
+	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", LastSeenAt: &seen})
 	if err != nil {
 		t.Fatal(err)
 	}

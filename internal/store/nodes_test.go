@@ -15,7 +15,7 @@ func TestJoinRotateRevoke(t *testing.T) {
 	s := f.s
 	now := time.Now().UTC()
 	expires := now.Add(time.Hour)
-	tok, err := s.CreateJoinToken(ctx, CreateJoinTokenParams{Hash: "h1", ServerName: "homelab", AcceptsNonProduction: true, Builder: true, CreatedBy: "admin", CreatedAt: now, ExpiresAt: expires})
+	tok, err := s.CreateJoinToken(ctx, CreateJoinTokenParams{Hash: "h1", ServerName: "homelab", Builder: true, CreatedBy: "admin", CreatedAt: now, ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,7 @@ func TestJoinRotateRevoke(t *testing.T) {
 				return err
 			}
 			if srv, err = q.RegisterNodeServer(ctx, RegisterNodeServerParams{
-				Name: tok.ServerName, AcceptsProduction: tok.AcceptsProduction,
-				AcceptsNonProduction: tok.AcceptsNonProduction, Builder: tok.Builder, KeyFingerprint: fingerprint,
+				Name: tok.ServerName, Builder: tok.Builder, KeyFingerprint: fingerprint,
 			}); err != nil {
 				return err
 			}
@@ -47,7 +46,7 @@ func TestJoinRotateRevoke(t *testing.T) {
 		return srv, err
 	}
 	srv, err := join("h1", "sha256:a")
-	if err != nil || srv.Name != "homelab" || srv.Local || !srv.Builder || !srv.AcceptsNonProduction || srv.AcceptsProduction {
+	if err != nil || srv.Name != "homelab" || srv.Local || !srv.Builder || srv.BuildsProduction {
 		t.Fatalf("joined = %+v, %v", srv, err)
 	}
 	if _, err := join("h1", "sha256:b"); !IsNotFound(err) {
@@ -83,11 +82,11 @@ func TestJoinRotateRevoke(t *testing.T) {
 	}
 
 	// Re-joining keeps the row (and so its environments and settings).
-	if _, err := s.CreateJoinToken(ctx, CreateJoinTokenParams{Hash: "h3", ServerName: "homelab", AcceptsProduction: true, CreatedBy: "admin", CreatedAt: now, ExpiresAt: expires}); err != nil {
+	if _, err := s.CreateJoinToken(ctx, CreateJoinTokenParams{Hash: "h3", ServerName: "homelab", CreatedBy: "admin", CreatedAt: now, ExpiresAt: expires}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := join("h3", "sha256:c")
-	if err != nil || again.ID != srv.ID || again.RevokedAt != nil || *again.KeyFingerprint != "sha256:c" || again.AcceptsProduction {
+	if err != nil || again.ID != srv.ID || again.RevokedAt != nil || *again.KeyFingerprint != "sha256:c" || !again.Builder {
 		t.Errorf("re-joined = %+v, %v; want the same row, re-keyed, settings kept", again, err)
 	}
 	// A live server's name can't be taken over.
@@ -117,7 +116,6 @@ func TestNodeQueryPlans(t *testing.T) {
 		{"SetServerDisconnected", setServerDisconnected, []any{now, "", 1}},
 		{"RevokeServer", revokeServer, []any{now, 1}},
 		{"PromoteServerKey", promoteServerKey, []any{1, "sha256:a"}},
-		{"DeleteServerPlacements", deleteServerPlacements, []any{1}},
 		{"ClearArchivedHostPorts", clearArchivedHostPorts, []any{1}},
 		{"MoveArchivedEnvironments", moveArchivedEnvironments, []any{1, 2}},
 		{"DeleteServer", deleteServer, []any{1}},
