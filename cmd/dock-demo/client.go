@@ -62,8 +62,9 @@ func waitHealthy(ctx context.Context, base string) error {
 }
 
 // do sends body (JSON, or nothing when nil) to the API path and decodes
-// the answer into out, if out isn't nil. A deploy still running answers
-// 409; do waits for it and tries again, so releases can follow each other.
+// the answer into out, if out isn't nil. A deploy still running, or a
+// database still starting, answers 409; do waits for it and tries again,
+// so calls can follow each other.
 func (c *client) do(ctx context.Context, method, path string, body, out any) error {
 	var b []byte
 	if body != nil {
@@ -97,7 +98,8 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 		if err != nil {
 			return err
 		}
-		if res.StatusCode == http.StatusConflict && try < 50 && strings.Contains(string(data), "deploy") {
+		if res.StatusCode == http.StatusConflict && try < 50 &&
+			(strings.Contains(string(data), "deploy") || strings.Contains(string(data), "isn't running")) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
