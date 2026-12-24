@@ -384,8 +384,8 @@ function CreateOrg({
   const create = useCreateConsoleOrg();
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
-  const envs = useNewOrgEnvironments();
   const v = useValidation();
+  const envs = useNewOrgEnvironments(v);
   const problem = nameProblem("org", slug, taken);
   const slugError = problem ?? v.required(!slug, "Enter a slug, like acme.");
   return (

@@ -26,8 +26,8 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
-  const envs = useNewOrgEnvironments();
   const v = useValidation();
+  const envs = useNewOrgEnvironments(v);
   const problem = nameProblem(
     "org",
     slug,

@@ -4,7 +4,13 @@ import { useServersIfOperator } from "../../data/queries";
 import { Button } from "../../ui/kit";
 import type { RunsOn } from "../org/data";
 import { previews, RunsOnPicker, ServerTicks, setCli } from "../org/RunsOn";
-import { input, invalid, nameProblem, toName } from "./form";
+import {
+  input,
+  invalid,
+  nameProblem,
+  toName,
+  type useValidation,
+} from "./form";
 
 type Row = { key: number; name: string; fixed?: boolean } & RunsOn;
 
@@ -16,11 +22,14 @@ const any: RunsOn = { any_server: true, servers: [] };
  * organization; for everyone else `show` is false and it starts with
  * production and PR previews on any server.
  *
- *   const envs = useNewOrgEnvironments();
+ *   const v = useValidation();
+ *   const envs = useNewOrgEnvironments(v);
  *   {envs.show && <NewOrgEnvironments {...envs} />}
  *   create.mutate({ slug, environments: envs.request });
  */
-export function useNewOrgEnvironments() {
+export function useNewOrgEnvironments({
+  required,
+}: Pick<ReturnType<typeof useValidation>, "required">) {
   const servers = useServersIfOperator().filter(
     (s) => s.all_orgs && s.status !== "revoked",
   );
@@ -31,27 +40,26 @@ export function useNewOrgEnvironments() {
   const problem = (row: Row) =>
     row.fixed
       ? undefined
-      : rows.some((r) => r.key < row.key && r.name === row.name)
+      : row.name && rows.some((r) => r.key < row.key && r.name === row.name)
         ? `${row.name} is already in the list.`
-        : nameProblem("environment", row.name);
-  const named = rows.filter((r) => r.name);
-  const request: components["schemas"]["NewOrgEnvironment"][] = named.map(
+        : (nameProblem("environment", row.name) ??
+          required(!row.name, "Enter a name, or remove it."));
+  const chosen = rows.filter((r) => !r.fixed || !r.any_server);
+  const request: components["schemas"]["NewOrgEnvironment"][] = chosen.map(
     ({ name, any_server, servers }) =>
       any_server ? { name, any_server } : { name, servers },
   );
   return {
-    show: servers.length > 1,
+    show: servers.length > 1 || chosen.length > 0,
     servers,
     rows,
     setRows,
     problem,
     request,
-    wrong: rows.some(problem),
+    wrong: rows.some((r) => !r.name || problem(r)),
     /** The commands that do the same once the organization exists. */
     cli: (org: string) =>
-      named
-        .filter((r) => !r.fixed || !r.any_server)
-        .map((r) => `${setCli(r.name, r)} --org ${org}`),
+      chosen.map((r) => `${setCli(r.name, r)} --org ${org}`),
   };
 }
 

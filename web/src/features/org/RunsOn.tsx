@@ -18,8 +18,12 @@ export type Ticks = {
   onChange: (value: RunsOn) => void;
 };
 
-/** "any server" or at least one server by name, as ticks. */
+/**
+ * "any server" or at least one server by name, as ticks. A picked server
+ * that is no longer among them stays, so it can be unticked.
+ */
 export function ServerTicks({ value, servers, disabled, onChange }: Ticks) {
+  const gone = value.servers.filter((n) => !servers.some((s) => s.name === n));
   return (
     <>
       <Check
@@ -28,7 +32,10 @@ export function ServerTicks({ value, servers, disabled, onChange }: Ticks) {
         disabled={disabled || value.any_server}
         onChange={() => onChange({ any_server: true, servers: [] })}
       />
-      {servers.map(({ name, online }) => {
+      {[
+        ...servers.map((s) => ({ name: s.name, note: !s.online && "offline" })),
+        ...gone.map((name) => ({ name, note: "no longer available" })),
+      ].map(({ name, note }) => {
         const on = value.servers.includes(name);
         return (
           <Check
@@ -36,7 +43,7 @@ export function ServerTicks({ value, servers, disabled, onChange }: Ticks) {
             label={
               <>
                 <span className="font-mono">{name}</span>
-                {!online && <span className="text-mut"> offline</span>}
+                {note && <span className="text-mut"> {note}</span>}
               </>
             }
             checked={on}
