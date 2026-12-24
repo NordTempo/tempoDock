@@ -697,6 +697,24 @@ func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
 			t.Fatalf("%s: the project is there, %v", what, err)
 		}
 	}
+	// Whoever may not connect isn't told what the database holds.
+	limited := testSystem
+	limited.Scope = apitypes.ScopeRead
+	for _, data := range []string{"ledger", "nope"} {
+		if _, err := h.c.PlanProject(h.ctx, limited, "docs", apitypes.ApplyRequest{File: "version = 1\n" + file("production", `{ name = "other", database = "main", data = "`+data+`" }`)}); err != nil {
+			t.Errorf("a reader plans to use %s: %v", data, err)
+		}
+	}
+	if _, err := h.c.StopService(h.ctx, testSystem, h.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.ApplyProject(h.ctx, testSystem, "fresh", apitypes.ApplyRequest{File: "version = 1\n" + file("production", own)}); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "isn't running") {
+		t.Errorf("a shared database that is stopped: %v", err)
+	}
+	if _, err := h.c.StartService(h.ctx, testSystem, h.db); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(h.db, 2, apitypes.ReleaseActive)
 	connect(apitypes.ConnectDatabaseRequest{Project: "docs", Variable: "OWN_URL"})
 	clash := file("production", "") + "[[environments.services]]\nname = \"main\"\nimage = \"app:1\"\n"
 	if _, err := h.c.PlanProject(h.ctx, testSystem, "docs", apitypes.ApplyRequest{File: "version = 1\n" + clash}); CodeOf(err) != apitypes.CodeConflict {

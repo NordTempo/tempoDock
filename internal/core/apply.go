@@ -59,7 +59,8 @@ func (c *Core) planProject(ctx context.Context, a Actor, project string, req api
 		}
 		addPlan(&plan, ep)
 	}
-	if err := c.tryShared(ctx, a.OrgID, nil, project, p, f, pr); err != nil {
+	// Whoever may not connect learns nothing of what a shared database holds.
+	if err := c.tryShared(ctx, a, project, p, f, pr); err != nil && CodeOf(err) != apitypes.CodeForbidden {
 		return plan, err
 	}
 	reg, err := c.planRegistry(ctx, a, f.registry)
@@ -86,7 +87,7 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 	if err != nil {
 		return out, waiting, err
 	}
-	if err := c.tryShared(ctx, a.OrgID, &a, project, p, f, pr); err != nil {
+	if err := c.tryShared(ctx, a, project, p, f, pr); err != nil {
 		return out, waiting, err
 	}
 	newProject := p == nil

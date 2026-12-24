@@ -150,7 +150,8 @@ func (c *Core) sharedFor(ctx context.Context, a Actor, name string, to envScope)
 // pickShared is sharedFor once the shared database's project is known. An
 // environment that is still to be made has no server yet.
 func pickShared(ctx context.Context, q *store.Queries, p store.Project, to envScope) (svcScope, error) {
-	name := p.Name
+	// That of a project still to be made has no name before the slash.
+	name, who := p.Name, strings.TrimPrefix(to.String(), "/")
 	envs, err := q.ListEnvironments(ctx, p.ID)
 	if err != nil {
 		return svcScope{}, err
@@ -162,9 +163,9 @@ func pickShared(ctx context.Context, q *store.Queries, p store.Project, to envSc
 	case len(envs) == 1:
 		i = 0
 	case len(envs) == 0 && to.env.Kind == string(apitypes.KindProduction):
-		return svcScope{}, invalid("%s has no database for production, which %s is", name, to)
+		return svcScope{}, invalid("%s has no database for production, which %s is", name, who)
 	case len(envs) == 0:
-		return svcScope{}, invalid("%s has no database outside production, and %s isn't production: create one with `dock db create %s -e %s`", name, to, name, to.env.Name)
+		return svcScope{}, invalid("%s has no database outside production, and %s isn't production: create one with `dock db create %s -e %s`", name, who, name, to.env.Name)
 	default:
 		return svcScope{}, invalid("%s has several databases outside production and none for %s: create one with `dock db create %s -e %s`", name, to.env.Name, name, to.env.Name)
 	}
@@ -174,7 +175,7 @@ func pickShared(ctx context.Context, q *store.Queries, p store.Project, to envSc
 	}
 	at := envScope{p, envs[i]}
 	if to.env.ServerID != 0 && envs[i].ServerID != to.env.ServerID {
-		return svcScope{}, invalid("%s is on another server than %s: a shared database is reached only by projects on its own server", to, name)
+		return svcScope{}, invalid("%s is on another server than %s: a shared database is reached only by projects on its own server", who, name)
 	}
 	j := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ArchivedAt == nil })
 	if j < 0 {
@@ -365,24 +366,25 @@ func (c *Core) connectShared(ctx context.Context, q *store.Queries, es envScope,
 
 // tryShared makes the connections of a project file, with the project and
 // the environments they need, and takes it all back: what is in their way
-// comes to light before there is anything. A nil p is a new project. A nil
-// a leaves out whether somebody may.
-func (c *Core) tryShared(ctx context.Context, orgID int64, a *Actor, project string, p *store.Project, f parsedFile, pr pruning) error {
+// comes to light before there is anything. A nil p is a new project.
+func (c *Core) tryShared(ctx context.Context, a Actor, project string, p *store.Project, f parsedFile, pr pruning) error {
 	if !slices.ContainsFunc(f.envs, func(fe apitypes.EnvironmentExport) bool { return len(fe.SharedDatabases) > 0 }) {
 		return nil
 	}
-	by := cmp.Or(a, &Actor{OrgID: orgID})
+	var made []madeConnection
 	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
 		in := store.Project{}
 		if p != nil {
 			in = *p
-		} else if in, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: orgID, Name: project}); err != nil {
+		} else if in, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: project}); err != nil {
 			return err
 		}
 		for _, fe := range f.envs {
+			isNew := p == nil
 			e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: in.ID, Name: fe.Name})
 			if store.IsNotFound(err) {
 				e, err = c.createEnv(ctx, q, in, newEnv{name: fe.Name, kind: fe.Kind})
+				isNew = true
 			}
 			if err != nil {
 				return err
@@ -391,25 +393,39 @@ func (c *Core) tryShared(ctx context.Context, orgID int64, a *Actor, project str
 			if err != nil {
 				return err
 			}
-			ep, err := c.planEnv(ctx, q, *by, fe, le, f.values, pr)
+			ep, err := c.planEnv(ctx, q, a, fe, le, f.values, pr)
 			if err != nil {
 				return err
 			}
-			if a != nil {
-				if err := mayConnect(ctx, q, *a, ep.connect); err != nil {
-					return err
+			if isNew {
+				// It may start locked. There is nothing yet to ask access to.
+				if err := a.checkEnv(apitypes.ScopeDeploy, "applying a project file", in, e); err != nil {
+					return errf(apitypes.CodeForbidden, "%v", err)
 				}
 			}
-			if _, err := c.connectShared(ctx, q, envScope{in, e}, ep.connect); err != nil {
+			if err := mayConnect(ctx, q, a, ep.connect); err != nil {
 				return err
 			}
+			conns, err := c.connectShared(ctx, q, envScope{in, e}, ep.connect)
+			if err != nil {
+				return err
+			}
+			made = append(made, conns...)
 		}
 		return errDryRun
 	})
-	if errors.Is(err, errDryRun) {
-		return nil
+	if !errors.Is(err, errDryRun) {
+		return err
 	}
-	return err
+	for _, m := range made {
+		if _, err := c.dbConnection(ctx, m.ss); err != nil {
+			if errors.Is(err, errNotRunning) {
+				err = conflict("%s isn't running; start it, then apply the file", m.ss.svc.Name)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // scopeIn is a service's scope inside q's transaction.
