@@ -22,7 +22,8 @@ service with no domain has no Requests and Errors.
 **Outgoing** has the requests the service makes to other sites, and
 charts of its own: requests out, how many were refused (429 or 403) and
 their response time. It needs traces from the app
-([Tracing](tracing.md#what-a-service-calls)).
+([Tracing](tracing.md#what-a-service-calls)); without them the usual
+charts stay.
 
 The Overview has the same signals, each compared with before the newest
 release. When over 1% of requests fail since a release went live, and at

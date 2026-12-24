@@ -50,8 +50,9 @@ export function OutgoingUnseen({ outgoing }: { outgoing: Outgoing }) {
     default:
       return (
         <p className="text-mut">
-          Dock traces requests to your domains, but the app has to report the
-          ones it makes. Add an OpenTelemetry SDK and they show here, by host.{" "}
+          Dock sees the requests this app makes only when the app reports them.
+          Add an OpenTelemetry SDK, or deploy again if it has one, and they show
+          here, by host.{" "}
           <a
             href="https://github.com/NordTempo/tempoDock/blob/main/docs/guide/tracing.md"
             target="_blank"
