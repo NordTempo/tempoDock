@@ -311,6 +311,11 @@ func (c *Core) ArchiveService(ctx context.Context, a Actor, ref ServiceRef) (api
 	if err != nil {
 		return apitypes.Service{}, err
 	}
+	if last, err := c.lastDatabase(ctx, ss); err != nil {
+		return apitypes.Service{}, err
+	} else if last {
+		return c.archiveSharedDatabase(ctx, a, ss)
+	}
 	var done []archivedService
 
 	err = c.store.Tx(ctx, func(q *store.Queries) error {

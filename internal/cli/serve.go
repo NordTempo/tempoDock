@@ -23,6 +23,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
+	"github.com/NordTempo/tempoDock/internal/data/demo"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node/caddy"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -119,6 +120,9 @@ func serve(ctx context.Context, cfg config.Config, configPath string, logTo io.W
 		log.Warn("recovery mode: scheduled backups are held back until `dock admin recover --done`", "since", recovery.At)
 	}
 	opts := core.Options{Config: cfg, Store: st, Secrets: box, Runtime: rt, Logger: log, ConfigPath: configPath, FirewallApplied: firewallCheck(), Recovery: recovery}
+	if os.Getenv("DOCK_FAKE_RUNTIME") == "1" && os.Getenv("DOCK_FAKE_DIAL") == "" {
+		opts.DataEngines = core.DataEngines(demo.New())
+	}
 	var signer *registry.Signer
 	var reg *registry.Platform
 

@@ -282,6 +282,16 @@ func (s *Service) Variables(conns []store.ListEnvironmentConnectionsRow) (map[st
 	return out, nil
 }
 
+// Usage is what a shared database's server holds and who has connections
+// open now.
+func (s *Service) Usage(ctx context.Context, svc scope.Service) (data.SharedUsage, error) {
+	server, err := s.Host.Open(ctx, svc)
+	if err != nil {
+		return data.SharedUsage{}, err
+	}
+	return server.Engine.SharedUsage(ctx, server.Target, server.Owner)
+}
+
 // Request is a connection to make.
 type Request struct {
 	// Data is the database to use, one that exists. Empty makes one for

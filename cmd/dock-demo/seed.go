@@ -38,7 +38,7 @@ type seedConfig struct {
 }
 
 // seed fills a fresh demo through the API: an org with three projects
-// (a shop, a blog, a docs site) and an archived one, people, tokens,
+// (a shop, a blog, a docs site) and an archived one, a shared database, people, tokens,
 // analytics, status pages and a locked environment with a waiting access
 // request. The demo's user comes last: once it exists the demo is ready.
 // Without one (-seed) it adds the org of long names (stress).
@@ -56,6 +56,7 @@ func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 	s.shop()
 	s.blog()
 	s.smaller()
+	s.databases()
 	s.people()
 	s.analytics(sc.Spool)
 	s.statusPages()
@@ -210,6 +211,16 @@ func (s *seeder) smaller() {
 	s.call(http.MethodPost, "/projects", apitypes.CreateProjectRequest{Name: "analytics-api"}, nil)
 	s.service("analytics-api", "production", apitypes.CreateServiceRequest{Name: "collector", Image: "ghcr.io/acme/collector:0.9.2", Port: 8000})
 	s.call(http.MethodPost, "/projects/analytics-api/archive", nil, nil)
+}
+
+// databases adds a shared database with a project's data in it, another
+// project's service that reads that, and one for staging that nobody uses.
+func (s *seeder) databases() {
+	s.call(http.MethodPost, "/org/databases", apitypes.CreateDatabaseRequest{Name: "main"}, nil)
+	s.call(http.MethodPost, "/org/databases", apitypes.CreateDatabaseRequest{Name: "main", Environment: "staging"}, nil)
+	connections := "/org/databases/main/connections"
+	s.call(http.MethodPost, connections, apitypes.ConnectDatabaseRequest{Project: "blog", Service: "ghost", Variable: "MEMBERS_DATABASE_URL"}, nil)
+	s.call(http.MethodPost, connections, apitypes.ConnectDatabaseRequest{Project: "docs", Service: "web", Data: "blog"}, nil)
 }
 
 // people adds members, an invite, tokens, org settings and a second org.

@@ -17,9 +17,10 @@ type OrgDatabase struct {
 	StoppedAt       *time.Time      `json:"stopped_at,omitempty"`
 	Usage           *ServiceUsage   `json:"usage,omitempty" doc:"Its latest usage sample; absent when it isn't running"`
 	EffectiveLimits
-	UsedBy []string   `json:"used_by" doc:"The services of its environment whose variables point at it; empty when the caller may not list variables there"`
-	Shared bool       `json:"shared" doc:"A database several projects can use: project and service are both its name"`
-	Backup *BackupRun `json:"backup,omitempty" doc:"Its latest backup run; absent when it was never backed up"`
+	UsedBy   []string   `json:"used_by" doc:"The services of its environment whose variables point at it; empty when the caller may not list variables there"`
+	Shared   bool       `json:"shared" doc:"A database several projects can use: project and service are both its name"`
+	Projects []string   `json:"projects,omitempty" doc:"The projects connected to a shared one, of those you can see"`
+	Backup   *BackupRun `json:"backup,omitempty" doc:"Its latest backup run; absent when it was never backed up"`
 }
 
 // CreateDatabaseRequest makes a database several projects can use.
@@ -64,6 +65,8 @@ type DatabaseConnection struct {
 	Owner           string         `json:"owner,omitempty" doc:"The project whose data it is, when that is another one"`
 	Login           string         `json:"login"`
 	ConnectionLimit int            `json:"connection_limit"`
+	OpenConnections *int           `json:"open_connections,omitempty" doc:"How many it has open now; absent while the database can't be asked"`
+	SizeBytes       *int64         `json:"size_bytes,omitempty" doc:"How much its own data takes; absent for another project's, and while the database can't be asked"`
 	CreatedAt       time.Time      `json:"created_at"`
 	CreatedBy       string         `json:"created_by"`
 }
@@ -80,6 +83,17 @@ type SharedDatabase struct {
 	MaxConnections  int                  `json:"max_connections" doc:"How many connections its server takes"`
 	ConnectionsLeft int                  `json:"connections_left" doc:"How many can still be given to projects"`
 	Trouble         string               `json:"trouble,omitempty" doc:"Why its server isn't up to date with who is connected; Dock keeps trying"`
+}
+
+// ConnectedDatabase is a shared database as the environment connected to
+// it sees it.
+type ConnectedDatabase struct {
+	Name        string         `json:"name" doc:"What the environment's services call it: ${{name.DATABASE_URL}}"`
+	Database    string         `json:"database" doc:"The shared database"`
+	Environment string         `json:"environment" doc:"The shared database's environment"`
+	Data        string         `json:"data" doc:"The database inside it that this environment uses"`
+	Access      DatabaseAccess `json:"access" enum:"owner,write,read"`
+	CreatedAt   time.Time      `json:"created_at"`
 }
 
 // DatabaseDisconnected is the answer to removing a project's access.

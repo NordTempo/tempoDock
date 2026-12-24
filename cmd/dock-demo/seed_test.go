@@ -20,6 +20,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core"
+	demodata "github.com/NordTempo/tempoDock/internal/data/demo"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store/storetest"
@@ -127,7 +128,7 @@ func serve(t *testing.T, demoUser string) seedConfig {
 	rt.PassHealthAfter(time.Millisecond)
 	c, err := core.New(ctx, core.Options{
 		Config: cfg, Store: st, Secrets: box, Runtime: rt, Logger: slog.New(slog.DiscardHandler),
-		CutoverDrain: time.Nanosecond, PasswordCost: bcrypt.MinCost,
+		CutoverDrain: time.Nanosecond, PasswordCost: bcrypt.MinCost, DataEngines: core.DataEngines(demodata.New()),
 	})
 	if err != nil {
 		t.Fatal(err)
