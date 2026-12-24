@@ -381,6 +381,49 @@ func (r *Runtime) RemoveNetwork(ctx context.Context, name string, labels node.La
 	return nil
 }
 
+// HostGateways are the addresses "host-gateway" stands for in a
+// container's hosts file (node.TraceIngestHost): the server's own on
+// Docker's default bridge.
+func HostGateways(ctx context.Context, cli *client.Client) ([]netip.Addr, error) {
+	res, err := cli.NetworkInspect(ctx, "bridge", client.NetworkInspectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("inspect Docker's default bridge: %w", err)
+	}
+	var out []netip.Addr
+	for _, c := range res.Network.IPAM.Config {
+		if c.Gateway.IsValid() {
+			out = append(out, c.Gateway)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("docker's default bridge has no gateway address")
+	}
+	return out, nil
+}
+
+// HostGateways is the function HostGateways for the Runtime's Docker.
+func (r *Runtime) HostGateways(ctx context.Context) ([]netip.Addr, error) {
+	return HostGateways(ctx, r.cli)
+}
+
+// Subnets are the address ranges of the networks Dock made on this server,
+// also those from before [network] pool or an earlier one.
+func (r *Runtime) Subnets(ctx context.Context) ([]netip.Prefix, error) {
+	res, err := r.cli.NetworkList(ctx, client.NetworkListOptions{Filters: client.Filters{}.Add("label", node.LabelManaged+"=true")})
+	if err != nil {
+		return nil, fmt.Errorf("list networks: %w", err)
+	}
+	var out []netip.Prefix
+	for _, n := range res.Items {
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() {
+				out = append(out, c.Subnet)
+			}
+		}
+	}
+	return out, nil
+}
+
 // BridgePrefix starts the host interface name of every network the runtime
 // creates, so the firewall (`dock admin firewall`) can match app traffic by
 // interface: "dk-+" in iptables.

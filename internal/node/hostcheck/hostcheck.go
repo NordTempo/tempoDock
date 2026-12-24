@@ -27,6 +27,10 @@ type Checker struct {
 	// listen on (the API, the node link, HTTP and HTTPS, the tunnel
 	// listener, the registry): open on purpose, so never a finding.
 	DockPorts []int
+	// BridgePort is the TCP port Dock serves this server's containers on,
+	// on Docker's bridge (0: none): not a finding on a private address, but
+	// one on a public address, which isn't Dock's.
+	BridgePort int
 	// Containers lists the host's running containers, Dock's and
 	// anyone else's; nil skips the container checks.
 	Containers func(ctx context.Context) ([]Container, error)

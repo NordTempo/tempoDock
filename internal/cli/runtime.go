@@ -4,10 +4,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,14 +162,71 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 		lines.OnPage(func(p traffic.Page) { in.analytics.PageServed(p.Host, p.IP, p.End) })
 	}
 	st := stats.New(stats.Options{Disks: []string{dockerRoot(), cfg.DataDir}, Container: containers.MemoryOwner})
+	in.gateways, in.subnets = containers.HostGateways, containers.Subnets
 	tunnel := docker.NewCloudflared(containers, cfg.Ingress.CloudflaredImage, owner, proxy.SetTunnelHostname)
-	host := hostcheck.Checker{Root: "/", DockPorts: dockPorts(cfg), Containers: containers.HostContainers, FirewallApplied: firewallCheck()}
+	host := hostcheck.Checker{Root: "/", DockPorts: dockPorts(cfg), BridgePort: cfg.ContainerIngestPort(), Containers: containers.HostContainers, FirewallApplied: firewallCheck()}
 	return node.Local{Containers: containers, Builder: builder, Proxy: proxy, Stats: st, Traffic: counter, Outgoing: in.traces, Tunnel: tunnel, Analytics: coll, Prober: uptime.New(false), Scanner: containers, HostChecker: host}, proxy, in, nil
 }
 
 type ingests struct {
 	analytics *ingest.Ingest
 	traces    *traces.Ingest
+
+	gateways func(context.Context) ([]netip.Addr, error)
+	subnets  func(context.Context) ([]netip.Prefix, error)
+}
+
+// serveContainers serves the trace ingest to this server's containers in
+// tunnel mode, on the address their dock-otlp name has (Docker's bridge),
+// until ctx ends: Caddy, which forwards to it elsewhere, is on loopback
+// there. It takes connections from Dock's own networks only, and a bounded
+// number of them. Without it apps still run, so a failure is only logged.
+// It returns the port containers reach the ingest on in any mode, 0 when
+// they can't.
+func serveContainers(ctx context.Context, cfg config.Config, in ingests, log *slog.Logger) int {
+	port := cfg.OTLPPort()
+	if cfg.ContainerIngestPort() == 0 || in.gateways == nil {
+		return port
+	}
+	failed := func(err error) { log.Error("apps on this server can't send traces", "err", err) }
+	addrs, err := in.gateways(ctx)
+	if err != nil {
+		failed(err)
+		return 0
+	}
+	from, err := in.subnets(ctx)
+	if err != nil {
+		failed(err)
+		return 0
+	}
+	from = append(from, cfg.Network.Pool)
+	served := 0
+	for _, a := range addrs {
+		ln, err := new(net.ListenConfig).Listen(ctx, "tcp", net.JoinHostPort(a.String(), strconv.Itoa(port)))
+		if err != nil {
+			failed(err)
+			continue
+		}
+		served = port
+		srv := tracesServer(ln.Addr().String(), in.traces)
+		srv.IdleTimeout = 30 * time.Second
+		context.AfterFunc(ctx, func() { _ = srv.Close() })
+		go func() {
+			peers := &httpkit.PeerListener{Listener: ln, From: from, Total: 2048, Each: 128}
+			if err := srv.Serve(peers); !errors.Is(err, http.ErrServerClosed) {
+				failed(err)
+			}
+		}()
+	}
+	return served
+}
+
+func tracesServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: httpkit.IdleTimeout,
+		MaxHeaderBytes: 16 << 10,
+	}
 }
 
 func ingestServers(cfg config.Config, in ingests) []*http.Server {
@@ -180,11 +239,7 @@ func ingestServers(cfg config.Config, in ingests) []*http.Server {
 		})
 	}
 	if in.traces != nil && cfg.Traces.IngestListen != "" {
-		out = append(out, &http.Server{
-			Addr: cfg.Traces.IngestListen, Handler: in.traces,
-			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: httpkit.IdleTimeout,
-			MaxHeaderBytes: 16 << 10,
-		})
+		out = append(out, tracesServer(cfg.Traces.IngestListen, in.traces))
 	}
 	return out
 }

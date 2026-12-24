@@ -57,6 +57,10 @@ type Facts struct {
 	// to: http_port in tunnel mode, the tunnel listener in direct mode
 	// (protocol 9; 0 in direct mode before it: no tunnel there).
 	TunnelPort int `json:"tunnel_port,omitempty"`
+	// OTLPPort is the port the node's containers reach its trace ingest
+	// on, 0 where the ingest is off. Nil from older nodes, whose
+	// containers reach it on HTTPPort in direct mode only.
+	OTLPPort *int `json:"otlp_port,omitempty"`
 	// BaseDomain is the node config's base_domain (BASE_DOMAIN at install).
 	// The control plane takes it when the server joins without one; after
 	// that `dock server update --base-domain` decides.

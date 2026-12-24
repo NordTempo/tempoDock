@@ -35,7 +35,8 @@ func newFirewallCmd() *cobra.Command {
 		Short: "Install or refresh the firewall rules",
 		Long: `Installs iptables rules that stop app containers and builds from reaching
 private addresses (RFC 1918, the Tailscale range, link-local, IPv6 ULA) and
-the server itself, except Caddy's ports, DNS and [network] allow_private.
+the server itself, except Caddy's ports, on a tunnel server the trace
+ingest's, DNS and [network] allow_private.
 The public internet stays reachable.
 
 Safe to run again: it replaces its own rules and touches nothing else.
@@ -116,6 +117,12 @@ func firewallSpec(ctx context.Context, cfg config.Config) (firewall.Spec, error)
 		return spec, fmt.Errorf("docker client: %w", err)
 	}
 	defer func() { _ = cli.Close() }()
+	if port := cfg.ContainerIngestPort(); port != 0 {
+		gateways, _ := docker.HostGateways(ctx, cli)
+		for _, a := range gateways {
+			spec.HostAddrs = append(spec.HostAddrs, netip.AddrPortFrom(a, uint16(port)))
+		}
+	}
 	info, err := cli.Info(ctx, client.InfoOptions{})
 	if err != nil {
 		return spec, fmt.Errorf("docker info: %w", err)

@@ -295,6 +295,8 @@ func TestOpenPorts(t *testing.T) {
 			"00000000:1F90", // 0.0.0.0:8080
 			"02014064:2328", // 100.64.1.2:9000, Tailscale
 			"0100A8C0:2329", // 192.168.0.1:9001, LAN
+			"010011AC:10DE", // 172.17.0.1:4318, Dock's on the bridge
+			"057100CB:10DE", // 203.0.113.5:4318, something else's
 			"00000000:1539", // 0.0.0.0:5433, a container's
 			"00000000:092F", // 0.0.0.0:2351, docker_tcp's
 			"0100007F:3C50", // 127.0.0.1:15440, a Dock container's
@@ -307,7 +309,7 @@ func TestOpenPorts(t *testing.T) {
 			"5C117AFD0000E0A100000000413A2D36:A3DE", // [fd7a:115c:a1e0::362d:3a41]:41950, Tailscale
 		),
 	})
-	c := Checker{Root: root, DockPorts: []int{80, 443}, Containers: func(context.Context) ([]Container, error) {
+	c := Checker{Root: root, DockPorts: []int{80, 443}, BridgePort: 4318, Containers: func(context.Context) ([]Container, error) {
 		return []Container{
 			{Name: "pg-test", Ports: []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:5433"), netip.MustParseAddrPort("[::]:5433")}},
 			{Name: "web", Dock: true, Ports: []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:15440")}},
@@ -324,6 +326,10 @@ func TestOpenPorts(t *testing.T) {
 	r = want(t, got, "open_port:5433", node.HostFinding, node.HostWarning)
 	if !strings.Contains(r.Detail, "pg-test") {
 		t.Errorf("detail doesn't name the container: %s", r.Detail)
+	}
+	r = want(t, got, "open_port:4318", node.HostFinding, node.HostWarning)
+	if !strings.Contains(r.Title, "203.0.113.5") || strings.Contains(r.Title, "172.17.0.1") {
+		t.Errorf("4318: %q", r.Title)
 	}
 	want(t, got, "open_port:2351", node.HostFinding, node.HostWarning)
 	// A Dock container on loopback says nothing of a public listener on

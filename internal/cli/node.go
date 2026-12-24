@@ -229,6 +229,7 @@ func runNode(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	facts.OTLPPort = new(serveContainers(ctx, cfg, in, log))
 	errc := make(chan error, 3)
 	go func() { errc <- n.Run(ctx) }()
 
@@ -295,6 +296,7 @@ func nodeFacts(ctx context.Context, cfg config.Config) remote.Facts {
 		BaseDomain: strings.TrimPrefix(cfg.BaseDomain, "*."),
 		HTTPPort:   cfg.Caddy.HTTPPort,
 		TunnelPort: cfg.CloudflaredPort(),
+		OTLPPort:   new(cfg.OTLPPort()),
 	}
 	if cfg.Ingress.Mode == config.IngressCloudflareTunnel {
 		f.TunnelHostname = cfg.Ingress.TunnelHostname

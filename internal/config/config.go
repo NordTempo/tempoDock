@@ -204,8 +204,9 @@ type Traces struct {
 	// Control plane only.
 	RetentionDays int `toml:"retention_days"`
 	// IngestListen is the loopback address of this server's trace ingest
-	// (OTLP/HTTP), which its Caddy forwards containers' exports to. Its own
-	// listener. Empty turns it off.
+	// (OTLP/HTTP), which its Caddy forwards containers' exports to. In
+	// tunnel mode the ingest also listens on its port on Docker's bridge,
+	// for the containers themselves. Its own listener. Empty turns it off.
 	IngestListen string `toml:"ingest_listen"`
 	// SpoolMaxMB caps the spans waiting for the trace store on this
 	// server, and MetricsSpoolMaxMB app metrics' points; past either the
@@ -751,6 +752,9 @@ func (c *Config) validate() error {
 		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 			return fmt.Errorf("[traces] ingest_listen %q must be a loopback IP and port, like 127.0.0.1:4318 (or empty to turn the trace ingest off)", a)
 		}
+		if err := CheckHostPort("[traces] ingest_listen", a); err != nil {
+			return err
+		}
 	}
 	if err := c.Retention.validate(); err != nil {
 		return err
@@ -811,6 +815,28 @@ func (c Config) CloudflaredPort() int {
 		return c.Caddy.HTTPPort
 	}
 	return c.Caddy.TunnelPort
+}
+
+// OTLPPort is the port this server's containers reach its trace ingest on
+// at the server's own address, 0 when it is off: Caddy's HTTP port, or in
+// tunnel mode ContainerIngestPort.
+func (c Config) OTLPPort() int {
+	if c.Traces.IngestListen != "" && c.Ingress.Mode != IngressCloudflareTunnel {
+		return c.Caddy.HTTPPort
+	}
+	return c.ContainerIngestPort()
+}
+
+// ContainerIngestPort is the port the trace ingest listens on for this
+// server's containers, on Docker's bridge: in tunnel mode, where Caddy is
+// on loopback, and otherwise 0.
+func (c Config) ContainerIngestPort() int {
+	if c.Ingress.Mode != IngressCloudflareTunnel {
+		return 0
+	}
+	_, port, _ := net.SplitHostPort(c.Traces.IngestListen)
+	n, _ := strconv.Atoi(port)
+	return n
 }
 
 func (c Config) checkTunnelPort() error {
