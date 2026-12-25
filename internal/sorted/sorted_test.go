@@ -16,6 +16,10 @@ func TestStableByKeepsEqualElementsInOrder(t *testing.T) {
 		}
 		want := slices.Clone(s)
 		slices.SortStableFunc(want, byKey)
+		before := slices.Clone(s)
+		if got := CopyBy(s, byKey); !slices.Equal(got, want) || !slices.Equal(s, before) {
+			t.Errorf("CopyBy of %d elements gave %v and left %v", n, got, s)
+		}
 		StableBy(s, byKey)
 		if !slices.Equal(s, want) {
 			t.Errorf("%d elements: got %v, want %v", n, s, want)

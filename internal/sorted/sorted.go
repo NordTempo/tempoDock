@@ -31,8 +31,7 @@ func StableBy[S ~[]E, E any](s S, compare func(a, b E) int) {
 	}
 }
 
-// shortLen is the longest slice sorted without allocating, in about ten
-// microseconds at most.
+// shortLen is the longest slice sorted without allocating.
 const shortLen = 64
 
 // short sorts a slice of a few elements in place, without allocating. It
