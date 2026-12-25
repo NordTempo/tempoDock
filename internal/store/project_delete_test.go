@@ -8,14 +8,10 @@ import (
 	"testing"
 )
 
-// openTest opens a migrated database with the test org; the package's
-// own tests can't use storetest, which imports it.
+// openTest opens a migrated database with the test org.
 func openTest(t *testing.T) *Store {
 	t.Helper()
-	st, err := Open(t.Context(), filepath.Join(t.TempDir(), "dock.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := openMigrated(t, filepath.Join(t.TempDir(), "dock.db"))
 	t.Cleanup(func() { _ = st.Close() })
 	if _, err := st.CreateOrg(t.Context(), CreateOrgParams{Slug: "test", Name: "test"}); err != nil {
 		t.Fatal(err)
