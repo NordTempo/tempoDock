@@ -112,9 +112,10 @@ test-property:
 	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),$(RACE_FLAGS)) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
 
 ## test-integration: tests against a real Docker Engine (and Caddy,
-## BuildKit), only those: make test runs the unit tests
+## BuildKit), only those: make test runs the unit tests. PART=core runs
+## internal/core's, PART=rest the others, as CI's two integration jobs do
 test-integration: probe
-	scripts/integration-tests.sh
+	scripts/integration-tests.sh $(PART)
 
 ## check: is my change good? Formats, regenerates, lints and tests what
 ## the change touches against origin/main, printing ok/FAIL per step

@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Runs the integration tests (make test-integration, CI's integration job):
+# Runs the integration tests (make test-integration, CI's integration-core
+# and integration-rest jobs):
 # the tests in files built with the integration tag, which need Docker,
 # Caddy or BuildKit. Unit tests are make test's.
 #
 #   scripts/integration-tests.sh          # run them
+#   scripts/integration-tests.sh core     # only internal/core's
+#   scripts/integration-tests.sh rest     # all but internal/core's
 #   scripts/integration-tests.sh --list   # print PACKAGE TEST lines
+#
+# core's take as long as all the others together and need only Docker, so
+# CI runs the two parts as jobs side by side.
 #
 # internal/node/probe runs whole: its tests skip themselves until make
 # probe has built the programs they start, which make test-integration
@@ -27,16 +33,30 @@ if [ -z "$all" ]; then
 	echo "integration-tests: found no integration tests" >&2
 	exit 1
 fi
-if [ "${1:-}" = --list ]; then
+part=${1:-all}
+case $part in
+all) ;;
+core) all=$(grep '^\./internal/core ' <<<"$all") ;;
+rest) all=$(grep -v '^\./internal/core ' <<<"$all") ;;
+--list)
 	printf '%s\n' "$all"
 	exit 0
-fi
+	;;
+*)
+	echo "usage: scripts/integration-tests.sh [core|rest|--list]" >&2
+	exit 2
+	;;
+esac
 packages=()
 while IFS= read -r package; do packages+=("$package"); done < <(cut -d' ' -f1 <<<"$all" | LC_ALL=C sort -u)
 names=$(cut -d' ' -f2 <<<"$all" | LC_ALL=C sort -u | paste -sd'|')
 echo "integration-tests: $(wc -l <<<"$all") tests in ${#packages[@]} packages"
 
 status=0
-go test -tags integration -count=1 ./internal/node/probe || status=1
-go test -tags integration -count=1 -timeout 15m -run "^($names)\$" "${packages[@]}" || status=1
+if [ "$part" != core ]; then
+	go test -tags integration -count=1 ./internal/node/probe || status=1
+fi
+# Parallel tests mostly wait for containers, so eight run at a time even on
+# a CI runner's four cores.
+go test -tags integration -count=1 -timeout 15m -parallel 8 -run "^($names)\$" "${packages[@]}" || status=1
 exit $status
