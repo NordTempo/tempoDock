@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -98,6 +99,20 @@ function playwrightShells(platform: NodeJS.Platform) {
         .filter((sub) => sub.startsWith("chrome-headless-shell-"))
         .map((sub) => join(cache, d, sub, "chrome-headless-shell")),
     );
+}
+
+/** Removes the profiles of killed runs: those a day old. */
+function removeOldProfiles() {
+  const day = 24 * 60 * 60 * 1000;
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith("dock-chrome-")) continue;
+    const profile = join(tmpdir(), name);
+    try {
+      if (Date.now() - statSync(profile).mtimeMs > day) {
+        rmSync(profile, { recursive: true, force: true });
+      }
+    } catch {}
+  }
 }
 
 type CdpMessage = {
@@ -382,6 +397,7 @@ export class Page {
 
   /** Starts Chrome with a throwaway profile and connects to its page. */
   static async launch(): Promise<Page> {
+    removeOldProfiles();
     const profile = mkdtempSync(join(tmpdir(), "dock-chrome-"));
     const chrome = spawn(
       findChrome(),

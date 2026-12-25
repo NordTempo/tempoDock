@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,8 +78,29 @@ func init() {
 	})
 }
 
+// removeOrphans removes the BuildKit containers and caches of test runs
+// that were killed before their afterTests: those whose process is gone.
+func removeOrphans(ctx context.Context, docker *client.Client) {
+	list, err := docker.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("name", "^/dock-test-[0-9]+-buildkit$")})
+	if err != nil {
+		return
+	}
+	for _, c := range list.Items {
+		name := strings.TrimPrefix(c.Names[0], "/")
+		var pid int
+		if _, err := fmt.Sscanf(name, "dock-test-%d-buildkit", &pid); err != nil || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			continue
+		}
+		_, _ = docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		_, _ = docker.VolumeRemove(ctx, name+"-cache", client.VolumeRemoveOptions{Force: true})
+	}
+}
+
+var orphansOnce sync.Once
+
 func newBuilder(t *testing.T, docker *client.Client, memoryMB int) *Builder {
 	t.Helper()
+	orphansOnce.Do(func() { removeOrphans(t.Context(), docker) })
 	cfg := config.Default().BuildKit
 	cfg.MemoryMB = memoryMB
 	b := New(docker, cfg, t.TempDir())
