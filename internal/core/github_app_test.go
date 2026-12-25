@@ -15,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,13 +60,24 @@ func fakeInstallation(id int64, login string, accountID int64) map[string]any {
 		"repository_selection": "all", "html_url": fmt.Sprintf("https://github.com/organizations/%s/settings/installations/%d", login, id)}
 }
 
-// newFakeApp makes an App with a new key, its manifest code converting to
-// the App with slug, owned by acme.
-func newFakeApp(t *testing.T, id int64, code, slug string) *fakeApp {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+var testKeys sync.Map // App ID to func() (*rsa.PrivateKey, error)
+
+// testKey is App id's key, the same one in every test: making one takes
+// longer than most tests.
+func testKey(t *testing.T, id int64) *rsa.PrivateKey {
+	t.Helper()
+	made, _ := testKeys.LoadOrStore(id, sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) }))
+	key, err := made.(func() (*rsa.PrivateKey, error))()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return key
+}
+
+// newFakeApp makes an App with its ID's key, its manifest code converting to
+// the App with slug, owned by acme.
+func newFakeApp(t *testing.T, id int64, code, slug string) *fakeApp {
+	key := testKey(t, id)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	return &fakeApp{key: key, code: code, tokenOf: map[string]string{}, created: map[string]any{
 		"id": id, "slug": slug, "name": slug, "html_url": "https://github.com/apps/" + slug,
