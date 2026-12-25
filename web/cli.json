@@ -7882,6 +7882,62 @@
     }
    }
   },
+  "service move": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "break": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "rename": {
+     "type": "stringArray"
+    },
+    "status": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock service move web db mailer -p tickets -e production --to club/production --dry-run",
+    "dock service move web db mailer -p tickets -e production --to club/production --rename web=tickets-web --rename db=tickets-db",
+    "dock service move -p tickets -e production --status"
+   ]
+  },
   "service previews": {
    "args": [
     0,

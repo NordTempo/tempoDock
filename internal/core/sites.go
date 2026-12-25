@@ -534,6 +534,28 @@ func freeSiteName(ctx context.Context, q *store.Queries, projectID int64, name s
 	}
 }
 
+// moveSites hands a service's sites to the environment it moves to, the
+// live one with another name when a site there has its own.
+func moveSites(ctx context.Context, q *store.Queries, to envScope, service int64) error {
+	live, err := q.LiveSiteOfService(ctx, &service)
+	switch {
+	case store.IsNotFound(err):
+	case err != nil:
+		return err
+	default:
+		name, err := freeSiteName(ctx, q, to.project.ID, live.Name)
+		if err != nil {
+			return err
+		}
+		if _, err := q.SetSiteService(ctx, store.SetSiteServiceParams{
+			ServiceID: &service, EnvironmentID: to.env.ID, Name: name, ID: live.ID, FromEnvironment: live.EnvironmentID, FromService: &service,
+		}); err != nil {
+			return err
+		}
+	}
+	return q.MoveServiceSites(ctx, store.MoveServiceSitesParams{EnvironmentID: to.env.ID, ServiceID: &service})
+}
+
 // UpdateSite renames a site or changes its settings. Its public
 // dashboard address stays as it was made (ADR 0087), so a link to it
 // keeps working.

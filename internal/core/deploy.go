@@ -311,19 +311,45 @@ func portInUse(err error) bool {
 // refused: it goes on once the move ended, on the server the environment
 // is on then, with a host port there. The environment is read again even
 // when no move is open any more: one may have ended between the release
-// being made and its deploy getting here.
+// being made and its deploy getting here. A deploy of a service that went
+// to another project fails: it has the settings of the one it left.
 func (d *deployment) waitForMove(ctx context.Context) error {
 	c := d.c
 	if hook := c.moves.deployHook; hook != nil {
 		hook()
 	}
+	var stopped error
 	if _, err := c.store.GetOpenEnvironmentMove(ctx, d.ss.env.ID); err == nil {
-		d.event(ctx, "Waiting for server maintenance: the environment is moving to another server, and the deploy goes on once it is there")
-		if _, err := c.waitForMove(ctx, d.ss.env.ID); err != nil {
-			return err
-		}
+		d.event(ctx, "Waiting for a move: the environment is moving to another server, or services move out of it or into it, and the deploy goes on once that is done")
+		_, stopped = c.waitForMove(ctx, d.ss.env.ID)
 	} else if !store.IsNotFound(err) {
 		return err
+	}
+	// Also for a deploy that was canceled while it waited: its end has to
+	// know where the service is.
+	ctx = context.WithoutCancel(ctx)
+	svc, err := c.store.GetService(ctx, d.ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	if stillIn(d.ss, svc) != nil {
+		es, err := c.envByID(ctx, svc.EnvironmentID)
+		if err != nil {
+			return err
+		}
+		// Who sees it there hears of it, and what the switch took off the
+		// release isn't staged again.
+		d.ss = svcScope{es, svc}
+		if d.rel, err = c.store.GetRelease(ctx, d.rel.ID); err != nil {
+			return err
+		}
+		if stopped != nil {
+			return stopped
+		}
+		return step(apitypes.CodeDeployFailed, "not deployed: %s moved to another project first; deploy it again", svc.Name)
+	}
+	if stopped != nil {
+		return stopped
 	}
 	env, err := c.store.GetEnvironment(ctx, d.ss.env.ID)
 	if err != nil || env.ServerID == d.ss.env.ServerID {
@@ -403,7 +429,7 @@ func (d *deployment) pull(ctx context.Context, ref string) (id string, err error
 
 func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 	if repo, ok := d.c.images.InRegistry(ref); ok {
-		if !images.PullAllowed(d.ss.project.ID, repo) {
+		if !d.c.images.PullAllowed(ctx, d.ss.project.ID, repo) {
 			return "", fmt.Errorf("image %s belongs to another project; deploy it in that project, or push it to a registry of your own and deploy it with --image", ref)
 		}
 		release, err := d.registry(ctx)

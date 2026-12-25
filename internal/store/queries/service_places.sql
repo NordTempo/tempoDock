@@ -6,8 +6,11 @@ INSERT INTO service_places (service_id, environment_id, name, next_release, sinc
 SELECT * FROM service_places WHERE service_id = +? ORDER BY id;
 
 -- name: ListEnvironmentPlaces :many
--- The names an environment's services had before, oldest first.
-SELECT * FROM service_places WHERE environment_id = +? ORDER BY id;
+-- The names services had before in an environment, and those its own had
+-- anywhere, oldest first.
+SELECT * FROM service_places
+WHERE service_places.environment_id = +sqlc.arg(environment_id) OR service_id IN (SELECT id FROM services WHERE services.environment_id = +sqlc.arg(environment_id))
+ORDER BY id;
 
 -- name: ListProjectPlaces :many
 -- The names a project's services had before, oldest first.

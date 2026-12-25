@@ -491,6 +491,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	if err != nil {
 		return ss, rel, err
 	}
+	if err := stillIn(ss, svc); err != nil {
+		return ss, rel, err
+	}
 	if svc.ArchivedAt != nil {
 		return ss, rel, invalid("service %s is archived", ss)
 	}
@@ -815,6 +818,14 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	return rel, nil
 }
 
+// uploading reports whether source of a service is coming in.
+func (c *Core) uploading(serviceID int64) bool {
+	c.uploadsMu.Lock()
+	defer c.uploadsMu.Unlock()
+	_, busy := c.uploads[serviceID]
+	return busy
+}
+
 const (
 	maxConcurrentUploads = 4
 	maxOrgUploads        = 2
@@ -954,7 +965,7 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	var shared []string
 	var settings *apitypes.ServiceSettings
 	if renamed == "" {
-		if undo, shared, settings, err = c.rollbackVariables(ctx, ss, from); err != nil {
+		if undo, shared, settings, err = c.rollbackVariables(ctx, ss, from, cfg); err != nil {
 			return apitypes.Release{}, err
 		}
 	}
@@ -1003,7 +1014,7 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Release) (undo carried, shared []string, settings *apitypes.ServiceSettings, err error) {
+func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Release, cfg relconfig.Config) (undo carried, shared []string, settings *apitypes.ServiceSettings, err error) {
 	since, err := c.store.ListReleasesSince(ctx, store.ListReleasesSinceParams{ServiceID: ss.svc.ID, Number: from.Number})
 	if err != nil {
 		return carried{}, nil, nil, err
@@ -1059,7 +1070,11 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 		if val, err := c.openValue(before[k], aad, k); err != nil {
 			return carried{}, nil, nil, err
 		} else if val != nil {
-			if now := calledLater(places, svcs, at[k], *val); now != *val {
+			now, gone := calledLater(ss.env.ID, places, svcs, at[k], *val)
+			if ran, ok := cfg.Env[k]; gone && ok {
+				now = ran
+			}
+			if now != *val {
 				if before[k], err = c.box.Seal([]byte(now), aad); err != nil {
 					return carried{}, nil, nil, err
 				}
@@ -1222,6 +1237,9 @@ func (c *Core) toReleaseWith(ctx context.Context, ss svcScope, r store.Release, 
 		PreDeployCommand: cfg.PreDeploy, PreDeploySnapshot: cfg.PreDeploySnapshot, SecurityHeaders: cfg.SecurityHeaders,
 		MemoryMB: cfg.MemoryMB, CPUs: cfg.CPUs, VariableKeys: slices.Sorted(maps.Keys(cfg.Env)),
 		Mounts: make([]apitypes.VolumeMount, 0, len(cfg.Mounts)), FromRepoFile: cfg.Repo.Fields(),
+	}
+	if r.ValuesElsewhere {
+		out.Config.VariableKeys = []string{}
 	}
 	for _, m := range cfg.Mounts {
 		out.Config.Mounts = append(out.Config.Mounts, apitypes.VolumeMount{Volume: m.Volume, Path: m.Path})

@@ -181,7 +181,7 @@ func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release,
 	}
 	var opts node.PullOptions
 	if repo, ok := c.images.InRegistry(from); ok {
-		if !images.PullAllowed(ss.project.ID, repo) {
+		if !c.images.PullAllowed(ctx, ss.project.ID, repo) {
 			return fmt.Errorf("image %s of %s belongs to another project", from, ss)
 		}
 		release, err := c.regUpkeep.Use(ctx)

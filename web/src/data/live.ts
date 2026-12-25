@@ -85,6 +85,7 @@ const busEvents = [
   "uptime",
   "job",
   "environment_move",
+  "service_move",
   "server_drain",
   "cloudflare_redirect",
   "sleep",
@@ -435,6 +436,13 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
     }
     case "environment_move":
       if (event.move) applyMoveEvent(queryClient, event.move);
+      return;
+    case "service_move":
+      // Services on their way to another project, or there.
+      if (event.project)
+        queryClient.invalidateQueries({
+          queryKey: keys.project(event.project),
+        });
       return;
     case "server_drain":
       if (event.drain) applyDrainEvent(queryClient, event.drain);

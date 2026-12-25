@@ -1015,6 +1015,28 @@ func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to s
 	return out, nil
 }
 
+// stillIn refuses a change to ss when svc, the service as it is now, went to
+// another project after ss was looked up.
+func stillIn(ss svcScope, svc store.Service) error {
+	if svc.EnvironmentID != ss.env.ID {
+		return conflict("%s moved to another project meanwhile; do it there", ss)
+	}
+	return nil
+}
+
+// inPlace fails when a service went to another project since es was looked up
+// as its place. A release of it read before this has the values of es.
+func (c *Core) inPlace(ctx context.Context, es envScope, serviceID int64) error {
+	svc, err := c.store.GetService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	if svc.EnvironmentID != es.env.ID {
+		return conflict("the service moved to another project meanwhile; look there")
+	}
+	return nil
+}
+
 // sameConfig reports whether a service runs the same with a and with b.
 func sameConfig(a, b relconfig.Config) (bool, error) {
 	x, err := json.Marshal(a)
@@ -1182,7 +1204,8 @@ func (c *Core) namesThere(ctx context.Context, q *store.Queries, envID int64) (m
 // target itself with cfg, uses as an address: it answers to them until none
 // does. A service counts with what it runs or deploys, and one that never
 // deployed with its settings. A name another service or connection has
-// now, or another service had after target, is that one's.
+// now, or another service had after target, is that one's. One from another
+// project only stays (keepsName).
 func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.Service, svcs []store.Service, cfg relconfig.Config) ([]string, error) {
 	places, err := q.ListServicePlaces(ctx, target.ID)
 	if err != nil {
@@ -1201,7 +1224,12 @@ func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.S
 	}
 	var names []string
 	for _, p := range places {
-		if p.EnvironmentID != nil && *p.EnvironmentID == target.EnvironmentID && last[p.Name] == target.ID && !taken[p.Name] && !slices.Contains(names, p.Name) {
+		if taken[p.Name] || slices.Contains(names, p.Name) {
+			continue
+		}
+		if keeps, err := c.keepsName(ctx, q, target, last, p.Name); err != nil {
+			return nil, err
+		} else if keeps {
 			names = append(names, p.Name)
 		}
 	}
@@ -1289,6 +1317,33 @@ func (c *Core) answersTo(ctx context.Context, q *store.Queries, service int64, n
 	return now, next, err
 }
 
+// earlierNames maps the names svcs, all of an environment, had before and
+// still answer to, to what those are called now. A name another has now is
+// that one's.
+func (c *Core) earlierNames(ctx context.Context, q *store.Queries, svcs []store.Service) (map[string]string, error) {
+	out := map[string]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		places, err := q.ListServicePlaces(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range places {
+			if out[p.Name] != "" || slices.ContainsFunc(svcs, func(o store.Service) bool { return o.Name == p.Name }) {
+				continue
+			}
+			if now, next, err := c.answersTo(ctx, q, s.ID, p.Name); err != nil {
+				return nil, err
+			} else if now || next {
+				out[p.Name] = s.Name
+			}
+		}
+	}
+	return out, nil
+}
+
 // notAnswered refuses name for a new service, for a connection to a shared
 // database, or for service itself, while another service of the environment
 // that is called something else answers to it.
@@ -1323,9 +1378,18 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 	if err != nil {
 		return "", err
 	}
+	here := func(p store.ServicePlace) bool { return p.EnvironmentID != nil && *p.EnvironmentID == ss.env.ID }
 	renamed := func(p store.ServicePlace) (string, error) {
 		s, err := q.GetService(ctx, p.ServiceID)
+		if s.EnvironmentID != ss.env.ID {
+			return p.Name + " moved to another project", err
+		}
 		return fmt.Sprintf("%s was renamed to %s", p.Name, s.Name), err
+	}
+	if slices.ContainsFunc(places, func(p store.ServicePlace) bool {
+		return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease && !here(p)
+	}) {
+		return ss.svc.Name + " was in another project since", nil
 	}
 	own := slices.IndexFunc(places, func(p store.ServicePlace) bool { return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease })
 	if own >= 0 && places[own].Name != ss.svc.Name {
@@ -1335,6 +1399,9 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 	before := func(t time.Time) bool { return r.CreatedAt.Before(t.Truncate(time.Second)) }
 	meant, last := map[string]store.ServicePlace{}, map[string]store.ServicePlace{}
 	for _, p := range places {
+		if !here(p) {
+			continue
+		}
 		if _, ok := meant[p.Name]; !ok || !before(p.Since) {
 			meant[p.Name] = p
 		}
@@ -1353,100 +1420,33 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 		case p.ServiceID == ss.svc.ID:
 			continue
 		}
+		s, err := q.GetService(ctx, p.ServiceID)
+		if err != nil {
+			return "", err
+		}
 		if _, answers, err := c.answersTo(ctx, q, p.ServiceID, name); err != nil {
 			return "", err
-		} else if !answers || r.CreatedAt.Before(p.LeftAt) {
+		} else if !answers || s.EnvironmentID != ss.env.ID || r.CreatedAt.Before(p.LeftAt) {
 			return renamed(p)
 		}
 	}
 	return "", nil
 }
 
-// nameHolder is who has a name, and since when. service is 0 for a
-// connection to a shared database.
-type nameHolder struct {
-	service int64
-	since   time.Time
-}
-
-// nameHolders maps the names in an environment to who has them. places are
-// the names its services had before, oldest first.
-func nameHolders(ctx context.Context, q *store.Queries, envID int64, places []store.ServicePlace) (map[string]nameHolder, error) {
-	svcs, err := q.ListServices(ctx, envID)
-	if err != nil {
-		return nil, err
-	}
-	conns, err := q.ListEnvironmentConnections(ctx, envID)
-	if err != nil {
-		return nil, err
-	}
-	renamed := map[int64]time.Time{}
-	for _, p := range places {
-		renamed[p.ServiceID] = p.LeftAt
-	}
-	holders := map[string]nameHolder{}
-	for _, s := range svcs {
-		since := s.CreatedAt
-		if at, ok := renamed[s.ID]; ok {
-			since = at
-		}
-		holders[s.Name] = nameHolder{service: s.ID, since: since}
-	}
-	for _, conn := range conns {
-		d := conn.DatabaseConnection
-		for _, name := range []string{d.Name, d.Host} {
-			if _, ok := holders[name]; !ok {
-				holders[name] = nameHolder{since: d.CreatedAt}
-			}
-		}
-	}
-	return holders, nil
-}
-
-// calledLater is val, which a variable had at a time, with the references in
-// it pointing at what the services it names are called now.
-func calledLater(places []store.ServicePlace, svcs []store.Service, at time.Time, val string) string {
-	return links.Reference.ReplaceAllStringFunc(val, func(ref string) string {
-		name := links.Reference.FindStringSubmatch(ref)[1]
-		for _, p := range places {
-			if p.Name != name || at.Before(p.Since) || !at.Before(p.LeftAt) {
-				continue
-			}
-			if i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID }); i >= 0 {
-				return links.Repoint(ref, name, svcs[i].Name)
-			}
-		}
-		return ref
-	})
-}
-
-// calledThen is the service of an environment that had name at a time.
-func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time.Time) (store.Service, error) {
-	places, err := c.store.ListEnvironmentPlaces(ctx, &envID)
-	if err != nil {
-		return store.Service{}, err
-	}
-	for _, p := range places {
-		if p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
-			return c.store.GetService(ctx, p.ServiceID)
-		}
-	}
-	return c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: envID, Name: name})
-}
-
-// calledTime is a time a service had a name. A zero until is still going.
+// calledTime is a time a service had a name in an environment. A zero until
+// is still going.
 type calledTime struct {
-	envID, projectID int64
-	name             string
-	since, until     *time.Time
+	es           envScope
+	name         string
+	since, until *time.Time
 }
 
 // calledTimes are the times in which the service of es that is called name
-// had each of its names, so that what it did under an earlier one is told
-// apart from what another service did under it, the latest first. An
-// unknown service has one time, without bounds.
+// had each of its names, there or where it was before, so that what it did
+// under an earlier one is told apart from what another service did under it,
+// the latest first. An unknown service has one time, without bounds.
 func (c *Core) calledTimes(ctx context.Context, es envScope, name string) ([]calledTime, error) {
-	now := calledTime{envID: es.env.ID, projectID: es.project.ID, name: name}
+	now := calledTime{es: es, name: name}
 	places, err := c.store.ListEnvironmentPlaces(ctx, &es.env.ID)
 	if err != nil || len(places) == 0 {
 		return []calledTime{now}, err
@@ -1460,10 +1460,14 @@ func (c *Core) calledTimes(ctx context.Context, es envScope, name string) ([]cal
 	}
 	var out []calledTime
 	for _, p := range places {
-		if p.ServiceID == s.ID {
-			out = append(out, calledTime{envID: es.env.ID, projectID: es.project.ID, name: p.Name, since: &p.Since, until: &p.LeftAt})
+		if p.ServiceID == s.ID && p.EnvironmentID != nil {
+			at, err := c.envByID(ctx, *p.EnvironmentID)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, calledTime{es: at, name: p.Name, since: &p.Since, until: &p.LeftAt})
 		}
-		if p.Name == name || p.ServiceID == s.ID {
+		if p.Name == name && p.EnvironmentID != nil && *p.EnvironmentID == es.env.ID || p.ServiceID == s.ID {
 			now.since = &p.LeftAt
 		}
 	}

@@ -286,7 +286,7 @@ func pathsStay(ctx context.Context, q *store.Queries, envs ...envScope) error {
 			return conflict("%s moved to another server meanwhile; add the path again", es)
 		}
 		if _, err := q.GetOpenEnvironmentMove(ctx, e.ID); err == nil {
-			return conflict("%s is moving to another server; add the path once the move ends", es)
+			return conflict("%s is moving, or services move out of it or into it; add the path once the move ends", es)
 		} else if !store.IsNotFound(err) {
 			return err
 		}

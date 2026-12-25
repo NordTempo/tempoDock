@@ -696,7 +696,8 @@ func (c *Core) nothingElseRuns(ctx context.Context, p movePart, src node.Runtime
 }
 
 // leftOnSource lists the containers nothingElseRuns fails for: services'
-// and, unless commands may run, those of a release's commands.
+// and, unless commands may run, those of a release's commands. Those of
+// services that stay, when only p's services move, are none of them.
 func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, may mayRun) ([]node.HostContainer, error) {
 	ctrs, err := c.sourceContainers(ctx, p.m.FromServerID, src)
 	if err != nil {
@@ -709,9 +710,12 @@ func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, m
 		}
 	}
 	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
+	stays := func(id string) bool {
+		return p.m.ToEnvironmentID != nil && !slices.ContainsFunc(p.svcs, func(s movingService) bool { return strconv.FormatInt(s.ss.svc.ID, 10) == id })
+	}
 	ended := []node.ContainerState{node.StateExited, node.StateCreated, node.StateDead, node.StateRemoving}
 	return slices.DeleteFunc(ctrs, func(ct node.HostContainer) bool {
-		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) {
+		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) || stays(ct.Labels.Service) {
 			return true
 		}
 		if ct.Role == node.RoleJob {
@@ -759,6 +763,12 @@ func (c *Core) awaitCommands(ctx context.Context, parts []movePart, src node.Run
 		all, err := c.store.ListServices(ctx, p.es.env.ID)
 		if err != nil {
 			return err
+		}
+		if p.m.ToEnvironmentID != nil {
+			all = nil
+			for _, s := range p.svcs {
+				all = append(all, s.ss.svc)
+			}
 		}
 		for c.runningRuns(all) > 0 {
 			if time.Now().After(timeout) {
@@ -853,4 +863,59 @@ func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 	return c.atOnce(ctx, parts, "checking that a moving environment stopped", func(ctx context.Context, p *movePart) error {
 		return c.nothingElseRuns(ctx, *p, src, nothingRuns)
 	})
+}
+
+// holdPart starts the hold of an environment's requests.
+func (c *Core) holdPart(ctx context.Context, p *movePart) error {
+	m := p.m
+	var err error
+	if p.routed, err = c.routedServices(ctx, p.es); err != nil {
+		return err
+	}
+	p.fresh = map[int64]bool{}
+	for _, s := range p.svcs {
+		if !s.runs() || !p.routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
+			continue
+		}
+		if _, err := c.holdFreshPort(ctx, m.FromServerID, s.ss.svc.ID); err != nil {
+			c.log.Warn("hold a moving service on a fresh port; it waits on its own port once stopped", "move", m.ID, "service", s.ss.svc.ID, "err", err)
+			continue
+		}
+		p.fresh[s.ss.svc.ID] = true
+	}
+	c.hold(p.svcs, true)
+	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
+		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
+	}
+	return c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID})
+}
+
+func (c *Core) stopPart(ctx context.Context, p *movePart) error {
+	for _, stateful := range []bool{false, true} {
+		var wg sync.WaitGroup
+		errs := make([]error, len(p.svcs))
+		for i := range p.svcs {
+			s := &p.svcs[i]
+			if s.stateful() != stateful || !s.runs() {
+				continue
+			}
+			goErr(&wg, c.log, "stopping a moving service", &errs[i], func() error {
+				if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, keepData); err != nil {
+					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(p.m.FromServerID, err))
+				}
+
+				if p.routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !p.fresh[s.ss.svc.ID] {
+					c.holdPort(ctx, p.m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
+				}
+				c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
+				c.setMoveService(ctx, p.es, p.m, s, "stopped", "", s.row.CopiedBytes, "")
+				return nil
+			})
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return err
+		}
+	}
+	return nil
 }

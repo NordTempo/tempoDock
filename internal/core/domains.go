@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -262,8 +263,8 @@ func (c *Core) GenerateDomain(ctx context.Context, a Actor, ref ServiceRef) (api
 	if ss.env.Name != "production" {
 		prefix += "-" + ss.env.Name
 	}
-	for range hostKeyTries {
-		host := hostLabel(prefix, newHostKey()) + "." + base
+	for range publicdomain.RandomTries {
+		host := publicdomain.Label(prefix, publicdomain.NewRandom()) + "." + base
 		exists, err := c.store.HostnameExists(ctx, host)
 		if err != nil {
 			return apitypes.DomainChange{}, err
@@ -280,7 +281,7 @@ func (c *Core) GenerateDomain(ctx context.Context, a Actor, ref ServiceRef) (api
 		}
 		return c.addDomain(ctx, a, ss, host, "", true, zone, nil)
 	}
-	return apitypes.DomainChange{}, conflict("no free generated hostname under %s after %d tries; try again", base, hostKeyTries)
+	return apitypes.DomainChange{}, conflict("no free generated hostname under %s after %d tries; try again", base, publicdomain.RandomTries)
 }
 
 func (c *Core) checkNewDomain(ss svcScope, host string) error {
@@ -941,7 +942,7 @@ func reachableIPs(ing serverIngress) []string {
 
 func probeName(host string) string {
 	if parent, wild := wildcardParent(host); wild {
-		return "dock-check-" + newHostKey() + "." + parent
+		return "dock-check-" + publicdomain.NewRandom() + "." + parent
 	}
 	return host
 }

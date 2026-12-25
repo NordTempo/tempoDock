@@ -4274,6 +4274,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/environments/{environment}/service-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The move of services out of an environment or into it
+         * @description The running move, or the latest one: its step, each service's progress and how long requests were held. 404 if no service moved there or away. A project the caller can't read has no name in it. Scope: read.
+         */
+        get: operations["get-service-move"];
+        put?: never;
+        /**
+         * Move services to another project
+         * @description Moves services with their data, variables, domains, releases, logs, backups and jobs to an environment of another project, on the same server and of the same kind (production or not). Each may get a new name. Everything is checked first: `blocks` is what has to be settled before, and `breaks` the uses between a service that moves and one that stays, which refuse the move unless `break` is set. `dry_run` only reports. Then it answers with the move, running, and works in the background: one with a volume stops for a few seconds, those that use it wait along with their requests held, and the others start there before the old container goes. All of them move or none does. Variables keep their values: each service gets the shared variables it had as its own. Progress is published as service_move events in both environments; service.moved or service.move_failed is audited at the end. Scope: admin, and deploy where they go. A locked environment's lock applies.
+         */
+        post: operations["move-services"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/environments/{environment}/services": {
         parameters: {
             query?: never;
@@ -11216,6 +11240,7 @@ export interface components {
             environment: components["schemas"]["Environment"];
             /** Format: int64 */
             pending_changes: number;
+            service_move?: components["schemas"]["ServiceMove"];
             services: components["schemas"]["ServiceOverview"][] | null;
         };
         EnvironmentPreviews: {
@@ -11531,7 +11556,7 @@ export interface components {
             time: string;
             traffic?: components["schemas"]["TrafficUpdate"];
             /** @enum {string} */
-            type: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "server" | "alert" | "update" | "project_renamed" | "disk" | "analytics" | "environment_lock" | "access_request" | "run" | "uptime" | "job" | "environment_move" | "server_drain" | "cloudflare_redirect" | "sleep" | "scan" | "email" | "git" | "deploy_queue" | "server_link";
+            type: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "server" | "alert" | "update" | "project_renamed" | "disk" | "analytics" | "environment_lock" | "access_request" | "run" | "uptime" | "job" | "environment_move" | "server_drain" | "cloudflare_redirect" | "sleep" | "scan" | "email" | "git" | "deploy_queue" | "server_link" | "service_move";
             update?: components["schemas"]["UpdateStatus"];
             uptime?: components["schemas"]["UptimeUpdate"];
             usage?: components["schemas"]["UsageUpdate"];
@@ -12393,11 +12418,50 @@ export interface components {
             /** @enum {string} */
             status: "waiting" | "syncing" | "synced" | "stopped" | "copied" | "started" | "healthy" | "failed";
         };
+        MoveServicesRequest: {
+            break?: components["schemas"]["ServiceUse"][] | null;
+            dry_run?: boolean;
+            /**
+             * @description Its environment
+             * @example production
+             */
+            environment: string;
+            /**
+             * @description The project they go to
+             * @example club
+             */
+            project: string;
+            services: components["schemas"]["ServiceToMove"][] | null;
+        };
+        MoveServicesResult: {
+            blocks: components["schemas"]["ServiceMoveBlock"][] | null;
+            breaks: components["schemas"]["ServiceMoveBreak"][] | null;
+            by_hand: string[] | null;
+            compose_file?: string;
+            copies: string[] | null;
+            gains: string[] | null;
+            lose_sight: string[] | null;
+            move?: components["schemas"]["ServiceMove"];
+            paths: string[] | null;
+            /** Format: int64 */
+            previews: number;
+            services: components["schemas"]["ServiceMoveEffect"][] | null;
+            tokens: string[] | null;
+        };
         MoveSiteRequest: {
             environment: string;
             /** @description The service's project; empty for the site's own */
             project?: string;
             service: string;
+        };
+        MovedService: {
+            error?: string;
+            /** @enum {string} */
+            how: "stops" | "waits" | "beside" | "idle";
+            name: string;
+            service: string;
+            /** @enum {string} */
+            status: "waiting" | "syncing" | "synced" | "stopped" | "copied" | "started" | "healthy" | "failed";
         };
         MyEmail: {
             access_requests: boolean;
@@ -14163,6 +14227,46 @@ export interface components {
             to: string;
             variables: string[] | null;
         };
+        ServiceMove: {
+            created_by: string;
+            environment: string;
+            error?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            held_from?: string;
+            /** Format: date-time */
+            held_to?: string;
+            /** Format: int64 */
+            id: number;
+            project: string;
+            services: components["schemas"]["MovedService"][] | null;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            status: "running" | "rolling_back" | "succeeded" | "failed";
+            /** @enum {string} */
+            step: "prepare" | "sync" | "stop" | "copy" | "start" | "switch" | "cleanup" | "done";
+            to_environment: string;
+            to_project: string;
+        };
+        ServiceMoveBlock: {
+            message: string;
+            service: string;
+        };
+        ServiceMoveBreak: {
+            along?: string;
+            namesake?: boolean;
+            service: string;
+            uses: string;
+            variables: string[] | null;
+        };
+        ServiceMoveEffect: {
+            /** @enum {string} */
+            how: "stops" | "waits" | "beside" | "idle";
+            name: string;
+            service: string;
+        };
         ServiceOutgoing: {
             /** @description With a host: what it answered, over the hours the range touches */
             answers?: components["schemas"]["OutgoingAnswer"][] | null;
@@ -14330,6 +14434,12 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
+        ServiceToMove: {
+            /** @example tickets-db */
+            name?: string;
+            /** @example db */
+            service: string;
+        };
         ServiceTraffic: {
             environment: string;
             latency_bounds_ms: number[] | null;
@@ -14381,6 +14491,12 @@ export interface components {
         ServiceUsageSample: {
             service: string;
             usage: components["schemas"]["ServiceUsage"];
+        };
+        ServiceUse: {
+            /** @example worker */
+            service: string;
+            /** @example db */
+            uses: string;
         };
         SessionEvent: {
             /**
@@ -41505,6 +41621,216 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-service-move": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceMove"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "move-services": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveServicesRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveServicesResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

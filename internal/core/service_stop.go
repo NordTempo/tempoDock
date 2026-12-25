@@ -159,5 +159,5 @@ func (c *Core) forgetContainer(ctx context.Context, releaseID int64) {
 }
 
 func moving(ss svcScope) error {
-	return conflict("%s is moving to another server; stop it once the move ends (`dock env move %s --status`)", ss.envScope, ss.env.Name)
+	return conflict("%s is moving, or services move out of it or into it; stop it once the move ends", ss.envScope)
 }

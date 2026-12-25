@@ -1,17 +1,20 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -106,8 +109,11 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	}
 
 	svcsByEnv := map[int64][]store.Service{}
-	for _, s := range svcs {
-		svcsByEnv[s.EnvironmentID] = append(svcsByEnv[s.EnvironmentID], s)
+	for i, start := 1, 0; i <= len(svcs); i++ {
+		if i == len(svcs) || svcs[i].EnvironmentID != svcs[start].EnvironmentID {
+			svcsByEnv[svcs[start].EnvironmentID] = svcs[start:i:i]
+			start = i
+		}
 	}
 	previous := map[int64][]string{}
 	for _, pl := range places {
@@ -120,23 +126,28 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		}
 	}
 	releases := releaseHeadsByService(heads)
-	stateful := map[int64]bool{}
+	stateful := make(map[int64]bool, len(vols))
 	for _, v := range vols {
 		stateful[v.ServiceID] = stateful[v.ServiceID] || !v.Pending
 	}
-	domainsBySvc := map[int64][]store.Domain{}
+	domainsBySvc := make(map[int64][]store.Domain, len(domains))
 	for _, d := range domains {
 		domainsBySvc[d.ServiceID] = append(domainsBySvc[d.ServiceID], d)
 	}
 
-	// Running moves, for every environment at once (ADR 0053).
-	moves, err := c.store.ListOpenEnvironmentMoves(ctx)
+	// Running moves, for every environment at once (ADR 0053), and those of
+	// services that ended in the last hour.
+	moves, err := c.store.ListCurrentMoves(ctx, new(now().Add(-time.Hour)))
 	if err != nil {
 		return out, err
 	}
-	movingTo := map[int64]int64{}
+	movingTo, moveOf := map[int64]int64{}, map[int64]store.EnvironmentMove{}
 	for _, m := range moves {
-		movingTo[m.EnvironmentID] = m.ToServerID
+		if m.ToEnvironmentID == nil {
+			movingTo[m.EnvironmentID] = m.ToServerID
+			continue
+		}
+		moveOf[m.EnvironmentID], moveOf[*m.ToEnvironmentID] = m, m
 	}
 
 	conns, err := c.store.ListProjectConnections(ctx, p.ID)
@@ -174,6 +185,13 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			Environment: env, PendingChanges: pending.Count,
 			Services:  make([]apitypes.ServiceOverview, 0, len(svcsByEnv[e.ID])),
 			Databases: append([]apitypes.ConnectedDatabase{}, connected[e.ID]...),
+		}
+		if m, ok := moveOf[e.ID]; ok {
+			sm, err := c.toServiceMove(ctx, a, m)
+			if err != nil {
+				return out, err
+			}
+			eo.ServiceMove = &sm
 		}
 		for _, s := range svcsByEnv[e.ID] {
 			ss := svcScope{es, s}
@@ -320,7 +338,7 @@ type releaseHeads struct {
 }
 
 func releaseHeadsByService(rows []store.Release) map[int64]releaseHeads {
-	out := map[int64]releaseHeads{}
+	out := make(map[int64]releaseHeads, len(rows))
 	for i := range rows {
 		r := &rows[i]
 		h := out[r.ServiceID]
@@ -610,5 +628,64 @@ func (c *Core) databaseUsers(ctx context.Context, envs []int64, services map[int
 			slices.Sort(users)
 		}
 	}
+	return out, nil
+}
+
+// toServiceMove is a move as a sees it: without the names of a project it
+// has no access to, and of the services there.
+func (c *Core) toServiceMove(ctx context.Context, a Actor, m store.EnvironmentMove) (apitypes.ServiceMove, error) {
+	from, err := c.envByID(ctx, m.EnvironmentID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	to, err := c.envByID(ctx, *m.ToEnvironmentID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+	if err != nil {
+		return apitypes.ServiceMove{}, err
+	}
+	out := apitypes.ServiceMove{
+		ID: m.ID, Project: from.project.Name, Environment: from.env.Name, ToProject: to.project.Name, ToEnvironment: to.env.Name,
+		Status: apitypes.MoveStatus(m.Status), Step: apitypes.MoveStep(m.Step), Services: []apitypes.MovedService{},
+		HeldFrom: m.DowntimeFrom, HeldTo: m.DowntimeTo, CreatedBy: m.CreatedBy, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt,
+	}
+	seesFrom, seesTo := a.canSee(from.project.OrgID, from.project.ID, from.env.ID), a.canSee(to.project.OrgID, to.project.ID, to.env.ID)
+	told := func(text string) string {
+		if text != "" && (!seesFrom || !seesTo) {
+			return "only those with access to both projects can see why"
+		}
+		return text
+	}
+	for _, r := range rows {
+		how := apitypes.MovesWaiting
+		switch {
+		case r.NewReleaseID == nil:
+			how = apitypes.MovesIdle
+		case r.Beside:
+			how = apitypes.MovesBeside
+		case r.Stateful:
+			how = apitypes.MovesStopped
+		}
+		s := apitypes.MovedService{Service: r.Name, Name: r.NewName, How: how, Status: r.Status, Error: told(r.Error)}
+		if !seesFrom {
+			s.Service = ""
+		}
+		if !seesTo {
+			s.Name = ""
+		}
+		out.Services = append(out.Services, s)
+	}
+	out.Error = told(m.Error)
+	if !seesFrom {
+		out.Project, out.Environment = "", ""
+	}
+	if !seesTo {
+		out.ToProject, out.ToEnvironment = "", ""
+	}
+	sorted.By(out.Services, func(a, b apitypes.MovedService) int {
+		return cmp.Or(strings.Compare(a.Service, b.Service), strings.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }

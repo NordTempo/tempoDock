@@ -312,7 +312,10 @@ func (c *Core) createMove(ctx context.Context, q *store.Queries, p *movePart, fr
 	if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 		return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 	}
-	var err error
+	err := notMovingIn(ctx, q, es, "move it")
+	if err != nil {
+		return err
+	}
 	p.m, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 		EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),
 		DrainID: o.drainID, CreatedBy: o.by, StartedAt: now(),
@@ -470,8 +473,10 @@ func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (
 	return out, err
 }
 
-func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
-	m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
+// moveHolds refuses what for a service that a move is about to stop, or has
+// stopped.
+func (c *Core) moveHolds(ctx context.Context, ss svcScope, what string) error {
+	m, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID)
 	switch {
 	case store.IsNotFound(err):
 		return nil
@@ -480,7 +485,13 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	case m.Step == string(apitypes.MovePrepare) || m.Step == string(apitypes.MoveSync):
 		return nil
 	}
-	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
+	if m.ToEnvironmentID != nil {
+		rows, err := c.store.ListEnvironmentMoveServices(ctx, m.ID)
+		if err != nil || !slices.ContainsFunc(rows, func(r store.EnvironmentMoveService) bool { return r.ServiceID == ss.svc.ID }) {
+			return err
+		}
+	}
+	return conflict("%s is moving right now; %s again in a few seconds", ss, what)
 }
 
 // startMoves drives moves that go together, in one goroutine, and ends each
@@ -606,6 +617,11 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 				continue
 			}
 		}
+		if m.ToEnvironmentID != nil {
+			// Services move on one server, whatever else moves there.
+			c.startMoves([]int64{m.ID}, []func(){func() {}})
+			continue
+		}
 		servers := [2]int64{m.FromServerID, m.ToServerID}
 		between[servers] = append(between[servers], m.ID)
 	}
@@ -696,7 +712,12 @@ func (c *Core) endMove(ctx context.Context, p *movePart) error {
 		if !p.back {
 			return nil
 		}
+		if p.m.ToEnvironmentID != nil {
+			return c.endServicesBack(ctx, *p)
+		}
 		return c.rollbackMove(ctx, p)
+	case p.m.ToEnvironmentID != nil && !moveBeforeSwitch(apitypes.MoveStep(p.m.Step)):
+		return c.cleanupServices(ctx, *p)
 	case !moveBeforeSwitch(apitypes.MoveStep(p.m.Step)):
 		return c.cleanupMove(ctx, p.es, p.m)
 	}
@@ -760,6 +781,9 @@ func (c *Core) forwardMove(ctx context.Context, parts []movePart) (err error) {
 		p := &parts[i]
 		if p.svcs, err = c.loadMoving(ctx, p.es, p.m.ID); err != nil {
 			return err
+		}
+		if p.m.ToEnvironmentID != nil {
+			return c.forwardServices(ctx, *p)
 		}
 	}
 	steps := []struct {
@@ -1021,61 +1045,6 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 	}
 }
 
-// holdPart starts the hold of an environment's requests.
-func (c *Core) holdPart(ctx context.Context, p *movePart) error {
-	m := p.m
-	var err error
-	if p.routed, err = c.routedServices(ctx, p.es); err != nil {
-		return err
-	}
-	p.fresh = map[int64]bool{}
-	for _, s := range p.svcs {
-		if !s.runs() || !p.routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
-			continue
-		}
-		if _, err := c.holdFreshPort(ctx, m.FromServerID, s.ss.svc.ID); err != nil {
-			c.log.Warn("hold a moving service on a fresh port; it waits on its own port once stopped", "move", m.ID, "service", s.ss.svc.ID, "err", err)
-			continue
-		}
-		p.fresh[s.ss.svc.ID] = true
-	}
-	c.hold(p.svcs, true)
-	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
-		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
-	}
-	return c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID})
-}
-
-func (c *Core) stopPart(ctx context.Context, p *movePart) error {
-	for _, stateful := range []bool{false, true} {
-		var wg sync.WaitGroup
-		errs := make([]error, len(p.svcs))
-		for i := range p.svcs {
-			s := &p.svcs[i]
-			if s.stateful() != stateful || !s.runs() {
-				continue
-			}
-			goErr(&wg, c.log, "stopping a moving service", &errs[i], func() error {
-				if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, keepData); err != nil {
-					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(p.m.FromServerID, err))
-				}
-
-				if p.routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !p.fresh[s.ss.svc.ID] {
-					c.holdPort(ctx, p.m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
-				}
-				c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
-				c.setMoveService(ctx, p.es, p.m, s, "stopped", "", s.row.CopiedBytes, "")
-				return nil
-			})
-		}
-		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (c *Core) moveCopy(ctx context.Context, parts []movePart) error {
 	return c.atOnce(ctx, parts, "copying a moving environment", c.copyPart)
 }
@@ -1162,6 +1131,10 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 	rel.HostPort = s.row.HostPort
 	ctr, err := dst.Start(ctx, c.containerSpec(s.ss, rel, cfg))
 	if err != nil {
+		if rel.HostPort != 0 && portInUse(err) {
+			// The next try gets another one.
+			c.takenPort(m.ToServerID, rel.HostPort)
+		}
 		c.setMoveService(ctx, es, m, s, "failed", "", s.row.CopiedBytes, err.Error())
 		return fmt.Errorf("start %s on the target: %w", s.ss.svc.Name, c.nodeErr(m.ToServerID, err))
 	}
@@ -1421,6 +1394,11 @@ func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
 		return err
 	}
 	svcs := p.svcs
+	if m.ToEnvironmentID != nil {
+		if err := c.stopServicesThere(ctx, *p); err != nil {
+			return err
+		}
+	}
 
 	ids := serviceIDs(svcs)
 	own := map[int64]int64{}

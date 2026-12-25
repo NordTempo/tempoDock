@@ -128,6 +128,9 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if err != nil {
 		return apitypes.TraceList{}, err
 	}
+	if err := c.inPlace(ctx, ss.envScope, ss.svc.ID); err != nil {
+		return apitypes.TraceList{}, err
+	}
 	masks, err := c.traceMasks(a, ss, rels, func(id int64) bool { return id == ss.svc.ID })
 	if err != nil {
 		return apitypes.TraceList{}, err
@@ -186,6 +189,15 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	for _, sp := range res.Spans {
 		svcIDs, relIDs = append(svcIDs, sp.Service), append(relIDs, sp.Release)
 	}
+	// Before where their services are, so a release that shows its values is
+	// from there.
+	rels, err := c.releasesByID(ctx, relIDs)
+	if err != nil {
+		return apitypes.Trace{}, err
+	}
+	if err := c.inPlace(ctx, ss.envScope, ss.svc.ID); err != nil {
+		return apitypes.Trace{}, err
+	}
 	names := map[int64]store.ListServiceNamesByIDsRow{}
 	rows, err := c.store.ListServiceNamesByIDs(ctx, uniq(svcIDs))
 	if err != nil {
@@ -193,10 +205,6 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	}
 	for _, r := range rows {
 		names[r.ID] = r
-	}
-	rels, err := c.releasesByID(ctx, relIDs)
-	if err != nil {
-		return apitypes.Trace{}, err
 	}
 	masks, err := c.traceMasks(a, ss, rels, func(id int64) bool {
 		n, ok := names[id]
@@ -341,7 +349,7 @@ func (c *Core) traceMasks(a Actor, ss svcScope, rels map[int64]store.Release, in
 	reveal := a.revealsIn(ss.envScope)
 	out := make(map[int64]traceMask, len(rels))
 	for id, rel := range rels {
-		if reveal && inEnv(rel.ServiceID) {
+		if reveal && inEnv(rel.ServiceID) && !rel.ValuesElsewhere {
 			out[id] = traceMask{}
 			continue
 		}

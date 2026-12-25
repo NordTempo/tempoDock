@@ -28,6 +28,7 @@ var valueReaders = map[string]string{
 	"Core.rewriteVariables":  "changes which service references name; returns an error only",
 	"Core.rollbackVariables": "points the references a rollback restores at what their services are called now; returns them sealed again",
 	"Core.byName":            "reads which values name a service's address; returns the names of services and variables",
+	"Core.refersTo":          "reads whether a value refers to a service that moves; returns that service's name",
 	"Core.variablesUsing":    "reads which variables reference a connection to a shared database; returns their keys",
 	"Core.byAddress":         "reads which values name a database's address; returns the names of services and variables",
 	"Core.findLinks":         "reads which services' names, domains and references are in values; returns the names of services and variables",
@@ -37,6 +38,8 @@ var valueReaders = map[string]string{
 	"Core.clonedValue":       "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",
 	"Core.reachShared":       "reads which variables a clone leaves out because they reach a shared database; answers with their names",
 	"Core.rewriteReferences": "rewrites references from one service or connection to another; returns the keys the other lacks",
+	"Core.planBreaks":        "reads which services and shared databases values name; returns the names of services and variables",
+	"Core.carryOver":         "seals a service's own values again for the environment it moves to; returns an error only",
 	"Core.ExportProject":     "writes values that are nothing but references, and the keys of the rest",
 	".loadLiveEnv":           "loads live values to plan a project file against; planVars hides them from who may not reveal (blind)",
 }

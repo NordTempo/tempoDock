@@ -1381,6 +1381,9 @@ const (
 	// EventEnvironmentMove: an environment move went a step further, or
 	// ended (ADR 0053). Move is the move.
 	EventEnvironmentMove EventType = "environment_move"
+	// EventServiceMove: a move of services into the environment or out of it
+	// went a step further, or ended. It carries nothing: read the move.
+	EventServiceMove EventType = "service_move"
 	// EventServerDrain: a server drain went an environment further, or
 	// ended (ADR 0063). Drain is the drain. Operators only.
 	EventServerDrain EventType = "server_drain"
@@ -1409,7 +1412,7 @@ const (
 // Event is a live update. Exactly one payload field is set, matching Type;
 // a release's also has RollbackTo, its service's as on the overview.
 type Event struct {
-	Type           EventType           `json:"type" enum:"release,release_event,build_log,service_status,domain,audit,drift,lagged,usage,traffic,server,alert,update,project_renamed,disk,analytics,environment_lock,access_request,run,uptime,job,environment_move,server_drain,cloudflare_redirect,sleep,scan,email,git,deploy_queue,server_link"`
+	Type           EventType           `json:"type" enum:"release,release_event,build_log,service_status,domain,audit,drift,lagged,usage,traffic,server,alert,update,project_renamed,disk,analytics,environment_lock,access_request,run,uptime,job,environment_move,server_drain,cloudflare_redirect,sleep,scan,email,git,deploy_queue,server_link,service_move"`
 	Time           time.Time           `json:"time"`
 	ProjectRenamed *ProjectRenamed     `json:"project_renamed,omitempty"`
 	Project        string              `json:"project,omitempty"`

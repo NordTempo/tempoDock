@@ -1311,6 +1311,25 @@ func (c *Core) nameFree(ctx context.Context, q *store.Queries, envID int64, name
 	return cmp.Or(notAConnection(conns, name), c.notAnswered(ctx, q, envID, 0, name))
 }
 
+// keepsName reports whether svc may answer to a name it had before: one of
+// its environment when it had that last, and one it brought from another
+// project until it stops answering to it, or another service does. last is
+// the environment's lastCalled.
+func (c *Core) keepsName(ctx context.Context, q *store.Queries, svc store.Service, last map[string]int64, name string) (bool, error) {
+	if id, ok := last[name]; ok {
+		return id == svc.ID, nil
+	}
+	now, _, err := c.answersTo(ctx, q, svc.ID, name)
+	if err != nil || !now {
+		return false, err
+	}
+	err = c.notAnswered(ctx, q, svc.EnvironmentID, svc.ID, name)
+	if CodeOf(err) == apitypes.CodeConflict {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func notAConnection(conns []store.ListEnvironmentConnectionsRow, service string) error {
 	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return shareddb.Named(c.DatabaseConnection, service) }) {
 		return conflict("%s is the name of a connection to a shared database here; pick another", service)
@@ -1400,4 +1419,45 @@ func (c *Core) readyAgain(ctx context.Context, s movingService, src node.Runtime
 	if err != nil {
 		c.log.Warn("a shared database that was started again isn't ready", "database", s.ss.String(), "err", err)
 	}
+}
+
+// nameHolder is who has a name, and since when. service is 0 for a
+// connection to a shared database.
+type nameHolder struct {
+	service int64
+	since   time.Time
+}
+
+// nameHolders maps the names in an environment to who has them. places are
+// the names its services had before, oldest first.
+func nameHolders(ctx context.Context, q *store.Queries, envID int64, places []store.ServicePlace) (map[string]nameHolder, error) {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := q.ListEnvironmentConnections(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	renamed := map[int64]time.Time{}
+	for _, p := range places {
+		renamed[p.ServiceID] = p.LeftAt
+	}
+	holders := map[string]nameHolder{}
+	for _, s := range svcs {
+		since := s.CreatedAt
+		if at, ok := renamed[s.ID]; ok {
+			since = at
+		}
+		holders[s.Name] = nameHolder{service: s.ID, since: since}
+	}
+	for _, conn := range conns {
+		d := conn.DatabaseConnection
+		for _, name := range []string{d.Name, d.Host} {
+			if _, ok := holders[name]; !ok {
+				holders[name] = nameHolder{since: d.CreatedAt}
+			}
+		}
+	}
+	return holders, nil
 }

@@ -436,11 +436,9 @@ func (c *Core) addOutgoing(ctx context.Context, tr *trafficState, s *serverSampl
 }
 
 func (c *Core) outgoingMasks(ctx context.Context, a Actor, ss svcScope) (path, host func(string) string, err error) {
-	if a.revealsIn(ss.envScope) {
-		return nil, nil, nil
-	}
-	values, err := c.keptValues(ctx, ss.svc.ID, now())
-	if err != nil {
+	reveals := a.revealsIn(ss.envScope)
+	values, err := c.keptValues(ctx, ss.svc.ID, now(), reveals)
+	if err != nil || reveals && len(values) == 0 {
 		return nil, nil, err
 	}
 	red := redact.New(values)
@@ -455,7 +453,7 @@ func (h outgoingHost) Sender(ctx context.Context, service int64) (outgoing.Sende
 	} else if err != nil {
 		return outgoing.Sender{}, false, err
 	}
-	values, err := h.c.keptValues(ctx, service, now())
+	values, err := h.c.keptValues(ctx, service, now(), false)
 	if err != nil {
 		return outgoing.Sender{}, false, err
 	}

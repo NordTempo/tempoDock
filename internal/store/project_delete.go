@@ -13,7 +13,7 @@ var deleteSets = []string{
 	"{services}", `(SELECT id FROM services WHERE environment_id IN {envs})`,
 	"{releases}", `(SELECT id FROM releases WHERE service_id IN {services})`,
 	"{sites}", `(SELECT id FROM sites WHERE environment_id IN {envs})`,
-	"{moves}", `(SELECT id FROM environment_moves WHERE environment_id IN {envs})`,
+	"{moves}", `(SELECT id FROM environment_moves WHERE environment_id IN {envs} OR to_environment_id IN {envs})`,
 }
 
 // projectDeletes deletes every row of a project (ADR 0078) or of some of
@@ -50,7 +50,7 @@ var projectDeletes = []rowDelete{
 	// gave there is gone with it.
 	{"grants", `environment_id IN {envs}`, `project_id = +?1`},
 	{"data_policy_rules", `environment_id IN {envs}`, `project_id = +?1`},
-	{"preview_data", `preview_id IN (SELECT id FROM previews WHERE environment_id IN {envs})`, `preview_id IN (SELECT id FROM previews WHERE project_id = +?1)`},
+	{"preview_data", `from_service_id IN {services} OR preview_id IN (SELECT id FROM previews WHERE environment_id IN {envs})`, `preview_id IN (SELECT id FROM previews WHERE project_id = +?1)`},
 	{"previews", `environment_id IN {envs}`, `project_id = +?1`},
 	{"service_previews", `service_id IN {services}`, ``},
 	{"environment_previews", `environment_id IN {envs}`, ``},
@@ -63,8 +63,8 @@ var projectDeletes = []rowDelete{
 	{"service_jobs", `service_id IN {services}`, ``},
 	{"server_drain_items", `environment_id IN {envs} OR move_id IN {moves}`, ``},
 	{"server_forwards", `service_id IN {services}`, ``},
-	{"environment_move_services", `service_id IN {services} OR move_id IN {moves}`, ``},
-	{"environment_moves", `environment_id IN {envs}`, ``},
+	{"environment_move_services", `service_id IN {services} OR new_release_id IN {releases} OR move_id IN {moves}`, ``},
+	{"environment_moves", `environment_id IN {envs} OR to_environment_id IN {envs}`, ``},
 	{"backup_schedules", `service_id IN {services}`, ``},
 	{"pitr", `service_id IN {services}`, ``},
 	{"backup_checks", `service_id IN {services}`, ``},

@@ -511,7 +511,7 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 			return c, "", refuse(apitypes.CodeConflict, "%s moved to another server meanwhile; connect again", e)
 		}
 		if _, err := q.GetOpenEnvironmentMove(ctx, e.Env.ID); err == nil {
-			return c, "", refuse(apitypes.CodeConflict, "%s is moving to another server; connect once the move ends", e)
+			return c, "", refuse(apitypes.CodeConflict, "%s is moving, or services move out of it or into it; connect once the move ends", e)
 		} else if !store.IsNotFound(err) {
 			return c, "", err
 		}

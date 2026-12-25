@@ -104,7 +104,7 @@ func (s *Service) RemoveOld(ctx context.Context, ss scope.Service) {
 	seen := map[removal]bool{}
 	var todo []removal
 	add := func(server int64, ref string) {
-		if rm := (removal{server, ref}); s.Own(ss.Project.ID, ref) && !keptRef[ref] && !seen[rm] {
+		if rm := (removal{server, ref}); s.Own(ctx, ss.Project.ID, ref) && !keptRef[ref] && !seen[rm] {
 			seen[rm] = true
 			todo = append(todo, rm)
 		}

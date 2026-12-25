@@ -33,4 +33,7 @@ type EnvironmentOverview struct {
 	Services       []ServiceOverview `json:"services"`
 	// Databases are the shared databases it is connected to.
 	Databases []ConnectedDatabase `json:"databases"`
+	// ServiceMove is the latest move of services out of it or into it,
+	// while it runs and for an hour after.
+	ServiceMove *ServiceMove `json:"service_move,omitempty"`
 }

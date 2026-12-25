@@ -307,6 +307,10 @@ const jobProtocol = 2
 // without downtime needs of both servers (ADR 0063).
 const MoveSyncProtocol = 21
 
+// ServiceMoveProtocol is the first protocol whose nodes give a service its
+// volumes after it moved to another project.
+const ServiceMoveProtocol = 51
+
 // SnapshotProtocol is the first protocol whose nodes pause containers
 // while a job runs (JobSpec.Pause), as snapshots need (ADR 0047).
 const SnapshotProtocol = 15

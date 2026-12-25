@@ -34,26 +34,36 @@ func (c *Core) listServiceAudit(ctx context.Context, a Actor, f AuditFilter) ([]
 	if err != nil {
 		return nil, err
 	}
-	var rows []store.AuditEvent
+	out := []apitypes.AuditEvent{}
 	for _, t := range times {
-		params.ProjectID, params.EnvironmentID, params.Service, params.Since, params.Until = &t.projectID, &t.envID, "/"+t.name, t.since, t.until
+		params.ProjectID, params.EnvironmentID, params.Service, params.Since, params.Until = &t.es.project.ID, &t.es.env.ID, "/"+t.name, t.since, t.until
 		got, err := c.store.ListAuditEventsByTarget(ctx, params)
 		if err != nil {
 			return nil, err
 		}
-		if rows = append(rows, got...); len(rows) >= limit {
-			rows = rows[:limit]
+		for _, r := range got {
+			e := apitypes.AuditEvent{
+				ID: r.ID, Actor: r.Actor, ActorKind: r.ActorKind, Action: r.Action, Project: t.es.project.Name,
+				Environment: t.es.env.Name, Target: r.Target, Summary: r.Summary, DetailID: r.DetailID, CreatedAt: r.CreatedAt,
+			}
+			if !a.canSee(t.es.project.OrgID, t.es.project.ID, t.es.env.ID) {
+				e.Project, e.Environment = "", ""
+				place := strings.TrimSuffix(r.Target, "/"+t.name)
+				e.Target, e.Summary = t.name, withoutPlace(strings.ReplaceAll(r.Summary, place, "another project"), t.es)
+			}
+			out = append(out, e)
+		}
+		if len(out) >= limit {
+			out = out[:limit]
 			break
 		}
 	}
-	out := make([]apitypes.AuditEvent, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, apitypes.AuditEvent{
-			ID: r.ID, Actor: r.Actor, ActorKind: r.ActorKind, Action: r.Action, Project: es.project.Name,
-			Environment: es.env.Name, Target: r.Target, Summary: r.Summary, DetailID: r.DetailID, CreatedAt: r.CreatedAt,
-		})
-	}
 	return out, nil
+}
+
+// withoutPlace is text for people who may not see es: without its name.
+func withoutPlace(text string, es envScope) string {
+	return strings.ReplaceAll(text, es.String(), "another project")
 }
 
 // prefixRange is the range [from, to) of the actions that start with

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/links"
@@ -167,9 +169,10 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 		return apitypes.ChangeResult{}, invalid("nothing to set or unset")
 	}
 	var serviceID *int64
+	var ss svcScope
 	target := es.String()
 	if req.Service != "" {
-		ss, err := c.loadService(ctx, a.OrgID, ServiceRef{ref.Project, ref.Environment, req.Service})
+		ss, err = c.loadService(ctx, a.OrgID, ServiceRef{ref.Project, ref.Environment, req.Service})
 		if err != nil {
 			return apitypes.ChangeResult{}, err
 		}
@@ -188,6 +191,12 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 
 	blind := !a.revealsIn(es)
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		if serviceID != nil {
+			svc, err := q.GetService(ctx, *serviceID)
+			if err := cmp.Or(err, stillIn(ss, svc)); err != nil {
+				return err
+			}
+		}
 		for k, v := range req.Set {
 			if err := c.orgRefsAllowed(ctx, q, a, es.env.ID, serviceID, k, v); err != nil {
 				return err
@@ -449,4 +458,38 @@ func (r *resolver) value(scope, key string) (string, error) {
 	}
 	r.done[id] = out
 	return out, nil
+}
+
+// calledLater is val, which a variable of an environment had at a time, with
+// the references in it pointing at what the services it names are called now.
+// gone reports that one of those left the environment.
+func calledLater(envID int64, places []store.ServicePlace, svcs []store.Service, at time.Time, val string) (now string, gone bool) {
+	now = links.Reference.ReplaceAllStringFunc(val, func(ref string) string {
+		name := links.Reference.FindStringSubmatch(ref)[1]
+		for _, p := range places {
+			if p.EnvironmentID == nil || *p.EnvironmentID != envID || p.Name != name || at.Before(p.Since) || !at.Before(p.LeftAt) {
+				continue
+			}
+			if i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID }); i >= 0 {
+				return links.Repoint(ref, name, svcs[i].Name)
+			}
+			gone = true
+		}
+		return ref
+	})
+	return now, gone
+}
+
+// calledThen is the service of an environment that had name at a time.
+func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time.Time) (store.Service, error) {
+	places, err := c.store.ListEnvironmentPlaces(ctx, &envID)
+	if err != nil {
+		return store.Service{}, err
+	}
+	for _, p := range places {
+		if p.EnvironmentID != nil && *p.EnvironmentID == envID && p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
+			return c.store.GetService(ctx, p.ServiceID)
+		}
+	}
+	return c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: envID, Name: name})
 }

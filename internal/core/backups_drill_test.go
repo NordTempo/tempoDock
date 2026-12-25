@@ -211,7 +211,7 @@ func TestDrillKeepsAServiceThatTookTheName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, err := drills.Latest(h.ctx, ss.public()); err != nil || d.Status != apitypes.BackupFailed || !strings.Contains(d.Error, "renamed to keep") {
+	if d, err := drills.Latest(h.ctx, ss.public()); err != nil || d.Status != apitypes.BackupFailed || !strings.Contains(d.Error, "called keep now") {
 		t.Errorf("drill = %+v, %v", d, err)
 	}
 	for _, ref := range []ServiceRef{kept, taker} {

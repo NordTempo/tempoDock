@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -58,7 +59,7 @@ func statusHostname(slug, key, base string) string {
 	case key == "":
 		return "status-" + slug + "." + base
 	}
-	return hostLabel("status-"+slug, key) + "." + base
+	return publicdomain.Label("status-"+slug, key) + "." + base
 }
 
 func (c *Core) statusPageHost(host string) (statusHost, bool) {
@@ -266,10 +267,10 @@ func (c *Core) newStatusKey(ctx context.Context, page int64, slug, keep string) 
 	if err != nil {
 		return "", err
 	}
-	for i := range hostKeyTries {
+	for i := range publicdomain.RandomTries {
 		key := keep
 		if i > 0 || key == "" {
-			key = newHostKey()
+			key = publicdomain.NewRandom()
 		}
 		host := statusHostname(slug, key, base)
 		if host == "" {
@@ -284,7 +285,7 @@ func (c *Core) newStatusKey(ctx context.Context, page int64, slug, keep string) 
 			return key, nil
 		}
 	}
-	return "", conflict("no free status page address after %d tries; try again", hostKeyTries)
+	return "", conflict("no free status page address after %d tries; try again", publicdomain.RandomTries)
 }
 
 func takeStatusSlug(ctx context.Context, q *store.Queries, org int64, slug string) error {

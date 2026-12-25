@@ -33,9 +33,10 @@ internal/core/diagnos*              release/diagnose
 # Several servers
 internal/node/remote/*              features/move features/nodedown run/daemon
 internal/core/nodes.go              features/nodedown features/stopnode
-internal/core/forwards.go           features/move features/paths drain/node2
+internal/core/forwards.go           features/move features/servicemove features/paths drain/node2
 internal/core/domain_paths.go       features/paths
-internal/core/env_move.go           features/move drain/node2
+internal/core/service_move.go       features/servicemove
+internal/core/env_move.go           features/move features/servicemove drain/node2
 internal/core/server_drains.go      drain/node2
 internal/volsync/*                  features/move drain/node2
 cmd/dock-sync/*                     features/move drain/node2

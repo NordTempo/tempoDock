@@ -1,0 +1,4 @@
+#!/bin/sh
+# Writes a row to table t (n serial) and answers with its n.
+printf 'Content-Type: text/plain\r\n\r\n'
+psql "$DATABASE_URL" -qtAc 'insert into t default values returning n' 2>&1

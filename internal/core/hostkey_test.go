@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 )
 
 // Random parts are DNS-safe, spread over the whole alphabet at every
@@ -19,14 +20,14 @@ func TestHostKeysHaveNoPattern(t *testing.T) {
 	const n = 20000
 	seen := make(map[string]bool, n)
 	repeats := 0
-	var at [hostKeyLen]map[rune]int
+	var at [publicdomain.RandomLen]map[rune]int
 	for i := range at {
 		at[i] = map[rune]int{}
 	}
 	for range n {
-		k := newHostKey()
-		if len(k) != hostKeyLen || strings.Trim(k, "abcdefghijklmnopqrstuvwxyz234567") != "" {
-			t.Fatalf("key %q isn't %d base32 characters", k, hostKeyLen)
+		k := publicdomain.NewRandom()
+		if len(k) != publicdomain.RandomLen || strings.Trim(k, "abcdefghijklmnopqrstuvwxyz234567") != "" {
+			t.Fatalf("key %q isn't %d base32 characters", k, publicdomain.RandomLen)
 		}
 		if seen[k] {
 			if repeats++; repeats > 2 {
@@ -61,8 +62,8 @@ func TestHostLabel(t *testing.T) {
 		{strings.Repeat("x", 80), strings.Repeat("x", 55) + "-abcdefg"},
 		{"---", "abcdefg"},
 	} {
-		if got := hostLabel(tc.prefix, "abcdefg"); got != tc.want || len(got) > 63 {
-			t.Errorf("hostLabel(%q) = %q, want %q", tc.prefix, got, tc.want)
+		if got := publicdomain.Label(tc.prefix, "abcdefg"); got != tc.want || len(got) > 63 {
+			t.Errorf("publicdomain.Label(%q) = %q, want %q", tc.prefix, got, tc.want)
 		}
 	}
 }
@@ -82,7 +83,7 @@ func TestGeneratedHostnamesAreUnguessable(t *testing.T) {
 		}
 		host := gen.Domain.Hostname
 		label := strings.TrimSuffix(host, ".apps.test")
-		if seen[host] || len(label) > 63 || !generatedLike(label[:len(label)-hostKeyLen-1], "apps.test").MatchString(host) || !strings.HasPrefix(label, name+"-") {
+		if seen[host] || len(label) > 63 || !generatedLike(label[:len(label)-publicdomain.RandomLen-1], "apps.test").MatchString(host) || !strings.HasPrefix(label, name+"-") {
 			t.Fatalf("generated %q (seen before: %v)", host, seen[host])
 		}
 		seen[host] = true
