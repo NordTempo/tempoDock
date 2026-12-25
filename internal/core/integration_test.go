@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,6 +27,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
+
+// A container without a port is healthy once it stayed up this long; a
+// second proves the same as production's five.
+func init() { healthGrace = time.Second }
 
 // Core against a real Docker Engine. Routing is a no-op (no Caddy needed)
 // and builds are unsupported; image deploys only.
@@ -121,10 +124,6 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 		t.Fatal(err)
 	}
 	rt.Probe, rt.Self = probe, self
-	// A container without a port is healthy once it stayed up this long;
-	// a second proves the same as production's five. Set once: parallel
-	// tests' deploys read it.
-	shortGrace.Do(func() { healthGrace = time.Second })
 	cfg := config.Default()
 	cfg.DataDir = dir
 	// Alerts resolve the moment their condition clears, as in the unit
@@ -342,12 +341,11 @@ func TestIntegrationOwnRemovalsAreNotDrift(t *testing.T) {
 }
 
 // Per-run state of dockerHarness: harnesses counts them (each gets its own
-// /20 of 10.213.0.0/16 and port range), portStart is this run's first port
-// range, and shortGrace shortens healthGrace once.
+// /20 of 10.213.0.0/16 and port range), and portStart is this run's first
+// port range.
 var (
-	harnesses  atomic.Int64
-	portStart  = rand.Int64N(110)
-	shortGrace sync.Once
+	harnesses atomic.Int64
+	portStart = rand.Int64N(110)
 )
 
 // networkPool is the /20 of 10.213.0.0/16 the runtime of harness slot

@@ -74,7 +74,6 @@ func TestFanOutOutlivesAPanic(t *testing.T) {
 // One server that doesn't answer costs fanOut its timeout and holds up no
 // other server's call.
 func TestFanOutIsolatesHungServers(t *testing.T) {
-	t.Parallel()
 	var fast atomic.Int64
 	start := time.Now()
 	fanOut(context.Background(), 3, 100*time.Millisecond, func(ctx context.Context, i int) {

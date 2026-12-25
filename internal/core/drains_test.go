@@ -487,7 +487,6 @@ func readSyslogFrame(t *testing.T, r *bufio.Reader) string {
 // which loses it; a server that is down shows as the drain's error until
 // it is back.
 func TestSyslogDrainRedials(t *testing.T) {
-	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -622,7 +621,6 @@ func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 // once the sink is back, the queued lines go through and the error
 // clears.
 func TestLogDrainRecoversWhenTheSinkComesBack(t *testing.T) {
-	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
