@@ -74,6 +74,11 @@ export default function ComposeImport({
     values: secretValues(secrets, values),
   });
 
+  const runPreview = (files: EnvFiles) => {
+    creating.reset();
+    preview.mutate(request(files));
+  };
+
   const failed = (create.data?.result?.applied ?? []).flatMap((a) =>
     (a.failed ?? []).map((f) => `${a.environment}: ${f}`),
   );
@@ -118,7 +123,7 @@ export default function ComposeImport({
             onAddFile={(path, text) => {
               const files = withEnvFile(envFiles, path, text);
               setEnvFiles(files);
-              preview.mutate(request(files));
+              runPreview(files);
             }}
           />
           <Plan plan={shown.plan} staged={false} />
@@ -139,8 +144,8 @@ export default function ComposeImport({
           </details>
         </div>
       )}
-      <ErrorText error={preview.error ?? creating.error} />
       <DialogFoot
+        note={<ErrorText error={creating.error ?? preview.error} />}
         className="sticky bottom-0 bg-panel"
         cli={
           shown
@@ -169,7 +174,7 @@ export default function ComposeImport({
               )
             }
           >
-            Create project
+            {creating.isPending ? "Creating…" : "Create project"}
           </Button>
         ) : (
           <Button
@@ -178,7 +183,7 @@ export default function ComposeImport({
             title={
               ready ? undefined : "Give the project a name it can have first"
             }
-            onClick={() => preview.mutate(request(envFiles))}
+            onClick={() => runPreview(envFiles)}
           >
             Preview
           </Button>

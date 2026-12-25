@@ -15,6 +15,7 @@
   "css": { "parser": { "tailwindDirectives": true } },
   "plugins": [
     "./lint/no-refetch-interval.grit",
+    "./lint/no-silent-failure.grit",
     "./lint/no-window-timers.grit"
   ],
   "linter": {

@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
-import { useProjects } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { FromTemplate } from "../templates/FromTemplate";
@@ -14,11 +13,11 @@ import {
   Group,
   input,
   invalid,
-  nameProblem,
   toName,
   useValidation,
 } from "./form";
 import { useCreateProject } from "./mutations";
+import { useProjectNameProblem } from "./projectName";
 
 const ComposeImport = lazy(() => import("../apply/ComposeImport"));
 
@@ -37,18 +36,13 @@ const starts = [
  */
 export function NewProject({ onClose }: { onClose: () => void }) {
   const org = useOrg();
-  const projects = useProjects();
   const create = useCreateProject();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [envs, setEnvs] = useState(["production"]);
   const [start, setStart] = useState<(typeof starts)[number][0]>("empty");
   const v = useValidation();
-  const problem = nameProblem(
-    "project",
-    name,
-    projects.map((p) => p.name).filter((n) => n !== create.data?.name),
-  );
+  const problem = useProjectNameProblem(name, create.data?.id);
   const nameError = problem ?? v.required(!name, "Enter a name, like my-app.");
   const cli = `dock project create ${name || "<name>"}${envs.join() === "production" ? "" : envs.map((e) => ` --environment ${e}`).join("")}`;
   const createOnce = async () => {
@@ -129,7 +123,7 @@ export function NewProject({ onClose }: { onClose: () => void }) {
         {fields}
         {start === "empty" ? (
           <Footer
-            submit="Create project"
+            submit={create.isPending ? "Creating…" : "Create project"}
             pending={create.isPending}
             problem={v.problem([!name && "a name"], !!problem)}
             error={create.error}

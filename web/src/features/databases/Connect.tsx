@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
+import { useAction } from "../../data/action";
 import { queries, useProjectTree } from "../../data/queries";
 import type { EnvironmentView, EnvRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
@@ -246,6 +247,13 @@ function ConnectForm({
   onClose: () => void;
 }) {
   const connect = useConnectDatabase();
+  const connecting = useAction(
+    async (request: Parameters<typeof connect.mutateAsync>[0]) => {
+      await connect.mutateAsync(request);
+      onClose();
+    },
+    () => [],
+  );
   const v = useValidation();
   const { project, name: environment } = view.environment;
   const to = { project, environment };
@@ -256,13 +264,13 @@ function ConnectForm({
   const [edited, setEdited] = useState<{ place: string; edits: Edits }>();
   const [open, setOpen] = useState(false);
   const edits = edited?.place === place ? edited.edits : {};
-  const tried = connect.variables;
+  const tried = connecting.variables;
   const failed =
     tried?.database === db.project &&
     tried.project === project &&
     tried.environment === environment;
   const edit = (change: Edits) => {
-    connect.reset();
+    connecting.reset();
     setEdited({ place, edits: { ...edits, ...change } });
   };
 
@@ -299,11 +307,11 @@ function ConnectForm({
     .filter(Boolean)
     .join("");
 
-  const submit = async () => {
+  const submit = () => {
     if (wrong) flushSync(() => setOpen(true));
     if ((!service && !from) || !v.check(!wrong)) return;
     onSubmit?.(to);
-    await connect.mutateAsync({
+    connecting.mutate({
       database: db.project,
       project,
       environment,
@@ -312,7 +320,6 @@ function ConnectForm({
       ...(theirs?.owner && { access }),
       ...(limit && { connection_limit: limit }),
     });
-    onClose();
   };
 
   return (
@@ -321,7 +328,7 @@ function ConnectForm({
       aria-label="Connect"
       onSubmit={(e) => {
         e.preventDefault();
-        submit().catch(() => {});
+        submit();
       }}
     >
       <Fields>
@@ -445,11 +452,11 @@ function ConnectForm({
       </p>
       <Footer
         submit={from ? "Move" : "Connect"}
-        pending={connect.isPending}
+        pending={connecting.isPending}
         disabled={!service && !from}
         reason="Create a service first."
         problem={v.problem([], wrong)}
-        error={(failed && connect.error) || shared.error}
+        error={(failed && connecting.error) || shared.error}
         cli={[
           `dock db connect ${db.project} -p ${project} -e ${environment}${flags}`,
         ]}

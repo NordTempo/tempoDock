@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
+import { useAction } from "../../data/action";
 import { useIsAdmin } from "../../data/queries";
 import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
@@ -93,6 +94,27 @@ export function FromTemplate({
   const use = useUseTemplate();
   const remove = useRemoveTemplate();
   const isAdmin = useIsAdmin();
+  const creating = useAction(
+    async (request: Parameters<typeof use.mutateAsync>[0]) => {
+      await before?.();
+      const res = await use.mutateAsync(request);
+      const failures = res.failed ?? [];
+      if (failures.length > 0) {
+        setFailed({ services: res.services ?? [], failed: failures });
+        return;
+      }
+      await navigate({
+        to: "/$org/$project/$environment/$service",
+        params: {
+          org,
+          ...request.env,
+          service: res.services?.[0] ?? request.template,
+        },
+      });
+      onClose();
+    },
+    () => [],
+  );
   const v = useValidation();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -137,7 +159,7 @@ export function FromTemplate({
     setPicked(next.name);
     setTyped(null);
     setInputs({});
-    use.reset();
+    creating.reset();
   }
 
   if (failed) {
@@ -214,15 +236,14 @@ export function FromTemplate({
     `dock template use ${t?.name ?? "<template>"}${typed && typed !== t?.name ? ` --name ${typed}` : ""}${domain.trim() ? ` --domain ${domain.trim()}` : ""}${sets} -e ${env.environment} -p ${env.project || "<project>"}`,
   ];
 
-  async function submit() {
+  function submit() {
     if (!t || !v.check(!blocked)) return;
-    await before?.();
     const filled = Object.fromEntries(
       (t.inputs ?? [])
         .map((i) => [i.key, value(i.key, i.default).trim()] as const)
         .filter(([, val]) => val !== ""),
     );
-    const res = await use.mutateAsync({
+    creating.mutate({
       env,
       template: t.name,
       name,
@@ -230,16 +251,6 @@ export function FromTemplate({
       inputs: filled,
       detach: true,
     });
-    const failures = res.failed ?? [];
-    if (failures.length > 0) {
-      setFailed({ services: res.services ?? [], failed: failures });
-      return;
-    }
-    await navigate({
-      to: "/$org/$project/$environment/$service",
-      params: { org, ...env, service: res.services?.[0] ?? name },
-    });
-    onClose();
   }
 
   const counts = new Map<string, number>();
@@ -258,7 +269,7 @@ export function FromTemplate({
       aria-label="New service from a template"
       onSubmit={(e) => {
         e.preventDefault();
-        submit().catch(() => {});
+        submit();
       }}
     >
       {head}
@@ -501,13 +512,15 @@ export function FromTemplate({
       </div>
       <Footer
         submit={
-          t && t.services.length > 1
-            ? `Create ${t.services.length} services`
-            : "Create service"
+          creating.isPending
+            ? "Creating…"
+            : t && t.services.length > 1
+              ? `Create ${t.services.length} services`
+              : "Create service"
         }
-        pending={use.isPending}
+        pending={creating.isPending}
         problem={v.problem(need, blocked)}
-        error={use.error}
+        error={creating.error}
         cli={cli}
         onClose={onClose}
       />

@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { components } from "../../api/schema";
+import { useAction } from "../../data/action";
 import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Button, DialogFoot, ErrorText, Menu, menuItem } from "../../ui/kit";
@@ -124,7 +125,20 @@ function PathStep({
   const [other, setOther] = useState("");
   const [otherName, setOtherName] = useState<string | null>(null);
   const otherDir = other.trim().replace(/^\/+|\/+$/g, "");
-  const created = useRef<string[]>([]);
+  // Those a try that failed halfway made: a retry goes on after them.
+  const [created, setCreated] = useState<
+    readonly (Pick & { branch: string; environment: string })[]
+  >([]);
+  const isCreated = (p: Pick, made = created) =>
+    made.some(
+      (c) =>
+        c.name === p.name &&
+        c.dir === p.dir &&
+        c.branch === branch &&
+        c.environment === env.environment,
+    );
+  const takenFor = (dir: string) =>
+    taken.filter((name) => !isCreated({ name, dir }));
 
   const toggle = (dir: string) =>
     setPicks((ps) =>
@@ -135,34 +149,31 @@ function PathStep({
             {
               dir,
               name: suggestName(repo.full_name, dir, [
-                ...taken,
+                ...takenFor(dir),
                 ...ps.map((p) => p.name),
               ]),
             },
           ],
     );
-  const all: Pick[] = useMemo(
-    () =>
-      otherDir && !picks.some((p) => p.dir === otherDir)
-        ? [
-            ...picks,
-            {
-              dir: otherDir,
-              name:
-                otherName ??
-                suggestName(repo.full_name, otherDir, [
-                  ...taken,
-                  ...picks.map((p) => p.name),
-                ]),
-            },
-          ]
-        : picks,
-    [picks, otherDir, otherName, repo.full_name, taken],
-  );
+  const all: Pick[] =
+    otherDir && !picks.some((p) => p.dir === otherDir)
+      ? [
+          ...picks,
+          {
+            dir: otherDir,
+            name:
+              otherName ??
+              suggestName(repo.full_name, otherDir, [
+                ...takenFor(otherDir),
+                ...picks.map((p) => p.name),
+              ]),
+          },
+        ]
+      : picks;
   const problems = all.map(
     (p, i) =>
       nameProblem("service", p.name, [
-        ...taken,
+        ...takenFor(p.dir),
         ...all.filter((_, j) => j !== i).map((q) => q.name),
       ]) ?? (p.name ? undefined : "Enter a name."),
   );
@@ -179,38 +190,45 @@ function PathStep({
       `dock service create ${p.name} --repo ${repo.full_name}${branch !== repo.default_branch ? ` --branch ${branch}` : ""}${p.dir ? ` --dir ${p.dir}` : ""} ${where}`,
   );
 
-  async function submit() {
-    if (blocked) return;
-    for (const p of all) {
-      if (created.current.includes(p.name)) continue;
-      await create.mutateAsync({
-        env,
-        name: p.name,
-        git: { repo: repo.full_name, branch, dir: p.dir },
-      });
-      created.current.push(p.name);
-    }
-    const first = created.current[0];
-    onClose();
-    if (first) {
-      await navigate({
-        to: "/$org/$project/$environment/$service",
-        params: { org, ...env, service: first },
-      });
-    }
-  }
+  const creating = useAction(
+    async () => {
+      const made = [...created];
+      for (const p of all) {
+        if (isCreated(p, made)) continue;
+        await create.mutateAsync({
+          env,
+          name: p.name,
+          git: { repo: repo.full_name, branch, dir: p.dir },
+        });
+        made.push({ ...p, branch, environment: env.environment });
+        setCreated([...made]);
+      }
+      const first = made.find((m) => m.environment === env.environment)?.name;
+      if (first) {
+        await navigate({
+          to: "/$org/$project/$environment/$service",
+          params: { org, ...env, service: first },
+        });
+      }
+      onClose();
+    },
+    () => [],
+  );
+  const submit = () => {
+    if (!blocked && !creating.isPending) creating.mutate();
+  };
 
   return (
     <form
       aria-label="Pick directories"
       onSubmit={(e) => {
         e.preventDefault();
-        submit().catch(() => {});
+        submit();
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          submit().catch(() => {});
+          submit();
         }
       }}
     >
@@ -360,12 +378,12 @@ function PathStep({
           </span>
         </div>
       )}
-      <DialogFoot cli={cli} note={<ErrorText error={create.error} />}>
+      <DialogFoot cli={cli} note={<ErrorText error={creating.error} />}>
         <Button onClick={onBack}>Back</Button>
         <button
           type="submit"
           className="btn pri"
-          disabled={blocked || create.isPending}
+          disabled={blocked || creating.isPending}
         >
           {all.length > 1
             ? `Create ${all.length} and deploy`

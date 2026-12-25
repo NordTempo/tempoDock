@@ -836,6 +836,9 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		case len(check.ResolvedIPs) == 0 && underBase(d.Hostname, ing.baseDomain):
 
 			reason = fmt.Sprintf("%s has no DNS records yet; add the wildcard record %s, which covers every generated domain on this server", d.Hostname, wildcardRecords(ing))
+			if d.Generated && c.hasIdleTunnel(ctx, ss.env.ServerID) {
+				reason = fmt.Sprintf("%s has no DNS records yet; this server has a Cloudflare tunnel it doesn't use: a platform operator can switch it on (`dock server update <server> --tunnel`), and Dock adds the records itself. Or add the wildcard record %s", d.Hostname, wildcardRecords(ing))
+			}
 		case reason == "":
 			reason = fmt.Sprintf("%s resolves to %v; expected %v", d.Hostname, check.ResolvedIPs, check.ExpectedIPs)
 		}

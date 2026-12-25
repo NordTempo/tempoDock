@@ -244,7 +244,8 @@ export const input = "field py-[5px] font-mono";
 /**
  * The form dialogs' footer: the kit's DialogFoot with the CLI commands
  * that do the same on the left and Cancel and the named submit button on
- * the right; the error or why it can't submit yet has the line above.
+ * the right; the error or why it can't submit yet has the line above, and
+ * stays in sight with them in a dialog that scrolls.
  */
 export function Footer({
   submit,
@@ -277,16 +278,18 @@ export function Footer({
   onClose: () => void;
 }) {
   return (
-    <>
+    <div
+      className={`sticky bottom-0 -mx-5 -mb-4 bg-panel px-5 pb-4 ${className}`}
+    >
       {error || problem ? (
-        <p className="mt-3 text-right text-xs text-fail">
+        <p className="py-2 text-right text-xs text-fail">
           {error ? <ErrorText error={error} /> : problem}
         </p>
       ) : (
         disabled &&
-        !pending && <p className="mt-3 text-right text-xs text-mut">{reason}</p>
+        !pending && <p className="py-2 text-right text-xs text-mut">{reason}</p>
       )}
-      <DialogFoot cli={cli} className={`sticky bottom-0 bg-panel ${className}`}>
+      <DialogFoot cli={cli} className="">
         <Button onClick={onClose}>Cancel</Button>
         {alt}
         <button
@@ -297,6 +300,6 @@ export function Footer({
           {submit} <kbd>↵</kbd>
         </button>
       </DialogFoot>
-    </>
+    </div>
   );
 }

@@ -483,7 +483,8 @@ func TestCloudflareDirectServerTunnel(t *testing.T) {
 // generated hostname it had and a new one get records to the tunnel and
 // are served to it only, and a domain whose DNS Dock doesn't manage stays
 // on its public IP too. It needs the tunnel first, a base domain its
-// records can be in, and goes back.
+// records can be in, and goes back. Until it is switched, a generated
+// hostname without DNS says the tunnel is there.
 func TestServerThroughTunnel(t *testing.T) {
 	p, _ := cfPool(t, "tempo.run")
 	local, err := p.store.GetLocalServer(p.ctx)
@@ -512,6 +513,18 @@ func TestServerThroughTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return p.c.managedTunnel(local.ID) != "" })
+	p.rt.SetDomainCheck(func(string) node.DomainCheck { return node.DomainCheck{Error: "no DNS records"} })
+	generated, err := p.c.store.GetDomainByHostname(p.ctx, before.Domain.Hostname)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.c.checkDomain(p.ctx, generated, new(time.Time))
+	if ds, err := p.c.ListDomains(p.ctx, testSystem, api); err != nil || !slices.ContainsFunc(ds, func(d apitypes.Domain) bool {
+		return d.Hostname == before.Domain.Hostname && strings.Contains(d.StatusReason, "dock server update <server> --tunnel")
+	}) {
+		t.Fatalf("a generated domain beside an idle tunnel: %v %+v", err, ds)
+	}
+	p.rt.SetDomainCheck(nil)
 
 	sv, err := p.c.UpdateServer(p.ctx, testSystem, cp, apitypes.UpdateServerRequest{Tunnel: &tunnel})
 	if err != nil {
