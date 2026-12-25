@@ -368,7 +368,15 @@ func usualRate(week int64, firstSeen, t time.Time) float64 {
 // least spikeMin errors and spikeTimes its usual rate. The spike began
 // at the first hour of that run.
 func errorSpike(trend []int64, week int64, firstSeen, t time.Time) *apitypes.ErrorSpike {
-	if t.Sub(firstSeen) < NewFor || len(trend) < 2 {
+	if t.Sub(firstSeen) < NewFor {
+		return nil
+	}
+	return spikeIn(trend, week, firstSeen, t)
+}
+
+// spikeIn is errorSpike whatever the issue's age.
+func spikeIn(trend []int64, week int64, firstSeen, t time.Time) *apitypes.ErrorSpike {
+	if len(trend) < 2 {
 		return nil
 	}
 	usual := usualRate(week, firstSeen, t)

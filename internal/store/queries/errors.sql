@@ -178,7 +178,7 @@ WHERE id = +? AND resolved_at IS NULL;
 UPDATE error_issues SET ignored_at = sqlc.arg(at), ignored_by = sqlc.arg(by),
                         ignored_until = sqlc.arg(until), ignored_until_count = sqlc.arg(until_count),
                         ignored_until_spike = sqlc.arg(until_spike),
-                        resolved_by = CASE WHEN resolved_at IS NULL THEN sqlc.arg(by) ELSE resolved_by END,
+                        resolved_by = CASE WHEN resolved_at IS NULL OR resolved_by = '' THEN sqlc.arg(by) ELSE resolved_by END,
                         resolved_at = coalesce(resolved_at, sqlc.arg(at))
 WHERE id = +sqlc.arg(id) AND (ignored_at IS NULL OR ignored_until IS NOT sqlc.arg(until)
                               OR ignored_until_count != sqlc.arg(until_count) OR ignored_until_spike != sqlc.arg(until_spike));
@@ -216,8 +216,9 @@ DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +sqlc.arg
 DELETE FROM error_counts WHERE hour < +?;
 
 -- name: CountReleaseNewErrors :one
--- The issues first seen in a release of a service.
-SELECT count(*) FROM error_issues WHERE service_id = +? AND first_release = +?;
+-- The issues first seen in a release of a service, without those Dock
+-- itself ignores (errorissues' byDock).
+SELECT count(*) FROM error_issues WHERE service_id = +? AND first_release = +? AND ignored_by != 'Dock';
 
 -- name: ListFollowContainers :many
 -- The active release of each service on a server that has a container,

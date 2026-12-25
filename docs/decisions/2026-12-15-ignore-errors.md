@@ -1,6 +1,6 @@
 # Ignore errors
 
-Status: accepted (decided by the agent, asked for by Saile)
+Status: accepted (decided by the agent, asked for by Saile); amended by [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) (a short built-in list)
 
 ## Context
 

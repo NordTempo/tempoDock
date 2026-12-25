@@ -16,6 +16,10 @@
 // health probe getting a 404, and what it wrote while Dock stopped it.
 // Its log errors wait in the sink while it deploys.
 //
+// What errparse knows to be no error at all (a bot's request) never gets
+// here. An error it knows to happen now and then (Error.Expected) opens
+// an issue that is ignored until it spikes, by Dock.
+//
 // Each source adds to the sink in memory without blocking. On the
 // statistics tick (Tick) the sink's issues are written in one
 // transaction: a new fingerprint opens an issue, a known one counts again

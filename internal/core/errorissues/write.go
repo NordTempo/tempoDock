@@ -15,6 +15,9 @@ import (
 const (
 	maxNewIssues     = 10
 	maxServiceIssues = 1000
+
+	// byDock is who ignored an issue Dock hid itself.
+	byDock = "Dock"
 )
 
 type issueEvent struct {
@@ -107,7 +110,11 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 				if err != nil {
 					return err
 				}
-				if p.Source != apitypes.ErrorFromFrontend {
+				if p.Expected {
+					if err := hideExpected(ctx, q, &cur, now); err != nil {
+						return err
+					}
+				} else if p.Source != apitypes.ErrorFromFrontend {
 					events = append(events, issueEvent{issue: cur, target: *t})
 				}
 			case err != nil:
@@ -124,12 +131,13 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 					}
 				}
 				ignored := cur.IgnoredAt != nil && !ignoreEnds(cur.IgnoredUntil, cur.IgnoredUntilCount, upd.Count, now)
-				regressed := cur.ResolvedAt != nil && !ignored
+				hide := p.Expected && cur.IgnoredAt == nil && cur.ResolvedAt != nil && cur.ResolvedBy == ""
+				regressed := cur.ResolvedAt != nil && !ignored && !hide
 				if regressed {
 					at := now.UTC()
 					upd.RegressedAt = &at
 				}
-				if ignored {
+				if ignored || hide {
 					upd.ResolvedAt, upd.ResolvedBy = cur.ResolvedAt, cur.ResolvedBy
 				}
 				if cur.IgnoredAt != nil && !ignored {
@@ -141,6 +149,11 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 					return err
 				}
 				cur.Count = upd.Count
+				if hide {
+					if err := hideExpected(ctx, q, &cur, now); err != nil {
+						return err
+					}
+				}
 				if regressed {
 					ev := issueEvent{target: *t, kind: issueRegressed, wasIgnored: cur.IgnoredAt != nil}
 					cur.ResolvedAt, cur.ResolvedBy, cur.RegressedAt, cur.LastRelease = nil, "", upd.RegressedAt, upd.LastRelease
@@ -169,6 +182,23 @@ func (s *Service) write(ctx context.Context, batch map[key]*Error, now time.Time
 		}
 	}
 	return events, err
+}
+
+// hideExpected ignores issue i until it spikes, as Dock: an expected
+// error's issue from its first error on, and again when it is seen after
+// it resolved by itself. One a person resolved or stopped ignoring opens
+// as any other, until it resolves by itself.
+func hideExpected(ctx context.Context, q *store.Queries, i *store.ErrorIssue, now time.Time) error {
+	at := now.UTC()
+	if _, err := q.IgnoreErrorIssue(ctx, store.IgnoreErrorIssueParams{At: &at, By: byDock, UntilSpike: true, ID: i.ID}); err != nil {
+		return err
+	}
+	if i.ResolvedAt == nil {
+		i.ResolvedAt = &at
+	}
+	i.ResolvedBy = byDock
+	i.IgnoredAt, i.IgnoredBy, i.IgnoredUntilSpike = &at, byDock, true
+	return nil
 }
 
 // busyIssues adds to events the ongoing issues that had spikeMin errors

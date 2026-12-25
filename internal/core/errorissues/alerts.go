@@ -39,13 +39,14 @@ func (s *Service) issueAlert(ctx context.Context, ev issueEvent, now time.Time) 
 // it is open already or its service has as many error alerts open as it
 // may: endSpikeAlerts resolves it when the spike ends. An issue ignored
 // until it spikes comes back first, if the spike began after it was
-// ignored.
+// ignored; one Dock hid itself, whenever it spikes. It does so without an
+// alert too.
 func (s *Service) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) {
 	sig := issueSignal(ev, "spike")
-	if _, open := s.d.Alerts.Open(sig.Key); open || s.serviceAlertsFull(ev.issue.ServiceID) {
+	if _, open := s.d.Alerts.Open(sig.Key); open || ev.issue.IgnoredAt == nil && s.serviceAlertsFull(ev.issue.ServiceID) {
 		return
 	}
-	spike, err := s.issueSpike(ctx, ev.issue, now)
+	spike, err := s.issueSpike(ctx, ev.issue, ev.issue.IgnoredBy == byDock, now)
 	if err != nil || spike == nil {
 		if err != nil {
 			s.d.Log.Warn("errors: read an issue's counts", "issue", ev.issue.ID, "err", err)
@@ -53,7 +54,7 @@ func (s *Service) spikeAlert(ctx context.Context, ev issueEvent, now time.Time) 
 		return
 	}
 	if ev.issue.IgnoredAt != nil {
-		if !spike.Since.After(*ev.issue.IgnoredAt) {
+		if ev.issue.IgnoredBy != byDock && !spike.Since.After(*ev.issue.IgnoredAt) {
 			return
 		}
 		if err := s.d.Store.ReopenErrorIssue(ctx, ev.issue.ID); err != nil {
@@ -88,8 +89,8 @@ func (s *Service) endSpikeAlerts(ctx context.Context, now time.Time) {
 		r, err := s.d.Store.GetErrorIssue(ctx, issue)
 		var spike *apitypes.ErrorSpike
 		switch {
-		case err == nil && issueState(r.ErrorIssue, now) == apitypes.ErrorOngoing:
-			if spike, err = s.issueSpike(ctx, r.ErrorIssue, now); err != nil {
+		case err == nil && spikesAsOpen(issueState(r.ErrorIssue, now)):
+			if spike, err = s.issueSpike(ctx, r.ErrorIssue, true, now); err != nil {
 				s.d.Log.Warn("errors: read an issue's counts", "issue", issue, "err", err)
 				checked = false
 				continue
@@ -108,9 +109,16 @@ func (s *Service) endSpikeAlerts(ctx context.Context, now time.Time) {
 	}
 }
 
+// spikesAsOpen says whether an issue in state st keeps its spike alert: a
+// new one has it when Dock had hidden it.
+func spikesAsOpen(st apitypes.ErrorState) bool {
+	return st == apitypes.ErrorOngoing || st == apitypes.ErrorNew
+}
+
 // issueSpike is issue i's spike at t from its kept hourly counts, nil when
-// it doesn't spike.
-func (s *Service) issueSpike(ctx context.Context, i store.ErrorIssue, t time.Time) (*apitypes.ErrorSpike, error) {
+// it doesn't spike. With young it may from its first hour, like one Dock
+// hid itself: nobody was told it is new.
+func (s *Service) issueSpike(ctx context.Context, i store.ErrorIssue, young bool, t time.Time) (*apitypes.ErrorSpike, error) {
 	from, before := UsualWindow(t)
 	counts, err := s.d.Store.ListErrorIssueCounts(ctx, store.ListErrorIssueCountsParams{IssueID: i.ID, Hour: from})
 	if err != nil {
@@ -124,6 +132,9 @@ func (s *Service) issueSpike(ctx context.Context, i store.ErrorIssue, t time.Tim
 			week += n.Count
 		}
 		addTrend(trend, since, n.Hour, n.Count)
+	}
+	if young {
+		return spikeIn(trend, week, i.FirstSeen, t), nil
 	}
 	return errorSpike(trend, week, i.FirstSeen, t), nil
 }

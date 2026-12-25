@@ -165,8 +165,10 @@ func plainMessage(s string) string {
 // Normalize makes a message or frame alike across occurrences: numbers
 // become 0, hex IDs (0x..., or 6+ hex digits with a digit among them)
 // <hex>, UUIDs <uuid>, quoted values <str>, and whitespace one space.
-// IP addresses and ports become 0.0.0.0:0 by the number rule. The result
-// is at most maxNormalized bytes.
+// IP addresses and ports become 0.0.0.0:0 by the number rule. The quoted
+// name of a column or table that Postgres or MySQL says is missing stays
+// as written: another one missing is another error. The result is at most
+// maxNormalized bytes.
 func Normalize(s string) string {
 	b := make([]byte, 0, min(len(s), maxNormalized))
 	space := false
@@ -192,6 +194,11 @@ func Normalize(s string) string {
 				i++
 				continue
 			}
+			if missingName(s, i) {
+				b = append(b, s[i:i+end+2]...)
+				i += end + 2
+				continue
+			}
 			b = append(b, "<str>"...)
 			i += end + 2
 		case isWord(c):
@@ -207,6 +214,19 @@ func Normalize(s string) string {
 		}
 	}
 	return string(b[:min(len(b), maxNormalized)])
+}
+
+func missingName(s string, i int) bool {
+	before := strings.TrimRight(s[:i], " ")
+	n := len(before)
+	for n > 0 && isWord(before[n-1]) {
+		n--
+	}
+	switch strings.ToLower(before[n:]) {
+	case "column", "relation", "table":
+		return strings.Contains(s, " does not exist") || strings.Contains(s, " doesn't exist") || strings.HasPrefix(before[:n], "Unknown ") || strings.Contains(before[:n], " Unknown ")
+	}
+	return false
 }
 
 func appendToken(b []byte, w string) []byte {

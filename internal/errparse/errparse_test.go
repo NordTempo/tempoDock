@@ -1,6 +1,7 @@
 package errparse
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -296,6 +297,187 @@ func TestNotErrors(t *testing.T) {
 	}
 	if ev := one(t, `2026-11-16 12:00:00.123 UTC [34] FATAL:  password authentication failed for user "app"`); !strings.Contains(ev.Title, "password authentication failed") {
 		t.Fatalf("a real FATAL: %+v", ev)
+	}
+}
+
+// What bots send Next.js is no error, a Server Action of another build is
+// an expected one, and an app's errors in like words stay errors.
+func TestNextServerActions(t *testing.T) {
+	const badID = "Error: The Server Reference ID did not match the expected format. Received "
+	logged := func(first string) []string {
+		return []string{
+			first,
+			"Read more: https://nextjs.org/docs/messages/failed-to-find-server-action",
+			"    at Object.get (.next/server/chunks/ssr/[root-of-the-server]__1a2b3c._.js:11:2753)",
+			"    at async m (.next/server/chunks/ssr/node_modules_next_dist_4d5e._.js:1:11832)",
+		}
+	}
+	for _, first := range []string{badID + `"x".`, badID + `"0".`, badID + `"action".`, badID + `"b147f0fc".`, badID + `"".`, "⨯ " + badID + `"\"><script>".`} {
+		if evs := events(logged(first)...); len(evs) != 0 {
+			t.Errorf("%s: events = %+v, want none", first, evs)
+		}
+	}
+	for _, first := range []string{
+		"Error: Failed to find Server Action. This request might be from an older or newer deployment.",
+		`Error: Failed to find Server Action "00a1b2c3d4e5f60718293a4b5c6d7e8f9001122334". This request might be from an older or newer deployment.`,
+		badID + `"0123456789abcdef0123456789abcdef01234567".`,
+	} {
+		if ev := one(t, logged(first)...); !ev.Expected {
+			t.Errorf("%s: not expected: %+v", first, ev)
+		}
+	}
+	for _, line := range []string{
+		"Error: The Server Reference ID is missing from the manifest",
+		"Error: Failed to find Server Actions manifest at /app/.next/server",
+		`Error: The order ID did not match the expected format. Received "x".`,
+		"⨯ Error: An error occurred in the Server Components render.",
+	} {
+		if ev := one(t, line); ev.Expected {
+			t.Errorf("%s: expected, want an error like any other", line)
+		}
+	}
+	// The error after a bot's request is its own.
+	if ev := one(t, append(logged(badID+`"x".`), "Error: connect ECONNREFUSED 10.0.0.5:5432")...); ev.Title != "Error: connect ECONNREFUSED 10.0.0.5:5432" {
+		t.Errorf("after a bot: %+v", ev)
+	}
+}
+
+var cloudflarePage = []string{
+	`translate failed 525 <!DOCTYPE html>`,
+	`<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->`,
+	`<!--[if gt IE 8]><!--> <html class="no-js" lang="en-US"> <!--<![endif]-->`,
+	`<head>`,
+	`<title>example.com | 525: SSL handshake failed</title>`,
+	`</head>`,
+	`<body>`,
+	`<div id="cf-error-details" class="p-0">`,
+	`    <span class="cf-icon-error w-12 h-12"></span>`,
+	`    <span class="text-red-error">Error</span>`,
+	``,
+	`Cloudflare is unable to connect to the origin.`,
+	`<p>See <a href="https://developers.cloudflare.com/cloudflare-5xx-errors/error-525/">Error 525</a></p>`,
+	`<div class="cf-error-footer cf-wrapper"></div>`,
+	`</body>`,
+	`</html>`,
+}
+
+// An HTML page in the log is one error, named by what was logged before
+// it and its title, and ends where the page or the next error says.
+func TestHTMLPage(t *testing.T) {
+	ev := one(t, append(slices.Clone(cloudflarePage), "GET /health 200")...)
+	if ev.Title != "translate failed 525: example.com | 525: SSL handshake failed" {
+		t.Fatalf("event = %+v", ev)
+	}
+	if !strings.HasPrefix(ev.Sample, cloudflarePage[0]) || !strings.HasSuffix(ev.Sample, "</html>") {
+		t.Fatalf("sample = %q", ev.Sample)
+	}
+	if again := one(t, cloudflarePage...); again.Fingerprint != ev.Fingerprint {
+		t.Fatal("the same page, another issue")
+	}
+	if ev := one(t, slices.Concat([]string{"2026-11-07 12:00:01 ERROR upstream answered: <html>"}, cloudflarePage[3:])...); ev.Title != "upstream answered: example.com | 525: SSL handshake failed" {
+		t.Fatalf("a page after an error line: %+v", ev)
+	}
+
+	// An error right after the page, or after one cut short, is its own.
+	for name, page := range map[string][]string{"whole": cloudflarePage, "cut short": cloudflarePage[:12]} {
+		for _, next := range [][]string{
+			{"TypeError: x is not a function", "    at total (/app/cart.js:4:2)"},
+			{`{"level":50,"msg":"checkout failed"}`},
+			{pyTraceback, `  File "/app/cart.py", line 12, in total`, "ValueError: no price"},
+		} {
+			evs := events(slices.Concat(page, next)...)
+			if len(evs) != 2 || strings.Contains(evs[0].Sample, next[0]) {
+				t.Errorf("%s page, then %q: %d events %+v", name, next[0], len(evs), evs)
+			}
+		}
+	}
+
+	// A page that speaks of no error, and one on a line of JSON, are read
+	// as before.
+	if evs := events("rendered <html>", "<title>Welcome</title>", "<p>Hello</p>", "</html>"); len(evs) != 0 {
+		t.Fatalf("a page without an error: %+v", evs)
+	}
+	if ev := one(t, `{"level":50,"msg":"upstream sent <!DOCTYPE html>"}`, "listening on :8080"); ev.Sample != `{"level":50,"msg":"upstream sent <!DOCTYPE html>"}` {
+		t.Fatalf("JSON: %+v", ev)
+	}
+}
+
+// An exception that quotes HTML is that exception, with its stack; one
+// whose message is a page is one error, named by both.
+func TestExceptionWithHTML(t *testing.T) {
+	at := []string{"    at load (/app/api.js:10:3)", "    at main (/app/index.js:2:1)"}
+	for head, title := range map[string]string{
+		`SyntaxError: Unexpected token '<', "<html lang"... is not valid JSON`: `SyntaxError: Unexpected token '<', "<html lang"... is not valid JSON`,
+		"HttpException: upstream sent <html><body>502":                         "HttpException: upstream sent <html><body>502",
+		"Error: got <html><body>502":                                           "Error: got <html><body>502",
+		"⨯ Error: got <html><body>502":                                         "⨯ Error: got <html><body>502",
+	} {
+		ev := one(t, append([]string{head}, append(at, "GET / 200", "GET /b 200")...)...)
+		if ev.Title != title || ev.Culprit != "load (/app/api.js:10:3)" || strings.Contains(ev.Sample, "GET") {
+			t.Errorf("%s: %+v", head, ev)
+		}
+	}
+	ev := one(t, "panic: unexpected answer: <html>", "", "goroutine 1 [running]:", "main.load(0x1)", "\t/app/main.go:10 +0x1d")
+	if ev.Title != "panic: unexpected answer: <html>" || ev.Culprit != "main.load (/app/main.go:10)" {
+		t.Errorf("a panic: %+v", ev)
+	}
+	for _, head := range []string{"Error: got <!DOCTYPE html>", "HttpException: got <!DOCTYPE html>"} {
+		typ, _, _ := strings.Cut(head, ":")
+		if ev := one(t, append([]string{head}, cloudflarePage[3:]...)...); ev.Title != typ+": got: example.com | 525: SSL handshake failed" {
+			t.Errorf("%s: %+v", head, ev)
+		}
+	}
+	for _, head := range []string{" ⨯ Error: connect ECONNREFUSED 10.0.0.5:5432", "  Error: database unavailable"} {
+		evs := events("proxy got <html>", "<title>Welcome</title>", head, "    at connect (/app/db.js:3:1)")
+		if len(evs) != 1 || evs[0].Culprit != "connect (/app/db.js:3:1)" || strings.Contains(evs[0].Sample, "Welcome") {
+			t.Errorf("%q after a page cut short: %+v", head, evs)
+		}
+	}
+	var a Assembler
+	for x, line := range []string{"rendered <html>", "<p>Hello</p>", "</html>", "ERROR a", "ERROR b"} {
+		a.Line(line)
+		if want := max(1, x-1); a.Started() != want {
+			t.Errorf("after %q: %d events begun, want %d", line, a.Started(), want)
+		}
+	}
+	if evs := events("upstream sent <!DOCTYPE HTML>", "<title>500 Internal Server Error</title>", "<p>More information may be available", "in the server error log.</p>", "</body></html>"); len(evs) != 1 {
+		t.Errorf("Apache's page: %+v", evs)
+	}
+	for known, n := range map[string]int{`Error: The Server Reference ID did not match the expected format. Received "x"`: 1, `Error: Failed to find Server Action "x". This request might be from an older or newer deployment.`: 2} {
+		if evs := events("Error: connect ECONNREFUSED 10.0.0.5:5432", known); len(evs) != n || !strings.Contains(evs[0].Title, "ECONNREFUSED") || evs[0].Expected {
+			t.Errorf("a real error before %s: %+v", known, evs)
+		}
+	}
+}
+
+// The column or table a database misses names the error: another one
+// missing is another issue, the same one asked for elsewhere is not.
+func TestFingerprintKeepsMissingNames(t *testing.T) {
+	fp := func(line string) string { return one(t, line).Fingerprint }
+	for _, tc := range []struct{ line, same, other string }{
+		{
+			`2026-12-25 12:37:25.048 UTC [999] ERROR:  column "createdAt" does not exist at character 21`,
+			`2026-12-26 08:00:01.001 UTC [1204] ERROR:  column "createdAt" does not exist at character 48`,
+			`2026-12-25 12:37:25.048 UTC [999] ERROR:  column "email" does not exist at character 21`,
+		},
+		{`ERROR: column "address1" does not exist`, `ERROR: column "address1" does not exist`, `ERROR: column "address2" does not exist`},
+		{`ERROR: relation "orders" does not exist`, `ERROR: relation "orders" does not exist`, `ERROR: relation "carts" does not exist`},
+		{`Error: Table 'shop.orders' doesn't exist`, `Error: Table 'shop.orders' doesn't exist`, `Error: Table 'shop.carts' doesn't exist`},
+		{"Error: Unknown column 'price' in 'field list'", "Error: Unknown column 'price' in 'where clause'", "Error: Unknown column 'total' in 'field list'"},
+	} {
+		if fp(tc.line) != fp(tc.same) {
+			t.Errorf("%s: another issue than %s", tc.same, tc.line)
+		}
+		if fp(tc.line) == fp(tc.other) {
+			t.Errorf("%s: the same issue as %s", tc.other, tc.line)
+		}
+	}
+	// A value the database quotes still doesn't split one.
+	if fp(`ERROR: invalid input syntax for type integer: "abc"`) != fp(`ERROR: invalid input syntax for type integer: "xyz"`) {
+		t.Error("a quoted value split an issue")
+	}
+	if fp(`ERROR: null value in column "a" violates not-null constraint`) != fp(`ERROR: null value in column "b" violates not-null constraint`) {
+		t.Error("another error about columns changed its issue")
 	}
 }
 
