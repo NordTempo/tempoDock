@@ -27312,6 +27312,10 @@ export interface operations {
                 service?: string;
                 /** @description Whether to send build_log events */
                 build_log?: boolean;
+                /** @description Send heartbeats as ping events, with one right after ready, for clients that can't see comment lines */
+                ping?: boolean;
+                /** @description Refuse the stream unless the caller has this name: a browser's cookie can become another person's between two connections */
+                user?: string;
             };
             header?: never;
             path?: never;
@@ -27328,7 +27332,7 @@ export interface operations {
                     "text/event-stream": {
                         data: components["schemas"]["Event"];
                         /** @enum {string} */
-                        event: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "project_renamed" | "ready" | "end" | "error";
+                        event: "release" | "release_event" | "build_log" | "service_status" | "domain" | "audit" | "drift" | "lagged" | "usage" | "traffic" | "project_renamed" | "ping" | "ready" | "end" | "error";
                         id?: string;
                     }[];
                 };

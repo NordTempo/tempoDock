@@ -452,6 +452,8 @@ directory of the path before it. A `context.WithTimeout` or a
 | Log stream reconnect (browser) | `web/src/api/events.ts` | once per lost connection, backing off 1 s to 30 s, at most 6 tries in a row | a followed log or build log lost its connection | one timer, then one EventSource that replays the backlog |
 | Event refetch spacing (browser) | `web/src/data/soon.ts` | once per query key, 1 s, or until its read ends, at most 10 s | a live event made the page read that key again | two timers, the second (10 s) giving up on a read that hangs; one more read when another event came for the key meanwhile, so a deploy of 200 services reads each key about once a second instead of once per event |
 | Log view render (browser) | `web/src/data/live.ts` (`useLineStream`), `web/src/data/lineBuffer.ts` | once per batch of lines: at once after a pause, 250 ms after the last one while the log keeps writing | lines a log or build log view received wait to be shown; a quiet log has no timer | one render: the new rows and layout of the blocks of 50 on screen, about 13 ms of main thread |
+| Shared stream join (browser, plain HTTP) | `web/src/api/events.ts` (`SharedSource`) | once per tab, 30 s | the shared worker that holds the live stream has not answered; its first answer clears the timer | one timer, then the tab opens a stream of its own |
+| Shared stream silence (browser, plain HTTP) | `web/src/api/events.ts` (`SharedSource`) | once, 60 s after the last event or ping | a tab follows the shared stream and the server pings it (every 25 s) | one timer per tab, started again by each event; when it runs out, the tab joins again and refetches what it shows |
 | Not live delay (browser) | `web/src/shell/NotLive.tsx` | once per lost live connection, 2 s after it drops | the event stream is down; back before then, the timer is cleared | one timer, then one render of the strip |
 | Running step clock (browser) | `web/src/ui/clock.ts` (`useNow`) | 1 s, one timer for the whole page | a release in flight is on screen (its steps, the overview's progress header) and the tab is visible | one state update; the step table and header re-render their text |
 | Replay player clock (browser) | `web/src/features/analytics/ReplayPlayer.tsx` | 250 ms | a session replay is playing | one state update |
@@ -531,6 +533,10 @@ directory of the path before it. A `context.WithTimeout` or a
   deadline, so a client that stops reading can't hold a stream.
 - **Dropped at a stop.** Live streams end the moment the daemon stops, so
   open tabs don't hold up a restart; the rest gets 10 s to finish.
+- **One stream per browser over plain HTTP.** Every tab keeps the event
+  stream open and a browser opens six connections to a plain-HTTP address,
+  so tabs share one through a shared worker (`web/src/api/stream.worker.ts`);
+  the `many-tabs` flow opens nine. HTTPS has no such limit: a stream per tab.
 - **Patch, don't refetch.** Clients apply events to what they have; only
   `lagged` or an event they can't apply triggers a refetch, and then of one
   query, not everything.

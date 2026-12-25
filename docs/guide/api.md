@@ -135,6 +135,11 @@ data: {"type":"release","time":"2026-10-21T09:12:03Z","project":"shop","environm
 | `server`, `alert`, `update`, `disk`, `analytics`, `server_drain`, `cloudflare_redirect` | `server`, `alert`, `update`, `disk`, (none), `drain`, `redirect` | Platform events, for operators and admins |
 | `lagged` | (none) | The client was too slow and missed events. Refetch |
 
+With `ping=true` the heartbeat (every 25 s, otherwise a comment line) is a
+`ping` event, for clients that can't see comments, like a browser's
+`EventSource`. With `user=NAME` the stream is refused (409) unless the
+caller has that name.
+
 Two more SSE endpoints use `event: line`:
 
 | Endpoint | Streams |

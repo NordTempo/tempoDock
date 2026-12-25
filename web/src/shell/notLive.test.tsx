@@ -88,6 +88,7 @@ class FakeSource extends EventTarget {
   }
 }
 Object.defineProperty(window, "EventSource", { value: FakeSource });
+Object.defineProperty(window, "SharedWorker", { value: undefined });
 
 const [{ setOrg }, { routeTree }, { NOT_LIVE_DELAY }] = await Promise.all([
   import("../api/client"),

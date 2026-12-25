@@ -1005,6 +1005,9 @@ export function useLiveUpdates() {
   const router = useRouter();
   const org = useOrg();
   const [visit] = useState(orgVisit);
+  const [user] = useState(
+    () => queryClient.getQueryData(queries.session().queryKey)?.name,
+  );
   const recoverOnce = useEffectEvent(async () => {
     await reconcileProjectNames(queryClient, router, org);
     if (org !== currentOrg()) return;
@@ -1032,7 +1035,7 @@ export function useLiveUpdates() {
   };
   const attempt = useLiveAttempt();
   useEventStream<LiveEvent>(
-    `/api/v1/events${streamQuery(org, attempt)}`,
+    `/api/v1/events${streamQuery(org, user)}`,
     busEvents,
     (_, event) => {
       if (visit !== orgVisit()) return;
@@ -1053,10 +1056,12 @@ export function useLiveUpdates() {
       recordLiveEvent(event);
     },
     {
+      shared: !!user,
+      attempt,
       onReady: (reconnected) => {
         setLiveStatus("live");
         void (
-          reconnected || attempt > 0
+          reconnected
             ? recover()
             : reconcileProjectNames(queryClient, router, org).then(() =>
                 rereadQueue(queryClient),
@@ -1072,16 +1077,18 @@ export function useLiveUpdates() {
         });
         if (!session) {
           await signedOut(queryClient, router, router.state.location.href);
+        } else if (user && session.name !== user) {
+          location.reload();
         }
       },
     },
   );
 }
 
-const streamQuery = (org: string | undefined, attempt: number) => {
-  const q = new URLSearchParams({ build_log: "false" });
+const streamQuery = (org: string | undefined, user: string | undefined) => {
+  const q = new URLSearchParams({ build_log: "false", ping: "true" });
   if (org) q.set("org", org);
-  if (attempt) q.set("n", String(attempt));
+  if (user) q.set("user", user);
   return `?${q}`;
 };
 
