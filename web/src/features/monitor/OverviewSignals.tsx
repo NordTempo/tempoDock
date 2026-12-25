@@ -38,7 +38,11 @@ export function OverviewSignals({
   const org = useOrg();
   const [picked, setPicked] = useState(monitorRange.get);
   const range = shownRange(picked, false);
-  const { signals: data, error, retry } = useSignals(ref, range, true);
+  const {
+    signals: data,
+    error,
+    retry,
+  } = useSignals(ref, range, true, "memory");
   const failing = useFailingRelease(ref)?.release.number;
   const at = Math.max(
     0,

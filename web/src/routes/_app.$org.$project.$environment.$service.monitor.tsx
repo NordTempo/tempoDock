@@ -77,7 +77,7 @@ function Monitor() {
   const host = outgoing ? asked : undefined;
   const range = shownRange(rangeOf(search), web || outgoing);
   const picked = pickedSpan(search);
-  const usual = useSignals(ref, range, !outgoing);
+  const usual = useSignals(ref, range, !outgoing, "time");
   const { signals, error, retry } = outgoing ? out : usual;
   const issues = useQuery({ ...errorsQuery(ref), enabled: web }).data?.issues;
   const { uptime } = useTabMarks(ref, view);

@@ -33,7 +33,7 @@ What others have written about this:
 | Monitor | Requests, failed (5xx), response time (p95) and CPU on one time axis, with a line where each release went live. A service without a domain has CPU and memory |
 | Its views | Logs, Requests, Traces, Errors, Resources under the charts, one route each. `G` then `L`, `T`, `Y`, `E` or `R` opens one |
 | Time | One range for all of it (3 hours, 24 hours, 7 or 30 days). Dragging on the charts, a release's name, or Shift and the arrows then Enter picks a stretch, and every view shows only that (app metrics keep the whole range, and say so). Both are in the address and stay from service to service |
-| Overview | The same four signals, each next to what it was before the newest release |
+| Overview | Requests, failed (5xx), CPU and memory (CPU and memory without a domain), each next to what it was before the newest release |
 | A failing release | When over 1% of requests fail since a release went live, still in the last hour, and at least three times the share of the release before it, the service's Needs attention says so, names the path most failures are on, and offers the rollback |
 | Visitors | Leaves the service page; the Overview's Visitors row opens the site in Analytics |
 

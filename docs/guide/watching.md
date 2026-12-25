@@ -25,7 +25,8 @@ their response time. It needs traces from the app
 ([Tracing](tracing.md#what-a-service-calls)); without them the usual
 charts stay.
 
-The Overview has the same signals, each compared with before the newest
+The Overview has requests, the share that failed, CPU and memory (CPU
+and memory with no domain), each compared with before the newest
 release. When over 1% of requests fail since a release went live, and at
 least three times the share before it, the Overview says so, with the
 path that fails most and a rollback to the release before.
