@@ -266,7 +266,7 @@ func BenchmarkCoreReads(b *testing.B) {
 	}
 	// What a config release and the pending-changes diff run per environment.
 	run("ResolveVariables/services=20", func() error {
-		_, broken, err := c.resolveEnvs(ctx, c.store.Queries, es, false)
+		_, broken, err := c.liveVars(c.store.Queries, es).services(ctx)
 		if len(broken) > 0 {
 			return fmt.Errorf("broken references: %v", broken)
 		}

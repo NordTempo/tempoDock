@@ -50,23 +50,12 @@ func (c *Core) openConfig(r store.Release) (relconfig.Config, error) {
 	return cfg, json.Unmarshal(b, &cfg)
 }
 
-func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *relconfig.Repo) (relconfig.Config, error) {
-	svcs, err := q.ListServices(ctx, ss.env.ID)
-	if err != nil {
-		return relconfig.Config{}, err
-	}
-	var target store.Service
-	for i := range svcs {
-		if svcs[i].ID == ss.svc.ID {
-			repo.Apply(&svcs[i])
-			target = svcs[i]
-		}
-	}
-	ev, err := loadEnvVars(ctx, q, ss.envScope, svcs, nil)
-	if err != nil {
-		return relconfig.Config{}, err
-	}
-	r, err := c.envResolver(ev, target.ID, false)
+// resolveConfig is what a release of ss, as it is stored now, runs with:
+// its settings, with repo's over them, and live's variables.
+func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *relconfig.Repo, live *liveVars) (relconfig.Config, error) {
+	target := ss.svc
+	repo.Apply(&target)
+	env, err := live.service(ctx, target)
 	if err != nil {
 		return relconfig.Config{}, err
 	}
@@ -80,7 +69,7 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	}
 
 	cfg := relconfig.Config{
-		Env:                map[string]string{},
+		Env:                env,
 		Cmd:                target.StartCommand,
 		Port:               servicePort(target),
 		Published:          target.Port != 0 || len(targetDomains) > 0 || hasPaths || target.HealthCheckPath != "",
@@ -115,13 +104,6 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	}
 	if cfg.CPUs == 0 {
 		cfg.CPUs = c.cfg.Defaults.CPUs
-	}
-	for _, k := range slices.Sorted(maps.Keys(r.vars[target.Name])) {
-		v, err := r.value(target.Name, k)
-		if err != nil {
-			return relconfig.Config{}, err
-		}
-		cfg.Env[k] = v
 	}
 	vols, err := q.ListVolumes(ctx, target.ID)
 	if err != nil {
@@ -174,7 +156,7 @@ func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []stor
 	return ev, nil
 }
 
-func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, error) {
+func (c *Core) envResolver(ev envVars, staged bool) (*resolver, error) {
 	es := ev.es
 	shared := map[string]string{}
 	own := map[int64]map[string]string{}
@@ -217,7 +199,7 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 		r.done[orgScope+"."+v.Key] = *val
 	}
 	for _, s := range ev.svcs {
-		if s.ArchivedAt != nil && s.ID != include {
+		if s.ArchivedAt != nil {
 			continue
 		}
 		if next, err := pendingSettings(s); staged && err == nil && next != nil {
@@ -242,36 +224,66 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 	return r, err
 }
 
-func (c *Core) resolveEnvs(ctx context.Context, q *store.Queries, es envScope, staged bool) (envs map[int64]map[string]string, broken map[int64]error, err error) {
-	ev, err := loadEnvVars(ctx, q, es, nil, nil)
+// liveVars is an environment's live variables for one transaction: read
+// and decrypted when first needed, then kept for every release the
+// transaction creates. Whoever changes a variable, a port or which
+// services exist in that transaction calls changed.
+type liveVars struct {
+	c  *Core
+	q  *store.Queries
+	es envScope
+
+	svcs []store.Service
+	r    *resolver
+}
+
+func (c *Core) liveVars(q *store.Queries, es envScope) *liveVars {
+	return &liveVars{c: c, q: q, es: es}
+}
+
+// changed makes the next use read the environment again.
+func (l *liveVars) changed() { l.svcs, l.r = nil, nil }
+
+func (l *liveVars) load(ctx context.Context) error {
+	if l.r != nil {
+		return nil
+	}
+	ev, err := loadEnvVars(ctx, l.q, l.es, nil, nil)
 	if err != nil {
+		return err
+	}
+	r, err := l.c.envResolver(ev, false)
+	if err != nil {
+		return err
+	}
+	l.svcs, l.r = ev.svcs, r
+	return nil
+}
+
+// services resolves every service's variables, as resolver.services does.
+func (l *liveVars) services(ctx context.Context) (envs map[int64]map[string]string, broken map[int64]error, err error) {
+	if err := l.load(ctx); err != nil {
 		return nil, nil, err
 	}
-	return c.resolveLoaded(ev, staged)
+	envs, broken = l.r.services(l.svcs)
+	return envs, broken, nil
+}
+
+// service resolves the variables of s, at the port s says (its
+// dock.toml's may differ from the stored one).
+func (l *liveVars) service(ctx context.Context, s store.Service) (map[string]string, error) {
+	if err := l.load(ctx); err != nil {
+		return nil, err
+	}
+	return l.r.withPort(s.Name, servicePort(s)).service(s.Name)
 }
 
 func (c *Core) resolveLoaded(ev envVars, staged bool) (envs map[int64]map[string]string, broken map[int64]error, err error) {
-	r, err := c.envResolver(ev, 0, staged)
+	r, err := c.envResolver(ev, staged)
 	if err != nil {
 		return nil, nil, err
 	}
-	envs, broken = map[int64]map[string]string{}, map[int64]error{}
-	for _, s := range ev.svcs {
-		if s.ArchivedAt != nil {
-			continue
-		}
-		env := map[string]string{}
-		for _, k := range slices.Sorted(maps.Keys(r.vars[s.Name])) {
-			v, err := r.value(s.Name, k)
-			if err != nil {
-				broken[s.ID] = err
-				env = nil
-				break
-			}
-			env[k] = v
-		}
-		envs[s.ID] = env
-	}
+	envs, broken = r.services(ev.svcs)
 	return envs, broken, nil
 }
 
@@ -372,19 +384,20 @@ func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec rele
 	var rel store.Release
 	var deps []queuedRelease
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		live := c.liveVars(q, ss.envScope)
 		var before map[int64]map[string]string
 		if spec.takesStaged() {
 			var err error
-			if before, _, err = c.resolveEnvs(ctx, q, ss.envScope, false); err != nil {
+			if before, _, err = live.services(ctx); err != nil {
 				return err
 			}
 		}
 		var err error
-		ss, rel, err = c.createRelease(ctx, q, a, ss, spec)
+		ss, rel, err = c.createRelease(ctx, q, a, ss, spec, live)
 		if err != nil || before == nil {
 			return err
 		}
-		deps, err = c.queueDependents(ctx, q, a, ss, before)
+		deps, err = c.queueDependents(ctx, q, a, ss, before, live)
 		return err
 	})
 	if store.IsUnique(err) {
@@ -414,8 +427,8 @@ type queuedRelease struct {
 	spec releaseSpec
 }
 
-func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, ss svcScope, before map[int64]map[string]string) ([]queuedRelease, error) {
-	after, broken, err := c.resolveEnvs(ctx, q, ss.envScope, false)
+func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, ss svcScope, before map[int64]map[string]string, live *liveVars) ([]queuedRelease, error) {
+	after, broken, err := live.services(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +445,7 @@ func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, s
 			return nil, err
 		}
 		spec := releaseSpec{source: apitypes.SourceConfig}
-		dss, rel, err := c.createRelease(ctx, q, a, svcScope{ss.envScope, s}, spec)
+		dss, rel, err := c.createRelease(ctx, q, a, svcScope{ss.envScope, s}, spec, live)
 		switch {
 		case errors.Is(err, errNoActiveRelease), CodeOf(err) == apitypes.CodeDeployInProgress:
 			continue
@@ -452,7 +465,10 @@ func (c *Core) canDeploy(env store.Environment) error {
 	return err
 }
 
-func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss svcScope, spec releaseSpec) (svcScope, store.Release, error) {
+// createRelease queues a release of ss, taking the staged changes spec
+// says. live is the transaction's; what the release changes in it is
+// marked.
+func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss svcScope, spec releaseSpec, live *liveVars) (svcScope, store.Release, error) {
 	var rel store.Release
 	if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return ss, rel, deployInProgress(ss, r)
@@ -510,6 +526,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 			return ss, rel, err
 		}
 		if own := res.own[ss.svc.ID]; own != nil {
+			live.changed()
 			ch.Variables = append(slices.Clone(ch.Variables), own.Variables...)
 			ch.Volumes = append(slices.Clone(ch.Volumes), own.Volumes...)
 			if own.Settings != nil {
@@ -599,7 +616,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if err := c.renewLogins(ctx, q, ss, &cfg); err != nil {
 			return ss, rel, err
 		}
-	} else if cfg, err = c.resolveConfig(ctx, q, ss, repo); err != nil {
+	} else if cfg, err = c.resolveConfig(ctx, q, ss, repo, live); err != nil {
 		return ss, rel, err
 	}
 	cfg.Published = cfg.Published || spec.routed

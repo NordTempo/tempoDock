@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -331,6 +333,54 @@ type resolver struct {
 	vars     map[string]map[string]string
 	done     map[string]string
 	visiting map[string]bool
+}
+
+// services resolves every service's variables, by service ID. One whose
+// references don't resolve has none, and its error in broken.
+func (r *resolver) services(svcs []store.Service) (envs map[int64]map[string]string, broken map[int64]error) {
+	envs, broken = map[int64]map[string]string{}, map[int64]error{}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		env, err := r.service(s.Name)
+		if err != nil {
+			broken[s.ID] = err
+		}
+		envs[s.ID] = env
+	}
+	return envs, broken
+}
+
+// service resolves one service's variables into a map of the caller's own.
+func (r *resolver) service(name string) (map[string]string, error) {
+	env := make(map[string]string, len(r.vars[name]))
+	for _, k := range slices.Sorted(maps.Keys(r.vars[name])) {
+		v, err := r.value(name, k)
+		if err != nil {
+			return nil, err
+		}
+		env[k] = v
+	}
+	return env, nil
+}
+
+// withPort is r with service's PORT set to port, as the service itself
+// sees it through every reference. r stays as it is.
+func (r *resolver) withPort(service string, port int) *resolver {
+	p := strconv.Itoa(port)
+	if r.vars[service]["PORT"] == p {
+		return r
+	}
+	own := maps.Clone(r.vars[service])
+	own["PORT"] = p
+	vars := maps.Clone(r.vars)
+	vars[service] = own
+	done := map[string]string{}
+	for k, v := range r.vars[orgScope] {
+		done[orgScope+"."+k] = v
+	}
+	return &resolver{env: r.env, vars: vars, done: done, visiting: map[string]bool{}}
 }
 
 func (r *resolver) value(scope, key string) (string, error) {

@@ -793,7 +793,7 @@ func (c *Core) NewDatabasePassword(ctx context.Context, a Actor, name string, of
 		at, spec := svcScope{es, u.svc}, releaseSpec{source: apitypes.SourceConfig}
 		var rel store.Release
 		err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
-			at, rel, err = c.createRelease(ctx, q, a, at, spec)
+			at, rel, err = c.createRelease(ctx, q, a, at, spec, c.liveVars(q, es))
 			return err
 		})
 		if err != nil {
