@@ -695,6 +695,57 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     );
   },
 
+  async "search-rollback"(page) {
+    const path = { ...shop, service: "worker" };
+    const deployed = async () => {
+      const { data } = await api.POST(
+        "/api/v1/projects/{project}/environments/{environment}/services/{service}/releases",
+        { params: { path }, body: {} },
+      );
+      await until("the deploy is live", async () => {
+        const [now] = await releases(path);
+        return now?.number === data?.number && now?.status === "active";
+      });
+    };
+    const histories: string[] = [];
+    page.cdp.on("Network.requestWillBeSent", (p) => {
+      const { url } = p.request as { url: string };
+      if (/\/releases(\?|$)/.test(url)) histories.push(url);
+    });
+    const [live] = await releases(path);
+    if (!live) throw new Error("the seed has no release of worker");
+    await open(page, "/acme/shop");
+    await deployed();
+    await page.click(button(/^Search/));
+    await page.cdp.send("Input.insertText", { text: `worker r${live.number}` });
+    const option: Target = {
+      role: "option",
+      name: new RegExp(`^Roll back worker production to r${live.number}\\b`),
+    };
+    await page.sees(option);
+    if (histories.length > 0)
+      throw new Error(`search read release histories: ${histories.join(" ")}`);
+
+    // The connection drops: the palette says so and stays.
+    const offline = (on: boolean) =>
+      page.cdp.send("Network.setBlockedURLs", {
+        urls: on ? ["*/releases?*"] : [],
+      });
+    await offline(true);
+    await page.click(option);
+    await page.enter();
+    await page.sees("Can't reach Dock.");
+    await page.sees(option);
+    await offline(false);
+    page.events = [];
+    await page.enter();
+    await page.click(button(`Roll back to r${live.number}`));
+    await until(`${live.image_ref} is live again`, async () => {
+      const [now] = await releases(path);
+      return now?.source === "rollback" && now.status === "active";
+    });
+  },
+
   async "switch-org"(page) {
     const shopProject: Target = { role: "link", name: /^shop\b/ };
     const emptyHome = "Create a project, then add services";

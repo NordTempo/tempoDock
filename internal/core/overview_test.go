@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,79 @@ func TestListAuditFiltersAndPages(t *testing.T) {
 	if len(page) != 1 || page[0].ID != all[1].ID {
 		t.Fatalf("page before %d = %+v, want event %d", all[0].ID, page, all[1].ID)
 	}
+}
+
+// The overview and each release event say what a one-click rollback goes
+// back to, by the rule the UI applies to the 20 releases it lists
+// (rollbackTarget in web/src/features/service/releases.ts).
+func TestRollbackToMatchesReleaseList(t *testing.T) {
+	h := newHarness(t)
+	// Its release makes web's IDs differ from their numbers.
+	h.deploy(h.service("api", apitypes.CreateServiceRequest{Port: 3000}), "api:1")
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventRelease })
+	defer sub.close()
+	check := func(step string, want int64) {
+		t.Helper()
+		list, err := h.c.ListReleases(h.ctx, testSystem, web, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed int64
+		active := slices.IndexFunc(list, func(r apitypes.Release) bool { return r.Status == apitypes.ReleaseActive })
+		for _, r := range list {
+			copied := active >= 0 && list[active].FromRelease == r.Number && list[active].ImageID == r.ImageID
+			if r.Status == apitypes.ReleaseSuperseded && !copied {
+				listed = r.Number
+				break
+			}
+		}
+		ov, err := h.c.Overview(h.ctx, testSystem, "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		services := ov.Environments[0].Services
+		i := slices.IndexFunc(services, func(s apitypes.ServiceOverview) bool { return s.Service.Name == "web" })
+		if got := services[i].RollbackTo; got != want || listed != want {
+			t.Fatalf("%s: overview says r%d, the list r%d, want r%d", step, got, listed, want)
+		}
+	}
+	done := func(r apitypes.Release, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.wait(web, r.Number)
+	}
+	check("never deployed", 0)
+	h.deploy(web, "web:1")
+	check("one release", 0)
+	h.deploy(web, "web:2")
+	check("two releases", 1)
+	h.deploy(web, "web:3")
+	check("three releases", 2)
+	done(h.c.Rollback(h.ctx, testSystem, web, 2))
+	check("r4 is r2 again", 3)
+	done(h.c.Restart(h.ctx, testSystem, web))
+	check("r5 is r4 restarted", 3)
+
+	var last int64
+	for deadline := time.After(5 * time.Second); last != 3; {
+		select {
+		case e := <-sub.ch:
+			last = e.RollbackTo
+		case <-deadline:
+			t.Fatalf("the last release event says r%d, want r3", last)
+		}
+	}
+
+	h.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("not ready") })
+	for range 17 {
+		h.deploy(web, "web:bad")
+	}
+	check("r3 is the 20th newest", 3)
+	h.deploy(web, "web:bad")
+	check("r3 is no longer listed", 0)
 }
 
 // The overview's last failed deploy outlives a rollback and clears once a

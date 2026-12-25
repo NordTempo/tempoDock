@@ -19,6 +19,22 @@ SELECT * FROM releases WHERE service_id = +? AND status = 'active';
 -- The release that served before release number of a service.
 SELECT * FROM releases WHERE service_id = +? AND status = 'superseded' AND number < +? ORDER BY number DESC LIMIT 1;
 
+-- name: ListRollbackTargets :many
+-- The release a one-click rollback of each service goes back to: the
+-- newest superseded one the active release isn't already a copy of, among
+-- the 20 releases the UI lists (rollbackTarget there). A service with none
+-- has no row.
+SELECT r.service_id, r.number FROM services s
+LEFT JOIN releases a ON a.service_id = s.id AND a.status = 'active'
+JOIN releases r ON r.id = (
+    SELECT o.id FROM releases o
+    WHERE o.service_id = s.id AND o.status = 'superseded'
+      AND o.number > (SELECT max(l.number) FROM releases l WHERE l.service_id = s.id) - 20
+      AND NOT (o.number = coalesce(a.from_release, 0) AND o.image_id = a.image_id)
+    ORDER BY o.number DESC LIMIT 1
+)
+WHERE s.id IN (sqlc.slice(ids));
+
 -- name: GetInFlightRelease :one
 SELECT * FROM releases
 WHERE service_id = +? AND status IN ('queued', 'building', 'starting', 'health_checking');

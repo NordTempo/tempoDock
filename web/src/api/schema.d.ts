@@ -11495,6 +11495,11 @@ export interface components {
             redirect?: components["schemas"]["CloudflareRedirect"];
             release?: components["schemas"]["Release"];
             release_event?: components["schemas"]["ReleaseEvent"];
+            /**
+             * Format: int64
+             * @description With a release: what a one-click rollback of its service goes back to now
+             */
+            rollback_to?: number;
             run?: components["schemas"]["CommandRun"];
             scan?: components["schemas"]["ImageScan"];
             server?: components["schemas"]["Server"];
@@ -14168,6 +14173,11 @@ export interface components {
             last_failed_deploy?: components["schemas"]["ReleaseSummary"];
             latest_release?: components["schemas"]["ReleaseSummary"];
             paths?: components["schemas"]["DomainPath"][] | null;
+            /**
+             * Format: int64
+             * @description The release a one-click rollback goes back to: the newest replaced one the active release isn't a copy of
+             */
+            rollback_to?: number;
             scan?: components["schemas"]["ImageScan"];
             service: components["schemas"]["Service"];
             uptime?: components["schemas"]["ServiceUptime"];

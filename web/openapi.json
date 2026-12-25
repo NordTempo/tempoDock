@@ -10501,6 +10501,11 @@
           "release_event": {
             "$ref": "#/components/schemas/ReleaseEvent"
           },
+          "rollback_to": {
+            "description": "With a release: what a one-click rollback of its service goes back to now",
+            "format": "int64",
+            "type": "integer"
+          },
           "run": {
             "$ref": "#/components/schemas/CommandRun"
           },
@@ -19335,6 +19340,11 @@
               "array",
               "null"
             ]
+          },
+          "rollback_to": {
+            "description": "The release a one-click rollback goes back to: the newest replaced one the active release isn't a copy of",
+            "format": "int64",
+            "type": "integer"
           },
           "scan": {
             "$ref": "#/components/schemas/ImageScan"

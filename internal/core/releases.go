@@ -1191,7 +1191,11 @@ func (c *Core) publishRelease(ctx context.Context, ss svcScope, r store.Release)
 		c.log.Error("publish release", "release", r.ID, "err", err)
 		return
 	}
-	c.publish(ss, apitypes.Event{Type: apitypes.EventRelease, Release: &rel})
+	rollbackTo, err := c.rollbackTargets(ctx, ss.svc.ID)
+	if err != nil {
+		c.log.Error("publish release: rollback target", "release", r.ID, "err", err)
+	}
+	c.publish(ss, apitypes.Event{Type: apitypes.EventRelease, Release: &rel, RollbackTo: rollbackTo[ss.svc.ID]})
 	if !rel.Status.Done() || r.FinishedAt != nil && now().Sub(*r.FinishedAt) < time.Minute {
 
 		c.bus.publish(busEvent{ev: apitypes.Event{Type: apitypes.EventDeployQueue}})

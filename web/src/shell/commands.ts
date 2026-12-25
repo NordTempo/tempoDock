@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useLogout } from "../data/mutations";
 import {
@@ -24,7 +24,6 @@ import { viewsFor } from "../features/monitor/views";
 import { requestLock } from "../features/overview/lockRequest";
 import { projectSettingSections } from "../features/overview/sections";
 import { openQueue } from "../features/queue/open";
-import { rollbackTarget } from "../features/service/releases";
 import { shellPlace, tabsFor } from "../features/service/tabs";
 import { serviceSettingSections } from "../features/settings/sections";
 import type { TextSettingKey } from "../features/settings/settings";
@@ -53,6 +52,8 @@ export type Command = {
   keywords?: string;
   /** Context relevance: the current service beats the current project. */
   weight: number;
+  /** What `run` needs first. The palette waits for it, and closing cancels. */
+  load?: () => Promise<unknown>;
   run: () => unknown;
 };
 
@@ -60,45 +61,19 @@ export type Command = {
  * Every palette command, built from the project tree and current location:
  * actions, every section of the Settings pages in reach (the current
  * project's services and every project, the organization's, the console's
- * for operators) and pages to go to. Rollback commands need release
- * history, which is fetched only while `withHistory` (the palette open);
- * until then only histories already cached count.
+ * for operators) and pages to go to.
  */
-export function useCommands({
-  withHistory,
-}: {
-  withHistory: boolean;
-}): Command[] {
+export function useCommands(): Command[] {
   // The console has no organization, so no projects (ADR 0062).
   const projects = useProjectTreeIf(useShellMode() !== "console");
   const here = useCurrentContext();
   const org = useOrg();
   const navigate = useNavigate();
   const logout = useLogout();
+  const queryClient = useQueryClient();
   const operator = useSeesPlatform();
   const session = useSession();
   const servers = useServersIfOperator();
-
-  const local = projects
-    .filter((p) => p.project.name === here.project)
-    .flatMap((p) => p.environments.flatMap((e) => e.services))
-    .map((s) => serviceRef(s.service));
-  const histories = useQueries({
-    queries: local.map((ref) => ({
-      ...queries.releases(ref),
-      staleTime: 60_000,
-      enabled: withHistory,
-    })),
-  });
-  const historyOf = (project: string, environment: string, service: string) =>
-    histories[
-      local.findIndex(
-        (r) =>
-          r.project === project &&
-          r.environment === environment &&
-          r.service === service,
-      )
-    ]?.data;
 
   const commands: Command[] = [];
   const add = (c: Command) => commands.push(c);
@@ -297,25 +272,31 @@ export function useCommands({
               refuse ?? (() => openConfirm({ kind: "restart", ref: params })),
           });
         }
-        const target = rollbackTarget(
-          historyOf(project, environment, service) ?? [],
-        );
+        const target = inProject && svc.rollback_to;
         if (mayDeploy && target) {
           add({
             id: `rollback:${id}`,
             group: "Actions",
-            label: `Roll back ${service} ${where} to r${target.number}`,
+            label: `Roll back ${service} ${where} to r${target}`,
             strong: service,
             note: busy ?? note,
-            cli: `dock rollback ${target.number}${flags}`,
+            cli: `dock rollback ${target}${flags}`,
             weight: weight - 0.5,
+            load: refuse
+              ? undefined
+              : () =>
+                  queryClient.fetchQuery({
+                    ...queries.releases(params),
+                    staleTime: 60_000,
+                    networkMode: "always",
+                  }),
             run:
               refuse ??
               (() =>
                 openConfirm({
                   kind: "rollback",
                   ref: params,
-                  to: target.number,
+                  to: target,
                 })),
           });
         }
