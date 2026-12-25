@@ -173,21 +173,21 @@ jobs:
   # The race detector on the packages with the most concurrency (deploys,
   # the event bus, SSE streams, MCP sessions). -race makes them several
   # times slower than make test (about 10 minutes on a busy runner), so
-  # they run in two shards that split the tests by name
+  # they run in four shards that split the tests by name
   # (scripts/race-shard.sh); every test runs in exactly one shard.
   race:
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    name: race (${{ matrix.shard }}/2)
+    name: race (${{ matrix.shard }}/4)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go
-      - run: make test-race SHARD=${{ matrix.shard }}/2
+      - run: make test-race SHARD=${{ matrix.shard }}/4
 
   # Dock Analytics' store (ADR 0037): its own module with CGO and DuckDB,
   # which the root's lint and tests don't enter. The binary is built as
