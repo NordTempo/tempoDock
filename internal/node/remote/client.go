@@ -276,6 +276,30 @@ func (c *Client) ReleaseContainers(ctx context.Context, want node.Labels) ([]str
 	return r.IDs, err
 }
 
+// ServiceContainersProtocol is the first node protocol that serves
+// service-containers.
+const ServiceContainersProtocol = 50
+
+// ServiceContainers implements node.Containers. An older node lists every
+// container, and the others are dropped here.
+func (c *Client) ServiceContainers(ctx context.Context, want node.Labels) ([]node.Container, error) {
+	s, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.hello.Protocol < ServiceContainersProtocol {
+		all, err := c.List(ctx)
+		return slices.DeleteFunc(all, func(ct node.Container) bool {
+			return ct.Labels.Service != want.Service || !ct.Labels.Matches(want)
+		}), err
+	}
+	r, err := unaryCall[containersResult](ctx, c, opServiceCtrs, serviceContainersRequest{Labels: toWireLabels(want)})
+	if err != nil {
+		return nil, err
+	}
+	return fromWireContainers(r.Containers), nil
+}
+
 const jobProtocol = 2
 
 // MoveSyncProtocol is the first protocol whose nodes mount dock-sync in

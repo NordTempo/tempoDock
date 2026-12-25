@@ -125,8 +125,10 @@ const (
 	// drain-outgoing: the requests apps make to other sites (ADR
 	// 2026-12-23-outgoing-requests, OutgoingProtocol). 49 adds
 	// join-networks: a shared database's container in its projects'
-	// networks (JoinNetworksProtocol).
-	Protocol = 49
+	// networks (JoinNetworksProtocol). 50 adds service-containers: one
+	// service's containers without inspecting the others
+	// (ServiceContainersProtocol).
+	Protocol = 50
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -190,6 +192,7 @@ const (
 	opInspect          = "inspect"
 	opList             = "list"
 	opReleaseCtrs      = "release-containers"
+	opServiceCtrs      = "service-containers"
 	opHealthCheck      = "health-check"
 	opLogs             = "logs"
 	opEvents           = "events"

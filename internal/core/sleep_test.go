@@ -248,11 +248,11 @@ func (h *harness) ctrsOf(ss svcScope) []node.Container {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	ctrs, err := h.rt.List(h.ctx)
+	ctrs, err := h.rt.ServiceContainers(h.ctx, h.c.labels(ss, rel.ID))
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return h.c.ofRelease(ctrs, ss, rel.ID)
+	return ctrs
 }
 
 // Services that fail their health check as they wake are followed like any

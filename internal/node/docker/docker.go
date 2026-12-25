@@ -1024,9 +1024,17 @@ func (r *Runtime) List(ctx context.Context) ([]node.Container, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
-	out := make([]node.Container, 0, len(res.Items))
+	ids := make([]string, 0, len(res.Items))
 	for _, s := range res.Items {
-		c, err := r.Inspect(ctx, s.ID)
+		ids = append(ids, s.ID)
+	}
+	return r.inspectAll(ctx, ids)
+}
+
+func (r *Runtime) inspectAll(ctx context.Context, ids []string) ([]node.Container, error) {
+	out := make([]node.Container, 0, len(ids))
+	for _, id := range ids {
+		c, err := r.Inspect(ctx, id)
 		if cerrdefs.IsNotFound(err) {
 			continue
 		}
@@ -1042,7 +1050,21 @@ func (r *Runtime) List(ctx context.Context) ([]node.Container, error) {
 // want: one list call filtered by the release label, the rest compared
 // here (Docker's filters can't match a missing label).
 func (r *Runtime) ReleaseContainers(ctx context.Context, want node.Labels) ([]string, error) {
-	f := managedFilter().Add("label", node.LabelRelease+"="+want.Release)
+	return r.matching(ctx, want, node.LabelRelease+"="+want.Release)
+}
+
+// ServiceContainers implements node.Containers: one list call filtered by
+// the service label, then an inspect of each container that matches want.
+func (r *Runtime) ServiceContainers(ctx context.Context, want node.Labels) ([]node.Container, error) {
+	ids, err := r.matching(ctx, want, node.LabelService+"="+want.Service)
+	if err != nil {
+		return nil, err
+	}
+	return r.inspectAll(ctx, ids)
+}
+
+func (r *Runtime) matching(ctx context.Context, want node.Labels, label string) ([]string, error) {
+	f := managedFilter().Add("label", label)
 	res, err := r.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)

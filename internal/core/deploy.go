@@ -988,17 +988,6 @@ func (c *Core) removeContainers(ctx context.Context, serverID int64, ctrs []node
 	return errors.Join(errs...)
 }
 
-func (c *Core) ofRelease(ctrs []node.Container, ss svcScope, releaseID int64) []node.Container {
-	want := c.labels(ss, releaseID)
-	var out []node.Container
-	for _, ct := range ctrs {
-		if ct.Labels.Matches(want) {
-			out = append(out, ct)
-		}
-	}
-	return out
-}
-
 func (c *Core) removeReleaseContainers(ctx context.Context, ss svcScope, releaseID int64, opts node.RemoveOptions, keep ...string) error {
 	serverID := ss.env.ServerID
 	ids, err := c.runtime(serverID).ReleaseContainers(ctx, c.labels(ss, releaseID))
@@ -1016,16 +1005,15 @@ func (c *Core) removeReleaseContainers(ctx context.Context, ss svcScope, release
 }
 
 func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime, keep int64) error {
-	ctrs, err := rt.List(ctx)
+	ctrs, err := rt.ServiceContainers(ctx, c.labels(ss, 0))
 	if err != nil {
 		return err
 	}
 
-	want := c.labels(ss, 0)
 	byRelease := map[int64][]node.Container{}
 	for _, ct := range ctrs {
 		id, err := strconv.ParseInt(ct.Labels.Release, 10, 64)
-		if err != nil || id == keep || c.foreign(ct.Labels) || !ct.Labels.Matches(want) {
+		if err != nil || id == keep {
 			continue
 		}
 		byRelease[id] = append(byRelease[id], ct)

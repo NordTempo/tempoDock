@@ -925,6 +925,9 @@ func (o offlineRuntime) ForeignLogs(context.Context, string, node.LogOptions) (<
 func (o offlineRuntime) ReleaseContainers(context.Context, node.Labels) ([]string, error) {
 	return nil, o.err
 }
+func (o offlineRuntime) ServiceContainers(context.Context, node.Labels) ([]node.Container, error) {
+	return nil, o.err
+}
 func (o offlineRuntime) HealthCheck(context.Context, node.Container, node.HealthCheck) error {
 	return o.err
 }

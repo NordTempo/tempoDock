@@ -506,6 +506,10 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 		ids, err := rt.ReleaseContainers(ctx, want)
 		return idsResult{IDs: ids}, err
 	}))
+	h(opServiceCtrs, unary(func(ctx context.Context, a serviceContainersRequest) (containersResult, error) {
+		cs, err := rt.ServiceContainers(ctx, a.Labels.node())
+		return containersResult{Containers: toWireContainers(cs)}, err
+	}))
 	h(opHealthCheck, unary(func(ctx context.Context, a healthRequest) (empty, error) {
 		return empty{}, rt.HealthCheck(ctx, a.Container.node(), a.Check.node())
 	}))

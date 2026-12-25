@@ -384,12 +384,12 @@ func (c *Core) runningContainers(ctx context.Context, ss svcScope, rt node.Runti
 	if err != nil {
 		return nil, err
 	}
-	ctrs, err := rt.List(ctx)
+	ctrs, err := rt.ServiceContainers(ctx, c.labels(ss, active.ID))
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
-	for _, ct := range c.ofRelease(ctrs, ss, active.ID) {
+	for _, ct := range ctrs {
 		if ct.State == node.StateRunning {
 			ids = append(ids, ct.ID)
 		}

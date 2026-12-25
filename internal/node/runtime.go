@@ -208,6 +208,12 @@ type Containers interface {
 	// or not: one filtered list, without inspecting every container like
 	// List.
 	ReleaseContainers(ctx context.Context, want Labels) ([]string, error)
+	// ServiceContainers returns the managed containers labelled with
+	// want.Service whose labels match want (Labels.Matches), running or
+	// not: those of one release, or of every release when want.Release is
+	// empty. Only what it returns is inspected, so use it over List for
+	// one service. An older remote node (before protocol 50) lists all.
+	ServiceContainers(ctx context.Context, want Labels) ([]Container, error)
 
 	// HealthCheck blocks until the container passes hc or hc.Timeout expires.
 	// It runs on the server that hosts the container, since published ports
