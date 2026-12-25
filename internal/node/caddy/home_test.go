@@ -19,7 +19,10 @@ import (
 // doesn't. A certificate that can't come is never asked for, and one
 // that a public address or a proxy at home already gives still counts.
 func TestCheckDomainPrivate(t *testing.T) {
-	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.UserAgent(), "dock-uptime/") {
+			t.Errorf("visited as %q, which wakes a sleeping app", r.UserAgent())
+		}
 		w.Header().Set(MarkerHeader, "srv-1")
 		w.WriteHeader(http.StatusPermanentRedirect)
 	}))
@@ -47,6 +50,7 @@ func TestCheckDomainPrivate(t *testing.T) {
 		host     string // home.example.com by default
 		resolved []string
 		world    string // what the zone's own name server answers; empty: none could be asked
+		cname    string // what it names instead of an address; elsewhere.example.org is public
 		ns       string // that name server's address, a public one by default
 		covered  []string
 		proxy    bool // another machine on the network answers https with its own certificate
@@ -62,6 +66,8 @@ func TestCheckDomainPrivate(t *testing.T) {
 		"home, zone served at home":   {resolved: []string{"192.168.1.20"}, world: "192.168.1.20", ns: "192.168.1.1", dnsOK: true, certOK: true, private: true, shakes: 1},
 		"home here, public abroad":    {resolved: []string{"192.168.1.20"}, world: "203.0.113.10", dnsOK: true, certOK: true, shakes: 1},
 		"home here, proxied abroad":   {resolved: []string{"192.168.1.20"}, world: "198.51.100.7", dnsOK: true, certOK: true, shakes: 1},
+		"home here, a name elsewhere": {resolved: []string{"192.168.1.20"}, cname: "elsewhere.example.org", dnsOK: true, certOK: true, shakes: 1},
+		"a name that isn't there":     {resolved: []string{"192.168.1.20"}, cname: "gone.example.org", dnsOK: true, certOK: true, private: true, shakes: 1},
 		"a zone's own name, abroad":   {host: "example.com", resolved: []string{"192.168.1.20"}, world: "203.0.113.10", dnsOK: true, certOK: true, shakes: 1},
 		"a zone's own name, home":     {host: "example.com", resolved: []string{"192.168.1.20"}, world: "192.168.1.20", dnsOK: true, private: true},
 		"behind a proxy at home":      {resolved: []string{"192.168.1.30"}, world: "192.168.1.30", proxy: true, dnsOK: true, certOK: true, private: true},
@@ -85,6 +91,12 @@ func TestCheckDomainPrivate(t *testing.T) {
 				if name == "ns1.example.net" {
 					return []net.IPAddr{{IP: net.ParseIP(cmp.Or(tc.ns, "198.51.100.53"))}}, nil
 				}
+				if strings.HasSuffix(name, ".example.org") {
+					if name != "elsewhere.example.org" {
+						return nil, &net.DNSError{IsNotFound: true}
+					}
+					return []net.IPAddr{{IP: net.ParseIP("203.0.113.10")}}, nil
+				}
 				var addrs []net.IPAddr
 				for _, ip := range tc.resolved {
 					addrs = append(addrs, net.IPAddr{IP: net.ParseIP(ip)})
@@ -92,12 +104,16 @@ func TestCheckDomainPrivate(t *testing.T) {
 				return addrs, nil
 			}
 			p.lookupNS = func(_ context.Context, zone string) ([]*net.NS, error) {
-				if tc.world == "" || zone != "example.com" {
+				if tc.world == "" && tc.cname == "" || zone != "example.com" {
 					return nil, &net.DNSError{IsNotFound: true}
 				}
 				return []*net.NS{{Host: "ns1.example.net."}}, nil
 			}
+			p.cnameAt = func(context.Context, string, string) (string, error) { return tc.cname, nil }
 			p.lookupAt = func(context.Context, string, string) ([]netip.Addr, error) {
+				if tc.cname != "" {
+					return nil, &net.DNSError{IsNotFound: true}
+				}
 				return []netip.Addr{netip.MustParseAddr(tc.world)}, nil
 			}
 			p.dialPublic = func(ctx context.Context, network, addr string) (net.Conn, error) {

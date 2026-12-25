@@ -18,6 +18,8 @@ import (
 const (
 	visitTimeout   = 15 * time.Second
 	addrTryTimeout = 4 * time.Second
+
+	checkAgent = "dock-domain-check"
 )
 
 var cloudflareCode = regexp.MustCompile(`[Ee]rror(?: code:)? ?(1\d{3})\b`)
@@ -37,7 +39,7 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, "https", hostname, addrs)
+	resp, err := p.visit(reqCtx, checkAgent, "https", hostname, addrs)
 	if err != nil {
 		if ctx.Err() != nil {
 			return dc, ctx.Err()
@@ -90,12 +92,12 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	return dc, nil
 }
 
-func (p *Proxy) visit(ctx context.Context, scheme, hostname string, addrs []netip.Addr) (*http.Response, error) {
+func (p *Proxy) visit(ctx context.Context, agent, scheme, hostname string, addrs []netip.Addr) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+hostname+"/", nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not a valid hostname: %w", hostname, err)
 	}
-	req.Header.Set("User-Agent", "dock-domain-check")
+	req.Header.Set("User-Agent", agent)
 	dial := p.dialPublic
 	if len(addrs) > 0 {
 		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {

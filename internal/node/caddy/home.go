@@ -20,6 +20,10 @@ const (
 	homeCertTimeout  = 3 * time.Second
 	worldTimeout     = 6 * time.Second
 	homeVisits       = 4
+
+	// homeAgent is an uptime probe's: a visit with it wakes no sleeping app
+	// and counts as nobody's.
+	homeAgent = "dock-uptime/domain-check"
 )
 
 func onlyPrivate(ips []string) bool {
@@ -59,10 +63,17 @@ func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.Domai
 		return dc, nil
 	}
 	dc.DNSOK = true
-	s := p.hosts.Load()
-	covered := s != nil && slices.ContainsFunc(s.covered, func(n string) bool { return covers(n, hostname) })
-	if p.opts.DisableTLS || world == seesPrivate && !covered {
+	if p.opts.DisableTLS {
 		return dc, nil
+	}
+	if world == seesPrivate {
+		s, err := p.knownHosts(ctx)
+		if err != nil {
+			return dc, err
+		}
+		if !slices.ContainsFunc(s.covered, func(n string) bool { return covers(n, hostname) }) {
+			return dc, nil
+		}
 	}
 	cctx, cancel := ctx, context.CancelFunc(func() {})
 	if dc.Private {
@@ -95,7 +106,7 @@ func (p *Proxy) homeVisit(ctx context.Context, hostname string, dc node.DomainCh
 	var wg sync.WaitGroup
 	visit := func(scheme string, addr netip.Addr) {
 		wg.Go(func() {
-			resp, err := p.visit(ctx, scheme, hostname, []netip.Addr{addr})
+			resp, err := p.visit(ctx, homeAgent, scheme, hostname, []netip.Addr{addr})
 			if err != nil {
 				return
 			}
@@ -152,7 +163,9 @@ const (
 )
 
 // worldSees asks hostname's zone what it tells the rest of the world. A
-// name server on a private address is this network's own and can't say.
+// name server on a private address is this network's own and can't say,
+// nor can one that only names another zone's host with no public address
+// here.
 func (p *Proxy) worldSees(ctx context.Context, hostname string) worldView {
 	ctx, cancel := context.WithTimeout(ctx, worldTimeout)
 	defer cancel()
@@ -166,10 +179,7 @@ func (p *Proxy) worldSees(ctx context.Context, hostname string) worldView {
 	}
 	for _, ns := range nss {
 		at, err := p.lookupIP(ctx, ns)
-		if err != nil || !slices.ContainsFunc(at, func(a net.IPAddr) bool {
-			ip, ok := netip.AddrFromSlice(a.IP)
-			return ok && httpkit.IsPublicAddr(ip)
-		}) {
+		if err != nil || !anyPublic(at) {
 			continue
 		}
 		addrs, err := p.lookupAt(ctx, ns, hostname)
@@ -177,11 +187,27 @@ func (p *Proxy) worldSees(ctx context.Context, hostname string) worldView {
 		switch {
 		case err == nil && slices.ContainsFunc(addrs, httpkit.IsPublicAddr):
 			return seesPublic
-		case err == nil, errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		case err == nil:
 			return seesPrivate
+		case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+			target, err := p.cnameAt(ctx, ns, hostname)
+			if err != nil || target == "" || strings.EqualFold(target, hostname) {
+				return seesPrivate
+			}
+			if at, err := p.lookupIP(ctx, target); err == nil && anyPublic(at) {
+				return seesPublic
+			}
+			return seesUnknown
 		}
 	}
 	return seesUnknown
+}
+
+func anyPublic(addrs []net.IPAddr) bool {
+	return slices.ContainsFunc(addrs, func(a net.IPAddr) bool {
+		ip, ok := netip.AddrFromSlice(a.IP)
+		return ok && httpkit.IsPublicAddr(ip)
+	})
 }
 
 // localAddr is this server's private address on its own network, the one

@@ -29,6 +29,8 @@ named what was missing.
 - A name that had a Let's Encrypt certificate and then lost its public
   address is said to have none while the old one lasts. Dock can't look
   without a handshake that would ask for another.
+- The visit goes as an uptime probe, so it wakes no sleeping app and isn't
+  counted as traffic.
 - An active private domain is checked every five minutes, and only a check
   that finds it open to everyone or without its certificate changes it.
 - A domain that was active before the update says it is private after its

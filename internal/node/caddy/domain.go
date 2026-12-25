@@ -38,7 +38,7 @@ const certCheckTimeout = 30 * time.Second
 // checkTunnel.
 //
 // Problems are reported in DomainCheck.Error; the returned error is only
-// set when ctx ends.
+// set when ctx ends or Caddy can't say which certificates it has.
 func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
 	if p.opts.tunnel() || zone != "" && p.opts.ServerMarker != "" {
 		return p.checkTunnel(ctx, hostname, zone)
@@ -117,7 +117,7 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, "https", hostname, nil)
+	resp, err := p.visit(reqCtx, checkAgent, "https", hostname, nil)
 	if ctx.Err() != nil {
 		return dc, ctx.Err()
 	}

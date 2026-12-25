@@ -262,12 +262,12 @@ func (q *Queries) ListHostnameClaims(ctx context.Context, hostname string) ([]Li
 }
 
 const listPendingDomains = `-- name: ListPendingDomains :many
-SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked, private FROM domains WHERE status != 'active' OR private ORDER BY id
+SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked, private FROM domains WHERE status != 'active' OR private ORDER BY status = 'active', id
 `
 
 // ListPendingDomains returns the domains Dock keeps checking: those that
 // don't work yet, and those that work on their server's network only,
-// which a new record can open to everyone.
+// which a new record can open to everyone and come last.
 func (q *Queries) ListPendingDomains(ctx context.Context) ([]Domain, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingDomains)
 	if err != nil {

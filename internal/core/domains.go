@@ -640,7 +640,7 @@ func (c *Core) checkDomains() {
 
 		dnsOK time.Time
 
-		verified bool
+		verified, working bool
 
 		burst time.Time
 	}
@@ -666,11 +666,14 @@ func (c *Core) checkDomains() {
 			working := d.Status == string(apitypes.DomainActive)
 			b := state[d.ID]
 			if b == nil || !b.added.Equal(d.CreatedAt) {
-				b = &backoff{added: d.CreatedAt, delay: domainCheckMin}
+				b = &backoff{added: d.CreatedAt, delay: domainCheckMin, verified: d.VerifiedAt != nil}
+				state[d.ID] = b
+			}
+			if working != b.working {
+				b.working, b.delay, b.next = working, domainCheckMin, time.Now().Add(domainCheckMin)
 				if working {
 					b.next = time.Now().Add(domainCheckMax)
 				}
-				state[d.ID] = b
 			}
 			if v := d.VerifiedAt != nil; v != b.verified {
 				b.verified, b.delay, b.next = v, domainCheckMin, time.Time{}
@@ -690,16 +693,17 @@ func (c *Core) checkDomains() {
 		fanOut(c.ctx, len(groups), domainServerTimeout, func(ctx context.Context, i int) {
 			for _, ch := range groups[i] {
 
-				working := ch.d.Status == string(apitypes.DomainActive)
+				same := false
 				c.safely("checking a domain", func() {
-					if !working || c.changedAtHome(ctx, ch.d) {
+					if same = ch.b.working && !c.changedAtHome(ctx, ch.d); !same {
 						c.checkDomain(ctx, ch.d, &ch.b.dnsOK)
 					}
 				})
 				ch.b.next = time.Now().Add(ch.b.delay)
 				switch {
-				case working:
+				case same:
 					ch.b.next = time.Now().Add(domainCheckMax)
+				case ch.b.working:
 				case time.Now().Before(ch.b.burst):
 				case ch.b.delay < domainCheckMin:
 					ch.b.delay = domainCheckMin
@@ -771,8 +775,12 @@ func (c *Core) changedAtHome(ctx context.Context, d store.Domain) bool {
 	if err != nil {
 		return false
 	}
+	ing, err := c.envIngress(ctx, ss.envScope)
+	if err != nil {
+		return false
+	}
 	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), "")
-	return err == nil && check.DNSOK && (!check.Private || !check.CertificateOK)
+	return err == nil && check.DNSOK && (!check.Private || !check.CertificateOK && !ing.plainHTTP)
 }
 
 type domainCheck struct {

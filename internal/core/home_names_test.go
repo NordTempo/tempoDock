@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +133,45 @@ func TestPrivateAddress(t *testing.T) {
 			t.Errorf("%s: %s, %s", host, a.Status, a.StatusReason)
 		}
 	}
+}
+
+// A name that works at home isn't checked again right after a restart, and
+// one a check found wanting is soon looked at again, not in five minutes.
+func TestPrivateDomainRecheck(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	var checks atomic.Int32
+	var bare atomic.Bool
+	h.rt.SetDomainCheck(func(string) node.DomainCheck {
+		checks.Add(1)
+		return node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, CertificateOK: !bare.Load(), Private: true}
+	})
+	const host = "app.home.example.com"
+	is := func(status apitypes.DomainStatus) func() bool {
+		return func() bool {
+			d, err := h.store.GetDomainByHostname(h.ctx, host)
+			return err == nil && d.Status == string(status)
+		}
+	}
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: host}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the check", is(apitypes.DomainActive))
+	h.c.Close()
+	before := checks.Load()
+	h.c = h.start()
+	time.Sleep(100 * time.Millisecond)
+	if n := checks.Load() - before; n != 0 {
+		t.Errorf("%d checks right after a restart", n)
+	}
+	bare.Store(true)
+	if _, err := h.c.CheckDomainNow(h.ctx, testSystem, web, host); err != nil || !is(apitypes.DomainError)() {
+		t.Fatalf("still works without a certificate (%v)", err)
+	}
+	bare.Store(false)
+	time.Sleep(domainCheckMin / 2)
+	h.until("the next check", is(apitypes.DomainActive))
 }
 
 // A name removed and added again is checked at once, not when the one
