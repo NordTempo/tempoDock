@@ -231,6 +231,8 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await find("dockerfile");
     await typing("");
     await page.cdp.send("Input.insertText", { text: "db.Dockerfile" });
+    await find("dockerfile");
+    await typing("db.Dockerfile");
     await find("health check");
     await typing("");
     await find("dockerfile");

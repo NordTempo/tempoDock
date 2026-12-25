@@ -81,10 +81,11 @@ const sectionOfHash = (hash: string) =>
  * A service's Settings tab: a line per section (serviceSettingSections)
  * that says what it is set to and opens in place. Links (settings#domains)
  * and search open theirs; closing that line takes it out of the address,
- * so the same link opens it again. In it, one setting per row: a label and the
- * value, dimmed while it is the default; the value opens its editor. Edits are staged
- * like variables and go live together with Apply in the header. `edit`
- * opens one setting's editor (a link that points at a fix, ?edit=port).
+ * so the same link opens it again. In it, one setting per row: a label
+ * and the value, dimmed while it is the default; the value opens its
+ * editor. Edits are staged like variables and go live together with Apply
+ * in the header. `edit` opens one setting's editor (a link that points at
+ * a fix, ?edit=port).
  */
 export function SettingsPanel({
   serviceRef: ref,
@@ -141,6 +142,8 @@ export function SettingsPanel({
   useLinkedTarget(!edit && linked !== hash ? undefined : linked, (id) =>
     document.getElementById(id)?.scrollIntoView(),
   );
+  // Taken out of the address once open, so the same link works again.
+  useLinkedTarget(edit, () => navigate({ ...stay, search: {}, hash: true }));
   const row = (
     label: string,
     hint: string,
@@ -158,14 +161,6 @@ export function SettingsPanel({
       changes={changes}
       service={service}
       open={!!edit && parts.some((p) => p.key === edit)}
-      onClose={() =>
-        // Another link may be open by the time a save ends.
-        navigate({
-          ...stay,
-          search: (now) => (parts.some((p) => p.key === now.edit) ? {} : now),
-          hash: true,
-        })
-      }
       extra={extra}
       suggest={suggest}
       flag={flag}
@@ -388,7 +383,7 @@ export function SettingsPanel({
               if (!next.delete(id)) next.add(id);
               setOpen(next);
               if (id === linked && !next.has(id))
-                navigate({ ...stay, search: {}, hash: "" });
+                navigate({ ...stay, hash: "" });
             }}
           >
             <Fragment key={`${ref.project}/${ref.environment}/${ref.service}`}>
@@ -644,7 +639,6 @@ function SettingRow({
   changes,
   service,
   open,
-  onClose,
   extra,
   suggest,
   flag,
@@ -655,9 +649,8 @@ function SettingRow({
   parts: Part[];
   changes: KeyedChange[];
   service: Service;
-  /** Linked to (?edit=port): shows its editor. `onClose` ends the link. */
+  /** Linked to (?edit=port): shows its editor, focused. */
   open: boolean;
-  onClose: () => void;
   extra?: ReactNode;
   suggest?: Suggestion;
   flag?: Flag;
@@ -703,7 +696,6 @@ function SettingRow({
   const close = () => {
     setDraft(null);
     setOpened(null);
-    if (open) onClose();
   };
   const [only, ...more] = parts;
   const visible = label.toLowerCase();
