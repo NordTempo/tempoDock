@@ -155,9 +155,10 @@ func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) 
 	endAwake := c.holdAwake(ss.env.ID)
 	release := func() { endRun(); endJob(); endAwake() }
 	// A move waits for the runs it counts once it is in its hold: only a
-	// counted run can tell that none is, and where the environment is.
-	if ss.env, err = c.store.GetEnvironment(ctx, ss.env.ID); err == nil {
-		err = c.moveHolds(ctx, ss.envScope, "run a command")
+	// counted run can tell that none is, and only then where the
+	// environment is.
+	if err = c.moveHolds(ctx, ss.envScope, "run a command"); err == nil {
+		ss.env, err = c.store.GetEnvironment(ctx, ss.env.ID)
 	}
 	if err != nil {
 		release()

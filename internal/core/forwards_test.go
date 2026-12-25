@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 // What a move finds running on its source next to the active releases ends
 // before the last copy begins: what it wrote after that would be lost.
 func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
-	const drain = 300 * time.Millisecond
+	const drain = time.Second
 	stuck := func(p *pool, lab *fake.Runtime, ref ServiceRef, act func()) {
 		lab.FailStop(errNotRunning)
 		act()
@@ -25,12 +26,18 @@ func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
 			p.t.Fatalf("%s runs %v, want the container that didn't stop", ref, got)
 		}
 	}
+	draining := func(p *pool, lab *fake.Runtime, ctr string) {
+		if !slices.Contains(lab.Running(), ctr) {
+			p.t.Fatalf("%s is gone before the move", ctr)
+		}
+	}
 	for name, setUp := range map[string]func(p *pool, lab *fake.Runtime, db, web ServiceRef){
-		"a replaced release that still finishes its requests": func(p *pool, _ *fake.Runtime, _, web ServiceRef) {
+		"a replaced release that still finishes its requests": func(p *pool, lab *fake.Runtime, _, web ServiceRef) {
 			p.c.drain = drain
 			p.deploy(web, "app:2")
+			draining(p, lab, p.ctr(web, 1))
 		},
-		"the release a rollback took the volume from": func(p *pool, _ *fake.Runtime, _, web ServiceRef) {
+		"the release a rollback took the volume from": func(p *pool, lab *fake.Runtime, _, web ServiceRef) {
 			if _, err := p.c.AddVolume(p.ctx, testSystem, web, apitypes.AddVolumeRequest{Name: "files", MountPath: "/files"}); err != nil {
 				p.t.Fatal(err)
 			}
@@ -40,6 +47,7 @@ func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
 				p.t.Fatal(err)
 			}
 			p.waitStatus(web, 3, apitypes.ReleaseActive)
+			draining(p, lab, p.ctr(web, 2))
 		},
 		"a failed release that didn't stop": func(p *pool, lab *fake.Runtime, db, _ ServiceRef) {
 			lab.FailHealthCheck(func(node.ContainerSpec) error { return errNotRunning })
@@ -74,9 +82,6 @@ func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p, lab, db, web, _ := movePool(t)
 			setUp(p, lab, db, web)
-			if got := envContainers(lab, p.envPrefix(db)); len(got) < 2 {
-				t.Fatalf("only %v run before the move", got)
-			}
 			p.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
 				if step != apitypes.MoveCopy && step != apitypes.MoveStart {
 					return
@@ -156,6 +161,52 @@ func TestMoveRefusesACommandThatOutlivedItsRun(t *testing.T) {
 		t.Errorf("the move stopped something: %v", lab.Ops())
 	}
 	assertStayed(t, p, lab, db, data)
+}
+
+// A move waits for what ends by itself: an archived service's command, and
+// the container of a command that was canceled a moment ago.
+func TestMoveWaitsForCommands(t *testing.T) {
+	p, lab, db, web, data := movePool(t)
+	run, err := p.c.OpenRun(p.ctx, testSystem, web, apitypes.RunCommandRequest{Command: "import"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.c.ArchiveService(p.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	lab.AddOtherContainers(node.HostContainer{
+		ID: "canceled", Name: "db_run7", State: "running", Managed: true, Role: node.RoleJob, Labels: p.labelsOf(db, p.wait(db, 1).ID),
+	})
+	var ended atomic.Bool
+	p.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
+		switch step {
+		case apitypes.MoveStop:
+			time.AfterFunc(moveDrain, func() {
+				run.Wait(p.ctx, nil)
+				ended.Store(true)
+			})
+			time.AfterFunc(time.Second+moveRemovalWait/2, func() {
+				if err := lab.ControlContainer(p.ctx, node.ContainerControl{ID: "canceled", Action: node.ContainerStop}); err != nil {
+					t.Error(err)
+				}
+			})
+		case apitypes.MoveCopy:
+			if !ended.Load() {
+				t.Error("the last copy began while a command ran")
+			}
+		default:
+		}
+	}
+	staging := EnvRef{"shop", "staging"}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if got := p.rt.VolumeData(p.volume(db, "data")); !slices.Equal(got, data) {
+		t.Errorf("db's data on cp = %q", got)
+	}
 }
 
 // labelsOf are the labels of a container of ref's release.

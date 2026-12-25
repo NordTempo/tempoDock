@@ -43,6 +43,7 @@ func init() {
 	drainBatchWait = 5 * time.Millisecond
 	liveRefreshEvery = 5 * time.Millisecond
 	moveDrain = 5 * time.Millisecond
+	moveRemovalWait = 500 * time.Millisecond
 	drainBusyWait = 20 * time.Millisecond
 }
 

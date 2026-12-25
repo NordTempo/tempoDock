@@ -709,7 +709,7 @@ func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, m
 		}
 	}
 	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
-	ended := []node.ContainerState{node.StateExited, node.StateCreated, node.StateDead}
+	ended := []node.ContainerState{node.StateExited, node.StateCreated, node.StateDead, node.StateRemoving}
 	return slices.DeleteFunc(ctrs, func(ct node.HostContainer) bool {
 		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) {
 			return true
@@ -749,53 +749,84 @@ func stillRuns(p movePart, left []node.HostContainer) error {
 	return fmt.Errorf("%s still runs on the server %s moves from, and what it writes during the last copy would be lost; remove it there with `docker rm -f %s`, then move again", list, p.es, list)
 }
 
-func (c *Core) runningRuns(svcs []movingService) int {
+// awaitCommands waits until no command of the moving environments runs on
+// their source, at most moveRunsWait. A canceled one's container may take
+// moveRemovalWait to go: one that is there after that fails it.
+func (c *Core) awaitCommands(ctx context.Context, parts []movePart, src node.Runtime) error {
+	timeout := time.Now().Add(moveRunsWait)
+	return c.atOnce(ctx, parts, "waiting for the commands of a moving environment", func(ctx context.Context, p *movePart) error {
+		// An archived service's commands may still run.
+		all, err := c.store.ListServices(ctx, p.es.env.ID)
+		if err != nil {
+			return err
+		}
+		for c.runningRuns(all) > 0 {
+			if time.Now().After(timeout) {
+				return fmt.Errorf("a command still runs in %s after %s; move once it ended", p.es, moveRunsWait)
+			}
+			if err := moveWait(ctx, time.Second); err != nil {
+				return err
+			}
+		}
+		for gone := time.Now().Add(moveRemovalWait); ; {
+			left, err := c.leftOnSource(ctx, *p, src, activeServes)
+			if err != nil {
+				return err
+			}
+			if len(left) == 0 || time.Now().After(gone) {
+				return stillRuns(*p, left)
+			}
+			if err := moveWait(ctx, min(time.Second, moveRemovalWait)); err != nil {
+				return err
+			}
+		}
+	})
+}
+
+// moveWait waits for d, or fails when ctx ends first.
+func moveWait(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *Core) runningRuns(svcs []store.Service) int {
 	c.runs.mu.Lock()
 	defer c.runs.mu.Unlock()
 	n := 0
-	for _, s := range svcs {
-		n += c.runs.running[s.ss.svc.ID]
+	for _, svc := range svcs {
+		n += c.runs.running[svc.ID]
 	}
 	return n
 }
 
 const moveRunsWait = 5 * time.Minute
 
-var moveDrain = time.Second
+var (
+	moveDrain       = time.Second
+	moveRemovalWait = 30 * time.Second
+)
 
 // moveStop starts the hold, the fence after which nothing writes to the
 // source: new commands are refused (moveHolds), the ones running end
-// first, the routes of services with domains point at fresh ports the
+// first (awaitCommands), the routes of services with domains point at fresh ports the
 // source listens on, where their requests wait for the switch
 // (holdFreshPort, ADR 0091), and every service stops cleanly on the
 // source once the requests sent before that finished (moveDrain),
 // stateless ones first so no request is in flight when the databases
 // stop. A service that got no fresh port has its own port listened on
-// once it stopped (holdPort). It fails when a command's container outlived
-// it, before the hold, or anything of the environments still runs there
-// after the stop.
+// once it stopped (holdPort). It fails when anything of the environments
+// still runs there after that.
 func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 	src, _, err := c.moveRuntimes(parts[0].m)
 	if err != nil {
 		return err
 	}
 
-	deadline := time.Now().Add(moveRunsWait)
-	for c.runningRuns(servicesOf(parts)) > 0 {
-		if time.Now().After(deadline) {
-			i := slices.IndexFunc(parts, func(p movePart) bool { return c.runningRuns(p.svcs) > 0 })
-			return fmt.Errorf("a command still runs in %s after %s; move once it ended", parts[max(i, 0)].es, moveRunsWait)
-		}
-		select {
-		case <-time.After(time.Second):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-
-	if err := c.atOnce(ctx, parts, "checking that no command of a moving environment runs", func(ctx context.Context, p *movePart) error {
-		return c.nothingElseRuns(ctx, *p, src, activeServes)
-	}); err != nil {
+	if err := c.awaitCommands(ctx, parts, src); err != nil {
 		return err
 	}
 
@@ -807,10 +838,8 @@ func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 		fresh = fresh || len(parts[i].fresh) > 0
 	}
 	if fresh {
-		select {
-		case <-time.After(moveDrain):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := moveWait(ctx, moveDrain); err != nil {
+			return err
 		}
 	}
 

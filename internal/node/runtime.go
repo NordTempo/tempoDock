@@ -961,6 +961,7 @@ const (
 	StateExited     ContainerState = "exited"
 	StatePaused     ContainerState = "paused"
 	StateDead       ContainerState = "dead"
+	StateRemoving   ContainerState = "removing"
 )
 
 // Container is the observed state of a platform-managed container.
