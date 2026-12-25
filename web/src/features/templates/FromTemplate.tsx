@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { useAction } from "../../data/action";
-import { useIsAdmin } from "../../data/queries";
+import { useIsAdmin, useIsOperator } from "../../data/queries";
 import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Button, ErrorText } from "../../ui/kit";
@@ -21,6 +21,7 @@ import {
   type AppTemplate,
   appTemplates,
   type TemplateInput,
+  type UseTemplate,
   useRemoveTemplate,
   useUseTemplate,
 } from "./data";
@@ -64,27 +65,28 @@ const shortImage = (image: string) =>
  * with its name, domain and inputs, and the services it creates. Using it
  * is `dock template use`; it opens the main service, or lists what didn't
  * work (a domain, a first deploy). `head` is the dialog's fields above
- * (environment, source); `before` runs first (New project creates the
- * project), and `missing` names what it still needs.
+ * (environment, source). New project passes `newProject`, which is created
+ * with the services or not at all, and `missing`, what it still needs.
  */
 export function FromTemplate({
   env,
   taken,
   head,
   initial,
-  before,
-  beforeCli = [],
+  newProject,
+  generates,
   missing,
   onClose,
 }: {
   env: EnvRef;
   /** Service names already in the environment. */
   taken: readonly string[];
-  head: ReactNode;
+  /** `creating` once Create is clicked: what it names can't change then. */
+  head: (creating: boolean) => ReactNode;
   initial?: string;
-  before?: () => Promise<void>;
-  /** The commands `before` amounts to, for the footer. */
-  beforeCli?: readonly string[];
+  newProject?: UseTemplate["new_project"];
+  /** Whether Dock can generate an address in the environment. */
+  generates: boolean;
   missing?: string | false;
   onClose: () => void;
 }) {
@@ -94,9 +96,9 @@ export function FromTemplate({
   const use = useUseTemplate();
   const remove = useRemoveTemplate();
   const isAdmin = useIsAdmin();
+  const operator = useIsOperator();
   const creating = useAction(
     async (request: Parameters<typeof use.mutateAsync>[0]) => {
-      await before?.();
       const res = await use.mutateAsync(request);
       const failures = res.failed ?? [];
       if (failures.length > 0) {
@@ -209,7 +211,7 @@ export function FromTemplate({
     return v.required(!val && !i.optional, `Enter ${i.label.toLowerCase()}.`);
   };
   const need = [
-    missing ?? false,
+    (creating.isPending ? false : missing) ?? false,
     ...(t?.inputs ?? [])
       .filter((i) => !i.optional && !value(i.key, i.default).trim())
       .map((i) => i.label.toLowerCase()),
@@ -231,9 +233,14 @@ export function FromTemplate({
         ` --set ${i.key}=${i.kind === "secret" ? "<secret>" : arg(value(i.key))}`,
     )
     .join("");
+  const others = (newProject?.environments ?? []).filter(
+    (e) => e !== env.environment,
+  );
   const cli = [
-    ...beforeCli,
-    `dock template use ${t?.name ?? "<template>"}${typed && typed !== t?.name ? ` --name ${typed}` : ""}${domain.trim() ? ` --domain ${domain.trim()}` : ""}${sets} -e ${env.environment} -p ${env.project || "<project>"}`,
+    `dock template use ${t?.name ?? "<template>"}${newProject ? " --new-project" : ""}${typed && typed !== t?.name ? ` --name ${typed}` : ""}${domain.trim() ? ` --domain ${domain.trim()}` : ""}${sets} -e ${env.environment} -p ${env.project || "<project>"}`,
+    ...others.map(
+      (e) => `dock environment create ${e} -p ${env.project || "<project>"}`,
+    ),
   ];
 
   function submit() {
@@ -249,6 +256,7 @@ export function FromTemplate({
       name,
       ...(t.domain && domain.trim() && { domain: domain.trim() }),
       inputs: filled,
+      ...(newProject && { new_project: newProject }),
       detach: true,
     });
   }
@@ -272,7 +280,7 @@ export function FromTemplate({
         submit();
       }}
     >
-      {head}
+      {head(creating.isPending)}
       {all.length > 0 && (
         <fieldset
           aria-label="Categories"
@@ -405,11 +413,25 @@ export function FromTemplate({
                   />
                 </Field>
                 {t.domain && (
-                  <Field label="Domain">
+                  <Field
+                    label="Domain"
+                    note={
+                      !generates &&
+                      !domain.trim() && (
+                        <span className="text-warn-text">
+                          Dock can't generate an address here: the server has no
+                          base domain. Type a domain, or{" "}
+                          {operator
+                            ? "give the server a base domain in the console."
+                            : "ask a platform operator to give the server one."}
+                        </span>
+                      )
+                    }
+                  >
                     <input
                       value={domain}
                       onChange={(e) => setDomain(e.target.value.trim())}
-                      placeholder="generated"
+                      placeholder={generates ? "generated" : "app.example.com"}
                       spellCheck={false}
                       autoComplete="off"
                       className={input}
@@ -478,7 +500,8 @@ export function FromTemplate({
                       ...(s.volumes ?? []).map((p) => `volume ${p}`),
                       s.main &&
                         t.domain &&
-                        (domain.trim() || "generated domain"),
+                        (domain.trim() ||
+                          (generates ? "generated domain" : "no domain yet")),
                       s.template && "daily backup",
                       (s.generated ?? []).length > 0 &&
                         `${(s.generated ?? []).join(", ")} generated`,

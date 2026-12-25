@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAction } from "../../data/action";
+import { useProjects } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 import {
@@ -56,6 +57,10 @@ export default function ComposeImport({
     () => [],
   );
   const busy = preview.isPending || creating.isPending;
+  const halfway =
+    useProjects().some((p) => p.name === project) &&
+    creating.isError &&
+    creating.variables.project === project;
 
   const last = preview.variables;
   const shown =
@@ -145,7 +150,23 @@ export default function ComposeImport({
         </div>
       )}
       <DialogFoot
-        note={<ErrorText error={creating.error ?? preview.error} />}
+        note={
+          <>
+            <ErrorText error={creating.error ?? preview.error} />
+            {halfway && (
+              <span className="block">
+                {project} was created, but the import stopped.{" "}
+                <button
+                  type="button"
+                  className="lnk"
+                  onClick={() => void openProject()}
+                >
+                  Open it
+                </button>
+              </span>
+            )}
+          </>
+        }
         className="sticky bottom-0 bg-panel"
         cli={
           shown

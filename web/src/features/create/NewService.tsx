@@ -146,7 +146,7 @@ function ServiceForm({
   onClose: () => void;
 }) {
   const org = useOrg();
-  const { services } = useEnvironment(env);
+  const { services, environment } = useEnvironment(env);
   const create = useCreateService();
   const connect = useConnectGit();
   const deploy = useDeploy();
@@ -260,8 +260,9 @@ function ServiceForm({
       <FromTemplate
         env={env}
         taken={taken}
-        head={head}
+        head={() => head}
         initial={template}
+        generates={environment.generates_domains}
         onClose={onClose}
       />
     );

@@ -8710,6 +8710,10 @@
     "name": {
      "type": "string"
     },
+    "new-project": {
+     "type": "bool",
+     "bare": "true"
+    },
     "plan": {
      "type": "bool",
      "bare": "true"
@@ -8724,6 +8728,7 @@
    },
    "examples": [
     "dock template use umami -e production",
+    "dock template use umami --new-project -p stats -e production",
     "dock template use n8n --name automations --domain n8n.example.com",
     "dock template use grafana --set GF_SECURITY_ADMIN_PASSWORD=\"$PASSWORD\""
    ]

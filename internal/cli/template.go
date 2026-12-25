@@ -251,18 +251,21 @@ func newTemplateUseCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.UseTemplateRequest
 	var sets []string
-	var file, detach bool
+	var file, detach, newProject bool
 	cmd := &cobra.Command{
 		Use:   "use <template>",
 		Short: "Create a template's services in an environment and deploy them",
 		Long: `Create a template's services and deploy them. The main service is named
 --name (default: the template's name) and the others NAME-<part>, such as
 umami and umami-db. A template with a domain gets --domain, or a generated
-one. Other staged changes in the environment stay staged.
+one. Other staged changes in the environment stay staged. --new-project
+creates the project (-p) with the environment first, and leaves neither
+when the template can't be used.
 
 --plan says what it would create; --file prints it as a project file to
 edit and apply with ` + "`dock apply`" + `.`,
 		Example: `  dock template use umami -e production
+  dock template use umami --new-project -p stats -e production
   dock template use n8n --name automations --domain n8n.example.com
   dock template use grafana --set GF_SECURITY_ADMIN_PASSWORD="$PASSWORD"`,
 		Args: cobra.ExactArgs(1),
@@ -280,6 +283,9 @@ edit and apply with ` + "`dock apply`" + `.`,
 					req.Inputs = map[string]string{}
 				}
 				req.Inputs[k] = v
+			}
+			if newProject {
+				req.NewProject = &apitypes.TemplateProject{}
 			}
 			req.Plan = req.Plan || file
 			path := t.envPath() + "/app-templates/" + url.PathEscape(args[0])
@@ -300,7 +306,7 @@ edit and apply with ` + "`dock apply`" + `.`,
 			}
 			req.Detach = detach
 			var w *watcher
-			if !detach {
+			if !detach && !newProject {
 				if w, err = g.watch(cmd.Context(), s, t); err != nil {
 					return err
 				}
@@ -312,6 +318,12 @@ edit and apply with ` + "`dock apply`" + `.`,
 			}
 			if !g.io.JSON {
 				printPlan(g, res.Plan)
+			}
+			if !detach && newProject {
+				if w, err = g.watch(cmd.Context(), s, t); err != nil {
+					return err
+				}
+				defer w.close()
 			}
 			if w != nil && len(res.Releases) > 0 {
 				rels, err := w.follow(cmd.Context(), res.Releases)
@@ -347,6 +359,7 @@ edit and apply with ` + "`dock apply`" + `.`,
 	cmd.Flags().StringVar(&req.Name, "name", "", "the main service's name; the others are NAME-<part> (default: the template's name)")
 	cmd.Flags().StringVar(&req.Domain, "domain", "", "the main service's hostname (default: a generated one)")
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "an input, KEY=VALUE (repeat for each; dock template show lists them)")
+	cmd.Flags().BoolVar(&newProject, "new-project", false, "create the project with the environment first")
 	cmd.Flags().BoolVar(&req.Plan, "plan", false, "only say what it would create")
 	cmd.Flags().BoolVar(&file, "file", false, "print the project file it would create, to edit and apply with dock apply")
 	cmd.Flags().BoolVarP(&detach, "detach", "d", false, "don't wait for the first deploys")

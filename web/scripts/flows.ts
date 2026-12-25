@@ -82,6 +82,27 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.fill(field("Admin password"), "flows-password");
     await page.click(button(/^Create \w+/));
     await page.sees("a shared database is named main; pick another name");
+    await page.fill(field("Name"), "flows-app-2");
+    await page.fill(field("Domain"), "shop.example.com");
+    await page.click(button(/^Create \w+/));
+    await page.sees("give apprise another hostname");
+    const { data } = await api.GET("/api/v1/projects");
+    if (data?.some((p) => p.name === "flows-app-2"))
+      throw new Error("a refused template left its project behind");
+    await page.fill(field("Domain"), "flows-apprise.example.com");
+    await page.click(button(/^Create \w+/));
+    await until("the project has its service", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/services",
+        {
+          params: {
+            path: { project: "flows-app-2", environment: "production" },
+          },
+        },
+      );
+      return data?.length === 1;
+    });
+    await page.sees({ role: "link", name: /^flows-apprise.example.com/ });
   },
 
   async "create-environment"(page) {

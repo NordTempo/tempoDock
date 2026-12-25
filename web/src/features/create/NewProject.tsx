@@ -3,7 +3,7 @@ import { lazy, Suspense, useState } from "react";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { FromTemplate } from "../templates/FromTemplate";
-import { EnvironmentTicks } from "./environments";
+import { EnvironmentTicks, useOrgEnvironments } from "./environments";
 import {
   autofocus,
   Choice,
@@ -29,9 +29,9 @@ const starts = [
 
 /**
  * New project, in its own dialog: `dock project create` with a name and
- * the organization's environments it starts with; the same and then
- * `dock template use` in the first of them, or `dock import compose` from
- * a docker-compose.yml into it. Opens the new project (a template: its
+ * the organization's environments it starts with, `dock template use
+ * --new-project` in the first of them, or `dock import compose` from a
+ * docker-compose.yml into it. Opens the new project (a template: its
  * main service).
  */
 export function NewProject({ onClose }: { onClose: () => void }) {
@@ -50,37 +50,45 @@ export function NewProject({ onClose }: { onClose: () => void }) {
     await create.mutateAsync({ name, environments: envs });
   };
   const target = envs[0] ?? "production";
-  const fields = (
-    <Fields>
-      <Field label="Name" error={nameError}>
-        <input
-          ref={autofocus}
-          value={name}
-          disabled={!!create.data}
-          onChange={(e) => setName(toName(e.target.value))}
-          placeholder="my-app"
-          spellCheck={false}
-          autoComplete="off"
-          aria-invalid={!!nameError}
-          className={`${input} ${invalid(nameError)}`}
+  const generates =
+    useOrgEnvironments().find((e) => e.name === target)?.generates_domains ??
+    true;
+  const fields = (creating: boolean) => {
+    const error = creating ? undefined : nameError;
+    return (
+      <Fields>
+        <Field label="Name" error={error}>
+          <input
+            ref={autofocus}
+            value={name}
+            disabled={creating || !!create.data}
+            onChange={(e) => setName(toName(e.target.value))}
+            placeholder="my-app"
+            spellCheck={false}
+            autoComplete="off"
+            aria-invalid={!!error}
+            className={`${input} ${invalid(error)}`}
+          />
+        </Field>
+        <EnvironmentTicks
+          value={envs}
+          disabled={creating || !!create.data}
+          onChange={setEnvs}
         />
-      </Field>
-      <EnvironmentTicks
-        value={envs}
-        disabled={!!create.data}
-        onChange={setEnvs}
-      />
-      <Group label="Start">
-        <Choice
-          label="Start"
-          name="project-start"
-          value={start}
-          options={starts}
-          onChange={setStart}
-        />
-      </Group>
-    </Fields>
-  );
+        <fieldset disabled={creating} className="contents">
+          <Group label="Start">
+            <Choice
+              label="Start"
+              name="project-start"
+              value={start}
+              options={starts}
+              onChange={setStart}
+            />
+          </Group>
+        </fieldset>
+      </Fields>
+    );
+  };
   if (start === "template") {
     return (
       <Dialog
@@ -93,8 +101,8 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           taken={[]}
           head={fields}
           missing={(!name || !!problem) && "a project name"}
-          beforeCli={[cli]}
-          before={createOnce}
+          newProject={{ environments: envs }}
+          generates={generates}
           onClose={onClose}
         />
       </Dialog>
@@ -120,7 +128,7 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           else create.mutate({ name, environments: envs }, { onSuccess: open });
         }}
       >
-        {fields}
+        {fields(create.isPending)}
         {start === "empty" ? (
           <Footer
             submit={create.isPending ? "Creating…" : "Create project"}

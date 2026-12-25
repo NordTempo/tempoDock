@@ -60,6 +60,10 @@ func TestTemplateCommands(t *testing.T) {
 	if code, _, stderr := exec(t, append([]string{"template", "use", "umami", "--name", "broken"}, env...)...); code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "dock diagnose") {
 		t.Fatalf("failed first deploy: exit %d\n%s", code, stderr)
 	}
+	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeAdmin])
+	if code, _, stderr := exec(t, "template", "use", "umami", "--new-project", "-p", "stats", "-e", "production"); code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "dock diagnose") {
+		t.Fatalf("failed first deploy in a new project: exit %d\n%s", code, stderr)
+	}
 }
 
 // `dock template save`: an environment's services become the org's

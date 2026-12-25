@@ -11,6 +11,7 @@ too.
 dock template list                      # the catalog
 dock template show umami                # its services and inputs
 dock template use umami -e production   # create and deploy
+dock template use umami --new-project -p stats -e production   # in a project of its own
 ```
 
 In the UI: **New service › Template**, or **New project › From template**

@@ -15,6 +15,10 @@ type OrgEnvironment struct {
 	// platform operators; empty when it has none left.
 	Servers  []OrgServer `json:"servers,omitzero" required:"false" doc:"The servers it runs on; only for the organization's admins and platform operators"`
 	Projects int         `json:"projects" doc:"Projects that have it now"`
+	// GeneratesDomains is Environment's, for one a new project would get
+	// now: on the server Dock would place it on. Unset while no server
+	// takes it.
+	GeneratesDomains *bool `json:"generates_domains,omitempty" doc:"Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now; unset while no server takes it"`
 }
 
 // OrgServer is what an organization's admins see of a server it may use.

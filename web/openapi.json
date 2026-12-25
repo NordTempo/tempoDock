@@ -9204,6 +9204,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "generates_domains": {
+            "description": "Whether Dock can generate hostnames here: the server has a base domain",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -9263,6 +9267,7 @@
           "name",
           "kind",
           "server_status",
+          "generates_domains",
           "created_at"
         ],
         "type": "object"
@@ -13833,6 +13838,10 @@
         "properties": {
           "any_server": {
             "description": "It runs on any server the organization may use",
+            "type": "boolean"
+          },
+          "generates_domains": {
+            "description": "Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now; unset while no server takes it",
             "type": "boolean"
           },
           "kind": {
@@ -23774,6 +23783,23 @@
         ],
         "type": "object"
       },
+      "TemplateProject": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "description": "The environments it starts with, from the organization's; the one the template goes in is always one of them",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "TestEmailRequest": {
         "additionalProperties": false,
         "properties": {
@@ -25643,6 +25669,10 @@
           "name": {
             "description": "The main service's name; the others are NAME-\u003cpart\u003e. Default: the template's name",
             "type": "string"
+          },
+          "new_project": {
+            "$ref": "#/components/schemas/TemplateProject",
+            "description": "Create the project too, in the same step: when the template can't be used, no project is left"
           },
           "plan": {
             "description": "Only plan: say what it would create, change nothing",
@@ -56937,7 +56967,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/app-templates/{template}": {
       "post": {
-        "description": "Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-\u003cpart\u003e. Other staged changes in the environment stay staged. With `plan`, only says what it would create. Scope: deploy, or read with `plan`.",
+        "description": "Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-\u003cpart\u003e. Other staged changes in the environment stay staged. With `plan`, only says what it would create. With `new_project`, creates the project too, or neither. Scope: deploy, or read with `plan`; with `new_project`, what creating a project needs.",
         "operationId": "use-app-template",
         "parameters": [
           {
