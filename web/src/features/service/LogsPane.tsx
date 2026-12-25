@@ -7,12 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  LOG_CAP,
-  type LogStream,
-  useBuildLog,
-  useServiceLogs,
-} from "../../data/live";
+import { type LogStream, useBuildLog, useServiceLogs } from "../../data/live";
+import { LOG_CAP } from "../../data/logsPath";
 import { useReleaseHistory, useService } from "../../data/queries";
 import type { LogLine, ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
