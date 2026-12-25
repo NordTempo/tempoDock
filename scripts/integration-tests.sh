@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the integration tests (make test-integration, CI's integration job):
+# Runs the integration tests (make test-integration, CI's integration-core
+# and integration-rest jobs):
 # the tests in files built with the integration tag, which need Docker,
 # Caddy or BuildKit. Unit tests are make test's.
 #
@@ -51,14 +52,11 @@ while IFS= read -r package; do packages+=("$package"); done < <(cut -d' ' -f1 <<
 names=$(cut -d' ' -f2 <<<"$all" | LC_ALL=C sort -u | paste -sd'|')
 echo "integration-tests: $(wc -l <<<"$all") tests in ${#packages[@]} packages"
 
-# Parallel tests mostly wait for containers, so eight run at a time even on
-# a CI runner's four cores.
-parallel=$(getconf _NPROCESSORS_ONLN)
-((parallel >= 8)) || parallel=8
-
 status=0
 if [ "$part" != core ]; then
 	go test -tags integration -count=1 ./internal/node/probe || status=1
 fi
-go test -tags integration -count=1 -timeout 15m -parallel "$parallel" -run "^($names)\$" "${packages[@]}" || status=1
+# Parallel tests mostly wait for containers, so eight run at a time even on
+# a CI runner's four cores.
+go test -tags integration -count=1 -timeout 15m -parallel 8 -run "^($names)\$" "${packages[@]}" || status=1
 exit $status
