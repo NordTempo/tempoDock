@@ -52,7 +52,6 @@ NODES=2
 MIN_FREE_GB=${NIGHTLY_MIN_FREE_GB:-8}  # MemAvailable needed to start
 MIN_DISK_GB=${NIGHTLY_MIN_DISK_GB:-15} # disk that must stay free, for Docker and the logs
 MAX_RUNTIME=${NIGHTLY_MAX_RUNTIME:-4h} # the whole cycle, teardown excluded
-LOCK_WAIT=${NIGHTLY_LOCK_WAIT:-5400}   # seconds to wait for /tmp/dock-heavy.lock
 SCENARIO_TIMEOUT=45m
 # SUITE is every scenario a night runs, in order: run.sh's, features.sh's,
 # release.sh's, then app templates (templates/*, templates_tonight's; name
@@ -141,8 +140,8 @@ inner() {
 	mkdir -p "$TMPDIR"
 	nightly_key || die "can't make the nightly signing key"
 	disk_left || return 1
-	# Timing budgets enforced, as on a quiet machine (the heavy lock is
-	# held); a failure is reported like a scenario's, and the night goes on.
+	# Timing budgets enforced, as on a quiet machine (make holds the heavy
+	# lock); a failure is reported like a scenario's, and the night goes on.
 	((${#ONLY[@]})) || step perf-bench perf_bench
 	# Core's property tests, long: many more random sequences than CI's
 	# short run, and some under the race detector. A failure's log names
@@ -420,7 +419,7 @@ tested() {
 skip() { say "skipped: $*"; history "skipped: $*"; exit 0; }
 
 # outer is the cycle around inner: its lock, the RAM check, the checkout,
-# the heavy lock and runtime cap, teardown and the report.
+# the runtime cap, teardown and the report.
 outer() {
 	exec 9>"$HOME_DIR/run.lock"
 	flock -n 9 || { say "another nightly run is in progress" | tee -a "$LOG"; exit 0; }
@@ -449,17 +448,14 @@ outer() {
 	fi
 	say "nightly run in $RUN_DIR (code $(git -C "$CODE" rev-parse --short HEAD))"
 
-	say "waiting for /tmp/dock-heavy.lock (up to ${LOCK_WAIT}s)"
 	t0=$SECONDS
-	# The inner run holds the heavy lock throughout: the build is CPU-heavy and
-	# the scenarios measure timings that other suites' load would turn into noise.
-	flock -E 75 -w "$LOCK_WAIT" /tmp/dock-heavy.lock \
+	# make takes the heavy lock for its heavy targets: the benchmarks, which
+	# need a quiet machine, and the property tests. The scenarios mostly wait
+	# (under one core on average), so other suites run beside them.
+	DOCK_HEAVY_LOCK=/tmp/dock-heavy.lock \
 		timeout -k 120 "$MAX_RUNTIME" "$CODE/e2e/nightly.sh" --now --inner "$@"
 	rc=$?
-	case $rc in
-	75) skip "waited ${LOCK_WAIT}s for /tmp/dock-heavy.lock" ;;
-	124 | 137) printf 'cycle\ttimeout\t%s\tnightly.log\n' "$((SECONDS - t0))" >>"$RESULTS" ;;
-	esac
+	((rc != 124 && rc != 137)) || printf 'cycle\ttimeout\t%s\tnightly.log\n' "$((SECONDS - t0))" >>"$RESULTS"
 
 	if ! $KEEP; then
 		(cd "$CODE" && E2E_SLOT=$E2E_SLOT e2e/vm/down.sh) >/dev/null 2>&1
