@@ -604,10 +604,10 @@ func (c *Core) endedReleases(ctx context.Context, ctrs []node.HostContainer) (ma
 	if err != nil {
 		return nil, err
 	}
+	stoppable := []apitypes.ReleaseStatus{apitypes.ReleaseActive, apitypes.ReleaseFailed, apitypes.ReleaseSuperseded}
 	out := map[string]string{}
 	for _, rel := range rels {
-		switch apitypes.ReleaseStatus(rel.Status) {
-		case apitypes.ReleaseActive, apitypes.ReleaseFailed, apitypes.ReleaseSuperseded:
+		if slices.Contains(stoppable, apitypes.ReleaseStatus(rel.Status)) {
 			out[strconv.FormatInt(rel.ID, 10)] = strconv.FormatInt(rel.ServiceID, 10)
 		}
 	}
@@ -709,12 +709,9 @@ func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, m
 		}
 	}
 	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
+	ended := []node.ContainerState{node.StateExited, node.StateCreated, node.StateDead}
 	return slices.DeleteFunc(ctrs, func(ct node.HostContainer) bool {
-		switch node.ContainerState(ct.State) {
-		case node.StateExited, node.StateCreated, node.StateDead:
-			return true
-		}
-		if !ct.Managed || !ct.Labels.Matches(want) {
+		if slices.Contains(ended, node.ContainerState(ct.State)) || !ct.Managed || !ct.Labels.Matches(want) {
 			return true
 		}
 		if ct.Role == node.RoleJob {
