@@ -59,11 +59,8 @@ jobs:
       # with has nothing left to check. Re-running it checks everything.
       - id: diff
         run: |
-          if scripts/ci/passed-in-pr.sh; then
-            printf '%s=false\n' go web site mobile dev >> "$GITHUB_OUTPUT"
-          else
-            scripts/ci/changes.sh
-          fi
+          GITHUB_OUTPUT=$RUNNER_TEMP/changes scripts/ci/changes.sh
+          scripts/ci/passed-in-pr.sh < "$RUNNER_TEMP/changes" || cat "$RUNNER_TEMP/changes" >> "$GITHUB_OUTPUT"
         env:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
