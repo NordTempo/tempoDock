@@ -1,6 +1,6 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { api, body } from "../../api/client";
-import { refetchedOnSettle } from "../../data/action";
+import { refetchSoon } from "../../data/action";
 import type { Release, ServiceRef } from "../../data/types";
 import { type DeployQueue, withRelease } from "./queue";
 
@@ -32,13 +32,10 @@ export const queueQuery = (console: boolean) =>
 
 /**
  * A deploy_queue event: a builder's line moved. It carries nothing, so
- * the queues read again, only while a page shows them.
+ * the queues read again (refetchSoon), only while a page shows them.
  */
 export function applyQueueEvent(queryClient: QueryClient) {
-  queryClient.invalidateQueries({
-    queryKey: queueKeys.all,
-    predicate: (q) => !refetchedOnSettle(q.queryKey),
-  });
+  refetchSoon(queryClient, queueKeys.all);
 }
 
 /**

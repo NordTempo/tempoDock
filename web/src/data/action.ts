@@ -1,4 +1,5 @@
 import {
+  hashKey,
   partialMatchKey,
   type QueryClient,
   type QueryKey,
@@ -6,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type NoticeTone, notify } from "../ui/notice";
+import { readAnew, soon } from "./soon";
 
 const awaiting = new Set<readonly QueryKey[]>();
 
@@ -14,6 +16,21 @@ export function refetchedOnSettle(queryKey: QueryKey) {
   for (const touched of awaiting)
     if (touched.some((t) => partialMatchKey(queryKey, t))) return true;
   return false;
+}
+
+/**
+ * Refetches the subtree for a live event: at once, then at most once a
+ * second while events keep coming, the last time after the last event.
+ * What a call in flight refetches anyway is left to it.
+ */
+export function refetchSoon(queryClient: QueryClient, queryKey: QueryKey) {
+  if (refetchedOnSettle(queryKey)) return;
+  soon(hashKey(queryKey), () =>
+    readAnew(queryClient, {
+      queryKey,
+      predicate: (q) => !refetchedOnSettle(q.queryKey),
+    }),
+  );
 }
 
 /**
