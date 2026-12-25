@@ -85,24 +85,11 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: go
-        uses: ./.github/actions/setup-go
-      # The week number keys golangci-lint's cache, so it starts afresh
-      # each week instead of growing (golangci-lint-action's scheme).
+      - uses: ./.github/actions/setup-go
       - name: Install golangci-lint
-        id: golangci
-        run: |
-          tar -xzf "$(scripts/ci/fetch-release.sh golangci/golangci-lint v2.15.0 golangci-lint-2.15.0-linux-amd64.tar.gz 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea)" -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.15.0-linux-amd64/golangci-lint && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          echo "week=$(($(date +%s) / 604800))" >> "$GITHUB_OUTPUT"
+        run: tar -xzf "$(scripts/ci/fetch-release.sh golangci/golangci-lint v2.15.0 golangci-lint-2.15.0-linux-amd64.tar.gz 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea)" -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.15.0-linux-amd64/golangci-lint && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.go.outputs.host-cache != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ steps.golangci.outputs.week }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            golangci-lint-${{ runner.os }}-${{ steps.golangci.outputs.week }}-
       # make check's static part on everything (scripts/check): golangci-lint,
       # go vet (for macOS too), the scripts/ci checks (lint suppressions against their
       # budget, changes.sh's classification), analytics-deps (dock must not
