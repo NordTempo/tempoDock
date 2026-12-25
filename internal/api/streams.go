@@ -25,12 +25,17 @@ const heartbeat = 25 * time.Second
 // reading but keeps its connection open can't hold a stream forever.
 const sseWriteTimeout = 15 * time.Second
 
+// sseCutTimeout bounds the write under way when the daemon stops, so a
+// client that stopped reading can't hold up the restart.
+const sseCutTimeout = time.Second
+
 // SSE streams start with a `ready` event once the subscription is live
 // (anything published after it is delivered), and end with an `end` event,
 // or an `error` event carrying an apitypes.Error if the stream failed after
 // it started. Errors before the stream starts (auth, not found) are normal
-// problem responses.
-const sseDoc = "\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats."
+// problem responses. When the daemon stops, a stream drops without either,
+// so its client connects again.
+const sseDoc = "\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats."
 
 // sseFormat says how a stream's items are written: the `event:` name, an
 // optional `id:` and the `data:` JSON.
@@ -76,9 +81,20 @@ func sse[I, T any](s *Server, a huma.API, op huma.Operation, events []string, f 
 			return nil, err
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
-			w := &sseWriter{hctx: hctx}
 			ctx, cancel := context.WithCancel(hctx.Context())
 			defer cancel()
+			stopping := context.Background()
+			if f, ok := any(in).(interface{ follows() bool }); s.opts.Stopping != nil && (!ok || f.follows()) {
+				stopping = s.opts.Stopping
+			}
+			w := &sseWriter{hctx: hctx, stopping: stopping}
+			body := hctx.BodyWriter()
+			defer context.AfterFunc(stopping, func() {
+				cancel()
+				if rw, ok := body.(http.ResponseWriter); ok {
+					_ = http.NewResponseController(rw).SetWriteDeadline(time.Now().Add(sseCutTimeout))
+				}
+			})()
 			go w.heartbeats(ctx)
 			err := stream(ctx, w.ready, func(items ...T) error {
 				batch := make([]sseEvent, len(items))
@@ -95,6 +111,9 @@ func sse[I, T any](s *Server, a huma.API, op huma.Operation, events []string, f 
 				return w.write(batch...)
 			})
 			switch {
+			case stopping.Err() != nil:
+				w.ready()
+				panic(http.ErrAbortHandler)
 			case err != nil && !w.started():
 				w.problem(s.problem(err))
 			case errors.Is(err, core.ErrAccessChanged):
@@ -131,11 +150,12 @@ type sseEvent struct {
 // answer with a plain problem response. Each write is one batch of events
 // and one flush, with a write deadline.
 type sseWriter struct {
-	mu   sync.Mutex
-	hctx huma.Context
-	w    io.Writer // nil until the stream starts
-	rc   *http.ResponseController
-	buf  []byte
+	mu       sync.Mutex
+	hctx     huma.Context
+	stopping context.Context
+	w        io.Writer // nil until the stream starts
+	rc       *http.ResponseController
+	buf      []byte
 }
 
 func (w *sseWriter) started() bool {
@@ -184,7 +204,8 @@ func (w *sseWriter) write(events ...sseEvent) error {
 	return w.sendLocked(w.buf)
 }
 
-// sendLocked writes and flushes b, giving up after sseWriteTimeout.
+// sendLocked writes and flushes b, giving up after sseWriteTimeout, or
+// sseCutTimeout once the daemon stops.
 func (w *sseWriter) sendLocked(b []byte) error {
 	if w.rc == nil {
 		_, err := w.w.Write(b)
@@ -192,6 +213,9 @@ func (w *sseWriter) sendLocked(b []byte) error {
 	}
 	if err := w.rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err
+	}
+	if w.stopping.Err() != nil {
+		_ = w.rc.SetWriteDeadline(time.Now().Add(sseCutTimeout))
 	}
 	if _, err := w.w.Write(b); err != nil {
 		return err
@@ -250,6 +274,14 @@ func eventID(e core.LiveEvent) string {
 	return ""
 }
 
+// FollowQuery is a log stream's follow parameter, to embed in its input.
+// Without it the stream ends by itself, so a stopping daemon lets it finish.
+type FollowQuery struct {
+	Follow bool `query:"follow" doc:"Keep streaming new lines"`
+}
+
+func (q FollowQuery) follows() bool { return q.Follow }
+
 func registerStreams(s *Server, a huma.API) {
 	eventNames := []string{
 		string(apitypes.EventRelease), string(apitypes.EventReleaseEvent), string(apitypes.EventBuildLog),
@@ -293,13 +325,13 @@ func registerStreams(s *Server, a huma.API) {
 		name: func(apitypes.LogLine) string { return "line" },
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
-		Release int64     `query:"release" doc:"Release number; default the active release"`
-		Follow  bool      `query:"follow" doc:"Keep streaming new lines"`
-		Tail    int       `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
-		Since   string    `query:"since" doc:"RFC 3339 time or a duration like 10m"`
-		Until   time.Time `query:"until" doc:"Only lines before this time (RFC 3339), applied after tail; not with follow"`
-		Grep    string    `query:"grep" doc:"Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines"`
-		Stderr  bool      `query:"stderr" doc:"Only lines written to stderr. Applied after tail, like grep"`
+		Release int64 `query:"release" doc:"Release number; default the active release"`
+		FollowQuery
+		Tail   int       `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
+		Since  string    `query:"since" doc:"RFC 3339 time or a duration like 10m"`
+		Until  time.Time `query:"until" doc:"Only lines before this time (RFC 3339), applied after tail; not with follow"`
+		Grep   string    `query:"grep" doc:"Only lines containing this text (plain; all lower case matches any case). Applied after tail: matches among the last N lines"`
+		Stderr bool      `query:"stderr" doc:"Only lines written to stderr. Applied after tail, like grep"`
 	}) (core.Stream[apitypes.LogLine], error) {
 		q := core.LogQuery{Release: in.Release, Follow: in.Follow, Tail: in.Tail, Until: in.Until, Grep: in.Grep, Stderr: in.Stderr}
 		since, err := parseSince(in.Since)

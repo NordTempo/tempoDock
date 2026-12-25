@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -37,7 +38,7 @@ func BenchmarkSSEWrite(b *testing.B) {
 	for _, n := range []int{1, 16} {
 		b.Run(fmt.Sprintf("batch=%d", n), func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
-			w := &sseWriter{hctx: humatest.NewContext(&huma.Operation{}, req, &discardWriter{h: http.Header{}})}
+			w := &sseWriter{hctx: humatest.NewContext(&huma.Operation{}, req, &discardWriter{h: http.Header{}}), stopping: context.Background()}
 			batch := make([]sseEvent, n)
 			for i := range batch {
 				batch[i] = sseEvent{name: string(apitypes.EventReleaseEvent), id: "123456", data: data}

@@ -518,6 +518,8 @@ directory of the path before it. A `context.WithTimeout` or a
 - **Bounded and non-blocking.** Publishing never blocks: a slow subscriber
   misses events and gets `lagged`, then refetches. Every SSE write has a
   deadline, so a client that stops reading can't hold a stream.
+- **Dropped at a stop.** Live streams end the moment the daemon stops, so
+  open tabs don't hold up a restart; the rest gets 10 s to finish.
 - **Patch, don't refetch.** Clients apply events to what they have; only
   `lagged` or an event they can't apply triggers a refetch, and then of one
   query, not everything.

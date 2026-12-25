@@ -179,7 +179,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string, logTo io.W
 	if signer != nil {
 		registryToken = signer.Handler()
 	}
-	handler := api.New(c, api.Options{MaxUploadBytes: int64(cfg.MaxUploadMB) << 20, Logger: log})
+	handler := api.New(c, api.Options{MaxUploadBytes: int64(cfg.MaxUploadMB) << 20, Logger: log, Stopping: ctx})
 	hooks := api.Hooks(c, log)
 	servers := []*http.Server{
 		{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: httpkit.IdleTimeout},

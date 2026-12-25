@@ -36,6 +36,9 @@ type Options struct {
 	// MaxUploadBytes caps source uploads.
 	MaxUploadBytes int64
 	Logger         *slog.Logger
+	// Stopping is done once the daemon shuts down: live streams drop then,
+	// so they don't hold it up, and their clients connect again. Nil: never.
+	Stopping context.Context
 }
 
 // Server holds the API's dependencies.
