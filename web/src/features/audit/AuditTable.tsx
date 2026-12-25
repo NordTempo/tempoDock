@@ -639,7 +639,7 @@ export function AuditTable({
                     </button>
                   </td>
                   <td className="@max-[860px]:w-full @max-[860px]:wrap-anywhere @max-[860px]:whitespace-normal">
-                    <Long className="max-w-[clamp(160px,21cqw,240px)]">
+                    <Long className="max-w-[clamp(160px,21cqw,240px)] @max-[860px]:w-auto @max-[860px]:max-w-none">
                       <Actor name={e.actor} kind={e.actor_kind} />
                     </Long>
                     <span className="block @min-[860px]:hidden">
