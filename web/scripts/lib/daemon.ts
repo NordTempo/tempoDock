@@ -27,10 +27,12 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -293,6 +295,7 @@ export async function observe(dir: string, log: (s: string) => void) {
  * and replacing a dead or outdated one. Returns it and what happened.
  */
 export async function ensure(log: (s: string) => void) {
+  await sweep(log);
   return locked(async (dir) => {
     const seen = await observe(dir, log);
     const d = decide(seen);
@@ -330,8 +333,11 @@ export async function ensure(log: (s: string) => void) {
  * (devdDir), never the state file's.
  */
 export async function stop(dir: string, inst: Instance) {
+  const booted = Date.now() - uptime() * 1000;
   const ours = inst.procs.filter(
-    (p) => owns(p) || ((defunct(p.pid) || !running(p.pid)) && running(-p.pid)),
+    (p) =>
+      Date.parse(inst.started) > booted &&
+      (owns(p) || ((defunct(p.pid) || !running(p.pid)) && running(-p.pid))),
   );
   const live = (p: Proc) => running(-p.pid);
   for (const p of ours) signal(p.pid, "SIGTERM");
@@ -345,6 +351,59 @@ export async function stop(dir: string, inst: Instance) {
     );
   }
   clearDir(dir);
+}
+
+const idleMs = 6 * 60 * 60 * 1000;
+
+/**
+ * Whether a devd directory's Dock can go: its checkout is gone, or no
+ * command used it (`used`) for six hours.
+ */
+export function expired(dir: string, now = Date.now()) {
+  const i = readInstance(dir);
+  if (i && !existsSync(i.repo)) return true;
+  const last = i ? envFile(dir) : join(dir, "bin");
+  return existsSync(last) && now - statSync(last).mtimeMs > idleMs;
+}
+
+/** Notes that a command uses the Dock in dir, which keeps it running. */
+export function used(dir: string) {
+  const now = new Date();
+  utimesSync(envFile(dir), now, now);
+}
+
+/** Stops other worktrees' expired Docks (each some 300 MB) and removes them. */
+async function sweep(log: (s: string) => void) {
+  const mine = devdDir();
+  const root = tempRoot();
+  for (const name of readdirSync(root)) {
+    const dir = join(root, name);
+    if (!name.startsWith("dock-devd-") || dir === mine) continue;
+    try {
+      const uid = process.getuid?.();
+      const st = lstatSync(dir);
+      if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) continue;
+      const holder = Number(readOr(join(dir, "lock", "pid"), "0"));
+      if ((holder && running(holder)) || !expired(dir)) continue;
+      await locked(async () => {
+        if (!expired(dir)) return;
+        const i = readInstance(dir);
+        if (i) {
+          await stop(dir, i);
+          log(`stopped ${i.api}, unused for hours (${i.repo})`);
+        }
+        remove(dir);
+      }, dir);
+    } catch (e) {
+      log(`left ${dir}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+}
+
+/** Empties a stopped Dock's dir, its binaries too. */
+export function remove(dir: string) {
+  clearDir(dir);
+  rmSync(join(dir, "bin"), { recursive: true, force: true });
 }
 
 function clearDir(dir: string) {
@@ -368,8 +427,10 @@ function signal(pid: number, sig: NodeJS.Signals) {
  * directory renamed into place with its owner's pid already in it; one
  * whose owner died is taken over.
  */
-export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
-  const dir = devdDir();
+export async function locked<T>(
+  fn: (dir: string) => Promise<T>,
+  dir = devdDir(),
+): Promise<T> {
   const lock = join(dir, "lock");
   const mine = join(dir, `lock.${process.pid}`);
   refuseAbandoned(dir);

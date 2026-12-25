@@ -2,13 +2,21 @@
 // alive, answers and runs this worktree's current dock. Run by
 // `pnpm check:unit`.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   decide,
   devdDir,
+  envFile,
+  expired,
   type Instance,
   readInstance,
   repo,
@@ -89,6 +97,27 @@ test("no record reads as none, a broken one refuses to", () => {
     }
     writeFileSync(join(dir, "state.json"), JSON.stringify(instance));
     assert.deepEqual(readInstance(dir), instance);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a Dock expires unused for six hours, or once its checkout is gone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devd-test-"));
+  const record = (i: Instance) =>
+    writeFileSync(join(dir, "state.json"), JSON.stringify(i));
+  const later = (hours: number) => Date.now() + hours * 60 * 60 * 1000;
+  try {
+    assert.equal(expired(dir, later(7)), false, "nothing there");
+    mkdirSync(join(dir, "bin"));
+    assert.equal(expired(dir), false, "stopped just now");
+    assert.equal(expired(dir, later(7)), true, "stopped, binaries left");
+    writeFileSync(envFile(dir), "");
+    record(instance);
+    assert.equal(expired(dir, later(5)), false, "in use");
+    assert.equal(expired(dir, later(7)), true, "idle");
+    record({ ...instance, repo: join(dir, "gone") });
+    assert.equal(expired(dir), true, "checkout gone");
   } finally {
     rmSync(dir, { recursive: true });
   }

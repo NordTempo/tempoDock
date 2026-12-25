@@ -20,8 +20,10 @@ import {
   locked,
   observe,
   readInstance,
+  remove,
   sq,
   stop,
+  used,
 } from "./lib/daemon.ts";
 
 const usage = `scripts/dev/devd up|env|status|down
@@ -37,6 +39,10 @@ and Vite serving web/src. No Docker.
   env     the export lines: e=$(scripts/dev/devd env) && eval "$e"
   status  whether it runs; exit 1 when it doesn't
   down    stop what devd started and remove its data
+
+One that no up, env, status or shots used for six hours, or whose
+worktree is gone, is stopped by the next up in any worktree. The dock
+CLI and an open browser don't count.
 
 node web/scripts/shots.ts --check <route> uses it too.`;
 
@@ -67,6 +73,7 @@ try {
       const i = readInstance(devdDir());
       if (!i) throw new Error("not running: scripts/dev/devd up");
       if (!isAlive(i)) throw new Error("stopped: scripts/dev/devd up");
+      used(devdDir());
       console.log(envLines(i).join("\n"));
       break;
     }
@@ -81,6 +88,7 @@ try {
         console.log(`devd: ${seen.instance.api} needs replacing: ${d.why}`);
         process.exit(1);
       }
+      used(devdDir());
       console.log(
         `devd: up ${seen.instance.api}, ui ${seen.instance.ui}, since ${seen.instance.started}`,
       );
@@ -91,6 +99,7 @@ try {
         const i = readInstance(dir);
         if (!i) return console.log("devd: not running");
         await stop(dir, i);
+        remove(dir);
         console.log(`devd: stopped ${i.api}`);
       });
       break;
