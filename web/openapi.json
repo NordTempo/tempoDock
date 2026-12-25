@@ -10989,6 +10989,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "last_push_at": {
+            "description": "When a push to the branch last arrived; absent while none has, and always for a tag",
+            "format": "date-time",
+            "type": "string"
+          },
           "mode": {
             "enum": [
               "app",

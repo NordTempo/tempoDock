@@ -11610,6 +11610,11 @@ export interface components {
             last_event?: string;
             /** Format: date-time */
             last_event_at?: string;
+            /**
+             * Format: date-time
+             * @description When a push to the branch last arrived; absent while none has, and always for a tag
+             */
+            last_push_at?: string;
             /** @enum {string} */
             mode: "app" | "webhook";
             pending?: components["schemas"]["Commit"];

@@ -201,6 +201,10 @@ func newGitStatusCmd(g *globals) *cobra.Command {
 				if last != "" {
 					last += " (" + agoPtr(conn.LastEventAt) + ")"
 				}
+				push := "none yet to " + conn.Branch
+				if conn.LastPushAt != nil {
+					push = agoPtr(conn.LastPushAt)
+				}
 				through := []string{"webhook", dash(conn.WebhookURL), "token", setText(conn.TokenSet)}
 				if conn.Mode == apitypes.GitModeApp {
 					through = []string{"through", "the GitHub App"}
@@ -209,7 +213,8 @@ func newGitStatusCmd(g *globals) *cobra.Command {
 					"watches", watchText(*conn),
 					"statuses", onOff(conn.Status),
 					"queued", queued,
-					"last push", dash(last),
+					"last push", push,
+					"last event", dash(last),
 					"connected", ago(conn.CreatedAt)+" by "+conn.CreatedBy,
 				)...); err != nil || len(src.Skipped) == 0 {
 					return err

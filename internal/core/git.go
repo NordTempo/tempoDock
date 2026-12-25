@@ -189,7 +189,7 @@ func (c *Core) hooksHint() string {
 func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection {
 	out := apitypes.GitConnection{
 		Mode: apitypes.GitModeWebhook, Provider: apitypes.GitProvider(conn.Provider), Host: cmp.Or(conn.HostUrl, "https://github.com"), Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, Watch: watchList(conn.Watch), TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
-		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt,
+		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt, LastPushAt: conn.LastPushAt,
 		CreatedBy: conn.CreatedBy, CreatedAt: conn.CreatedAt,
 	}
 	if conn.InstallationID != 0 {
@@ -317,14 +317,16 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	}
 	var conn store.GitConnection
 	if exists {
+		retargeted := moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch
 		conn, err = c.store.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{
 			Repo: repo, Branch: branch, Dir: dir, Token: t.token, PostStatus: t.status, HookID: t.hookID, Secret: t.secret,
 			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, Watch: watch, ID: old.ID,
+			NewSource: retargeted || old.HookID != t.hookID || wasApp != (t.installationID != 0),
 		})
 		if err == nil && moved && old.PendingSha != "" {
 			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
 		}
-		if err == nil && (moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch) {
+		if err == nil && retargeted {
 			err = c.store.ClearGitSkips(ctx, old.ID)
 		}
 	} else {

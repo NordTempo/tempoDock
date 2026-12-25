@@ -142,3 +142,53 @@ func TestPlanWatchPaths(t *testing.T) {
 		t.Fatalf("plan without watch: %+v, %v", plan.Manual, err)
 	}
 }
+
+// Settings says whether pushes reach Dock: a manual deploy or a push to
+// something else isn't one, and it starts over with another branch.
+func TestGitLastPush(t *testing.T) {
+	h, _ := gitHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	arrived := func() bool {
+		t.Helper()
+		src, err := h.c.GitStatus(h.ctx, testSystem, web)
+		if err != nil || src.Connection == nil {
+			t.Fatalf("status: %+v, %v", src, err)
+		}
+		return src.Connection.LastPushAt != nil
+	}
+	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "v1.2.0"})
+	if _, err := h.c.GitDeploy(h.ctx, testSystem, web, apitypes.GitDeployRequest{Ref: shaA}); err != nil {
+		t.Fatal(err)
+	}
+	h.wait(web, h.waitReleases(web, 1)[0].Number)
+	if msg, err := h.push(k, pushBody("refs/tags/v1.2.0", shaB, "server.js")); err != nil || !strings.Contains(msg, "ignored") {
+		t.Fatalf("tag push: %q, %v", msg, err)
+	}
+	if arrived() {
+		t.Fatal("a manual deploy and a pushed tag count as a push to the branch")
+	}
+
+	if _, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	if msg, err := h.push(k, pushBody("refs/heads/main", shaA, "server.js")); err != nil || !strings.Contains(msg, "already live") {
+		t.Fatalf("branch push: %q, %v", msg, err)
+	}
+	if !arrived() {
+		t.Fatal("a push to the branch isn't recorded")
+	}
+	if _, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main", Dir: "apps/web"}); err != nil {
+		t.Fatal(err)
+	}
+	if !arrived() {
+		t.Fatal("another directory forgets the last push")
+	}
+	rotated, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main", RotateSecret: true})
+	if err != nil || rotated.Connection.LastPushAt != nil {
+		t.Fatalf("kept with a new webhook: %+v, %v", rotated.Connection, err)
+	}
+	res, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "dev"})
+	if err != nil || res.Connection.LastPushAt != nil || arrived() {
+		t.Fatalf("kept across branches: %+v, %v", res.Connection, err)
+	}
+}

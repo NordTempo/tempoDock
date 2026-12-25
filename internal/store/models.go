@@ -691,6 +691,7 @@ type GitConnection struct {
 	Provider        string
 	HostUrl         string
 	Watch           string
+	LastPushAt      *time.Time
 }
 
 type GitDelivery struct {

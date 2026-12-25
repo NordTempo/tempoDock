@@ -41,9 +41,23 @@ RETURNING *;
 -- Changes what a connection deploys. hook_id and secret change only when
 -- the secret is rotated (the caller passes the old ones otherwise);
 -- installation_id and repo_id are 0 for a webhook connection.
+-- new_source forgets the last push: it was to something else, or came
+-- another way.
 UPDATE git_connections
-SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?, watch = ?
-WHERE id = +?
+SET repo = sqlc.arg(repo),
+    branch = sqlc.arg(branch),
+    dir = sqlc.arg(dir),
+    token = sqlc.arg(token),
+    post_status = sqlc.arg(post_status),
+    hook_id = sqlc.arg(hook_id),
+    secret = sqlc.arg(secret),
+    installation_id = sqlc.arg(installation_id),
+    repo_id = sqlc.arg(repo_id),
+    provider = sqlc.arg(provider),
+    host_url = sqlc.arg(host_url),
+    watch = sqlc.arg(watch),
+    last_push_at = CASE WHEN CAST(sqlc.arg(new_source) AS BOOLEAN) THEN NULL ELSE last_push_at END
+WHERE id = +sqlc.arg(id)
 RETURNING *;
 
 -- name: DeleteGitConnection :exec
@@ -61,6 +75,11 @@ WHERE id = +?;
 UPDATE git_connections
 SET pending_sha = '', pending_message = '', pending_author = '', pending_by = '', pending_force = 0, pending_approved = 0
 WHERE id = +sqlc.arg(id) AND pending_sha = CAST(sqlc.arg(pending_sha) AS TEXT);
+
+-- name: SetGitLastPush :exec
+-- When a push to repo's branch last arrived, unless the connection
+-- deploys something else by now.
+UPDATE git_connections SET last_push_at = ? WHERE id = +? AND repo = ? AND branch = ?;
 
 -- name: SetGitLastEvent :one
 UPDATE git_connections SET last_event = ?, last_event_at = ? WHERE id = +?

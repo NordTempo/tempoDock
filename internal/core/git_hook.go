@@ -330,6 +330,14 @@ func (c *Core) gitAppInstallation(ctx context.Context, app store.GithubApp, body
 	return fmt.Sprintf("installation %d removed", id), nil
 }
 
+// gitPushed records when a push to what conn deploys arrived. A failure is
+// only logged: the push deploys either way.
+func (c *Core) gitPushed(ctx context.Context, conn store.GitConnection, at time.Time) {
+	if err := c.store.SetGitLastPush(ctx, store.SetGitLastPushParams{LastPushAt: &at, ID: conn.ID, Repo: conn.Repo, Branch: conn.Branch}); err != nil {
+		c.log.Error("git last push", "connection", conn.ID, "err", err)
+	}
+}
+
 func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcScope, p pushPayload) (string, error) {
 
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
@@ -343,6 +351,7 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, ignored)
 		return ignored, nil
 	}
+	c.gitPushed(ctx, conn, now())
 	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
 		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", repohost.ShortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
