@@ -17,6 +17,7 @@ import (
 // tag is never pulled by name, which Docker would read as a repository
 // on Docker Hub.
 func TestBuildTagIsNeverPulledByName(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	source := func() *bytes.Buffer {
@@ -69,6 +70,7 @@ func TestBuildTagIsNeverPulledByName(t *testing.T) {
 // Docker reads as the same name it is refused, for a deploy and for a
 // service's image setting. Other names that only look alike pass.
 func TestBuildTagsAreNotImageNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	for ref, refused := range map[string]bool{

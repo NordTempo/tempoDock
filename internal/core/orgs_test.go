@@ -55,6 +55,7 @@ func (h *harness) in(a Actor, slug string) Actor {
 // member of one can't read, change or follow the other's projects,
 // tokens, audit log or servers.
 func TestOrgsAreIsolated(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"}) // shop in the test org
 	h.deploy(web, "app:1")
@@ -169,6 +170,7 @@ func (h *harness) follow(a Actor) <-chan LiveEvent {
 // A user with one org acts in it without naming it; with several they
 // name one, and its role is theirs; an org that isn't theirs is not found.
 func TestUserActsInOneOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	ada := h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeRead})
@@ -201,6 +203,7 @@ func TestUserActsInOneOrg(t *testing.T) {
 // The first user of a fresh install is its operator and the admin of its
 // first org, with an operator token.
 func TestBootstrapCreatesTheFirstOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// The harness's test org stands in for a migrated install's; a fresh
 	// one has none.

@@ -12,6 +12,7 @@ import (
 // internals in it and is logged once with its stack; a normal return
 // passes through untouched.
 func TestCaught(t *testing.T) {
+	t.Parallel()
 	var logged bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logged, nil))
 

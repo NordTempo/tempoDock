@@ -24,6 +24,7 @@ import (
 // to literals, or a concatenation of those; anything else fails the test,
 // so it can't hide from it.
 func TestEveryCheckHasAPermission(t *testing.T) {
+	t.Parallel()
 	checks, problems := scanChecks(t)
 	for _, p := range problems {
 		t.Error(p)
@@ -378,6 +379,7 @@ var orgChecksOfEnvPerms = map[string]string{
 // where it applies, not at the org (orgChecksOfEnvPerms): the security
 // review found reveal on one environment revealing every one's secrets.
 func TestEnvPermsCheckedAtTheirPlace(t *testing.T) {
+	t.Parallel()
 	checks, _ := scanChecks(t)
 	used := map[string]bool{}
 	for _, c := range checks {
@@ -410,6 +412,7 @@ func TestEnvPermsCheckedAtTheirPlace(t *testing.T) {
 // anyone the middleware placed in the org. The few that need none are
 // listed with why.
 func TestEveryOperationChecksItsActor(t *testing.T) {
+	t.Parallel()
 	_, funcs := coreFuncs(t)
 	// checks holds the functions that reach a check, by name, grown until
 	// none joins: the Actor's own checks first.

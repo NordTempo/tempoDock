@@ -11,6 +11,7 @@ import (
 // has people and never set the mode came from before the model and keeps
 // shadow, and a mode an operator chose is never written over.
 func TestNewInstallEnforces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// The test database starts as an older install's (storetest.Open);
 	// without its settings row it is a new one.

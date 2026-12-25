@@ -21,6 +21,7 @@ import (
 // network "dock-a-b-c" (and container and volume names), letting one
 // project's containers reach the other's.
 func TestResourceNamesDontCollideAcrossProjects(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("b-c", "c")
 	refs := []ServiceRef{{"a", "b-c", "s-v"}, {"a-b", "c", "s-v"}}
@@ -54,6 +55,7 @@ func TestResourceNamesDontCollideAcrossProjects(t *testing.T) {
 // A deploy that loaded the service just before it was archived must not
 // go live: startRelease re-checks inside its transaction.
 func TestDeployRacingArchiveIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeDeploy, "deploying")
@@ -78,6 +80,7 @@ func TestDeployRacingArchiveIsRefused(t *testing.T) {
 // while its uploads wait on their clients, another organization's goes
 // through.
 func TestConcurrentUploadsAreLimited(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	refs := []ServiceRef{h.service("a", apitypes.CreateServiceRequest{}), h.service("b", apitypes.CreateServiceRequest{}), h.service("c", apitypes.CreateServiceRequest{})}
 	uploading := func() int {
@@ -147,6 +150,7 @@ func TestConcurrentUploadsAreLimited(t *testing.T) {
 // Uploads and build contexts left by a crash are removed on the next
 // start; build logs stay.
 func TestStartClearsTempFiles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	dir := h.opts.Config.DataDir
 	leftovers := []string{filepath.Join(dir, "uploads", "abc.tar"), filepath.Join(dir, "builds", "work", "build-123", "main.go")}
@@ -174,6 +178,7 @@ func TestStartClearsTempFiles(t *testing.T) {
 // registry's name before the pull and refuses one that points at this
 // server, cloud metadata or the LAN, or that doesn't resolve.
 func TestPullChecksRegistryAddress(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ss := h.service("web", apitypes.CreateServiceRequest{Image: "nginx"})
 	h.dns.setIP("registry.example.com", "203.0.113.20")
@@ -211,6 +216,7 @@ func TestPullChecksRegistryAddress(t *testing.T) {
 // reconcile, naming a few: a server can't flood the audit log by listing
 // many.
 func TestStrayContainersAreOneDriftEntry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for i := range 15 {
 		h.rt.AddContainer(node.Container{ID: fmt.Sprintf("stray%02d", i), Name: fmt.Sprintf("s%d", i), State: node.StateRunning, Labels: node.Labels{Release: "999"}})
@@ -228,6 +234,7 @@ func TestStrayContainersAreOneDriftEntry(t *testing.T) {
 // new domain and sleeps on a timer that can't fire while the test runs,
 // so it can't overwrite the status between a check and its read.
 func TestPendingCertificateIsIssuing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{})
@@ -272,6 +279,7 @@ func (h *harness) waitOp(op string) {
 // that fails (or a drain cut short by a crash) must not hand the port to
 // the next release, and the next start cleans the container up.
 func TestHostPortHeldUntilContainerRemoved(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.deploy(web, "app:1") // port 20000
@@ -298,6 +306,7 @@ func TestHostPortHeldUntilContainerRemoved(t *testing.T) {
 // A stateful recreate removes the old container first, so its port is free
 // as soon as the new release is live.
 func TestStatefulRecreateFreesOldPort(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -330,6 +339,7 @@ func TestStatefulRecreateFreesOldPort(t *testing.T) {
 // Stopping the daemon never stops app containers or waits on them: an
 // in-flight deploy is abandoned and failed by recovery on the next start.
 func TestShutdownLeavesContainersAlone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -361,6 +371,7 @@ func TestShutdownLeavesContainersAlone(t *testing.T) {
 // A stateful deploy that crashed after starting the new container but
 // before saving its ID must not leave two containers on one volume.
 func TestRecoveryFindsContainersByLabel(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {

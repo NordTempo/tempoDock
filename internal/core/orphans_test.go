@@ -14,6 +14,7 @@ import (
 // fails before changing anything and leaves that container alone: it may
 // be what serves the domains.
 func TestDeployLeavesContainersFromBeforeARestore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	first := h.deploy(web, "app:1")

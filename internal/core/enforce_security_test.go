@@ -30,6 +30,7 @@ func grantedPerson(h *harness, admin Actor, email string, grants ...apitypes.Gra
 // than its holder has; an Approver for some kinds sees only their
 // requests; finer grants hold in what view-only checks let through.
 func TestEnforceSecurityReview(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

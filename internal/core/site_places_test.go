@@ -12,6 +12,7 @@ import (
 // TestSitePlaces reads a site's cities with their coordinates, filtered
 // as the dashboard is.
 func TestSitePlaces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

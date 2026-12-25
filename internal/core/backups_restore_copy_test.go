@@ -43,6 +43,7 @@ func (h *harness) copySource(snap string, fill func(node.JobSpec) *node.JobResul
 }
 
 func TestRestoreCopyFillsANewServiceBeforeItStarts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "eeee5555eeee"
 	filling, release := make(chan struct{}), make(chan struct{})
@@ -129,6 +130,7 @@ func TestRestoreCopyFillsANewServiceBeforeItStarts(t *testing.T) {
 }
 
 func TestRestoreCopyThatFailsToFillNeverStarts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "ffff6666ffff"
 	app := h.copySource(snap, func(node.JobSpec) *node.JobResult {
@@ -156,6 +158,7 @@ func TestRestoreCopyThatFailsToFillNeverStarts(t *testing.T) {
 // so the error's hint must name that one: the name it was asked for no
 // longer exists.
 func TestRestoreCopyThatFailsToStartNamesTheArchivedCopy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "abab7777abab"
 	app := h.copySource(snap, func(node.JobSpec) *node.JobResult { return nil })

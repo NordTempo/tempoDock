@@ -49,6 +49,7 @@ func (h *harness) followedNow(ref ServiceRef, number int64) {
 // (Caddy's JSON access log among them) are no errors, secret values are
 // masked, and a new issue alerts.
 func TestLogErrorsBecomeIssues(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.set(web.Env(), "web", map[string]string{"STRIPE_KEY": "sk_live_51abcdef"}, false)
@@ -132,6 +133,7 @@ func (h *harness) sinkError(ref ServiceRef, title string, at time.Time) {
 // alerts. Seven quiet days resolve an issue by itself, and a resolved
 // one goes after 30 more.
 func TestErrorResolveAndRegress(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -186,6 +188,7 @@ func TestErrorResolveAndRegress(t *testing.T) {
 // counts but stays ignored without alerting, and it outlives retention.
 // Stopping ignoring leaves it resolved, so the next error regresses it.
 func TestErrorIgnore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -241,6 +244,7 @@ func TestErrorIgnore(t *testing.T) {
 // the spike in the hour running while the issue is open and not
 // regressed.
 func TestErrorUsualAndSpike(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -286,6 +290,7 @@ func TestErrorUsualAndSpike(t *testing.T) {
 // while the spike runs, which stays while the last full hour spikes and
 // resolves when the spike ends.
 func TestIssueSpikeAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -323,6 +328,7 @@ func TestIssueSpikeAlert(t *testing.T) {
 // until it spikes, it comes back with the spike alert of a spike that
 // began after it was ignored.
 func TestErrorIgnoreEnds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -395,6 +401,7 @@ func TestErrorIgnoreEnds(t *testing.T) {
 // Retention keeps an issue ignored for good or until it spikes, and lets
 // one go whose time ignore has passed.
 func TestErrorIgnoreRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -427,6 +434,7 @@ func TestErrorIgnoreRetention(t *testing.T) {
 // takes read and resolving deploy; a token limited to another
 // environment sees none.
 func TestErrorPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -477,6 +485,7 @@ func TestErrorPermissions(t *testing.T) {
 // Browser errors become frontend issues under the store's group, only
 // from the server the service runs on, without a second new-error alert.
 func TestTrafficAndFrontendErrors(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	api := h.service("api", apitypes.CreateServiceRequest{})
@@ -522,6 +531,7 @@ func TestTrafficAndFrontendErrors(t *testing.T) {
 // Analytics raised for its group, so a regression's alert isn't the
 // second one open for it.
 func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -556,6 +566,7 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 // that went live in that week and, for a browser error, the site and
 // group whose analytics say where it happened.
 func TestErrorDetailWeek(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	rel := h.deploy(web, "nginx:1")
@@ -595,6 +606,7 @@ func TestErrorDetailWeek(t *testing.T) {
 // Seen times are per person, and the list carries the releases that went
 // live since a time.
 func TestErrorChangesSinceSeen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	rel := h.deploy(web, "app:1")
@@ -671,6 +683,7 @@ func TestErrorChangesSinceSeen(t *testing.T) {
 // The error issues read a release's health check path from its sealed
 // config, to tell a failed deploy's probe 404s from its app's errors.
 func TestErrorIssuesHealthPath(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	svc := h.serviceID(h.service("web", apitypes.CreateServiceRequest{}))
 	cfg, err := h.c.sealConfig(relconfig.Config{HealthCheckPath: "/health"}, svc, 2)

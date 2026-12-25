@@ -37,6 +37,7 @@ func mailTo(t *testing.T, srv *mailtest.Server, to string) string {
 // account's sessions and sends a notice; an unknown address gets nothing
 // and the same answer.
 func TestPasswordResetByEmail(t *testing.T) {
+	t.Parallel()
 	h, srv, _ := emailHarness(t)
 	if _, err := h.c.CreateUser(h.ctx, testSystem, apitypes.CreateUserRequest{Email: "ada@example.com", Name: "Ada", Password: "the old password", Role: apitypes.ScopeRead}); err != nil {
 		t.Fatal(err)
@@ -87,6 +88,7 @@ func TestPasswordResetByEmail(t *testing.T) {
 // server; a channel with an SMTP server of its own from before moves on
 // start, its server becoming the platform's when it has none.
 func TestEmailChannelsUseDocksServer(t *testing.T) {
+	t.Parallel()
 	h, srv, _ := emailHarness(t)
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "mail", Kind: apitypes.ChannelEmail, To: []string{"ops@example.com"}})
 	res, err := h.c.TestAlertChannel(h.ctx, testSystem, false, "mail")
@@ -126,6 +128,7 @@ func TestEmailChannelsUseDocksServer(t *testing.T) {
 // A new access request is mailed to the org's admins, unless they turned
 // it off.
 func TestAccessRequestMail(t *testing.T) {
+	t.Parallel()
 	rh := newRequestHarness(t)
 	host := "dock.example.com"
 	rh.c.address.Store(&host)
@@ -198,6 +201,7 @@ func resetWithLink(t *testing.T, h *harness, srv *mailtest.Server, email, passwo
 // before go with the sessions. A proven account's reset keeps its
 // factors, as it always did.
 func TestResetLinkTakesAnUnprovenAccount(t *testing.T) {
+	t.Parallel()
 	h, srv, _ := emailHarness(t)
 	freshLimits(h)
 	admin := h.in(h.member("ann@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
@@ -258,6 +262,7 @@ func TestResetLinkTakesAnUnprovenAccount(t *testing.T) {
 // the audit log, and a channel takes no more recipients than the API's
 // schema says.
 func TestEmailChannelTestsAreLimited(t *testing.T) {
+	t.Parallel()
 	h, srv, _ := emailHarness(t)
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "mail", Kind: apitypes.ChannelEmail, To: []string{"ops@example.com"}})
 	if res, err := h.c.TestAlertChannel(h.ctx, testSystem, false, "mail"); err != nil || !res.OK {

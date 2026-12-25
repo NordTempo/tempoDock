@@ -68,6 +68,7 @@ func (h *harness) wakeKey(host string) string {
 // waking starts the same containers again (no new release) and routes
 // them as before.
 func TestSleepAndWake(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db, web := h.sleepEnv()
 	host := h.generatedHost(web)
@@ -138,6 +139,7 @@ func (h *harness) sleepWithoutContainer(ref ServiceRef) (gone string) {
 // A container that is gone by the time its environment wakes is made again
 // from its release.
 func TestWakeStartsAGoneContainerAgain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	staging := EnvRef{"shop", "staging"}
@@ -164,6 +166,7 @@ func TestWakeStartsAGoneContainerAgain(t *testing.T) {
 // A service stopped while a wake is about to make its container again stays
 // stopped, without one.
 func TestWakeLeavesAServiceStoppedMeanwhile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	h.sleepWithoutContainer(web)
@@ -198,6 +201,7 @@ func TestWakeLeavesAServiceStoppedMeanwhile(t *testing.T) {
 // A container a wake made but couldn't record is the release's once a
 // deploy ends or the daemon starts again, not a second one next to it.
 func TestWakeRecoversAnUnrecordedContainer(t *testing.T) {
+	t.Parallel()
 	for name, recovers := range map[string]func(*harness, svcScope){
 		"a restart":           func(h *harness, _ svcScope) { h.restart() },
 		"the end of a deploy": func(h *harness, ss svcScope) { h.c.finishInterrupted(h.ctx, ss) },
@@ -259,6 +263,7 @@ func (h *harness) ctrsOf(ss svcScope) []node.Container {
 // running ones: a slow one shows as running and turns healthy, and one
 // Docker found unhealthy during the wake is alerted on and restarted.
 func TestWakeFollowsServicesThatFailTheirCheck(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db, web := h.sleepEnv()
 	// With a volume, web starts next to db instead of after it.
@@ -330,6 +335,7 @@ func (r inspectRuntime) Inspect(ctx context.Context, id string) (node.Container,
 // stop that comes in meanwhile counts, and only a check that passes since
 // resolves its alert.
 func TestWokenServiceKeepsWhatIsKnown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	ss, err := h.c.loadService(h.ctx, 1, web)
@@ -403,6 +409,7 @@ func TestWokenServiceKeepsWhatIsKnown(t *testing.T) {
 // Caddy still proxies requests to it; one with requests stays awake, and
 // production never sleeps.
 func TestSleepWhenIdle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	staging := EnvRef{"shop", "staging"}
@@ -501,6 +508,7 @@ func TestWakeForRequest(t *testing.T) {
 // about the run it woke to: its service neither shows as crashed nor
 // counts a restart.
 func TestLateDieAfterWake(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	staging := EnvRef{"shop", "staging"}
@@ -535,6 +543,7 @@ func TestLateDieAfterWake(t *testing.T) {
 // A crash counts after a server's clock was set back, though its event is
 // then older than the run's start.
 func TestCrashAfterTheClockIsSetBack(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -550,6 +559,7 @@ func TestCrashAfterTheClockIsSetBack(t *testing.T) {
 // Sleeping takes the environment from its users: deploy scope, refused to
 // readers. Waking is read scope. Production never sleeps.
 func TestSleepPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.sleepEnv()
 	staging := EnvRef{"shop", "staging"}
@@ -571,6 +581,7 @@ func TestSleepPermissions(t *testing.T) {
 // A deploy to an asleep environment wakes it first; a scheduled job is
 // skipped while it sleeps.
 func TestDeployWakes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db, web := h.sleepEnv()
 	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
@@ -588,6 +599,7 @@ func TestDeployWakes(t *testing.T) {
 // again (a host reboot, a crash mid-wake) stops them on start: asleep_at
 // is the target.
 func TestSleepSettlesAfterCrash(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, web := h.sleepEnv()
 	if _, err := h.c.SleepEnvironment(h.ctx, testSystem, EnvRef{"shop", "staging"}); err != nil {
@@ -610,6 +622,7 @@ func TestSleepSettlesAfterCrash(t *testing.T) {
 // its routes there carry the wake check, and the node's wake request (an
 // ActionWake event) wakes it. A node too old for it refuses.
 func TestSleepOnAnotherServer(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, false, 8}, poolServer{"homelab", false, true, 16})
 	p.project("shop")
 	p.mustEnv("shop", "staging", apitypes.KindNonProduction, "homelab")
@@ -662,6 +675,7 @@ func TestSleepOnAnotherServer(t *testing.T) {
 // Moving an asleep environment wakes it first, and sleep follows it to
 // its new server: there it sleeps again and its wake check knows it.
 func TestSleepFollowsMove(t *testing.T) {
+	t.Parallel()
 	p, _, _, web, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	if _, err := p.c.SetEnvironmentSleep(p.ctx, testSystem, staging, apitypes.SetSleepRequest{AfterMinutes: 30}); err != nil {

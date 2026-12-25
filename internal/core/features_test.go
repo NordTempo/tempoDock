@@ -14,6 +14,7 @@ import (
 // again; off with RemoveData removes the store with its data. Only an
 // operator switches it.
 func TestAnalyticsOffAndOn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.AppendSpool(pageview(1))
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
@@ -73,6 +74,7 @@ func TestAnalyticsOffAndOn(t *testing.T) {
 // Scanning turned off with RemoveDatabase removes each builder's
 // vulnerability database; without it the database stays.
 func TestScanningOffRemovesTheDatabase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.SetScanning(h.ctx, testSystem, apitypes.ScanningSettings{}); err != nil {
 		t.Fatal(err)
@@ -93,6 +95,7 @@ func TestScanningOffRemovesTheDatabase(t *testing.T) {
 // what it takes: disk from the server's last reading, the store's memory
 // limit from the config.
 func TestFeatures(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.SetDiskUsage(node.DiskUsage{ScanLeftovers: 1 << 20, Volumes: []node.VolumeUsage{
 		{Name: "dock_scan_db_x", Role: node.VolumeScanDB, Bytes: 5 << 20},
@@ -128,6 +131,7 @@ func TestFeatures(t *testing.T) {
 // An operator turning analytics off before it ever ran is recorded: a
 // site's first domain doesn't turn it on, and the servers get no salts.
 func TestAnalyticsOffBeforeItRan(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.SetAnalytics(h.ctx, testSystem, apitypes.AnalyticsSwitch{}); err != nil {
 		t.Fatal(err)
@@ -149,6 +153,7 @@ func TestAnalyticsOffBeforeItRan(t *testing.T) {
 // While analytics is off its data stays on its server: choosing another
 // server is refused until it runs again; choosing its own turns it on.
 func TestAnalyticsServerWhileOff(t *testing.T) {
+	t.Parallel()
 	p, _ := analyticsPool(t)
 	if err := p.c.EnableAnalytics(p.ctx, testSystem); err != nil {
 		t.Fatal(err)
@@ -169,6 +174,7 @@ func TestAnalyticsServerWhileOff(t *testing.T) {
 // Off with its data kept, then off again with RemoveData: the kept data
 // goes, and on again starts the store anew.
 func TestAnalyticsOffThenRemoveData(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.AppendSpool(pageview(1))
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {

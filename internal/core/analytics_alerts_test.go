@@ -47,6 +47,7 @@ func spooledErrorLine(site, svc, rel int64, t time.Time, g int) []byte {
 }
 
 func TestNewErrorAlertsOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	h.rt.AppendSpool(spooledErrorLine(site, svc, rel, now(), 1), spooledErrorLine(site, svc, rel, now(), 1))
@@ -77,6 +78,7 @@ func TestNewErrorAlertsOnce(t *testing.T) {
 }
 
 func TestErrorSpikeAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	var lines [][]byte
@@ -96,6 +98,7 @@ func TestErrorSpikeAlert(t *testing.T) {
 }
 
 func TestTrafficDropAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {

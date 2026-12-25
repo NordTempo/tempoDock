@@ -20,6 +20,7 @@ func (h *harness) auditedIn(action string, orgID int64) int {
 // An org's unlimited admins change its slug under the rules for a new
 // one; the old slug keeps naming the org for members and its tokens.
 func TestChangeOrgSlug(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})
 	bob := h.member("bob@x", map[string]apitypes.Scope{"acme": apitypes.ScopeDeploy})
@@ -72,6 +73,7 @@ func TestChangeOrgSlug(t *testing.T) {
 // names that org, and the old org's members and tokens no longer reach
 // theirs through it.
 func TestTakeReleasedOrgSlug(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})
 	admin := h.in(ada, "acme")
@@ -116,6 +118,7 @@ func TestTakeReleasedOrgSlug(t *testing.T) {
 // Operators change any org's slug without being members, audited in the
 // org's log and the platform's; others can't use the console's way.
 func TestOperatorChangesOrgSlug(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})
 	acme := h.in(ada, "acme")

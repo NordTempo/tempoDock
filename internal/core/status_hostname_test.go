@@ -11,6 +11,7 @@ import (
 // other page can take it, and it is the page's address. An operator's
 // needs no proof.
 func TestStatusHostname(t *testing.T) {
+	t.Parallel()
 	h, _, _ := incidentPage(t)
 	admin := h.user("admin@example.com", apitypes.ScopeAdmin)
 	const host = "status.acme.com"

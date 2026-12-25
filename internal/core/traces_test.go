@@ -27,6 +27,7 @@ func waitTraceStore(t *testing.T, c *Core, server string) {
 }
 
 func TestTracingRunsTheTraceStore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := Actor{Name: "org-admin", Kind: "token", Scope: apitypes.ScopeAdmin, OrgID: 1}
 	if _, err := h.c.EnableTraces(h.ctx, admin); CodeOf(err) != apitypes.CodeForbidden {
@@ -84,6 +85,7 @@ func TestTracingRunsTheTraceStore(t *testing.T) {
 // The trace store runs on the analytics server and follows it, empty:
 // spans are a week of diagnostics, not worth a copy.
 func TestTraceStoreFollowsTheAnalyticsServer(t *testing.T) {
+	t.Parallel()
 	p, lab := analyticsPool(t)
 	cp := p.rt
 	if _, err := p.c.EnableTraces(p.ctx, testSystem); err != nil {
@@ -117,6 +119,7 @@ func TestTraceStoreFollowsTheAnalyticsServer(t *testing.T) {
 // store under the same rules as spans: only a service placed on that
 // server, with its own environment, project and org.
 func TestMetricsReachTheTraceStore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
@@ -168,6 +171,7 @@ func spanLine(t *testing.T, sc analytics.Span, id byte) []byte {
 // that server with its own environment, project, org and release; off,
 // the key goes.
 func TestSpansReachTheTraceStore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	rel := h.wait(ref, h.deploy(ref, "nginx:1").Number)
@@ -219,6 +223,7 @@ func TestSpansReachTheTraceStore(t *testing.T) {
 // that sends traces elsewhere gets none (and the list says so), and with
 // tracing off it gets none.
 func TestTracedAppsGetTheVariables(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"OTEL_SERVICE_NAME": "storefront", "OTEL_METRICS_EXPORTER": "prometheus"}, Apply: true}); err != nil {
@@ -303,6 +308,7 @@ func TestTracedAppsGetTheVariables(t *testing.T) {
 // elsewhere isn't traced at the edge either (its backend would get spans
 // with a parent it never sees), and tracing off stops it.
 func TestRoutesTraceAtTheEdge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	rel := h.wait(web, h.deploy(web, "app:1").Number)
@@ -351,6 +357,7 @@ func TestRoutesTraceAtTheEdge(t *testing.T) {
 // new containers get new tokens. Operators only; an archived service's
 // spans are dropped too.
 func TestRotateTraceKeyRevokesTokens(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -421,6 +428,7 @@ func tokenOf(endpoint string) (string, bool) {
 // the removal doesn't bring the store back, and a removal that fails
 // leaves tracing on with its store.
 func TestTracingOffIsNotUndoneByARetry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
@@ -459,6 +467,7 @@ func TestTracingOffIsNotUndoneByARetry(t *testing.T) {
 // Apps on a server get the port it says its trace ingest is on; an older
 // node says nothing, and there only a direct server's Caddy has it.
 func TestOTLPPort(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	lab := p.ids["homelab"]
 	for name, c := range map[string]struct {
@@ -485,6 +494,7 @@ func TestOTLPPort(t *testing.T) {
 // Without counts the page says why: a server that only lost its link isn't
 // one to update.
 func TestOutgoingSaysWhyAServerCountsNothing(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	ref := p.createService("staging", "web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := p.c.EnableTraces(p.ctx, testSystem); err != nil {

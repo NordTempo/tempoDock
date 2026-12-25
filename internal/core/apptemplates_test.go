@@ -16,6 +16,7 @@ import (
 // the environment; planning creates nothing, and a detached use doesn't
 // wait for the deploys.
 func TestUseAppTemplate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	h.set(web.Env(), "web", map[string]string{"UNRELATED": "1"}, false)
@@ -107,6 +108,7 @@ func TestUseAppTemplate(t *testing.T) {
 // Inputs reach their services (secrets sealed), unknown templates and
 // inputs are refused with what to do, and a read token may only plan.
 func TestUseAppTemplateInputsAndScopes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	env := EnvRef{"shop", "production"}
@@ -142,6 +144,7 @@ func TestUseAppTemplateInputsAndScopes(t *testing.T) {
 // A start command in exec form starts the container with its arguments
 // and no shell; a malformed one is refused when set.
 func TestStartCommandExecForm(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	w := h.service("worker", apitypes.CreateServiceRequest{Image: "ak:1", StartCommand: `["worker", "--queue", "mail"]`})
 	h.deploy(w, "ak:1")
@@ -158,6 +161,7 @@ func TestStartCommandExecForm(t *testing.T) {
 // A template's scheduled jobs are set on its new services, and a start
 // command in exec form reaches the container as arguments.
 func TestUseAppTemplateJobsAndExecForm(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	env := EnvRef{"shop", "production"}
@@ -187,6 +191,7 @@ func TestUseAppTemplateJobsAndExecForm(t *testing.T) {
 // The main service of a template is the one with a domain, not one that
 // gets a path of it.
 func TestOrgTemplateWithAPath(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.setPath(api, "/api")
 	for main, services := range map[string][]string{"web": {"api", "web"}, "api": {"api"}} {
@@ -205,6 +210,7 @@ func TestOrgTemplateWithAPath(t *testing.T) {
 // references and database templates kept, secrets turned into inputs,
 // listed for the org only, and used like Dock's own. Members can't save.
 func TestOrgTemplates(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	api := h.service("api", apitypes.CreateServiceRequest{Image: "acme/api:2", Port: 3000})
@@ -293,6 +299,7 @@ func TestOrgTemplates(t *testing.T) {
 // A private template's main service starts behind a Dock login, already
 // on its first route, and opens to everyone like any other service.
 func TestUseAppTemplatePrivate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	file := `name = "notes"
@@ -343,6 +350,7 @@ private = true
 // services it depends on, and a commit that can't be fetched is reported
 // with the command that retries it.
 func TestUseAppTemplateBuildsRepository(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	env := EnvRef{"shop", "production"}
@@ -418,6 +426,7 @@ main = "app"
 // starts locked) leaves no project, and neither does a plan. A first
 // deploy that fails afterwards keeps it.
 func TestUseAppTemplateInANewProject(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "stats.example.com"}); err != nil {
@@ -497,6 +506,7 @@ func TestUseAppTemplateInANewProject(t *testing.T) {
 // naming the server. A template that needs one there is refused, in
 // words, and leaves no project.
 func TestNoGeneratedDomainSaidBefore(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	member := p.in(p.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
 	envs, err := p.c.ListOrgEnvironments(p.ctx, member)

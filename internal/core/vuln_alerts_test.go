@@ -61,6 +61,7 @@ func (c *countingDB) QueryRowContext(ctx context.Context, q string, args ...any)
 // used to read each alert's release, scan, uses, setting, findings and
 // ignores.
 func TestRecheckVulnAlertsFixedQueries(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	db := &countingDB{db: h.store.DB}
 	counted := *h.store

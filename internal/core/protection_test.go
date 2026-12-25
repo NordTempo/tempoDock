@@ -15,6 +15,7 @@ import (
 // once an approver approves; the admin, who approves there, changes it
 // directly; and only an approver loosens it.
 func TestProtectionForPeople(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

@@ -80,6 +80,7 @@ func (p *pool) record(host string) apitypes.CloudflareRecord {
 // connections; anyone who can add domains sees the zones. A connection
 // that runs a tunnel can't be removed.
 func TestCloudflareConnection(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	cf := cloudflaretest.New(t, "tempo.run", "private.dev")
 	p.opts.CloudflareAPI = cf.URL
@@ -129,6 +130,7 @@ func TestCloudflareConnection(t *testing.T) {
 // there is no wildcard. All of it goes with the domain, the service and
 // the server.
 func TestCloudflareDomainCreatesTunnel(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	lab := p.ids["homelab"]
 	early := cf.AddTunnel(p.c.tunnelName("homelab", 1), "cloudflare") // a crash after Cloudflare made it
@@ -207,6 +209,7 @@ func TestCloudflareDomainCreatesTunnel(t *testing.T) {
 // already points at the tunnel is left alone, and an adopted tunnel isn't
 // deleted with its server. A locally configured tunnel can't be adopted.
 func TestCloudflareDomainAdoptsTunnel(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	lab := p.ids["homelab"]
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
@@ -291,6 +294,7 @@ func hasRule(rules []cloudflare.IngressRule, host string) bool {
 // record for that Dock didn't make, a name outside the connected zones,
 // and a direct server without a tunnel listener. Nothing is added then.
 func TestCloudflareDomainRefused(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	p.opts.Config.Caddy.TunnelPort = 0 // the control plane's server has no tunnel listener
 	p.restart()
@@ -318,6 +322,7 @@ func TestCloudflareDomainRefused(t *testing.T) {
 // token, without retrying, with a platform alert open, and resumes it
 // (resolving the alert) once the connection gets a working one.
 func TestCloudflareTokenRevoked(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	if err := p.fromCloudflare(web, "shop.tempo.run"); err != nil {
@@ -361,6 +366,7 @@ func TestCloudflareTokenRevoked(t *testing.T) {
 // TestCloudflareRateLimit stops calling Cloudflare until its Retry-After
 // has passed, with the domain still pending, not given up.
 func TestCloudflareRateLimit(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	cf.Mu.Lock()
 	cf.Fail = func(r *http.Request) (int, int) {
@@ -398,6 +404,7 @@ func TestCloudflareRateLimit(t *testing.T) {
 // while Dock was creating it: the worker's result doesn't overwrite the
 // removal.
 func TestCloudflareRemovedWhileCreating(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	creating, release := make(chan struct{}), make(chan struct{})
 	cf.Mu.Lock()
@@ -430,6 +437,7 @@ func TestCloudflareRemovedWhileCreating(t *testing.T) {
 // creates there, routed to the tunnel listener only and never given a
 // certificate of ours, while a typed one stays on the public IP.
 func TestCloudflareDirectServerTunnel(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	api := p.createService("production", "api", apitypes.CreateServiceRequest{})
 	p.deploy(api, "api:1")
@@ -486,6 +494,7 @@ func TestCloudflareDirectServerTunnel(t *testing.T) {
 // records can be in, and goes back. Until it is switched, a generated
 // hostname without DNS says the tunnel is there.
 func TestServerThroughTunnel(t *testing.T) {
+	t.Parallel()
 	p, _ := cfPool(t, "tempo.run")
 	local, err := p.store.GetLocalServer(p.ctx)
 	if err != nil {
@@ -574,6 +583,7 @@ func TestServerThroughTunnel(t *testing.T) {
 // after too, and so does a custom hostname under the base domain, which
 // shows as Dock's record. Removing the hostname deletes its record only.
 func TestStatusPagesThroughTunnel(t *testing.T) {
+	t.Parallel()
 	p, _ := cfPool(t, "tempo.run")
 	local, err := p.store.GetLocalServer(p.ctx)
 	if err != nil {
@@ -636,6 +646,7 @@ func TestStatusPagesThroughTunnel(t *testing.T) {
 // the control plane ran on before (dock admin restore --onto-node), then to
 // one removed since: they are sent to this one's tunnel.
 func TestStatusPageRecordsFollowTheControlPlane(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run", "tempo.dev")
 	local, err := p.store.GetLocalServer(p.ctx)
 	if err != nil {
@@ -704,6 +715,7 @@ func TestStatusPageRecordsFollowTheControlPlane(t *testing.T) {
 // route is being set up. Then it is checked at its zone's name servers,
 // every 2 s instead of on the backoff, so it is active seconds later.
 func TestTunnelDomainWaitsForItsRecord(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	lab := p.rts[p.ids["homelab"]]
 	creating, blocked := make(chan struct{}), make(chan struct{})
@@ -764,6 +776,7 @@ func TestTunnelDomainWaitsForItsRecord(t *testing.T) {
 // name under it. Wildcards Dock can't serve are refused with why, and
 // removing it removes its record.
 func TestWildcardDomain(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	lab := p.rts[p.ids["homelab"]]
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
@@ -816,6 +829,7 @@ func TestWildcardDomain(t *testing.T) {
 // another wildcard), ahead of the catch-all, so cloudflared keeps
 // sending those where they went.
 func TestWildcardTunnelRoute(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	dash := cf.AddTunnel("homelab", "cloudflare")

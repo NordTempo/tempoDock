@@ -85,7 +85,8 @@ func updatePool(t *testing.T) (*pool, *countingReleases) {
 	return p, src
 }
 
-// setVersion makes this binary v for the test.
+// setVersion makes this binary v for the test, which must not call
+// t.Parallel: the version is the whole test binary's.
 func setVersion(t *testing.T, v string) {
 	old := version.Version
 	version.Version = v

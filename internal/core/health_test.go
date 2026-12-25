@@ -92,6 +92,7 @@ func (h *harness) healthOf(id int64) apitypes.ServiceStatus { return h.c.getStat
 // makes the restart once it is due, and passing again resolves the alert.
 // Health restarts don't count as crashes.
 func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "nginx:1")
@@ -142,6 +143,7 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 // Reading a server's containers again doesn't make a service that was healthy
 // for hours a freshly recovered one: its next failure is a first one.
 func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	ss, id := h.deployHealthy(web), h.ctrID(web, 1)
@@ -163,6 +165,7 @@ func TestReconcileKeepsHowLongAServiceWasHealthy(t *testing.T) {
 // meanwhile: it resolves when its service turned healthy, and says why the
 // check fails now when it still does.
 func TestUnhealthyAlertAcrossDaemonRestart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	api := h.service("api", apitypes.CreateServiceRequest{Port: 3001})
@@ -189,6 +192,7 @@ func TestUnhealthyAlertAcrossDaemonRestart(t *testing.T) {
 // A container whose health changes while the daemon starts, after it read
 // the containers, is followed too.
 func TestHealthChangeDuringDaemonStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	id := h.deployHealthy(web).svc.ID
@@ -215,6 +219,7 @@ func TestHealthChangeDuringDaemonStart(t *testing.T) {
 // A service with a deploy in flight isn't restarted: the deploy replaces
 // its container (for a stateful service, after stopping this one).
 func TestUnhealthyServiceDuringDeployIsLeftToTheDeploy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.deploy(web, "nginx:1")
@@ -249,6 +254,7 @@ func TestUnhealthyServiceDuringDeployIsLeftToTheDeploy(t *testing.T) {
 // A container that turned unhealthy while the daemon was down is handled
 // on start; one that stopped is never started by a health restart.
 func TestUnhealthyAfterDaemonRestart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	api := h.service("api", apitypes.CreateServiceRequest{Port: 3001})
@@ -294,6 +300,7 @@ func (l pausingLog) Handle(_ context.Context, r slog.Record) error {
 // A deploy resolves the alert about the release it replaces, and not one
 // about its own release that opens as soon as it serves.
 func TestDeployResolvesOnlyTheOldReleasesHealthAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	paused := pausingLog{slog.DiscardHandler, "Traffic switched to release 2", make(chan struct{}), make(chan struct{})}
 	h.opts.Logger = slog.New(paused)

@@ -11,6 +11,7 @@ import (
 // TestSiteUsersAndRetention lists today's visitors while the site
 // doesn't remember them, and people and cohorts once it does.
 func TestSiteUsersAndRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

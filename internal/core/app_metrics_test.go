@@ -15,6 +15,7 @@ import (
 // metrics it sends; pinning is a service setting (deploy scope), saved
 // whole and audited, and with tracing off there is nothing to read.
 func TestAppMetricsDashboard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {

@@ -17,6 +17,7 @@ import (
 // Auto-apply applies a sync that only adds and changes, never one that
 // removes.
 func TestComposeFollow(t *testing.T) {
+	t.Parallel()
 	h, gh, appHook := appHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	env := web.Env()

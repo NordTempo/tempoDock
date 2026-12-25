@@ -9,6 +9,7 @@ import (
 // Subscribers share each event's JSON, and a reader gets everything queued
 // in one batch, led by a lagged event where events were dropped.
 func TestBusSharesEncodingAndDrainsBatches(t *testing.T) {
+	t.Parallel()
 	b := newBus()
 	all := func(busEvent) bool { return true }
 	s1, s2 := b.subscribe(all), b.subscribe(all)

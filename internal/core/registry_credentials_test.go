@@ -14,6 +14,7 @@ import (
 // Docker's view of where an image comes from: no host is Docker Hub, and
 // Docker Hub's other names are the same registry.
 func TestImageRegistry(t *testing.T) {
+	t.Parallel()
 	for ref, want := range map[string]string{
 		"nginx":                           "docker.io",
 		"nginx:1.27":                      "docker.io",
@@ -36,6 +37,7 @@ func TestImageRegistry(t *testing.T) {
 // A credential's host is a registry host as an image reference names it,
 // never Dock's own registry.
 func TestParseRegistryHost(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"ghcr.io":                   "ghcr.io",
 		" GHCR.IO ":                 "ghcr.io",
@@ -60,6 +62,7 @@ func TestParseRegistryHost(t *testing.T) {
 // in the database and never comes back: not in the list, the result or
 // the audit log.
 func TestRegistryCredentials(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.opts.Registry = &fakeRegistry{}
 	h.restart()
@@ -137,6 +140,7 @@ func TestRegistryCredentials(t *testing.T) {
 // Docker Hub under any of its names, and anonymously from other hosts.
 // Without one, a refused pull says how to add one.
 func TestDeployPullsWithRegistryCredentials(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for host, user := range map[string]string{"ghcr.io": "ghcr-bot", "index.docker.io": "hub-bot"} {
 		if _, err := h.c.SetRegistryCredential(h.ctx, testSystem, host, apitypes.SetRegistryCredentialRequest{Username: user, Password: "pw-" + user}); err != nil {

@@ -15,6 +15,7 @@ import (
 // A failed release keeps its diagnosis: the cause, the line it matched,
 // what changed, and secret values masked for a reader but not an admin.
 func TestReleaseDiagnosis(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "shop:1", Port: 8080, HealthCheckPath: "/health"})
 	h.deploy(web, "shop:1")
@@ -95,6 +96,7 @@ func TestReleaseDiagnosis(t *testing.T) {
 // A crash loop is diagnosed before its alert opens, so the alert says the
 // likely cause and points at the live release's diagnosis.
 func TestCrashLoopDiagnosis(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "shop:1", Port: 8080})
 	// The release's live event, which resets the engine's restart count,
@@ -170,6 +172,7 @@ func TestCrashLoopDiagnosis(t *testing.T) {
 // An unhealthy service is diagnosed once a restart didn't help, and its
 // alert says why.
 func TestUnhealthyDiagnosis(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "nginx:1")

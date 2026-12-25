@@ -59,6 +59,7 @@ func (h *sharedHarness) connection() apitypes.DatabaseConnection {
 }
 
 func TestNewDatabasePasswordReplacesTheOldOnceDeployed(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	first := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -102,6 +103,7 @@ func TestNewDatabasePasswordReplacesTheOldOnceDeployed(t *testing.T) {
 }
 
 func TestNewDatabasePasswordWaitsForAStoppedService(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -136,6 +138,7 @@ func TestNewDatabasePasswordWaitsForAStoppedService(t *testing.T) {
 }
 
 func TestNewDatabasePasswordThatFailsKeepsTheOld(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	first := h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -152,6 +155,7 @@ func TestNewDatabasePasswordThatFailsKeepsTheOld(t *testing.T) {
 }
 
 func TestDeleteSharedData(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -182,6 +186,7 @@ func TestDeleteSharedData(t *testing.T) {
 // The old password works for as long as something runs with it: a command,
 // or the release before the live one until it has stopped.
 func TestOldDatabasePasswordOutlivesWhatRunsWithIt(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -229,6 +234,7 @@ func TestOldDatabasePasswordOutlivesWhatRunsWithIt(t *testing.T) {
 // A deploy with the new password that is canceled leaves the service on
 // the old one, and asking again finishes the change.
 func TestNewDatabasePasswordAfterACanceledDeploy(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})
@@ -269,6 +275,7 @@ func TestNewDatabasePasswordAfterACanceledDeploy(t *testing.T) {
 // A rollback changes the logins that were replaced, wherever the release
 // has them, and nothing that only looks like one.
 func TestRollbackChangesOnlyReplacedLogins(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.set(docs.Env(), "web", map[string]string{"BUCKET": "docs_backup"}, true)
@@ -299,6 +306,7 @@ func TestRollbackChangesOnlyReplacedLogins(t *testing.T) {
 // Archiving a stopped service with the environment's staged changes ends
 // the old password that only it had.
 func TestOldDatabasePasswordEndsWithItsLastService(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	docs := h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "docs"})

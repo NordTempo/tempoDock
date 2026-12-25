@@ -42,6 +42,7 @@ func statefulMidDeploy(t *testing.T, h *harness, rt *fake.Runtime, env string) S
 // A stateful release cut short while its server is offline starts again
 // when the server is back, even if the daemon restarted in between.
 func TestStatefulRestartSurvivesDaemonRestart(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	db := statefulMidDeploy(t, p.harness, lab, "staging")
 
@@ -62,6 +63,7 @@ func TestStatefulRestartSurvivesDaemonRestart(t *testing.T) {
 // Recovery never starts a stateful release next to a leftover container
 // it couldn't remove; the next start tries again.
 func TestRecoveryNeverSharesAVolume(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := statefulMidDeploy(t, h, h.rt, "production")
 
@@ -79,6 +81,7 @@ func TestRecoveryNeverSharesAVolume(t *testing.T) {
 // A push deploy cut short by a crash gets a failure commit status instead
 // of staying pending.
 func TestGitStatusOfInterruptedDeploy(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	token, on := "tok", true
@@ -100,6 +103,7 @@ func TestGitStatusOfInterruptedDeploy(t *testing.T) {
 // A failed write of a release's failure is retried, so the service isn't
 // left with a deploy in flight that refuses every other.
 func TestFailedReleaseWriteIsRetried(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	logged := make(chan struct{}, 1)
 	h.opts.Logger = slog.New(slog.NewTextHandler(signalWriter{"mark release failed", logged}, nil))

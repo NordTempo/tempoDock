@@ -13,6 +13,7 @@ import (
 
 // A rename preserves runtime resources, tokens and pre-rename service history.
 func TestRenameProjectPreservesIdentityAndHistory(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -71,6 +72,7 @@ func TestRenameProjectPreservesIdentityAndHistory(t *testing.T) {
 // stay taken until renamed or deleted, and an expected ID prevents
 // accidentally renaming a reused name.
 func TestRenameProjectValidationAndScope(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	p, _ := h.c.GetProject(h.ctx, testSystem, "shop")
@@ -120,6 +122,7 @@ func TestRenameProjectValidationAndScope(t *testing.T) {
 // In-flight deploys and their already-open, name-filtered event streams follow
 // the stable identity. A stale scope must not publish the old project name again.
 func TestRenameProjectDuringDeployment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	p, _ := h.c.GetProject(h.ctx, testSystem, "shop")
@@ -186,6 +189,7 @@ func TestRenameProjectDuringDeployment(t *testing.T) {
 // Alerts keep their identity across renames, including a stale queued failure;
 // identical project names in another organization must not be renamed with them.
 func TestRenameProjectPreservesOpenAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.rt.FailPull(errors.New("missing image"))
@@ -238,6 +242,7 @@ func TestRenameProjectPreservesOpenAlerts(t *testing.T) {
 // Closed occurrences remain snapshots, not current-name views, and keep
 // their project, so only those who see it hear they closed.
 func TestRenameProjectQueuedAlertEvent(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, ServiceRef{"shop", "production", "web"}, apitypes.ScopeRead, "testing")

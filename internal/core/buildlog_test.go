@@ -11,6 +11,7 @@ import (
 // The writer splits overlong lines, and the file and the published lines
 // agree on every line.
 func TestLogWriterSplitsLongLines(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "build.log")
 	f, err := os.Create(path)
 	if err != nil {
@@ -47,6 +48,7 @@ func TestLogWriterSplitsLongLines(t *testing.T) {
 // Past its limit a log ends with one marker line (after finishing a
 // partial line) and drops the rest; the build isn't told.
 func TestLogWriterStopsAtLimit(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "build.log")
 	f, err := os.Create(path)
 	if err != nil {
@@ -81,6 +83,7 @@ func TestLogWriterStopsAtLimit(t *testing.T) {
 // A cursor reads complete lines in bounded batches, leaves a partial last
 // line for later, and resumes where it stopped.
 func TestLogCursorBatches(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "build.log")
 	var pos logCursor
 	read := func() (firsts []int, lines []string) {

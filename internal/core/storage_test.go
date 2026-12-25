@@ -33,6 +33,7 @@ func fakeS3(t *testing.T) string {
 // Storage connections are for operators; the bucket is checked before a
 // connection is saved, and its keys are sealed and never returned.
 func TestStorageConnections(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	endpoint := fakeS3(t)
 	req := apitypes.CreateStorageRequest{Name: "hetzner", Endpoint: endpoint + "/", Bucket: "images", AccessKeyID: "AKID", SecretAccessKey: "top-secret"}
@@ -105,6 +106,7 @@ func waitMigrated(t *testing.T, h *harness) apitypes.Registry {
 // change or the connection go, new keys reach the registry, and a
 // restart points the registry at it again.
 func TestMigrateRegistry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	reg := &fakeRegistry{}
 	h.opts.Registry = reg
@@ -209,6 +211,7 @@ func TestMigrateRegistry(t *testing.T) {
 // saved and the registry points at it; running it again changes nothing,
 // and another connection is refused once the registry uses one.
 func TestInstallRegistryStorage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	endpoint := fakeS3(t)
 	req := apitypes.CreateStorageRequest{Name: "images", Endpoint: endpoint, Bucket: "images", AccessKeyID: "k", SecretAccessKey: "s"}

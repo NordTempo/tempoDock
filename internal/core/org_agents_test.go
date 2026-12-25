@@ -11,6 +11,7 @@ import (
 // grants from the start, so it does what it did; a grant widens it, and
 // a group gives it what the group gives.
 func TestOrgAgents(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -62,6 +63,7 @@ func TestOrgAgents(t *testing.T) {
 // its staging restart into a request for the approvers, and a token that
 // bypasses the rules does both.
 func TestAgentRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

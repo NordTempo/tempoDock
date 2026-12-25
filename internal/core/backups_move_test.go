@@ -47,6 +47,7 @@ func (h *harness) waitMoved() apitypes.BackupSettings {
 // switches where new backups go and empties the local repository. Nothing
 // else that touches backups runs meanwhile.
 func TestMoveBackups(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	old := []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
@@ -155,6 +156,7 @@ func TestMoveBackups(t *testing.T) {
 // the backups keep their snapshots and new ones still go to the local
 // repository, which isn't emptied.
 func TestMoveBackupsFailsBeforeTheSwitch(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := strings.Repeat("e", 64)
@@ -194,6 +196,7 @@ func TestMoveBackupsFailsBeforeTheSwitch(t *testing.T) {
 // A repository URL set before storage connections becomes a connection
 // on start, and backups keep going to the same place.
 func TestConvertBackupRepository(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	keys, _ := json.Marshal(s3Credentials{AccessKeyID: "AK", SecretAccessKey: "SK", Region: "fsn1"})
 	sealed, _ := h.c.box.Seal(keys, backupKeysAAD)
@@ -227,6 +230,7 @@ func TestConvertBackupRepository(t *testing.T) {
 // settings and switched storage) only gets the stored password from
 // repoOf: the move's storage and password stay.
 func TestRepoOfKeepsSettingsWrittenMeanwhile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	stale, err := h.c.backupSettings(h.ctx)
 	if err != nil || stale.Password != nil {
@@ -259,6 +263,7 @@ func TestRepoOfKeepsSettingsWrittenMeanwhile(t *testing.T) {
 // Without backups there is nothing to copy or check: the move switches
 // where new backups go at once.
 func TestMoveBackupsWithNothingToCopy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.AddStorage(h.ctx, testSystem, apitypes.CreateStorageRequest{Name: "hetzner", Endpoint: fakeS3(t), Bucket: "images", AccessKeyID: "k", SecretAccessKey: "s"}); err != nil {
 		t.Fatal(err)
@@ -281,6 +286,7 @@ func TestMoveBackupsWithNothingToCopy(t *testing.T) {
 // through the original they were first copied from; a folder inside the
 // current one is refused, since emptying the source would delete it.
 func TestMoveBackupsAgainAndGone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	local := []string{strings.Repeat("1", 64), strings.Repeat("2", 64)}

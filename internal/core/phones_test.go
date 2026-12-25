@@ -56,6 +56,7 @@ func fakeExpo(t *testing.T) (url string, got func() []expoMessage) {
 // title and one line, never its message or command, to the phones whose
 // person still signs in, and drops the phones that can't get it.
 func TestPhonePush(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.AllowLoopbackAlertChannels(true)
 	url, got := fakeExpo(t)
@@ -127,6 +128,7 @@ func TestPhonePush(t *testing.T) {
 // silent; an open access request carries Approve and Deny; an error
 // alert's push opens its issue.
 func TestPhonePushText(t *testing.T) {
+	t.Parallel()
 	d := store.PhoneDevice{PushToken: "ExponentPushToken[x]", Account: "acct"}
 	down := apitypes.Alert{ID: 4, Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityWarning, Title: "web is down", Server: "vps-1", Count: 3}
 	disk := apitypes.Alert{ID: 5, Kind: apitypes.AlertDisk, Severity: apitypes.SeverityCritical, Title: "Disk 91% full on vps-1"}
@@ -156,6 +158,7 @@ func TestPhonePushText(t *testing.T) {
 // channel whose name was taken is added with a later phone; testing a
 // phone channel no phone gets fails.
 func TestPhonePushAroundTrouble(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.AllowLoopbackAlertChannels(true)
 	url, got := fakeExpo(t)

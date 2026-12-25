@@ -11,6 +11,7 @@ import (
 // TestSitePagesAndEvents reads two visits' pages (entries, bounces, exits,
 // time on page and LCP), their custom events, and one event's properties.
 func TestSitePagesAndEvents(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

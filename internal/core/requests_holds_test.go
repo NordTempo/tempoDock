@@ -15,6 +15,7 @@ import (
 // a new call; an approver's decision lifts the lock, the org's agent
 // rules and the person's asking.
 func TestApprovalLiftsOnlyWhatItsDeciderMay(t *testing.T) {
+	t.Parallel()
 	const (
 		none = iota
 		lock

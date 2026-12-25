@@ -40,6 +40,7 @@ func (h *harness) heldFiles() []string {
 // checked and kept as a request, a newer upload replaces it, and approving
 // deploys the newer one; its archive goes with the request.
 func TestHeldSourceDeploy(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
 	_, err := h.c.DeploySource(h.ctx, h.agent, web, sourceTar("v1"), 1<<20)
@@ -80,6 +81,7 @@ func TestHeldSourceDeploy(t *testing.T) {
 
 // TestHeldSourceRejected: rejecting a held upload removes its archive.
 func TestHeldSourceRejected(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	_, err := h.c.DeploySource(h.ctx, h.agent, ServiceRef{"shop", "production", "web"}, sourceTar("v1"), 1<<20)
 	le, _ := errors.AsType[*LockedError](err)
@@ -97,6 +99,7 @@ func TestHeldSourceRejected(t *testing.T) {
 // TestHeldSourceEnded: a held upload's archive goes when its request
 // expires or its token is revoked.
 func TestHeldSourceEnded(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
 	_, err := h.c.DeploySource(h.ctx, h.agent, web, sourceTar("v1"), 1<<20)
@@ -128,6 +131,7 @@ func TestHeldSourceEnded(t *testing.T) {
 // TestPushThroughAgentLock: a plain lock is for agents, so a GitHub push
 // into it deploys as usual and files no request.
 func TestPushThroughAgentLock(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -147,6 +151,7 @@ func TestPushThroughAgentLock(t *testing.T) {
 // waits as an access request (the newest push replacing an older one)
 // and deploys once approved; a person's Deploy isn't held.
 func TestHeldPush(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -221,6 +226,7 @@ func TestHeldPush(t *testing.T) {
 
 // A held push that's rejected ends its commit's pending status as failed.
 func TestHeldPushRejectedStatus(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	token, on := "github_pat_secret", true
@@ -257,6 +263,7 @@ func TestHeldPushRejectedStatus(t *testing.T) {
 // digest though the tag moved since. An image whose registry doesn't
 // answer isn't asked at all.
 func TestHeldImageDeploy(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
 	asked, moved := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
@@ -293,6 +300,7 @@ func TestHeldImageDeploy(t *testing.T) {
 // the service's staged changes, which it would take live, changed since
 // it was asked.
 func TestHeldImageStagedChanged(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
 	h.rt.SetRemoteDigest("app:2", "sha256:"+strings.Repeat("a", 64))
@@ -320,6 +328,7 @@ func TestHeldImageStagedChanged(t *testing.T) {
 // is asked as the image its staged change sets, as a direct deploy
 // would deploy it.
 func TestHeldImageStagedSetting(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
 	staged := "app:2"

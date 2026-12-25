@@ -12,6 +12,7 @@ import (
 // them isn't told that way whether a value they try is the live one:
 // theirs is staged whatever is live.
 func TestSettingAVariableDoesNotTellItsValue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -46,6 +47,7 @@ func TestSettingAVariableDoesNotTellItsValue(t *testing.T) {
 // rewrites the references its variables already have, and sets anything
 // else as before.
 func TestAddingAnOrgReferenceNeedsTheWholeOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	for k, v := range map[string]string{"STRIPE_KEY": "sk_live_x", "SENTRY_DSN": "https://dsn"} {
@@ -76,6 +78,7 @@ func TestAddingAnOrgReferenceNeedsTheWholeOrg(t *testing.T) {
 // adds a reference to an organization variable only with variables edit
 // across the whole organization.
 func TestAProjectFileAddsOrgReferencesByTheSameRule(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetOrgVariable(h.ctx, testSystem, "STRIPE_KEY", "sk_live_x"); err != nil {

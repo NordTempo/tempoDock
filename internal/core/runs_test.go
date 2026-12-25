@@ -31,6 +31,7 @@ func (h *harness) lastJob() node.JobSpec {
 // variables, limits and network, recorded with its exit code and output's
 // tail, and audited with who ran what and how it ended.
 func TestRunCommand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", MemoryMB: 256, CPUs: 0.5})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"GREETING": "hi"}}); err != nil {
@@ -72,6 +73,7 @@ func TestRunCommand(t *testing.T) {
 // A failed run gets the likely cause the deploy diagnosis's rules find in
 // its exit code and output (ADR 0071), in its list too.
 func TestRunCause(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -94,6 +96,7 @@ func TestRunCause(t *testing.T) {
 // TestRunPermissions: running takes deploy in the environment, reading
 // output too; the list is read. A locked environment refuses tokens.
 func TestRunPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -121,6 +124,7 @@ func TestRunPermissions(t *testing.T) {
 // TestRunChecks: a run needs an active release and a command within its
 // limits, and a service runs at most maxRunsPerService at once.
 func TestRunChecks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.runCmd(testSystem, web, apitypes.RunCommandRequest{Command: "ls"}); CodeOf(err) != apitypes.CodeConflict {
@@ -160,6 +164,7 @@ func TestRunChecks(t *testing.T) {
 // TestRunVolumes: a stateful app's volumes mount read-only unless asked
 // for write, one writer at a time; a database's never mount.
 func TestRunVolumes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil) // a writer takes one first
 	app := h.service("app", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -201,6 +206,7 @@ func TestRunVolumes(t *testing.T) {
 // waits for a snapshot of them first and records it; --no-snapshot and
 // read-only runs take none, and a failed snapshot refuses the run.
 func TestRunSnapshotsBeforeWriting(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -309,6 +315,7 @@ func TestRunEnds(t *testing.T) {
 
 // TestRunStreams: a streamed run hands its stream to the job.
 func TestRunStreams(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -327,6 +334,7 @@ func TestRunStreams(t *testing.T) {
 // service's secret values only to callers who may reveal them, as logs
 // do: `dock run printenv` with deploy doesn't print them.
 func TestRunOutputMasksSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"API_KEY": "sk-live-123456"}}); err != nil {

@@ -276,6 +276,7 @@ func (h *harness) waitRunning(want ...string) {
 }
 
 func TestDeployActivatesAndSwitchesRoutes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "Shop.Example.com"}); err != nil {
@@ -313,6 +314,7 @@ func TestDeployActivatesAndSwitchesRoutes(t *testing.T) {
 }
 
 func TestFailedHealthCheckKeepsOldReleaseServing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "app:good")
@@ -343,6 +345,7 @@ func TestFailedHealthCheckKeepsOldReleaseServing(t *testing.T) {
 }
 
 func TestCrashRecoveryFailsInFlightReleases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -379,6 +382,7 @@ func TestCrashRecoveryFailsInFlightReleases(t *testing.T) {
 }
 
 func TestRollbackReusesImageAndConfig(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"MODE": "one"}}); err != nil {
@@ -408,6 +412,7 @@ func TestRollbackReusesImageAndConfig(t *testing.T) {
 }
 
 func TestStatefulServiceIsRecreated(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/var/lib/postgresql/data"}); err != nil {
@@ -467,6 +472,7 @@ func (h *harness) drift() []apitypes.AuditEvent {
 // every daemon goroutine is idle, so all runtime events have been handled
 // when the status and the drift log are checked.
 func TestOwnRemovalsAreNotDrift(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
@@ -498,6 +504,7 @@ func TestOwnRemovalsAreNotDrift(t *testing.T) {
 // labels. This control plane's containers from before the label (all
 // other labels matching) are still its own.
 func TestOtherControlPlanesAreIgnored(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	r1 := h.deploy(web, "app:1")
@@ -539,6 +546,7 @@ func TestOtherControlPlanesAreIgnored(t *testing.T) {
 // first, the container is stopped in the background, and its port is only
 // freed once it is gone.
 func TestArchiveStopsInBackground(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "web.example.com"}); err != nil {
@@ -592,6 +600,7 @@ func TestArchiveStopsInBackground(t *testing.T) {
 // Archiving a project archives every service in every environment the same
 // way (volumes kept), hides the project from lists and takes nothing new.
 func TestArchiveProject(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	db := h.service("db", apitypes.CreateServiceRequest{})
@@ -655,6 +664,7 @@ func TestArchiveProject(t *testing.T) {
 // An OOM kill of the running container shows in the service's status with
 // the limit it hit.
 func TestOOMKillStatusHasLimit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	mem := 128
 	web := h.service("web", apitypes.CreateServiceRequest{MemoryMB: mem})
@@ -682,6 +692,7 @@ func TestOOMKillStatusHasLimit(t *testing.T) {
 // A running service's start time is its container's, so a daemon
 // restart doesn't make every service read "up a few seconds".
 func TestStatusStartedAtIsTheContainers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -704,6 +715,7 @@ func TestStatusStartedAtIsTheContainers(t *testing.T) {
 }
 
 func TestVariableReferences(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	api := h.service("api", apitypes.CreateServiceRequest{})
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -751,6 +763,7 @@ func TestVariableReferences(t *testing.T) {
 }
 
 func TestOneDeployPerService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	release := h.rt.HoldHealthChecks()
@@ -769,6 +782,7 @@ func TestOneDeployPerService(t *testing.T) {
 }
 
 func TestStagedChangesCreateConfigRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -815,6 +829,7 @@ func TestStagedChangesCreateConfigRelease(t *testing.T) {
 // the new value, a change takes the new value, and the live value again
 // un-stages it.
 func TestStagingAgainReplacesTheStagedValue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	env := web.Env()
@@ -858,6 +873,7 @@ func TestStagingAgainReplacesTheStagedValue(t *testing.T) {
 }
 
 func TestSourceDeployUsesRepoFile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	var buf bytes.Buffer
@@ -905,6 +921,7 @@ func TestSourceDeployUsesRepoFile(t *testing.T) {
 // /console is a page and /<org>/audit an org's page, so neither can be
 // an org's or a project's address.
 func TestNamesAvoidUIPages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "audit"}); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("creating project audit: got %v, want a validation error", err)
@@ -959,6 +976,7 @@ func waitedFor(t *testing.T, waits <-chan int64, id int64) {
 // track listens on fails the container's bind; the deploy starts it on
 // another port, and later releases aren't handed that port again.
 func TestDeployPassesOverATakenPort(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	taken := int64(h.c.cfg.HostPorts.Min)
@@ -986,6 +1004,7 @@ func TestDeployPassesOverATakenPort(t *testing.T) {
 // start a second container on the volumes. Found by
 // TestPropertyMovesAndDrains.
 func TestStatefulDeployRemovesLeftovers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -1034,6 +1053,7 @@ func TestStatefulDeployRemovesLeftovers(t *testing.T) {
 // right after it do, remove it once; the second waits for the first, and
 // does it itself if the first failed.
 func TestContainerIsRemovedOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -1075,6 +1095,7 @@ func TestContainerIsRemovedOnce(t *testing.T) {
 // and keeps its logs, however long both may take, and is the next to remove
 // it only if the first failed.
 func TestRemovalClaimWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
 	for _, removed := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
 			c := &Core{removing: map[string]chan struct{}{}}
@@ -1112,6 +1133,7 @@ func TestRemovalClaimWaitsForTheFirst(t *testing.T) {
 // replaces it: it never starts its container next to the one recovery
 // started on the same volumes. Found by TestPropertyMovesAndDrains.
 func TestStatefulDeployWaitsForRecoveryStartingTheService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -1176,6 +1198,7 @@ func TestStatefulDeployWaitsForRecoveryStartingTheService(t *testing.T) {
 // never stopped anything, and the release a restart cut short had.
 // Found by TestPropertyMovesAndDrains.
 func TestDeployFinishesWhatRecoveryLeftIt(t *testing.T) {
+	t.Parallel()
 	p, lab, db, _, _ := movePool(t)
 	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
 	if err != nil {
@@ -1208,6 +1231,7 @@ func TestDeployFinishesWhatRecoveryLeftIt(t *testing.T) {
 // once the hold ends: a stop canceled before it stopped anything leaves
 // it to start again. Found in review.
 func TestRecoveryStartsAServiceOnceItsHoldEnds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {

@@ -49,6 +49,7 @@ func (h *harness) countVisits(ref ServiceRef) apitypes.Site {
 // on the site or as the platform's default, or its consent is none (ADR
 // 0106).
 func TestSiteAutoScript(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -100,6 +101,7 @@ func TestSiteAutoScript(t *testing.T) {
 // privacy status lists them; a path with a query or a control character
 // is refused.
 func TestSiteDownloads(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -136,6 +138,7 @@ func TestSiteDownloads(t *testing.T) {
 // the platform's defaults; rules for what Dock doesn't know are refused
 // (ADR 0123).
 func TestSiteCrawlerRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -175,6 +178,7 @@ func TestSiteCrawlerRules(t *testing.T) {
 }
 
 func TestSites(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	rel := h.deploy(web, "nginx:1")
@@ -262,6 +266,7 @@ func TestSites(t *testing.T) {
 
 // A site without a custom domain is named after its service.
 func TestSiteNamedAfterItsService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	api := h.service("api", apitypes.CreateServiceRequest{Port: 8080})
 	if site := h.countVisits(api); site.Name != "api" {
@@ -272,6 +277,7 @@ func TestSiteNamedAfterItsService(t *testing.T) {
 // A site moves whole to a service that replaced its own; the old one
 // stops counting, and a target that counts already is refused.
 func TestSiteMove(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	v1 := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	v2 := h.service("web-v2", apitypes.CreateServiceRequest{Port: 8080})
@@ -343,6 +349,7 @@ func TestSiteMove(t *testing.T) {
 }
 
 func TestSiteStats(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -414,6 +421,7 @@ func TestSiteStats(t *testing.T) {
 }
 
 func TestSitePermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.domain(web, "shop.example.com")
@@ -440,6 +448,7 @@ func TestSitePermissions(t *testing.T) {
 }
 
 func TestSiteLive(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -488,6 +497,7 @@ func TestSiteLive(t *testing.T) {
 }
 
 func TestSiteRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

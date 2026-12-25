@@ -19,6 +19,7 @@ func (h *harness) addressRoute(host string) (node.Route, bool) {
 }
 
 func TestAddress(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.user("ada@x", apitypes.ScopeAdmin)
 	if _, err := h.c.SetAddress(h.ctx, admin, apitypes.SetAddressRequest{Hostname: "dock.example.com"}); CodeOf(err) != apitypes.CodeForbidden {
@@ -86,6 +87,7 @@ func TestAddress(t *testing.T) {
 }
 
 func TestAddressStatus(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.SetDomainCheck(func(string) node.DomainCheck {
 		return node.DomainCheck{ExpectedIPs: []string{"203.0.113.10"}, ResolvedIPs: []string{"198.51.100.7"}}

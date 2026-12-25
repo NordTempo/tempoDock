@@ -14,6 +14,7 @@ import (
 // active release: a staged change routes nothing until it is applied,
 // and a rollback serves the old release's setting again.
 func TestSecurityHeadersFollowTheRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")
@@ -53,6 +54,7 @@ func TestSecurityHeadersFollowTheRelease(t *testing.T) {
 // service gets them and an existing service keeps its setting, so files
 // from before ADR 0107 turn nothing on.
 func TestApplySecurityHeaders(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("old", apitypes.CreateServiceRequest{Image: "old:1", SecurityHeaders: new(false)})
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1", PreDeployCommand: "./migrate", PreDeploySnapshot: true})
@@ -97,6 +99,7 @@ func TestApplySecurityHeaders(t *testing.T) {
 // dock.toml's security_headers wins over the service's setting for the
 // releases built from that source.
 func TestSecurityHeadersFromRepoFile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	var buf bytes.Buffer

@@ -17,6 +17,7 @@ import (
 // too early to tell. A down of the service's uptime check is a band on
 // the chart.
 func TestSiteReleases(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -126,6 +127,7 @@ func TestSiteReleases(t *testing.T) {
 // more. Too few script loads for the proxy's, or a filter, and there is
 // no estimate.
 func TestSiteMissed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -203,6 +205,7 @@ func TestSiteMissed(t *testing.T) {
 // TestSiteStatsCompare compares a day's overview with the day before,
 // the same day a year before, or nothing.
 func TestSiteStatsCompare(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -245,6 +248,7 @@ func TestSiteStatsCompare(t *testing.T) {
 // TestSiteCalendar marks the releases and outages in a range and offers
 // the latest releases whatever the range.
 func TestSiteCalendar(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

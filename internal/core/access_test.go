@@ -30,6 +30,7 @@ func (h *harness) routeOf(host string) node.Route {
 // Access applies to the service's routes at once: a password as a bcrypt
 // hash, a login as a key and Dock's /access page, public as no access.
 func TestServiceAccessRoutes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")
@@ -87,6 +88,7 @@ func TestServiceAccessRoutes(t *testing.T) {
 }
 
 func TestSetServiceAccessRejects(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	reader := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead}
@@ -114,6 +116,7 @@ func TestSetServiceAccessRejects(t *testing.T) {
 // A grant names the caller and opens only a login-protected domain, for
 // members who can read its environment, whichever org they act in.
 func TestGrantAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(web, "app:1")

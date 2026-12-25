@@ -46,6 +46,7 @@ func (h *takeHarness) again(a Actor) Actor {
 // or thin out a role that holds more than they do. What they hold
 // themselves, they take away.
 func TestTakingAwayNeedsWhatIsTaken(t *testing.T) {
+	t.Parallel()
 	h := newTakeHarness(t)
 	if _, err := h.c.CreateRole(h.ctx, h.ada, apitypes.RoleRequest{Name: "Releaser", Includes: []string{"deploy:edit", "variables:reveal"}}); err != nil {
 		t.Fatal(err)
@@ -112,6 +113,7 @@ func TestTakingAwayNeedsWhatIsTaken(t *testing.T) {
 // role change, an invite) gives what that group holds now, so it needs
 // that, not only the built-in roles the group started with.
 func TestARoleGivesWhatItsGroupHoldsNow(t *testing.T) {
+	t.Parallel()
 	h := newTakeHarness(t)
 	// The org lets its viewers reveal one project's secret values.
 	grp, err := h.c.GrantGroup(h.ctx, h.ada, "Viewers", apitypes.GrantRequest{Role: "variables:reveal", Project: "shop"})

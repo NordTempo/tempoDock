@@ -13,6 +13,7 @@ import (
 // lists; adding to a token keeps what its scope gave, and a read token
 // given Full access is an admin's.
 func TestATokensGrantsDecideItsScope(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

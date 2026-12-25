@@ -47,6 +47,7 @@ func (h *harness) revealed(ref ServiceRef) map[string]string {
 }
 
 func TestTemplatePostgres(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	svc, err := h.c.GetService(h.ctx, testSystem, db)
@@ -107,6 +108,7 @@ func TestTemplatePostgres(t *testing.T) {
 }
 
 func TestTemplateRedis(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	cache := h.templateDB("cache", apitypes.TemplateRedis)
 	vars := h.revealed(cache)
@@ -165,6 +167,7 @@ func (h *harness) runBackup(ref ServiceRef) apitypes.BackupRun {
 }
 
 func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	pw := h.revealed(db)["POSTGRES_PASSWORD"]
@@ -235,6 +238,7 @@ func TestBackupRecordsSnapshotsAndRetention(t *testing.T) {
 // Backup jobs carry the install's repository password, so they never run
 // the image someone with deploy on the environment put on the service.
 func TestBackupJobIgnoresTheServiceImage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
@@ -260,6 +264,7 @@ func TestBackupJobIgnoresTheServiceImage(t *testing.T) {
 }
 
 func TestBackupFailureIsRecorded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
@@ -298,6 +303,7 @@ func TestBackupFailureIsRecorded(t *testing.T) {
 // A job that couldn't reach its repository fails the backup with the
 // job's own message, not an exit code.
 func TestBackupUnreachableRepository(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	const msg = "can't reach the backup storage at http://127.0.0.1:9000/b from a backup job (no answer in 60s)"
@@ -313,6 +319,7 @@ func TestBackupUnreachableRepository(t *testing.T) {
 }
 
 func TestVolumeBackupRestoresInPlace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	app := h.service("app", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, app, apitypes.AddVolumeRequest{Name: "files", MountPath: "/srv"}); err != nil {
@@ -381,6 +388,7 @@ func TestVolumeBackupRestoresInPlace(t *testing.T) {
 }
 
 func TestVolumeBackupRestorePutsTheDataBackOnFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "dddd4444dddd"
 	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {
@@ -430,6 +438,7 @@ func (e *forgetEngine) Forget(id int64) {
 func (e *forgetEngine) Close() {}
 
 func TestRestorePostgresIntoNewService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	forgets := &forgetEngine{}
 	h.opts.DataEngines = []data.Engine{pg.New(), forgets}
@@ -487,6 +496,7 @@ func TestRestorePostgresIntoNewService(t *testing.T) {
 // tuned for to load its dump, but a login of its own. The job holds the
 // backup's credentials, so it stays on the template's image.
 func TestRestoreRunsTheSourcesImageAndCommand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	image, command, memory := "ghcr.io/acme/postgres-postgis:17", `exec docker-entrypoint.sh postgres -c shared_buffers="$BUFFERS"`, 2048
@@ -547,6 +557,7 @@ func (h *harness) deploySource(ref ServiceRef, files map[string]string) {
 // can set its start command: the restore runs what the source runs, except
 // that a Redis backup keeps the command that reads the files it restores.
 func TestRestoreRunsTheSourcesBuild(t *testing.T) {
+	t.Parallel()
 	for template, command := range map[apitypes.Template]string{
 		apitypes.TemplatePostgres: "exec custom.sh",
 		apitypes.TemplateRedis:    dbtemplates.All[apitypes.TemplateRedis].Cmd,
@@ -583,6 +594,7 @@ func TestRestoreRunsTheSourcesBuild(t *testing.T) {
 // A Redis backup is restored as the append-only files the template's
 // command reads: a source without them must not come back empty.
 func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	cache := h.templateDB("cache", apitypes.TemplateRedis)
 	command := `exec redis-server --requirepass "$REDIS_PASSWORD" --save 60 1`
@@ -624,6 +636,7 @@ func TestRestoreRedisFillsVolumeBeforeStart(t *testing.T) {
 // The scheduler backs up a service once its hour has passed since it was
 // created or last backed up, and not again that day.
 func TestScheduledBackupRunsWhenDue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
@@ -677,6 +690,7 @@ func TestScheduledBackupRunsWhenDue(t *testing.T) {
 }
 
 func TestConfigureBackups(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
 	daily := 14
@@ -714,6 +728,7 @@ func TestConfigureBackups(t *testing.T) {
 
 // A restart marks runs it cut short as failed.
 func TestRestartFailsRunningBackups(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	hold := make(chan struct{})
@@ -739,6 +754,7 @@ func TestRestartFailsRunningBackups(t *testing.T) {
 // A MySQL template backs up with the dump tools of its own image as root,
 // and restores into a new MySQL with its own root password.
 func TestTemplateMySQLBackupAndRestore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplateMySQL)
 	vars := h.revealed(db)
@@ -776,6 +792,7 @@ func TestTemplateMySQLBackupAndRestore(t *testing.T) {
 // A MongoDB template backs up with mongodump of its own image as its root
 // user, and restores into a new MongoDB with its own root password.
 func TestTemplateMongoDBBackupAndRestore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplateMongoDB)
 	vars := h.revealed(db)
@@ -815,6 +832,7 @@ func TestTemplateMongoDBBackupAndRestore(t *testing.T) {
 // An archived service still holds its name, so a restore into the default
 // name says that and how to pick another, not just "already exists".
 func TestRestoreIntoAnArchivedServicesNameSaysSo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "dddd4444dddd4444"
@@ -840,6 +858,7 @@ func TestRestoreIntoAnArchivedServicesNameSaysSo(t *testing.T) {
 // data that may be half replaced: the failed row says how to finish or
 // undo it.
 func TestVolumeBackupRestoreInterruptedByCrash(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "eeee5555eeee"
 	filling, stuck := make(chan struct{}), make(chan struct{})

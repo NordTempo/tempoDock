@@ -16,6 +16,7 @@ import (
 // the whole org deletes, with the name typed again and a recent sign-in,
 // and never the project's only environment.
 func TestDeleteEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "app:1")
@@ -110,6 +111,7 @@ func TestDeleteEnvironment(t *testing.T) {
 // failed and why, and that the services are archived; deleting again
 // from there finishes.
 func TestDeleteEnvironmentCopiedFromAndRetried(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "app:1")
@@ -163,6 +165,7 @@ func TestDeleteEnvironmentCopiedFromAndRetried(t *testing.T) {
 // closed first. Closed previews cloned from it go with it; a preview
 // itself is closed, never deleted.
 func TestDeleteEnvironmentWithPreviews(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.openPreview(appHook, 7)
 	h.previewLive("pr-7")
@@ -197,6 +200,7 @@ func TestDeleteEnvironmentWithPreviews(t *testing.T) {
 // archived again meanwhile) stops the delete's final step, which keeps
 // every row: its container or volume would be left without them.
 func TestDeleteEnvironmentRefusesWhatCameMeanwhile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	staging := EnvRef{"shop", "staging"}

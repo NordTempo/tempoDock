@@ -288,6 +288,7 @@ func (h *harness) waitReleases(ref ServiceRef, n int) []apitypes.Release {
 }
 
 func TestValidSignature(t *testing.T) {
+	t.Parallel()
 	body := []byte(`{"ref":"refs/heads/main"}`)
 	good := sign("s3cret", body)
 	for name, tc := range map[string]struct {
@@ -308,6 +309,7 @@ func TestValidSignature(t *testing.T) {
 }
 
 func TestPushDecision(t *testing.T) {
+	t.Parallel()
 	conn := store.GitConnection{Repo: "acme/shop", Branch: "main"}
 	for name, tc := range map[string]struct {
 		conn    store.GitConnection
@@ -342,6 +344,7 @@ func TestPushDecision(t *testing.T) {
 // commit on it; statuses go back to GitHub; replays, duplicates and bad
 // signatures deploy nothing.
 func TestGitWebhookDeploys(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	// The pending status answers late: success must still come after it.
 	gh.mu.Lock()
@@ -441,6 +444,7 @@ func TestGitWebhookDeploys(t *testing.T) {
 // Without a public address, only a service connected to GitHub gets the
 // hint: one without a connection has no pushes to deliver.
 func TestGitStatusHooksHintNeedsConnection(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	h.opts.Config.Hooks.PublicHost = ""
 	h.restart()
@@ -458,6 +462,7 @@ func TestGitStatusHooksHintNeedsConnection(t *testing.T) {
 }
 
 func TestGitWebhookReplayedBody(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -488,6 +493,7 @@ func TestGitWebhookReplayedBody(t *testing.T) {
 // A push older than the replay window, whose delivery may have been
 // forgotten, is refused; a recent one deploys.
 func TestGitWebhookOldPush(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -510,6 +516,7 @@ func TestGitWebhookOldPush(t *testing.T) {
 // While a deploy runs, newer pushes replace the queued one; the running
 // deploy is never cancelled and only the newest push deploys after it.
 func TestGitNewestPushWins(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -562,6 +569,7 @@ func (h *harness) gitSettled(ref ServiceRef) {
 
 // A queued push survives a restart and deploys after it.
 func TestGitQueuedPushSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -589,6 +597,7 @@ func TestGitQueuedPushSurvivesRestart(t *testing.T) {
 // Manual deploys resolve the branch head on GitHub; a missing directory
 // fails the push with a reason and an error status.
 func TestGitDeployAndFetchFailure(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	token, on := "tok", true
@@ -638,6 +647,7 @@ func TestGitDeployAndFetchFailure(t *testing.T) {
 }
 
 func TestGitConnectPermissions(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	req := apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"}
@@ -693,6 +703,7 @@ func TestGitConnectPermissions(t *testing.T) {
 // The webhook host is routed on the control plane, only under
 // /hooks/github/, and can't be taken as a domain.
 func TestGitHookRoute(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -718,6 +729,7 @@ func TestGitHookRoute(t *testing.T) {
 // longer queued, so it isn't tried again at the next start, and the
 // service's next push deploys.
 func TestPushWithUnreadableDockTomlIsNotQueuedAgain(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	gh.mu.Lock()
 	gh.files["apps/web/dock.toml"] = "[[jobs]]\nname = \"x\"\nschedule = \"1/9223372036854775807 * * * *\"\ncommand = \"true\"\n"
@@ -756,6 +768,7 @@ func TestPushWithUnreadableDockTomlIsNotQueuedAgain(t *testing.T) {
 // with: it stays through a change of branch or directory, and doesn't
 // follow a change of repository, which needs a token of its own or none.
 func TestGitTokenStaysWithItsRepository(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
@@ -793,6 +806,7 @@ func TestGitTokenStaysWithItsRepository(t *testing.T) {
 // Deliveries with a wrong signature have their own allowance, per client:
 // however many arrive, a signed delivery to the same webhook is accepted.
 func TestBadSignaturesLeaveSignedDeliveriesAlone(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})
@@ -819,6 +833,7 @@ func TestBadSignaturesLeaveSignedDeliveriesAlone(t *testing.T) {
 // A push the connection doesn't deploy changes nothing but its last
 // event, so the connection goes out on the bus for open pages to show.
 func TestGitEventPublishesConnection(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	k := h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})

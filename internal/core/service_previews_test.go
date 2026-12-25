@@ -11,6 +11,7 @@ import (
 // A pull request that changes nothing in a previewed service's directory
 // gets no preview, as a push wouldn't deploy it; one that does gets one.
 func TestPreviewOnlyWhenItsDirectoryChanges(t *testing.T) {
+	t.Parallel()
 	h, gh, _, appHook := previewHarness(t)
 	t0 := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
 	gh.mu.Lock()
@@ -30,6 +31,7 @@ func TestPreviewOnlyWhenItsDirectoryChanges(t *testing.T) {
 // One repository and branch previews from one environment, building pull
 // requests needs a GitHub source, and disconnecting turns them off.
 func TestServicePreviewRules(t *testing.T) {
+	t.Parallel()
 	h, _, _, _ := previewHarness(t)
 	h.define("dev")
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "dev"}); err != nil {

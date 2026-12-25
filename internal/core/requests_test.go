@@ -95,6 +95,7 @@ func (h *requestHarness) staged() bool {
 // identical retry joins it and adds its reason); approving it runs it as
 // the agent, audited with both names.
 func TestRequestApproveRuns(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	first := h.ask("1", "")
 	again := h.ask("1", "launch prices")
@@ -137,6 +138,7 @@ func TestRequestApproveRuns(t *testing.T) {
 // TestRequestRejectAndExpire: a rejected request runs nothing; one past
 // its time is expired, can't be approved, and a retry files a new one.
 func TestRequestRejectAndExpire(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	out, err := h.c.DecideRequest(h.ctx, h.admin, r.Request, false, apitypes.DecideAccessRequest{Comment: "not now"})
@@ -169,6 +171,7 @@ func TestRequestRejectAndExpire(t *testing.T) {
 // call that no longer applies fails with its own error, and the request
 // says so.
 func TestRequestRevalidates(t *testing.T) {
+	t.Parallel()
 	// A deploy started meanwhile: restarting no longer applies.
 	h2 := newRequestHarness(t)
 	web := ServiceRef{"shop", "production", "web"}
@@ -195,6 +198,7 @@ func TestRequestRevalidates(t *testing.T) {
 
 // TestRequestInterruptedByRestart: a run a restart cut off fails.
 func TestRequestInterruptedByRestart(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE access_requests SET status = 'approved' WHERE id = ?", r.Request); err != nil {
@@ -209,6 +213,7 @@ func TestRequestInterruptedByRestart(t *testing.T) {
 // TestAskFirst: an actor that asks first files a request for a change in
 // an unlocked environment, and can't change anything outside one.
 func TestAskFirst(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
 		t.Fatal(err)
@@ -246,6 +251,7 @@ func (h *requestHarness) waitFor(id int64) <-chan apitypes.AccessRequest {
 // its pending requests at once, for the system: waiters hear of it, the
 // alert resolves, and there is nothing left to approve.
 func TestRequestEndsWhenTokenRevoked(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	h.openAlert(requestAlertKey(r.Request), true)
@@ -266,6 +272,7 @@ func TestRequestEndsWhenTokenRevoked(t *testing.T) {
 // TestRequestEndsWhenProjectArchived: archiving the project rejects its
 // pending requests.
 func TestRequestEndsWhenProjectArchived(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "shop"); err != nil {
@@ -281,6 +288,7 @@ func TestRequestEndsWhenProjectArchived(t *testing.T) {
 // TestRequestExpiryWakesWaiter: a waiter wakes when the request's time
 // runs out and sees it expired; the retention pass resolves its alert.
 func TestRequestExpiryWakesWaiter(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	h.openAlert(requestAlertKey(r.Request), true)
@@ -303,6 +311,7 @@ func TestRequestExpiryWakesWaiter(t *testing.T) {
 // the alerts resolve, nothing is left to approve, and the token's call
 // goes through when made again. Other environments' requests stay.
 func TestRequestEndsWhenUnlocked(t *testing.T) {
+	t.Parallel()
 	for _, minutes := range []int{0, 30} {
 		h := newRequestHarness(t)
 		if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
@@ -335,6 +344,7 @@ func TestRequestEndsWhenUnlocked(t *testing.T) {
 
 // TestRequestApproveRace: two admins approving at once run the call once.
 func TestRequestApproveRace(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	r := h.ask("1", "")
 	var wg sync.WaitGroup
@@ -357,6 +367,7 @@ func TestRequestApproveRace(t *testing.T) {
 // TestRequestCheck: checking runs a request's call through its own checks
 // without running it, and says why approving would fail.
 func TestRequestCheck(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	le := h.ask("1", "")
 	if _, err := h.c.CheckRequest(h.ctx, h.agent, le.Request); CodeOf(err) != apitypes.CodeForbidden {

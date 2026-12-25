@@ -15,6 +15,7 @@ import (
 // alone, so one repeat is no pattern (and failed CI when no repeat was
 // allowed); three are, at one run in 30 million.
 func TestHostKeysHaveNoPattern(t *testing.T) {
+	t.Parallel()
 	const n = 20000
 	seen := make(map[string]bool, n)
 	repeats := 0
@@ -53,6 +54,7 @@ func TestHostKeysHaveNoPattern(t *testing.T) {
 // A label keeps its readable prefix where it fits and is cut to 63
 // characters with no dash at the end of the cut prefix.
 func TestHostLabel(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ prefix, want string }{
 		{"web-shop-staging", "web-shop-staging-abcdefg"},
 		{strings.Repeat("a", 54) + "-bbbb", strings.Repeat("a", 54) + "-abcdefg"},
@@ -68,6 +70,7 @@ func TestHostLabel(t *testing.T) {
 // Generated hostnames share only their readable prefix: two for the same
 // service differ, so knowing one says nothing about the next.
 func TestGeneratedHostnamesAreUnguessable(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	name := strings.Repeat("w", 32)
 	web := h.service(name, apitypes.CreateServiceRequest{})

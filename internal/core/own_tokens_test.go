@@ -9,6 +9,7 @@ import (
 // A user lists and revokes the tokens they created, whatever their role
 // now; others' tokens stay out of reach without admin.
 func TestOwnTokens(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
 	bob := h.cliUser("bob@example.com", apitypes.ScopeRead)

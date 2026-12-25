@@ -11,6 +11,7 @@ import (
 // privacy status says what that means: replay is the only feature that
 // needs consent, and the only one that waits for it by default.
 func TestSiteConsent(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, _, _ := countingSite(h)
 	update := func(set apitypes.SiteSettings) apitypes.Site {

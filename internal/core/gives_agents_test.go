@@ -15,6 +15,7 @@ import (
 // the organization's agent rules make ask; a person gives it. Where the
 // agent doesn't ask, it gives as before.
 func TestAnAskingAgentGivesNothingItAsksFor(t *testing.T) {
+	t.Parallel()
 	prod := apitypes.GrantRequest{Role: "deploy:edit", Project: "shop", Environment: "production"}
 	gives := []struct {
 		name string
@@ -140,6 +141,7 @@ func TestAnAskingAgentGivesNothingItAsksFor(t *testing.T) {
 // off a token, itself or another (one it made, say): a person exempts a
 // token. Ending an exemption only tightens, and a token may.
 func TestOnlyAPersonExemptsATokenFromAgentRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
@@ -164,6 +166,7 @@ func TestOnlyAPersonExemptsATokenFromAgentRules(t *testing.T) {
 // refuses it rather than keep a setting nothing reads, and one stored
 // before reads as not asking.
 func TestAskingFirstIsForEnvironmentChanges(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)

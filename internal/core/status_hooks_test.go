@@ -13,6 +13,7 @@ import (
 // kind's format, signed for webhooks; drafts and unpublished pages post
 // nothing, and nothing private is in a post.
 func TestStatusHooks(t *testing.T) {
+	t.Parallel()
 	h, _, _ := incidentPage(t)
 	k := newReceiver(h)
 	admin := h.user("admin@example.com", apitypes.ScopeAdmin)

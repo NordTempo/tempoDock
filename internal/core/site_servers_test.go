@@ -12,6 +12,7 @@ import (
 // fast, with the server placed by its public address and named for
 // operators only.
 func TestSiteServers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.cfg.PublicIP = "203.0.113.10" // the fake store puts it in Frankfurt
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})

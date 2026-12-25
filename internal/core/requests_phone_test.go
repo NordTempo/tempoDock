@@ -37,6 +37,7 @@ func (h *harness) phoneLogin(who Actor, approver bool) Actor {
 // such, decides access requests; a plain `dock login` doesn't, and no
 // token decides one it asked itself.
 func TestPhoneApproves(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
 	laptop := h.phoneLogin(ada, false)
@@ -100,6 +101,7 @@ func TestPhoneApproves(t *testing.T) {
 // TestPhoneHeldByAgentRules: the organization's agent rules cap an
 // approver login like every token, though it is no one's agent.
 func TestPhoneHeldByAgentRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.enforce()
@@ -120,6 +122,7 @@ func TestPhoneHeldByAgentRules(t *testing.T) {
 // TestPhoneHearsWhatAsksItsPerson: a request an agent asks its person
 // first reaches that person's phone live, and not their plain logins.
 func TestPhoneHearsWhatAsksItsPerson(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeDeploy)
 	ev := busEvent{adminsOnly: true, asker: ada.UserID}

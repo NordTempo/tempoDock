@@ -14,6 +14,7 @@ import (
 // waiting for it. The stopped prune is no failure, and the next one
 // collects.
 func TestBuildStopsTheRegistrysGarbageCollection(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	reg := &fakeRegistry{pruned: 1, gcHangs: true}
 	p.withRegistry(reg)

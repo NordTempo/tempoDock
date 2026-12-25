@@ -11,6 +11,7 @@ import (
 // The image setting follows deploys: an image deploy sets it, so deploying
 // the setting again redeploys that image, and a source deploy clears it.
 func TestImageSettingFollowsDeploys(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	image := func() string {

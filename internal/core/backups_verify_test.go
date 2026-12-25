@@ -32,6 +32,7 @@ func (h *harness) waitCheck(after int64) apitypes.BackupCheck {
 }
 
 func TestRepositoryCheck(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	if _, err := h.c.RunBackupChecks(h.ctx, testSystem); err == nil || !strings.Contains(err.Error(), "no backups to check") {

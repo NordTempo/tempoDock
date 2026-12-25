@@ -66,6 +66,7 @@ func (p *pool) dnsOf(ref ServiceRef, host string) *apitypes.DomainDNS {
 // members below admin can't add one (ADR 0062). The server's
 // tunnel for the org's domain is made with the platform's connection.
 func TestOrgCloudflareConnections(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "acme.dev")
 	deployer := p.in(p.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
 	other := p.in(p.member("bob@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin}), "acme")
@@ -134,6 +135,7 @@ func TestOrgCloudflareConnections(t *testing.T) {
 // is refused, and the record stays with the first org's connection, which
 // another org's can't take over even past the claims check.
 func TestZoneOnSeveralConnections(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run")
 	bob := p.in(p.member("bob@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin}), "acme")
 	carol := p.in(p.member("carol@x", map[string]apitypes.Scope{"other": apitypes.ScopeAdmin}), "other")
@@ -213,6 +215,7 @@ func TestZoneOnSeveralConnections(t *testing.T) {
 // once one may (here: the platform's is shared). The answer names the
 // zones dropped and added, and the domains that failed.
 func TestDroppedZoneMovesRecords(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "acme.dev")
 	if _, err := p.addCF(cf, testSystem, true, apitypes.CreateCloudflareRequest{Name: "edge"}, "tempo.run"); err != nil {
 		t.Fatal(err)
@@ -262,6 +265,7 @@ func TestDroppedZoneMovesRecords(t *testing.T) {
 // stay. The org's own zone comes first, even when a platform zone is the
 // closer match.
 func TestSharedPlatformZones(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "eu.tempo.run")
 	if _, err := p.addCF(cf, testSystem, true, apitypes.CreateCloudflareRequest{Name: "edge"}, "eu.tempo.run"); err != nil {
 		t.Fatal(err)
@@ -306,6 +310,7 @@ func TestSharedPlatformZones(t *testing.T) {
 // An org's own connection failing is the org's alert, naming the
 // connection, not the platform's (ADR 0062).
 func TestOrgConnectionFailureIsTheOrgsAlert(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "acme.dev")
 	if _, err := p.addCF(cf, testSystem, true, apitypes.CreateCloudflareRequest{Name: "edge"}, "tempo.run"); err != nil {
 		t.Fatal(err)
@@ -340,6 +345,7 @@ func TestOrgConnectionFailureIsTheOrgsAlert(t *testing.T) {
 // for one, and an org's zone doesn't get a tunnel made without a
 // platform connection in its account.
 func TestServerTunnelsArePlatformOnly(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "acme.dev")
 	if _, err := p.addCF(cf, admin, false, apitypes.CreateCloudflareRequest{Name: "own"}, "acme.dev"); err != nil {
 		t.Fatal(err)
@@ -360,6 +366,7 @@ func TestServerTunnelsArePlatformOnly(t *testing.T) {
 // connections (its name), an org's is bound to "<org>/<name>", and
 // resealing (ADR 0041) binds both the same way: each token still opens.
 func TestCloudflareTokensOpen(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "acme.dev")
 	sealed, err := p.c.box.Seal([]byte(cloudflaretest.Token), secrets.Bind("cloudflare_connections.token", "home"))
 	if err != nil {
@@ -397,6 +404,7 @@ func TestCloudflareTokensOpen(t *testing.T) {
 // and unassign their own installation, never another org's; operators
 // still assign and move any (ADR 0062).
 func TestGitHubInstallByOrgAdmin(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t) // installation 7 is org 1's
 	admin := h.in(h.member("ann@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
 	deployer := h.in(h.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")

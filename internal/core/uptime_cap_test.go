@@ -10,6 +10,7 @@ import (
 // A preview's domain gets no uptime check by itself; one added by hand
 // works and goes when the preview closes, since nothing reopens it.
 func TestPreviewUptimeChecks(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.dns.setIP("*.apps.test", "203.0.113.10")
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)

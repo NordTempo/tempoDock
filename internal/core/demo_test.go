@@ -10,6 +10,7 @@ import (
 // The public demo (ADR 0100) signs visitors in once its user exists, and
 // their sessions never ask for a password they don't have.
 func TestDemoSignIn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.DemoSignIn(h.ctx, "203.0.113.1"); CodeOf(err) != apitypes.CodeNotFound {
 		t.Fatalf("not a demo: %v, want not found", err)

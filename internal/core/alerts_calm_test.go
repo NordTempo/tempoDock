@@ -80,6 +80,7 @@ func (k *heldReceiver) got() []string {
 // nothing sent; once it stayed clear it resolves, saying how often it
 // happened. A cleared alert keeps settling across a restart.
 func TestFlappingAlertSettles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.settling()
 	k := newReceiver(h)
@@ -132,6 +133,7 @@ func TestFlappingAlertSettles(t *testing.T) {
 // Resolving by hand, and a signal that says the thing is gone, close a
 // settling kind's alert at once.
 func TestResolveByHandSkipsSettling(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.settling()
 	now := time.Now()
@@ -153,6 +155,7 @@ func TestResolveByHandSkipsSettling(t *testing.T) {
 // A deploy that fails again while its alert is open is the same alert,
 // counted, and its channels hear "repeated".
 func TestRepeatedDeployFailureNotifies(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x"})
@@ -177,6 +180,7 @@ func TestRepeatedDeployFailureNotifies(t *testing.T) {
 
 // Alerts queued for a Slack channel together arrive as one message.
 func TestSlackGroupsQueuedAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newHeldReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelSlack, URL: k.srv.URL})
@@ -207,6 +211,7 @@ func TestSlackGroupsQueuedAlerts(t *testing.T) {
 // it is gone, once: the delivery it was cut off in and what waited behind
 // it go out as one last message, and the next daemon sends nothing again.
 func TestStoppingDaemonSendsQueuedAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.AllowLoopbackAlertChannels(true)
 	// The first delivery hangs at the receiver until the test ends; what
@@ -247,6 +252,7 @@ func TestStoppingDaemonSendsQueuedAlerts(t *testing.T) {
 
 // A channel whose queue is full drops what opens, never a resolution.
 func TestResolutionSurvivesFullQueue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newHeldReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x"})

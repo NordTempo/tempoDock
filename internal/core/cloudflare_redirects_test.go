@@ -39,6 +39,7 @@ func dockRules(p *pool, cf *cloudflaretest.Server, zone string) []cloudflare.Rul
 // rule next to the rules made in the dashboard, which Dock never
 // touches; changing it changes the rule, and removing it deletes both.
 func TestCloudflareRedirect(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	theirs := cf.AddRule("tempo.run", cloudflare.Rule{Description: "by hand", Expression: `(http.host eq "old.tempo.run")`, Action: "redirect",
 		ActionParameters: &cloudflare.RuleParameters{FromValue: &cloudflare.RedirectTarget{TargetURL: cloudflare.TargetURL{Value: "https://new.example"}, StatusCode: 301}}})
@@ -103,6 +104,7 @@ func TestCloudflareRedirect(t *testing.T) {
 // redirect, never both, and a record Dock didn't make refuses it. A
 // zone the connection's token loses fails its redirects.
 func TestRedirectLevels(t *testing.T) {
+	t.Parallel()
 	p, cf, admin := cfOrgPool(t, "tempo.run", "acme.dev")
 	other := p.in(p.member("bob@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin}), "acme")
 	deployer := p.in(p.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
@@ -171,6 +173,7 @@ func TestRedirectLevels(t *testing.T) {
 // A token without Single Redirect Edit fails the redirect saying what it
 // needs; once fixed, a retry makes it.
 func TestRedirectWithoutPermission(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	cf.Mu.Lock()
 	cf.NoRedirects = true
@@ -195,6 +198,7 @@ func TestRedirectWithoutPermission(t *testing.T) {
 // A connection with redirects isn't removed unless forced; forced, its
 // redirects are deleted in Cloudflare first.
 func TestRemoveConnectionWithRedirects(t *testing.T) {
+	t.Parallel()
 	p, cf := cfPool(t, "tempo.run")
 	for _, host := range []string{"a.tempo.run", "b.tempo.run"} {
 		if _, err := p.c.AddCloudflareRedirect(p.ctx, testSystem, true, apitypes.CreateCloudflareRedirectRequest{Hostname: host, Target: "https://example.com"}); err != nil {
@@ -225,6 +229,7 @@ func TestRemoveConnectionWithRedirects(t *testing.T) {
 // redirect fails in the handshake (seen on a real zone). One label deep
 // gets none.
 func TestRedirectNoteOnDeepNames(t *testing.T) {
+	t.Parallel()
 	p, _ := cfPool(t, "tempo.run")
 	for host, deep := range map[string]bool{"ig.tempo.run": false, "go.links.tempo.run": true} {
 		r, err := p.c.AddCloudflareRedirect(p.ctx, testSystem, true, apitypes.CreateCloudflareRedirectRequest{Hostname: host, Target: "https://example.com"})

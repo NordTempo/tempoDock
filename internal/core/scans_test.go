@@ -57,6 +57,7 @@ var webFindings = []node.Finding{
 }
 
 func TestScanAfterDeploy(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -107,6 +108,7 @@ func TestScanAfterDeploy(t *testing.T) {
 }
 
 func TestScanOncePerImage(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("shared", webFindings[:1])
 	a := h.service("a", apitypes.CreateServiceRequest{})
@@ -138,6 +140,7 @@ func TestScanOncePerImage(t *testing.T) {
 // nothing; the scan runs again once it is quiet, without counting as a
 // failed attempt.
 func TestDeployPreemptsScan(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings)
 	release, started := h.rt.HoldScans()
@@ -171,6 +174,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 }
 
 func TestScanFailureRetriesLater(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.FailScans(errors.New("syft: boom"))
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -198,6 +202,7 @@ func TestScanFailureRetriesLater(t *testing.T) {
 }
 
 func TestScanningOffAndPermissions(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	reader := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead}
 	admin := Actor{Kind: "token", OrgID: 1, Name: "admin", TokenID: 2, Scope: apitypes.ScopeAdmin}
@@ -236,6 +241,7 @@ func TestScanningOffAndPermissions(t *testing.T) {
 }
 
 func TestTrimScans(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(ref, "web:1")
@@ -262,6 +268,7 @@ func TestTrimScans(t *testing.T) {
 // The SBOM exports as stored or converted, gzipped, to readers only of
 // the service's org.
 func TestExportSBOM(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(ref, "web:1")
@@ -300,6 +307,7 @@ func TestExportSBOM(t *testing.T) {
 // waits for an operator without using attempts, and is due again once
 // what a server scans changes.
 func TestScanParksForItsServer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	local, err := h.store.GetLocalServer(h.ctx)
 	if err != nil {

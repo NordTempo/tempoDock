@@ -17,6 +17,7 @@ var txReads = map[string]bool{
 // is left, and all stand still until SQLite gives up. Give the callee the
 // transaction's *store.Queries.
 func TestTransactionsReadThroughTheirOwn(t *testing.T) {
+	t.Parallel()
 	fset, funcs := coreFuncs(t)
 	takesQueries := func(ft *ast.FuncType) bool {
 		for _, p := range ft.Params.List {

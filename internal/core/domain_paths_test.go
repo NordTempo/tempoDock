@@ -56,6 +56,7 @@ func pathRoute(routes []node.Route, path string) (r node.Route, ok bool) {
 // A path goes to its own service, which each side lists, until it is
 // removed or its domain is; a service without a port gets one.
 func TestPathGoesToItsService(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	jobs := h.service("jobs", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(jobs, "app:1")
@@ -125,6 +126,7 @@ func TestPathGoesToItsService(t *testing.T) {
 // A path never falls through to the domain's service while its own is
 // stopped, archived or not deployed yet: it says that one isn't running.
 func TestPathOfADownServiceStays(t *testing.T) {
+	t.Parallel()
 	h, _, api := shopPaths(t)
 	never := h.service("never", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.setPath(api, "/api")
@@ -160,6 +162,7 @@ func TestPathOfADownServiceStays(t *testing.T) {
 // A path is as protected as its service, or as the domain when that has
 // no protection; a visitor signs in to the one that protects it.
 func TestPathProtection(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	docs := h.service("docs", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
 	h.deploy(docs, "app:1")
@@ -220,6 +223,7 @@ func TestPathProtection(t *testing.T) {
 }
 
 func TestSetPathRefuses(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.setPath(api, "/api")
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "www.example.com", RedirectTo: pathHost}); err != nil {
@@ -277,6 +281,7 @@ func TestSetPathRefuses(t *testing.T) {
 // someone who can deploy in both. Each side names the other only to those
 // who can see it, and either ends it.
 func TestPathToAnotherProject(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.setPath(api, "/api")
 	site := ServiceRef{"blog", "production", "site"}
@@ -449,6 +454,7 @@ func TestPathToAnotherProject(t *testing.T) {
 // Deleting either project ends the path: the domain's service gets its
 // requests again, or the other's checks on it go.
 func TestDeletingAProjectEndsItsPaths(t *testing.T) {
+	t.Parallel()
 	for _, gone := range []string{"blog", "shop"} {
 		h, web, _ := shopPaths(t)
 		site := ServiceRef{"blog", "production", "site"}
@@ -488,6 +494,7 @@ func TestDeletingAProjectEndsItsPaths(t *testing.T) {
 // Projects with a path between them stay on one server: neither
 // environment moves, and one on another server gets no path.
 func TestPathsBetweenProjectsStayOnTheirServer(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	staging, blog := EnvRef{"shop", "staging"}, EnvRef{"blog", "staging"}
 	if _, err := p.c.CreateProject(p.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
@@ -528,6 +535,7 @@ func TestPathsBetweenProjectsStayOnTheirServer(t *testing.T) {
 // A path's requests count for the service that got them, and a server
 // can't have them count for a service that has no path there.
 func TestPathTraffic(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.setPath(api, "/api")
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "www.example.com"}); err != nil {
@@ -552,6 +560,7 @@ func TestPathTraffic(t *testing.T) {
 // A page of a path counts in the analytics of the domain's site, as the
 // service and release that served it.
 func TestPathAnalytics(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
 		t.Fatal(err)
@@ -577,6 +586,7 @@ func TestPathAnalytics(t *testing.T) {
 // forwards them each to its own service, and one too old for paths is
 // refused as the target.
 func TestPathsMoveWithTheirEnvironment(t *testing.T) {
+	t.Parallel()
 	p, lab, _, _, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	api := p.createService("staging", "api", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
@@ -646,6 +656,7 @@ func TestPathsMoveWithTheirEnvironment(t *testing.T) {
 // When the release that would publish a service's port fails, its path
 // says the service isn't running instead of leaving requests to web.
 func TestPathOfAFailedPublish(t *testing.T) {
+	t.Parallel()
 	h, _, _ := shopPaths(t)
 	jobs := h.service("jobs", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(jobs, "app:1")
@@ -662,6 +673,7 @@ func TestPathOfAFailedPublish(t *testing.T) {
 
 // A path that is there can change on a domain that has as many as it may.
 func TestPathsAreCapped(t *testing.T) {
+	t.Parallel()
 	h, _, api := shopPaths(t)
 	for i := range maxDomainPaths {
 		h.setPath(api, fmt.Sprintf("/p%d", i))

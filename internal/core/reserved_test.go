@@ -10,6 +10,7 @@ import (
 // Every page the web UI has under an organization (/<org>/<page>) is a
 // name no project may take: the static route would hide the project.
 func TestReservedProjectNamesCoverRoutes(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir("../../web/src/routes")
 	if err != nil {
 		t.Fatal(err)

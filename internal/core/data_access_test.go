@@ -65,6 +65,7 @@ func accessAt(p apitypes.DataPermission) string {
 // an environment gives more there; Sensitive columns shows them; Approver
 // approves; Data panel full manages. The status names the grants.
 func TestDataAccessFromGrants(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
@@ -163,6 +164,7 @@ func TestDataAccessFromGrants(t *testing.T) {
 // An org agent holds what its grants give, no more than its creator holds
 // there now, and only proposes on production.
 func TestOrgAgentDataAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
@@ -206,6 +208,7 @@ func TestOrgAgentDataAccess(t *testing.T) {
 // Data panel role gave nothing before and are removed rather than start
 // giving access. A second start changes nothing.
 func TestConvertDataPolicies(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("qa")
 	for _, p := range []string{"shop", "blog"} {

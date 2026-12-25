@@ -15,6 +15,7 @@ import (
 // An alert about a server is the platform's: operators and platform
 // channels only (ADR 0062).
 func TestAlertsBelongToTheirOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	team, ops := newReceiver(h), newReceiver(h)
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "team", Kind: apitypes.ChannelWebhook, URL: team.srv.URL})
@@ -93,6 +94,7 @@ func titles(k *receiver) string {
 // operators run; the copy is made on start, sealed for its own row, so it
 // delivers, and a second start makes no second copy.
 func TestPlatformChannelsAreCopiedIntoOperatorOrgs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelWebhook, URL: k.srv.URL})
@@ -117,6 +119,7 @@ func TestPlatformChannelsAreCopiedIntoOperatorOrgs(t *testing.T) {
 // the configured minutes, not on one busy sample, and resolve once it is
 // back under, below the hysteresis band.
 func TestMemoryAndCPUAlertsNeedSustainedLoad(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv, err := h.store.GetServer(h.ctx, h.c.localID)
 	if err != nil {
@@ -160,6 +163,7 @@ func TestMemoryAndCPUAlertsNeedSustainedLoad(t *testing.T) {
 // A token limited to an environment sees that environment's alerts, and
 // not the project's others.
 func TestAlertsOfATokensEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -183,6 +187,7 @@ func TestAlertsOfATokensEnvironment(t *testing.T) {
 // resolved_since lists every alert resolved since then (in any zone),
 // wherever it sits among the newest, and pages by ID like all.
 func TestListResolvedAlertsSince(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	start := time.Now()
 	raise := func(key string, org int64, resolved time.Time) {

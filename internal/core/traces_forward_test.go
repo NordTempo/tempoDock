@@ -35,6 +35,7 @@ func finishedAt(t *testing.T, h *harness, id int64, at time.Time) {
 // hour after it was replaced: spans sent with it later never reach the
 // trace store, and the live release's do.
 func TestReplacedReleaseStopsSendingSpans(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := ServiceRef{"shop", "production", "web"}
 	old := tracedService(t, h, "web")
@@ -78,6 +79,7 @@ func TestReplacedReleaseStopsSendingSpans(t *testing.T) {
 // (here a rollback, a release of its own) never; and with no time to go
 // by, nothing is dropped.
 func TestBoundLinesByReleaseAge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := ServiceRef{"shop", "production", "web"}
 	base := tracedService(t, h, "web") // release 1
@@ -146,6 +148,7 @@ func TestBoundLinesByReleaseAge(t *testing.T) {
 // did while it works through a backlog: after an outage, or a daemon
 // start, old lines aren't judged by the time they are forwarded at.
 func TestSpoolClock(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	at := func(minute int) time.Time { return t0.Add(time.Duration(minute) * time.Minute) }
 	var k spoolClock

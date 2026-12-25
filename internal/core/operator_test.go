@@ -33,6 +33,7 @@ func (h *harness) consoleOrg(op Actor, slug string) (apitypes.OperatorOrg, bool)
 // may suspend it, fix its admins and stop its services, but not read its
 // content; members and other users may do none of it.
 func TestOperatorAdministersOrgsWithoutMembership(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -122,6 +123,7 @@ func TestOperatorAdministersOrgsWithoutMembership(t *testing.T) {
 // org's admins see; when it runs out the access ends at once, and the
 // retention pass removes the membership and says so.
 func TestJoinAsOperatorExpires(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	op := h.operator("op@x")
@@ -169,6 +171,7 @@ func TestJoinAsOperatorExpires(t *testing.T) {
 // Deleting an org with projects needs its slug typed, archives the
 // projects and hides the org; its members lose it.
 func TestOperatorDeletesOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -195,6 +198,7 @@ func TestOperatorDeletesOrg(t *testing.T) {
 // An operator creates an org with nobody in it and invites its people:
 // it has no admin until an admin invite is accepted. Others may not.
 func TestOperatorCreatesOrgAndInvites(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	op := h.operator("op@x")
 	ada := h.member("ada@x", nil)
@@ -239,6 +243,7 @@ func TestOperatorCreatesOrgAndInvites(t *testing.T) {
 // with what they hold as a member somewhere: one who only views their
 // own org still changes another's members.
 func TestOperatorActsWithoutTheirOwnOrgsGrants(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})
@@ -261,6 +266,7 @@ func TestOperatorActsWithoutTheirOwnOrgsGrants(t *testing.T) {
 // who it is within the last minutes. And a token adds no member while an
 // environment of the org is locked, as the org's own tokens don't.
 func TestOperatorOrgChangesNeedARecentSignIn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})

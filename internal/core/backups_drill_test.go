@@ -144,6 +144,7 @@ func (h *harness) noDrillService(db ServiceRef) {
 }
 
 func TestDrillRestoresQueriesAndRemovesTheCopy(t *testing.T) {
+	t.Parallel()
 	h, db, _ := drillDB(t, 100)
 	for range 2 { // the second finds the name free again
 		d := h.drillNow(db, true)
@@ -166,6 +167,7 @@ func TestDrillRestoresQueriesAndRemovesTheCopy(t *testing.T) {
 }
 
 func TestDrillFailureAlertsUntilOnePasses(t *testing.T) {
+	t.Parallel()
 	h, db, restoreErr := drillDB(t, 100)
 	ss, _ := h.c.loadService(h.ctx, 1, db)
 	*restoreErr = errors.New("pg_restore: error: could not read from input file")
@@ -193,6 +195,7 @@ func TestDrillFailureAlertsUntilOnePasses(t *testing.T) {
 // that has run for days: its first backup must not start one, which would
 // refuse a restore asked for right after it.
 func TestFirstDrillWaitsForTheBackupHour(t *testing.T) {
+	t.Parallel()
 	h, db, _ := drillDB(t, 1<<20)
 	drills := drill.New(drill.Deps{
 		Store: h.c.store, Log: h.c.log, Host: drillHost{h.c}, Alerts: h.c.alerting, Claims: h.c.claims,
@@ -219,6 +222,7 @@ func TestFirstDrillWaitsForTheBackupHour(t *testing.T) {
 // A database's first drill is announced for when it runs, not for the next
 // check of its repository, and only once there is a backup to restore.
 func TestNextDrillIsNotTheRepositoryCheck(t *testing.T) {
+	t.Parallel()
 	h, db, _ := drillDB(t, 1<<20)
 	checked, err := h.c.store.CreateBackupCheck(h.ctx, store.CreateBackupCheckParams{
 		Kind: "repository", ServerID: h.c.localID, Trigger: "schedule", StartedAt: now().Add(-24 * time.Hour),
@@ -261,6 +265,7 @@ func TestNextDrillIsNotTheRepositoryCheck(t *testing.T) {
 }
 
 func TestDrillSkipsLargeSnapshotOnSchedule(t *testing.T) {
+	t.Parallel()
 	h, db, _ := drillDB(t, 3<<30)
 	jobs := len(h.rt.Jobs())
 	// Its last drill passed eight days ago, so one is due.

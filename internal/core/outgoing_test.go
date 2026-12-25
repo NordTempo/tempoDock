@@ -49,6 +49,7 @@ func called(host string, requests, refused uint64) node.OutgoingHost {
 // points, for the services of that server only and without calls to the
 // environment's own domains.
 func TestOutgoingTickStoresAndServes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web, api := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"}), h.service("api", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, api, apitypes.AddDomainRequest{Hostname: "api.shop.example"}); err != nil {
@@ -120,6 +121,7 @@ func TestOutgoingTickStoresAndServes(t *testing.T) {
 // A part that ends where the range starts has nothing, also with a point
 // right there.
 func TestOutgoingBeforeTheRange(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -141,6 +143,7 @@ func TestOutgoingBeforeTheRange(t *testing.T) {
 // Counts that can't be stored take none of an hour's places, and the next
 // server's in the same minute are stored as usual.
 func TestOutgoingAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -175,6 +178,7 @@ func TestOutgoingAfterAFailedWrite(t *testing.T) {
 // Who can't see secrets sees none in a host or path, also not one that a
 // newer release replaced, and can't check a guess by asking for its host.
 func TestOutgoingMasksSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	setTenant := func(tenant string) {
@@ -220,6 +224,7 @@ func TestOutgoingMasksSecrets(t *testing.T) {
 // A service has at most 200 hosts by name in an hour, also across a
 // restart of the daemon; requests to more are counted together.
 func TestOutgoingHostsAnHour(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -244,6 +249,7 @@ func TestOutgoingHostsAnHour(t *testing.T) {
 // A service that calls new hosts every hour is read as its 200 busiest and
 // the rest together, however many the range has.
 func TestOutgoingManyHosts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")

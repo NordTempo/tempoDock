@@ -14,6 +14,7 @@ import (
 // request sees each changed, added and removed key's current value
 // against the requested one; the token that asked sees no values.
 func TestRequestPreview(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	prod := EnvRef{"shop", "production"}
 	if _, err := h.c.SetVariables(h.ctx, h.admin, prod, apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"A": "1", "B": "2", "KEEP": "k"}, Apply: true}); err != nil {
@@ -54,6 +55,7 @@ func TestRequestPreview(t *testing.T) {
 // sees which keys a variables request changes and how, and no value;
 // someone who may reveal there sees them.
 func TestApproverWithoutRevealSeesARequestsKeysNotItsValues(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -136,6 +138,7 @@ func TestApproverWithoutRevealSeesARequestsKeysNotItsValues(t *testing.T) {
 // withoutVariableValues hides the values a variables request sets, in
 // both forms its args are stored in, and leaves other calls' args alone.
 func TestWithoutVariableValues(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ via, op, args, want string }{
 		"api":      {"api", "set-variables", `{"Project":"shop","Body":{"service":"web","set":{"A":"1","B":"2"},"unset":["C"]}}`, `{"Body":{"service":"web","set":{"A":"` + hiddenValue + `","B":"` + hiddenValue + `"},"unset":["C"]},"Project":"shop"}`},
 		"mcp":      {"mcp", "set_variables", `{"project":"shop","set":{"A":"1"}}`, `{"project":"shop","set":{"A":"` + hiddenValue + `"}}`},

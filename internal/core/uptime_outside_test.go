@@ -14,6 +14,7 @@ import (
 // Outside checks need no domain but keep every other guard, and only
 // organization admins add, change or remove them.
 func TestOutsideUptimeChecksValidateAndCheckTheirActor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	for _, tc := range []struct {
@@ -89,6 +90,7 @@ func TestOutsideUptimeChecksValidateAndCheckTheirActor(t *testing.T) {
 // the status page components that name it, and removing it takes it out
 // of them.
 func TestOutsideUptimeCheckOnAStatusPage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fastUptime()
 	const url = "https://status.vendor.example/"

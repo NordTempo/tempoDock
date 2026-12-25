@@ -77,6 +77,7 @@ func propertySteps() int {
 // the deploy state machine, stops, snapshots and in-place restores of two
 // services on one server, with daemon restarts in between.
 func TestPropertyDeploysRestoresAndRestarts(t *testing.T) {
+	t.Parallel()
 	runProperty(t, func(t *testing.T, seed uint64) *world {
 		h := newHarness(t)
 		w := newWorld(h, seed, map[int64]*fake.Runtime{h.c.localID: h.rt})
@@ -98,6 +99,7 @@ func TestPropertyDeploysRestoresAndRestarts(t *testing.T) {
 // moves and server drains between two servers through the same steps,
 // with the database's data checked after each settles.
 func TestPropertyMovesAndDrains(t *testing.T) {
+	t.Parallel()
 	runProperty(t, func(t *testing.T, seed uint64) *world {
 		p, _, db, web, data := movePool(t)
 		rts := maps.Clone(p.rts)

@@ -12,6 +12,7 @@ import (
 // that reaches the org (groups, grants, roles, agent rules and their
 // bypass), nor reveal the org's variables, which reach every environment.
 func TestLimitedAdminTokenStaysInItsLimit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, web.Project, apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
@@ -54,6 +55,7 @@ func TestLimitedAdminTokenStaysInItsLimit(t *testing.T) {
 // access edit alone can't remove an admin, and the org keeps someone
 // with Full access.
 func TestRemoveMemberTakesNoMoreThanItHolds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
@@ -76,6 +78,7 @@ func TestRemoveMemberTakesNoMoreThanItHolds(t *testing.T) {
 // loosen them or exempt a token from them, itself or another: a person
 // does that.
 func TestTokensOnlyTightenAgentRules(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	tok := h.token(testSystem, apitypes.CreateTokenRequest{Name: "ci", Scope: apitypes.ScopeAdmin})
@@ -99,6 +102,7 @@ func TestTokensOnlyTightenAgentRules(t *testing.T) {
 // Under enforce a person who may deploy one environment only has the
 // org-wide summary scope read, yet still changes something.
 func TestChangesSomewhere(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
@@ -116,6 +120,7 @@ func TestChangesSomewhere(t *testing.T) {
 // Under enforce an org token refused for lack of a grant is told how a
 // token gets one, not to put a person in a group.
 func TestTokenRefusalNamesATokensFix(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -130,6 +135,7 @@ func TestTokenRefusalNamesATokensFix(t *testing.T) {
 // A role change answers the member as the member list shows them, counts
 // included.
 func TestRoleChangeAnswersTheMember(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
 	dev := h.user("dev@example.com", apitypes.ScopeDeploy)

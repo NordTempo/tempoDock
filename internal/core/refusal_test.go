@@ -26,6 +26,7 @@ func refusalOf(t *testing.T, err error) apitypes.Refusal {
 // operator's credential, not an org token). Explain names the org's
 // admins for a person, never for a manual token.
 func TestRefusalsExplainThemselves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

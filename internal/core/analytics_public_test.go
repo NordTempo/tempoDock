@@ -15,6 +15,7 @@ import (
 // same name gets another, a rename keeps it, and nobody can claim it, or
 // the site's own domain, as a public domain.
 func TestPublicAddressesAreUnique(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	countingSite(h)
@@ -91,6 +92,7 @@ func TestPublicAddressesAreUnique(t *testing.T) {
 // Sites from before addresses were stored get theirs when Dock starts,
 // the oldest first: it keeps an address that two names share.
 func TestPublicAddressesAssignedOldestFirst(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	for i, host := range []string{"shop-example.com", "shop.example.com"} {
@@ -115,6 +117,7 @@ func TestPublicAddressesAssignedOldestFirst(t *testing.T) {
 }
 
 func TestPublicDashboards(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	countingSite(h)

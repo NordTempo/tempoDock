@@ -57,6 +57,7 @@ func (h *harness) heartbeatSending() bool {
 // A ping that got no answer is worded for the person reading the alert:
 // a slow receiver by the time it had, and never with the URL.
 func TestHeartbeatSendErr(t *testing.T) {
+	t.Parallel()
 	const u = "https://monitor.example.com/ping/check-3f2a9c"
 	slow := heartbeatSendErr(&url.Error{Op: "Get", URL: u, Err: context.DeadlineExceeded})
 	if got, want := slow.Error(), "the heartbeat URL didn't answer within 15 seconds"; got != want {
@@ -74,6 +75,7 @@ func TestHeartbeatSendErr(t *testing.T) {
 // A ping goes out when one is due and not again before the interval,
 // which a tick may be 30 seconds early for.
 func TestHeartbeatPingsWhenDue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newHeartbeatReceiver(h)
 	if _, err := h.c.SetHeartbeat(h.ctx, testSystem, apitypes.SetHeartbeatRequest{URL: k.srv.URL + "/ping/abc"}); err != nil {
@@ -105,6 +107,7 @@ func TestHeartbeatPingsWhenDue(t *testing.T) {
 // The alert opens after three failed pings in a row and resolves with the
 // next one that works; removing the heartbeat resolves it too.
 func TestHeartbeatAlertAfterThreeFailures(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newHeartbeatReceiver(h)
 	k.down.Store(true)
@@ -165,6 +168,7 @@ func TestHeartbeatAlertAfterThreeFailures(t *testing.T) {
 // alert or audit event, also after a restart. Only operators with
 // platform.alerts reach the heartbeat.
 func TestHeartbeatURLStaysSecret(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newHeartbeatReceiver(h)
 	k.down.Store(true)

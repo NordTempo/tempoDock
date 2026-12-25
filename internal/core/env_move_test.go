@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -183,6 +182,7 @@ func (p *pool) envPrefix(ref ServiceRef) string {
 // the delete would miss what the move made. A drain waits it out. A
 // delete started during a move is refused.
 func TestMoveWaitsForEnvironmentDelete(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	es, err := p.c.loadEnv(p.ctx, 1, staging)
@@ -216,6 +216,7 @@ func TestMoveWaitsForEnvironmentDelete(t *testing.T) {
 }
 
 func TestMoveEnvironment(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	p.pin("shop", "staging", "homelab")
@@ -251,6 +252,7 @@ func TestMoveEnvironment(t *testing.T) {
 }
 
 func TestMoveEnvironmentRefused(t *testing.T) {
+	t.Parallel()
 	p, _, db, _, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	move := func(a Actor, to string) error {
@@ -306,6 +308,7 @@ func TestMoveEnvironmentRefused(t *testing.T) {
 }
 
 func TestMoveEnvironmentRollsBack(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	p.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
@@ -355,6 +358,7 @@ func TestMoveEnvironmentRollsBack(t *testing.T) {
 // server, and its rollback would start the service during the copy.
 // Found in review.
 func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
+	t.Parallel()
 	p, _, db, _, _ := movePool(t)
 	release := holdMoveAt(p, apitypes.MoveCopy)
 	defer release()
@@ -377,6 +381,7 @@ func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
 // finished, as the environment is no longer where the caller read it.
 // Found in review.
 func TestClaimRefusesAMoveSinceTheCallerLooked(t *testing.T) {
+	t.Parallel()
 	p, _, db, _, _ := movePool(t)
 	ss, err := p.c.scopeOf(p.ctx, p.serviceID(db))
 	if err != nil {
@@ -410,6 +415,7 @@ func TestClaimRefusesAMoveSinceTheCallerLooked(t *testing.T) {
 // once more: a resume lists the open moves and may get to one only after
 // it ended.
 func TestEndedMoveIsNotDrivenAgain(t *testing.T) {
+	t.Parallel()
 	p, lab, db, _, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	p.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
@@ -446,6 +452,7 @@ func TestEndedMoveIsNotDrivenAgain(t *testing.T) {
 // A daemon that dies at any step of a move finishes it on start: before
 // the switch it rolls back, after it the clean-up goes on.
 func TestMoveEnvironmentSurvivesACrashAtEveryStep(t *testing.T) {
+	t.Parallel()
 	for _, step := range []apitypes.MoveStep{apitypes.MovePrepare, apitypes.MoveStop, apitypes.MoveCopy, apitypes.MoveStart, apitypes.MoveSwitch, apitypes.MoveCleanup} {
 		t.Run(string(step), func(t *testing.T) {
 			p, lab, db, web, data := movePool(t)
@@ -483,6 +490,7 @@ func TestMoveEnvironmentSurvivesACrashAtEveryStep(t *testing.T) {
 
 // A move whose source goes offline waits for it, then goes on.
 func TestMoveEnvironmentWaitsForAnOfflineServer(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	reached, release := make(chan struct{}), make(chan struct{})
@@ -519,6 +527,7 @@ func TestMoveEnvironmentWaitsForAnOfflineServer(t *testing.T) {
 // with it, nothing of it starts on the target, and it starts there when
 // it is started again.
 func TestMoveEnvironmentKeepsAStoppedServiceStopped(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, data := movePool(t)
 	if _, err := p.c.StopService(p.ctx, testSystem, db); err != nil {
 		t.Fatal(err)
@@ -554,6 +563,7 @@ func TestMoveEnvironmentKeepsAStoppedServiceStopped(t *testing.T) {
 // the source after it, and a deploy during the move waits for it and
 // runs on the target (ADR 0063).
 func TestMoveWithoutDowntime(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	ss, err := p.c.serviceFor(p.ctx, testSystem, web, apitypes.ScopeRead, "testing")
@@ -638,6 +648,7 @@ func TestMoveWithoutDowntime(t *testing.T) {
 // service's release is the one on its new server, and tokens aren't in
 // Caddy's config.
 func TestMoveSwitchKeepsTheSourcesRoutes(t *testing.T) {
+	t.Parallel()
 	p, lab, _, _, _ := movePool(t)
 	p.mustEnv("shop", "qa", "", "homelab")
 	docs := p.createService("qa", "docs", apitypes.CreateServiceRequest{Port: 8080})
@@ -748,6 +759,7 @@ func upstreamPort(t *testing.T, routes []node.Route, host string) int {
 // reach the new container there, not the one the forward pointed at, now
 // stopped.
 func TestMoveHoldsConnections(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	echo, _ := echoServer(t)
 	p.rt.DialTo(echo)
@@ -794,6 +806,7 @@ func TestMoveHoldsConnections(t *testing.T) {
 // copy catches up fails the move before anything stops, instead of
 // holding requests for longer than the budget.
 func TestMoveRefusesALongHold(t *testing.T) {
+	t.Parallel()
 	p, lab, db, _, data := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	lab.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
@@ -822,6 +835,7 @@ func TestMoveRefusesALongHold(t *testing.T) {
 // back needs no DNS change for its own name, and removing a server drops
 // the name under its base domain (ADR 0063).
 func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
+	t.Parallel()
 	p, _, _, web, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	cp := p.ids2name("cp")
@@ -915,6 +929,7 @@ func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 // lab.example.dev): a name under the node's base isn't the control
 // plane's, so moving to the control plane gives the service one there.
 func TestMoveWithNestedBaseDomains(t *testing.T) {
+	t.Parallel()
 	p, _, _, web, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	cp := p.ids2name("cp")
@@ -953,6 +968,7 @@ func TestMoveWithNestedBaseDomains(t *testing.T) {
 // environment's stateful services run at the same time, so requests wait
 // for the slowest copy rather than the sum of them.
 func TestMoveCopiesServicesSideBySide(t *testing.T) {
+	t.Parallel()
 	p, lab, db, _, data := movePool(t)
 	cache := p.createService("staging", "cache", apitypes.CreateServiceRequest{Port: 6379})
 	if _, err := p.c.AddVolume(p.ctx, testSystem, cache, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -1004,6 +1020,7 @@ func TestMoveCopiesServicesSideBySide(t *testing.T) {
 // name the move made under the target's base: that would change its
 // config, and the next move's hold would reload its Caddy.
 func TestForwardLeavesOutOtherServersNames(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	cp := p.ids2name("cp")
 	for name, base := range map[string]string{"homelab": "lab.example.dev", cp: "cp.example.dev"} {
@@ -1044,6 +1061,7 @@ func TestForwardLeavesOutOtherServersNames(t *testing.T) {
 // server it left. A listener left open holds a port the store reads as
 // free, and the next release there given that port can't bind it.
 func TestDeleteEnvironmentClosesItsForwards(t *testing.T) {
+	t.Parallel()
 	p, lab, _, _, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
@@ -1071,6 +1089,7 @@ func TestDeleteEnvironmentClosesItsForwards(t *testing.T) {
 // source: the source's sweep counts only the environments still there,
 // so after the move nothing else would. Found by TestPropertyMovesAndDrains.
 func TestMoveFreesRetiredPorts(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	// Release 1's container fails to stop once release 2 is live: it
 	// keeps its port until a sweep sees the container gone.
@@ -1098,246 +1117,12 @@ func TestMoveFreesRetiredPorts(t *testing.T) {
 	}
 }
 
-// A release that goes live between a move's pre-flight and its start (a
-// deploy quicker than the volumes' measuring) refuses the move, which a
-// drain tries again: the move would start the release it read, which
-// no longer serves, on the target, next to the one that does on the
-// source. Found by TestPropertyMovesAndDrains.
-func TestMoveRefusesAReleaseThatWentLiveMeanwhile(t *testing.T) {
-	p, lab, db, _, _ := movePool(t)
-	var once sync.Once
-	lab.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
-		if spec.Script != moveSizeScript {
-			return node.JobResult{}, fake.ErrDefault
-		}
-		once.Do(func() { p.deploy(db, "postgres:17.1") })
-		return node.JobResult{Output: "dock-move: kib 4\n"}, nil
-	})
-	_, err := p.c.MoveEnvironment(p.ctx, testSystem, db.Env(), apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
-	wantCode(t, "a move whose database went live again meanwhile", err, apitypes.CodeConflict)
-	if !isBusy(err) {
-		t.Errorf("a drain pauses on %v instead of trying again", err)
-	}
-	if s := p.server("shop", "staging"); s != "homelab" {
-		t.Fatalf("staging is on %s", s)
-	}
-	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); !slices.Equal(got, []string{p.ctr(db, 2)}) {
-		t.Errorf("db runs %v on homelab", got)
-	}
-}
-
-// holdMoveAt starts moving staging to cp and holds the move before step
-// until the returned func is called (or the test ends).
-func holdMoveAt(p *pool, step apitypes.MoveStep) (release func()) {
-	p.t.Helper()
-	at, gate := make(chan struct{}), make(chan struct{})
-	var once, closed sync.Once
-	release = func() { closed.Do(func() { close(gate) }) }
-	p.t.Cleanup(release)
-	p.c.moves.hook = func(_ int64, s apitypes.MoveStep) {
-		if s == step {
-			once.Do(func() { close(at); <-gate })
-		}
-	}
-	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
-		p.t.Fatal(err)
-	}
-	select {
-	case <-at:
-	case <-time.After(10 * time.Second):
-		m, err := p.c.EnvironmentMoveStatus(p.ctx, testSystem, EnvRef{"shop", "staging"})
-		p.t.Fatalf("the move never reached %s: %+v, %v", step, m, err)
-	}
-	return release
-}
-
-// A backup, snapshot or restore looks for a move, then claims its
-// service: the move holds its services' claims while it runs, so one
-// that looked just before the move began can't claim them after. Found
-// by TestPropertyMovesAndDrains.
-func TestMoveHoldsItsServicesClaims(t *testing.T) {
-	p, _, db, _, _ := movePool(t)
-	release := holdMoveAt(p, apitypes.MoveSync)
-	id := p.serviceID(db)
-	if p.c.claims.Claim(id) {
-		t.Fatal("a backup claimed a service while it moves")
-	}
-	release()
-	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
-	}
-	// Free once it reads as ended: a move straight back isn't busy.
-	if !p.c.claims.Claim(id) {
-		t.Fatal("a move that ended still claims its services")
-	}
-	p.c.claims.Release(id)
-	unhold, ok := p.c.volumes.TryHoldStart(id)
-	if !ok {
-		t.Fatal("a move that ended still holds its services' start")
-	}
-	unhold()
-}
-
-// A server that reconnects as beginMove records a move leaves that move
-// to beginMove, which starts its driver with the claims: a resumed driver
-// holds none, and could end the move while beginMove still held them.
-// Found in review.
-func TestReconnectLeavesAMoveBeingBegunToItsBeginning(t *testing.T) {
-	p, _, _, _, _ := movePool(t)
-	var driven bool
-	p.c.moves.beginHook = func(id int64) {
-		p.c.resumeMoves(p.ctx, false) // the reconnect
-		p.c.moves.mu.Lock()
-		_, driven = p.c.moves.driving[id]
-		p.c.moves.mu.Unlock()
-	}
-	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
-		t.Fatal(err)
-	}
-	if driven {
-		t.Error("the reconnect drove a move beginMove was about to start")
-	}
-	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
-	}
-}
-
-// Stopping a service waits for its environment's move, which stops and
-// starts it as it was when the move began. Found by
-// TestPropertyMovesAndDrains: the move started the stopped service on
-// the target.
-func TestStopWaitsForAMove(t *testing.T) {
-	p, _, _, web, _ := movePool(t)
-	release := holdMoveAt(p, apitypes.MoveSync)
-	_, err := p.c.StopService(p.ctx, testSystem, web)
-	wantCode(t, "a stop during a move", err, apitypes.CodeConflict)
-	release()
-	p.waitMove(EnvRef{"shop", "staging"})
-	if _, err := p.c.StopService(p.ctx, testSystem, web); err != nil {
-		t.Fatalf("stop after the move: %v", err)
-	}
-}
-
-// A stop that waited for the start hold stops the service where it is
-// once it has the hold: a move that ended meanwhile left it on another
-// server. Found by TestPropertyMovesAndDrains.
-func TestStopAfterAMoveStopsTheServiceWhereItIsNow(t *testing.T) {
-	p, lab, db, _, _ := movePool(t)
-	id := p.serviceID(db)
-	unhold, ok := p.c.volumes.HoldStart(p.ctx, id) // recovery starting db
-	if !ok {
-		t.Fatal("no hold")
-	}
-	waits := p.startWaits()
-	stopped := make(chan error, 1)
-	go func() {
-		_, err := p.c.StopService(p.ctx, testSystem, db)
-		stopped <- err
-	}()
-	waitedFor(t, waits, id)
-	// Meanwhile staging moves to cp, as a move's switch leaves it (a
-	// move holds the start holds itself, and frees them just before it
-	// records its end, so a stop gets them in either order).
-	from, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	active, err := p.store.GetActiveRelease(p.ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.c.removeReleaseContainers(p.ctx, from, active.ID, keepData); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.store.SetEnvironmentServer(p.ctx, store.SetEnvironmentServerParams{ServerID: p.ids["cp"], ID: from.env.ID}); err != nil {
-		t.Fatal(err)
-	}
-	to, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.c.restartRelease(p.ctx, to, active); err != nil {
-		t.Fatal(err)
-	}
-	unhold()
-	if err := <-stopped; err != nil {
-		t.Fatal(err)
-	}
-	for _, rt := range []*fake.Runtime{p.rt, lab} {
-		if got := envContainers(rt, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
-			t.Errorf("db still runs: %v", got)
-		}
-	}
-}
-
-// A deploy canceled while it waits for its environment's move ends at
-// once: the move holds its services' start holds until it is done, and a
-// deploy waits for one only when recovery left it a service to start.
-// Found by TestPropertyMovesAndDrains.
-func TestCancelWhileWaitingForAMove(t *testing.T) {
-	p, _, _, web, _ := movePool(t)
-	release := holdMoveAt(p, apitypes.MoveSync)
-	defer release()
-	if _, err := p.c.DeployImage(p.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "app:2"}); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
-	defer cancel()
-	rel, err := p.c.CancelRelease(ctx, testSystem, web, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ctx.Err() != nil {
-		t.Fatalf("the cancel waited for the move; release %d is %s", rel.Number, rel.Status)
-	}
-	if rel.Status != apitypes.ReleaseCanceled {
-		t.Errorf("release %d is %s", rel.Number, rel.Status)
-	}
-}
-
-// Recovery leaves a service whose environment moves to the move, which
-// stops and starts it: started on the source after the move's fence,
-// what it wrote there would be lost. Found by TestPropertyMovesAndDrains.
-func TestRecoveryLeavesAMovingServiceToTheMove(t *testing.T) {
-	p, lab, db, _, data := movePool(t)
-	release := holdMoveAt(p, apitypes.MoveSync)
-	// A restart cut a deploy of db short on homelab: its release must
-	// start again there.
-	id := p.serviceID(db)
-	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	active, err := p.store.GetActiveRelease(p.ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.c.removeReleaseContainers(p.ctx, ss, active.ID, keepData); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.store.AddEnsureRunning(p.ctx, id); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.c.startInterrupted(p.ctx, p.ids["homelab"], lab); err != nil {
-		t.Fatal(err)
-	}
-	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
-		t.Errorf("recovery started %v during the move", got)
-	}
-	release()
-	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
-	}
-	if got := p.rt.VolumeData(p.volume(db, "data")); !bytes.Equal(got, data) {
-		t.Errorf("db's data on cp = %q", got)
-	}
-}
-
 // TestForwardKeepsCrawlerRules: the server a service moved away from
 // still applies its site's crawler rules on the forward, which reaches
 // the app without the new server's proxy, but counts nothing there
 // (ADR 0123).
 func TestForwardKeepsCrawlerRules(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	site, err := p.c.EnableServiceAnalytics(p.ctx, testSystem, web)
 	if err != nil {
@@ -1388,6 +1173,7 @@ func TestForwardKeepsCrawlerRules(t *testing.T) {
 }
 
 func TestMoveEnvironmentOverMemory(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	staging := EnvRef{"shop", "staging"}
 	p.configure(p.ids["cp"], poolServer{"cp", true, true, 1})
@@ -1414,6 +1200,7 @@ func TestMoveEnvironmentOverMemory(t *testing.T) {
 // Archiving waits for a move: it would go on with what it took along, and
 // run it on the target.
 func TestArchiveWaitsForAMove(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	release := holdMoveAt(p, apitypes.MoveSync)
 	_, err := p.c.ArchiveService(p.ctx, testSystem, web)
@@ -1435,6 +1222,7 @@ func TestArchiveWaitsForAMove(t *testing.T) {
 // A preview whose pull request closes during a move is archived once the
 // move ended.
 func TestPreviewClosedDuringAMoveIsArchivedAfter(t *testing.T) {
+	t.Parallel()
 	p, lab, _, web, _ := movePool(t)
 	ss, err := p.c.scopeOf(p.ctx, p.serviceID(web))
 	if err != nil {
@@ -1466,6 +1254,7 @@ func TestPreviewClosedDuringAMoveIsArchivedAfter(t *testing.T) {
 // never come back, and stops what runs on the new one, also for a caller
 // that looked before the move.
 func TestArchiveGoesOnAfterAMoveSwitched(t *testing.T) {
+	t.Parallel()
 	p, lab, db, web, _ := movePool(t)
 	before, err := p.c.scopeOf(p.ctx, p.serviceID(web))
 	if err != nil {

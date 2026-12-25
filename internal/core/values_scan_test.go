@@ -46,6 +46,7 @@ var valueReaders = map[string]string{
 // lets values through to people who hold no permission to read them:
 // that is what this finds.
 func TestValuesOpenedBehindReveal(t *testing.T) {
+	t.Parallel()
 	calls := callGraph(t)
 	checked := func(fn string) bool {
 		for _, c := range revealChecks {

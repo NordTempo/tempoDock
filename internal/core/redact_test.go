@@ -68,6 +68,7 @@ func serviceLogTexts(t *testing.T, h *harness, a Actor, ref ServiceRef) []string
 // Someone who can't reveal secret values sees them masked in container
 // output; an admin sees it as printed.
 func TestServiceLogsMaskSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := secretService(t, h)
 	if got := serviceLogTexts(t, h, readerActor, web); !slices.Equal(got, []string{"API_KEY=***** stripe=***** mode=on"}) {
@@ -85,6 +86,7 @@ func TestServiceLogsMaskSecrets(t *testing.T) {
 
 // The lines kept from a failed release's container are masked too.
 func TestSavedLogsMaskSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	set := map[string]string{"API_KEY": leakedKey}
@@ -122,6 +124,7 @@ func TestSavedLogsMaskSecrets(t *testing.T) {
 
 // Build logs are masked the same way, whether read whole or followed.
 func TestBuildLogMasksSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := secretService(t, h)
 	read := func(a Actor) string {
@@ -172,6 +175,7 @@ func TestBuildLogMasksSecrets(t *testing.T) {
 // Live build log lines (the event stream `dock deploy` follows) reach
 // readers masked and admins as written, each exactly once.
 func TestBuildLogEventsMaskSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	set := map[string]string{"API_KEY": leakedKey}
@@ -228,6 +232,7 @@ func TestBuildLogEventsMaskSecrets(t *testing.T) {
 
 // The values the platform sets are no secrets, whatever their length.
 func TestPlatformVariablesAreNotMasked(t *testing.T) {
+	t.Parallel()
 	red := newRedactor(map[string]string{"TOKEN": "s3cr3t-value", "PORT": "8080123", "DOCK_SERVICE": "storefront"})
 	if got, _ := red.Line("storefront on 8080123 with s3cr3t-value"); got != "storefront on 8080123 with "+redact.Mask {
 		t.Errorf("line = %q", got)

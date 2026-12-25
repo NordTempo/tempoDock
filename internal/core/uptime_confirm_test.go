@@ -45,6 +45,7 @@ func (h *harness) uptimeCounted(checkID int64) (up, total int64) {
 // Archiving a service stops its checks' downtime from counting: the
 // open down ends, as the scheduler stops probing it.
 func TestUptimeArchiveEndsDown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fastUptime()
 	web := h.uptimeService()
@@ -68,6 +69,7 @@ func TestUptimeArchiveEndsDown(t *testing.T) {
 // own time: a start before the end that follows it, an end before the
 // next down's start.
 func TestUptimeDownWritesRetry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
@@ -125,6 +127,7 @@ func TestUptimeDownWritesRetry(t *testing.T) {
 // and a down event from the first failure. Retries don't count in the
 // statistics; the failure on the interval counts as down.
 func TestUptimeRetriesUntilDown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fastUptime() // a second is a millisecond
 	web := h.uptimeService()
@@ -165,6 +168,7 @@ func TestUptimeRetriesUntilDown(t *testing.T) {
 // A failure that stops before the check is down is a blip: no alert,
 // its probes count as up, and it is in the check's history.
 func TestUptimeBlipsDontCount(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
@@ -205,6 +209,7 @@ func TestUptimeBlipsDontCount(t *testing.T) {
 // repeated from it first; when that one passes, the failure was the
 // prober's: a probe problem in the history, no alert, no downtime.
 func TestUptimeConfirmFromAnotherServer(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"edge", false, false, 8})
 	edge := p.ids["edge"]
 	p.nodes.add(edge, p.rts[edge], remote.Hello{Protocol: remote.Protocol})
@@ -244,6 +249,7 @@ func TestUptimeConfirmFromAnotherServer(t *testing.T) {
 // its percentages: a day's minutes down, and nothing for a day with
 // probes but no down, failed probes or not.
 func TestStatusDaysFromDowns(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
 		t.Fatal(err)
@@ -299,6 +305,7 @@ func TestStatusDaysFromDowns(t *testing.T) {
 // archive, however late its down is ended (the scheduler's next reload,
 // or not at all when that write fails).
 func TestStatusDownStopsAtArchive(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
 		t.Fatal(err)

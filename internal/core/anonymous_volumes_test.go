@@ -14,6 +14,7 @@ import (
 // may hold the service's data, and one that never went live is not (ADR
 // 0052). The deploy says the image keeps data where no volume covers.
 func TestServedContainersKeepAnonymousVolumes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{})
 	h.rt.SetImageVolumes("postgres:17", "/var/lib/postgresql/data")

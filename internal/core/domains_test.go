@@ -17,6 +17,7 @@ import (
 
 // Domains carry their URL and what the last DNS check saw.
 func TestDomainURLAndLastCheck(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.rt.SetDomainCheck(func(string) node.DomainCheck {
@@ -117,6 +118,7 @@ func (h *harness) routed(host string) bool {
 // A custom domain an org member adds routes and gets a certificate only
 // once its TXT record proves the org controls the hostname.
 func TestCustomDomainVerifiesWithTXTRecord(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -159,6 +161,7 @@ func TestCustomDomainVerifiesWithTXTRecord(t *testing.T) {
 // Unverified claims don't block another org's; the first to verify holds
 // the hostname, the others lose, and no one can claim it after.
 func TestVerifiedHostnameBelongsToOneOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{}) // shop/web in every org
 	alice := h.in(h.member("alice@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
@@ -203,6 +206,7 @@ func TestVerifiedHostnameBelongsToOneOrg(t *testing.T) {
 // Hostnames under the platform's base domain need no TXT record: generated
 // ones, and custom ones an org member picks there.
 func TestPlatformHostnamesSkipVerification(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	alice := h.in(h.member("alice@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
@@ -223,6 +227,7 @@ func TestPlatformHostnamesSkipVerification(t *testing.T) {
 // apply routes itself after that cutover. It once was left out until the
 // next routing change.
 func TestDomainAddedDuringCutoverIsRouted(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1") // nothing published yet
@@ -296,6 +301,7 @@ func (h *harness) generatedHost(ref ServiceRef) string {
 // A redirect that Dock's other redirects lead back from is refused,
 // naming the one that closes the loop; one that ends somewhere is fine.
 func TestRedirectLoopRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	add := func(host, to string) error {
@@ -318,6 +324,7 @@ func TestRedirectLoopRefused(t *testing.T) {
 // A generated domain without DNS names the one wildcard record that
 // serves every generated domain, not a record of its own.
 func TestGeneratedDomainNamesTheWildcard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.rt.SetDomainCheck(func(host string) node.DomainCheck {
@@ -340,6 +347,7 @@ func TestGeneratedDomainNamesTheWildcard(t *testing.T) {
 // service by an organization's members; other names there, the same name
 // under their own domain, and operators are unaffected.
 func TestReservedNamesUnderTheBaseDomain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	alice := h.in(h.member("alice@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")

@@ -15,6 +15,7 @@ import (
 // ends the tokens limited to it and keeps its activity. Only an admin of
 // the whole org deletes, with the name typed again and a recent sign-in.
 func TestDeleteArchivedProject(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
@@ -111,6 +112,7 @@ func TestDeleteArchivedProject(t *testing.T) {
 
 // An archived project can be renamed, which frees its name.
 func TestRenameArchivedProject(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "shop"); err != nil {
@@ -128,6 +130,7 @@ func TestRenameArchivedProject(t *testing.T) {
 // Deleting waits for every server the project has something on: an
 // offline one would keep its volumes, unknown to Dock.
 func TestDeleteProjectNeedsItsServers(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	p.deploy(web, "app:1")
@@ -153,6 +156,7 @@ func TestDeleteProjectNeedsItsServers(t *testing.T) {
 // A token can't delete a project with a locked environment: like any
 // change there, it becomes an access request (ADR 0044).
 func TestDeleteProjectLockedForTokens(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.LockEnvironment(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.LockEnvironmentRequest{Reason: "prod"}); err != nil {
@@ -169,6 +173,7 @@ func TestDeleteProjectLockedForTokens(t *testing.T) {
 // The notes say where a deleted project's backups stay, per repository,
 // with the restic tags that find them.
 func TestKeptBackupNotes(t *testing.T) {
+	t.Parallel()
 	notes := keptBackupNotes([]store.ListProjectKeptBackupsRow{
 		{ServiceID: 4, Repository: "", Snapshots: 2},
 		{ServiceID: 7, Repository: "", Snapshots: 1},
@@ -191,6 +196,7 @@ func TestKeptBackupNotes(t *testing.T) {
 // renaming or applying a file. A token limited to another project learns
 // only that the name is taken.
 func TestNameHeldOutOfSight(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	for _, name := range []string{"old", "live"} {

@@ -28,6 +28,7 @@ func uploaded(rt interface{ Certificates() []node.Certificate }, host string) (n
 // Caddy gets no on-demand certificate for them; a renewal takes over at
 // once and removing it goes back to the old one.
 func TestUploadedCertificate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
@@ -138,6 +139,7 @@ func TestUploadedCertificate(t *testing.T) {
 // when a renewal covers its domains; an expired one stops being served
 // and says so.
 func TestUploadedCertificateExpiry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})
@@ -208,6 +210,7 @@ func TestUploadedCertificateExpiry(t *testing.T) {
 // the whole org (certificates.manage): one project's is not enough, and
 // a viewer can't.
 func TestCertificatesNeedTheWholeOrg(t *testing.T) {
+	t.Parallel()
 	h := newTakeHarness(t)
 	p := certtest.New(t)
 	chain, key := p.Leaf([]string{"shop.example.com"}, time.Now().Add(-time.Hour), time.Now().Add(90*24*time.Hour))
@@ -235,6 +238,7 @@ func TestCertificatesNeedTheWholeOrg(t *testing.T) {
 // The worker resolves an expiry alert whose certificate is gone, as when
 // its raise crossed its removal.
 func TestGoneCertificateAlertResolves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: certAlertKey(999), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning, Title: "Certificate for gone.example.com expires", OrgID: 1})
 	// The worker's first pass may already have swept it; kicked, the next
@@ -246,6 +250,7 @@ func TestGoneCertificateAlertResolves(t *testing.T) {
 // A chain ends when a needed intermediate does, before its leaf: that end
 // is what is stored, shown and alerted on (stages run from not_after).
 func TestCertificateEndsWithItsChain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p := certtest.New(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 8080})

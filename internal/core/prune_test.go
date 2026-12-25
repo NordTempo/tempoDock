@@ -26,6 +26,7 @@ func (h *harness) prunable(serverID int64) node.PruneImagesRequest {
 // the server: a prune skips one pulled lately or in use. One a live
 // release uses too is kept.
 func TestPruneKnowsDeletedProjectsImages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	only, shared := h.deploy(web, "app:1").ImageID, h.deploy(web, "app:2").ImageID
@@ -74,6 +75,7 @@ func TestPruneKnowsDeletedProjectsImages(t *testing.T) {
 
 // A deleted environment's images stay known too.
 func TestPruneKnowsDeletedEnvironmentsImages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "app:1")
@@ -96,6 +98,7 @@ func TestPruneKnowsDeletedEnvironmentsImages(t *testing.T) {
 // The server an environment moved from may remove its images; the one it
 // moved to keeps them, from the start of the move.
 func TestPruneKnowsMovedEnvironmentsImages(t *testing.T) {
+	t.Parallel()
 	p, _, _, web, _ := movePool(t)
 	id := p.deploy(web, "app:2").ImageID
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, web.Env(), apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {

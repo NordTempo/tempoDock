@@ -14,6 +14,7 @@ import (
 // with the Compose file's secret staged (never returned) and the app's
 // URLs pointing at the templates.
 func TestImportCompose(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	compose := `services:
   db:
@@ -95,6 +96,7 @@ volumes:
 // StageOnly leaves the changes for review; Environment picks where the
 // services go.
 func TestImportComposeUpdate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	h.service("worker", apitypes.CreateServiceRequest{Image: "worker:1"})

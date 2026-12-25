@@ -119,6 +119,7 @@ func (h *harness) volumeService(name string) ServiceRef {
 }
 
 func TestSnapshotPausesTheServiceForTheCopy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	ctr := h.ctr(db, 1)
@@ -182,6 +183,7 @@ func TestSnapshotPausesTheServiceForTheCopy(t *testing.T) {
 }
 
 func TestSnapshotRefusedWithoutRoom(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	app := h.volumeService("app")
 	h.snapshotJobs(func(s node.JobSpec) *node.JobResult {
@@ -201,6 +203,7 @@ func TestSnapshotRefusedWithoutRoom(t *testing.T) {
 }
 
 func TestSnapshotRetentionKeepsTheNewest(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// Set before the daemon reads it (the scheduler prunes by age).
 	h.opts.Config.Backup.SnapshotKeep, h.opts.Config.Backup.SnapshotDays = 2, 1
@@ -261,6 +264,7 @@ func TestSnapshotRetentionKeepsTheNewest(t *testing.T) {
 }
 
 func TestSnapshotRestoreIntoNewService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
@@ -308,6 +312,7 @@ func TestSnapshotRestoreIntoNewService(t *testing.T) {
 // A value built from the service's name, like libSQL's URL, names the
 // copy rather than the source.
 func TestSnapshotRestoreRenamesNamedValues(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	db := h.templateDB("db", apitypes.TemplateLibSQL)
@@ -348,6 +353,7 @@ func readProposal(t *testing.T, c *Core, cs store.Changeset) store.Changeset {
 }
 
 func TestSnapshotRestoreInPlace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -404,6 +410,7 @@ func TestSnapshotRestoreInPlace(t *testing.T) {
 }
 
 func TestSnapshotRestoreInPlacePutsTheDataBackOnFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -433,6 +440,7 @@ func TestSnapshotRestoreInPlacePutsTheDataBackOnFailure(t *testing.T) {
 }
 
 func TestSnapshotRestoreInterruptedByCrash(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -478,6 +486,7 @@ func TestSnapshotRestoreInterruptedByCrash(t *testing.T) {
 // SnapshotBefore waits for a backup, snapshot or restore holding the
 // service instead of failing the action it guards.
 func TestSnapshotBeforeWaitsForTheService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -509,6 +518,7 @@ func TestSnapshotBeforeWaitsForTheService(t *testing.T) {
 // delete the moment it does. Each step acts as soon as it reads the
 // outcome, without a pause in between.
 func TestSnapshotFinishedFreesTheService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -556,6 +566,7 @@ func TestSnapshotFinishedFreesTheService(t *testing.T) {
 // server that container waits for the reconnect procedure, which may
 // come later. Found by TestPropertyMovesAndDrains.
 func TestSnapshotRestoreInPlaceRemovesLeftovers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")

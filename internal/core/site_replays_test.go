@@ -14,6 +14,7 @@ import (
 )
 
 func TestSiteReplays(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	on, rate := true, 50

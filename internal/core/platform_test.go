@@ -12,6 +12,7 @@ import (
 // Users are the platform's: operators list every account with its orgs,
 // and choose who operates the platform, keeping one who can sign in.
 func TestAccountsAndOperators(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	op := h.operator("op@x")
 	h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin, "acme": apitypes.ScopeRead})
@@ -47,6 +48,7 @@ func TestAccountsAndOperators(t *testing.T) {
 // An org's defaults for new sites become a new site's settings; existing
 // sites keep theirs. The org's admins set them.
 func TestOrgSiteDefaults(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// A site of a new service called name.
 	newSite := func(name string) apitypes.SiteSettings {
@@ -118,6 +120,7 @@ func (h *harness) auth(secret string) Actor {
 // role as it is now; org tokens can't be made operators; and a legacy
 // token, once split, is the org's only, with a platform token beside it.
 func TestPlatformApart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	op := h.operator("op@example.com")

@@ -14,6 +14,7 @@ import (
 // org, and an operator cancels a waiting build, which leaves the line
 // and the queue moves on.
 func TestDeployQueue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	api := h.service("api", apitypes.CreateServiceRequest{})
@@ -108,6 +109,7 @@ func TestDeployQueue(t *testing.T) {
 // reaches the builder, stays within 1 to 16, and isn't set on a server
 // whose dock builds one at a time.
 func TestParallelBuilds(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	local, err := h.store.GetLocalServer(h.ctx)
 	if err != nil {
@@ -164,6 +166,7 @@ func TestParallelBuilds(t *testing.T) {
 // A remote builder whose dock is too old to be told builds one at a time:
 // parallel builds aren't set on it while it's online.
 func TestParallelBuildsNeedNewNode(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.nodes.add(p.ids["homelab"], lab, remote.Hello{Protocol: remote.ConfigureBuilderProtocol - 1, Version: "v0.76.0", Ingress: remote.IngressDirect})
 	n := 2

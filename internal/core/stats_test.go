@@ -15,6 +15,7 @@ import (
 )
 
 func TestSamplerRates(t *testing.T) {
+	t.Parallel()
 	s := newSampler()
 	t0 := time.Date(2031, 1, 1, 10, 0, 0, 0, time.UTC)
 	h := node.HostStats{CPUBusy: 1000, CPUTotal: 4000, CPUs: 4, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30,
@@ -77,6 +78,7 @@ func (h *harness) activeContainer(ref ServiceRef) (svcID int64, id string) {
 // complete 10-minute window into one point, and prunes past retention.
 // Times are in the future so the harness's own collector never touches them.
 func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", MemoryMB: 256})
 	h.deploy(ref, "app:1")
@@ -153,6 +155,7 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 // usage only for unlimited admins, an environment's services for whoever
 // can see the environment, with the stored point's time.
 func TestStatsTickPublishesUsage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(ref, "app:1")
@@ -237,6 +240,7 @@ func TestStatsTickPublishesUsage(t *testing.T) {
 // The server list carries each server's latest sample for admins only;
 // the server page lists the services placed there with their usage.
 func TestServerUsageInListAndDetail(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.service("idle", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -265,6 +269,7 @@ func TestServerUsageInListAndDetail(t *testing.T) {
 }
 
 func TestServiceStatsHistory(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	svc := h.serviceID(ref)
@@ -370,6 +375,7 @@ func TestLiveStatsStopWhenUnwatched(t *testing.T) {
 // with the project's current name, and keeps the container's name for one
 // it doesn't know.
 func TestMemoryPartsNameApps(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(ref, "app:1")
@@ -404,6 +410,7 @@ func TestMemoryPartsNameApps(t *testing.T) {
 // Parts that share a service, project and environment name differ by ID,
 // and by the organization's current slug or the backup mark.
 func TestMemoryPartsWithTheSameNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {

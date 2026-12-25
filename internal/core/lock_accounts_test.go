@@ -13,6 +13,7 @@ import (
 // away stays open. Accounts themselves are never a token's
 // (TestTokensCantManageAccounts).
 func TestLockStopsTokensManagingAccounts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	op := Actor{Kind: "user", OrgID: 1, OrgSlug: "default", Name: "op@example.com", Scope: apitypes.ScopeAdmin, Platform: apitypes.PlatformOperator, Operator: true}

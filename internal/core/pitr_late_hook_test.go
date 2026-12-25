@@ -19,6 +19,7 @@ import (
 // setup hangs until then): the new archive's first base backup comes
 // from the release that archives.
 func TestPITRNoBaseFromAContainerThatDoesntArchive(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	setupGaveUp := make(chan struct{}, 2) // releases 1 and 2 find no database to set up
 	h.opts.Logger = slog.New(slog.NewTextHandler(signalWriter{"set up data access or query stats", setupGaveUp}, nil))

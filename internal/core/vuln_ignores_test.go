@@ -39,6 +39,7 @@ func (h *harness) overviewScan(ref ServiceRef) apitypes.ImageScan {
 // from their SBOMs; a critical that appears alerts (the first scan
 // didn't), and ignoring it closes the alert and leaves it out of counts.
 func TestScanRefreshAlertsAndIgnores(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings[1:2]) // one high
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -127,6 +128,7 @@ func TestScanRefreshAlertsAndIgnores(t *testing.T) {
 // An image new to a service alerts with what its previous image didn't
 // have; deploying a clean one resolves it; off resolves and stops them.
 func TestVulnAlertNewImage(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings[1:2])
 	h.rt.SetScanFindings("next", webFindings)
@@ -165,6 +167,7 @@ func TestVulnAlertNewImage(t *testing.T) {
 // Who may ignore where, and an ignore in one service leaves the image's
 // other services as they were.
 func TestVulnIgnoreScopes(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("shared", webFindings)
 	a := h.service("a", apitypes.CreateServiceRequest{})

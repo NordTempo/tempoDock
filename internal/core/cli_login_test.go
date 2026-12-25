@@ -53,6 +53,7 @@ func (h *harness) waitCLILogin(device string) <-chan waitResult {
 }
 
 func TestCLILoginApprovedTokenIsReturnedOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeDeploy)
 	s := h.startCLILogin()
@@ -118,6 +119,7 @@ func TestCLILoginApprovedTokenIsReturnedOnce(t *testing.T) {
 }
 
 func TestCLILoginDeniedAndPending(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.cliLogins.wait = 30 * time.Millisecond
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
@@ -146,6 +148,7 @@ func TestCLILoginDeniedAndPending(t *testing.T) {
 }
 
 func TestCLILoginExpires(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
 	s := h.startCLILogin()
@@ -164,6 +167,7 @@ func TestCLILoginExpires(t *testing.T) {
 }
 
 func TestCLILoginWrongCodesLockOut(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
 	bob := h.cliUser("bob@example.com", apitypes.ScopeAdmin)
@@ -190,6 +194,7 @@ func TestCLILoginWrongCodesLockOut(t *testing.T) {
 }
 
 func TestUserCodes(t *testing.T) {
+	t.Parallel()
 	for range 100 {
 		code := newUserCode()
 		got, ok := parseUserCode(formatUserCode(code))
@@ -227,6 +232,7 @@ func (h *harness) cliToken(a Actor) string {
 // role, and disabling, deleting or a new password ends it. Hand-made
 // tokens are separate credentials and stay.
 func TestCLILoginTokenFollowsItsUser(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	ada := h.cliUser("ada@example.com", apitypes.ScopeAdmin)
@@ -312,6 +318,7 @@ func TestCLILoginTokenFollowsItsUser(t *testing.T) {
 // TestTokensCantManageAccounts checks that an operator's token can't create
 // or reset accounts, while a signed-in operator and System can.
 func TestTokensCantManageAccounts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	session := h.cliUser("op@example.com", apitypes.ScopeAdmin)
 	session = session.withPlatform(apitypes.PlatformOperator)
@@ -341,6 +348,7 @@ func TestTokensCantManageAccounts(t *testing.T) {
 // needs only its device code, so a request past the bound is refused
 // instead of held, and the ones waiting are woken as before.
 func TestCLILoginWaitersAreBounded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.cliLogins.wait = time.Minute
 	s, err := h.c.StartCLILogin(h.ctx, apitypes.CLILoginStartRequest{ClientName: "dock CLI"}, "198.51.100.7")
@@ -384,6 +392,7 @@ func TestCLILoginWaitersAreBounded(t *testing.T) {
 // one is refused, to try again later, and none of the waiting ones is
 // dropped for it; expired ones don't count.
 func TestCLILoginPendingCapRefusesNewOnes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	start := func(ip string) (apitypes.CLILoginStart, error) {
 		return h.c.StartCLILogin(h.ctx, apitypes.CLILoginStartRequest{ClientName: "dock CLI", Hostname: "laptop"}, ip)

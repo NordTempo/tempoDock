@@ -146,6 +146,7 @@ func (h *harness) domainDNS(ref ServiceRef, host string) *apitypes.DomainDNS {
 // address when it changes, and takes only its own value away when
 // removed. A name another record points elsewhere is refused.
 func TestDNSProviderDomain(t *testing.T) {
+	t.Parallel()
 	m := newMemDNS("example.com")
 	m.set("shop.example.com", "TXT", `"verify=1"`)
 	m.set("www.example.com", "A", "198.51.100.7")
@@ -192,6 +193,7 @@ func TestDNSProviderDomain(t *testing.T) {
 // TestDNSProviderAddFailedAfterWriting: a value the provider stored
 // before the call failed is still Dock's, and goes with the domain.
 func TestDNSProviderAddFailedAfterWriting(t *testing.T) {
+	t.Parallel()
 	m := newMemDNS("example.com")
 	m.failAfterAdd = true
 	h := dnsHarness(t, m)
@@ -213,6 +215,7 @@ func TestDNSProviderAddFailedAfterWriting(t *testing.T) {
 // daemon was stopping, or while the record was asked for again, is still
 // Dock's afterwards and goes with the domain.
 func TestDNSProviderAddOutlivesItsPass(t *testing.T) {
+	t.Parallel()
 	for name, during := range map[string]func(h *harness) func(){
 		"daemon stops": func(h *harness) func() { return h.c.cancel },
 		"record asked again": func(h *harness) func() {
@@ -244,6 +247,7 @@ func TestDNSProviderAddOutlivesItsPass(t *testing.T) {
 // connection is invalid, its alert opens and its records wait; new
 // credentials resume them and resolve the alert.
 func TestDNSProviderDenied(t *testing.T) {
+	t.Parallel()
 	m := newMemDNS("example.com")
 	h := dnsHarness(t, m)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -282,6 +286,7 @@ func TestDNSProviderDenied(t *testing.T) {
 // TestWildcardFromDNSProvider: a base domain in a provider's zone gets
 // its wildcard through TXT records Dock adds there and removes after.
 func TestWildcardFromDNSProvider(t *testing.T) {
+	t.Parallel()
 	m := newMemDNS("apps.test")
 	h := dnsHarness(t, m)
 	h.until("the certificate", func() bool { return len(h.rt.Certificates()) == 1 })

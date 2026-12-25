@@ -8,6 +8,7 @@ import (
 )
 
 func TestSiteGoalsAndFunnels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	ms := now().UnixMilli()

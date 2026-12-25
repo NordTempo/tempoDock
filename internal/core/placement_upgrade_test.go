@@ -263,6 +263,7 @@ func execAll(t *testing.T, path string, statements func(yield func(string) bool)
 // is full (or to the least full, when all are), and one whose usual
 // server is offline goes to another, or is refused when there is none.
 func TestUpgradeKeepsWhereEnvironmentsLand(t *testing.T) {
+	t.Parallel()
 	template := databaseBefore(t, "_environments_replace_server_switches.sql")
 	var kept atomic.Int64
 	t.Run("installs", func(t *testing.T) {

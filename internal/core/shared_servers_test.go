@@ -123,6 +123,7 @@ func (s *sharedPool) ended(want apitypes.MoveStatus) {
 }
 
 func TestEnvironmentsThatShareADatabaseMoveTogether(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	for _, env := range stagings {
 		_, err := s.c.MoveEnvironment(s.ctx, testSystem, env, apitypes.MoveEnvironmentRequest{To: s.ids2name("cp")})
@@ -167,6 +168,7 @@ func TestEnvironmentsThatShareADatabaseMoveTogether(t *testing.T) {
 }
 
 func TestNobodyConnectsToADatabaseThatMoves(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	s.atHomelab("notes")
 	at, gate := make(chan struct{}), make(chan struct{})
@@ -205,6 +207,7 @@ func TestNobodyConnectsToADatabaseThatMoves(t *testing.T) {
 
 // A request to change a locked environment is for that one only.
 func TestAMoveTogetherNeedsEveryLockOpen(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	for _, env := range []EnvRef{{"main", "staging"}, {"docs", "staging"}} {
 		if _, err := s.c.LockEnvironment(s.ctx, testSystem, env, apitypes.LockEnvironmentRequest{}); err != nil {
@@ -226,6 +229,7 @@ func TestAMoveTogetherNeedsEveryLockOpen(t *testing.T) {
 // The database that doesn't start again is tried until it does, though its
 // projects only wait for the server they were to move to.
 func TestAMoveTogetherBringsAllBackWithoutItsTarget(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	s.moveTogether("cp")
 	s.ended(apitypes.MoveSucceeded)
@@ -267,6 +271,7 @@ func TestAMoveTogetherBringsAllBackWithoutItsTarget(t *testing.T) {
 
 // What one environment fails at takes all of them back.
 func TestAMoveTogetherRollsBackTogether(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	s.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
 		if strings.HasPrefix(spec.Name, s.envPrefix(s.docs)) {
@@ -303,6 +308,7 @@ func TestAMoveTogetherRollsBackTogether(t *testing.T) {
 
 // A server that comes back just before a move's driver leaves isn't missed.
 func TestDrivenMovesAreLookedAtOnceMore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	released := 0
 	h.c.moves.driving[1] = func() { released++ }
@@ -316,6 +322,7 @@ func TestDrivenMovesAreLookedAtOnceMore(t *testing.T) {
 }
 
 func TestAMoveTogetherSurvivesACrashAtEveryStep(t *testing.T) {
+	t.Parallel()
 	for _, step := range []apitypes.MoveStep{apitypes.MovePrepare, apitypes.MoveStop, apitypes.MoveCopy, apitypes.MoveStart, apitypes.MoveSwitch, apitypes.MoveCleanup} {
 		// Before the first of them is at the step, and once it is.
 		for _, nth := range []int{1, 2} {
@@ -350,6 +357,7 @@ func TestAMoveTogetherSurvivesACrashAtEveryStep(t *testing.T) {
 }
 
 func TestDrainMovesWhatSharesADatabaseTogether(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	fails := true
 	s.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
@@ -405,6 +413,7 @@ func TestDrainMovesWhatSharesADatabaseTogether(t *testing.T) {
 // Environments that share a database go to one server, which has room for
 // all of them.
 func TestDrainFindsRoomForAllThatShareADatabase(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	disks := func(totalGiB uint64) {
 		s.rt.SetHostStats(node.HostStats{Disks: []node.Disk{{Total: totalGiB << 30, Used: 1 << 30}}})
@@ -445,6 +454,7 @@ func TestDrainFindsRoomForAllThatShareADatabase(t *testing.T) {
 // Environments that share a database go only where the org runs every one
 // of them.
 func TestSharedDatabaseMovesWhereAllItsProjectsRun(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	cp := s.ids2name("cp")
 	s.runsOn("qa", "homelab")
@@ -495,6 +505,7 @@ func TestSharedDatabaseMovesWhereAllItsProjectsRun(t *testing.T) {
 // A drain leaves what was skipped where it is, also when another
 // environment starts to share its database.
 func TestDrainLeavesWhatSharesADatabaseWithASkippedOne(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	s.atHomelab("notes")
 	s.rt.FailHealthCheck(func(node.ContainerSpec) error { return errNotRunning })
@@ -537,6 +548,7 @@ func TestDrainLeavesWhatSharesADatabaseWithASkippedOne(t *testing.T) {
 // Those that come to a draining server and may run on no other pause the
 // drain once, and are skipped at once.
 func TestDrainArrivalsThatShareADatabase(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	s.atHomelab("notes")
 	for _, env := range stagings {
@@ -592,6 +604,7 @@ func TestDrainArrivalsThatShareADatabase(t *testing.T) {
 // A project that moves along with a shared database isn't archived
 // meanwhile, and neither is the database.
 func TestArchiveWaitsForAMoveTogether(t *testing.T) {
+	t.Parallel()
 	s := newSharedPool(t)
 	at, gate := make(chan struct{}), make(chan struct{})
 	goOn := sync.OnceFunc(func() { close(gate) })

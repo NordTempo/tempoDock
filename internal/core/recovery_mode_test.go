@@ -65,6 +65,7 @@ func (h *harness) listed(ref ServiceRef, snapshot string, at time.Time) string {
 // the bucket and what has none; while the mode lasts the scheduler runs
 // nothing, and ending it removes the file.
 func TestRecoveryPlanAndMode(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.offBoxBackups()
 	db := h.templateDB("db", apitypes.TemplatePostgres)
@@ -143,6 +144,7 @@ func TestRecoveryPlanAndMode(t *testing.T) {
 
 // Backups in a server's local repository went with the server.
 func TestRecoveryPlanLocalRepositoryIsLost(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
@@ -332,6 +334,7 @@ func TestRecoveryRunFailedFillAndNoBackup(t *testing.T) {
 // A service whose image went with the lost server's registry is built
 // again from the commit it ran, when it has a GitHub source.
 func TestRecoveryRebuildsFromGitHub(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"})

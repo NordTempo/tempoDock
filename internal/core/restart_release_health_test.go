@@ -10,6 +10,7 @@ import (
 // A release whose container is started again (ensureRunning after a lost
 // container) reads the new container's health instead of keeping none.
 func TestRestartedReleaseAdoptsHealth(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "nginx:1")

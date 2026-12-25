@@ -31,6 +31,7 @@ func (p *pool) limitTo(server string, orgs ...string) {
 // An environment the org gave servers goes to one of them: where the
 // project already runs if that is one, otherwise where there is most room.
 func TestEnvironmentRunsOnItsServers(t *testing.T) {
+	t.Parallel()
 	p := newPool(t,
 		poolServer{"cp", true, true, 64},
 		poolServer{"tools", true, true, 8},
@@ -78,6 +79,7 @@ func TestEnvironmentRunsOnItsServers(t *testing.T) {
 // A preview goes by the org's previews line, whatever it is called itself:
 // with no server on that line, the pull request gets none.
 func TestPreviewsRunOnTheirServers(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	if err := h.store.UpsertOrgEnvironment(h.ctx, store.UpsertOrgEnvironmentParams{OrgID: testSystem.OrgID, Name: previewsName}); err != nil {
 		t.Fatal(err)
@@ -94,6 +96,7 @@ func TestPreviewsRunOnTheirServers(t *testing.T) {
 // A server an operator limits to other orgs drops off this org's
 // environments, takes nothing new of theirs, and keeps what it runs.
 func TestServerLimitedToOrgs(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"big", true, true, 64})
 	cp := p.c.localName()
 	p.runsOn("staging", "big")
@@ -152,6 +155,7 @@ func TestServerLimitedToOrgs(t *testing.T) {
 
 // A drain moves nothing to a server the environment's org may not use.
 func TestDrainSkipsServersTheOrgMayNotUse(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", false, false, 8}, poolServer{"old", true, false, 8}, poolServer{"theirs", true, false, 64})
 	p.limitTo("theirs")
 	p.project("shop")
@@ -167,6 +171,7 @@ func TestDrainSkipsServersTheOrgMayNotUse(t *testing.T) {
 // on: a drain picks another of those for each, near what else the project
 // runs, and a server named for one follows the same rule.
 func TestMovesFollowTheOrgsServers(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"old", true, true, 16},
 		poolServer{"prod", true, true, 16}, poolServer{"test", true, true, 16}, poolServer{"spare", true, true, 32})
 	p.runsOn("production", "old", "prod")
@@ -230,6 +235,7 @@ func TestMovesFollowTheOrgsServers(t *testing.T) {
 // Admins of the org see its environments' servers; other members see the
 // environments and no server.
 func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 8}, poolServer{"hidden", true, true, 8})
 	p.project("shop")
 	p.runsOn("production")
@@ -284,6 +290,7 @@ func TestOrgEnvironmentsShowServersToAdmins(t *testing.T) {
 // A server that was revoked doesn't stop its environments' lists from
 // changing.
 func TestChangeEnvironmentWithClosedServers(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"web1", true, true, 8}, poolServer{"web2", true, true, 8})
 	p.runsOn("production", "web1", "web2")
 	p.runsOn("production", "web1", "web2", p.c.localName())
@@ -307,6 +314,7 @@ func TestChangeEnvironmentWithClosedServers(t *testing.T) {
 // Emptying a server keeps it on the lists, also when an admin, who no
 // longer sees it, changes one before it opens again.
 func TestClosedServerStaysOnTheLists(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"web1", true, true, 8}, poolServer{"web2", true, true, 8})
 	p.runsOn("production", "web1", "web2")
 	p.runsOn("staging", "web1")
@@ -337,6 +345,7 @@ func TestClosedServerStaysOnTheLists(t *testing.T) {
 }
 
 func TestSetAndRemoveOrgEnvironment(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", true, true, 8})
 	for _, tc := range []struct {
 		name string
@@ -370,6 +379,7 @@ func TestSetAndRemoveOrgEnvironment(t *testing.T) {
 // one is made: with the project, on its own, as a clone, by a rename or
 // from a project file.
 func TestProjectsPickFromTheOrgsEnvironments(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	names := func(project string) []string {
 		t.Helper()
@@ -452,6 +462,7 @@ func TestProjectsPickFromTheOrgsEnvironments(t *testing.T) {
 // Where an org runs production under another name, new environments of
 // that name are production too, however they are made.
 func TestNewEnvironmentsKeepTheirNamesKind(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("prod")
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "shop"}); err != nil {
@@ -480,6 +491,7 @@ func TestNewEnvironmentsKeepTheirNamesKind(t *testing.T) {
 // A new org can start with its environments and where they run, and one
 // it can't have leaves no org behind.
 func TestNewOrgChoosesServers(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"tools", true, true, 8}, poolServer{"lab", false, true, 16})
 	p.limitTo("lab")
 	on := func(name string, servers ...string) apitypes.NewOrgEnvironment {

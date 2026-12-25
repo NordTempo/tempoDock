@@ -21,6 +21,7 @@ func (pressureEngine) Pressure(context.Context, data.Target) (apitypes.DataPress
 // itself (deploy diagnosis) without an actor, and a service that isn't a
 // database is not found.
 func TestDatabasePressure(t *testing.T) {
+	t.Parallel()
 	h, eng, db, _ := fakeDatabase(t)
 	h.opts.DataEngines = []data.Engine{pressureEngine{eng}}
 	h.restart()
@@ -46,6 +47,7 @@ func TestDatabasePressure(t *testing.T) {
 // TestWithQueryStats: pg_stat_statements joins an existing preload list
 // or follows docker-entrypoint.sh postgres; other commands aren't touched.
 func TestWithQueryStats(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ cmd, want string }{
 		{"exec docker-entrypoint.sh postgres -c max_connections=50", "exec docker-entrypoint.sh postgres -c max_connections=50 " + dbtemplates.QueryStatsFlags},
 		{"postgres -c shared_preload_libraries=timescaledb", "postgres -c shared_preload_libraries=pg_stat_statements,timescaledb -c pg_stat_statements.track_utility=off"},
@@ -63,6 +65,7 @@ func TestWithQueryStats(t *testing.T) {
 // stats gets the start command change staged, never applied; asking
 // again says it already waits.
 func TestEnableQueryStatsStages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.wait(db, 1)

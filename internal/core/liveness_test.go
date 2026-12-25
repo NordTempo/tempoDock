@@ -9,6 +9,7 @@ import (
 )
 
 func TestHealthCheckSettingsValidation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	tests := []struct {
@@ -44,6 +45,7 @@ func TestHealthCheckSettingsValidation(t *testing.T) {
 // A staged health check setting shows as a change, can be discarded, and
 // once applied reaches the new release's container.
 func TestStagedHealthCheckSetting(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.deploy(web, "app:1")
@@ -84,6 +86,7 @@ func TestStagedHealthCheckSetting(t *testing.T) {
 }
 
 func TestResolveConfigHealthCheckDefaults(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{HealthCheckTimeoutSeconds: 45})
 	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
