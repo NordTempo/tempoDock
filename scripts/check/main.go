@@ -24,7 +24,8 @@
 //	make lint             # the static part, everything (CI's lint job)
 //	make hooks            # a pre-push hook that runs make check
 //
-// With DOCK_HEAVY_LOCK set it holds that lock while it runs, and
+// With DOCK_HEAVY_LOCK set it holds that lock for the Go tests, the heavy
+// part (golangci-lint queues behind another run by itself), and
 // `check lock CMD...` runs a command under it (lock.go). `check renumber`
 // and `check sync-main` are scripts/dev/renumber and scripts/dev/sync-main
 // (renumber.go, syncmain.go); `check adr-index` writes the ADR index
@@ -100,13 +101,7 @@ func mustRoot() string {
 
 func run(o options) int {
 	root := mustRoot()
-	release, err := heavyLock(os.Getenv(lockEnv), os.Stdout)
-	if err != nil {
-		fmt.Println("FAIL:", err)
-		return 1
-	}
-	defer release()
-
+	lock := os.Getenv(lockEnv)
 	_ = os.Unsetenv(lockEnv)
 
 	if err := os.Chdir(root); err != nil {
@@ -117,6 +112,7 @@ func run(o options) int {
 	start := time.Now()
 	c := &checker{installed: map[string]bool{}}
 	var ch change
+	var err error
 	if !o.full {
 		if ch, err = findChange(root, o.base); err != nil {
 			fmt.Println("FAIL:", err)
@@ -161,7 +157,14 @@ func run(o options) int {
 			p = changePlan(ch, g)
 		}
 		c.static(p)
+		c.node(p)
+		release, err := heavyLock(lock, os.Stdout)
+		if err != nil {
+			fmt.Println("FAIL:", err)
+			return 1
+		}
 		c.test(p)
+		release()
 	}
 	took := time.Since(start).Round(100 * time.Millisecond)
 	if len(c.failed) > 0 {
@@ -482,6 +485,9 @@ func (c *checker) test(p plan) {
 			return "", nil
 		})
 	}
+}
+
+func (c *checker) node(p plan) {
 	for _, dir := range c.nodeDirs(p) {
 		c.step(dir, func(l *bytes.Buffer) (string, error) {
 			return "pnpm check", c.pnpm(l, dir, "check")
