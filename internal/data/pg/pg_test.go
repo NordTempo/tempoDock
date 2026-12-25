@@ -2,6 +2,7 @@ package pg
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,8 +166,49 @@ func TestRereadSchema(t *testing.T) {
 	if !e.RereadSchema(1) || e.schemas[1] != nil {
 		t.Fatal("an older catalog was kept")
 	}
-	if !e.RereadSchema(2) {
-		t.Fatal("a service without a cached catalog")
+}
+
+// A name the cache lacks rereads only what it could have come from, and
+// not again while the rest is fresh.
+func TestRereadSchemaOfTables(t *testing.T) {
+	e := New()
+	old, fresh := scope{names: "public.old"}, scope{names: "public.fresh"}
+	e.schemas[1] = map[scope]*catalog{old: {readAt: time.Now().Add(-data.SchemaReread)}, fresh: {readAt: time.Now()}}
+	if !e.RereadSchema(1) || e.schemas[1][old] != nil || e.schemas[1][fresh] == nil {
+		t.Fatalf("kept %v, want the fresh table alone", e.schemas[1])
+	}
+	if e.RereadSchema(1) || e.RereadSchema(2) {
+		t.Fatal("reread with nothing old kept")
+	}
+}
+
+// The kept catalogs of a service are bounded together, and one read
+// before Forget isn't kept after it.
+func TestKeep(t *testing.T) {
+	e := New()
+	hub := &catalog{readAt: time.Now(), tables: make([]apitypes.DataTable, maxKept/4)}
+	for i := range 9 {
+		e.keep(1, scope{names: strconv.Itoa(i), referencing: true}, hub, e.forgets)
+		if n := len(e.schemas[1]); n != i%4+1 {
+			t.Fatalf("%d kept after %d reads, want %d", n, i+1, i%4+1)
+		}
+	}
+	e.keep(1, whole, hub, e.forgets)
+	if len(e.schemas[1]) != 1 || e.schemas[1][whole] == nil {
+		t.Fatal("the whole catalog didn't replace the others")
+	}
+	_, forgets := e.cached(1, whole)
+	e.Forget(1)
+	e.keep(1, whole, hub, forgets)
+	if len(e.schemas[1]) != 0 {
+		t.Fatal("kept a catalog read before Forget")
+	}
+}
+
+// A name longer than any table's is refused without a connection.
+func TestLongTableName(t *testing.T) {
+	if _, err := New().tables(t.Context(), data.Target{}, nil, false, strings.Repeat(".", maxTableName+1)); !errors.Is(err, data.ErrNoTable) {
+		t.Fatalf("%v, want ErrNoTable", err)
 	}
 }
 

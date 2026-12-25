@@ -160,7 +160,7 @@ func (cat *catalog) table(name string) (*tableMeta, error) {
 // connection.
 func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensitive []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
 	marks := markSet(sensitive)
-	cat := e.cached(t.ServiceID, whole)
+	cat, _ := e.cached(t.ServiceID, whole)
 	if cat != nil {
 		return markSensitive(cat, marks), nil
 	}
@@ -198,19 +198,20 @@ func markSensitive(cat *catalog, marks map[colRef]bool) apitypes.DataSchema {
 	return out
 }
 
-func (e *Engine) cached(serviceID int64, s scope) *catalog {
+func (e *Engine) cached(serviceID int64, s scope) (cat *catalog, forgets int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, k := range []scope{whole, s} {
 		if cat := e.schemas[serviceID][k]; cat != nil && time.Since(cat.readAt) < e.schemaTTL {
-			return cat
+			return cat, e.forgets
 		}
 	}
-	return nil
+	return nil, e.forgets
 }
 
 func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn) (*catalog, error) {
-	if cat := e.cached(t.ServiceID, whole); cat != nil {
+	cat, forgets := e.cached(t.ServiceID, whole)
+	if cat != nil {
 		return cat, nil
 	}
 	cat, err := readCatalog(ctx, cn.Conn, catalogSQL)
@@ -220,26 +221,48 @@ func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn) (*catalog
 	if err := e.countUnanalysed(ctx, cn, cat); err != nil {
 		return nil, err
 	}
-	e.keepAll(t.ServiceID, cat)
+	e.keep(t.ServiceID, whole, cat, forgets)
 	return cat, nil
 }
 
-func (e *Engine) keepAll(serviceID int64, cat *catalog) {
+// maxKept is how many tables the kept scopes of one service hold together,
+// at about 3 KB each. A whole catalog is kept whatever its size.
+const maxKept = 2000
+
+func (e *Engine) keep(serviceID int64, s scope, cat *catalog, forgets int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !e.closed {
-		e.schemas[serviceID] = map[scope]*catalog{whole: cat}
+	if e.closed || e.forgets != forgets {
+		return
 	}
+	kept := e.schemas[serviceID]
+	maps.DeleteFunc(kept, func(_ scope, old *catalog) bool { return time.Since(old.readAt) >= e.schemaTTL })
+	tables := len(cat.tables)
+	for _, old := range kept {
+		tables += len(old.tables)
+	}
+	if kept == nil || s == whole || tables > maxKept {
+		kept = map[scope]*catalog{}
+		e.schemas[serviceID] = kept
+	}
+	kept[s] = cat
 }
+
+// maxTableName is the longest "schema.name": two names of 63 bytes.
+const maxTableName = 127
 
 func (e *Engine) tables(ctx context.Context, t data.Target, cn *conn, referencing bool, names ...string) (*catalog, error) {
 	names = slices.Compact(slices.Sorted(slices.Values(names)))
 	s := scope{names: strings.Join(names, "\x00"), referencing: referencing}
-	if cat := e.cached(t.ServiceID, s); cat != nil {
+	cat, forgets := e.cached(t.ServiceID, s)
+	if cat != nil {
 		return cat, nil
 	}
 	var schemas, tables []string
 	for _, name := range names {
+		if len(name) > maxTableName {
+			return nil, fmt.Errorf("%w: a name of %d bytes", data.ErrNoTable, len(name))
+		}
 		for i := range len(name) {
 			if name[i] == '.' {
 				schemas, tables = append(schemas, name[:i]), append(tables, name[i+1:])
@@ -260,21 +283,9 @@ func (e *Engine) tables(ctx context.Context, t data.Target, cn *conn, referencin
 	if len(names) != 1 {
 		return cat, nil
 	}
-	if _, err := cat.table(names[0]); err != nil {
-		return cat, nil
+	if _, err := cat.table(names[0]); err == nil {
+		e.keep(t.ServiceID, s, cat, forgets)
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return cat, nil
-	}
-	kept := e.schemas[t.ServiceID]
-	if kept == nil {
-		kept = map[scope]*catalog{}
-		e.schemas[t.ServiceID] = kept
-	}
-	maps.DeleteFunc(kept, func(_ scope, old *catalog) bool { return time.Since(old.readAt) >= e.schemaTTL })
-	kept[s] = cat
 	return cat, nil
 }
 

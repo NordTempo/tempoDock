@@ -150,6 +150,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	if err != nil {
 		return "", fmt.Errorf("read schemas: %w", err)
 	}
+	_, forgets := e.cached(t.ServiceID, whole)
 	cat, err := readCatalog(ctx, pg, catalogSQL)
 	if err != nil {
 		return "", err
@@ -170,7 +171,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
 		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
-	e.keepAll(t.ServiceID, cat)
+	e.keep(t.ServiceID, whole, cat, forgets)
 	return data.GrantsHash(schema.Tables), nil
 }
 
