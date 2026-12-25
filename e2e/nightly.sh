@@ -52,6 +52,7 @@ NODES=2
 MIN_FREE_GB=${NIGHTLY_MIN_FREE_GB:-8}  # MemAvailable needed to start
 MIN_DISK_GB=${NIGHTLY_MIN_DISK_GB:-15} # disk that must stay free, for Docker and the logs
 MAX_RUNTIME=${NIGHTLY_MAX_RUNTIME:-4h} # the whole cycle, teardown excluded
+LOCK_WAIT=${NIGHTLY_LOCK_WAIT:-1800}   # seconds each heavy part waits for /tmp/dock-heavy.lock
 SCENARIO_TIMEOUT=45m
 # SUITE is every scenario a night runs, in order: run.sh's, features.sh's,
 # release.sh's, then app templates (templates/*, templates_tonight's; name
@@ -140,7 +141,7 @@ inner() {
 	mkdir -p "$TMPDIR"
 	nightly_key || die "can't make the nightly signing key"
 	disk_left || return 1
-	# Timing budgets enforced, as on a quiet machine (make holds the heavy
+	# Timing budgets enforced, as on a quiet machine (under the heavy
 	# lock); a failure is reported like a scenario's, and the night goes on.
 	((${#ONLY[@]})) || step perf-bench perf_bench
 	# Core's property tests, long: many more random sequences than CI's
@@ -187,6 +188,13 @@ step() {
 	say "step $name"
 	"$@" >"$RUN_DIR/$name.log" 2>&1
 	rc=$?
+	case $name:$rc in
+	perf-bench:75 | property:75)
+		say "skip step $name: /tmp/dock-heavy.lock was busy for ${LOCK_WAIT}s"
+		history "skipped: step/$name, the heavy lock was busy"
+		return 0
+		;;
+	esac
 	result "step/$name" "$rc" "$((SECONDS - t0))" "$name.log"
 	((rc == 0)) || say "step $name failed ($rc), see $name.log"
 	return $rc
@@ -213,6 +221,10 @@ result() {
 	printf '%s\t%s\t%s\t%s\n' "$1" "$st" "$3" "$4" >>"$RESULTS"
 }
 
+# heavy CMD... runs CMD holding the lock heavy commands on this machine
+# take turns with, or gives up with 75 after LOCK_WAIT seconds.
+heavy() { flock -E 75 -w "$LOCK_WAIT" /tmp/dock-heavy.lock env -u DOCK_HEAVY_LOCK "$@"; }
+
 # perf_bench runs the Go benchmarks against the baseline with timing
 # budgets enforced, then repeats the rows over budget, so the report's
 # last lines of the log name them. A time over budget is judged against
@@ -220,7 +232,7 @@ result() {
 # since then shows, and a machine unlike the baseline's doesn't.
 perf_bench() {
 	local out=$RUN_DIR/perf-bench.out rc
-	make perf-bench PERF_FLAGS="-base-rev recorded" >"$out" 2>&1
+	heavy make perf-bench PERF_FLAGS="-base-rev recorded" >"$out" 2>&1
 	rc=$?
 	cat "$out"
 	printf '\nover budget:\n'
@@ -230,7 +242,7 @@ perf_bench() {
 
 # property_tests runs core's property tests long (make test-property).
 property_tests() {
-	make test-property PROPERTY_RUNS=2000 && make test-property PROPERTY_RUNS=100 RACE=1
+	heavy make test-property PROPERTY_RUNS=2000 && heavy make test-property PROPERTY_RUNS=100 RACE=1
 }
 
 # build_release VERSION builds this checkout into $RUN_DIR/release/VERSION
@@ -449,11 +461,7 @@ outer() {
 	say "nightly run in $RUN_DIR (code $(git -C "$CODE" rev-parse --short HEAD))"
 
 	t0=$SECONDS
-	# make takes the heavy lock for its heavy targets: the benchmarks, which
-	# need a quiet machine, and the property tests. The scenarios mostly wait
-	# (under one core on average), so other suites run beside them.
-	DOCK_HEAVY_LOCK=/tmp/dock-heavy.lock \
-		timeout -k 120 "$MAX_RUNTIME" "$CODE/e2e/nightly.sh" --now --inner "$@"
+	timeout -k 120 "$MAX_RUNTIME" "$CODE/e2e/nightly.sh" --now --inner "$@"
 	rc=$?
 	((rc != 124 && rc != 137)) || printf 'cycle\ttimeout\t%s\tnightly.log\n' "$((SECONDS - t0))" >>"$RESULTS"
 

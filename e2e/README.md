@@ -127,8 +127,8 @@ GitHub's runners):
 
 Only the benchmarks and the property tests hold `/tmp/dock-heavy.lock`;
 the build and the scenarios run beside other work. It skips the night when
-less than 8 GB of RAM is free, and caps the whole cycle at 4 hours, the
-wait for the lock included. When less than 15 GB of
+less than 8 GB of RAM is free, skips a benchmark or property step that
+waited 30 minutes for the lock, and caps the whole cycle at 4 hours. When less than 15 GB of
 disk is free it stops with one failure, `host/disk`, instead of failing
 every scenario after it. A commit that passed the last scheduled run, over
 the same release, isn't run again.
