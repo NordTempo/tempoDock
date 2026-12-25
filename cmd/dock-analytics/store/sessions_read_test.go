@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"math/rand/v2"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -192,4 +195,98 @@ func fmtPages(j analytics.Journey) string {
 		out += p + " > "
 	}
 	return out + string(rune('0'+j.Sessions))
+}
+
+// TestSessionFlagsAfterTheRange finds a session that began just before
+// the range's end by what it did after it: a slow page, the goal, an
+// error. The session is whole in the range it began in.
+func TestSessionFlagsAfterTheRange(t *testing.T) {
+	s := open(t)
+	slow := at(1, 24*time.Hour+time.Minute, "/thanks")
+	slow.FirstByte = analytics.SlowFirstByte
+	write(t, s, "server-1", 1, at(1, 24*time.Hour-time.Minute, "/"), slow, boom(1, 24*time.Hour+2*time.Minute, 7, "x is undefined"),
+		at(2, time.Hour, "/"))
+	goals := []analytics.GoalSpec{{Kind: analytics.GoalPage, Match: "/thanks"}}
+	for _, only := range [][]analytics.SessionFlag{{analytics.FlagSlow}, {analytics.FlagGoal}, {analytics.FlagError}, {analytics.FlagSlow, analytics.FlagGoal, analytics.FlagError}} {
+		got, err := s.Sessions(context.Background(), analytics.SessionsQuery{Query: dayQuery, Goals: goals, Only: only})
+		if err != nil || len(got.Sessions) != 1 || got.Sessions[0].Pages != 2 || got.Sessions[0].Errors != 1 {
+			t.Errorf("only %v: %+v (%v), want the session that began before midnight, whole", only, got.Sessions, err)
+		}
+	}
+}
+
+// TestJourneysInSlices reads three days of sessions, some across an
+// hour's or a day's end, in one slice and in a slice per hour: the same
+// journeys in the same order, whatever the filter and steps.
+func TestJourneysInSlices(t *testing.T) {
+	s := open(t)
+	r := rand.New(rand.NewPCG(1, 2))
+	var events []analytics.Event
+	for v := range uint64(600) {
+		start := time.Duration(r.Int64N(int64(72 * time.Hour)))
+		for i := range 1 + r.IntN(7) {
+			events = append(events, at(v+1, start+time.Duration(i)*7*time.Minute, "/"+string(rune('a'+r.IntN(4)))))
+		}
+	}
+	write(t, s, "server-1", 1, events...)
+	q := analytics.Query{Site: 1, From: day0.Add(90 * time.Minute).UnixMilli(), To: day0.Add(70*time.Hour + 20*time.Minute).UnixMilli()}
+	page := analytics.Filter{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/a"}
+	for _, filters := range [][]analytics.Filter{nil, {page}} {
+		for steps := 2; steps <= analytics.MaxSteps; steps++ {
+			q.Filters = filters
+			var got [2][]analytics.Journey
+			for i, slice := range []int64{journeySlice, 1} {
+				s.journeySlice = slice
+				var err error
+				if got[i], err = s.Journeys(context.Background(), analytics.JourneysQuery{Query: q, Steps: steps}); err != nil || len(got[i]) < 10 {
+					t.Fatalf("%d steps, slices of %d: %d journeys (%v)", steps, slice, len(got[i]), err)
+				}
+			}
+			if !reflect.DeepEqual(got[0], got[1]) {
+				t.Errorf("%d steps, filters %v: one slice %+v, a slice per hour %+v", steps, filters, got[0], got[1])
+			}
+		}
+	}
+}
+
+// TestYearInLittleMemory reads a year of 400,000 sessions with 48 MB of
+// memory, 32 for people: rare sessions, journeys and people, each of
+// which ran out of it when it held every session or person whole.
+func TestYearInLittleMemory(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "a.duckdb"), Options{MemoryLimit: 48 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	write(t, s, "server-1", 1, at(1, 0, "/"))
+	if _, err := s.db.Exec(`INSERT INTO events BY NAME
+SELECT e.* REPLACE (e.ts + INTERVAL (n * 75 + v * 20) SECOND AS ts, e.ts + INTERVAL (n * 75) SECOND AS session_start, hash(n) AS session_id, hash(n) AS visitor_id,
+    hash(n // 2) AS person_id, '/page-' || (n * (v + 3) % 50) AS path, v = 0 AS entry, if(n % 40000 = 7, 2000, 0) AS first_byte)
+FROM range(400000) a(n), range(2) b(v), events e`); err != nil {
+		t.Fatal(err)
+	}
+	s.journeySlice = 200_000
+	ctx := context.Background()
+	q := analytics.Query{Site: 1, From: day0.UnixMilli(), To: day0.Add(365 * 24 * time.Hour).UnixMilli()}
+	if got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: q, Only: []analytics.SessionFlag{analytics.FlagSlow}}); err != nil || len(got.Sessions) != 10 {
+		t.Errorf("slow sessions: %d (%v), want 10", len(got.Sessions), err)
+	}
+	if got, err := s.Journeys(ctx, analytics.JourneysQuery{Query: q, Steps: 4}); err != nil || len(got) == 0 {
+		t.Errorf("journeys: %d (%v), want some", len(got), err)
+	}
+	if _, err := s.db.Exec("SET GLOBAL memory_limit = '32MiB'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Users(ctx, analytics.UsersQuery{Query: q}); err != nil || len(got) != analytics.MaxUsers || got[0].Sessions != 2 || got[0].Pageviews != 4 {
+		t.Errorf("users: %d (%v), want %d with 2 sessions of 2 pages", len(got), err, analytics.MaxUsers)
+	}
+}
+
+// TestFreedMemoryGoesBack: the store returns freed memory in small steps,
+// without which long reads nearly double their peak.
+func TestFreedMemoryGoesBack(t *testing.T) {
+	var step string
+	if err := open(t).db.QueryRow("SELECT current_setting('allocator_bulk_deallocation_flush_threshold')").Scan(&step); err != nil || step != "3.8 MiB" {
+		t.Errorf("freed memory goes back in steps of %q (%v), want 4 MB", step, err)
+	}
 }

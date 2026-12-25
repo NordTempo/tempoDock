@@ -21,8 +21,10 @@ func personColumn(daily bool) string {
 }
 
 // Users implements analytics.Store (ADR 0122): the people seen in q's
-// range, the most sessions first. A second query reads when and how the
-// listed people first came, in all the raw events kept, unfiltered.
+// range, the most sessions first. It picks the page's people by their
+// counts, which stay small for a year of them, then reads the rest about
+// those only. A last query reads when and how they first came, in all the
+// raw events kept, unfiltered.
 func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.User, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -40,12 +42,22 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	if len(q.Filters) > 0 {
 		sessions = "count(DISTINCT session_id) FILTER (WHERE session_start >= " + p.add(time.UnixMilli(q.From).UTC()) + ")"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, f, ch, l, n, v, x.country, x.city, x.browser, x.os, x.device FROM (
-    SELECT `+col+` AS id, epoch_ms(min(ts)) AS f, arg_min(channel, ts) AS ch, epoch_ms(max(ts)) AS l, `+sessions+` AS n,
+	seen := where(&p, q.Query, q.From, q.To) + " AND " + col
+	last := "epoch_ms(max(ts))"
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE top_users AS SELECT `+col+` AS id FROM events
+WHERE `+seen+` <> 0 GROUP BY 1 ORDER BY `+sessions+` DESC, `+last+` DESC, 1 LIMIT `+strconv.Itoa(limit), p...); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, f, ch, l, n, v, x.country, x.city, x.browser, x.os, x.device FROM (
+    SELECT `+col+` AS id, epoch_ms(min(ts)) AS f, arg_min(channel, ts) AS ch, `+last+` AS l, `+sessions+` AS n,
            count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindPageview))+`) AS v,
            arg_max({'country': country, 'city': city, 'browser': browser, 'os': os, 'device': device}, ts) AS x
-    FROM events WHERE `+where(&p, q.Query, q.From, q.To)+` AND `+col+` <> 0
-    GROUP BY 1 ORDER BY n DESC, l DESC, id LIMIT `+strconv.Itoa(limit)+`
+    FROM events WHERE `+seen+` IN (SELECT id FROM top_users) GROUP BY 1
 ) ORDER BY n DESC, l DESC, id`, p...)
 	if err != nil {
 		return nil, err

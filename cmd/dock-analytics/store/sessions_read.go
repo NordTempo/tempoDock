@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,7 +16,8 @@ const sessionTail = 24 * time.Hour
 // Sessions implements analytics.Store (ADR 0120): the sessions that began
 // in q's range with an event matching its filters, newest first, each
 // added up from all its events (sessionPage), and the replay chunks of
-// the sessions listed looked up after.
+// the sessions listed looked up after. A page's sessions are picked by
+// their times and counts, and only theirs are added up.
 func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analytics.SessionsResult, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -92,11 +94,17 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 	head, tail := p.add(time.UnixMilli(headMs).UTC()), p.add(time.UnixMilli(tailMs).UTC())
 
 	scope := "site_id = " + site + " AND ts >= " + head + " AND ts < " + tail + " AND session_start >= " + lo + " AND session_start < " + hi
+	pv := strconv.Itoa(int(analytics.KindPageview))
+	kinds := " AND kind IN (" + pv + ", " + strconv.Itoa(int(analytics.KindEvent)) + ", " + strconv.Itoa(int(analytics.KindOutbound)) + ")"
 	matched := ""
 	if len(q.Filters) > 0 {
 
 		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, headMs, tailMs) + ")"
 	}
+	having := func(event string) string {
+		return " AND session_id IN (SELECT session_id FROM events WHERE " + scope + kinds + " AND " + event + ")"
+	}
+	errScope := "site_id = " + site + " AND ts >= " + head + " AND ts < " + tail
 	goal := "false"
 	if len(q.Goals) > 0 {
 		var either []string
@@ -107,7 +115,7 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 			}
 			either = append(either, cond)
 		}
-		goal = "bool_or(" + strings.Join(either, " OR ") + ")"
+		goal = "(" + strings.Join(either, " OR ") + ")"
 	}
 	for _, f := range q.Only {
 		switch f {
@@ -116,12 +124,13 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 		case analytics.FlagBounced:
 			only = append(only, "pages <= 1")
 		case analytics.FlagGoal:
-			only = append(only, "goal")
+			matched += having(goal)
 		case analytics.FlagSlow:
-			only = append(only, "slow >= "+strconv.Itoa(analytics.SlowFirstByte))
+			matched += having("first_byte >= " + strconv.Itoa(analytics.SlowFirstByte))
 		case analytics.FlagError:
-			only = append(only, "errs > 0")
+			matched += " AND session_id IN (SELECT session_id FROM errors WHERE " + errScope + ")"
 		case analytics.FlagReplay:
+			matched += " AND visitor_id IN (SELECT visitor_id FROM replay_chunks WHERE site_id = " + site + " AND ts_last >= " + head + " AND ts_first <= " + tail + " + " + replayLate + ")"
 			only = append(only, "EXISTS (SELECT 1 FROM replay_chunks r WHERE r.site_id = "+site+" AND r.visitor_id = s.v AND r.ts_last >= s.st AND r.ts_first <= s.en + "+replayLate+")")
 		default:
 			return sessionPage{}, badQuery("unknown session flag %q; use %s", f, flagList())
@@ -131,28 +140,33 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 	if len(only) > 0 {
 		filter = " WHERE " + strings.Join(only, " AND ")
 	}
-	pv := strconv.Itoa(int(analytics.KindPageview))
-	rows, err := s.db.QueryContext(ctx, `WITH e AS (
+	rows, err := s.db.QueryContext(ctx, `WITH page AS MATERIALIZED (
+    SELECT session_id, start FROM (
+        SELECT session_id, min(session_start) AS start, epoch_ms(start) AS k, any_value(visitor_id) AS v, min(ts) AS st, max(ts) AS en,
+               count(*) FILTER (WHERE kind = `+pv+`) AS pages
+        FROM events WHERE `+scope+matched+kinds+` GROUP BY session_id
+    ) s`+filter+`
+    ORDER BY k DESC, session_id DESC LIMIT `+strconv.Itoa(limit+1)+`
+),
+e AS (
     SELECT session_id, epoch_ms(min(session_start)) AS k, any_value(visitor_id) AS v, min(ts) AS st, max(ts) AS en,
            count(*) FILTER (WHERE kind = `+pv+`) AS pages, count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindEvent))+`) AS evs,
            arg_min(path, ts) FILTER (WHERE kind = `+pv+`) AS entry, arg_max(path, ts) FILTER (WHERE kind = `+pv+`) AS exit,
            arg_min(channel, ts) AS channel, arg_min(referrer, ts) AS referrer, arg_min(country, ts) AS country,
            arg_min(region, ts) AS region, arg_min(city, ts) AS city, arg_min(browser, ts) AS browser, arg_min(os, ts) AS os,
            arg_min(device, ts) AS device, arg_min(screen_w::VARCHAR || 'x' || screen_h::VARCHAR, ts) AS screen,
-           coalesce(max(first_byte), 0) AS slow, `+goal+` AS goal
-    FROM events WHERE `+scope+matched+` AND kind IN (`+pv+`, `+strconv.Itoa(int(analytics.KindEvent))+`, `+strconv.Itoa(int(analytics.KindOutbound))+`)
+           coalesce(max(first_byte), 0) AS slow, bool_or(`+goal+`) AS goal
+    FROM events WHERE `+scope+kinds+` AND (session_id, session_start) IN (SELECT session_id, start FROM page)
     GROUP BY session_id
 ),
 er AS (
-    SELECT session_id, count(*) AS errs FROM errors
-    WHERE site_id = `+site+` AND ts >= `+head+` AND ts < `+tail+` AND session_id IN (SELECT session_id FROM e)
+    SELECT session_id, count(*) AS errs FROM errors WHERE `+errScope+` AND session_id IN (SELECT session_id FROM page)
     GROUP BY session_id
-),
-s AS (SELECT e.*, coalesce(er.errs, 0) AS errs FROM e LEFT JOIN er USING (session_id))
-SELECT session_id, k, v, epoch_ms(st), epoch_ms(en), pages, evs, errs, coalesce(entry, ''), coalesce(exit, ''), channel, referrer,
+)
+SELECT session_id, k, v, epoch_ms(st), epoch_ms(en), pages, evs, coalesce(errs, 0), coalesce(entry, ''), coalesce(exit, ''), channel, referrer,
        country, region, city, browser, os, device, screen, slow, goal
-FROM s`+filter+`
-ORDER BY k DESC, session_id DESC LIMIT `+strconv.Itoa(limit+1), p...)
+FROM e LEFT JOIN er USING (session_id)
+ORDER BY k DESC, session_id DESC`, p...)
 	if err != nil {
 		return sessionPage{}, err
 	}
@@ -262,11 +276,15 @@ ORDER BY 1 LIMIT `+strconv.Itoa(analytics.MaxSessionEvents), p...)
 	return out, rows.Err()
 }
 
+const journeySlice = 3_200_000
+
 // Journeys implements analytics.Store (ADR 0120): each matching session's
-// first q.Steps page views as a path, the most taken first. One scan of
-// the range's page views, grouped by session, then by path: arg_min with
-// a count keeps only each session's first pages, where a list of all its
-// pages ran a year of a busy site out of memory.
+// first q.Steps page views as a path, the most taken first. Pages are
+// numbered in their sort order, so paths are grouped and sorted as
+// numbers. Grouping by session holds every session's first pages in
+// memory, so it groups one slice of the range at a time (journeySlices):
+// a session is in the slice it began in, so the slices add up to the
+// range.
 func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]analytics.Journey, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -280,25 +298,66 @@ func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]anal
 	if limit <= 0 || limit > analytics.MaxJourneys {
 		limit = analytics.MaxJourneys
 	}
-	var p params
-	site := p.add(uint32(q.Site))
-	lo, hi := p.add(time.UnixMilli(q.From).UTC()), p.add(time.UnixMilli(q.To).UTC())
-	tailMs := time.UnixMilli(q.To).Add(sessionTail).UnixMilli()
-	tail := p.add(time.UnixMilli(tailMs).UTC())
-	matched := ""
-	if len(q.Filters) > 0 {
-
-		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, tailMs) + ")"
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
 
-	rows, err := s.db.QueryContext(ctx, `WITH s AS (
-    SELECT arg_min(path, ts, `+strconv.Itoa(2*q.Steps)+`) AS seen FROM events
-    WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_start >= `+lo+` AND session_start < `+hi+`
-      AND kind = `+strconv.Itoa(int(analytics.KindPageview))+matched+`
-    GROUP BY session_id
+	began := func(p *params, from, to int64) string {
+		return "session_start >= " + p.add(time.UnixMilli(from).UTC()) + " AND session_start < " + p.add(time.UnixMilli(to).UTC())
+	}
+	tail := time.UnixMilli(q.To).Add(sessionTail).UnixMilli()
+	views := func(p *params, from, to int64) string {
+		in := began(p, from, to)
+		w := where(p, analytics.Query{Site: q.Site}, q.From, tail) + " AND kind = " + strconv.Itoa(int(analytics.KindPageview)) + " AND " + in
+		if len(q.Filters) > 0 {
+			w += " AND session_id IN (SELECT session_id FROM journey_sessions WHERE " + in + ")"
+		}
+		return w
+	}
+	if len(q.Filters) > 0 {
+		var p params
+		if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE journey_sessions AS SELECT DISTINCT session_id, session_start FROM events
+WHERE `+where(&p, q.Query, q.From, tail)+` AND `+began(&p, q.From, q.To), p...); err != nil {
+			return nil, err
+		}
+	}
+	var p params
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE journey_pages AS
+SELECT path, (row_number() OVER (ORDER BY path))::INTEGER AS id FROM (SELECT DISTINCT path FROM events WHERE `+views(&p, q.From, q.To)+`)`, p...); err != nil {
+		return nil, err
+	}
+	slices, err := journeySlices(ctx, tx, q, views, s.journeySlice/int64(q.Steps))
+	if err != nil {
+		return nil, err
+	}
+	var cols, first, names, joins []string
+	for i := range q.Steps {
+		n := strconv.Itoa(i + 1)
+		cols, first = append(cols, "p"+n), append(first, "coalesce(seen["+n+"], 0) AS p"+n)
+		names, joins = append(names, "j"+n+".path"), append(joins, "LEFT JOIN journey_pages j"+n+" ON j"+n+".id = p"+n)
+	}
+	path := strings.Join(cols, ", ")
+	if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE journey_paths ("+strings.Join(cols, " INTEGER, ")+" INTEGER, sessions BIGINT)"); err != nil {
+		return nil, err
+	}
+	for _, r := range slices {
+		var p params
+		if _, err := tx.ExecContext(ctx, `INSERT INTO journey_paths SELECT `+strings.Join(first, ", ")+`, count(*) FROM (
+    SELECT list_filter(seen, lambda x, i: i = 1 OR x <> seen[i - 1]) AS seen FROM (
+        SELECT arg_min(id, ts, `+strconv.Itoa(2*q.Steps)+`) AS seen FROM events JOIN journey_pages USING (path)
+        WHERE `+views(&p, r[0], r[1])+` GROUP BY session_id
+    )
+) GROUP BY ALL`, p...); err != nil {
+			return nil, err
+		}
+	}
+	order := " ORDER BY n DESC, " + path
+	rows, err := tx.QueryContext(ctx, `WITH top AS (
+    SELECT `+path+`, sum(sessions)::BIGINT AS n FROM journey_paths GROUP BY `+path+order+` LIMIT `+strconv.Itoa(limit)+`
 )
-SELECT list_filter(seen, lambda x, i: i = 1 OR x <> seen[i - 1])[1:`+strconv.Itoa(q.Steps)+`] AS pages, count(*)
-FROM s GROUP BY pages ORDER BY 2 DESC, pages LIMIT `+strconv.Itoa(limit), p...)
+SELECT n, [`+strings.Join(names, ", ")+`] FROM top `+strings.Join(joins, " ")+order)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +366,7 @@ FROM s GROUP BY pages ORDER BY 2 DESC, pages LIMIT `+strconv.Itoa(limit), p...)
 	for rows.Next() {
 		var pages []any
 		var j analytics.Journey
-		if err := rows.Scan(&pages, &j.Sessions); err != nil {
+		if err := rows.Scan(&j.Sessions, &pages); err != nil {
 			return nil, err
 		}
 		for _, x := range pages {
@@ -318,4 +377,27 @@ FROM s GROUP BY pages ORDER BY 2 DESC, pages LIMIT `+strconv.Itoa(limit), p...)
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+func journeySlices(ctx context.Context, tx *sql.Tx, q analytics.JourneysQuery, views func(*params, int64, int64) string, most int64) ([][2]int64, error) {
+	var p params
+	rows, err := tx.QueryContext(ctx, `SELECT epoch_ms(time_bucket(INTERVAL 1 HOUR, session_start)), count(*) FROM events
+WHERE `+views(&p, q.From, q.To)+` GROUP BY 1 ORDER BY 1`, p...)
+	if err != nil {
+		return nil, err
+	}
+	var out [][2]int64
+	from, held := q.From, int64(0)
+	for rows.Next() {
+		var hour, n int64
+		if err := rows.Scan(&hour, &n); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if held > 0 && held+n > most {
+			out, from, held = append(out, [2]int64{from, hour}), hour, 0
+		}
+		held += n
+	}
+	return append(out, [2]int64{from, q.To}), finish(rows)
 }
