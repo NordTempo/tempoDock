@@ -11,8 +11,10 @@ import {
   perMinute,
   quantile,
   releaseAt,
+  type Span,
   served,
   slices,
+  timed,
   trafficSeries,
 } from "./signals.ts";
 
@@ -52,11 +54,11 @@ const releases = [
 
 test("served adds up only what falls in the stretch", () => {
   const s = served(
-    [
+    timed([
       { ...point(ago(3), 10, 1), latency: [1, 9] },
       { ...point(ago(2), 5), latency: [5, 0] },
       point(ago(1), 7),
-    ],
+    ]),
     [ago(3), ago(1)],
   );
   assert.deepEqual(
@@ -86,6 +88,55 @@ test("a release's own hour counts for neither side, its minutes do", () => {
   );
   assert.equal(coarse.over([ago(180), ago(90)]).requests, 6000);
   assert.equal(rate(coarse.over([ago(50), ago(20)])), 100, "within one hour");
+});
+
+/** One request the first of these minutes ago, two the second, and so on. */
+const at = (minutes: number[]) => minutes.map((m, i) => point(ago(m), i + 1));
+
+const shapes: { shape: string; points: TrafficPoint[]; end?: number }[] = [
+  { shape: "no points", points: [] },
+  { shape: "gaps", points: at([175, 174, 90, 3, 1]) },
+  { shape: "out of order", points: at([2, 170, 9, 40, 3]) },
+  { shape: "a minute twice", points: at([8, 5, 5, 5, 2]) },
+  {
+    shape: "the hour the clocks go back",
+    points: [
+      "02:40:00+02:00",
+      "02:50:00+02:00",
+      "02:00:00+01:00",
+      "02:40:00+01:00",
+    ].map((time, i) => ({ ...point(0, i + 1), time: `2026-10-25T${time}` })),
+    end: Date.parse("2026-10-25T02:00:00Z"),
+  },
+];
+
+for (const { shape, points, end = now } of shapes)
+  test(`every slice counts its own points: ${shape}`, () => {
+    const parts = slices([end - 180 * minute, end], 2 * minute);
+    const { over } = trafficSeries([], points, 0, end);
+    const own = ([from, to]: Span) =>
+      points
+        .filter((p) => Date.parse(p.time) >= from && Date.parse(p.time) < to)
+        .reduce((n, p) => n + p.requests, 0);
+    const counted = parts.map((s) => over(s).requests);
+    assert.deepEqual(counted, parts.map(own));
+    assert.equal(
+      counted.reduce((a, b) => a + b, 0),
+      points.reduce((n, p) => n + p.requests, 0),
+    );
+  });
+
+test("a series reads each point's time once, however many slices it has", (t) => {
+  const day = Array.from({ length: 1440 }, (_, i) => point(ago(1440 - i), 1));
+  const calls = day.map(
+    ({ time }) => ({ time, requests: 1, refused: 0 }) as OutgoingPoint,
+  );
+  const parts = slices([ago(1440), now], 10 * minute);
+  const parse = t.mock.method(Date, "parse");
+  parts.map(trafficSeries([], day, 0, now).over);
+  assert.equal(parse.mock.callCount(), day.length);
+  parts.map(outgoingSeries(calls, minute, now));
+  assert.equal(parse.mock.callCount(), 2 * day.length);
 });
 
 test("the range reaches back to a stretch picked days ago", () => {

@@ -13,6 +13,7 @@ import {
   quantile,
   type Served,
   served,
+  timed,
   touched,
 } from "../features/monitor/signals";
 import { msText, timeText } from "../features/monitor/useSignals";
@@ -73,7 +74,7 @@ function Requests() {
   const { data: part } = useSuspenseQuery(hoursQuery(ref, plan.traffic, hours));
   const picked = pickedSpan(search);
   const total = served(
-    traffic.points,
+    timed(traffic.points),
     plan.traffic === "24h" ? (picked ?? [now - plan.ms, now]) : hours,
   );
 
