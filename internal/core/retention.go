@@ -30,6 +30,9 @@ import (
 //     days resolve by themselves, resolved ones not seen for 30 days go,
 //     and hourly counts older than 7 days;
 //   - deploy diagnoses older than build_log_days (ADR 0071);
+//   - traffic counts of deleted services that the purge after the delete
+//     left, because Dock stopped or a server sent its last ones late
+//     (purgeServiceCounts);
 //   - on every online server, log archives past [logs] limits and those
 //     of services that no longer exist (pruneLogs, ADR 0046).
 //
@@ -49,6 +52,8 @@ type retention struct {
 	// full are the servers whose last sample showed Docker's disk past
 	// [retention] prune_disk_percent: no new preview goes there (ADR 0056).
 	full map[int64]bool
+
+	purging sync.Mutex
 }
 
 func newRetention() *retention {
@@ -81,6 +86,7 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 	r.mu.Unlock()
 	if due {
 		c.retain(ctx, now)
+		c.purgeServiceCounts()
 
 		remote := slices.Clone(servers)
 		if i := slices.IndexFunc(servers, func(s store.Server) bool { return s.ID == c.localID }); i >= 0 {
@@ -91,6 +97,23 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 			c.goCounted("pruning log archives", func() { c.pruneLogs(c.ctx, remote) })
 		}
 	}
+}
+
+// purgeServiceCounts deletes the traffic counts of deleted services in the
+// background, one purge at a time. Call it once their rows are gone.
+func (c *Core) purgeServiceCounts() {
+	c.goCounted("deleting the traffic counts of deleted services", func() {
+		c.retention.purging.Lock()
+		defer c.retention.purging.Unlock()
+		started := time.Now()
+		n, err := c.store.PurgeServiceCounts(c.ctx)
+		if err != nil && c.ctx.Err() == nil {
+			c.log.Warn("delete the traffic counts of deleted services; the hourly retention pass tries again", "err", err)
+		}
+		if n > 0 {
+			c.log.Info("deleted the traffic counts of deleted services", "rows", n, "took", time.Since(started).Round(time.Millisecond))
+		}
+	})
 }
 
 func (c *Core) diskFull(serverID int64) bool {

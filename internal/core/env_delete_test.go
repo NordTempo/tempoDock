@@ -42,6 +42,7 @@ func TestDeleteEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.deploy(api, "app:1")
+	h.countTraffic(api)
 	if len(h.rt.Volumes()) == len(volumes) {
 		t.Fatal("the staging volume wasn't made")
 	}
@@ -85,6 +86,7 @@ func TestDeleteEnvironment(t *testing.T) {
 	if _, err := h.c.GetService(h.ctx, testSystem, web); err != nil {
 		t.Errorf("production's service: %v", err)
 	}
+	h.waitTrafficGone()
 	audit, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{})
 	if err != nil {
 		t.Fatal(err)

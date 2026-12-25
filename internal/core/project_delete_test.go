@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
@@ -36,6 +37,7 @@ func TestDeleteArchivedProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.countTraffic(web)
 	confirm := apitypes.DeleteProjectRequest{Confirm: "shop"}
 
 	_, err = h.c.DeleteProject(h.ctx, testSystem, "shop", confirm)
@@ -81,6 +83,7 @@ func TestDeleteArchivedProject(t *testing.T) {
 	if !slices.ContainsFunc(h.rt.Ops(), func(op string) bool { return strings.HasPrefix(op, "job dock_snapshot_delete_") }) {
 		t.Errorf("the snapshot's files weren't deleted: %v", h.rt.Ops())
 	}
+	h.waitTrafficGone()
 	_, err = h.c.GetProject(h.ctx, testSystem, "shop")
 	wantCode(t, "the deleted project", err, apitypes.CodeNotFound)
 	if ps, _ := h.c.ListProjects(h.ctx, testSystem, true); len(ps) != 0 {
@@ -241,4 +244,39 @@ func TestNameHeldOutOfSight(t *testing.T) {
 			t.Errorf("%s: %v; want %q", what, tc.err, tc.want)
 		}
 	}
+}
+
+// countTraffic gives a service a point of traffic.
+func (h *harness) countTraffic(ref ServiceRef) {
+	h.t.Helper()
+	svc, err := h.c.GetService(h.ctx, testSystem, ref)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := h.store.AddTraffic(h.ctx, store.AddTrafficParams{ServiceID: svc.ID, Res: trafficHour, At: time.Now().Unix(), Requests: 1}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// waitTrafficGone waits until no traffic is kept.
+func (h *harness) waitTrafficGone() {
+	h.t.Helper()
+	waitFor(h.t, func() bool {
+		var n int
+		if err := h.store.DB.QueryRowContext(h.ctx, "SELECT count(*) FROM traffic_stats").Scan(&n); err != nil {
+			h.t.Fatal(err)
+		}
+		return n == 0
+	})
+}
+
+// A daemon that stopped between a delete and its purge finishes it on its
+// first retention pass.
+func TestRetentionPurgesDeletedServicesTraffic(t *testing.T) {
+	h := newHarness(t)
+	if err := h.store.AddTraffic(h.ctx, store.AddTrafficParams{ServiceID: 99, Res: trafficHour, At: time.Now().Unix(), Requests: 1}); err != nil {
+		t.Fatal(err)
+	}
+	h.c.retentionTick(h.ctx, time.Now().Add(retentionEvery), nil, nil)
+	h.waitTrafficGone()
 }

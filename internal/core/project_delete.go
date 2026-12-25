@@ -25,7 +25,8 @@ const analyticsDeleteTimeout = 30 * time.Second
 // servers, its containers, networks, volumes and volume snapshots; in
 // the analytics store, its sites' events and replays; in Dock, every row
 // of it (store.DeleteProject), which frees its name, its domains'
-// hostnames and its sites' public addresses. Open previews' pull request
+// hostnames and its sites' public addresses; its traffic counts follow in
+// the background (purgeServiceCounts). Open previews' pull request
 // comments and statuses say it went. The audit log keeps its events.
 //
 // It takes an org admin with an unlimited scope, a recent sign-in for
@@ -369,6 +370,7 @@ func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletio
 		return nil, err
 	}
 	c.forgetDeleted(d)
+	c.purgeServiceCounts()
 	return paths, nil
 }
 

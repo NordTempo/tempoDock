@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -84,6 +85,109 @@ var keptOnDelete = map[string]string{
 	"service_stats": "ages out with the stats' retention; IDs are never reused",
 }
 
+// cheapForeignKeys are the foreign keys no index serves, so deleting a
+// row they point at reads their whole table, with why that stays cheap.
+var cheapForeignKeys = map[string]string{
+	"access_requests.environment_id":        "a table people and agents fill by hand; retention trims it",
+	"access_requests.project_id":            "a table people and agents fill by hand; retention trims it",
+	"agent_settings.org_id":                 "a row per org or token that has agent settings",
+	"agent_settings.token_id":               "a row per org or token that has agent settings",
+	"alert_channel_copies.org_id":           "a few rows per org",
+	"alert_channels.org_id":                 "a few rows per org",
+	"alerts.org_id":                         "read once, by the delete of an org without projects",
+	"alerts.project_id":                     "read once per project delete, which reads alerts anyway",
+	"backup_checks.service_id":              "ten rows per database (TrimDrillChecks)",
+	"backup_settings.storage_id":            "one row",
+	"builder_scopes.org_id":                 "a few rows per build server",
+	"builder_scopes.project_id":             "a few rows per build server",
+	"cli_logins.user_id":                    "sign-ins under way",
+	"cloudflare_connections.org_id":         "a few rows per org",
+	"cloudflare_tunnels.connection_id":      "a row per server",
+	"data_policy_rules.environment_id":      "a few rows per org, set by hand",
+	"data_policy_rules.project_id":          "a few rows per org, set by hand",
+	"dns_connections.org_id":                "a few rows per org",
+	"email_outbox.org_id":                   "read once, by the delete of an org without projects",
+	"error_seen.org_id":                     "a row per member",
+	"grants.org_id":                         "read once, by the delete of an org without projects",
+	"join_tokens.cloudflare_id":             "servers being added",
+	"org_invites.org_id":                    "read once, by the delete of an org without projects",
+	"platform_settings.registry_storage_id": "one row",
+	"preview_data.from_service_id":          "a few rows per preview",
+	"previews.base_environment_id":          "a row per pull request preview",
+	"tokens.environment_id":                 "a table people fill by hand",
+	"tokens.project_id":                     "a table people fill by hand",
+}
+
+// Deleting a row looks for the rows that point at it through each foreign
+// key, under the write lock. TestForeignKeysHaveAnIndex fails for a
+// foreign key where SQLite has to read the whole table for that, once per
+// row deleted.
+func TestForeignKeysHaveAnIndex(t *testing.T) {
+	st := openTest(t)
+	rows, err := st.DB.QueryContext(t.Context(), `SELECT m.name, f."table", group_concat(f."from", ','), group_concat(f."from" || ' = ?1', ' AND ')
+		FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' GROUP BY m.name, f.id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type foreignKey struct{ table, parent, cols, where string }
+	var keys []foreignKey
+	for rows.Next() {
+		var k foreignKey
+		if err := rows.Scan(&k.table, &k.parent, &k.cols, &k.where); err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, k)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) == 0 {
+		t.Fatal("found no foreign keys")
+	}
+	scanned := map[string]bool{}
+	for _, k := range keys {
+		// The search SQLite itself makes when a parent row goes.
+		plan := queryPlan(t, st, "SELECT 1 FROM "+k.table+" WHERE "+k.where, 1)
+		if !strings.HasPrefix(plan, "SCAN") {
+			continue
+		}
+		key := k.table + "." + k.cols
+		scanned[key] = true
+		if cheapForeignKeys[key] == "" {
+			t.Errorf("deleting a row of %s reads all of %s for %s, under the write lock: add an index that starts with it "+
+				"(partial, WHERE ... IS NOT NULL, if it is often NULL), or say in cheapForeignKeys why the table stays small", k.parent, k.table, key)
+		}
+	}
+	for key := range cheapForeignKeys {
+		if !scanned[key] {
+			t.Errorf("cheapForeignKeys names %s, which has an index or is gone: remove it", key)
+		}
+	}
+}
+
+// queryPlan is the steps of a statement's EXPLAIN QUERY PLAN.
+func queryPlan(t *testing.T, st *Store, q string, args ...any) string {
+	t.Helper()
+	rows, err := st.DB.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+q, args...)
+	if err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(plan, "; ")
+}
+
 // TestProjectDeletesCoverIDColumns fails for a table that holds a
 // project's, environment's, service's, release's or site's ID without a
 // foreign key (which TestProjectDeletesCoverForeignKeys checks) and isn't
@@ -93,6 +197,9 @@ func TestProjectDeletesCoverIDColumns(t *testing.T) {
 	listed := map[string]bool{}
 	for _, d := range projectDeletes {
 		listed[d.table] = true
+	}
+	for _, c := range serviceCounts {
+		listed[c.table] = true
 	}
 	rows, err := st.DB.QueryContext(t.Context(), `SELECT m.name, c.name FROM sqlite_master m, pragma_table_info(m.name) c
 		WHERE m.type = 'table' AND c.name IN ('project_id', 'environment_id', 'service_id', 'release_id', 'site_id')
@@ -108,7 +215,7 @@ func TestProjectDeletesCoverIDColumns(t *testing.T) {
 		}
 		if _, kept := keptOnDelete[table]; !listed[table] && !kept {
 			t.Errorf("%s.%s holds an ID that deleting a project removes, with no foreign key: add %s to projectDeletes "+
-				"(project_delete.go), or to keptOnDelete with why its rows may stay", table, col, table)
+				"(project_delete.go), to serviceCounts if it holds many rows per service, or to keptOnDelete with why its rows may stay", table, col, table)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -200,6 +307,9 @@ func TestDeleteProject(t *testing.T) {
 	gone, svc := seed("gone")
 	if err := st.DeleteProject(ctx, gone.ID, func(*Queries) error { return nil }); err != nil {
 		t.Fatal(err)
+	}
+	if n, err := st.PurgeServiceCounts(ctx); n != 1 || err != nil {
+		t.Errorf("purged %d rows, %v; want the deleted service's traffic", n, err)
 	}
 	count := func(q string, args ...any) int {
 		var n int
