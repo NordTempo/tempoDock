@@ -250,8 +250,8 @@ func TestJourneysInSlices(t *testing.T) {
 }
 
 // TestYearInLittleMemory reads a year of 400,000 sessions with 48 MB of
-// memory: rare sessions, people and journeys, each of which ran out of it
-// when it held every session or person whole.
+// memory, 32 for people: rare sessions, journeys and people, each of
+// which ran out of it when it held every session or person whole.
 func TestYearInLittleMemory(t *testing.T) {
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "a.duckdb"), Options{MemoryLimit: 48 << 20})
 	if err != nil {
@@ -271,10 +271,22 @@ FROM range(400000) a(n), range(2) b(v), events e`); err != nil {
 	if got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: q, Only: []analytics.SessionFlag{analytics.FlagSlow}}); err != nil || len(got.Sessions) != 10 {
 		t.Errorf("slow sessions: %d (%v), want 10", len(got.Sessions), err)
 	}
+	if got, err := s.Journeys(ctx, analytics.JourneysQuery{Query: q, Steps: 4}); err != nil || len(got) == 0 {
+		t.Errorf("journeys: %d (%v), want some", len(got), err)
+	}
+	if _, err := s.db.Exec("SET GLOBAL memory_limit = '32MiB'"); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := s.Users(ctx, analytics.UsersQuery{Query: q}); err != nil || len(got) != analytics.MaxUsers || got[0].Sessions != 2 || got[0].Pageviews != 4 {
 		t.Errorf("users: %d (%v), want %d with 2 sessions of 2 pages", len(got), err, analytics.MaxUsers)
 	}
-	if got, err := s.Journeys(ctx, analytics.JourneysQuery{Query: q, Steps: 4}); err != nil || len(got) == 0 {
-		t.Errorf("journeys: %d (%v), want some", len(got), err)
+}
+
+// TestFreedMemoryGoesBack: the store returns freed memory in small steps,
+// without which long reads nearly double their peak.
+func TestFreedMemoryGoesBack(t *testing.T) {
+	var step string
+	if err := open(t).db.QueryRow("SELECT current_setting('allocator_bulk_deallocation_flush_threshold')").Scan(&step); err != nil || step != "3.8 MiB" {
+		t.Errorf("freed memory goes back in steps of %q (%v), want 4 MB", step, err)
 	}
 }
