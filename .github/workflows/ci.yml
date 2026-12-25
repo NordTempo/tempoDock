@@ -40,6 +40,10 @@ jobs:
   # passed, so every commit on main still gets a green run to release from.
   changes:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
       go: ${{ steps.diff.outputs.go }}
       web: ${{ steps.diff.outputs.web }}
@@ -51,10 +55,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      # A push to main with exactly the files its pull request passed ci
+      # with has nothing left to check. Re-running it checks everything.
       - id: diff
-        run: scripts/ci/changes.sh
+        run: |
+          if scripts/ci/passed-in-pr.sh; then
+            printf '%s=false\n' go web site mobile dev >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci/changes.sh
+          fi
         env:
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
       # No build outputs, other binaries or files over 1 MB: what gets in
       # stays in the history for good, since release tags can't move.
       - run: scripts/ci/no-binaries.sh
