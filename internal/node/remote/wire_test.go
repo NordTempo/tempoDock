@@ -50,7 +50,7 @@ func TestWireRoundTrip(t *testing.T) {
 		func(r node.Route) []wireRoute { return toWireRoutes([]node.Route{r}) },
 		func(w []wireRoute) node.Route { return fromWireRoutes(w)[0] },
 		"ClientIPHeader") // only on the control plane's own server (ADR 0029)
-	check(t, node.DomainCheck{ExpectedIPs: []string{"1.2.3.4"}, ResolvedIPs: []string{"5.6.7.8"}, DNSOK: true, CertificateOK: true, Error: "x"},
+	check(t, node.DomainCheck{ExpectedIPs: []string{"1.2.3.4"}, ResolvedIPs: []string{"5.6.7.8"}, DNSOK: true, CertificateOK: true, Private: true, LocalIP: "192.168.1.20", Error: "x"},
 		toWireDomainCheck, wireDomainCheck.node)
 	check(t, node.HostTraffic{
 		Host: "a.example.com", Key: "s7", Requests: 1, Status: [4]uint64{2, 3, 4, 5}, Bytes: 6, Duration: 7 * time.Millisecond,

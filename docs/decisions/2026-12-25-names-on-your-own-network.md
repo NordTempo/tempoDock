@@ -1,0 +1,30 @@
+# A name at a private address is for that network
+
+Status: accepted (decided by the owner, 2026-12-25)
+
+## Context
+
+People run Dock at home and point `app.home.example.com` at `192.168.1.20`.
+Dock compared that with the server's public IP, asked for a record that
+would open the app to everyone, and then waited for a certificate Let's
+Encrypt can't issue there. The visit hung or failed on https, and nothing
+named what was missing.
+
+## Decision
+
+| Topic | Decision |
+|---|---|
+| How Dock knows | DNS already tells: the name resolves to private addresses only. No "internal" setting to find or to get wrong |
+| Is it this server | The node asks that address over plain HTTP and looks for its own `Dock-Server` header. Someone who typed another machine's address is told so, with both right ones |
+| Split DNS | When the zone's own name servers give this server's public address, the name is public, whatever the local resolver says |
+| Certificate | Only one that is there already counts. Once the zone says the address is private, the check starts no handshake that would ask Let's Encrypt: a failed try counts against the same limit a DNS challenge needs |
+| Status | `error` with the reason, so older clients read it too, and `private` beside it. No alert, no uptime check, and `dock domain add` ends at once with exit 0 |
+| Proof | Unchanged. The name is routed, and gets a certificate, only once the organization has proved it. A private address proves nothing |
+
+## Consequences
+
+- The node sends a `GET /` on port 80 to a private address someone put in
+  DNS, once the name is proved. Only whether it is this server is told, and
+  link-local, metadata and loopback addresses are never asked.
+- A domain that was active before the update says it is private after its
+  next check (`dock domain check`).

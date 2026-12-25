@@ -88,6 +88,39 @@ dock domain list --wide     # plus URL, last check and what it resolved to
 dock domain list --json     # everything, machine-readable
 ```
 
+## A name on your own network
+
+A hostname whose DNS names only private addresses (`192.168.x.x`,
+`10.x.x.x`, a tailnet's `100.64.x.x`) works for the people on that network
+and nobody else. There is no setting for it: the check sees it and asks the
+address itself whether this server answers there.
+
+```
+$ dock domain add app.home.example.com
+Added app.home.example.com → web (production)
+Point DNS:  A  app.home.example.com  →  203.0.113.10
+! No certificate, so https fails: Let's Encrypt can't reach a private address. Upload one that names it (`dock certificate add`)
+It points at 192.168.1.20, this server on your network. Only people there can open it.
+For everyone, point it at 203.0.113.10 instead.
+```
+
+- **It needs a certificate from elsewhere.** A certificate authority can't
+  visit a private address, so Dock doesn't ask for one there. Two ways:
+  upload one that names it (`dock certificate add`), or have a platform
+  operator make its parent the server's base domain, which gets
+  `*.home.example.com` a certificate through a connected DNS zone (see
+  [Generated domains](generated-domains.md)). Until then it is an `error`
+  with that reason, but raises no alert.
+- **Another machine's private address** keeps the domain in
+  `waiting_for_dns`. The reason names this server's address on the network
+  and its public one.
+- **It gets no uptime check**, as no probe could reach it.
+- **When the zone's own name servers say this server's public address**, and
+  only your network's DNS says the private one, the domain is public, and
+  gets its certificate as any other.
+
+The API says `private`, and `local_ip` for a name at another machine.
+
 ## Paths
 
 `shop.example.com/api` can go to another service than the rest of

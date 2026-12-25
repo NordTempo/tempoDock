@@ -209,6 +209,7 @@ decided.
 | [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) | Servers have no kinds, only the organizations' lists | accepted |
 | [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) | Servers are picked by the memory they use | accepted |
 | [2026-12-25-an-old-address-is-said](2026-12-25-an-old-address-is-said.md) | An old address is said, and a redeploy settles it | accepted |
+| [2026-12-25-names-on-your-own-network](2026-12-25-names-on-your-own-network.md) | A name at a private address is for that network | accepted |
 | [2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md) | A service's Settings is a line per section | accepted |
 
 ## Template

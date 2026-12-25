@@ -15,7 +15,7 @@ import { useOrg } from "../../shell/location";
 import { isWildcard } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { Glyph } from "../../ui/kit";
-import { serviceState } from "../../ui/status";
+import { domainState, serviceState } from "../../ui/status";
 import { DatabaseLink } from "../databases/DatabaseLink";
 import { serviceIcon } from "../overview/MapDrawing";
 import { type Around, around, curves, rowHeight, type Side } from "./around";
@@ -241,7 +241,11 @@ function DomainName({
   const org = useOrg();
   const trouble =
     domainNeedsAttention(d) &&
-    (d.status === "error" ? "not working" : "waiting for DNS");
+    (d.private
+      ? domainState(d).label
+      : d.status === "error"
+        ? "not working"
+        : "waiting for DNS");
   const name = <Name icon="globe" text={d.hostname} trouble={trouble} />;
   const title = `${d.hostname}${trouble ? `: ${trouble}` : ""}`;
   const look = `${nameLook(!!trouble)} no-underline hover:underline`;

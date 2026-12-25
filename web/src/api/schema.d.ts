@@ -10869,7 +10869,9 @@ export interface components {
             environment: string;
             generated: boolean;
             hostname: string;
+            local_ip?: string;
             paths?: components["schemas"]["DomainPath"][] | null;
+            private?: boolean;
             project: string;
             redirect_to?: string;
             resolved_ips?: string[] | null;

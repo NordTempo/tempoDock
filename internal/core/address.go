@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
@@ -168,6 +169,7 @@ func hostRecords(host string, ing serverIngress) []apitypes.DNSRecord {
 
 func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (apitypes.DomainStatus, string, node.DomainCheck) {
 	check, err := c.rt.CheckDomain(ctx, host, "")
+	coming := wildcardCovers(ing.baseDomain, host) && c.wildcardZoned(ing.baseDomain)
 	switch {
 	case err != nil:
 		return apitypes.DomainError, "could not check: " + err.Error(), check
@@ -181,9 +183,20 @@ func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (a
 		return apitypes.DomainActive, "", check
 	case check.Error != "":
 		return apitypes.DomainError, check.Error, check
+	case check.Private && !coming:
+		return apitypes.DomainError, privateAddressReason(host, ing), check
 	default:
 		return apitypes.DomainIssuingCertificate, "DNS is right and Caddy is getting a certificate. If this lasts more than a few minutes, check that ports 80 and 443 reach this server.", check
 	}
+}
+
+func privateAddressReason(host string, ing serverIngress) string {
+	const why = "No certificate, so https fails: Let's Encrypt can't reach a private address. "
+	if wildcardCovers(ing.baseDomain, host) {
+		return why + fmt.Sprintf("Connect the DNS provider that holds %s (`dock dns add --platform`), and Dock gets one for every name under it", ing.baseDomain)
+	}
+	_, parent, _ := strings.Cut(host, ".")
+	return why + fmt.Sprintf("Connect the DNS provider that holds %s (`dock dns add --platform`) and make it the server's base domain (`dock server update <server> --base-domain %s`), and Dock gets one for every name under it", parent, parent)
 }
 
 func (c *Core) describeAddress(ctx context.Context) (apitypes.Address, error) {

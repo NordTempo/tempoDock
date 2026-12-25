@@ -165,10 +165,14 @@ func viewOverview(o apitypes.ProjectOverview) overviewView {
 }
 
 func domainLine(d apitypes.Domain) string {
-	if d.Status == apitypes.DomainActive {
-		return d.URL
+	home := ""
+	if d.HomeOnly() {
+		home = ", only on its server's network"
 	}
-	s := d.URL + " (" + string(d.Status)
+	if d.Status == apitypes.DomainActive {
+		return d.URL + strings.Replace(home, ", ", " ", 1)
+	}
+	s := d.URL + " (" + string(d.Status) + home
 	if d.StatusReason != "" {
 		s += ": " + d.StatusReason
 	}

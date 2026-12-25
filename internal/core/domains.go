@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
+	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -545,7 +547,7 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 		Hostname: d.Hostname, URL: ing.scheme() + d.Hostname, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		Generated: d.Generated, RedirectTo: d.RedirectTo, Status: apitypes.DomainStatus(d.Status),
 		StatusReason: d.StatusReason, DNSRecords: []apitypes.DNSRecord{}, CreatedAt: d.CreatedAt,
-		Verified: d.VerifiedAt != nil,
+		Verified: d.VerifiedAt != nil, Private: d.Private,
 	}
 	if !out.Verified {
 		rec := verifyRecord(d)
@@ -553,7 +555,7 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 	}
 	c.checksMu.Lock()
 	if check, ok := c.checks[d.ID]; ok {
-		out.CheckedAt, out.ResolvedIPs = &check.at, check.resolved
+		out.CheckedAt, out.ResolvedIPs, out.LocalIP = &check.at, check.resolved, check.localIP
 	}
 	c.checksMu.Unlock()
 
@@ -747,6 +749,7 @@ func (c *Core) holdDomainCheck(ctx context.Context, id int64) (release func(), o
 type domainCheck struct {
 	at       time.Time
 	resolved []string
+	localIP  string
 }
 
 const certPatience = 10 * time.Minute
@@ -776,7 +779,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 			return
 		}
 		if !ok {
-			c.saveDomainStatus(ctx, ss, ing, d, status, reason, nil)
+			c.saveDomainStatus(ctx, ss, ing, d, status, reason, false, nil)
 			return
 		}
 	}
@@ -790,7 +793,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		if !recordReady(route.Status) {
 
 			*dnsOK = time.Time{}
-			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, routeSetupReason(*route), route)
+			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, routeSetupReason(*route), false, route)
 			return
 		}
 		zone = c.zoneName(route.ZoneID)
@@ -810,13 +813,13 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 			if records.Status == "error" {
 				reason = "Dock couldn't add its DNS records: " + records.Reason
 			}
-			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, reason, nil)
+			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, reason, false, nil)
 			return
 		}
 		zone = records.ZoneName
 	}
 	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), zone)
-	status := apitypes.DomainStatus(d.Status)
+	status, private := apitypes.DomainStatus(d.Status), check.Private || err != nil && d.Private
 	var reason string
 	switch {
 	case ctx.Err() != nil:
@@ -828,6 +831,8 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		status = apitypes.DomainWaitingForDNS
 		reason = check.Error
 		switch {
+		case private:
+			reason += rightAddresses(check.LocalIP, ing)
 		case route != nil:
 
 			reason = fmt.Sprintf("%s doesn't reach this server through its Cloudflare tunnel yet; DNS can take a minute, else check that dock-cloudflared runs on it", d.Hostname)
@@ -846,6 +851,8 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		status, reason = apitypes.DomainActive, ""
 	case check.Error != "":
 		status, reason = apitypes.DomainError, check.Error
+	case private:
+		status, reason = apitypes.DomainError, c.privateReason(d.Hostname, ing)
 	case dnsOK.IsZero() || time.Since(*dnsOK) < certPatience:
 		if dnsOK.IsZero() {
 			*dnsOK = time.Now()
@@ -856,10 +863,38 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	}
 	if err == nil {
 		c.checksMu.Lock()
-		c.checks[d.ID] = domainCheck{at: now(), resolved: slices.Clone(check.ResolvedIPs)}
+		c.checks[d.ID] = domainCheck{at: now(), resolved: slices.Clone(check.ResolvedIPs), localIP: check.LocalIP}
 		c.checksMu.Unlock()
 	}
-	c.saveDomainStatus(ctx, ss, ing, d, status, reason, route)
+	c.saveDomainStatus(ctx, ss, ing, d, status, reason, private, route)
+}
+
+// privateReason says why a name at a private address has no certificate,
+// and the shortest way to one on its server.
+func (c *Core) privateReason(host string, ing serverIngress) string {
+	const why = "No certificate, so https fails: Let's Encrypt can't reach a private address. "
+	_, parent, _ := strings.Cut(host, ".")
+	if ing.baseDomain == "" && c.wildcardZoned(parent) {
+		return why + fmt.Sprintf("A platform operator can make %s the server's base domain, which gets it one (`dock server update <server> --base-domain %s`), or upload one (`dock certificate add`)", parent, parent)
+	}
+	return why + "Upload one that names it (`dock certificate add`)"
+}
+
+func rightAddresses(localIP string, ing serverIngress) string {
+	var ways []string
+	if localIP != "" {
+		ways = append(ways, localIP+" for your network")
+	}
+	if public := slices.DeleteFunc(slices.Clone(ing.publicIPs), func(s string) bool {
+		ip, err := netip.ParseAddr(s)
+		return err != nil || !httpkit.IsPublicAddr(ip)
+	}); len(public) > 0 {
+		ways = append(ways, strings.Join(public, " and ")+" for everyone")
+	}
+	if len(ways) == 0 {
+		return ""
+	}
+	return "; point it at " + strings.Join(ways, ", or at ")
 }
 
 func probeName(host string) string {
@@ -876,10 +911,10 @@ func routeSetupReason(r store.CloudflareRecord) string {
 	return "Dock is setting up its route through the server's Cloudflare tunnel"
 }
 
-func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngress, d store.Domain, status apitypes.DomainStatus, reason string, route *store.CloudflareRecord) {
+func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngress, d store.Domain, status apitypes.DomainStatus, reason string, private bool, route *store.CloudflareRecord) {
 	changed := string(status) != d.Status
-	if changed || reason != d.StatusReason {
-		if err := c.store.UpdateDomainStatus(ctx, store.UpdateDomainStatusParams{Status: string(status), StatusReason: reason, ID: d.ID}); err != nil {
+	if changed || reason != d.StatusReason || private != d.Private {
+		if err := c.store.UpdateDomainStatus(ctx, store.UpdateDomainStatusParams{Status: string(status), StatusReason: reason, Private: private, ID: d.ID}); err != nil {
 			c.log.Error("update domain status", "domain", d.Hostname, "err", err)
 			return
 		}
@@ -889,7 +924,7 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 				c.refreshPreview(pv.ID)
 			}
 		}
-		d.Status, d.StatusReason = string(status), reason
+		d.Status, d.StatusReason, d.Private = string(status), reason, private
 	}
 
 	siblings, _ := c.store.ListDomainsByService(ctx, d.ServiceID)

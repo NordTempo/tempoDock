@@ -1578,33 +1578,6 @@ func (r *Runtime) ApplyRoutes(ctx context.Context, routes []node.Route, certs []
 	return nil
 }
 
-// CheckDomain implements node.Proxy.
-func (r *Runtime) CheckDomain(_ context.Context, hostname, zone string) (node.DomainCheck, error) {
-	r.mu.Lock()
-	fn := r.domainCheck
-	if len(r.domainChecks) == 100 {
-		r.domainChecks = r.domainChecks[1:]
-	}
-	r.domainChecks = append(r.domainChecks, hostname+" zone="+zone)
-	r.mu.Unlock()
-	if fn != nil {
-		return fn(hostname), nil
-	}
-	if demoPendingDomain(hostname) {
-		return node.DomainCheck{ExpectedIPs: []string{"127.0.0.1"}, Error: hostname + " doesn't resolve to this server yet"}, nil
-	}
-	return node.DomainCheck{ExpectedIPs: []string{"127.0.0.1"}, ResolvedIPs: []string{"127.0.0.1"}, DNSOK: true, CertificateOK: true}, nil
-}
-
-func demoPendingDomain(hostname string) bool {
-	for h := range strings.SplitSeq(os.Getenv("DOCK_FAKE_PENDING_DOMAINS"), ",") {
-		if strings.EqualFold(strings.TrimSpace(h), hostname) {
-			return true
-		}
-	}
-	return false
-}
-
 // SetHostStats fixes what HostStats returns. Until it is called, every
 // sample adds a quarter-busy second of CPU on a 4-CPU, 8 GiB host whose
 // used memory is broken down as on a real server (fakeMemoryParts).

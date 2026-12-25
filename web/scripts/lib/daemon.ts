@@ -688,6 +688,8 @@ source = ${path(dir, "releases")}
         DOCK_FAKE_FINDINGS: join(repo, "deploy/demo/findings.jsonl"),
         DOCK_FAKE_SPOOL: spool,
         DOCK_FAKE_PENDING_DOMAINS: "blog.example.com",
+        DOCK_FAKE_PRIVATE_DOMAINS:
+          "app.home.example.com,wiki.home.example.com=10.0.0.5",
       }),
       config,
     );

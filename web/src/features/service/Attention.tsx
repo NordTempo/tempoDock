@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { domainNeedsAttention } from "../../data/problems";
 import type { Domain, ServiceRef, ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
+import { homeOnly } from "../../ui/status";
 import { movedTag, UpdateImage } from "../images/UpdateImage";
 import { VulnRow } from "../images/VulnRow";
 import { FailingRelease, useFailingRelease } from "../monitor/FailingRelease";
@@ -141,9 +142,26 @@ function domainProblem(d: Domain) {
       <span className="text-warn">Cloudflare: {d.dns.reason ?? "error"}</span>
     );
   }
+  if (homeOnly(d)) {
+    return (
+      <>
+        needs a certificate
+        <span className="text-mut"> · only your network can open it</span>
+      </>
+    );
+  }
   if (d.status === "error") {
     return (
       <span className="text-warn">{d.status_reason ?? "has an error"}</span>
+    );
+  }
+  if (d.private) {
+    return (
+      <>
+        points at{" "}
+        <span className="font-mono">{d.resolved_ips?.join(", ")}</span>, where
+        this server doesn't answer
+      </>
     );
   }
   const record = d.dns_records?.[0];

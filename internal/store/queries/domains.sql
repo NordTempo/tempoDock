@@ -41,7 +41,7 @@ SELECT * FROM domains WHERE service_id = +? ORDER BY id;
 SELECT * FROM domains WHERE status != 'active' ORDER BY id;
 
 -- name: UpdateDomainStatus :exec
-UPDATE domains SET status = sqlc.arg(status), status_reason = sqlc.arg(status_reason),
+UPDATE domains SET status = sqlc.arg(status), status_reason = sqlc.arg(status_reason), private = sqlc.arg(private),
   worked = worked OR sqlc.arg(status) = 'active' WHERE id = +sqlc.arg(id);
 
 -- name: DeleteDomain :exec

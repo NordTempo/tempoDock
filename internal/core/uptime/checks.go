@@ -132,7 +132,7 @@ func uncheckedHosts(domains []store.Domain, existing []store.UptimeCheck) []stri
 	}
 	hosts := []string{}
 	for _, d := range domains {
-		if d.VerifiedAt != nil && d.RedirectTo == "" && !strings.HasPrefix(d.Hostname, "*.") && !checked[d.Hostname] {
+		if d.VerifiedAt != nil && !d.Private && d.RedirectTo == "" && !strings.HasPrefix(d.Hostname, "*.") && !checked[d.Hostname] {
 			hosts = append(hosts, d.Hostname)
 		}
 	}
@@ -162,7 +162,8 @@ func (s *Service) insertHosts(ctx context.Context, t scope.Service, hosts []stri
 }
 
 // Unchecked is t's verified domains without a check (those that don't
-// redirect; a wildcard names no page to check) and the limit that keeps
+// redirect; a wildcard names no page to check, and no probe reaches a
+// private address) and the limit that keeps
 // them from getting one, if any.
 func (s *Service) Unchecked(ctx context.Context, t scope.Service) (apitypes.UncheckedDomains, error) {
 	hosts, err := s.unchecked(ctx, t)

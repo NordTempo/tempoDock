@@ -79,6 +79,8 @@ func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.Do
 	case len(dc.ResolvedIPs) == 0:
 		dc.Error = noRecords(hostname)
 		return dc, nil
+	case onlyPrivate(dc.ResolvedIPs):
+		return p.checkPrivate(ctx, hostname, dc)
 	case len(expected) == 0:
 		dc.Error = "this server has no public IP configured, so DNS can't be checked"
 		return dc, nil

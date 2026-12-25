@@ -1,5 +1,10 @@
 import type { EnvironmentView, Problem } from "../../data/types";
-import { containerState, failurePhrase, serverState } from "../../ui/status.ts";
+import {
+  containerState,
+  domainState,
+  failurePhrase,
+  serverState,
+} from "../../ui/status.ts";
 
 /** A problem someone has to act on; staged changes only wait. */
 export type Trouble = Exclude<Problem, { kind: "staged" }>;
@@ -38,6 +43,8 @@ function reasonOf(p: Trouble): string {
     case "backup_failed":
       return "Latest backup failed";
     case "domain":
+      if (p.domain.private)
+        return `${p.domain.hostname}: ${domainState(p.domain).label}`;
       return p.domain.status === "error"
         ? `${p.domain.hostname} has an error`
         : `${p.domain.hostname} waits for DNS`;

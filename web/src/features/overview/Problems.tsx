@@ -8,6 +8,7 @@ import { useOrg } from "../../shell/location";
 import { since } from "../../ui/format";
 import { Button, ErrorText, Glyph } from "../../ui/kit";
 import {
+  domainState,
   failurePhrase,
   type GlyphChar,
   healthRestarts,
@@ -246,7 +247,8 @@ function ProblemRow({ problem: p, more }: { problem: Trouble; more: number }) {
     case "domain": {
       const ref = serviceRef(p.service.service);
       const record = p.domain.dns_records?.[0];
-      const error = p.domain.status === "error";
+      const { tone, label } = domainState(p.domain);
+      const error = tone === "fail";
       return (
         <Row
           tone={error ? "fail" : "warn"}
@@ -260,11 +262,16 @@ function ProblemRow({ problem: p, more }: { problem: Trouble; more: number }) {
               params={{ org, ...ref }}
               className={actionClass}
             >
-              {error ? "Domains" : "Show record"}
+              {error || p.domain.private ? "Domains" : "Show record"}
             </Link>
           }
         >
-          {!error && record ? (
+          {p.domain.private ? (
+            <>
+              {label}
+              {p.domain.status_reason && `: ${p.domain.status_reason}`}.
+            </>
+          ) : !error && record ? (
             <>
               waits for DNS: it needs{" "}
               {record.type === "A" ? "an A record" : "a CNAME"} to{" "}

@@ -5,7 +5,7 @@ import { servicePath, useEnvironment, useService } from "../../data/queries";
 import type { Domain, ServiceRef } from "../../data/types";
 import { ago, isoDay, shellArg } from "../../ui/format";
 import { Act, CopyButton, ErrorText, Glyph } from "../../ui/kit";
-import { toneText } from "../../ui/status";
+import { homeOnly, toneText } from "../../ui/status";
 import { providers } from "../dns/data";
 import {
   addressUsers,
@@ -47,7 +47,7 @@ export function DomainChecklist({
 }) {
   const check = useCheckDomain();
   const { service } = useService(ref);
-  const { services } = useEnvironment(ref);
+  const { services, environment } = useEnvironment(ref);
   const { proof, dns, certificate } = domainChecks(d);
   const users = addressUsers(services, ref, d);
   const old = oldAddresses(services, ref.service).filter(
@@ -65,6 +65,9 @@ export function DomainChecklist({
     </Act>
   );
   const records = d.dns ? [] : (d.dns_records ?? []);
+  const everyone = records.find(
+    (r) => r.value !== d.local_ip && !d.resolved_ips?.includes(r.value),
+  );
   return (
     <section
       aria-label={`What ${d.hostname} still needs`}
@@ -91,6 +94,19 @@ export function DomainChecklist({
                 dns !== "done" &&
                 d.status_reason && <Sentence>{d.status_reason}</Sentence>}
             </>
+          ) : homeOnly(d) ? (
+            <>
+              <span className="font-mono">{d.resolved_ips?.join(", ")}</span>
+              {d.resolved_ips?.length ? ", " : ""}
+              {environment.server} on your network.
+              {everyone && (
+                <span className="text-mut">
+                  {" "}
+                  For everyone, point it at{" "}
+                  <span className="font-mono">{everyone.value}</span>.
+                </span>
+              )}
+            </>
           ) : dns === "done" ? (
             <span className="text-mut">
               Points here{d.resolved_ips?.length ? ": " : ""}
@@ -98,6 +114,25 @@ export function DomainChecklist({
             </span>
           ) : dns === "running" ? (
             "Checking where it points"
+          ) : d.private ? (
+            <>
+              <span className="font-mono">{d.resolved_ips?.join(", ")}</span>, a
+              private address where {environment.server} doesn't answer. Change
+              the record:
+              <span className="mt-1 grid gap-1">
+                {d.local_ip && (
+                  <span>
+                    For your network <Value type="A" text={d.local_ip} />
+                  </span>
+                )}
+                {everyone && (
+                  <span>
+                    For everyone{" "}
+                    <Value type={everyone.type} text={everyone.value} />
+                  </span>
+                )}
+              </span>
+            </>
           ) : (
             <>
               {!proof && (
@@ -120,7 +155,7 @@ export function DomainChecklist({
         </Line>
         {certificate && (
           <Line check={certificate} name="Certificate">
-            {certificate === "failed" ? (
+            {certificate === "failed" || certificate === "todo" ? (
               <Sentence>{d.status_reason ?? "It could not be issued"}</Sentence>
             ) : (
               <span className="text-mut">
@@ -210,8 +245,21 @@ function Line({
   );
 }
 
-const Sentence = ({ children }: { children: string }) =>
-  /[.!?]$/.test(children) ? children : `${children}.`;
+/** One of Dock's reasons as a sentence, its `commands` in the code font. */
+const Sentence = ({ children }: { children: string }) => (
+  <>
+    {children.split("`").map((part, i) =>
+      i % 2 ? (
+        <span key={part} className="font-mono">
+          {part}
+        </span>
+      ) : (
+        part
+      ),
+    )}
+    {!/[.!?]$/.test(children) && "."}
+  </>
+);
 
 function Value({
   type,
