@@ -14,8 +14,6 @@ export type ErrorIssue = Schemas["ErrorIssue"];
 export type ErrorFacet = Schemas["ErrorFacet"];
 export type ErrorState = ErrorIssue["state"];
 export type ErrorIssueDetail = Schemas["ErrorIssueDetail"];
-export type ErrorRelease = Schemas["ErrorRelease"];
-export type AnalyticsRow = Schemas["AnalyticsRow"];
 export type ErrorList = Schemas["ErrorList"];
 
 /** What the list shows: one project, environment or service, or all. */
@@ -25,6 +23,8 @@ export type ErrorFilter = {
   service?: string;
   /** Resolved issues too. */
   all?: boolean;
+  /** Only the resolved and ignored issues. */
+  state?: "resolved";
   /**
    * Marks the issues that changed since then and adds the releases that
    * went live since: "seen" for your seen time, or an RFC 3339 time.
@@ -52,7 +52,7 @@ export const errorsQuery = (f: ErrorFilter) =>
               project: f.project,
               environment: f.environment,
               service: f.service,
-              state: f.all ? "all" : "open",
+              state: f.state ?? (f.all ? "all" : "open"),
               since: f.since,
             },
           },
@@ -115,23 +115,45 @@ export const useSiteError = (
     enabled: !!site && !!group,
   });
 
-export const useResolveError = () =>
+/** Open a fixed or hidden issue again. */
+export const useReopenError = () =>
   useAction(
+    (id: number) =>
+      body(
+        api.DELETE("/api/v1/errors/{id}/resolve", { params: { path: { id } } }),
+      ),
+    () => [errorKeys.all, ["audit"]],
+    () => "Open again",
+  );
+
+/** Mark an issue fixed; the notice offers Undo. */
+export function useResolveError() {
+  const reopen = useReopenError();
+  return useAction(
     (id: number) =>
       body(
         api.POST("/api/v1/errors/{id}/resolve", { params: { path: { id } } }),
       ),
     () => [errorKeys.all, ["audit"]],
-    (_id, issue) => `Resolved ${issue.title}`,
+    (id) => [
+      "Marked fixed",
+      "ok",
+      { label: "Undo", run: () => reopen.mutate(id) },
+    ],
   );
+}
 
 /** How long to ignore an issue: a time, more errors, a spike, or none for good. */
 export type IgnoreUntil = Schemas["IgnoreErrorRequest"];
 
-/** Ignore an issue until `until` says, or for good. */
-export const useIgnoreError = () =>
-  useAction(
-    ({ id, until }: { id: number; until: IgnoreUntil }) =>
+/**
+ * Hide an issue until `until` says, or for good; the notice says `how`
+ * ("Hidden until it spikes") and offers Undo.
+ */
+export function useIgnoreError() {
+  const reopen = useReopenError();
+  return useAction(
+    ({ id, until }: { id: number; until: IgnoreUntil; how: string }) =>
       body(
         api.POST("/api/v1/errors/{id}/ignore", {
           params: { path: { id } },
@@ -139,16 +161,10 @@ export const useIgnoreError = () =>
         }),
       ),
     () => [errorKeys.all, ["audit"]],
-    (_vars, issue) => `Ignored ${issue.title}`,
+    ({ id, how }) => [
+      `Hidden ${how}`,
+      "ok",
+      { label: "Undo", run: () => reopen.mutate(id) },
+    ],
   );
-
-/** Stop ignoring an issue: it stays resolved until seen again. */
-export const useUnignoreError = () =>
-  useAction(
-    (id: number) =>
-      body(
-        api.DELETE("/api/v1/errors/{id}/ignore", { params: { path: { id } } }),
-      ),
-    () => [errorKeys.all, ["audit"]],
-    (_id, issue) => `No longer ignoring ${issue.title}`,
-  );
+}

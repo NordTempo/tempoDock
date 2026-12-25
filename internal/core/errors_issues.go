@@ -246,6 +246,19 @@ func (c *Core) UnignoreError(ctx context.Context, a Actor, id int64) (apitypes.E
 	})
 }
 
+// ReopenError opens a resolved or ignored issue again, with ResolveError's
+// permission: it undoes both. Reopening an open issue changes nothing.
+func (c *Core) ReopenError(ctx context.Context, a Actor, id int64) (apitypes.ErrorIssue, error) {
+	return c.changeError(ctx, a, id, "reopening errors", func(i store.ErrorIssue, _ string, _ time.Time) (int64, string, error) {
+		if i.ResolvedAt == nil {
+			return 0, "", nil
+		}
+		return 1, "reopen", c.store.ReopenErrorIssue(ctx, i.ID)
+	})
+}
+
+var errorVerbs = map[string]string{"resolve": "resolved", "ignore": "ignored", "unignore": "unignored", "reopen": "reopened"}
+
 // changeError checks the actor may change issue id (deploy in its
 // environment), runs change, and when it changed a row resolves the
 // issue's alerts and audits error.<verb>.
@@ -276,11 +289,11 @@ func (c *Core) changeError(ctx context.Context, a Actor, id int64, action string
 		return apitypes.ErrorIssue{}, err
 	}
 	if n > 0 {
-		if verb != "unignore" {
+		if verb != "unignore" && verb != "reopen" {
 			c.errorIssues.ResolveAlerts(ctx, i, e.Name, t)
 		}
 		c.audit(ctx, a, "error."+verb, &p, &e, serviceKey(p.Name, e.Name, r.Service)+" error "+strconv.FormatInt(i.ID, 10),
-			verb+"d error: "+errorissues.CutText(i.Title, 120))
+			errorVerbs[verb]+" error: "+errorissues.CutText(i.Title, 120))
 		if r, err = c.store.GetErrorIssue(ctx, id); err != nil {
 			return apitypes.ErrorIssue{}, err
 		}

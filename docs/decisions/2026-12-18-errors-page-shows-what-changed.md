@@ -1,6 +1,6 @@
 # The Errors page shows what changed
 
-Status: accepted (Saile's pick, mock E with mock D's issue page); supersedes in part [0062](0062-org-alerts-and-operators.md) (when an issue is new)
+Status: accepted (Saile's pick, mock E with mock D's issue page); supersedes in part [0062](0062-org-alerts-and-operators.md) (when an issue is new); superseded in part by [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md) (the page and an issue's page)
 
 ## Context
 

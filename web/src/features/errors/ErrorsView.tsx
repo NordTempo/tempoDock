@@ -12,7 +12,14 @@ import {
   type ErrorList,
   useErrors,
 } from "./data";
-import { ignoreSpan, lastDay, seenIn, spikeText, stateText } from "./parts";
+import {
+  ignoreSpan,
+  lastDay,
+  seenIn,
+  spikeText,
+  stateText,
+  titleOf,
+} from "./parts";
 
 /**
  * A service's error issues as one list (Monitor's Errors view): new and
@@ -42,7 +49,7 @@ export function ErrorsView({
               : "No open errors. New ones show here as they happen."}
         </p>
       ) : (
-        <IssueTable issues={issues} withService={!filter.service} />
+        <IssueTable issues={issues} />
       )}
       <ListFoot list={list} filter={filter} onFilter={onFilter} />
     </div>
@@ -52,20 +59,13 @@ export function ErrorsView({
 /**
  * Error issues as a table: spiking, new and regressed first, then the
  * busiest of the last 24 hours. Issues with nothing in 24 hours that need nothing
- * from you fold away at the bottom. withService adds a Service column.
+ * from you fold away at the bottom.
  */
-export function IssueTable({
-  issues: all,
-  withService,
-}: {
-  issues: ErrorIssue[];
-  withService: boolean;
-}) {
+function IssueTable({ issues: all }: { issues: ErrorIssue[] }) {
   const [showQuiet, setShowQuiet] = useState(false);
   const issues = [...all].sort(byAttention);
   const live = issues.filter((i) => !isQuiet(i));
   const quiet = issues.filter(isQuiet);
-  const cols = withService ? colsWithService : colsOneService;
   return (
     <div>
       <div
@@ -74,29 +74,15 @@ export function IssueTable({
       >
         <span>State</span>
         <span>Error</span>
-        {withService && <span>Service</span>}
         <span className="text-right">24 h</span>
         <span />
         <span className="text-right">Last seen</span>
       </div>
       <ul>
         {live.map((i) => (
-          <IssueRow
-            key={i.id}
-            issue={i}
-            cols={cols}
-            withService={withService}
-          />
+          <IssueRow key={i.id} issue={i} />
         ))}
-        {showQuiet &&
-          quiet.map((i) => (
-            <IssueRow
-              key={i.id}
-              issue={i}
-              cols={cols}
-              withService={withService}
-            />
-          ))}
+        {showQuiet && quiet.map((i) => <IssueRow key={i.id} issue={i} />)}
       </ul>
       {quiet.length > 0 && (
         <button
@@ -114,7 +100,7 @@ export function IssueTable({
 }
 
 /** Under a list: whether it was cut, and the resolved-too switch. */
-export function ListFoot({
+function ListFoot({
   list,
   filter,
   onFilter,
@@ -143,9 +129,7 @@ export function ListFoot({
   );
 }
 
-const colsWithService =
-  "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[84px_minmax(0,1fr)_minmax(0,180px)_64px_72px_72px]";
-const colsOneService =
+const cols =
   "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[84px_minmax(0,1fr)_64px_72px_72px]";
 
 /** Ongoing or resolved, and nothing in the last 24 hours; or ignored. */
@@ -351,19 +335,10 @@ function Segment({
   );
 }
 
-function IssueRow({
-  issue: i,
-  cols,
-  withService,
-}: {
-  issue: ErrorIssue;
-  cols: string;
-  withService: boolean;
-}) {
+function IssueRow({ issue: i }: { issue: ErrorIssue }) {
   const org = useOrg();
   const { project } = projectSearch(useSearch({ strict: false }));
   const day = lastDay(i);
-  const where = `${i.project}/${i.service}`;
   const state = i.spike ? "spiking" : i.state;
   const tone = i.spike ? "text-fail" : stateText[i.state];
   const note = spikeText(i) ?? releaseNote(i);
@@ -391,15 +366,12 @@ function IssueRow({
               {state}
               {i.state === "ignored" && ` ${ignoreSpan(i).short}`}
             </span>
-            {withService && (
-              <span className="truncate font-mono text-sec">{where}</span>
-            )}
           </span>
           <span
             className={`line-clamp-2 [overflow-wrap:anywhere] sm:line-clamp-1 ${day ? "" : "text-sec"}`}
-            title={i.title}
+            title={titleOf(i)}
           >
-            {i.title}
+            {titleOf(i)}
           </span>
           {sub.length > 0 && (
             <span className="block truncate text-xs text-faint">
@@ -412,16 +384,6 @@ function IssueRow({
             </span>
           )}
         </span>
-        {withService && (
-          <span className="hidden min-w-0 truncate font-mono text-xs text-sec sm:block">
-            {where}
-            {i.environment !== "production" && (
-              <span className="ml-1.5 font-sans text-faint">
-                {i.environment}
-              </span>
-            )}
-          </span>
-        )}
         <span
           className={`text-right font-mono text-xs tabular-nums ${day ? "" : "text-faint"}`}
           title={`${day} in the last 24 hours, ${i.count} in all`}
@@ -449,7 +411,7 @@ function releaseNote(i: ErrorIssue): string | undefined {
 }
 
 /** The last 24 hours as one bar an hour; empty hours a faint baseline. */
-export function Spark({
+function Spark({
   trend,
   state,
 }: {

@@ -7,7 +7,7 @@ import { errorIssueQuery } from "../features/errors/data";
 import { IssuePage } from "../features/errors/IssuePage";
 import { projectSearch } from "../shell/scope";
 
-// One error issue (ADR 2026-12-18-errors-page-shows-what-changed): the
+// One error issue (ADR 2026-12-25-errors-now-and-stopped): the
 // page alerts link to, outside the Errors list.
 export const Route = createFileRoute("/_app/$org/errors_/$id")({
   validateSearch: projectSearch,

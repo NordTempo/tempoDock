@@ -713,6 +713,32 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await switchTo(/flows-org/);
     await page.sees(emptyHome);
   },
+
+  async "error-done"(page) {
+    const title = "ReferenceError: Stripe is not defined";
+    const state = async () => {
+      const { data } = await api.GET("/api/v1/errors", {
+        params: { query: { state: "all" } },
+      });
+      return data?.issues?.find((i) => i.title === title)?.state;
+    };
+    // Errors are written once a minute.
+    await until(
+      "the seed's error is in",
+      async () => !!(await state()),
+      75_000,
+    );
+    const before = await state();
+    await open(page, "/acme/errors");
+    await page.click({ role: "link", name: new RegExp(`^${title}`) });
+    await page.click(button(/^Done/));
+    await page.click(menuitem(/^Expected/));
+    await until("it is hidden", async () => (await state()) === "ignored");
+    await page.sees("Hidden until it spikes, by");
+    await page.click(button("Undo"));
+    await until("it is open again", async () => (await state()) === before);
+    await page.sees(button(/^Done/));
+  },
 };
 
 const { values: flags, positionals } = parseArgs({
@@ -775,13 +801,17 @@ function open(page: Page, route: string) {
   return page.open(base + route, 0);
 }
 
-/** Waits up to 15 s for ok to hold in the API. */
-async function until(what: string, ok: () => Promise<boolean | undefined>) {
-  for (const end = Date.now() + 15_000; Date.now() < end; ) {
+/** Waits up to 15 s, or ms, for ok to hold in the API. */
+async function until(
+  what: string,
+  ok: () => Promise<boolean | undefined>,
+  ms = 15_000,
+) {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
     if (await ok()) return;
     await sleep(100);
   }
-  throw new Error(`not so after 15s: ${what}`);
+  throw new Error(`not so after ${ms / 1000}s: ${what}`);
 }
 
 const page = await Page.launch();

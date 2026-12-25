@@ -72,6 +72,13 @@ func registerErrors(s *Server, a huma.API) {
 		return reply(s.core.ResolveError(ctx, actor, in.ID))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "reopen-error", Method: http.MethodDelete, Path: Prefix + "/errors/{id}/resolve",
+		Summary: "Reopen an error issue", Tags: tags,
+		Description: "Opens a resolved or ignored issue again, undoing either. Scope: deploy.",
+	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
+		return reply(s.core.ReopenError(ctx, actor, in.ID))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "ignore-error", Method: http.MethodPost, Path: Prefix + "/errors/{id}/ignore",
 		Summary: "Ignore an error issue", Tags: tags,
 		Description: "Ignores an issue: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. With until, more or spike it is ignored until then: seen after the time or the count, it comes back and alerts; spiking, it comes back with a spike alert. Without, for good. Ignoring an ignored issue changes how long. Scope: deploy.",

@@ -6,7 +6,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type NoticeTone, notify } from "../ui/notice";
+import { type NoticeAction, type NoticeTone, notify } from "../ui/notice";
 import { readAnew, soon } from "./soon";
 
 const awaiting = new Set<readonly QueryKey[]>();
@@ -58,13 +58,18 @@ export async function settling<T>(
  * A mutation that refetches what it touches before it resolves: `touches`
  * returns the subtrees (`() => []` for a call that changes nothing
  * cached, like a sign-in step). A call that puts its answer in the cache
- * does so in mutationFn. Side effects for one caller go in mutate's own
- * onSuccess, which runs after the refetch.
+ * does so in mutationFn. `said` is the notice once it is done, with an
+ * action such as Undo. Side effects for one caller go in mutate's own
+ * onSuccess, which runs after the refetch, and not if that took the
+ * caller off the page.
  */
 export function useAction<Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,
   touches: (vars: Vars) => QueryKey[],
-  said?: (vars: Vars, data: Data) => string | [string, NoticeTone],
+  said?: (
+    vars: Vars,
+    data: Data,
+  ) => string | [string, NoticeTone, NoticeAction?],
 ) {
   const queryClient = useQueryClient();
   return useMutation<Data, Error, Vars>({

@@ -9,33 +9,22 @@ import {
   Page,
   PageBar,
   Prop,
-  SectionHead,
 } from "../../ui/kit";
+import { DoneMenu } from "./DoneMenu";
 import {
-  type AnalyticsRow,
   type ErrorIssueDetail,
-  type ErrorRelease,
   errorIssueQuery,
-  useResolveError,
+  useReopenError,
   useSiteError,
-  useUnignoreError,
 } from "./data";
-import { IgnoreMenu } from "./IgnoreMenu";
-import { ignoreSpan, lastDay, spikeText, stateText } from "./parts";
+import { isOpen, plainText, says, titleOf, tone } from "./parts";
 
 const hour = 3_600_000;
 
-const sourceText: Record<ErrorIssueDetail["source"], string> = {
-  frontend: "the browser",
-  logs: "logs",
-  traffic: "5xx answers",
-};
-
 /**
- * One error issue as its own page, the address alerts link to: its week
- * an hour a bar with the service's releases on it, what is known about
- * it, its latest sample, and for a browser error where it happens on
- * the site. Resolve and Ignore until sit in the bar.
+ * One error issue as its own page, the address alerts link to: how it is
+ * doing in a sentence, what it said last, its week an hour a bar, and the
+ * facts. Done sits in the bar while it is open, Reopen once it is not.
  */
 export function IssuePage({ id }: { id: number }) {
   const org = useOrg();
@@ -47,7 +36,23 @@ export function IssuePage({ id }: { id: number }) {
     service: i.service,
   };
   const week = i.week ?? [];
-  const spike = spikeText(i);
+  const { lead, rest } = says(i);
+  const seen = (at: string, release: number | undefined) => (
+    <>
+      <span title={at}>{ago(at)}</span>
+      {release ? (
+        <>
+          {" in "}
+          <Link
+            to="/$org/$project/$environment/$service/releases/$number"
+            params={{ ...svc, number: String(release) }}
+          >
+            release {release}
+          </Link>
+        </>
+      ) : null}
+    </>
+  );
   return (
     <>
       <PageBar
@@ -61,27 +66,33 @@ export function IssuePage({ id }: { id: number }) {
           </Link>
         }
         title={
-          <span className="line-clamp-2 text-xl [overflow-wrap:anywhere]">
-            {i.title}
+          <span className="line-clamp-3 text-xl [overflow-wrap:anywhere]">
+            {titleOf(i)}
           </span>
         }
         actions={<Actions issue={i} />}
       />
       <Page>
-        <WeekChart
-          week={week}
-          start={Date.parse(i.week_from)}
-          releases={i.releases ?? []}
-          issue={i}
-        />
-        <dl className="props sm:grid-cols-[120px_minmax(0,1fr)]">
-          <Prop label="State">
-            <span className={spike ? "text-fail" : stateText[i.state]}>
-              {spike ? "spiking" : i.state}
+        <p className="text-base">
+          <span className={`font-semibold ${tone(i)}`}>{lead}</span>
+          {rest}
+        </p>
+        {i.sample && (
+          <div className="relative">
+            <pre className="max-h-[300px] overflow-auto rounded-panel border border-line py-2 pr-16 pl-3 font-mono text-xs whitespace-pre-wrap">
+              {plainText(i.sample)}
+            </pre>
+            <span className="absolute top-1.5 right-1.5 bg-page">
+              <CopyButton text={plainText(i.sample)} />
             </span>
-            <span className="text-mut">{stateNote(i, spike)}</span>
-          </Prop>
-          <Prop label="Where">
+          </div>
+        )}
+        <section>
+          <h2 className="pb-1 font-semibold">Last 7 days</h2>
+          <WeekChart week={week} start={Date.parse(i.week_from)} issue={i} />
+        </section>
+        <dl className="props sm:grid-cols-[120px_minmax(0,1fr)]">
+          <Prop label="Service">
             <Link
               to="/$org/$project/$environment/$service"
               params={svc}
@@ -89,49 +100,18 @@ export function IssuePage({ id }: { id: number }) {
             >
               {i.project}/{i.service}
             </Link>
-            <span className="text-mut">
-              {" "}
-              · {i.environment} · from {sourceText[i.source]}
-            </span>
-            {i.culprit && (
-              <span className="block font-mono text-xs text-sec">
+            {i.environment !== "production" && ` in ${i.environment}`}
+          </Prop>
+          {i.culprit && (
+            <Prop label="In the code">
+              <span className="font-mono text-xs wrap-anywhere">
                 {i.culprit}
               </span>
-            )}
-          </Prop>
-          <Prop label="First seen">
-            <span title={i.first_seen}>{ago(i.first_seen)}</span>
-            {i.first_release ? (
-              <>
-                {" in "}
-                <Link
-                  to="/$org/$project/$environment/$service/releases/$number"
-                  params={{ ...svc, number: String(i.first_release) }}
-                >
-                  release {i.first_release}
-                </Link>
-              </>
-            ) : null}
-          </Prop>
-          <Prop label="Last seen">
-            <span title={i.last_seen}>{ago(i.last_seen)}</span>
-            {i.last_release ? (
-              <>
-                {" in "}
-                <Link
-                  to="/$org/$project/$environment/$service/releases/$number"
-                  params={{ ...svc, number: String(i.last_release) }}
-                >
-                  release {i.last_release}
-                </Link>
-              </>
-            ) : null}
-          </Prop>
-          <Prop label="Events">
-            {lastDay(i).toLocaleString("en-US")} in 24 hours ·{" "}
-            {week.reduce((n, c) => n + c, 0).toLocaleString("en-US")} in 7 days
-            · {i.count.toLocaleString("en-US")} in all
-          </Prop>
+            </Prop>
+          )}
+          <Prop label="First seen">{seen(i.first_seen, i.first_release)}</Prop>
+          <Prop label="Last seen">{seen(i.last_seen, i.last_release)}</Prop>
+          <Prop label="In all">{i.count.toLocaleString("en-US")}</Prop>
           {i.latest_trace && (
             <Prop label="Latest trace">
               <Link
@@ -142,53 +122,24 @@ export function IssuePage({ id }: { id: number }) {
               >
                 {i.latest_trace.id.slice(0, 8)}
               </Link>{" "}
-              <span className="text-mut">{ago(i.latest_trace.at)}</span>
+              {ago(i.latest_trace.at)}
             </Prop>
           )}
           {i.site && i.group && (
-            <OnTheSite project={i.project} site={i.site} group={i.group} />
+            <Visitors project={i.project} site={i.site} group={i.group} />
           )}
         </dl>
-        {i.sample && (
-          <section>
-            <SectionHead right={<CopyButton text={i.sample} />}>
-              Latest sample
-            </SectionHead>
-            <pre className="max-h-[420px] overflow-auto rounded-panel border border-line bg-side px-3 py-2 font-mono text-xs whitespace-pre-wrap text-sec">
-              {i.sample}
-            </pre>
-          </section>
-        )}
-        <p className="text-xs text-faint">
-          fingerprint <span className="font-mono">{i.fingerprint}</span>
-        </p>
       </Page>
     </>
   );
 }
 
-function stateNote(i: ErrorIssueDetail, spike: string | undefined) {
-  if (spike && i.spike) return `, ${spike}, since ${clock(i.spike.since)}`;
-  if (i.state === "ignored" && i.ignored_at) {
-    const span = ignoreSpan(i).long;
-    const by = i.ignored_by ? ` by ${i.ignored_by}` : "";
-    const quiet = span === "for good" ? "" : " · no alerts until then";
-    return ` ${span},${by} ${ago(i.ignored_at)}${quiet}`;
-  }
-  if (i.state === "resolved" && i.resolved_at)
-    return ` ${ago(i.resolved_at)}${i.resolved_by ? ` by ${i.resolved_by}` : ""}`;
-  if (i.state === "regressed" && i.regressed_at)
-    return ` ${ago(i.regressed_at)}, after it was resolved`;
-  return "";
-}
-
 function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
   const org = useOrg();
-  const resolve = useResolveError();
-  const unignore = useUnignoreError();
+  const reopen = useReopenError();
   return (
     <>
-      <ErrorText error={resolve.error ?? unignore.error} />
+      <ErrorText error={reopen.error} />
       <Link
         to="/$org/$project/$environment/$service/monitor"
         params={{
@@ -201,25 +152,11 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
       >
         Logs
       </Link>
-      {i.state === "ignored" ? (
-        <Button
-          disabled={unignore.isPending}
-          title="Seen again, it regresses and alerts"
-          onClick={() => unignore.mutate(i.id)}
-        >
-          Stop ignoring
-        </Button>
+      {isOpen(i) ? (
+        <DoneMenu issue={i} />
       ) : (
-        <IgnoreMenu issue={i} />
-      )}
-      {i.state !== "resolved" && i.state !== "ignored" && (
-        <Button
-          primary
-          disabled={resolve.isPending}
-          title="Mark it fixed; it comes back as regressed if it happens again"
-          onClick={() => resolve.mutate(i.id)}
-        >
-          Resolve
+        <Button disabled={reopen.isPending} onClick={() => reopen.mutate(i.id)}>
+          Reopen
         </Button>
       )}
     </>
@@ -227,64 +164,41 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
 }
 
 /**
- * The week an hour a bar, the hour running last, with a dashed line at
- * each release that went live in it and the days under it.
+ * The week an hour a bar, the hour running last, with the days under it.
+ * The hours since it began, came back or began to spike have its tone.
  */
 function WeekChart({
   week,
   start,
-  releases,
-  issue,
+  issue: i,
 }: {
   week: number[];
   start: number;
-  releases: ErrorRelease[];
   issue: ErrorIssueDetail;
 }) {
-  const h = 64;
+  const h = 56;
   const n = week.length;
-  if (n === 0) return null;
   const top = Math.max(1, ...week);
-  const spikeFrom = issue.spike ? Date.parse(issue.spike.since) : Infinity;
+  const total = week.reduce((s, c) => s + c, 0).toLocaleString("en-US");
   const pct = (ms: number) => ((ms - start) / (n * hour)) * 100;
-  const marks = releases
-    .map((r) => ({ r, ms: Date.parse(r.live_at) }))
-    .filter(({ ms }) => ms >= start)
-    .sort((a, b) => b.ms - a.ms || b.r.number - a.r.number);
-  let shown = Infinity;
-  const labels = marks.filter(({ ms }) => {
-    if (shown - pct(ms) < 8) return false;
-    shown = pct(ms);
-    return true;
-  });
+  const from =
+    Date.parse(i.spike?.since ?? i.regressed_at ?? i.first_seen) - hour;
   const days = week
     .map((_, x) => start + x * hour)
     .filter((ms) => new Date(ms).getHours() === 0 && pct(ms) < 96);
-  const total = week.reduce((s, c) => s + c, 0);
   return (
     <figure className="flex flex-col gap-1">
-      <div className="relative h-4 text-2xs text-mut">
-        {marks.every(({ ms }) => pct(ms) > 25) && (
-          <span>busiest hour {top.toLocaleString("en-US")}</span>
-        )}
-        {labels.map(({ r, ms }) => (
-          <span
-            key={r.number}
-            className="absolute font-mono"
-            style={{ left: `${pct(ms)}%`, translate: `-${pct(ms)}%` }}
-            title={`Release ${r.number} live ${day(r.live_at)} ${clock(r.live_at)}${r.source ? `: ${r.source}` : ""}`}
-          >
-            r{r.number}
-          </span>
-        ))}
-      </div>
+      <figcaption className="text-xs text-sec">
+        {total} errors, busiest hour{" "}
+        {Math.max(0, ...week).toLocaleString("en-US")}
+      </figcaption>
       <svg
         viewBox={`0 0 ${n} ${h}`}
         preserveAspectRatio="none"
-        className="block w-full"
+        className={`block w-full ${tone(i)}`}
         style={{ height: h }}
         role="img"
-        aria-label={`${total.toLocaleString("en-US")} errors in the last 7 days, an hour a bar`}
+        aria-label={`${total} errors in the last 7 days, an hour a bar`}
       >
         <line
           x1={0}
@@ -298,6 +212,7 @@ function WeekChart({
           if (!c) return null;
           const ms = start + x * hour;
           const bar = Math.max(2, (c / top) * h);
+          const at = new Date(ms).toISOString();
           return (
             <rect
               key={ms}
@@ -305,35 +220,14 @@ function WeekChart({
               y={h - bar}
               width={0.8}
               height={bar}
-              fill={
-                ms >= spikeFrom || issue.state === "new"
-                  ? "var(--color-fail)"
-                  : issue.state === "regressed"
-                    ? "var(--color-warn)"
-                    : "var(--color-mut)"
-              }
+              fill={tone(i) && ms > from ? "currentColor" : "var(--color-mut)"}
             >
-              <title>{`${day(new Date(ms).toISOString())} ${clock(new Date(ms).toISOString())}: ${c}`}</title>
+              <title>{`${day(at)} ${clock(at)}: ${c}`}</title>
             </rect>
           );
         })}
-        {marks.map(({ r, ms }) => {
-          const x = (ms - start) / hour;
-          return (
-            <line
-              key={r.number}
-              x1={x}
-              y1={0}
-              x2={x}
-              y2={h}
-              stroke="var(--color-dash)"
-              strokeDasharray="2 2"
-              vectorEffect="non-scaling-stroke"
-            />
-          );
-        })}
       </svg>
-      <div className="relative h-4 text-2xs text-faint">
+      <div className="relative h-4 text-2xs text-sec">
         {days.map((ms) => (
           <span key={ms} className="absolute" style={{ left: `${pct(ms)}%` }}>
             {new Date(ms).toLocaleDateString("en", { weekday: "short" })}
@@ -345,10 +239,10 @@ function WeekChart({
 }
 
 /**
- * Where a browser error happens on the site this week: its pages,
- * browsers and devices, and its latest visits with their replays.
+ * Who hit a browser error on its site this week, in a line: how many
+ * visitors, the page and browser most of them had, the latest replay.
  */
-function OnTheSite({
+function Visitors({
   project,
   site,
   group,
@@ -361,82 +255,37 @@ function OnTheSite({
   const { data, error } = useSiteError(project, site, group);
   if (error)
     return (
-      <Prop label="On the site">
+      <Prop label="Visitors">
         <ErrorText error={error} />
       </Prop>
     );
   if (!data) return null;
-  const visits = (data.recent ?? []).slice(0, 5);
+  const replay = data.recent?.find((o) => o.replay);
   return (
-    <>
-      <Prop label="On the site">
-        {plural(data.visitors, "visitor")} · {plural(data.sessions, "visit")}{" "}
-        this week
-      </Prop>
-      <Shares label="Pages" rows={data.pages} total={data.count} mono />
-      <Shares label="Browsers" rows={data.browsers} total={data.count} />
-      <Shares label="Devices" rows={data.devices} total={data.count} />
-      {visits.length > 0 && (
-        <Prop label="Latest">
-          <ul className="flex flex-col">
-            {visits.map((o) => (
-              <li key={`${o.at}-${o.session}-${o.path}`} className="flex gap-2">
-                <span className="shrink-0 whitespace-nowrap text-mut tabular-nums">
-                  {day(o.at)} {clock(o.at)}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-mono">
-                  {o.path}
-                </span>
-                <span className="hidden truncate text-mut sm:inline">
-                  {[o.browser, o.os, o.device].filter(Boolean).join(" · ")}
-                </span>
-                {o.replay ? (
-                  <Link
-                    to="/$org/analytics/$project/$site/replays/$replay"
-                    params={{ org, project, site, replay: o.replay }}
-                    search={{ at: Date.parse(o.at) }}
-                  >
-                    replay
-                  </Link>
-                ) : (
-                  <span className="text-faint">no replay</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Prop>
+    <Prop label="Visitors">
+      {plural(data.visitors, "visitor")} this week
+      {[data.pages?.[0], data.browsers?.[0]].map(
+        (r) =>
+          r && (
+            <span key={r.value}>
+              {" · "}
+              {r.label || r.value || "(none)"}{" "}
+              {Math.round((r.count / Math.max(1, data.count)) * 100)}%
+            </span>
+          ),
       )}
-    </>
-  );
-}
-
-/** A dimension's top three as shares of the errors: "Chrome 62% · Safari 30%". */
-function Shares({
-  label,
-  rows,
-  total,
-  mono,
-}: {
-  label: string;
-  rows: AnalyticsRow[] | null;
-  total: number;
-  mono?: boolean;
-}) {
-  const top = (rows ?? []).slice(0, 3);
-  if (top.length === 0 || total === 0) return null;
-  return (
-    <Prop label={label}>
-      {top.map((r, x) => (
-        <span key={r.value}>
-          {x > 0 && <span className="text-faint"> · </span>}
-          <span className={mono ? "font-mono" : ""}>
-            {r.label || r.value || "(none)"}
-          </span>{" "}
-          <span className="text-mut tabular-nums">
-            {Math.round((r.count / total) * 100)}%
-          </span>
-        </span>
-      ))}
+      {replay?.replay && (
+        <>
+          {" · "}
+          <Link
+            to="/$org/analytics/$project/$site/replays/$replay"
+            params={{ org, project, site, replay: replay.replay }}
+            search={{ at: Date.parse(replay.at) }}
+          >
+            latest replay
+          </Link>
+        </>
+      )}
     </Prop>
   );
 }

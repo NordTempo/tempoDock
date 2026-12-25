@@ -1,4 +1,4 @@
-import { clock, day, plural } from "../../ui/format";
+import { ago, clock, day, plural } from "../../ui/format.ts";
 import type { ErrorIssue } from "./data";
 
 /** The text colour of each state. */
@@ -10,9 +10,55 @@ export const stateText: Record<ErrorIssue["state"], string> = {
   ignored: "text-faint",
 };
 
+const colors = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+/** An error's text without the codes that colour it in a terminal. */
+export const plainText = (s: string) => s.replace(colors, "");
+
+const databaseStart =
+  /^([A-Z]{3,4} )?\[\d+\] (\S+@\S+ )?(ERROR|FATAL|PANIC): +/;
+
+/**
+ * An issue's title as people read it: without the time zone, process
+ * number and level a database starts its lines with, or a terminal's
+ * colours. The API and `dock errors` keep the title as it was logged.
+ */
+export const titleOf = (i: ErrorIssue) =>
+  i.source === "traffic"
+    ? "Requests failing with 5xx"
+    : plainText(i.title).replace(databaseStart, "").replace(/^⨯ /, "");
+
 /** An issue's errors in the last 24 hours. */
 export const lastDay = (i: ErrorIssue) =>
   (i.trend ?? []).reduce((n, c) => n + c, 0);
+
+/** Whether an issue is open: neither fixed nor hidden. */
+export const isOpen = (i: ErrorIssue) =>
+  i.state !== "resolved" && i.state !== "ignored";
+
+const hour = 3_600_000;
+
+/** Whether an issue is happening now: seen in the last hour. */
+export const isNow = (i: ErrorIssue) =>
+  Date.now() - Date.parse(i.last_seen) < hour;
+
+/** Why an open issue needs a look, or "" when it is as usual. */
+export const reason = (i: ErrorIssue): "spiking" | "back" | "new" | "" =>
+  i.spike
+    ? "spiking"
+    : i.state === "regressed"
+      ? "back"
+      : i.state === "new"
+        ? "new"
+        : "";
+
+/** The colour of what needs a look and is still happening. */
+export const tone = (i: ErrorIssue) =>
+  !isOpen(i) || !isNow(i) || !reason(i)
+    ? ""
+    : reason(i) === "back"
+      ? "text-warn-text"
+      : "text-fail";
 
 /**
  * A spiking issue's last hour against its usual rate, "412 last hour,
@@ -20,10 +66,9 @@ export const lastDay = (i: ErrorIssue) =>
  */
 export function spikeText(i: ErrorIssue): string | undefined {
   if (!i.spike) return undefined;
-  const trend = i.trend ?? [];
-  const last = Math.max(0, ...trend.slice(-2));
+  const last = Math.max(0, ...(i.trend ?? []).slice(-2));
   const usual = i.spike.usual < 1 ? "under 1" : Math.round(i.spike.usual);
-  return `${last} last hour, usually ${usual}`;
+  return `${last.toLocaleString("en-US")} last hour, usually ${usual}`;
 }
 
 /**
@@ -44,6 +89,62 @@ export function ignoreSpan(i: ErrorIssue): { short: string; long: string } {
     return { short: `${more} more`, long: `for ${plural(more, "more error")}` };
   }
   return { short: "", long: "for good" };
+}
+
+const times = (n: number) =>
+  n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`;
+
+const reach: Record<ErrorIssue["source"], string> = {
+  frontend: "Visitors hit it in their browser.",
+  traffic: "Requests to it failed.",
+  logs: "Seen in the logs only.",
+};
+
+/**
+ * How an issue is doing, as a sentence in two parts: `lead` in the
+ * issue's tone ("Happening now"), then the rest (", 38 times since
+ * 13:07. Visitors hit it in their browser.").
+ */
+export function says(i: ErrorIssue): { lead: string; rest: string } {
+  if (i.state === "ignored") {
+    const by = i.ignored_by ? ` by ${i.ignored_by}` : "";
+    const at = i.ignored_at ? ` ${ago(i.ignored_at)}` : "";
+    return { lead: "Hidden", rest: ` ${ignoreSpan(i).long},${by}${at}.` };
+  }
+  if (i.state === "resolved") {
+    const at = i.resolved_at ? ` ${ago(i.resolved_at)}` : "";
+    return i.resolved_by
+      ? { lead: "Fixed", rest: `, marked by ${i.resolved_by}${at}.` }
+      : { lead: "Closed by itself", rest: `${at}, after a week without it.` };
+  }
+  const n = lastDay(i);
+  if (!isNow(i))
+    return {
+      lead: "Stopped",
+      rest: `, last seen ${ago(i.last_seen)}. ${n ? `Happened ${times(n)} in 24 hours.` : "Nothing in 24 hours."}`,
+    };
+  const how = ((): { lead: string; rest: string } => {
+    if (i.spike)
+      return {
+        lead: `Spiking since ${clock(i.spike.since)}`,
+        rest: `: ${spikeText(i)}.`,
+      };
+    if (i.state === "regressed")
+      return {
+        lead: "Came back",
+        rest: `${i.regressed_at ? ` ${ago(i.regressed_at)}` : ""}, ${times(n)} in 24 hours.`,
+      };
+    if (i.state === "new")
+      return {
+        lead: "Happening now",
+        rest: `, ${times(i.count)} since ${clock(i.first_seen)}.`,
+      };
+    return {
+      lead: "Happening as usual",
+      rest: `, ${n >= 24 ? `about ${Math.round(n / 24)} an hour` : `${times(n)} in 24 hours`}.`,
+    };
+  })();
+  return { ...how, rest: `${how.rest} ${reach[i.source]}` };
 }
 
 /**

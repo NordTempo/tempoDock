@@ -183,7 +183,7 @@ decided.
 | [2026-12-17-server-updates-are-not-outages](2026-12-17-server-updates-are-not-outages.md) | A server Dock can't reach is unknown, and one it updates is updating | accepted |
 | [2026-12-18-a-pitr-turn-on-that-fails-early-stays-off](2026-12-18-a-pitr-turn-on-that-fails-early-stays-off.md) | A point-in-time restore turn-on that fails early stays off | accepted |
 | [2026-12-18-a-refused-pitr-turn-changes-nothing](2026-12-18-a-refused-pitr-turn-changes-nothing.md) | A refused point-in-time restore turn changes nothing | accepted |
-| [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
+| [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; superseded in part by [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md); amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) |
 | [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
@@ -210,6 +210,7 @@ decided.
 | [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) | Servers are picked by the memory they use | accepted |
 | [2026-12-25-a-certificate-for-a-home-name](2026-12-25-a-certificate-for-a-home-name.md) | A home name gets its own certificate through DNS | accepted |
 | [2026-12-25-an-old-address-is-said](2026-12-25-an-old-address-is-said.md) | An old address is said, and a redeploy settles it | accepted |
+| [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md) | Errors: happening now, and stopped | accepted |
 | [2026-12-25-names-on-your-own-network](2026-12-25-names-on-your-own-network.md) | A name at a private address is for that network | accepted |
 | [2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md) | A service's Settings is a line per section | accepted |
 

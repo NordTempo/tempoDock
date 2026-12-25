@@ -93,7 +93,7 @@ issues are resolved until their ignore ends (see dock errors ignore):
 	cmd.Flags().StringVarP(&f.service, "service", "s", "", "only this service's errors (in the linked project and environment by default)")
 	cmd.Flags().StringVar(&state, "state", "open", "open, resolved or all")
 	cmd.Flags().IntVar(&limit, "limit", 200, "how many at most (500 at most)")
-	cmd.AddCommand(newErrorShowCmd(g), newErrorResolveCmd(g), newErrorIgnoreCmd(g), newErrorUnignoreCmd(g))
+	cmd.AddCommand(newErrorShowCmd(g), newErrorResolveCmd(g), newErrorReopenCmd(g), newErrorIgnoreCmd(g), newErrorUnignoreCmd(g))
 	return cmd
 }
 
@@ -199,6 +199,32 @@ func newErrorResolveCmd(g *globals) *cobra.Command {
 			}
 			return g.io.Print(i, func() error {
 				g.io.Successf("Resolved: %s", i.Title)
+				return nil
+			})
+		},
+	}
+}
+
+func newErrorReopenCmd(g *globals) *cobra.Command {
+	return &cobra.Command{
+		Use:   "reopen <id>",
+		Short: "Open a resolved or ignored error issue again (deploy)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := errorID(args[0])
+			if err != nil {
+				return err
+			}
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			i, err := send[apitypes.ErrorIssue](cmd.Context(), s, http.MethodDelete, apiPrefix+"/errors/"+itoa(id)+"/resolve", nil)
+			if err != nil {
+				return err
+			}
+			return g.io.Print(i, func() error {
+				g.io.Successf("Reopened: %s", i.Title)
 				return nil
 			})
 		},
