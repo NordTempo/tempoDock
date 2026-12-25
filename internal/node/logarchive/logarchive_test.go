@@ -103,7 +103,8 @@ func TestReadMissingAndBadIDs(t *testing.T) {
 	}
 }
 
-// A member cut short by a crash while appending loses only itself.
+// A member cut short by a crash while appending loses only itself: what
+// was there before it and what is appended after it still read.
 func TestReadDamagedEnd(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "1", "2", node.LogLimits{}, lines(0, 3))
@@ -120,6 +121,10 @@ func TestReadDamagedEnd(t *testing.T) {
 	_ = f.Close()
 	if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2", Tail: 2}); !slices.Equal(got, []string{"line 1", "line 2"}) {
 		t.Fatalf("tail of a damaged archive = %v", got)
+	}
+	write(t, root, "1", "2", node.LogLimits{}, lines(3, 2))
+	if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2"}); !slices.Equal(got, []string{"line 0", "line 1", "line 2", "line 3", "line 4"}) {
+		t.Fatalf("after a later append = %v", got)
 	}
 }
 

@@ -551,8 +551,9 @@ directory of the path before it. A `context.WithTimeout` or a
   subscription, a deploy). App logs are read from Docker while their
   container exists. A removed container's log is streamed once into a
   gzip archive on its server, bounded per service by `[logs]`,
-  and read back line by line; a tail keeps only its N lines in memory
-  (`BenchmarkArchivedLogsTail`). No timer of its own: archiving happens
+  and read back line by line; a tail opens only the archive's last
+  members (`TestReadsOnlyWhatItNeeds`) and keeps only its N lines in
+  memory (`BenchmarkArchivedLogsTail`). No timer of its own: archiving happens
   when a container is removed, pruning on the hourly retention pass.
 - A container log line is cut at 64 KB on a rune boundary and the rest up
   to the next newline dropped, as the node link does for remote lines, so a
