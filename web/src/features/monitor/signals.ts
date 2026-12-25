@@ -17,8 +17,35 @@ export type Served = {
   latency: number[];
 };
 
+/** A point and when it starts, ms. */
+type Timed<P> = { t: number; point: P };
+
+/**
+ * Reads the points' times and puts the oldest first, for `served`. Call it
+ * once for all the stretches you add up: parsing the times is what costs.
+ */
+export const timed = <P extends { time: string }>(points: P[]): Timed<P>[] =>
+  points
+    .map((point) => ({ t: Date.parse(point.time), point }))
+    .sort((a, b) => a.t - b.t);
+
+/** The points (from `timed`) that start in [from, to). */
+function within<P>(points: Timed<P>[], [from, to]: Span) {
+  const firstAt = (t: number) => {
+    let lo = 0;
+    let hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((points[mid]?.t ?? t) < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return points.slice(firstAt(from), firstAt(to));
+}
+
 /** Adds up the traffic points that start in [from, to). */
-export function served(points: TrafficPoint[], [from, to]: Span): Served {
+export function served(points: Timed<TrafficPoint>[], span: Span): Served {
   const sum: Served = {
     requests: 0,
     client: 0,
@@ -27,9 +54,7 @@ export function served(points: TrafficPoint[], [from, to]: Span): Served {
     ms: 0,
     latency: [],
   };
-  for (const p of points) {
-    const t = Date.parse(p.time);
-    if (t < from || t >= to) continue;
+  for (const { point: p } of within(points, span)) {
     sum.requests += p.requests;
     sum.client += p.status_4xx;
     sum.server += p.status_5xx;
@@ -84,8 +109,8 @@ export function trafficSeries(
   now: number,
 ) {
   const points = [
-    ...hours.filter((p) => Date.parse(p.time) < fine),
-    ...minutes.filter((p) => Date.parse(p.time) >= fine),
+    ...timed(hours).filter((p) => p.t < fine),
+    ...timed(minutes).filter((p) => p.t >= fine),
   ];
   const step = (t: number) => (t < fine ? hour : minute);
   return {
@@ -110,9 +135,13 @@ export type Called = Pick<Served, "requests" | "latency"> & {
  * A service's outgoing requests up to `now`, in points of `step` ms: `over`
  * adds up a stretch as trafficSeries' does.
  */
-export const outgoingSeries =
-  (points: OutgoingPoint[], step: number, now: number) =>
-  (span: Span): Called => {
+export function outgoingSeries(
+  points: OutgoingPoint[],
+  step: number,
+  now: number,
+) {
+  const all = timed(points);
+  return (span: Span): Called => {
     const [start, end] = covered(span, now, () => step);
     const sum: Called = {
       requests: 0,
@@ -120,9 +149,7 @@ export const outgoingSeries =
       latency: [],
       minutes: (Math.min(end, now) - start) / minute,
     };
-    for (const p of points) {
-      const t = Date.parse(p.time);
-      if (t < start || t >= end) continue;
+    for (const { point: p } of within(all, [start, end])) {
       sum.requests += p.requests;
       sum.refused += p.refused;
       p.latency?.forEach((n, i) => {
@@ -131,6 +158,7 @@ export const outgoingSeries =
     }
     return sum;
   };
+}
 
 /** Requests a minute; undefined over less than two minutes. */
 export const perMinute = (s: { requests: number; minutes: number }) =>
@@ -215,18 +243,19 @@ export function failingSince(
   releases: Release[],
   now: number,
 ) {
-  const recent = failedShare(served(points, [now - hour, now]));
+  const all = timed(points);
+  const recent = failedShare(served(all, [now - hour, now]));
   if (recent === undefined || recent < FAILING) return;
   const live = wentLive(releases);
   let to = Number.POSITIVE_INFINITY;
   let since: (typeof live)[number] | undefined;
   for (const at of live) {
-    const own = served(points, [at.t, to]);
+    const own = served(all, [at.t, to]);
     if (own.requests < ENOUGH) return;
     const share = failedShare(own) ?? 0;
     if (share < FAILING || own.server < 5) {
       if (!since) return;
-      const after = failedShare(served(points, [since.t, Infinity])) ?? 0;
+      const after = failedShare(served(all, [since.t, Infinity])) ?? 0;
       if (after < 3 * share) return;
       return {
         release: since.release,
