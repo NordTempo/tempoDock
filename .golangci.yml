@@ -1,6 +1,7 @@
 version: "2"
 # Integration tests (//go:build integration) are code too: lint them.
 run:
+  allow-serial-runners: true
   build-tags:
     - integration
 linters:

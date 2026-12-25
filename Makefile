@@ -11,8 +11,8 @@ export GOFLAGS := $(GOFLAGS) -trimpath
 ## Heavy targets on a host several people or agents share: with
 ## DOCK_HEAVY_LOCK set to a lock file path, each recipe line of these
 ## targets and their prerequisites waits for that lock (scripts/check/
-## locked.sh); make check takes it itself. Unset, nothing locks. TMPDIR
-## and GOFLAGS (say -p=2) come from the environment as usual.
+## locked.sh); make check takes it itself, for its Go tests. Unset, nothing
+## locks. TMPDIR and GOFLAGS (say -p=2) come from the environment as usual.
 HEAVY := test test-race test-property test-integration test-analytics test-caddy perf perf-bench perf-artifacts perf-baseline
 ifneq ($(DOCK_HEAVY_LOCK),)
 $(HEAVY): SHELL := $(CURDIR)/scripts/check/locked.sh
