@@ -1,13 +1,18 @@
-# Go for a CI job, with its build, test and module caches on the runner
-# host when it has a cache volume (Zoomies mounts /opt/zoomies-cache in
-# every runner, shared by the host's slots and kept between jobs). Go's
-# caches are safe for several processes at once and trim entries unused
-# for five days. The build cache then holds -race builds too, and passing
-# tests whose inputs didn't change are not run again (go test's cache;
-# make test-integration passes -count=1). Elsewhere (GitHub-hosted
-# runners) setup-go restores its cache from GitHub, a ~460 MB download
-# per job. Only trusted code may see the host cache: ci.yml keeps pull
-# requests from forks off the self-hosted runners.
+# Go for a CI job, with its build and module caches (golangci-lint's too)
+# on the runner host when it has a cache volume (Zoomies mounts
+# /opt/zoomies-cache in every runner, shared by the host's slots and kept
+# between jobs). Go's caches are safe for several processes at once and
+# trim entries unused for five days. Passing tests whose inputs didn't
+# change are not run again there (go test's cache; make test-integration
+# passes -count=1). Only trusted code may see the host cache: ci.yml keeps
+# pull requests from forks off the self-hosted runners.
+#
+# Elsewhere (GitHub-hosted runners) each job has a cache of its own in
+# GitHub's: what lint, -race and the benchmarks compile has little in
+# common. The first job on main each week that passes saves it, and every
+# run restores the newest. They take about 6 of the repository's 10 GB, so
+# pull requests save none. Test results are dropped, so every
+# test runs.
 name: Set up Go
 description: setup-go, with Go's caches on the runner host's cache volume when there is one
 inputs:
@@ -15,7 +20,7 @@ inputs:
     description: the go.mod whose go line picks the version
     default: go.mod
   cache-dependency-path:
-    description: the go.sum keying setup-go's GitHub cache (no host cache only)
+    description: the go.sum files keying the job's GitHub cache (no host cache only)
     default: go.sum
 outputs:
   host-cache:
@@ -40,8 +45,35 @@ runs:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ inputs.go-version-file }}
-        cache: ${{ steps.host.outputs.host-cache != 'true' }}
-        # This file sets the build flags, so it is part of the cache's key.
-        cache-dependency-path: |
-          ${{ inputs.cache-dependency-path }}
-          .github/actions/setup-go/action.yml
+        cache: false
+    - id: cache
+      if: steps.host.outputs.host-cache != 'true'
+      shell: bash
+      run: |
+        {
+          echo "paths<<EOF"
+          go env GOCACHE GOMODCACHE
+          echo "$HOME/.cache/golangci-lint"
+          echo "EOF"
+          echo "prefix=go-$GITHUB_JOB-$RUNNER_OS-$RUNNER_ARCH-"
+          echo "week=$(date -u +%G-%V)"
+        } >> "$GITHUB_OUTPUT"
+    - if: steps.host.outputs.host-cache != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles(inputs.cache-dependency-path) }}-${{ steps.cache.outputs.week }}
+        restore-keys: |
+          ${{ steps.cache.outputs.prefix }}${{ hashFiles(inputs.cache-dependency-path) }}-
+          ${{ steps.cache.outputs.prefix }}
+    - if: steps.host.outputs.host-cache != 'true' && github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.prefix }}${{ hashFiles(inputs.cache-dependency-path) }}-${{ steps.cache.outputs.week }}
+        restore-keys: |
+          ${{ steps.cache.outputs.prefix }}${{ hashFiles(inputs.cache-dependency-path) }}-
+          ${{ steps.cache.outputs.prefix }}
+    - if: steps.host.outputs.host-cache != 'true'
+      shell: bash
+      run: go clean -testcache
