@@ -283,11 +283,20 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         invalidatePreviews(queryClient, ref);
         return;
       }
+      const overview = queryClient.getQueryData<ProjectOverview>(
+        keys.overview(ref.project),
+      );
+      const before =
+        overview &&
+        findService(overview, ref)?.domains.find(
+          (d) => d.hostname === domain.hostname,
+        );
       patchService(queryClient, ref, (s) => {
         const rest = s.domains.filter((d) => d.hostname !== domain.hostname);
         return { ...s, domains: removed ? rest : [...rest, domain] };
       });
-      rereadAddresses(queryClient, ref.project);
+      if (removed || before?.status !== domain.status)
+        rereadAddresses(queryClient, ref.project);
       invalidatePreviews(queryClient, ref);
       return;
     }

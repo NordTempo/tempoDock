@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
 )
 
 func (h *harness) uses(service string) []apitypes.AddressUse {
@@ -70,7 +71,7 @@ func TestAddressUsesAfterADomainChange(t *testing.T) {
 	h.deploy(web, "web:1")
 
 	use := func(service, key string) apitypes.AddressUse {
-		return apitypes.AddressUse{Service: service, Variable: key, Of: "app", Address: "old.example.com"}
+		return apitypes.AddressUse{Service: service, Variable: key, Of: "app", Address: "old.example.com", Current: true}
 	}
 	auth, links, url := use("app", "AUTH_URL"), use("app", "LINKS"), use("web", "APP_URL")
 	h.wantUses("app", auth, links)
@@ -79,7 +80,7 @@ func TestAddressUsesAfterADomainChange(t *testing.T) {
 
 	remove("old.example.com")
 	for _, u := range []*apitypes.AddressUse{&auth, &links, &url} {
-		u.Address, u.Stale, u.Running = "", true, "old.example.com"
+		u.Address, u.Current, u.Stale, u.Running = "", false, true, "old.example.com"
 	}
 	h.wantUses("app", auth, links)
 	if _, err := h.c.Redeploy(h.ctx, testSystem, app); CodeOf(err) != apitypes.CodeValidation {
@@ -94,11 +95,26 @@ func TestAddressUsesAfterADomainChange(t *testing.T) {
 	if rel := redeploy(app); rel.Status != apitypes.ReleaseActive || rel.ImageRef != "app:1" || rel.Source != apitypes.SourceConfig {
 		t.Fatalf("redeployed %+v", rel)
 	}
-	auth.Stale, auth.Running, links.Stale, links.Running = false, "", false, ""
+	for _, u := range []*apitypes.AddressUse{&auth, &links} {
+		u.Current, u.Stale, u.Running = true, false, ""
+	}
 	h.wantUses("app", auth, links)
 	url.Running = "" // app's release no longer tells the old address
 	h.wantUses("web", url)
 	redeploy(web)
-	url.Stale = false
+	url.Current, url.Stale = true, false
 	h.wantUses("web", url)
+
+	// The address stays when a check of a domain that worked fails, and a
+	// value that won't open hides only its own use.
+	h.rt.SetDomainCheck(func(string) node.DomainCheck { return node.DomainCheck{Error: "timeout"} })
+	domain("newer.example.com")
+	if d, err := h.c.CheckDomainNow(h.ctx, testSystem, app, "new.example.com"); err != nil || d.Status != apitypes.DomainWaitingForDNS {
+		t.Fatalf("a failed check: %+v, %v", d, err)
+	}
+	h.wantUses("web", url)
+	if _, err := h.store.DB.ExecContext(h.ctx, `UPDATE variables SET value = 'broken' WHERE key = 'AUTH_URL'`); err != nil {
+		t.Fatal(err)
+	}
+	h.wantUses("app", links)
 }

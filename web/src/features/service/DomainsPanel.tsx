@@ -95,6 +95,7 @@ export function DomainsPanel({
       domainNeedsAttention(d) ||
       d.verification ||
       d.status === "added" ||
+      d.status === "issuing_certificate" ||
       old.some((o) => o.address === d.hostname),
   );
 

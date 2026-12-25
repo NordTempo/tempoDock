@@ -169,8 +169,10 @@ type AddressUse struct {
 	// Address is what the next deploy gets. Empty when Of has no domain
 	// left: that deploy fails until it has one, or the variable changes.
 	Address string `json:"address,omitempty" example:"shop.example.com"`
-	// Stale says Service still runs with another address than that, which
-	// is Running where Dock knows it.
+	// Current says Service runs with that address, and Stale that it still
+	// runs with another, which is Running where Dock knows it. Neither while
+	// it doesn't run or deploys, or when Dock can't tell.
+	Current bool   `json:"current"`
 	Stale   bool   `json:"stale"`
 	Running string `json:"running,omitempty" example:"shop-boards-k7m2q9x.apps.example.com"`
 }

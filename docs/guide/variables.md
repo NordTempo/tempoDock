@@ -97,7 +97,7 @@ Set by the platform on every release. They win over your variables, and the
 | `DOCK_ENVIRONMENT` | Environment name |
 | `DOCK_SERVICE` | Service name |
 | `DOCK_PRIVATE_DOMAIN` | Hostname on the private network (the service name) |
-| `DOCK_PUBLIC_DOMAIN` | The service's domain, if it has one: the first of your own that works, else the first added. Never one that redirects |
+| `DOCK_PUBLIC_DOMAIN` | The service's domain, if it has one: the first of your own that has worked, else the first added. Never one that redirects |
 
 ### When the domain changes
 

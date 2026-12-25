@@ -512,6 +512,7 @@ type Domain struct {
 	CreatedAt    time.Time
 	VerifyToken  string
 	VerifiedAt   *time.Time
+	Worked       bool
 }
 
 type DomainPath struct {

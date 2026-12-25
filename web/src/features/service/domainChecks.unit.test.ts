@@ -28,6 +28,7 @@ const use = (more: Partial<AddressUse>): AddressUse => ({
   variable: "AUTH_URL",
   of: "app",
   address: "app.example.com",
+  current: false,
   stale: true,
   running: "old.example.com",
   ...more,
@@ -64,6 +65,13 @@ test("each status says what is done and what is next", () => {
   );
 });
 
+test("a tunnel's certificate isn't Dock's to get", () => {
+  const value = "1234.cfargotunnel.com";
+  const cname = { type: "CNAME" as const, name: record.name, value };
+  const d = domain({ status: "waiting_for_dns", dns_records: [cname] });
+  assert.equal(domainChecks(d).certificate, undefined);
+});
+
 test("an error is the certificate's, or DNS's while a record is wrong", () => {
   const failed = (resolved_ips: string[]) =>
     domainChecks(domain({ status: "error", resolved_ips }));
@@ -97,9 +105,20 @@ test("old addresses go together by service, and only stale ones count", () => {
 test("a domain of your own takes over from a generated one", () => {
   const generated = domain({ hostname: "app-x.example.net", generated: true });
   const own = domain({ status: "waiting_for_dns" });
-  const uses = [use({ address: generated.hostname, stale: false })];
+  const uses = [
+    use({ address: generated.hostname, current: true, stale: false }),
+    use({ service: "new", address: generated.hostname, stale: false }),
+  ];
   const services = [service("app", uses, [generated, own])];
   const users = (d: Domain) => addressUsers(services, { service: "app" }, d);
-  assert.deepEqual(users(own), { now: [], later: ["app"] });
-  assert.deepEqual(users(generated), { now: ["app"], later: [] });
+  assert.deepEqual(users(own), {
+    now: [],
+    next: [],
+    later: ["app", "new"],
+  });
+  assert.deepEqual(users(generated), {
+    now: ["app"],
+    next: ["new"],
+    later: [],
+  });
 });

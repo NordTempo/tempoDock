@@ -73,11 +73,9 @@ export function DomainChecklist({
       <ul className="grid grid-cols-[14px_fit-content(160px)_minmax(0,1fr)_auto] gap-x-2.5 gap-y-1.5 @max-[560px]:grid-cols-[14px_minmax(0,1fr)]">
         {proof && d.verification && (
           <Line check={proof} name="TXT record" action={again}>
-            {proof === "failed" && d.status_reason ? (
-              <Sentence>{d.status_reason}</Sentence>
-            ) : (
-              "Proves the name is yours. Create it:"
-            )}
+            <Sentence>
+              {d.status_reason || "Proves the name is yours. Create it:"}
+            </Sentence>
             <span className="mt-1 grid gap-1">
               <Value text={d.verification.name} label="Copy name" />
               <Value text={d.verification.value} label="Copy value" />
@@ -158,6 +156,11 @@ export function DomainChecklist({
         {users.now.map((name) => (
           <Line key={name} check="done" name={name}>
             <span className="text-mut">Runs with this address</span>
+          </Line>
+        ))}
+        {users.next.map((name) => (
+          <Line key={name} check="later" name={name}>
+            <span className="text-mut">Gets this address when it deploys</span>
           </Line>
         ))}
         {users.later.map((name) => (

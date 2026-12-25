@@ -31,7 +31,10 @@ export function domainChecks(d: Domain): {
   const failed = d.status === "error";
   const proof = d.verification && (failed ? "failed" : "todo");
   const dns = proof ? "todo" : dnsCheck(d);
-  const none = d.url.startsWith("http:") || d.dns?.provider === "cloudflare";
+  const none =
+    d.url.startsWith("http:") ||
+    d.dns?.provider === "cloudflare" ||
+    d.dns_records?.some((r) => r.value.endsWith(".cfargotunnel.com"));
   return { proof, dns, certificate: none ? undefined : certificate() };
 
   function certificate(): Check {
@@ -114,9 +117,10 @@ export function oldAddresses(
 }
 
 /**
- * The services whose variables get a domain's hostname or, for one of
- * your own that doesn't work yet, will once it does: it takes over from a
- * generated one.
+ * The services whose variables get a domain's hostname: those that run
+ * with it `now`, those that will with their `next` deploy (or the one
+ * under way), and for one of your own that doesn't work yet, those that
+ * can `later`, once it does and takes over from a generated one.
  */
 export function addressUsers(
   services: readonly ServiceView[],
@@ -141,8 +145,10 @@ export function addressUsers(
     );
   };
   const names = (of: AddressUse[]) => [...new Set(of.map((u) => u.service))];
+  const its = uses.filter((u) => u.address === d.hostname && !u.stale);
   return {
-    now: names(uses.filter((u) => u.address === d.hostname && !u.stale)),
+    now: names(its.filter((u) => u.current)),
+    next: names(its.filter((u) => !u.current)),
     later: names(uses.filter(takesOver)),
   };
 }

@@ -5,6 +5,7 @@ package publicdomain
 import (
 	"cmp"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -17,14 +18,14 @@ import (
 const Key = "DOCK_PUBLIC_DOMAIN"
 
 // Pick chooses each service's address, by service ID, among its domains
-// that don't redirect: the first of its own that works, or else the first
-// added. A wildcard is the last choice.
+// that don't redirect: the first of its own that has worked, or else the
+// first added. A wildcard is the last choice.
 func Pick(domains []store.Domain) map[int64]string {
 	rank := func(d store.Domain) int {
 		switch {
 		case strings.HasPrefix(d.Hostname, "*."):
 			return 2
-		case d.Generated || d.VerifiedAt == nil || d.Status != string(apitypes.DomainActive):
+		case d.Generated || d.VerifiedAt == nil || !d.Worked:
 			return 1
 		}
 		return 0
@@ -49,69 +50,105 @@ type Service struct {
 	// Variables are its live ones, the shared ones it gets among them,
 	// before references are filled in.
 	Variables map[string]string
-	// Running opens the environment its active release runs with; nil
-	// without one.
-	Running func() (map[string]string, error)
-	// Settled says the running release is what counts: the service is
-	// neither stopped nor deploying. Only then can it have an old address.
-	Settled bool
+	// Running opens the environment its active release runs with, nil when
+	// it can't be read; nil itself without a release that counts, as while
+	// the service is stopped or deploys.
+	Running func() map[string]string
 }
 
 // Uses lists, by service, the variables that get a service's address,
 // directly or through other variables, and whether the running release
-// still has another. shared are the environment's shared variables. It
-// names variables and hostnames Dock gave out, and never tells a value.
-func Uses(services map[string]Service, shared map[string]string) (map[string][]apitypes.AddressUse, error) {
+// has it, has another, or can't tell: a value the variable's text can't
+// have given isn't an old address. shared are the environment's shared
+// variables. It names variables and hostnames Dock gave out, and never
+// tells a value.
+func Uses(services map[string]Service, shared map[string]string) map[string][]apitypes.AddressUse {
 	r := reader{services, shared}
 	envs := map[string]map[string]string{}
-	runs := func(name string) (env map[string]string, err error) {
+	runs := func(name string) map[string]string {
 		env, ok := envs[name]
 		if open := services[name].Running; !ok && open != nil {
-			if env, err = open(); err == nil {
-				envs[name] = env
-			}
+			env = open()
+			envs[name] = env
 		}
-		return env, err
+		return env
 	}
 	out := map[string][]apitypes.AddressUse{}
 	for name, s := range services {
 		for _, key := range slices.Sorted(maps.Keys(s.Variables)) {
 			for _, of := range r.addresses(name, key, map[string]bool{}) {
 				use := apitypes.AddressUse{Service: name, Variable: key, Of: of, Address: services[of].Address}
-				if s.Settled {
-					env, err := runs(name)
-					if err != nil {
-						return nil, err
-					}
-					ofs, err := runs(of)
-					if err != nil {
-						return nil, err
-					}
-					if value, ok := env[key]; ok {
-						use.Stale, use.Running = stale(value, use.Address, ofs[Key])
+				if value, ok := runs(name)[key]; ok {
+					was := r.hostname(name, key, of, value, use.Address)
+					use.Current = was != "" && was == use.Address
+					use.Stale = was != "" && !use.Current
+					if use.Stale && was == runs(of)[Key] {
+						use.Running = was
 					}
 				}
 				out[name] = append(out[name], use)
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
-func stale(value, address, old string) (stale bool, running string) {
-	rest := value
-	if !strings.Contains(old, address) {
-		rest = strings.ReplaceAll(value, address, "")
+const anyHostname = `((?:[a-z0-9_*-]+\.)+[a-z0-9-]+)`
+
+func (r reader) hostname(scope, key, of, value, address string) string {
+	match := func(host string) []string {
+		text, _ := r.pattern(scope, key, of, host, map[string]bool{})
+		re, err := regexp.Compile("(?s)^" + text + "$")
+		if err != nil {
+			return nil
+		}
+		return re.FindStringSubmatch(value)
 	}
-	if old != "" && old != address && strings.Contains(rest, old) {
-		return true, old
+	if address != "" && match(regexp.QuoteMeta(address)) != nil {
+		return address
 	}
-	return address == "" || !strings.Contains(value, address), ""
+	if m := match(anyHostname); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func (r reader) pattern(scope, key, of, host string, read map[string]bool) (text string, has bool) {
+	read[scope+"."+key] = true
+	value := r.value(scope, key)
+	var b strings.Builder
+	end := 0
+	for _, m := range links.Reference.FindAllStringSubmatchIndex(value, -1) {
+		b.WriteString(regexp.QuoteMeta(value[end:m[0]]))
+		end = m[1]
+		switch from, k := value[m[2]:m[3]], value[m[4]:m[5]]; {
+		case k == Key && from == of:
+			b.WriteString(host)
+			has = true
+			continue
+		case k != Key && !read[from+"."+k]:
+			if inner, ok := r.pattern(from, k, of, host, read); ok {
+				b.WriteString(inner)
+				has = true
+				continue
+			}
+		}
+		b.WriteString(".*")
+	}
+	b.WriteString(regexp.QuoteMeta(value[end:]))
+	return b.String(), has
 }
 
 type reader struct {
 	services map[string]Service
 	shared   map[string]string
+}
+
+func (r reader) value(scope, key string) string {
+	if scope == links.Shared {
+		return r.shared[key]
+	}
+	return r.services[scope].Variables[key]
 }
 
 func (r reader) addresses(scope, key string, read map[string]bool) []string {
@@ -120,12 +157,8 @@ func (r reader) addresses(scope, key string, read map[string]bool) []string {
 		return nil
 	}
 	read[id] = true
-	vars := r.services[scope].Variables
-	if scope == links.Shared {
-		vars = r.shared
-	}
 	var out []string
-	for _, m := range links.Reference.FindAllStringSubmatch(vars[key], -1) {
+	for _, m := range links.Reference.FindAllStringSubmatch(r.value(scope, key), -1) {
 		found := []string{m[1]}
 		if m[2] != Key {
 			found = r.addresses(m[1], m[2], read)

@@ -141,10 +141,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		if err != nil {
 			return out, err
 		}
-		uses, err := c.addressUses(svcsByEnv[e.ID], vars, domains, releases)
-		if err != nil {
-			return out, err
-		}
+		uses := c.addressUses(svcsByEnv[e.ID], vars, domains, releases)
 		env := c.toEnvironment(a, p, e, srv)
 		env.Preview = prs[e.ID]
 		if to, ok := movingTo[e.ID]; ok {
@@ -206,16 +203,14 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 
 // addressUses lists, by service ID, the variables of an environment's
 // services that get a service's address (publicdomain.Uses). Databases
-// from a template are left out: they use none.
-func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains []store.Domain, releases map[int64]releaseHeads) (map[int64][]apitypes.AddressUse, error) {
+// from a template are left out: they use none. A value or release that
+// doesn't open is passed over, as this is only a hint.
+func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains []store.Domain, releases map[int64]releaseHeads) map[int64][]apitypes.AddressUse {
 	shared, own := map[string]string{}, map[int64]map[string]string{}
 	used := false
 	for _, v := range vars {
 		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
-		if err != nil {
-			return nil, err
-		}
-		if value == nil {
+		if err != nil || value == nil {
 			continue
 		}
 		used = used || strings.Contains(*value, "."+publicdomain.Key)
@@ -229,7 +224,7 @@ func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains 
 		own[*v.ServiceID][v.Key] = *value
 	}
 	if !used {
-		return nil, nil
+		return nil
 	}
 	public := publicdomain.Pick(domains)
 	services := map[string]publicdomain.Service{}
@@ -238,24 +233,27 @@ func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains 
 			continue
 		}
 		rh := releases[s.ID]
-		ps := publicdomain.Service{Address: public[s.ID], Variables: maps.Clone(shared), Settled: s.StoppedAt == nil && rh.deploying == nil}
+		ps := publicdomain.Service{Address: public[s.ID], Variables: maps.Clone(shared)}
 		maps.Copy(ps.Variables, own[s.ID])
-		if rh.active != nil {
-			ps.Running = func() (map[string]string, error) {
+		if rh.active != nil && rh.deploying == nil && s.StoppedAt == nil {
+			ps.Running = func() map[string]string {
 				cfg, err := c.openConfig(*rh.active)
-				return cfg.Env, err
+				if err != nil {
+					return nil
+				}
+				return cfg.Env
 			}
 		}
 		services[s.Name] = ps
 	}
-	uses, err := publicdomain.Uses(services, shared)
+	uses := publicdomain.Uses(services, shared)
 	out := map[int64][]apitypes.AddressUse{}
 	for _, s := range svcs {
 		if s.ArchivedAt == nil {
 			out[s.ID] = uses[s.Name]
 		}
 	}
-	return out, err
+	return out
 }
 
 type releaseHeads struct {

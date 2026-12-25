@@ -8642,6 +8642,7 @@ export interface components {
         AddressUse: {
             /** @example shop.example.com */
             address?: string;
+            current: boolean;
             of: string;
             /** @example shop-boards-k7m2q9x.apps.example.com */
             running?: string;

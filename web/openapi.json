@@ -768,6 +768,9 @@
             ],
             "type": "string"
           },
+          "current": {
+            "type": "boolean"
+          },
           "of": {
             "type": "string"
           },
@@ -794,6 +797,7 @@
           "service",
           "variable",
           "of",
+          "current",
           "stale"
         ],
         "type": "object"

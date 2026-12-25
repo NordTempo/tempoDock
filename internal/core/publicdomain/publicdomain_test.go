@@ -1,19 +1,21 @@
 package publicdomain
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 func TestPickIsYourOwnOnceItWorks(t *testing.T) {
 	verified := time.Now()
-	generated := store.Domain{ID: 1, ServiceID: 1, Hostname: "app-x.apps.example.com", Generated: true, Status: "active", VerifiedAt: &verified}
-	waiting := store.Domain{ID: 2, ServiceID: 1, Hostname: "app.example.com", Status: "waiting_for_dns", VerifiedAt: &verified}
+	generated := store.Domain{ID: 1, ServiceID: 1, Hostname: "app-x.apps.example.com", Generated: true, Worked: true, VerifiedAt: &verified}
+	waiting := store.Domain{ID: 2, ServiceID: 1, Hostname: "app.example.com", VerifiedAt: &verified}
 	working := waiting
-	working.Status = "active"
-	redirect := store.Domain{ID: 3, ServiceID: 1, Hostname: "www.example.com", Status: "active", VerifiedAt: &verified, RedirectTo: "app.example.com"}
+	working.Worked = true
+	redirect := store.Domain{ID: 3, ServiceID: 1, Hostname: "www.example.com", Worked: true, VerifiedAt: &verified, RedirectTo: "app.example.com"}
 	second := working
 	second.ID, second.Hostname = 4, "second.example.com"
 	wildcard := working
@@ -38,21 +40,50 @@ func TestPickIsYourOwnOnceItWorks(t *testing.T) {
 	}
 }
 
-func TestStale(t *testing.T) {
+// What the running release has is read through the variable's own text:
+// the hostname in the address's place, and nothing when the text can't
+// have given that value.
+func TestUses(t *testing.T) {
+	const plain = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
 	for _, tc := range []struct {
-		value, address, old string
-		stale               bool
-		running             string
+		name, variable, value, address, had string
+		current, stale                      bool
+		running                             string
 	}{
-		{"https://app.example.com", "app.example.com", "app.example.com", false, ""},
-		{"https://old.example.com", "app.example.com", "old.example.com", true, "old.example.com"},
-		{"https://my-app.example.com", "app.example.com", "my-app.example.com", true, "my-app.example.com"},
-		{"https://my-app.example.com", "my-app.example.com", "app.example.com", false, ""},
-		{"s3cret", "app.example.com", "old.example.com", true, ""},
-		{"https://old.example.com", "", "old.example.com", true, "old.example.com"},
+		{"the same", plain, "https://app.example.com", "app.example.com", "app.example.com", true, false, ""},
+		{"an old one", plain, "https://old.example.com", "app.example.com", "old.example.com", false, true, "old.example.com"},
+		{"an old one no one else has", plain, "https://old.example.com", "app.example.com", "app.example.com", false, true, ""},
+		{"www left behind", plain, "https://www.example.com", "example.com", "example.com", false, true, ""},
+		{"a name before it", "https://api.${{app.DOCK_PUBLIC_DOMAIN}}/v1", "https://api.example.com/v1", "example.com", "example.com", true, false, ""},
+		{"through a shared one", "${{shared.URL}}/x?k=${{app.SECRET}}", "https://old.example.com/x?k=s3cret", "example.com", "old.example.com", false, true, "old.example.com"},
+		{"no domain left", plain, "https://old.example.com", "", "old.example.com", false, true, "old.example.com"},
+		{"never an address", plain, "http://localhost:3000", "app.example.com", "app.example.com", false, false, ""},
+		{"a secret", "${{app.DOCK_PUBLIC_DOMAIN}}", "s3cret", "app.example.com", "app.example.com", false, false, ""},
 	} {
-		if old, running := stale(tc.value, tc.address, tc.old); old != tc.stale || running != tc.running {
-			t.Errorf("stale(%q, %q, %q) = %v, %q", tc.value, tc.address, tc.old, old, running)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			shared := map[string]string{"URL": plain}
+			got := Uses(map[string]Service{
+				"app": {Address: tc.address, Variables: map[string]string{"SECRET": "s3cret"}, Running: func() map[string]string { return map[string]string{Key: tc.had} }},
+				"web": {Variables: map[string]string{"APP_URL": tc.variable}, Running: func() map[string]string { return map[string]string{"APP_URL": tc.value} }},
+			}, shared)["web"]
+			want := apitypes.AddressUse{Service: "web", Variable: "APP_URL", Of: "app", Address: tc.address, Current: tc.current, Stale: tc.stale, Running: tc.running}
+			if len(got) != 1 || got[0] != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// A variable is read once however often others use it, so references that
+// multiply can't make a page slow, and ones in a circle end.
+func TestUsesOfManyReferences(t *testing.T) {
+	vars := map[string]string{"A0": "${{app.DOCK_PUBLIC_DOMAIN}}${{app.A40}}"}
+	for i := range 40 {
+		ref := fmt.Sprintf("${{app.A%d}}", i)
+		vars[fmt.Sprintf("A%d", i+1)] = ref + ref
+	}
+	got := Uses(map[string]Service{"app": {Address: "example.com", Variables: vars, Running: func() map[string]string { return vars }}}, nil)
+	if len(got["app"]) != 41 {
+		t.Errorf("%d uses, want 41", len(got["app"]))
 	}
 }
