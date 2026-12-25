@@ -3,12 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"math"
+	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -26,10 +29,7 @@ type dataFixture struct {
 func newDataFixture(t *testing.T) dataFixture {
 	t.Helper()
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "p.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openMigrated(t, filepath.Join(t.TempDir(), "p.db"))
 	t.Cleanup(func() { _ = s.Close() })
 	srv, err := s.CreateServer(ctx, CreateServerParams{Name: "local", Local: true})
 	if err != nil {
@@ -53,33 +53,117 @@ func newDataFixture(t *testing.T) dataFixture {
 // from before it.
 func openBefore(t *testing.T, suffix string, rows ...string) string {
 	t.Helper()
+	images, err := beforeEach()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(images, func(m beforeMigration) bool { return strings.HasSuffix(m.name, suffix) })
+	if i < 0 {
+		t.Fatalf("no migration %s", suffix)
+	}
 	path := filepath.Join(t.TempDir(), "old.db")
+	if err := os.WriteFile(path, images[i].db, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	names, _ := fs.Glob(migrations, "migrations/*.sql")
-	sort.Strings(names)
-	version := 0
-	for _, name := range names {
-		if strings.HasSuffix(name, suffix) {
-			break
-		}
-		body, _ := migrations.ReadFile(name)
-		if _, err := db.Exec(string(body)); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		num, _, _ := strings.Cut(strings.TrimPrefix(name, "migrations/"), "_")
-		version, _ = strconv.Atoi(num)
-	}
-	for _, stmt := range append(rows, "PRAGMA user_version = "+strconv.Itoa(version)) {
+	for _, stmt := range rows {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return path
 }
+
+// beforeMigration is a database as it was before the migration name.
+type beforeMigration struct {
+	name string
+	db   []byte
+}
+
+// beforeEach applies every migration once per test binary and returns the
+// database from before each, in order.
+var beforeEach = sync.OnceValues(func() ([]beforeMigration, error) {
+	dir, err := os.MkdirTemp("", "store-before-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "p.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	if _, err := db.Exec("PRAGMA user_version = 0"); err != nil {
+		return nil, err
+	}
+	var images []beforeMigration
+	for _, name := range names {
+		image, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, beforeMigration{name, image})
+		body, err := migrations.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		num, _, _ := strings.Cut(strings.TrimPrefix(name, "migrations/"), "_")
+		version, err := strconv.Atoi(num)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(string(body) + "\n;PRAGMA user_version = " + strconv.Itoa(version)); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return images, nil
+})
+
+// openMigrated opens a new database with every migration applied, as Open
+// does but from a copy made once per test binary. The package's own tests
+// can't use storetest, which imports it.
+func openMigrated(t *testing.T, path string) *Store {
+	t.Helper()
+	image, err := migratedImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, image, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+var migratedImage = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "store-migrated-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "p.db")
+	s, err := Open(context.Background(), path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
 
 // A pending changeset is decided once; expired ones can't be decided and
 // the sweep marks them.
