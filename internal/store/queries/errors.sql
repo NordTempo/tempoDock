@@ -167,13 +167,15 @@ GROUP BY issue_id;
 SELECT hour, count FROM error_counts WHERE issue_id = +? AND hour >= +? ORDER BY hour;
 
 -- name: ResolveErrorIssue :execrows
-UPDATE error_issues SET resolved_at = ?, resolved_by = ?, regressed_at = NULL
+-- It keeps when it regressed, for UndoErrorIssue.
+UPDATE error_issues SET resolved_at = ?, resolved_by = ?
 WHERE id = +? AND resolved_at IS NULL;
 
 -- name: IgnoreErrorIssue :execrows
 -- Ignoring resolves the issue too, so every open list leaves it out.
--- Ignoring an ignored issue changes how long.
-UPDATE error_issues SET ignored_at = sqlc.arg(at), ignored_by = sqlc.arg(by), regressed_at = NULL,
+-- Ignoring an ignored issue changes how long. It keeps when it regressed,
+-- for UndoErrorIssue.
+UPDATE error_issues SET ignored_at = sqlc.arg(at), ignored_by = sqlc.arg(by),
                         ignored_until = sqlc.arg(until), ignored_until_count = sqlc.arg(until_count),
                         ignored_until_spike = sqlc.arg(until_spike),
                         resolved_by = CASE WHEN resolved_at IS NULL THEN sqlc.arg(by) ELSE resolved_by END,
@@ -189,8 +191,14 @@ WHERE id = +? AND ignored_at IS NOT NULL;
 -- name: ReopenErrorIssue :exec
 -- An ignored issue whose time, count or spike came: open again.
 UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
-                        resolved_at = NULL, resolved_by = ''
+                        resolved_at = NULL, resolved_by = '', regressed_at = NULL
 WHERE id = +?;
+
+-- name: UndoErrorIssue :execrows
+-- A person takes back a resolve or an ignore: open again, as it was.
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
+                        resolved_at = NULL, resolved_by = ''
+WHERE id = +? AND resolved_at IS NOT NULL;
 
 -- name: AutoResolveErrorIssues :execrows
 -- Open issues without an occurrence since cutoff resolve by themselves.

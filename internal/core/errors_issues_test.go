@@ -232,8 +232,37 @@ func TestErrorIgnore(t *testing.T) {
 	if back := h.errorsFor(ErrorFilter{}, 1).Issues[0]; back.State != apitypes.ErrorRegressed {
 		t.Fatalf("seen after unignoring = %+v", back)
 	}
-	for _, action := range []string{"error.ignore", "error.unignore"} {
-		if events, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: action, Limit: 5}); err != nil || len(events) != 1 {
+
+	// Reopening undoes a resolve and an ignore: it is back, as before.
+	was, err := h.c.GetError(h.ctx, dev, issue.ID)
+	if err != nil || was.RegressedAt == nil {
+		t.Fatalf("before = %+v, %v", was.ErrorIssue, err)
+	}
+	for name, done := range map[string]func() error{
+		"resolve": func() error { _, err := h.c.ResolveError(h.ctx, dev, issue.ID); return err },
+		"ignore": func() error {
+			_, err := h.c.IgnoreError(h.ctx, dev, issue.ID, apitypes.IgnoreErrorRequest{Spike: true})
+			return err
+		},
+	} {
+		if err := done(); err != nil {
+			t.Fatal(err)
+		}
+		if closed, _ := h.c.GetError(h.ctx, dev, issue.ID); closed.RegressedAt != nil {
+			t.Fatalf("regressed while closed by %s: %+v", name, closed.ErrorIssue)
+		}
+		got, err := h.c.ReopenError(h.ctx, dev, issue.ID)
+		if err != nil || got.ResolvedAt != nil || got.IgnoredAt != nil || got.IgnoredUntilSpike ||
+			got.State != apitypes.ErrorRegressed || got.RegressedAt == nil || !got.RegressedAt.Equal(*was.RegressedAt) {
+			t.Fatalf("reopened after %s = %+v, %v", name, got, err)
+		}
+	}
+	reader := h.in(h.member("reader@x", map[string]apitypes.Scope{"test": apitypes.ScopeRead}), "test")
+	if _, err := h.c.ReopenError(h.ctx, reader, issue.ID); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("a reader reopening: %v", err)
+	}
+	for action, n := range map[string]int{"error.unignore": 1, "error.resolve": 1, "error.ignore": 2, "error.reopen": 2} {
+		if events, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: action, Limit: 5}); err != nil || len(events) != n {
 			t.Fatalf("audit %s = %+v, %v", action, events, err)
 		}
 	}

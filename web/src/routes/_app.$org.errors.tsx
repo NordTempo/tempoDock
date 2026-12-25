@@ -1,11 +1,11 @@
 import { createFileRoute, retainSearchParams } from "@tanstack/react-router";
-import { ChangesView, useChanges } from "../features/errors/ChangesView";
 import { type ErrorFilter, errorsQuery } from "../features/errors/data";
 import { ErrorsPicker } from "../features/errors/ErrorsView";
+import { OrgErrors, useOpenErrors } from "../features/errors/OrgErrors";
 import { Page, PageBar } from "../ui/kit";
 
-// The org's errors (ADR 2026-12-18-errors-page-shows-what-changed): what
-// changed since you last looked, next to the releases that went live.
+// The org's errors (ADR 2026-12-25-errors-now-and-stopped): what is
+// happening now, and what stopped.
 const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 export const Route = createFileRoute("/_app/$org/errors")({
@@ -13,7 +13,6 @@ export const Route = createFileRoute("/_app/$org/errors")({
     project: text(s.project),
     environment: text(s.environment),
     service: text(s.service),
-    all: s.all === true || s.all === 1 || undefined,
   }),
   search: { middlewares: [retainSearchParams(["project"])] },
   loaderDeps: ({ search }) => search,
@@ -27,7 +26,7 @@ export const Route = createFileRoute("/_app/$org/errors")({
 function Errors() {
   const filter = Route.useSearch();
   const navigate = Route.useNavigate();
-  const changes = useChanges(filter);
+  const errors = useOpenErrors(filter);
   const onFilter = (next: ErrorFilter) =>
     navigate({ search: next, replace: true });
   return (
@@ -35,9 +34,9 @@ function Errors() {
       <PageBar
         title="Errors"
         actions={
-          changes && (
+          errors.data && (
             <ErrorsPicker
-              facets={changes.list.facets ?? []}
+              facets={errors.data.facets ?? []}
               filter={filter}
               onFilter={onFilter}
             />
@@ -45,8 +44,8 @@ function Errors() {
         }
       />
       <Page>
-        {changes && (
-          <ChangesView changes={changes} filter={filter} onFilter={onFilter} />
+        {errors.data && (
+          <OrgErrors errors={errors} filter={filter} onFilter={onFilter} />
         )}
       </Page>
     </>

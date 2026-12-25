@@ -313,7 +313,7 @@ func (q *Queries) GetErrorTarget(ctx context.Context, id int64) (GetErrorTargetR
 }
 
 const ignoreErrorIssue = `-- name: IgnoreErrorIssue :execrows
-UPDATE error_issues SET ignored_at = ?1, ignored_by = ?2, regressed_at = NULL,
+UPDATE error_issues SET ignored_at = ?1, ignored_by = ?2,
                         ignored_until = ?3, ignored_until_count = ?4,
                         ignored_until_spike = ?5,
                         resolved_by = CASE WHEN resolved_at IS NULL THEN ?2 ELSE resolved_by END,
@@ -332,7 +332,8 @@ type IgnoreErrorIssueParams struct {
 }
 
 // Ignoring resolves the issue too, so every open list leaves it out.
-// Ignoring an ignored issue changes how long.
+// Ignoring an ignored issue changes how long. It keeps when it regressed,
+// for UndoErrorIssue.
 func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssueParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, ignoreErrorIssue,
 		arg.At,
@@ -1188,7 +1189,7 @@ func (q *Queries) PruneErrorIssues(ctx context.Context, arg PruneErrorIssuesPara
 
 const reopenErrorIssue = `-- name: ReopenErrorIssue :exec
 UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
-                        resolved_at = NULL, resolved_by = ''
+                        resolved_at = NULL, resolved_by = '', regressed_at = NULL
 WHERE id = +?
 `
 
@@ -1199,7 +1200,7 @@ func (q *Queries) ReopenErrorIssue(ctx context.Context, id int64) error {
 }
 
 const resolveErrorIssue = `-- name: ResolveErrorIssue :execrows
-UPDATE error_issues SET resolved_at = ?, resolved_by = ?, regressed_at = NULL
+UPDATE error_issues SET resolved_at = ?, resolved_by = ?
 WHERE id = +? AND resolved_at IS NULL
 `
 
@@ -1209,6 +1210,7 @@ type ResolveErrorIssueParams struct {
 	ID         int64
 }
 
+// It keeps when it regressed, for UndoErrorIssue.
 func (q *Queries) ResolveErrorIssue(ctx context.Context, arg ResolveErrorIssueParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resolveErrorIssue, arg.ResolvedAt, arg.ResolvedBy, arg.ID)
 	if err != nil {
@@ -1293,6 +1295,21 @@ func (q *Queries) SumErrorCounts(ctx context.Context, arg SumErrorCountsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const undoErrorIssue = `-- name: UndoErrorIssue :execrows
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '', ignored_until = NULL, ignored_until_count = 0, ignored_until_spike = 0,
+                        resolved_at = NULL, resolved_by = ''
+WHERE id = +? AND resolved_at IS NOT NULL
+`
+
+// A person takes back a resolve or an ignore: open again, as it was.
+func (q *Queries) UndoErrorIssue(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, undoErrorIssue, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const unignoreErrorIssue = `-- name: UnignoreErrorIssue :execrows

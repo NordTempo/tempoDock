@@ -121,13 +121,22 @@ back with the spike's alert), until a time or for a number of errors
 for one you will fix later (seen after that, it regresses and alerts),
 or for good.
 
-The organization's page shows what changed since you last looked (the
-last day on your first visit): new and regressed issues and spikes,
-newest first, between the releases that went live. The menu counts
-them. Opened from a project, it shows that project's and says how many
-changed elsewhere; they count as seen once no change is left out. Every
-other open issue folds into one line, and **Earlier** widens
-the window a day at a time.
+The organization's page has two halves. **Happening now** is what was
+seen in the last hour: spiking issues first, then ones that came back and
+new ones, with everyday errors folded into one line. **Stopped** is what
+wasn't, with the older ones folded. "Seen in" tells who notices: visitors
+in their browser, requests that failed, or only the logs. Issues that are
+new, came back or began to spike since you last looked are bold, and the
+menu counts them. They count as seen once you open the page with no
+project picked, or none of them elsewhere. Titles leave out what isn't the
+error, like a database's process number; `dock errors` prints them as
+logged.
+
+**Done** on an issue takes it off the page: **Fixed** resolves it (it
+comes back if it happens again), **Expected** hides it until it spikes,
+and the rest hide it until a time, for 100 more errors or for good. The
+notice's **Undo**, or **Reopen** on the issue's page, brings it back.
+Fixed and hidden issues fold at the foot of the page.
 
 A deploy that fails opens issues for the errors its app logged, like a
 live release. Two things are left out: lines about Dock's own health
@@ -143,6 +152,7 @@ dock errors                     # the organization's open issues
 dock errors -p shop -s web      # one service's
 dock errors show 12             # where, how often, since which release, a sample
 dock errors resolve 12          # seen again, it regresses and alerts
+dock errors reopen 12           # undo a resolve or an ignore
 dock errors ignore 12 --until spike   # expected: back only when it spikes
 dock errors ignore 12 --until 7d      # or 24h, a time, or --more 100
 dock errors ignore 12           # for good; unignore undoes it

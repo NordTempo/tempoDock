@@ -4703,6 +4703,11 @@
     "dock errors ignore 42 --more 100"
    ]
   },
+  "errors reopen": {
+   "args": [
+    1
+   ]
+  },
   "errors resolve": {
    "args": [
     1
