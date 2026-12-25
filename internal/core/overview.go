@@ -206,14 +206,15 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 // from a template are left out: they use none. A value or release that
 // doesn't open is passed over, as this is only a hint.
 func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains []store.Domain, releases map[int64]releaseHeads) map[int64][]apitypes.AddressUse {
+	if !slices.ContainsFunc(vars, c.namesAddress) {
+		return nil
+	}
 	shared, own := map[string]string{}, map[int64]map[string]string{}
-	used := false
 	for _, v := range vars {
 		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
 		if err != nil || value == nil {
 			continue
 		}
-		used = used || strings.Contains(*value, "."+publicdomain.Key)
 		if v.ServiceID == nil {
 			shared[v.Key] = *value
 			continue
@@ -222,9 +223,6 @@ func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains 
 			own[*v.ServiceID] = map[string]string{}
 		}
 		own[*v.ServiceID][v.Key] = *value
-	}
-	if !used {
-		return nil
 	}
 	public := publicdomain.Pick(domains)
 	services := map[string]publicdomain.Service{}
@@ -254,6 +252,26 @@ func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains 
 		}
 	}
 	return out
+}
+
+type addressVar struct {
+	sealed string
+	names  bool
+}
+
+func (c *Core) namesAddress(v store.Variable) bool {
+	c.addressVarsMu.Lock()
+	seen, ok := c.addressVars[v.ID]
+	c.addressVarsMu.Unlock()
+	if ok && seen.sealed == string(v.Value) {
+		return seen.names
+	}
+	value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+	seen = addressVar{string(v.Value), err == nil && value != nil && strings.Contains(*value, "."+publicdomain.Key)}
+	c.addressVarsMu.Lock()
+	c.addressVars[v.ID] = seen
+	c.addressVarsMu.Unlock()
+	return seen.names
 }
 
 type releaseHeads struct {

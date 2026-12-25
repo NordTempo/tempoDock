@@ -204,6 +204,9 @@ type Core struct {
 
 	domainKick chan struct{}
 
+	addressVarsMu sync.Mutex
+	addressVars   map[int64]addressVar
+
 	checksMu sync.Mutex
 	checks   map[int64]domainCheck
 
@@ -423,6 +426,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		servers:         map[int64]*serverState{},
 		domainKick:      make(chan struct{}, 1),
 		checks:          map[int64]domainCheck{},
+		addressVars:     map[int64]addressVar{},
 		checking:        map[int64]chan struct{}{},
 		composeSyncing:  map[int64]chan struct{}{},
 		composeWorkers:  map[int64]*bool{},
