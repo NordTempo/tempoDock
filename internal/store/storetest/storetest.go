@@ -7,11 +7,13 @@
 //
 // A test binary that links this package opens every SQLite database with
 // synchronous=OFF: SQLite then never waits for the disk (fsync), which
-// only matters when the machine loses power, not to a test.
+// only matters when the machine loses power, not to a test. Under -bench
+// databases open as the daemon opens them, so benchmarks measure the disk.
 package storetest
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,6 +28,9 @@ import (
 
 func init() {
 	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		if bench := flag.Lookup("test.bench"); bench != nil && bench.Value.String() != "" {
+			return nil
+		}
 		_, err := conn.ExecContext(context.Background(), "PRAGMA synchronous = OFF", nil)
 		return err
 	})
