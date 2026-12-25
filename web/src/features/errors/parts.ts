@@ -42,11 +42,14 @@ const hour = 3_600_000;
 export const isNow = (i: ErrorIssue) =>
   Date.now() - Date.parse(i.last_seen) < hour;
 
-/** Why an open issue needs a look, or "" when it is as usual. */
+/**
+ * Why an open issue needs a look, or "" when it is as usual. One is new
+ * for its first day, and back for a day after it came back.
+ */
 export const reason = (i: ErrorIssue): "spiking" | "back" | "new" | "" =>
   i.spike
     ? "spiking"
-    : i.state === "regressed"
+    : i.regressed_at && Date.now() - Date.parse(i.regressed_at) < 24 * hour
       ? "back"
       : i.state === "new"
         ? "new"
@@ -61,14 +64,14 @@ export const tone = (i: ErrorIssue) =>
       : "text-fail";
 
 /**
- * A spiking issue's last hour against its usual rate, "412 last hour,
- * usually 3"; undefined when it doesn't spike.
+ * A spike's latest full or running hour against the usual rate, "412 in
+ * an hour, usually 3"; undefined when it doesn't spike.
  */
 export function spikeText(i: ErrorIssue): string | undefined {
   if (!i.spike) return undefined;
   const last = Math.max(0, ...(i.trend ?? []).slice(-2));
   const usual = i.spike.usual < 1 ? "under 1" : Math.round(i.spike.usual);
-  return `${last.toLocaleString("en-US")} last hour, usually ${usual}`;
+  return `${last.toLocaleString("en-US")} in an hour, usually ${usual}`;
 }
 
 /**
@@ -91,6 +94,11 @@ export function ignoreSpan(i: ErrorIssue): { short: string; long: string } {
   return { short: "", long: "for good" };
 }
 
+const since = (at: string) =>
+  day(at) === day(new Date().toISOString())
+    ? clock(at)
+    : `${day(at)} ${clock(at)}`;
+
 const times = (n: number) =>
   n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`;
 
@@ -112,6 +120,11 @@ export function says(i: ErrorIssue): { lead: string; rest: string } {
     return { lead: "Hidden", rest: ` ${ignoreSpan(i).long},${by}${at}.` };
   }
   if (i.state === "resolved") {
+    if (i.ignored_at)
+      return {
+        lead: "No longer hidden",
+        rest: `, last seen ${ago(i.last_seen)}. It comes back if it happens again.`,
+      };
     const at = i.resolved_at ? ` ${ago(i.resolved_at)}` : "";
     return i.resolved_by
       ? { lead: "Fixed", rest: `, marked by ${i.resolved_by}${at}.` }
@@ -126,10 +139,10 @@ export function says(i: ErrorIssue): { lead: string; rest: string } {
   const how = ((): { lead: string; rest: string } => {
     if (i.spike)
       return {
-        lead: `Spiking since ${clock(i.spike.since)}`,
+        lead: `Spiking since ${since(i.spike.since)}`,
         rest: `: ${spikeText(i)}.`,
       };
-    if (i.state === "regressed")
+    if (reason(i) === "back")
       return {
         lead: "Came back",
         rest: `${i.regressed_at ? ` ${ago(i.regressed_at)}` : ""}, ${times(n)} in 24 hours.`,
@@ -137,7 +150,7 @@ export function says(i: ErrorIssue): { lead: string; rest: string } {
     if (i.state === "new")
       return {
         lead: "Happening now",
-        rest: `, ${times(i.count)} since ${clock(i.first_seen)}.`,
+        rest: `, ${times(i.count)} since ${since(i.first_seen)}.`,
       };
     return {
       lead: "Happening as usual",

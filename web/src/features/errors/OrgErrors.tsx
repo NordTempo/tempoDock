@@ -10,8 +10,8 @@ import { DoneMenu } from "./DoneMenu";
 import {
   type ErrorFilter,
   type ErrorIssue,
+  errorChangesQuery,
   errorsQuery,
-  useErrorChanges,
   useMarkErrorsSeen,
 } from "./data";
 import {
@@ -56,7 +56,7 @@ export function OrgErrors({
 }) {
   const [bold, setBold] = useState(none);
   const [seen, setSeen] = useState(false);
-  const all = useErrorChanges();
+  const all = useQuery({ ...errorChangesQuery, refetchOnMount: "always" });
   const closed = useQuery({
     ...errorsQuery({ ...filter, state: "resolved" }),
     placeholderData: keepPreviousData,
@@ -66,11 +66,12 @@ export function OrgErrors({
   if (changed.some((i) => !bold.has(i.id)))
     setBold(new Set([...bold, ...changed.map((i) => i.id)]));
   const picked = !!(filter.project || filter.environment || filter.service);
-  const elsewhere = !picked
-    ? 0
-    : all === undefined || errors.isFetching
+  const elsewhere =
+    errors.isFetching || (picked && (all.isFetching || !all.data))
       ? undefined
-      : Math.max(0, all - changed.length);
+      : picked && all.data
+        ? Math.max(0, all.data.changes - changed.length)
+        : 0;
   if (elsewhere === 0 && !seen) setSeen(true);
 
   const open = [...issues].sort(byAttention);
@@ -95,7 +96,17 @@ export function OrgErrors({
     >
       {seen && <MarkSeen />}
       {!!elsewhere && !seen && (
-        <Button small className="self-start" onClick={() => onFilter({})}>
+        <Button
+          small
+          className="self-start"
+          onClick={() =>
+            onFilter({
+              project: undefined,
+              environment: undefined,
+              service: undefined,
+            })
+          }
+        >
           {elsewhere} new elsewhere
         </Button>
       )}
@@ -184,7 +195,7 @@ function Fold({
 }
 
 const grid =
-  "@min-[760px]:grid-cols-[56px_minmax(0,1fr)_minmax(0,168px)_64px_56px_64px_72px]";
+  "@min-[760px]:grid-cols-[56px_minmax(0,1fr)_minmax(0,168px)_64px_56px_64px_minmax(72px,auto)]";
 
 function Head() {
   return (
@@ -212,10 +223,14 @@ const source: Record<ErrorIssue["source"], string> = {
 function Row({ issue: i, unseen }: { issue: ErrorIssue; unseen: boolean }) {
   const org = useOrg();
   const word = isOpen(i)
-    ? reason(i)
+    ? i.spike && !isNow(i)
+      ? "spiked"
+      : reason(i)
     : i.state === "ignored"
       ? "hidden"
-      : "fixed";
+      : i.ignored_at
+        ? "quiet"
+        : "fixed";
   const n = lastDay(i).toLocaleString("en-US");
   const title = titleOf(i);
   const wide = "@max-[760px]:hidden";
@@ -261,7 +276,7 @@ function Row({ issue: i, unseen }: { issue: ErrorIssue; unseen: boolean }) {
       <span className={`text-right text-xs text-sec ${wide}`}>
         {ago(i.last_seen)}
       </span>
-      <span className="flex justify-end">
+      <span className="flex justify-end @max-[760px]:has-[form]:col-span-full">
         {isOpen(i) && <DoneMenu issue={i} small />}
       </span>
     </li>

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ErrorIssue } from "./data.ts";
-import { says, titleOf } from "./parts.ts";
+import { reason, says, spikeText, titleOf } from "./parts.ts";
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 
@@ -60,7 +60,7 @@ test("an open error says whether it happens, how often and who notices", () => {
   );
   assert.match(
     text({ state: "new", source: "frontend" }),
-    /^Happening now, 38 times since \d\d:\d\d\. Visitors hit it in their browser\.$/,
+    /^Happening now, 38 times since \w+ \d+ \d\d:\d\d\. Visitors hit it in their browser\.$/,
   );
   assert.equal(
     text({ state: "regressed", source: "traffic", regressed_at: ago(125) }),
@@ -69,6 +69,10 @@ test("an open error says whether it happens, how often and who notices", () => {
   assert.equal(
     text({ last_seen: ago(120) }),
     "Stopped, last seen 2h ago. Happened 12 times in 24 hours.",
+  );
+  assert.equal(
+    text({ state: "regressed", regressed_at: ago(3 * 24 * 60) }),
+    text({}),
   );
 });
 
@@ -90,4 +94,26 @@ test("a fixed or hidden error says why it is gone", () => {
     text({ state: "resolved", resolved_at: ago(120) }),
     "Closed by itself 2h ago, after a week without it.",
   );
+  assert.equal(
+    text({
+      state: "resolved",
+      resolved_by: "ada",
+      ignored_at: ago(3000),
+      last_seen: ago(3060),
+    }),
+    "No longer hidden, last seen 2d ago. It comes back if it happens again.",
+  );
+});
+
+test("a spike says its rate, and back lasts a day", () => {
+  const spike = { since: ago(60), usual: 3 };
+  assert.equal(
+    spikeText(issue({ spike, trend: [0, 412, 2] })),
+    "412 in an hour, usually 3",
+  );
+  assert.equal(reason(issue({ spike })), "spiking");
+  const back = (min: number) =>
+    reason(issue({ state: "regressed", regressed_at: ago(min) }));
+  assert.equal(back(60), "back");
+  assert.equal(back(25 * 60), "");
 });

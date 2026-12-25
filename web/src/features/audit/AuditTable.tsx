@@ -185,6 +185,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "environment.unlock": ["unlock environment", "unlocked"],
   "environment.wake": ["wake environment", "woke"],
   "error.ignore": ["ignore error", "ignored an error in"],
+  "error.reopen": ["reopen error", "reopened an error in"],
   "error.resolve": ["resolve error", "resolved an error in"],
   "error.unignore": ["stop ignoring error", "stopped ignoring an error in"],
   "git.connect": ["connect repository", "connected a repository to"],

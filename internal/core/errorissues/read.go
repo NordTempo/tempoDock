@@ -361,8 +361,11 @@ func toAPI(r Row, trend []int64, week int64, t time.Time) apitypes.ErrorIssue {
 		Title: r.Title, Culprit: r.Culprit, Project: r.Project, Environment: r.Environment, Service: r.Service,
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		FirstRelease: r.FirstRelease, LastRelease: r.LastRelease, ResolvedAt: r.ResolvedAt, ResolvedBy: r.ResolvedBy,
-		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy, RegressedAt: r.RegressedAt,
+		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy,
 		Spike: spike,
+	}
+	if st == apitypes.ErrorRegressed {
+		out.RegressedAt = r.RegressedAt
 	}
 	if st == apitypes.ErrorIgnored {
 		out.IgnoredUntil, out.IgnoredUntilCount, out.IgnoredUntilSpike = r.IgnoredUntil, r.IgnoredUntilCount, r.IgnoredUntilSpike

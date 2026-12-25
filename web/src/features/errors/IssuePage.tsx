@@ -21,10 +21,15 @@ import { isOpen, plainText, says, titleOf, tone } from "./parts";
 
 const hour = 3_600_000;
 
+/** A quieter issue would close by itself again within the hour. */
+const seenThisWeek = (i: ErrorIssueDetail) =>
+  Date.now() - Date.parse(i.last_seen) < 7 * 24 * hour;
+
 /**
  * One error issue as its own page, the address alerts link to: how it is
  * doing in a sentence, what it said last, its week an hour a bar, and the
- * facts. Done sits in the bar while it is open, Reopen once it is not.
+ * facts. Done sits in the bar while it is open, Reopen once it is not,
+ * unless a week without it closed it.
  */
 export function IssuePage({ id }: { id: number }) {
   const org = useOrg();
@@ -155,9 +160,14 @@ function Actions({ issue: i }: { issue: ErrorIssueDetail }) {
       {isOpen(i) ? (
         <DoneMenu issue={i} />
       ) : (
-        <Button disabled={reopen.isPending} onClick={() => reopen.mutate(i.id)}>
-          Reopen
-        </Button>
+        (i.state === "ignored" || seenThisWeek(i)) && (
+          <Button
+            disabled={reopen.isPending}
+            onClick={() => reopen.mutate(i.id)}
+          >
+            Reopen
+          </Button>
+        )
       )}
     </>
   );

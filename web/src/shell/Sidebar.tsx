@@ -20,7 +20,7 @@ import {
   consoleNav,
 } from "../features/console/nav";
 import { openCreate } from "../features/create/open";
-import { useErrorChanges } from "../features/errors/data";
+import { errorChangesQuery } from "../features/errors/data";
 import { closeHelp, openHelp, useHelpOpen } from "../features/help/open";
 import { ConsoleDeploys, DeployCount } from "../features/queue/open";
 import { useUpdateNote } from "../features/update/data";
@@ -529,7 +529,7 @@ function AccountMenu({ row }: { row?: boolean }) {
 
 /** How many errors changed since you looked, after Errors in the nav. */
 function ErrorCount() {
-  const n = useErrorChanges();
+  const n = useQuery(errorChangesQuery).data?.changes;
   if (!n) return null;
   return (
     <span className="ml-1 text-2xs text-fail">

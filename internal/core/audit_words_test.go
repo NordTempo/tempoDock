@@ -78,6 +78,11 @@ func TestEveryAuditActionHasWords(t *testing.T) {
 			return true
 		})
 	}
+	for verb := range errorVerbs {
+		if !words["error."+verb] {
+			t.Errorf("audit action %q has no words in web/src/features/audit/AuditTable.tsx", "error."+verb)
+		}
+	}
 	if found < 200 {
 		t.Fatalf("found only %d audit calls; the scan is broken", found)
 	}

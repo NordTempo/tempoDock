@@ -6,6 +6,7 @@ import {
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
+import { type NoticeAction, notify } from "../../ui/notice";
 
 // Error issues (ADR 0062): errors grouped by fingerprint from the browser
 
@@ -67,12 +68,11 @@ export const useErrors = (f: ErrorFilter) =>
 export const useErrorCount = (f: ErrorFilter, on: boolean) =>
   useQuery({ ...errorsQuery(f), enabled: on }).data?.issues?.length;
 
-/** How many open issues changed since you last looked, for the nav. */
-export const useErrorChanges = () =>
-  useQuery({
-    queryKey: errorKeys.changes,
-    queryFn: () => body(api.GET("/api/v1/errors/changes")),
-  }).data?.changes;
+/** How many open issues changed since you last looked, as the nav says. */
+export const errorChangesQuery = queryOptions({
+  queryKey: errorKeys.changes,
+  queryFn: () => body(api.GET("/api/v1/errors/changes")),
+});
 
 /**
  * Moves your seen time to now: the nav's count goes to 0, and the next
@@ -126,20 +126,27 @@ export const useReopenError = () =>
     () => "Open again",
   );
 
+function useUndo() {
+  const reopen = useReopenError();
+  return (id: number): NoticeAction => ({
+    label: "Undo",
+    run: () =>
+      reopen
+        .mutateAsync(id)
+        .catch((e: Error) => notify(`Not undone: ${e.message}`, "fail")),
+  });
+}
+
 /** Mark an issue fixed; the notice offers Undo. */
 export function useResolveError() {
-  const reopen = useReopenError();
+  const undo = useUndo();
   return useAction(
     (id: number) =>
       body(
         api.POST("/api/v1/errors/{id}/resolve", { params: { path: { id } } }),
       ),
     () => [errorKeys.all, ["audit"]],
-    (id) => [
-      "Marked fixed",
-      "ok",
-      { label: "Undo", run: () => reopen.mutate(id) },
-    ],
+    (id) => ["Marked fixed", "ok", undo(id)],
   );
 }
 
@@ -151,7 +158,7 @@ export type IgnoreUntil = Schemas["IgnoreErrorRequest"];
  * ("Hidden until it spikes") and offers Undo.
  */
 export function useIgnoreError() {
-  const reopen = useReopenError();
+  const undo = useUndo();
   return useAction(
     ({ id, until }: { id: number; until: IgnoreUntil; how: string }) =>
       body(
@@ -161,10 +168,6 @@ export function useIgnoreError() {
         }),
       ),
     () => [errorKeys.all, ["audit"]],
-    ({ id, how }) => [
-      `Hidden ${how}`,
-      "ok",
-      { label: "Undo", run: () => reopen.mutate(id) },
-    ],
+    ({ id, how }) => [`Hidden ${how}`, "ok", undo(id)],
   );
 }
