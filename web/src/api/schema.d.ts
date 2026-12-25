@@ -26553,6 +26553,8 @@ export interface operations {
                 state?: "open" | "resolved" | "all";
                 /** @description How many issues at most */
                 limit?: number;
+                /** @description false leaves out the facets (null), which count the organization's every open issue: faster for a caller that shows only the issues */
+                facets?: boolean;
                 /** @description seen (your seen time, or 24 hours ago without one), an RFC 3339 time or a duration like 24h: marks the issues that changed since then and adds the releases that went live since then */
                 since?: string;
             };

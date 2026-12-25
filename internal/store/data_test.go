@@ -342,7 +342,8 @@ type planCase struct {
 }
 
 // checkPlans fails the test for every query whose plan scans a table or
-// sorts in a temporary b-tree. Run with -v to see the plans.
+// sorts in a temporary b-tree. Reading a JSON array argument (json_each)
+// is no table scan. Run with -v to see the plans.
 func checkPlans(t *testing.T, s *Store, cases []planCase) {
 	t.Helper()
 	for _, tc := range cases {
@@ -362,7 +363,7 @@ func checkPlans(t *testing.T, s *Store, cases []planCase) {
 		_ = rows.Close()
 		t.Logf("%s: %s", tc.name, strings.Join(plan, "; "))
 		for _, step := range plan {
-			if strings.HasPrefix(step, "SCAN") || strings.Contains(step, "TEMP B-TREE") {
+			if strings.HasPrefix(step, "SCAN") && !strings.HasPrefix(step, "SCAN json_each ") || strings.Contains(step, "TEMP B-TREE") {
 				t.Errorf("%s: %s", tc.name, step)
 			}
 		}

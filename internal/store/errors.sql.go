@@ -211,8 +211,8 @@ type GetErrorIssueByFingerprintParams struct {
 
 // Error issues (ADR 0062, "One place for errors"). The statistics tick
 // writes them in one transaction a minute; the errors page reads them in
-// a fixed number of queries: the issues, the org's counts for trends, and
-// the facets.
+// a fixed number of queries: the issues, their counts for trends, and the
+// facets.
 func (q *Queries) GetErrorIssueByFingerprint(ctx context.Context, arg GetErrorIssueByFingerprintParams) (ErrorIssue, error) {
 	row := q.db.QueryRowContext(ctx, getErrorIssueByFingerprint, arg.ServiceID, arg.Fingerprint)
 	var i ErrorIssue
@@ -350,14 +350,15 @@ func (q *Queries) IgnoreErrorIssue(ctx context.Context, arg IgnoreErrorIssuePara
 
 const listBusyErrorIssues = `-- name: ListBusyErrorIssues :many
 SELECT issue_id, CAST(max(count) AS INTEGER) AS count FROM error_counts
-WHERE hour >= +?1 AND count >= +?2 AND issue_id IN (/*SLICE:ids*/?)
+WHERE hour >= +?1 AND count >= +?2
+  AND issue_id IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
 GROUP BY issue_id
 `
 
 type ListBusyErrorIssuesParams struct {
 	FromHour int64
 	MinCount int64
-	Ids      []int64
+	Ids      string
 }
 
 type ListBusyErrorIssuesRow struct {
@@ -365,22 +366,11 @@ type ListBusyErrorIssuesRow struct {
 	Count   int64
 }
 
-// Which of some issues had at least min_count errors in an hour since
-// from_hour, with their busiest such hour: the ones that may spike.
+// Which of some issues (a JSON array of IDs) had at least min_count
+// errors in an hour since from_hour, with their busiest such hour: the
+// ones that may spike.
 func (q *Queries) ListBusyErrorIssues(ctx context.Context, arg ListBusyErrorIssuesParams) ([]ListBusyErrorIssuesRow, error) {
-	query := listBusyErrorIssues
-	var queryParams []interface{}
-	queryParams = append(queryParams, arg.FromHour)
-	queryParams = append(queryParams, arg.MinCount)
-	if len(arg.Ids) > 0 {
-		for _, v := range arg.Ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	rows, err := q.db.QueryContext(ctx, listBusyErrorIssues, arg.FromHour, arg.MinCount, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +379,41 @@ func (q *Queries) ListBusyErrorIssues(ctx context.Context, arg ListBusyErrorIssu
 	for rows.Next() {
 		var i ListBusyErrorIssuesRow
 		if err := rows.Scan(&i.IssueID, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listErrorCounts = `-- name: ListErrorCounts :many
+SELECT issue_id, hour, count FROM error_counts
+WHERE hour >= +?1 AND issue_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+`
+
+type ListErrorCountsParams struct {
+	SinceHour int64
+	Ids       string
+}
+
+// The hourly counts since an hour of some issues (a JSON array of IDs):
+// the trends a list shows.
+func (q *Queries) ListErrorCounts(ctx context.Context, arg ListErrorCountsParams) ([]ErrorCount, error) {
+	rows, err := q.db.QueryContext(ctx, listErrorCounts, arg.SinceHour, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ErrorCount
+	for rows.Next() {
+		var i ErrorCount
+		if err := rows.Scan(&i.IssueID, &i.Hour, &i.Count); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -598,44 +623,6 @@ func (q *Queries) ListFollowContainers(ctx context.Context, serverID int64) ([]L
 	return items, nil
 }
 
-const listOrgErrorCounts = `-- name: ListOrgErrorCounts :many
-SELECT c.issue_id, c.hour, c.count
-FROM error_issues i
-JOIN error_counts c ON c.issue_id = i.id AND c.hour >= +?1
-WHERE i.org_id = +?2 AND i.last_seen >= +?3
-`
-
-type ListOrgErrorCountsParams struct {
-	SinceHour int64
-	OrgID     int64
-	SeenSince time.Time
-}
-
-// The hourly counts since an hour of an org's issues last seen since a
-// time: every trend the errors page shows, in one range.
-func (q *Queries) ListOrgErrorCounts(ctx context.Context, arg ListOrgErrorCountsParams) ([]ErrorCount, error) {
-	rows, err := q.db.QueryContext(ctx, listOrgErrorCounts, arg.SinceHour, arg.OrgID, arg.SeenSince)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ErrorCount
-	for rows.Next() {
-		var i ErrorCount
-		if err := rows.Scan(&i.IssueID, &i.Hour, &i.Count); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOrgErrorIssues = `-- name: ListOrgErrorIssues :many
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
        i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
@@ -704,6 +691,105 @@ func (q *Queries) ListOrgErrorIssues(ctx context.Context, arg ListOrgErrorIssues
 	var items []ListOrgErrorIssuesRow
 	for rows.Next() {
 		var i ListOrgErrorIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Fingerprint,
+			&i.Source,
+			&i.Title,
+			&i.Culprit,
+			&i.Count,
+			&i.FirstSeen,
+			&i.LastSeen,
+			&i.FirstRelease,
+			&i.LastRelease,
+			&i.ResolvedAt,
+			&i.ResolvedBy,
+			&i.RegressedAt,
+			&i.IgnoredAt,
+			&i.IgnoredBy,
+			&i.IgnoredUntil,
+			&i.IgnoredUntilCount,
+			&i.IgnoredUntilSpike,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.ServiceID,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrgOpenErrorIssues = `-- name: ListOrgOpenErrorIssues :many
+SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
+       p.name AS project, e.name AS environment, s.name AS service
+FROM error_issues i
+JOIN services s ON s.id = i.service_id
+JOIN environments e ON e.id = i.environment_id
+JOIN projects p ON p.id = i.project_id
+WHERE i.org_id = +?1 AND i.resolved_at IS NULL
+  AND (CAST(?2 AS TEXT) = '' OR e.name = CAST(?2 AS TEXT))
+  AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+ORDER BY i.last_seen DESC
+LIMIT +?3
+`
+
+type ListOrgOpenErrorIssuesParams struct {
+	OrgID       int64
+	Environment string
+	MaxRows     int64
+}
+
+type ListOrgOpenErrorIssuesRow struct {
+	ID                int64
+	Fingerprint       string
+	Source            string
+	Title             string
+	Culprit           string
+	Count             int64
+	FirstSeen         time.Time
+	LastSeen          time.Time
+	FirstRelease      int64
+	LastRelease       int64
+	ResolvedAt        *time.Time
+	ResolvedBy        string
+	RegressedAt       *time.Time
+	IgnoredAt         *time.Time
+	IgnoredBy         string
+	IgnoredUntil      *time.Time
+	IgnoredUntilCount int64
+	IgnoredUntilSpike bool
+	ProjectID         int64
+	EnvironmentID     int64
+	ServiceID         int64
+	Project           string
+	Environment       string
+	Service           string
+}
+
+// ListOrgErrorIssues for the open ones, through their own index: an org
+// may have few among many resolved ones.
+func (q *Queries) ListOrgOpenErrorIssues(ctx context.Context, arg ListOrgOpenErrorIssuesParams) ([]ListOrgOpenErrorIssuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOrgOpenErrorIssues, arg.OrgID, arg.Environment, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrgOpenErrorIssuesRow
+	for rows.Next() {
+		var i ListOrgOpenErrorIssuesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Fingerprint,

@@ -224,6 +224,11 @@
       "bytes_op": 257357,
       "allocs_op": 3249
     },
+    "core.BenchmarkErrorChanges": {
+      "ns_op": 755285.3,
+      "bytes_op": 492968,
+      "allocs_op": 5306
+    },
     "core.BenchmarkErrorFollowerLine": {
       "ns_op": 73.42,
       "bytes_op": 0,

@@ -141,7 +141,7 @@ type ErrorFacet struct {
 // ErrorList is the errors page: the issues that match its filters, new
 // and regressed first, then by last seen; and the facets of every
 // service in the org's matching environment, so the tree shows where
-// errors are whatever service is picked.
+// errors are whatever service is picked (null when asked without them).
 type ErrorList struct {
 	Issues []ErrorIssue `json:"issues"`
 	Facets []ErrorFacet `json:"facets"`
