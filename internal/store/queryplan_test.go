@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -98,6 +99,27 @@ func TestNoQueryScansAGrowingTable(t *testing.T) {
 					q.name, q.file, table, detail)
 			}
 		}
+	}
+}
+
+// TestServiceStatsReadsOneRowAPoint checks that a service's chart finds
+// each of its points by the whole key. By res and at alone it would read
+// every other service's points too.
+func TestServiceStatsReadsOneRowAPoint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dock.db")
+	if err := storetest.Open(t, path).Close(); err != nil {
+		t.Fatal(err)
+	}
+	queries := generatedQueries(t)
+	i := slices.IndexFunc(queries, func(q generatedQuery) bool { return q.name == "ListServiceStats" })
+	if i < 0 {
+		t.Fatal("ListServiceStats is no longer a query: remove this test or fix the name")
+	}
+	plan := queryPlanner(t, path)(queries[i])
+	if !slices.ContainsFunc(plan, func(step string) bool {
+		return strings.HasPrefix(step, "SEARCH s USING PRIMARY KEY (res=? AND at=? AND service_id=?)")
+	}) {
+		t.Errorf("ListServiceStats doesn't look its points up by (res, at, service_id):\n%s", strings.Join(plan, "\n"))
 	}
 }
 

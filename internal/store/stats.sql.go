@@ -295,8 +295,17 @@ func (q *Queries) ListServiceMemory(ctx context.Context, arg ListServiceMemoryPa
 }
 
 const listServiceStats = `-- name: ListServiceStats :many
-SELECT at, cpu, memory, io_read, io_write FROM service_stats
-WHERE res = +? AND at >= +? AND service_id = +? ORDER BY at
+WITH RECURSIVE steps AS (
+  SELECT min(f.at) AS next, 0 AS at, 0 AS cpu, 0 AS memory, 0 AS io_read, 0 AS io_write FROM service_stats AS f WHERE f.res = +?1 AND f.at >= +?2
+  UNION ALL
+  SELECT CASE WHEN s.at IS NULL
+      THEN (SELECT min(n.at) FROM service_stats AS n WHERE n.res = +?1 AND n.at > steps.next)
+      ELSE s.at + s.res END,
+    s.at, s.cpu, s.memory, s.io_read, s.io_write
+  FROM steps LEFT JOIN service_stats AS s ON s.res = +?1 AND s.at = steps.next AND s.service_id = +?3
+  WHERE steps.next IS NOT NULL
+)
+SELECT at, cpu, memory, io_read, io_write FROM steps WHERE at > 0 ORDER BY at
 `
 
 type ListServiceStatsParams struct {
@@ -313,6 +322,10 @@ type ListServiceStatsRow struct {
 	IoWrite int64
 }
 
+// ListServiceStats is a service's points since at, oldest first. A time's
+// rows hold every service's, so it steps from one point to the next, res
+// seconds on, and reads only the service's own row. Where the service has
+// none it steps to the next time any service has.
 func (q *Queries) ListServiceStats(ctx context.Context, arg ListServiceStatsParams) ([]ListServiceStatsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listServiceStats, arg.Res, arg.At, arg.ServiceID)
 	if err != nil {
