@@ -1050,8 +1050,10 @@ function ComponentDialog({
             src.service ? s.service !== src.service : s.check !== src.check,
           ),
     });
-  const save = (next: StatusComponentInput[]) =>
+  const save = (next: StatusComponentInput[]) => {
+    saving.reset();
     set.mutate(next, { onSuccess: onClose });
+  };
   const cli = [
     ...staged.map(
       (st) =>

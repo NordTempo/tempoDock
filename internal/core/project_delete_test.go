@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -220,6 +221,7 @@ func TestNameHeldOutOfSight(t *testing.T) {
 		return err
 	}
 	_, database := h.c.CreateSharedDatabase(h.ctx, testSystem, apitypes.CreateDatabaseRequest{Name: "old"})
+	_, databaseBlind := h.c.CreateSharedDatabase(h.ctx, Actor{OrgID: testSystem.OrgID, UserID: 1, hasGrants: true, grants: []grantEntry{{kinds: uint8(perms.AllKinds), perms: perms.Of(perms.DatabasesManage)}}}, apitypes.CreateDatabaseRequest{Name: "old"})
 	_, apply := h.c.ApplyProject(h.ctx, testSystem, "old", apitypes.ApplyRequest{File: "version = 1\n[[environments]]\nname = \"production\"\n"})
 	const archived, taken = "project old is archived and keeps its name; pick another name, or", "already exists; pick another name"
 	for what, tc := range map[string]struct {
@@ -232,6 +234,7 @@ func TestNameHeldOutOfSight(t *testing.T) {
 		"rename, archived":        {rename(testSystem, "old"), archived},
 		"rename, out of sight":    {rename(limited, "old"), taken},
 		"shared database":         {database, archived},
+		"database, out of sight":  {databaseBlind, "a project is named old; pick another name"},
 		"apply, archived":         {apply, archived},
 	} {
 		if CodeOf(tc.err) != apitypes.CodeConflict || !strings.Contains(tc.err.Error(), tc.want) {

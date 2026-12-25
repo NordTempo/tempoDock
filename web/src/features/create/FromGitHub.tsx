@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 import type { EnvRef } from "../../data/types";
@@ -103,7 +103,7 @@ export function suggestName(
 function PathStep({
   env,
   repo,
-  taken: names,
+  taken,
   head,
   onBack,
   onClose,
@@ -126,8 +126,19 @@ function PathStep({
   const [otherName, setOtherName] = useState<string | null>(null);
   const otherDir = other.trim().replace(/^\/+|\/+$/g, "");
   // Those a try that failed halfway made: a retry goes on after them.
-  const [created, setCreated] = useState<readonly string[]>([]);
-  const taken = names.filter((n) => !created.includes(n));
+  const [created, setCreated] = useState<
+    readonly (Pick & { branch: string; environment: string })[]
+  >([]);
+  const isCreated = (p: Pick, made = created) =>
+    made.some(
+      (c) =>
+        c.name === p.name &&
+        c.dir === p.dir &&
+        c.branch === branch &&
+        c.environment === env.environment,
+    );
+  const takenFor = (dir: string) =>
+    taken.filter((name) => !isCreated({ name, dir }));
 
   const toggle = (dir: string) =>
     setPicks((ps) =>
@@ -138,34 +149,31 @@ function PathStep({
             {
               dir,
               name: suggestName(repo.full_name, dir, [
-                ...taken,
+                ...takenFor(dir),
                 ...ps.map((p) => p.name),
               ]),
             },
           ],
     );
-  const all: Pick[] = useMemo(
-    () =>
-      otherDir && !picks.some((p) => p.dir === otherDir)
-        ? [
-            ...picks,
-            {
-              dir: otherDir,
-              name:
-                otherName ??
-                suggestName(repo.full_name, otherDir, [
-                  ...taken,
-                  ...picks.map((p) => p.name),
-                ]),
-            },
-          ]
-        : picks,
-    [picks, otherDir, otherName, repo.full_name, taken],
-  );
+  const all: Pick[] =
+    otherDir && !picks.some((p) => p.dir === otherDir)
+      ? [
+          ...picks,
+          {
+            dir: otherDir,
+            name:
+              otherName ??
+              suggestName(repo.full_name, otherDir, [
+                ...takenFor(otherDir),
+                ...picks.map((p) => p.name),
+              ]),
+          },
+        ]
+      : picks;
   const problems = all.map(
     (p, i) =>
       nameProblem("service", p.name, [
-        ...taken,
+        ...takenFor(p.dir),
         ...all.filter((_, j) => j !== i).map((q) => q.name),
       ]) ?? (p.name ? undefined : "Enter a name."),
   );
@@ -186,16 +194,16 @@ function PathStep({
     async () => {
       const made = [...created];
       for (const p of all) {
-        if (made.includes(p.name)) continue;
+        if (isCreated(p, made)) continue;
         await create.mutateAsync({
           env,
           name: p.name,
           git: { repo: repo.full_name, branch, dir: p.dir },
         });
-        made.push(p.name);
+        made.push({ ...p, branch, environment: env.environment });
         setCreated([...made]);
       }
-      const first = made[0];
+      const first = made.find((m) => m.environment === env.environment)?.name;
       if (first) {
         await navigate({
           to: "/$org/$project/$environment/$service",

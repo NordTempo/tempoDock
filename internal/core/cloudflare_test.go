@@ -514,11 +514,11 @@ func TestServerThroughTunnel(t *testing.T) {
 	}
 	waitFor(t, func() bool { return p.c.managedTunnel(local.ID) != "" })
 	p.rt.SetDomainCheck(func(string) node.DomainCheck { return node.DomainCheck{Error: "no DNS records"} })
-	ss, err := p.c.loadService(p.ctx, 1, api)
+	generated, err := p.c.store.GetDomainByHostname(p.ctx, before.Domain.Hostname)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.c.checkDomain(p.ctx, store.Domain{Hostname: before.Domain.Hostname, ServiceID: ss.svc.ID}, new(time.Time))
+	p.c.checkDomain(p.ctx, generated, new(time.Time))
 	if ds, err := p.c.ListDomains(p.ctx, testSystem, api); err != nil || !slices.ContainsFunc(ds, func(d apitypes.Domain) bool {
 		return d.Hostname == before.Domain.Hostname && strings.Contains(d.StatusReason, "dock server update <server> --tunnel")
 	}) {

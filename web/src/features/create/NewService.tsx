@@ -240,8 +240,8 @@ function ServiceForm({
     </Group>
   );
 
-  const head = (
-    <Fields>
+  const target = (
+    <fieldset disabled={submitting.isPending} className="contents">
       {pickEnvironment}
       <Group label="Source">
         <Choice
@@ -252,8 +252,9 @@ function ServiceForm({
           onChange={pickSource}
         />
       </Group>
-    </Fields>
+    </fieldset>
   );
+  const head = <Fields>{target}</Fields>;
   if (source === "template") {
     return (
       <FromTemplate
@@ -361,16 +362,7 @@ function ServiceForm({
       }}
     >
       <Fields>
-        {pickEnvironment}
-        <Group label="Source">
-          <Choice
-            label="Source"
-            name="source"
-            value={source}
-            options={sources}
-            onChange={pickSource}
-          />
-        </Group>
+        {target}
 
         {source === "image" && (
           <Field
