@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -334,6 +335,74 @@ func TestPages(t *testing.T) {
 		refs, err := e.References(t.Context(), tg, data.Call{}, apitypes.DataReferencesRequest{Table: "app.customers", Key: map[string]string{"id": "1"}})
 		if err != nil || len(refs) != 1 || refs[0].Table != "items" || len(refs[0].Page.Rows) != 2 {
 			t.Fatalf("references: %+v %v", refs, err)
+		}
+	})
+}
+
+// A page deep in a table reads its own rows and at most those that share
+// the last row's first value, not every one before it, when an index has
+// the page's order: by a key of two columns, and by an indexed column
+// (with and without NULLs) then the key.
+func TestDeepPages(t *testing.T) {
+	const total, limit, sharing = 2000, 20, 40
+	digits := "(SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9)"
+	each(t, func(t *testing.T, e *Engine, tg data.Target) {
+		ownerExec(t, e, tg, "CREATE TABLE pairs (a INT, b INT, at DATETIME NOT NULL, n INT, PRIMARY KEY (a, b), KEY (at), KEY (n))")
+		defer ownerExec(t, e, tg, "DROP TABLE pairs")
+		ownerExec(t, e, tg, `INSERT INTO pairs SELECT i DIV 40, i MOD 40, '2026-01-01' + INTERVAL i DIV 3 MINUTE, IF(i < 40, NULL, i DIV 7)
+FROM (SELECT x.d + 10 * y.d + 100 * z.d + 1000 * w.d AS i FROM `+digits+" x, "+digits+" y, "+digits+` z, (SELECT 0 d UNION SELECT 1) w) nums`)
+		ownerExec(t, e, tg, "ANALYZE TABLE pairs")
+
+		c, _, err := e.ownerConn(t.Context(), tg, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		cat, err := readCatalog(t.Context(), c, tg.Database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tm, err := cat.table("app.pairs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, order := range []string{"", "-a", "at", "-at", "n", "-n"} {
+			req := apitypes.DataPageRequest{Table: "app.pairs", Order: order, Limit: limit}
+			seen := map[string]bool{}
+			for {
+				plan, err := planPage(tm, req, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := c.exec(t.Context(), "FLUSH STATUS"); err != nil {
+					t.Fatal(err)
+				}
+				p, err := runPage(t.Context(), c, "", plan)
+				if err != nil {
+					t.Fatal(err)
+				}
+				read := 0
+				if err := c.query(t.Context(), "SHOW SESSION STATUS LIKE 'Handler_read%'", 2, func(r [][]byte) error {
+					n, err := strconv.Atoi(string(r[1]))
+					read += n
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if read > limit+sharing+5 {
+					t.Errorf("order %q after %d rows: read %d rows for a page of %d", order, len(seen), read, limit)
+				}
+				for _, r := range rows(t, p) {
+					seen[fmt.Sprint(r[0], " ", r[1])] = true
+				}
+				if p.Next == "" {
+					break
+				}
+				req.After = p.Next
+			}
+			if len(seen) != total {
+				t.Errorf("order %q: %d rows of %d", order, len(seen), total)
+			}
 		}
 	})
 }

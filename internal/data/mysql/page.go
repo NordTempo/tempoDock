@@ -409,9 +409,9 @@ func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) 
 			return "", errBadCursor
 		}
 	}
-	op := " > "
+	op, bound := " > ", " >= "
 	if desc {
-		op = " < "
+		op, bound = " < ", " <= "
 	}
 	row := func(cs []orderCol, vs []*string) (string, error) {
 		exprs := make([]string, len(cs))
@@ -424,7 +424,11 @@ func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) 
 			}
 			lits[i] = l
 		}
-		return "(" + strings.Join(exprs, ", ") + ")" + op + "(" + strings.Join(lits, ", ") + ")", nil
+		cond := "(" + strings.Join(exprs, ", ") + ")" + op + "(" + strings.Join(lits, ", ") + ")"
+		if len(cs) > 1 {
+			cond = exprs[0] + bound + lits[0] + " AND " + cond
+		}
+		return cond, nil
 	}
 	first := cols[0]
 	firstExpr := quoteIdent(first.name)
