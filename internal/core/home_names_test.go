@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -130,5 +131,33 @@ func TestPrivateAddress(t *testing.T) {
 		if a.Status != apitypes.DomainError || !strings.Contains(a.StatusReason, want) {
 			t.Errorf("%s: %s, %s", host, a.Status, a.StatusReason)
 		}
+	}
+}
+
+// A name removed and added again is checked at once, not when the one
+// before it was due.
+func TestPrivateDomainAddedAgain(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	h.rt.SetDomainCheck(func(string) node.DomainCheck {
+		return node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, CertificateOK: true, Private: true}
+	})
+	for range 2 {
+		start := time.Now()
+		if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "app.home.example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		h.until("the check", func() bool {
+			d, err := h.store.GetDomainByHostname(h.ctx, "app.home.example.com")
+			return err == nil && d.Status == string(apitypes.DomainActive)
+		})
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("the check came after %s", took)
+		}
+		if err := h.c.RemoveDomain(h.ctx, testSystem, web, "app.home.example.com"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second) // created_at counts seconds
 	}
 }

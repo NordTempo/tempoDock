@@ -633,6 +633,8 @@ const (
 func (c *Core) checkDomains() {
 	defer c.wg.Done()
 	type backoff struct {
+		added time.Time
+
 		next  time.Time
 		delay time.Duration
 
@@ -663,8 +665,8 @@ func (c *Core) checkDomains() {
 			seen[d.ID] = true
 			working := d.Status == string(apitypes.DomainActive)
 			b := state[d.ID]
-			if b == nil {
-				b = &backoff{delay: domainCheckMin}
+			if b == nil || !b.added.Equal(d.CreatedAt) {
+				b = &backoff{added: d.CreatedAt, delay: domainCheckMin}
 				if working {
 					b.next = time.Now().Add(domainCheckMax)
 				}
