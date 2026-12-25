@@ -96,6 +96,16 @@ func (h hostCertsHost) Serve(ctx context.Context, d hostcerts.Domain) {
 	h.c.routeReady(d.Hostname)
 }
 
+func (h hostCertsHost) Check(ctx context.Context, d hostcerts.Domain) {
+	row, err := h.c.store.GetServiceDomain(ctx, store.GetServiceDomainParams{Hostname: d.Hostname, ServiceID: d.ServiceID})
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, domainServerTimeout)
+	defer cancel()
+	h.c.checkDomain(ctx, row, new(time.Time))
+}
+
 func (h hostCertsHost) Audit(ctx context.Context, d hostcerts.Domain, action, summary string) {
 	ss, err := h.c.scopeOf(ctx, d.ServiceID)
 	if err != nil {
@@ -103,6 +113,8 @@ func (h hostCertsHost) Audit(ctx context.Context, d hostcerts.Domain, action, su
 	}
 	h.c.audit(ctx, System.InOrg(d.OrgID), action, &ss.project, &ss.env, ss.String(), summary)
 }
+
+const platformZoneBroken = "the platform's DNS connection that holds its zone isn't working, and a platform operator has to fix it"
 
 // privateCertificate says where the certificate of a domain at a private
 // address is, one no certificate authority can visit: on its way over a
@@ -113,7 +125,9 @@ func (c *Core) privateCertificate(ctx context.Context, org int64, d store.Domain
 	var err error
 	switch {
 	case c.underWildcard(ing, d.Hostname):
-		failed, err = c.store.GetWildcardCertificateError(ctx, ing.baseDomain)
+		if failed, err = c.store.GetWildcardCertificateError(ctx, ing.baseDomain); failed != "" {
+			failed = platformZoneBroken
+		}
 	case hostCertsHost{c}.Zoned(org, d.Hostname):
 		failed, err = c.store.GetDomainCertificateError(ctx, d.ID)
 	default:

@@ -180,7 +180,7 @@ type turnsHost struct {
 
 func (h *turnsHost) Needs(context.Context, hostcerts.Domain) (bool, error) { return true, nil }
 func (h *turnsHost) Zoned(int64, string) bool                              { return true }
-func (h *turnsHost) Serve(context.Context, hostcerts.Domain)               {}
+func (h *turnsHost) Check(context.Context, hostcerts.Domain)               {}
 func (h *turnsHost) Order(_ context.Context, _ int64, names []string, _ int64) (acmedns.Certificate, *hostcerts.Failure) {
 	h.asked = append(h.asked, names[0])
 	if names[0] == h.paused {
@@ -327,6 +327,35 @@ func TestHomeNameCertificateFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.until("the certificate", func() bool { return h.domainOf(web, homeHost).Status == apitypes.DomainActive })
+}
+
+// A tenant's name under the base domain says that its wildcard failed, not
+// which of the platform's connections it is and how to mend it.
+func TestHomeNameUnderBrokenBaseDomain(t *testing.T) {
+	h, cf, connect := homeHarness(t, "apps.test")
+	cf.Mu.Lock()
+	cf.Fail = func(r *http.Request) (int, int) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/dns_records") {
+			return http.StatusForbidden, 0
+		}
+		return 0, 0
+	}
+	cf.Mu.Unlock()
+	connect()
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "wiki.apps.test"}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the failure", func() bool {
+		if _, err := h.c.CheckDomainNow(h.ctx, testSystem, web, "wiki.apps.test"); err != nil {
+			t.Fatal(err)
+		}
+		return h.domainOf(web, "wiki.apps.test").Status == apitypes.DomainError
+	})
+	if d := h.domainOf(web, "wiki.apps.test"); d.StatusReason != "No certificate, so https fails: "+platformZoneBroken {
+		t.Errorf("says %q", d.StatusReason)
+	}
 }
 
 // Dock orders nothing for a name the base domain's wildcard covers.

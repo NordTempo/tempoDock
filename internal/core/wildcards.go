@@ -341,7 +341,7 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 	broken := func(owner *int64, reason string) (acmedns.Certificate, *hostcerts.Failure) {
 		if org != 0 && owner == nil {
 			c.log.Warn("a platform DNS connection can't get a domain's certificate", "domain", host, "err", reason)
-			reason = "the platform's DNS connection that holds its zone isn't working, and a platform operator has to fix it"
+			reason = platformZoneBroken
 		}
 		return fail(true, reason)
 	}

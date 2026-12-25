@@ -55,6 +55,8 @@ type Host interface {
 	// Serve sends the routes to the server the domain's service is on now,
 	// and has the domain checked.
 	Serve(ctx context.Context, d Domain)
+	// Check has the domain checked, once, after a failure.
+	Check(ctx context.Context, d Domain)
 	// Audit records what Dock did for a domain.
 	Audit(ctx context.Context, d Domain, action, summary string)
 }
@@ -288,7 +290,7 @@ func (s *Service) failed(ctx context.Context, d Domain, f Failure) Attempt {
 	case n == 0:
 		return Attempt{Error: "the domain is gone"}
 	case d.NotAfter == nil:
-		s.d.Host.Serve(ctx, d)
+		s.d.Host.Check(ctx, d)
 	case f.Waiting || attempts >= AlertAfter:
 		end := fmt.Sprintf("It expires on %s; then https fails there.", d.NotAfter.UTC().Format(time.DateOnly))
 		if !a.Valid(now()) {
