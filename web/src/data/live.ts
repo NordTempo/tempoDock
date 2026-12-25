@@ -33,9 +33,10 @@ import { storageKey } from "../features/storage/data";
 import { applyUpdateEvent, updateKey } from "../features/update/data";
 import { applyUptimeEvent } from "../features/uptime/data";
 import { useOrg } from "../shell/location";
-import { useMountEffect } from "../ui/hooks";
+import { useMountEffect, useTimeout } from "../ui/hooks";
 import { refetchedOnSettle, refetchSoon } from "./action";
 import { recordLiveEvent } from "./feed";
+import { lineBuffer } from "./lineBuffer";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
 import { type Backlog, LOG_CAP, logsPath, serviceUrl } from "./logsPath";
 import { signedOut } from "./mutations";
@@ -1106,27 +1107,35 @@ const fresh = (url: string | null): StreamState => ({
   error: null,
 });
 
+const newBuffer = (url: string | null) => ({
+  url,
+  n: 0,
+  waiting: lineBuffer<LogLine>(),
+});
+
+/**
+ * Collects an SSE stream's `line` events into the newest LOG_CAP lines
+ * while mounted (and `url` is set), rendered as lineBuffer paces them.
+ * `n` counts the lines from 0.
+ */
 export function useLineStream<T>(
   url: string | null,
   toLine: (data: T, n: number) => LogLine,
 ): LogStream {
   const [state, setState] = useState(() => fresh(url));
-  const buffer = useRef<{ url: string | null; lines: LogLine[]; n: number }>({
-    url,
-    lines: [],
-    n: 0,
-  });
-  const frame = useRef(0);
+  const buffer = useRef(newBuffer(url));
+  const timer = useTimeout();
 
-  useMountEffect(() => () => {
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
-  });
+  const restart = () => {
+    timer.clear();
+    buffer.current = newBuffer(url);
+  };
+  useMountEffect(() => restart);
 
   const flush = () => {
-    frame.current = 0;
-    const { url: from, lines } = buffer.current;
-    buffer.current.lines = [];
+    timer.clear();
+    const from = buffer.current.url;
+    const lines = buffer.current.waiting.take(performance.now());
     setState((s) => {
       const base = s.url === from ? s : fresh(from);
       return {
@@ -1140,20 +1149,18 @@ export function useLineStream<T>(
     url,
     ["line"],
     (_, data) => {
-      if (buffer.current.url !== url) buffer.current = { url, lines: [], n: 0 };
-      buffer.current.lines.push(toLine(data, buffer.current.n++));
-      if (!frame.current) frame.current = requestAnimationFrame(flush);
+      if (buffer.current.url !== url) restart();
+      const line = toLine(data, buffer.current.n++);
+      const wait = buffer.current.waiting.push(line, performance.now());
+      if (wait !== null) timer.start(flush, wait);
     },
     {
       finite: true,
       onRestart: () => {
-        cancelAnimationFrame(frame.current);
-        frame.current = 0;
-        buffer.current = { url, lines: [], n: 0 };
+        restart();
         setState(fresh(url));
       },
       onClose: (error) => {
-        cancelAnimationFrame(frame.current);
         flush();
         setState((s) => ({
           ...(s.url === url ? s : fresh(url)),
@@ -1181,6 +1188,7 @@ export const useServiceLogs = (
   useLineStream<components["schemas"]["LogLine"]>(
     release === null ? null : logsPath(ref, release, backlog),
     (line, n) => ({
+      n,
       key: `${release}:${n}`,
       time: line.time,
       stream: line.stream,
@@ -1194,7 +1202,8 @@ export const useBuildLog = (ref: ServiceRef, release: number | null) =>
     release === null
       ? null
       : `${serviceUrl(ref)}/releases/${release}/build-log/stream`,
-    (line) => ({
+    (line, n) => ({
+      n,
       key: `b${line.release}:${line.seq}`,
       time: null,
       stream: "build",
