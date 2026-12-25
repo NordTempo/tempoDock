@@ -225,7 +225,10 @@ type Core struct {
 
 	pulls egress.Guard
 
-	routesMu sync.Mutex
+	// routeLocks has a server's route applies take turns, each from
+	// reading the rows to the server's answer, so an older table never
+	// replaces a newer one.
+	routeLocks serverLocks
 
 	statusMu sync.Mutex
 	status   map[int64]storedStatus

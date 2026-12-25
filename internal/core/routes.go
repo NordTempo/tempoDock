@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -14,6 +15,30 @@ import (
 	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
+
+// serverLocks is one lock per server, for work that takes turns on a
+// server without holding up the others. The zero value is ready. Hold one
+// server's at a time: two callers holding two could wait for each other.
+type serverLocks struct {
+	mu sync.Mutex
+	of map[int64]*sync.Mutex
+}
+
+// hold waits for the server's lock and takes it; release gives it back.
+func (l *serverLocks) hold(serverID int64) (release func()) {
+	l.mu.Lock()
+	lock := l.of[serverID]
+	if lock == nil {
+		if l.of == nil {
+			l.of = map[int64]*sync.Mutex{}
+		}
+		lock = new(sync.Mutex)
+		l.of[serverID] = lock
+	}
+	l.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
 
 // applyRoutes renders the server's complete routing table from the DB and
 // loads it atomically (ADR 0009). Every domain of a running service routes
@@ -36,8 +61,7 @@ import (
 // uploaded certificates for the domains they cover (ADR 0112,
 // certificates.go).
 func (c *Core) applyRoutes(ctx context.Context, serverID int64) error {
-	c.routesMu.Lock()
-	defer c.routesMu.Unlock()
+	defer c.routeLocks.hold(serverID)()
 	return c.applyRoutesLocked(ctx, serverID, nil)
 }
 

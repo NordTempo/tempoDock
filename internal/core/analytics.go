@@ -70,7 +70,7 @@ type analyticsState struct {
 	// it on again.
 	off bool
 
-	pushing map[int64]*sync.Mutex
+	pushing serverLocks
 }
 
 const analyticsMinMemory = 256 << 20
@@ -365,9 +365,7 @@ func (c *Core) rotateYearSalts(ctx context.Context, t time.Time) {
 
 func (c *Core) pushSalts(serverID int64) {
 	c.goCounted("handing a server its analytics rules", func() {
-		lock := c.pushLock(serverID)
-		lock.Lock()
-		defer lock.Unlock()
+		defer c.analytics.pushing.hold(serverID)()
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 		defer cancel()
 		cfg, err := c.analyticsConfig(ctx)
@@ -381,20 +379,6 @@ func (c *Core) pushSalts(serverID int64) {
 			c.log.Warn("analytics: hand out salts; this server's sites go uncounted until it gets them", "server", serverID, "err", err)
 		}
 	})
-}
-
-func (c *Core) pushLock(serverID int64) *sync.Mutex {
-	c.analytics.mu.Lock()
-	defer c.analytics.mu.Unlock()
-	if c.analytics.pushing == nil {
-		c.analytics.pushing = map[int64]*sync.Mutex{}
-	}
-	l := c.analytics.pushing[serverID]
-	if l == nil {
-		l = new(sync.Mutex)
-		c.analytics.pushing[serverID] = l
-	}
-	return l
 }
 
 func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error) {

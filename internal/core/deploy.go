@@ -567,10 +567,10 @@ func (d *deployment) cutover(ctx context.Context) error {
 	}
 
 	c.syncRepoJobs(ctx, d.ss, d.cfg)
-	c.routesMu.Lock()
+	unlockRoutes := c.routeLocks.hold(serverID)
 	routeErr := c.applyRoutesLocked(ctx, serverID, map[int64]routeOverride{d.ss.svc.ID: {port: d.rel.HostPort, release: d.rel.ID, headers: d.rel.SecurityHeaders}})
 	if routeErr != nil && canFallBack {
-		c.routesMu.Unlock()
+		unlockRoutes()
 
 		return step(apitypes.CodeDeployFailed, "routes could not be updated: %w", routeErr)
 	}
@@ -599,10 +599,10 @@ func (d *deployment) cutover(ctx context.Context) error {
 		if rerr := c.applyRoutesLocked(ctx, serverID, nil); rerr != nil {
 			c.log.Error("restore routes", "err", rerr)
 		}
-		c.routesMu.Unlock()
+		unlockRoutes()
 		return err
 	}
-	c.routesMu.Unlock()
+	unlockRoutes()
 	d.ss.svc.StoppedAt, d.ss.svc.StoppedBy = nil, ""
 
 	if routeErr != nil {
