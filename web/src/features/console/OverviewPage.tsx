@@ -454,7 +454,7 @@ function Meter({ percent, warn = 101 }: { percent: number; warn?: number }) {
     <span
       className={`inline-flex items-center gap-2 ${high ? "text-warn" : ""}`}
     >
-      <span className="h-1 w-14 overflow-hidden rounded-full bg-chip">
+      <span className="h-1 w-14 overflow-hidden @max-[760px]:hidden rounded-full bg-chip">
         <span
           className={`block h-full rounded-full ${high ? "bg-warn" : "bg-sec"}`}
           style={{ width: `${Math.min(100, percent)}%` }}
@@ -469,17 +469,17 @@ const dash = <span className="text-faint">·</span>;
 
 function ServerTable({ servers }: { servers: Server[] }) {
   return (
-    <Panel>
+    <Panel className="@container">
       <table>
         <thead>
           <tr>
             <th>Server</th>
             <th>Status</th>
-            <th className="max-sm:hidden">Runs</th>
-            <th className="max-sm:hidden">CPU</th>
-            <th className="max-sm:hidden">Memory</th>
-            <th className="max-sm:hidden">Disk</th>
-            <th className="max-md:hidden">Version</th>
+            <th className="@max-[600px]:hidden">Runs</th>
+            <th className="@max-[600px]:hidden">CPU</th>
+            <th className="@max-[600px]:hidden">Memory</th>
+            <th className="@max-[600px]:hidden">Disk</th>
+            <th className="@max-[900px]:hidden">Version</th>
             <th aria-hidden />
           </tr>
         </thead>
@@ -502,7 +502,7 @@ function ServerTable({ servers }: { servers: Server[] }) {
             ];
             return (
               <tr key={s.id} className="row-link">
-                <td className="py-2 font-mono max-sm:w-full max-sm:whitespace-normal">
+                <td className="py-2 font-mono @max-[600px]:w-full @max-[600px]:whitespace-normal">
                   <Link
                     to="/console/servers/$server"
                     params={{ server: s.name }}
@@ -510,20 +510,20 @@ function ServerTable({ servers }: { servers: Server[] }) {
                   >
                     {s.name}
                   </Link>
-                  <span className="block font-sans text-2xs text-mut sm:hidden">
+                  <span className="block font-sans text-2xs text-mut @min-[600px]:hidden">
                     {load ? load.filter(Boolean).join(" · ") : runs}
                   </span>
                 </td>
                 <td className="py-2">
                   <StateText state={serverState(s.status)} />
                 </td>
-                <td className="w-full py-2 text-mut max-sm:hidden">
+                <td className="w-full py-2 text-mut @max-[600px]:hidden">
                   {runs || dash}
                 </td>
-                <td className="py-2 max-sm:hidden">
+                <td className="py-2 @max-[600px]:hidden">
                   {u ? <Meter percent={u.cpu_percent} /> : dash}
                 </td>
-                <td className="py-2 max-sm:hidden">
+                <td className="py-2 @max-[600px]:hidden">
                   {u?.memory_total_bytes ? (
                     <Meter
                       percent={
@@ -534,7 +534,7 @@ function ServerTable({ servers }: { servers: Server[] }) {
                     dash
                   )}
                 </td>
-                <td className="py-2 max-sm:hidden">
+                <td className="py-2 @max-[600px]:hidden">
                   {u?.disk_total_bytes ? (
                     <Meter
                       percent={(100 * u.disk_used_bytes) / u.disk_total_bytes}
@@ -544,7 +544,7 @@ function ServerTable({ servers }: { servers: Server[] }) {
                     dash
                   )}
                 </td>
-                <td className="py-2 max-md:hidden">
+                <td className="py-2 @max-[900px]:hidden">
                   <Version server={s} />
                 </td>
                 <td className="row-go" aria-hidden>

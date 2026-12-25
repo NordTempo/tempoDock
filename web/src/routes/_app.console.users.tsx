@@ -128,20 +128,20 @@ function Users() {
             </div>
           </section>
         )}
-        <Panel>
+        <Panel className="@container">
           <table>
             <thead>
               <tr>
                 <th>Person</th>
-                <th className="w-1/3 max-sm:hidden">Organizations</th>
-                <th className="max-sm:hidden">Status</th>
+                <th className="w-1/3 @max-[600px]:hidden">Organizations</th>
+                <th className="@max-[600px]:hidden">Status</th>
                 <th
-                  className="max-md:hidden"
+                  className="@max-[760px]:hidden"
                   title="Whether they sign in with a second factor"
                 >
                   Two-factor
                 </th>
-                <th className="max-lg:hidden">Added</th>
+                <th className="@max-[860px]:hidden">Added</th>
                 <th />
               </tr>
             </thead>
@@ -346,12 +346,12 @@ const UserRow = memo(function UserRow({
     <tr
       className={`*:align-middle ${disabled ? "text-faint" : "hover:bg-hover"}`}
     >
-      <td className="py-2.5 max-sm:w-full max-sm:whitespace-normal">
+      <td className="py-2.5 @max-[600px]:w-full @max-[600px]:whitespace-normal">
         {asking && (
           <span className="whitespace-normal">{confirms[asking]}</span>
         )}
         <PersonCell name={u.name} email={u.email} you={you} />
-        <span className="mt-0.5 block pl-[30px] text-xs text-mut sm:hidden">
+        <span className="mt-0.5 block pl-[30px] text-xs text-mut @min-[600px]:hidden">
           {[
             disabled && `disabled ${u.disabled_at ? day(u.disabled_at) : ""}`,
             role && `platform ${role}`,
@@ -364,12 +364,12 @@ const UserRow = memo(function UserRow({
             .join(" · ") || "in no organization"}
         </span>
         {!u.two_factor && (
-          <span className="block pl-[30px] text-xs text-mut md:hidden">
+          <span className="block pl-[30px] text-xs text-mut @min-[760px]:hidden">
             no two-factor
           </span>
         )}
       </td>
-      <td className="py-2.5 whitespace-normal max-sm:hidden">
+      <td className="py-2.5 whitespace-normal @max-[600px]:hidden">
         {role && (
           <span className="block whitespace-nowrap text-warn">
             platform {role}
@@ -390,7 +390,7 @@ const UserRow = memo(function UserRow({
           </span>
         ))}
       </td>
-      <td className="py-2.5 max-sm:hidden">
+      <td className="py-2.5 @max-[600px]:hidden">
         {disabled && u.disabled_at ? (
           `disabled ${day(u.disabled_at)}`
         ) : (
@@ -399,11 +399,13 @@ const UserRow = memo(function UserRow({
           </span>
         )}
       </td>
-      <td className="py-2.5 max-md:hidden">
+      <td className="py-2.5 @max-[760px]:hidden">
         <TwoFactorState on={u.two_factor} />
       </td>
-      <td className="py-2.5 text-faint max-lg:hidden">{day(u.created_at)}</td>
-      <td className="py-1.5 text-right sm:w-full">
+      <td className="py-2.5 text-faint @max-[860px]:hidden">
+        {day(u.created_at)}
+      </td>
+      <td className="py-1.5 text-right @min-[600px]:w-full">
         {you ? (
           <Link to="/account" className="btn sm no-underline">
             Your account

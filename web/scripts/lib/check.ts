@@ -24,8 +24,8 @@ export type PageEvent =
       what?: "load" | "quiet" | "fonts";
     }
   | { kind: "notFound" }
-  /** A layout problem (misfits), in a window `at` px wide. */
-  | { kind: "misfit"; what: string; at: number }
+  /** A layout problem (misfits), in a window `at` px wide, beside the Deploys panel or not. */
+  | { kind: "misfit"; what: string; at: number; deploys?: boolean }
   | {
       kind: "a11y";
       /** unnamed: a control, field or image with no name; mismatch: a
@@ -117,7 +117,7 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
       return {
         level: "error",
         kind: e.kind,
-        text: `layout at ${e.at}px: ${oneLine(e.what)}`,
+        text: `layout at ${e.at}px${e.deploys ? " with Deploys open" : ""}: ${oneLine(e.what)}`,
       };
     case "a11y": {
       const more = e.more ? ` (+${e.more} more)` : "";
