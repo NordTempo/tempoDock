@@ -85,8 +85,8 @@ function joinStep(s: Server) {
 
 /**
  * A server's environments in the list: how many run there now (`count`, with
- * `orgs`, how many organizations they are of) and why no more will come, or
- * none have (`note`).
+ * `orgs`, how many organizations they are of) and why no more will come
+ * (`note`).
  */
 export function environmentsHere(s: Server): {
   count?: string;
@@ -105,7 +105,8 @@ export function environmentsHere(s: Server): {
         using.size && !note ? plural(using.size, "organization") : undefined,
       note,
     };
-  return note || s.status === "joining" ? { note } : { count: "none" };
+  if (note || s.status === "joining") return { note };
+  return { count: all.length ? "none" : "none yet" };
 }
 
 function placementNote(s: Server) {
@@ -113,7 +114,7 @@ function placementNote(s: Server) {
     return s.revoked_at ? `revoked ${since(s.revoked_at)} ago` : "revoked";
   if (s.status === "joining") return undefined;
   if (!s.all_orgs && !s.orgs?.length) return "closed to every organization";
-  if (!s.org_environments?.length) return "none yet";
-  if (!s.org_environments.some((e) => e.listed)) return "nothing new goes here";
-  return undefined;
+  return s.org_environments?.length && !s.org_environments.some((e) => e.listed)
+    ? "nothing new goes here"
+    : undefined;
 }
