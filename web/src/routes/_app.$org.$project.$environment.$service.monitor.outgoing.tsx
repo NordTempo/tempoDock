@@ -36,8 +36,14 @@ export const Route = createFileRoute(
     host,
   }),
   loader: async ({ context: { queryClient }, params, deps }) => {
-    await queryClient.ensureQueryData(
-      outgoingQuery(servicePath(params), outgoingFilter(deps)),
+    const ref = servicePath(params);
+    // The tables', then the charts': these keep the whole range when a
+    // stretch of it is picked.
+    const charts = { range: rangeOf(deps), host: deps.host };
+    await Promise.all(
+      [deps, charts].map((d) =>
+        queryClient.ensureQueryData(outgoingQuery(ref, outgoingFilter(d))),
+      ),
     );
   },
   component: OutgoingRequests,

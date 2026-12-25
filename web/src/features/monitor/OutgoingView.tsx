@@ -29,8 +29,8 @@ export function OutgoingUnseen({ outgoing }: { outgoing: Outgoing }) {
       return (
         <p className="text-mut">
           Dock can't see what this service calls:{" "}
-          <code>{outgoing.exports_elsewhere}</code> sends its traces somewhere
-          else.
+          <code>{outgoing.exports_elsewhere}</code> sends the app's traces
+          somewhere else.
         </p>
       );
     case "old_server":
@@ -50,8 +50,9 @@ export function OutgoingUnseen({ outgoing }: { outgoing: Outgoing }) {
     default:
       return (
         <p className="text-mut">
-          Dock can't see what this service calls: it sends no traces. Add an
-          OpenTelemetry SDK and its requests show here, by host.{" "}
+          Dock sees the requests this app makes only when the app reports them.
+          Add an OpenTelemetry SDK, or deploy again if it has one, and they show
+          here, by host.{" "}
           <a
             href="https://github.com/NordTempo/tempoDock/blob/main/docs/guide/tracing.md"
             target="_blank"

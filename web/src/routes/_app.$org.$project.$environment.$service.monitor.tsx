@@ -37,9 +37,9 @@ import { TabStrip } from "../ui/TabStrip";
 
 // A service's Monitor tab: its signals on one time axis with a line where
 // each release went live, and under them what explains a bump: Logs (the
-// index), Requests, Outgoing (with charts of its own), Traces, Errors or
-// Resources, each its own route. The range and the stretch picked on the
-// charts are in the address
+// index), Requests, Outgoing (with charts of its own once Dock sees what the
+// service calls), Traces, Errors or Resources, each its own route. The range
+// and the stretch picked on the charts are in the address
 // (?range=24h&from=…&to=…), hold for every view, and stay from one service
 // to the next.
 export const Route = createFileRoute(
@@ -67,13 +67,17 @@ function Monitor() {
   const view = useService(ref);
   const at = useMatches({ select: (ms) => ms.at(-1)?.routeId });
   const web = view.domains.length > 0;
-  const outgoing = !!at?.endsWith("/monitor/outgoing");
   const asked = useSearch({ strict: false }).host;
+  const out = useOutgoing(
+    ref,
+    { ...search, host: asked },
+    !!at?.endsWith("/monitor/outgoing"),
+  );
+  const outgoing = out.seen;
   const host = outgoing ? asked : undefined;
   const range = shownRange(rangeOf(search), web || outgoing);
   const picked = pickedSpan(search);
   const usual = useSignals(ref, range, !outgoing);
-  const out = useOutgoing(ref, { ...search, range, host }, outgoing);
   const { signals, error, retry } = outgoing ? out : usual;
   const issues = useQuery({ ...errorsQuery(ref), enabled: web }).data?.issues;
   const { uptime } = useTabMarks(ref, view);
@@ -85,12 +89,11 @@ function Monitor() {
       `${el.offsetHeight}px`,
     ),
   );
-  const measured = outgoing
-    ? out.seen
-    : !signals ||
-      signals.signals.some((s) => s.values.some((v) => v !== undefined));
-  const lanes =
-    measured && !(resources && !web) && signals?.signals.length !== 0;
+  const measured =
+    outgoing ||
+    !signals ||
+    signals.signals.some((s) => s.values.some((v) => v !== undefined));
+  const lanes = measured && !(resources && !web);
   const height = (outgoing ? (web && !host ? 4 : 3) : web ? 4 : 2) * 42 + 43;
   const pick = (span: Span | undefined) =>
     navigate({
