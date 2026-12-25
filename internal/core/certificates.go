@@ -88,12 +88,11 @@ func (h hostCertsHost) Order(ctx context.Context, org int64, names []string, att
 
 func (h hostCertsHost) Serve(ctx context.Context, d hostcerts.Domain) {
 	ss, err := h.c.scopeOf(ctx, d.ServiceID)
-	if err == nil {
-		err = h.c.applyRoutes(ctx, ss.env.ServerID)
-	}
 	if err != nil {
 		h.c.log.Error("apply routes with a domain's certificate", "domain", d.Hostname, "err", err)
+		return
 	}
+	h.c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, d.ServiceID)
 	h.c.routeReady(d.Hostname)
 }
 

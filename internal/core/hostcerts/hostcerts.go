@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	certs map[string]cert
+	// turns is when each org last had an order placed, so they take turns.
+	turns map[int64]time.Time
 }
 
 type cert struct {
@@ -84,7 +87,9 @@ type cert struct {
 }
 
 // New returns the domains' certificates' service.
-func New(d Deps) *Service { return &Service{d: d, certs: map[string]cert{}} }
+func New(d Deps) *Service {
+	return &Service{d: d, certs: map[string]cert{}, turns: map[int64]time.Time{}}
+}
 
 // Load reads the certificates in force, at the daemon's start.
 func (s *Service) Load(ctx context.Context) error {
@@ -144,8 +149,17 @@ func (s *Service) Route(rows []store.ListRoutableDomainsRow, served func(host st
 	return append(exact, wild...)
 }
 
+// Remove drops what is kept of a domain that is being removed: the
+// certificate it serves and its alert. The row goes with the domain.
+func (s *Service) Remove(ctx context.Context, domainID int64, host string) {
+	s.drop(host)
+	s.gone(ctx, domainID)
+}
+
 // Pass gets or renews the certificate that is due next, one per call, and
-// drops those that expired or that no domain needs. It returns when to
+// drops those that expired or that no domain needs. Orgs take turns, so
+// one with many domains, or a broken zone, holds up nobody else. A paused
+// provider takes no turn. It returns when to
 // run again, zero when only a change (kicked) needs it.
 func (s *Service) Pass(ctx context.Context, kicked bool) time.Time {
 	at := now()
@@ -159,6 +173,9 @@ func (s *Service) Pass(ctx context.Context, kicked bool) time.Time {
 		return s.passFailed(ctx, err)
 	}
 	s.prune(ctx, rows)
+	s.mu.Lock()
+	slices.SortStableFunc(rows, func(a, b Domain) int { return s.turns[a.OrgID].Compare(s.turns[b.OrgID]) })
+	s.mu.Unlock()
 	var next time.Time
 	ordered := false
 	for _, d := range rows {
@@ -176,7 +193,7 @@ func (s *Service) Pass(ctx context.Context, kicked bool) time.Time {
 				return s.passFailed(ctx, err)
 			}
 		}
-		if !needs || !valid && !s.d.Host.Zoned(d.OrgID, d.Hostname) {
+		if !needs || d.NotAfter == nil && !s.d.Host.Zoned(d.OrgID, d.Hostname) {
 			switch {
 			case valid:
 				next = sooner(next, *d.NotAfter)
@@ -190,8 +207,7 @@ func (s *Service) Pass(ctx context.Context, kicked bool) time.Time {
 				next = sooner(next, at)
 				continue
 			}
-			ordered = true
-			a = s.order(ctx, d)
+			a, ordered = s.order(ctx, d)
 		}
 		next = sooner(next, a.Next(now()))
 	}
@@ -205,27 +221,30 @@ func (s *Service) passFailed(ctx context.Context, err error) time.Time {
 	return now().Add(RetryMin)
 }
 
-func (s *Service) order(ctx context.Context, d Domain) Attempt {
-	a := attempt(d)
+func (s *Service) order(ctx context.Context, d Domain) (a Attempt, ordered bool) {
+	a = attempt(d)
 	got, fail := s.d.Host.Order(ctx, d.OrgID, []string{d.Hostname}, d.Attempts)
+	if fail != nil && fail.Paused != nil {
+		a.RetryAt = fail.Paused
+		return a, false
+	}
+	s.mu.Lock()
+	s.turns[d.OrgID] = now()
+	s.mu.Unlock()
 	if fail == nil {
 		saved, err := s.save(ctx, d, got)
 		switch {
 		case err == nil && saved:
-			return Attempt{NotBefore: &got.NotBefore, NotAfter: &got.NotAfter}
+			return Attempt{NotBefore: &got.NotBefore, NotAfter: &got.NotAfter}, true
 		case err == nil:
-			return Attempt{Error: "the domain is gone"}
+			return Attempt{Error: "the domain is gone"}, true
 		}
 		fail = &Failure{Reason: "save the certificate: " + err.Error()}
 	}
 	if ctx.Err() != nil {
-		return a
+		return a, true
 	}
-	if fail.Paused != nil {
-		a.RetryAt = fail.Paused
-		return a
-	}
-	return s.failed(ctx, d, *fail)
+	return s.failed(ctx, d, *fail), true
 }
 
 func (s *Service) save(ctx context.Context, d Domain, got acmedns.Certificate) (bool, error) {
@@ -234,7 +253,7 @@ func (s *Service) save(ctx context.Context, d Domain, got acmedns.Certificate) (
 		return false, err
 	}
 	n, err := s.d.Store.SaveDomainCertificate(ctx, store.SaveDomainCertificateParams{
-		DomainID: d.DomainID, Hostname: d.Hostname, Chain: string(got.ChainPEM), Key: sealed, NotBefore: &got.NotBefore, NotAfter: &got.NotAfter, UpdatedAt: now(),
+		DomainID: d.DomainID, ServiceID: d.ServiceID, Hostname: d.Hostname, Chain: string(got.ChainPEM), Key: sealed, NotBefore: &got.NotBefore, NotAfter: &got.NotAfter, UpdatedAt: now(),
 	})
 	if err != nil || n == 0 {
 		return false, err
@@ -261,7 +280,7 @@ func (s *Service) failed(ctx context.Context, d Domain, f Failure) Attempt {
 	}
 	s.d.Log.Warn("domain certificate failed", "domain", d.Hostname, "attempts", attempts, "err", f.Reason)
 	n, err := s.d.Store.FailDomainCertificate(ctx, store.FailDomainCertificateParams{
-		DomainID: d.DomainID, Hostname: d.Hostname, Error: f.Reason, Attempts: attempts, RetryAt: a.RetryAt, UpdatedAt: now(),
+		DomainID: d.DomainID, ServiceID: d.ServiceID, Hostname: d.Hostname, Error: f.Reason, Attempts: attempts, RetryAt: a.RetryAt, UpdatedAt: now(),
 	})
 	switch {
 	case err != nil:
@@ -271,10 +290,14 @@ func (s *Service) failed(ctx context.Context, d Domain, f Failure) Attempt {
 	case d.NotAfter == nil:
 		s.d.Host.Serve(ctx, d)
 	case f.Waiting || attempts >= AlertAfter:
+		end := fmt.Sprintf("It expires on %s; then https fails there.", d.NotAfter.UTC().Format(time.DateOnly))
+		if !a.Valid(now()) {
+			end = fmt.Sprintf("It expired on %s, so https fails there.", d.NotAfter.UTC().Format(time.DateOnly))
+		}
 		s.d.Alerts.Signal(ctx, alerts.Signal{
 			Key: alertKey(d.DomainID), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning,
 			Title:   "Certificate for " + d.Hostname + " isn't renewing",
-			Message: fmt.Sprintf("%s. It expires on %s; then https fails there.", f.Reason, d.NotAfter.UTC().Format(time.DateOnly)),
+			Message: f.Reason + ". " + end,
 			Command: fmt.Sprintf("dock domain check %s -p %s -e %s -s %s", d.Hostname, d.Project, d.Environment, d.Service),
 			OrgID:   d.OrgID, Project: d.Project, ProjectID: d.ProjectID, Environment: d.Environment, Service: d.Service, ServiceID: d.ServiceID,
 		})
@@ -287,7 +310,11 @@ func (s *Service) forget(ctx context.Context, d Domain) {
 		s.d.Log.Error("delete a domain's certificate", "domain", d.Hostname, "err", err)
 		return
 	}
-	s.d.Alerts.Signal(ctx, alerts.Signal{Key: alertKey(d.DomainID), Resolve: true, Gone: true})
+	s.gone(ctx, d.DomainID)
+}
+
+func (s *Service) gone(ctx context.Context, domainID int64) {
+	s.d.Alerts.Signal(ctx, alerts.Signal{Key: alertKey(domainID), Resolve: true, Gone: true})
 }
 
 func (s *Service) drop(host string) bool {

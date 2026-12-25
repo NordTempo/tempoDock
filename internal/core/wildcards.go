@@ -46,6 +46,7 @@ const (
 
 type wildState struct {
 	kick chan struct{}
+	due  chan struct{}
 
 	mu sync.Mutex
 
@@ -58,12 +59,22 @@ type wildCert struct {
 }
 
 func newWildState() wildState {
-	return wildState{kick: make(chan struct{}, 1), certs: map[string]wildCert{}}
+	return wildState{kick: make(chan struct{}, 1), due: make(chan struct{}, 1), certs: map[string]wildCert{}}
 }
 
 func (c *Core) kickWildcards() {
 	select {
 	case c.wild.kick <- struct{}{}:
+	default:
+	}
+}
+
+// wakeWildcards has the certificate worker look for what is due now. A
+// failure that waits for a change goes on waiting: kickWildcards says
+// there was one.
+func (c *Core) wakeWildcards() {
+	select {
+	case c.wild.due <- struct{}{}:
 	default:
 	}
 }
@@ -216,6 +227,8 @@ func (c *Core) runWildcards() {
 			return
 		case <-c.wild.kick:
 			kicked = true
+		case <-c.wild.due:
+			kicked = false
 		case <-wake:
 			kicked = false
 		}
@@ -325,6 +338,13 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 	fail := func(waiting bool, reason string) (acmedns.Certificate, *hostcerts.Failure) {
 		return acmedns.Certificate{}, &hostcerts.Failure{Reason: reason, Waiting: waiting}
 	}
+	broken := func(owner *int64, reason string) (acmedns.Certificate, *hostcerts.Failure) {
+		if org != 0 && owner == nil {
+			c.log.Warn("a platform DNS connection can't get a domain's certificate", "domain", host, "err", reason)
+			reason = "the platform's DNS connection that holds its zone isn't working, and a platform operator has to fix it"
+		}
+		return fail(true, reason)
+	}
 	var dns acmedns.DNS
 	var failure func(error) (acmedns.Certificate, *hostcerts.Failure)
 	switch cfz, dz := c.certZone(org, host); {
@@ -340,7 +360,7 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 			return fail(false, "read the Cloudflare connection: "+err.Error())
 		}
 		if cc.row.Status == string(apitypes.CloudflareInvalid) {
-			return fail(true, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
+			return broken(cc.row.OrgID, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
 		}
 		dns = &cfDNS{c: c, cc: cc, zone: *cfz}
 		failure = func(err error) (acmedns.Certificate, *hostcerts.Failure) {
@@ -351,7 +371,10 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 			if ferr != nil && !errors.Is(ferr, errRateLimited) {
 				return fail(false, err.Error())
 			}
-			return fail(out.retryAt == nil, "Cloudflare: "+out.reason)
+			if out.retryAt == nil {
+				return broken(cc.row.OrgID, "Cloudflare: "+out.reason)
+			}
+			return fail(false, "Cloudflare: "+out.reason)
 		}
 	case dz != nil:
 		dc, err := c.dnsConns.Conn(ctx, dz.ConnectionID)
@@ -359,7 +382,7 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 			return fail(false, "read the DNS connection: "+err.Error())
 		}
 		if dc.Row.Status == string(apitypes.CloudflareInvalid) {
-			return fail(true, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.Row.Name, dc.Row.StatusReason))
+			return broken(dc.Row.OrgID, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.Row.Name, dc.Row.StatusReason))
 		}
 		dns = &providerDNS{c: c, p: dc.Provider, zone: dz.Ref()}
 		failure = func(err error) (acmedns.Certificate, *hostcerts.Failure) {
@@ -370,7 +393,10 @@ func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, 
 			if ferr != nil {
 				return fail(false, err.Error())
 			}
-			return fail(out.RetryAt == nil, dz.Provider.Title()+": "+out.Reason)
+			if out.RetryAt == nil {
+				return broken(dc.Row.OrgID, dz.Provider.Title()+": "+out.Reason)
+			}
+			return fail(false, dz.Provider.Title()+": "+out.Reason)
 		}
 	default:
 		return fail(true, host+" isn't in a zone of a DNS connection it may use, so its certificate can't be renewed; add the zone")

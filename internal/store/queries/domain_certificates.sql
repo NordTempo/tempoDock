@@ -34,7 +34,7 @@ SELECT error FROM domain_certificates WHERE domain_id = +?;
 -- when the domain went meanwhile, also if another has its ID now.
 INSERT INTO domain_certificates (domain_id, chain, key, not_before, not_after, error, attempts, retry_at, updated_at)
 SELECT domains.id, CAST(sqlc.arg(chain) AS TEXT), CAST(sqlc.arg(key) AS BLOB), sqlc.arg(not_before), sqlc.arg(not_after), '', 0, NULL, sqlc.arg(updated_at)
-FROM domains WHERE domains.id = +sqlc.arg(domain_id) AND domains.hostname = sqlc.arg(hostname) AND domains.verified_at IS NOT NULL
+FROM domains WHERE domains.id = +sqlc.arg(domain_id) AND domains.service_id = +sqlc.arg(service_id) AND domains.hostname = sqlc.arg(hostname) AND domains.verified_at IS NOT NULL
 ON CONFLICT (domain_id) DO UPDATE SET
     chain = excluded.chain, key = excluded.key, not_before = excluded.not_before, not_after = excluded.not_after,
     error = '', attempts = 0, retry_at = NULL, updated_at = excluded.updated_at;
@@ -45,7 +45,7 @@ ON CONFLICT (domain_id) DO UPDATE SET
 -- the domain went meanwhile.
 INSERT INTO domain_certificates (domain_id, error, attempts, retry_at, updated_at)
 SELECT domains.id, CAST(sqlc.arg(error) AS TEXT), CAST(sqlc.arg(attempts) AS INTEGER), sqlc.narg(retry_at), sqlc.arg(updated_at)
-FROM domains WHERE domains.id = +sqlc.arg(domain_id) AND domains.hostname = sqlc.arg(hostname) AND domains.verified_at IS NOT NULL
+FROM domains WHERE domains.id = +sqlc.arg(domain_id) AND domains.service_id = +sqlc.arg(service_id) AND domains.hostname = sqlc.arg(hostname) AND domains.verified_at IS NOT NULL
 ON CONFLICT (domain_id) DO UPDATE SET
     error = excluded.error, attempts = excluded.attempts, retry_at = excluded.retry_at, updated_at = excluded.updated_at;
 

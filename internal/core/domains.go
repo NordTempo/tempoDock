@@ -477,6 +477,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	}
 	c.kickCloudflare()
 	c.dnsConns.Kick()
+	c.hostCerts.Remove(ctx, d.ID, host)
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
 	c.uptime.DropHost(ctx, ss.svc.ID, host)
@@ -967,7 +968,7 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 		}
 		d.Status, d.StatusReason, d.Private = string(status), reason, private
 		if private && status == apitypes.DomainIssuingCertificate {
-			c.kickWildcards()
+			c.wakeWildcards()
 		}
 	}
 

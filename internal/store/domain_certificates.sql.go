@@ -23,7 +23,7 @@ func (q *Queries) DeleteDomainCertificate(ctx context.Context, domainID int64) e
 const failDomainCertificate = `-- name: FailDomainCertificate :execrows
 INSERT INTO domain_certificates (domain_id, error, attempts, retry_at, updated_at)
 SELECT domains.id, CAST(?1 AS TEXT), CAST(?2 AS INTEGER), ?3, ?4
-FROM domains WHERE domains.id = +?5 AND domains.hostname = ?6 AND domains.verified_at IS NOT NULL
+FROM domains WHERE domains.id = +?5 AND domains.service_id = +?6 AND domains.hostname = ?7 AND domains.verified_at IS NOT NULL
 ON CONFLICT (domain_id) DO UPDATE SET
     error = excluded.error, attempts = excluded.attempts, retry_at = excluded.retry_at, updated_at = excluded.updated_at
 `
@@ -34,6 +34,7 @@ type FailDomainCertificateParams struct {
 	RetryAt   *time.Time
 	UpdatedAt time.Time
 	DomainID  int64
+	ServiceID int64
 	Hostname  string
 }
 
@@ -47,6 +48,7 @@ func (q *Queries) FailDomainCertificate(ctx context.Context, arg FailDomainCerti
 		arg.RetryAt,
 		arg.UpdatedAt,
 		arg.DomainID,
+		arg.ServiceID,
 		arg.Hostname,
 	)
 	if err != nil {
@@ -186,7 +188,7 @@ func (q *Queries) RetryWaitingDomainCertificates(ctx context.Context, retryAt *t
 const saveDomainCertificate = `-- name: SaveDomainCertificate :execrows
 INSERT INTO domain_certificates (domain_id, chain, key, not_before, not_after, error, attempts, retry_at, updated_at)
 SELECT domains.id, CAST(?1 AS TEXT), CAST(?2 AS BLOB), ?3, ?4, '', 0, NULL, ?5
-FROM domains WHERE domains.id = +?6 AND domains.hostname = ?7 AND domains.verified_at IS NOT NULL
+FROM domains WHERE domains.id = +?6 AND domains.service_id = +?7 AND domains.hostname = ?8 AND domains.verified_at IS NOT NULL
 ON CONFLICT (domain_id) DO UPDATE SET
     chain = excluded.chain, key = excluded.key, not_before = excluded.not_before, not_after = excluded.not_after,
     error = '', attempts = 0, retry_at = NULL, updated_at = excluded.updated_at
@@ -199,6 +201,7 @@ type SaveDomainCertificateParams struct {
 	NotAfter  *time.Time
 	UpdatedAt time.Time
 	DomainID  int64
+	ServiceID int64
 	Hostname  string
 }
 
@@ -212,6 +215,7 @@ func (q *Queries) SaveDomainCertificate(ctx context.Context, arg SaveDomainCerti
 		arg.NotAfter,
 		arg.UpdatedAt,
 		arg.DomainID,
+		arg.ServiceID,
 		arg.Hostname,
 	)
 	if err != nil {

@@ -21,8 +21,8 @@ often holds the DNS zone already, and proves base domains through it (ADR
 | Which zone | The longest name among the organization's and the platform's; its own on a tie. The platform's counts without being shared: only `_acme-challenge.<name>` is written, for a name the organization proved. Never another organization's |
 | What is asked for | Exactly that name. A wildcard would cover names the organization hasn't proved |
 | Where it is kept | A row that goes with the domain (`domain_certificates`, key sealed), so whoever claims the name later starts over. It is saved only if the domain is still there when it arrives |
-| The worker | The certificate worker, one domain at a time, those with the fewest failures first, so one organization's broken zone doesn't hold up the wildcards or the others |
-| Failures | The reason is on the domain. No alert for a first certificate; one to the organization when a renewal fails |
+| The worker | The certificate worker, one domain at a time. Organizations take turns, and within one those with the fewest failures go first, so a broken zone doesn't hold up the wildcards or the others |
+| Failures | The reason is on the domain; about a platform connection it says only that an operator has to fix it. No alert for a first certificate; one to the organization when a renewal fails |
 
 ## Consequences
 

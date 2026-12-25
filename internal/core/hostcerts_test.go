@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -8,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
+	"github.com/NordTempo/tempoDock/internal/core/hostcerts"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 const homeHost = "app.home.example.com"
@@ -93,6 +97,137 @@ func TestHomeNameCertificate(t *testing.T) {
 	}
 	if rows, err := h.store.ListDomainCertificates(h.ctx); err != nil || len(rows) != 0 {
 		t.Errorf("kept %+v, %v", rows, err)
+	}
+	time.Sleep(time.Second) // created_at counts seconds
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: homeHost}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("a certificate of its own when it's added again", func() bool { return h.certified(homeHost) && h.ca.obtained() == 2 })
+}
+
+// A base domain set on a name with a certificate of its own takes over:
+// Caddy refuses every route when two certificates name one host.
+func TestHomeNameBecomesBaseDomain(t *testing.T) {
+	h, _, connect := homeHarness(t)
+	const base = "home.example.com"
+	connect()
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: base}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("its own certificate", func() bool { return h.certified(base) })
+	srv, err := h.store.GetLocalServer(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv.Name, apitypes.UpdateServerRequest{BaseDomain: new(base)}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the wildcard alone", func() bool {
+		certs := h.rt.Certificates()
+		return len(certs) == 1 && slices.Contains(certs[0].Names, "*."+base)
+	})
+}
+
+// A certificate that ended while no zone held the name isn't forgotten:
+// its organization is told, and connecting the zone again gets another.
+func TestHomeNameCertificateExpires(t *testing.T) {
+	h, _, connect := homeHarness(t)
+	h.ca.mu.Lock()
+	h.ca.backdate, h.ca.succeed = h.ca.lifetime-3*time.Second, 1
+	h.ca.mu.Unlock()
+	connect()
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: homeHost}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the certificate", func() bool { return h.certified(homeHost) })
+	h.c.cf.mu.Lock()
+	zones := h.c.cf.zones
+	h.c.cf.zones = nil
+	h.c.cf.mu.Unlock()
+	h.until("its end", func() bool {
+		h.c.hostCerts.Pass(h.ctx, true)
+		return !h.certified(homeHost)
+	})
+	h.c.hostCerts.Pass(h.ctx, true)
+	rows, err := h.store.ListDomainCertificates(h.ctx)
+	if err != nil || len(rows) != 1 || rows[0].Chain == "" {
+		t.Fatalf("forgot it: %+v, %v", rows, err)
+	}
+	if a := h.openAlert("domain-certificate:"+strconv.FormatInt(rows[0].DomainID, 10), true); !strings.Contains(a.Message, "so https fails there") {
+		t.Errorf("alert %+v", a)
+	}
+	h.ca.mu.Lock()
+	h.ca.backdate, h.ca.succeed = 0, -1
+	h.ca.mu.Unlock()
+	h.c.cf.mu.Lock()
+	h.c.cf.zones = zones
+	h.c.cf.mu.Unlock()
+	h.c.kickWildcards()
+	h.until("another", func() bool { return h.certified(homeHost) })
+}
+
+// turnsHost refuses every order and notes whose it was. paused is a
+// domain whose provider wants no calls now.
+type turnsHost struct {
+	hostcerts.Host
+	paused string
+	asked  []string
+}
+
+func (h *turnsHost) Needs(context.Context, hostcerts.Domain) (bool, error) { return true, nil }
+func (h *turnsHost) Zoned(int64, string) bool                              { return true }
+func (h *turnsHost) Serve(context.Context, hostcerts.Domain)               {}
+func (h *turnsHost) Order(_ context.Context, _ int64, names []string, _ int64) (acmedns.Certificate, *hostcerts.Failure) {
+	h.asked = append(h.asked, names[0])
+	if names[0] == h.paused {
+		return acmedns.Certificate{}, &hostcerts.Failure{Paused: new(now().Add(time.Hour))}
+	}
+	return acmedns.Certificate{}, &hostcerts.Failure{Reason: "no"}
+}
+
+// Organizations take turns, and a paused provider takes none.
+func TestHomeNameCertificatesTakeTurns(t *testing.T) {
+	h, _, _ := homeHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.deploy(web, "app:1")
+	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := testSystem.InOrg(org.ID)
+	if _, err := h.c.SetOrgEnvironment(h.ctx, other, "production", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateProject(h.ctx, other, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, other, EnvRef{"blog", "production"}, apitypes.CreateServiceRequest{Name: "web", Image: "app:1"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(a Actor, ref ServiceRef, host string) {
+		t.Helper()
+		if _, err := h.c.AddDomain(h.ctx, a, ref, apitypes.AddDomainRequest{Hostname: host}); err != nil {
+			t.Fatal(err)
+		}
+		if d, err := h.c.CheckDomainNow(h.ctx, a, ref, host); err != nil || d.Status != apitypes.DomainError {
+			t.Fatalf("%+v, %v", d, err)
+		}
+	}
+	add(testSystem, web, "a.home.example.com")
+	add(testSystem, web, "b.home.example.com")
+	add(testSystem, web, "c.home.example.com")
+	add(other, ServiceRef{"blog", "production", "web"}, "d.home.example.com")
+
+	host := &turnsHost{paused: "a.home.example.com"}
+	s := hostcerts.New(hostcerts.Deps{Store: h.store, Log: h.c.log, Host: host, Alerts: h.c.alerting, Box: h.c.box, Sealed: sealedDomainCertKey})
+	s.Pass(h.ctx, false)
+	s.Pass(h.ctx, false)
+	if want := []string{"a.home.example.com", "b.home.example.com", "d.home.example.com"}; !slices.Equal(host.asked, want) {
+		t.Errorf("asked for %v, want %v", host.asked, want)
 	}
 }
 
@@ -177,8 +312,16 @@ func TestHomeNameCertificateFails(t *testing.T) {
 	}
 	h.until("the failure", func() bool {
 		d := h.domainOf(web, homeHost)
-		return d.Status == apitypes.DomainError && strings.Contains(d.StatusReason, dnsEditPerm)
+		return d.Status == apitypes.DomainError && strings.Contains(d.StatusReason, "a platform operator has to fix it")
 	})
+	const second = "wiki.home.example.com"
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: second}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the second one's failure", func() bool { return strings.Contains(h.domainOf(web, second).StatusReason, "platform operator") })
+	if n := h.ca.obtained(); n != 2 {
+		t.Errorf("%d orders, want one for each name: a new one retries nothing", n)
+	}
 	fail(nil)
 	if _, err := h.c.RetryCloudflare(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
