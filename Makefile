@@ -114,9 +114,10 @@ PROPERTY_RUNS ?= 50
 test-property:
 	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),-race) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
 
-## test-integration: tests against a real Docker Engine (and Caddy, BuildKit)
+## test-integration: tests against a real Docker Engine (and Caddy,
+## BuildKit), only those: make test runs the unit tests
 test-integration: probe
-	go test -tags integration -count=1 -timeout 15m ./...
+	scripts/integration-tests.sh
 
 ## check: is my change good? Formats, regenerates, lints and tests what
 ## the change touches against origin/main, printing ok/FAIL per step
