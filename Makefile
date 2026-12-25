@@ -93,17 +93,14 @@ test:
 	go test ./...
 
 ## test-race: the race detector on the most concurrent packages (CI's race
-## jobs); core takes about 5 minutes under -race on a busy runner, so the
-## timeout is past go test's 10 minute default. SHARD=i/n runs one of n
-## shards of the tests, split by name (scripts/race-shard.sh), as CI does
-## with n=4
+## job). SQLite's C, translated to Go, and the libc and allocator under it
+## run uninstrumented: they took four fifths of the CPU and hold no code of
+## ours. Not all of modernc.org/...: the driver shares generic code with
+## our packages, and leaving it out reports races that aren't there
 RACE_PKGS := ./internal/core/... ./internal/api/... ./internal/mcp/...
+RACE_FLAGS := -race $(foreach p,sqlite/lib libc memory,-gcflags=modernc.org/$(p)=-race=false)
 test-race:
-ifdef SHARD
-	scripts/race-shard.sh $(SHARD) $(RACE_PKGS)
-else
-	go test -race -timeout 30m $(RACE_PKGS)
-endif
+	go test $(RACE_FLAGS) -timeout 30m $(RACE_PKGS)
 
 ## test-property: core's property tests (internal/core/property_test.go):
 ## PROPERTY_RUNS random sequences of deploys, moves, drains, restores and
@@ -112,7 +109,7 @@ endif
 ## nightly a long one. A failure prints its seed (DOCK_PROPERTY_SEED).
 PROPERTY_RUNS ?= 50
 test-property:
-	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),-race) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
+	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),$(RACE_FLAGS)) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
 
 ## test-integration: tests against a real Docker Engine (and Caddy,
 ## BuildKit), only those: make test runs the unit tests
