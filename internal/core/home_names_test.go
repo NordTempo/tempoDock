@@ -83,37 +83,6 @@ func TestPrivateDomain(t *testing.T) {
 	}
 }
 
-// What a private name without a certificate is told depends on who else
-// can get it one: the base domain's wildcard, a platform operator, or an
-// upload alone.
-func TestPrivateReason(t *testing.T) {
-	h := newHarness(t)
-	const upload = "pload one that names it"
-	for name, tc := range map[string]struct {
-		host, base string
-		upload     bool
-		has        []string
-		hasNot     string
-	}{
-		"no base domain":          {host: "app.home.example.com", upload: true, has: []string{"connect the DNS provider that holds home.example.com", "--base-domain home.example.com", "Or u" + upload}},
-		"under the base domain":   {host: "app.apps.test", base: "apps.test", upload: true, has: []string{"holds apps.test", "Or u" + upload}, hasNot: "--base-domain"},
-		"outside the base":        {host: "app.home.example.com", base: "apps.test", upload: true, has: []string{"U" + upload}, hasNot: "operator"},
-		"a zone's own name":       {host: "example.com", upload: true, has: []string{"U" + upload}, hasNot: "operator"},
-		"Dock's own":              {host: "dock.home.example.com", base: "apps.test", has: []string{"--base-domain home.example.com"}, hasNot: upload},
-		"Dock's own, on a zone's": {host: "example.com", has: []string{"--base-domain example.com"}, hasNot: upload},
-	} {
-		got := h.c.privateReason(tc.host, serverIngress{baseDomain: tc.base}, tc.upload)
-		for _, want := range tc.has {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s: %q lacks %q", name, got, want)
-			}
-		}
-		if tc.hasNot != "" && strings.Contains(got, tc.hasNot) {
-			t.Errorf("%s: %q says %q", name, got, tc.hasNot)
-		}
-	}
-}
-
 // An upload serves apps' domains only, so Dock's own address at a private
 // name is told of the base domain's certificate.
 func TestPrivateAddress(t *testing.T) {
@@ -123,6 +92,7 @@ func TestPrivateAddress(t *testing.T) {
 	})
 	for host, want := range map[string]string{
 		"dock.home.example.com": "--base-domain home.example.com",
+		"example.org":           "--base-domain example.org",
 		"dock.apps.test":        "holds apps.test (`dock dns add --platform`), and",
 	} {
 		a, err := h.c.SetAddress(h.ctx, System, apitypes.SetAddressRequest{Hostname: host})

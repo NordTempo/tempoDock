@@ -169,7 +169,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 		serves = c.servesUploads(srv)
 	}
 	own, sent := c.certs.Route(rows, viaTunnel, serves)
-	if err := c.runtime(serverID).ApplyRoutes(ctx, c.withControlRoutes(serverID, routes), append(own, wild...)); err != nil {
+	if err := c.runtime(serverID).ApplyRoutes(ctx, c.withControlRoutes(serverID, routes), slices.Concat(own, c.hostCerts.Route(rows, func(host string) bool { return viaTunnel[host] || sent[host] != 0 }), wild)); err != nil {
 		return err
 	}
 	c.certs.SetSent(serverID, sent)

@@ -300,9 +300,13 @@ func (c *Core) RetryDNS(ctx context.Context, a Actor) (apitypes.DNSRetried, erro
 	if err != nil {
 		return apitypes.DNSRetried{}, err
 	}
+	hosts, err := c.store.RetryFailedDomainCertificates(ctx, &t)
+	if err != nil {
+		return apitypes.DNSRetried{}, err
+	}
 	c.dnsConns.Kick()
 	c.kickWildcards()
-	return apitypes.DNSRetried{Retried: n + wildcards}, nil
+	return apitypes.DNSRetried{Retried: n + wildcards + hosts}, nil
 }
 
 func (c *Core) dnsChanged(ctx context.Context) {

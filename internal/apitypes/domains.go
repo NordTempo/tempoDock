@@ -77,7 +77,7 @@ type Domain struct {
 // HomeOnly says the domain reaches its server from the server's own
 // network and from nowhere else.
 func (d Domain) HomeOnly() bool {
-	return d.Private && (d.Status == DomainActive || d.Status == DomainError)
+	return d.Private && (d.Status == DomainActive || d.Status == DomainIssuingCertificate || d.Status == DomainError)
 }
 
 // DomainPath is a path of a domain that goes to another service, with

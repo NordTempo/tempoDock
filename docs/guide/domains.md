@@ -99,19 +99,21 @@ address itself whether this server answers there.
 $ dock domain add app.home.example.com
 Added app.home.example.com → web (production)
 Point DNS:  A  app.home.example.com  →  203.0.113.10
-! No certificate, so https fails: Let's Encrypt can't reach a private address. A platform operator can connect the DNS provider that holds home.example.com (`dock dns add --platform`) and make home.example.com the server's base domain (`dock server update <server> --base-domain home.example.com`), and Dock gets one for every name under it. Or upload one that names it (`dock certificate add`)
+Waiting for DNS... ok. Issuing certificate... ok.
+https://app.home.example.com is live on your network.
 It points at 192.168.1.20, this server on your network. Only people there can open it.
 For everyone, point it at 203.0.113.10 instead.
 ```
 
-- **It needs a certificate from elsewhere.** A certificate authority can't
-  visit a private address, so Dock doesn't ask for one there. Two ways:
-  upload one that names it (`dock certificate add`), or have a platform
-  operator make its parent the server's base domain, which gets
-  `*.home.example.com` a certificate through a connected DNS zone (see
-  [Generated domains](generated-domains.md)). Until then it is an `error`
-  with that reason, but raises no alert. A proxy on your network that holds
-  the certificate and passes visits on to this server counts too.
+- **Dock gets its certificate through DNS.** A certificate authority can't
+  visit a private address, so Dock proves the name with a TXT record in the
+  connected DNS zone that holds it, the organization's or the platform's
+  (see [TLS certificates](tls.md#names-on-your-own-network)). Without such
+  a zone, connect its DNS provider (`dock dns add`, or `dock cloudflare
+  add`), or upload a certificate that names it (`dock certificate add`).
+  Until it has one it is an `error` with the reason, but raises no alert. A proxy on
+  your network that holds the certificate and passes visits on to this
+  server counts too.
 - **Another machine's private address** keeps the domain in
   `waiting_for_dns`. The reason names this server's address on the network
   and its public one.

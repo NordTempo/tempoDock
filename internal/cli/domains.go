@@ -312,7 +312,7 @@ func domainWords(d apitypes.Domain) string {
 	case d.HomeOnly() && d.Status == apitypes.DomainError:
 		return "needs a certificate, only on your network"
 	case d.HomeOnly():
-		return "active, only on your network"
+		return strings.ReplaceAll(string(d.Status), "_", " ") + ", only on your network"
 	case d.Private && d.Status == apitypes.DomainWaitingForDNS:
 		return "wrong address"
 	}
@@ -356,6 +356,7 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 	}
 
 	refetch()
+	const issuing = "Issuing certificate"
 	open := ""
 	step := func(name string) {
 		if open == name || g.io.JSON {
@@ -380,7 +381,11 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 			return d, nil
 		case apitypes.DomainError:
 			if d.Private {
-				finish("ok.")
+				word := "ok."
+				if open == issuing {
+					word = "failed."
+				}
+				finish(word)
 				return d, nil
 			}
 			finish("failed.")
@@ -390,7 +395,7 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 				Hint:    "Fix the cause; the server keeps checking. See `dock domain list`.",
 			}
 		case apitypes.DomainIssuingCertificate:
-			step("Issuing certificate")
+			step(issuing)
 		default:
 			if d.Verified {
 				step("Waiting for DNS")

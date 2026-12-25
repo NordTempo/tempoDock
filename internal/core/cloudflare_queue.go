@@ -632,7 +632,11 @@ func (c *Core) RetryCloudflare(ctx context.Context, a Actor) (apitypes.Cloudflar
 	if err != nil {
 		return apitypes.CloudflareRetried{}, err
 	}
+	hosts, err := c.store.RetryFailedDomainCertificates(ctx, &t)
+	if err != nil {
+		return apitypes.CloudflareRetried{}, err
+	}
 	c.kickCloudflare()
 	c.kickWildcards()
-	return apitypes.CloudflareRetried{Retried: int(records + tunnels + redirects + wildcards)}, nil
+	return apitypes.CloudflareRetried{Retried: int(records + tunnels + redirects + wildcards + hosts)}, nil
 }

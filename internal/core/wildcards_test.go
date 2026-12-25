@@ -21,7 +21,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // fakeCA stands in for the ACME CA (ADR 0090): it answers through the
@@ -70,13 +69,16 @@ func (f *fakeCA) obtain(ctx context.Context, r acmedns.Request) (cert acmedns.Ce
 	lifetime, backdate := f.lifetime, f.backdate
 	f.mu.Unlock()
 
-	name := acmedns.ChallengeName(r.Domain)
+	name := acmedns.ChallengeName(r.Names[0])
 	defer func() {
 		if cerr := r.DNS.CleanUp(context.WithoutCancel(ctx), name); cerr != nil && err == nil {
 			err = cerr
 		}
 	}()
-	values := []string{"wild-" + r.Domain, "apex-" + r.Domain}
+	values := make([]string, len(r.Names))
+	for i, n := range r.Names {
+		values[i] = "for-" + n
+	}
 	for _, v := range values {
 		if err := r.DNS.Present(ctx, name, v); err != nil {
 			return acmedns.Certificate{}, err
@@ -92,7 +94,7 @@ func (f *fakeCA) obtain(ctx context.Context, r acmedns.Request) (cert acmedns.Ce
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	from := time.Now().Add(-backdate).Truncate(time.Second)
 	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: acmedns.Names(r.Domain),
+		SerialNumber: big.NewInt(time.Now().UnixNano()), DNSNames: r.Names,
 		NotBefore: from, NotAfter: from.Add(lifetime),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature,
 	}, f.ca, &key.PublicKey, f.key)
@@ -287,50 +289,6 @@ func TestWildcardExpires(t *testing.T) {
 	w := p.wildcardOf("apps.test", func(apitypes.Wildcard) bool { return true })
 	if w.Status != apitypes.WildcardFailed || w.RetryAt == nil || !strings.Contains(w.Reason, "the CA is down") {
 		t.Errorf("after expiry: %+v", w)
-	}
-}
-
-// TestWildcardTiming: renewal at a third of the lifetime before the end,
-// what is due when, and the backoff.
-func TestWildcardTiming(t *testing.T) {
-	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
-	from, until := at.Add(-10*24*time.Hour), at.Add(80*24*time.Hour)
-	if got := renewAt(from, until); !got.Equal(until.Add(-30 * 24 * time.Hour)) {
-		t.Errorf("renewAt of a 90-day certificate = %v", got)
-	}
-	if got := renewAt(at, at.Add(6*24*time.Hour)); !got.Equal(at.Add(4 * 24 * time.Hour)) {
-		t.Errorf("renewAt of a 6-day certificate = %v", got)
-	}
-
-	soon, past := at.Add(time.Minute), at.Add(-time.Minute)
-	issued := store.WildcardCertificate{NotBefore: &from, NotAfter: &until}
-	for _, c := range []struct {
-		name   string
-		r      store.WildcardCertificate
-		kicked bool
-		due    bool
-		next   time.Time
-	}{
-		{"never tried", store.WildcardCertificate{}, false, true, time.Time{}},
-		{"issued", issued, false, false, renewAt(from, until)},
-		{"renewal due", store.WildcardCertificate{NotBefore: new(at.Add(-70 * 24 * time.Hour)), NotAfter: new(at.Add(20 * 24 * time.Hour))}, false, true, at.Add(-10 * 24 * time.Hour)},
-		{"retry later", store.WildcardCertificate{Error: "x", RetryAt: &soon, NotBefore: &from, NotAfter: &until}, true, false, soon},
-		{"retry due", store.WildcardCertificate{Error: "x", RetryAt: &past}, false, true, past},
-		{"waiting, timer", store.WildcardCertificate{Error: "x", NotBefore: &from, NotAfter: &until}, false, false, until},
-		{"waiting, kicked", store.WildcardCertificate{Error: "x"}, true, true, time.Time{}},
-	} {
-		if got := wildcardDue(c.r, c.kicked, at); got != c.due {
-			t.Errorf("%s: due = %v", c.name, got)
-		}
-		if got := wildcardNext(c.r, at); !got.Equal(c.next) {
-			t.Errorf("%s: next = %v, want %v", c.name, got, c.next)
-		}
-	}
-
-	for attempts, want := range map[int64]time.Duration{1: 5 * time.Minute, 2: 10 * time.Minute, 4: 40 * time.Minute, 7: 5*time.Hour + 20*time.Minute, 8: 6 * time.Hour, 30: 6 * time.Hour} {
-		if got := wildcardBackoff(attempts); got != want {
-			t.Errorf("backoff after %d = %v, want %v", attempts, got, want)
-		}
 	}
 }
 

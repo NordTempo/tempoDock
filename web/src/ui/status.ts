@@ -215,7 +215,7 @@ const domainStates: Record<Domain["status"], State> = {
 
 /** Whether only people on the server's own network can open the domain. */
 export const homeOnly = (d: Pick<Domain, "status" | "private">) =>
-  !!d.private && (d.status === "active" || d.status === "error");
+  !!d.private && d.status !== "waiting_for_dns" && d.status !== "added";
 
 /** A domain's status in a word or two. */
 export function domainState(d: Pick<Domain, "status" | "private">): State {
