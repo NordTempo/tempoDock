@@ -217,7 +217,7 @@ func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {
 	}
 	domains := make([]string, 0, len(so.Domains))
 	for _, d := range so.Domains {
-		s := d.Hostname + " (" + strings.ReplaceAll(string(d.Status), "_", " ") + ")"
+		s := d.Hostname + " (" + domainWords(d) + ")"
 		if d.RedirectTo != "" {
 			s += " → " + d.RedirectTo
 		}

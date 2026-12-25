@@ -91,7 +91,7 @@ func pathsFrom(a Actor, rows []store.ListProjectDomainPathsRow, service int64, i
 func toDomainPath(a Actor, r store.ListProjectDomainPathsRow, ing serverIngress) apitypes.DomainPath {
 	p := apitypes.DomainPath{
 		Hostname: r.Hostname, Path: r.Path, URL: ing.scheme() + r.Hostname + r.Path, Service: r.ServiceName, StripPrefix: r.StripPrefix, Running: r.Running,
-		DomainService: r.DomainServiceName, DomainStatus: apitypes.DomainStatus(r.DomainStatus), Access: apitypes.AccessMode(r.AccessMode), CreatedAt: r.CreatedAt,
+		DomainService: r.DomainServiceName, DomainStatus: apitypes.DomainStatus(r.DomainStatus), DomainPrivate: r.DomainPrivate, Access: apitypes.AccessMode(r.AccessMode), CreatedAt: r.CreatedAt,
 	}
 	if r.ProjectID == r.DomainProjectID {
 		return p

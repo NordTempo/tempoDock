@@ -38,7 +38,7 @@ const certCheckTimeout = 30 * time.Second
 // checkTunnel.
 //
 // Problems are reported in DomainCheck.Error; the returned error is only
-// set when ctx ends.
+// set when ctx ends or Caddy can't say which certificates it has.
 func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
 	if p.opts.tunnel() || zone != "" && p.opts.ServerMarker != "" {
 		return p.checkTunnel(ctx, hostname, zone)
@@ -79,12 +79,13 @@ func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.Do
 	case len(dc.ResolvedIPs) == 0:
 		dc.Error = noRecords(hostname)
 		return dc, nil
+	case onlyPrivate(dc.ResolvedIPs):
+		return p.checkPrivate(ctx, hostname, dc)
 	case len(expected) == 0:
 		dc.Error = "this server has no public IP configured, so DNS can't be checked"
 		return dc, nil
 	case !dc.DNSOK:
-		dc.Error = fmt.Sprintf("%s points at %s, but should point at %s",
-			hostname, strings.Join(dc.ResolvedIPs, ", "), strings.Join(p.opts.PublicIPs, ", "))
+		dc.Error = p.wrongAddress(hostname, dc)
 		return p.checkProxied(ctx, hostname, dc)
 	case len(stray) > 0:
 
@@ -116,7 +117,7 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, hostname, nil)
+	resp, err := p.visit(reqCtx, checkAgent, "https", hostname, nil)
 	if ctx.Err() != nil {
 		return dc, ctx.Err()
 	}
@@ -124,7 +125,15 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 		return dc, nil
 	}
 	_ = resp.Body.Close()
+	return p.proxied(resp, hostname, dc), nil
+}
 
+func (p *Proxy) wrongAddress(hostname string, dc node.DomainCheck) string {
+	return fmt.Sprintf("%s points at %s, but should point at %s",
+		hostname, strings.Join(dc.ResolvedIPs, ", "), strings.Join(p.opts.PublicIPs, ", "))
+}
+
+func (p *Proxy) proxied(resp *http.Response, hostname string, dc node.DomainCheck) node.DomainCheck {
 	ip := strings.Join(p.opts.PublicIPs, ", ")
 	switch {
 	case resp.Header.Get(MarkerHeader) == p.opts.ServerMarker && redirectsToItself(resp, hostname):
@@ -135,7 +144,7 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	case resp.Header.Get("CF-Ray") != "":
 		dc.Error = fmt.Sprintf("%s is proxied by Cloudflare, but its answer (HTTP %d) did not come from this server; point the record at %s and check that ports 80 and 443 reach this server", hostname, resp.StatusCode, ip)
 	}
-	return dc, nil
+	return dc
 }
 
 func redirectsToItself(resp *http.Response, hostname string) bool {

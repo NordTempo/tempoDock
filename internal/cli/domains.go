@@ -77,11 +77,14 @@ its paths.`,
 						dns = r.Type + " " + r.Name + " → " + r.Value
 					case d.DNS != nil:
 						dns = dnsWords(d.DNS)
-					case d.Status != apitypes.DomainActive && len(d.DNSRecords) > 0:
+					case d.Status != apitypes.DomainActive && !d.Private && len(d.DNSRecords) > 0:
 						r := d.DNSRecords[0]
 						dns = r.Type + " " + r.Name + " → " + r.Value
 					}
 					status := string(d.Status)
+					if d.HomeOnly() {
+						status = domainWords(d)
+					}
 					if d.StatusReason != "" {
 						status += ": " + d.StatusReason
 					}
@@ -284,10 +287,16 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 		defer g.warnStale(t, stale)
 		switch dc.Domain.Status {
 		case apitypes.DomainActive:
-			_, err := fmt.Fprintf(g.io.Out, "%s is live.\n", dc.Domain.URL)
-			return err
+			live := " is live."
+			if dc.Domain.Private {
+				live = " is live on your network."
+			}
+			if _, err := fmt.Fprintln(g.io.Out, dc.Domain.URL+live); err != nil {
+				return err
+			}
+			return g.printHome(dc.Domain)
 		case apitypes.DomainError:
-			return nil
+			return g.printHome(dc.Domain)
 		default:
 			if !f.detach {
 				g.io.Warnf("Still %s after %s: %s", strings.ReplaceAll(string(dc.Domain.Status), "_", " "), f.timeout, dash(dc.Domain.StatusReason))
@@ -296,6 +305,33 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			return nil
 		}
 	})
+}
+
+func domainWords(d apitypes.Domain) string {
+	switch {
+	case d.HomeOnly() && d.Status == apitypes.DomainError:
+		return "needs a certificate, only on your network"
+	case d.HomeOnly():
+		return "active, only on your network"
+	case d.Private && d.Status == apitypes.DomainWaitingForDNS:
+		return "wrong address"
+	}
+	return strings.ReplaceAll(string(d.Status), "_", " ")
+}
+
+func (g *globals) printHome(d apitypes.Domain) error {
+	if !d.HomeOnly() {
+		return nil
+	}
+	if d.StatusReason != "" {
+		g.io.Warnf("%s", d.StatusReason)
+	}
+	_, err := fmt.Fprintf(g.io.Out, "It points at %s, this server on your network. Only people there can open it.\n", strings.Join(d.ResolvedIPs, ", "))
+	if err != nil || len(d.DNSRecords) == 0 || slices.Contains(d.ResolvedIPs, d.DNSRecords[0].Value) {
+		return err
+	}
+	_, err = fmt.Fprintf(g.io.Out, "For everyone, point it at %s instead.\n", d.DNSRecords[0].Value)
+	return err
 }
 
 // waitForDomain prints DNS and certificate progress from domain events
@@ -343,6 +379,10 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 			finish("ok.")
 			return d, nil
 		case apitypes.DomainError:
+			if d.Private {
+				finish("ok.")
+				return d, nil
+			}
 			finish("failed.")
 			return d, &output.Error{
 				Exit:    output.ExitError,
@@ -400,7 +440,7 @@ the record still to create.`,
 				return err
 			}
 			return g.io.Print(d, func() error {
-				status := strings.ReplaceAll(string(d.Status), "_", " ")
+				status := domainWords(d)
 				if d.StatusReason != "" {
 					status += ": " + d.StatusReason
 				}

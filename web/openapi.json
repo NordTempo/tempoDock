@@ -8470,6 +8470,9 @@
           "hostname": {
             "type": "string"
           },
+          "local_ip": {
+            "type": "string"
+          },
           "paths": {
             "items": {
               "$ref": "#/components/schemas/DomainPath"
@@ -8478,6 +8481,9 @@
               "array",
               "null"
             ]
+          },
+          "private": {
+            "type": "boolean"
           },
           "project": {
             "type": "string"
@@ -8664,6 +8670,9 @@
           },
           "domain_environment": {
             "type": "string"
+          },
+          "domain_private": {
+            "type": "boolean"
           },
           "domain_project": {
             "type": "string"

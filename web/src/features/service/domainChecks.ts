@@ -4,7 +4,7 @@ import type {
   ServiceRef,
   ServiceView,
 } from "../../data/types";
-import type { State } from "../../ui/status";
+import { homeOnly, type State } from "../../ui/status.ts";
 
 /** Where one line of a domain's checklist is. */
 export type Check = "done" | "running" | "todo" | "failed" | "later";
@@ -40,11 +40,13 @@ export function domainChecks(d: Domain): {
   function certificate(): Check {
     if (d.certificate || d.status === "active") return "done";
     if (dns !== "done") return "later";
+    if (homeOnly(d)) return "todo";
     return failed ? "failed" : "running";
   }
 }
 
 function dnsCheck(d: Domain): Check {
+  if (homeOnly(d)) return "done";
   if (d.dns?.status === "error") return "failed";
   if (d.dns?.status === "pending" || d.dns?.status === "deleting")
     return "running";

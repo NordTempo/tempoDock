@@ -1293,6 +1293,13 @@ type DomainCheck struct {
 	// CertificateOK is true when a valid certificate is served for hostname
 	// (always false when TLS is disabled).
 	CertificateOK bool
+	// Private is true when the hostname resolves to private addresses only.
+	// With DNSOK this server answers there, so it works on that network
+	// and nowhere else.
+	Private bool
+	// LocalIP is this server's own private address, when the hostname
+	// names another one.
+	LocalIP string
 	// Error explains a failed check in plain words.
 	Error string
 }

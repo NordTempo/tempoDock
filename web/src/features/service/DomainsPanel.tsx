@@ -28,7 +28,7 @@ import {
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
-import { domainState } from "../../ui/status";
+import { domainState, homeOnly } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
 import { LineBody } from "../settings/SettingsLine";
 import { AccessRow } from "./AccessLine";
@@ -44,7 +44,9 @@ const AddDomainDialog = lazy(() => import("./AddDomainDialog"));
 function addedNotice(d: Domain, service: string) {
   const record = d.dns_records?.[0];
   if (d.status === "active")
-    return `Added ${d.hostname}: it serves ${service} now`;
+    return `Added ${d.hostname}: it serves ${service} now${d.private ? ", on your network" : ""}`;
+  if (homeOnly(d))
+    return `Added ${d.hostname}: only your network can open it, and it needs a certificate`;
   if (d.dns)
     return d.dns.provider === "cloudflare"
       ? `Added ${d.hostname}: Dock is routing it through Cloudflare`
@@ -122,7 +124,7 @@ export function DomainsPanel({
                   if (now.status === "added") return false;
                   notify(
                     addedNotice(now, ref.service),
-                    now.status === "error" ? "fail" : "ok",
+                    domainState(now).tone === "fail" ? "fail" : "ok",
                   );
                   return true;
                 },
@@ -130,7 +132,7 @@ export function DomainsPanel({
             } else
               notify(
                 addedNotice(d, ref.service),
-                d.status === "error" ? "fail" : "ok",
+                domainState(d).tone === "fail" ? "fail" : "ok",
               );
           }}
         />
@@ -270,7 +272,7 @@ function detail(d: Domain) {
   switch (d.status) {
     case "active":
       if (d.dns) return "through the server's Cloudflare tunnel";
-      if (d.certificate) return "served";
+      if (d.certificate || d.url.startsWith("http:")) return "served";
       return d.generated
         ? "generated · certificate issued"
         : "certificate issued";
@@ -357,11 +359,12 @@ function DomainRow({
     <>
       {d.redirect_to ? `redirects to ${d.redirect_to}` : `:${port}`}
       {paths.length > 0 && " · everything else"}
+      {homeOnly(d) && " · only on your network"}
       {waiting ? "" : ` · ${detail(d)}`}
       {d.certificate && <OwnCertificate cert={d.certificate} />}
     </>
   );
-  const tone = d.status === "error" ? "text-fail" : "text-mut";
+  const tone = domainState(d).tone === "fail" ? "text-fail" : "text-mut";
   return (
     <>
       <tr

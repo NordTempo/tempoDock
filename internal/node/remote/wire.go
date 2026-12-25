@@ -779,15 +779,17 @@ type wireDomainCheck struct {
 	ResolvedIPs   capped[string] `json:"resolved_ips,omitempty"`
 	DNSOK         bool           `json:"dns_ok"`
 	CertificateOK bool           `json:"certificate_ok"`
+	Private       bool           `json:"private,omitempty"`
+	LocalIP       string         `json:"local_ip,omitempty"`
 	Error         string         `json:"error,omitempty"`
 }
 
 func toWireDomainCheck(d node.DomainCheck) wireDomainCheck {
-	return wireDomainCheck{ExpectedIPs: d.ExpectedIPs, ResolvedIPs: d.ResolvedIPs, DNSOK: d.DNSOK, CertificateOK: d.CertificateOK, Error: d.Error}
+	return wireDomainCheck{ExpectedIPs: d.ExpectedIPs, ResolvedIPs: d.ResolvedIPs, DNSOK: d.DNSOK, CertificateOK: d.CertificateOK, Private: d.Private, LocalIP: d.LocalIP, Error: d.Error}
 }
 
 func (w wireDomainCheck) node() node.DomainCheck {
-	return node.DomainCheck{ExpectedIPs: w.ExpectedIPs, ResolvedIPs: w.ResolvedIPs, DNSOK: w.DNSOK, CertificateOK: w.CertificateOK, Error: w.Error}
+	return node.DomainCheck{ExpectedIPs: w.ExpectedIPs, ResolvedIPs: w.ResolvedIPs, DNSOK: w.DNSOK, CertificateOK: w.CertificateOK, Private: w.Private, LocalIP: w.LocalIP, Error: w.Error}
 }
 
 type wireHostTraffic struct {

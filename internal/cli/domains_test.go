@@ -132,3 +132,27 @@ func TestDomainPaths(t *testing.T) {
 		t.Errorf("after removing the path: %+v", web)
 	}
 }
+
+// Adding a name at a private address ends at once with what it still
+// needs, instead of waiting for a certificate that can't come.
+func TestDomainAddAtHome(t *testing.T) {
+	setup(t)
+	srv := newTestServer(t)
+	appDir(t)
+	t.Setenv(clientconfig.EnvURL, srv.url)
+	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeAdmin])
+	exec(t, "project", "create", "shop")
+	ok[apitypes.Release](t, "deploy", "-p", "shop", "-e", "production", "-s", "web")
+	srv.rt.SetDomainCheck(func(string) node.DomainCheck {
+		return node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, Private: true}
+	})
+	target := []string{"-p", "shop", "-e", "production", "-s", "web"}
+	code, stdout, stderr := exec(t, append([]string{"domain", "add", "app.home.example.com"}, target...)...)
+	if code != 0 || !strings.Contains(stdout, "It points at 192.168.1.20, this server on your network.") ||
+		!strings.Contains(stderr, "No certificate, so https fails") || strings.Contains(stdout, "is live") {
+		t.Fatalf("exit %d\nstdout %s\nstderr %s", code, stdout, stderr)
+	}
+	if _, stdout, _ := exec(t, append([]string{"status"}, target...)...); !strings.Contains(stdout, "app.home.example.com (needs a certificate, only on your network)") {
+		t.Errorf("status: %s", stdout)
+	}
+}

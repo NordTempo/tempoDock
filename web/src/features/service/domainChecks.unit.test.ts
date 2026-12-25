@@ -81,6 +81,21 @@ test("an error is the certificate's, or DNS's while a record is wrong", () => {
   assert.equal(failed(["203.0.113.10", "198.51.100.7"]).certificate, "later");
 });
 
+test("a name at home has its DNS, and lacks only a certificate", () => {
+  const home = domain({
+    status: "error",
+    private: true,
+    resolved_ips: ["192.168.1.20"],
+  });
+  assert.deepEqual(domainChecks(home), {
+    proof: undefined,
+    dns: "done",
+    certificate: "todo",
+  });
+  const astray = domain({ ...home, status: "waiting_for_dns" });
+  assert.equal(domainChecks(astray).dns, "todo");
+});
+
 test("old addresses go together by service, and only stale ones count", () => {
   const services = [
     service("app", [use({}), use({ variable: "LINKS" })]),

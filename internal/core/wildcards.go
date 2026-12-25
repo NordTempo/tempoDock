@@ -147,9 +147,12 @@ func (c *Core) localWildcardCovers(ctx context.Context, host string) (bool, erro
 	if err != nil || len(certs) == 0 {
 		return false, err
 	}
-	base := certs[0].Names[len(certs[0].Names)-1]
+	return wildcardCovers(certs[0].Names[len(certs[0].Names)-1], host), nil
+}
+
+func wildcardCovers(base, host string) bool {
 	label, rest, _ := strings.Cut(host, ".")
-	return host == base || label != "" && rest == base, nil
+	return base != "" && (host == base || label != "" && rest == base)
 }
 
 func wildcardBase(ing serverIngress) (string, bool) {

@@ -42,6 +42,49 @@ func (c *Core) takesUploads(serverID int64) bool {
 	return serverID == c.localID || c.nodes != nil && c.nodes.State(serverID).Hello.Protocol >= remote.UploadedCertProtocol
 }
 
+// privateReason says why a name at a private address has no certificate,
+// and the ways to one on its server. An upload serves apps' domains, not
+// Dock's own address.
+func (c *Core) privateReason(host string, ing serverIngress, upload bool) string {
+	const why = "No certificate, so https fails: Let's Encrypt can't reach a private address. "
+	const uploads = "pload one that names it (`dock certificate add`)"
+	_, parent, _ := strings.Cut(host, ".")
+	apex := !strings.Contains(parent, ".")
+	if apex {
+		parent = host
+	}
+	connect := "connect the DNS provider that holds %s (`dock dns add --platform`)"
+	var way string
+	switch covered := wildcardCovers(ing.baseDomain, host); {
+	case covered:
+		way = fmt.Sprintf(connect, ing.baseDomain)
+	case upload && (ing.baseDomain != "" || apex):
+		return why + "U" + uploads
+	default:
+		way = fmt.Sprintf("make %s the server's base domain (`dock server update <server> --base-domain %s`)", parent, parent)
+		if !c.wildcardZoned(parent) {
+			way = fmt.Sprintf(connect, parent) + " and " + way
+		}
+	}
+	out := why + "A platform operator can " + way + ", and Dock gets one for every name under it"
+	if upload {
+		out += ". Or u" + uploads
+	}
+	return out
+}
+
+// underWildcard reports whether host gets its certificate from the
+// wildcard of its server's base domain, held or on its way.
+func (c *Core) underWildcard(ing serverIngress, host string) bool {
+	if !wildcardCovers(ing.baseDomain, host) {
+		return false
+	}
+	c.wild.mu.Lock()
+	_, held := c.wild.certs[ing.baseDomain]
+	c.wild.mu.Unlock()
+	return held || c.wildcardZoned(ing.baseDomain)
+}
+
 // AddCertificate uploads a certificate for the org's domains
 // (certificates.Service.Add). It takes certificates.manage, which only a
 // grant on the whole org holds (domains edit there): it changes how
