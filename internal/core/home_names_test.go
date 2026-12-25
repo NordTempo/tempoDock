@@ -3,12 +3,12 @@ package core
 import (
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // A name at a private address works on the server's own network only. It
@@ -135,69 +135,39 @@ func TestPrivateAddress(t *testing.T) {
 	}
 }
 
-// A name that works at home isn't checked again right after a restart, and
-// one a check found wanting is soon looked at again, not in five minutes.
-func TestPrivateDomainRecheck(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
-	h.deploy(web, "app:1")
-	var checks atomic.Int32
-	var bare atomic.Bool
-	h.rt.SetDomainCheck(func(string) node.DomainCheck {
-		checks.Add(1)
-		return node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, CertificateOK: !bare.Load(), Private: true}
-	})
-	const host = "app.home.example.com"
-	is := func(status apitypes.DomainStatus) func() bool {
-		return func() bool {
-			d, err := h.store.GetDomainByHostname(h.ctx, host)
-			return err == nil && d.Status == string(status)
+// A name that works at home isn't checked again right after a restart, one
+// a check found wanting is soon looked at again, and one removed and added
+// again is checked at once, not when the one before it was due.
+func TestDomainSchedule(t *testing.T) {
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	row := func(status apitypes.DomainStatus, added time.Time) store.Domain {
+		return store.Domain{Status: string(status), CreatedAt: added, VerifiedAt: &added}
+	}
+	var b domainSchedule
+	due := func(what string, want time.Time) {
+		t.Helper()
+		if !b.next.Equal(want) {
+			t.Errorf("%s: due at %s, want %s", what, b.next, want)
 		}
 	}
-	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: host}); err != nil {
-		t.Fatal(err)
+	now := start
+	b.saw(row(apitypes.DomainActive, start), false, now)
+	due("works, after a restart", now.Add(domainCheckMax))
+	b.checked(true, now)
+	due("still works", now.Add(domainCheckMax))
+	b.saw(row(apitypes.DomainError, start), false, now)
+	due("stopped working", now.Add(domainCheckMin))
+	for want := domainCheckMin; want < domainCheckMax; want *= 2 {
+		b.checked(false, now)
+		due("still doesn't", now.Add(want))
 	}
-	h.until("the check", is(apitypes.DomainActive))
-	h.c.Close()
-	before := checks.Load()
-	h.c = h.start()
-	time.Sleep(100 * time.Millisecond)
-	if n := checks.Load() - before; n != 0 {
-		t.Errorf("%d checks right after a restart", n)
-	}
-	bare.Store(true)
-	if _, err := h.c.CheckDomainNow(h.ctx, testSystem, web, host); err != nil || !is(apitypes.DomainError)() {
-		t.Fatalf("still works without a certificate (%v)", err)
-	}
-	bare.Store(false)
-	time.Sleep(domainCheckMin / 2)
-	h.until("the next check", is(apitypes.DomainActive))
-}
-
-// A name removed and added again is checked at once, not when the one
-// before it was due.
-func TestPrivateDomainAddedAgain(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
-	h.deploy(web, "app:1")
-	h.rt.SetDomainCheck(func(string) node.DomainCheck {
-		return node.DomainCheck{ResolvedIPs: []string{"192.168.1.20"}, DNSOK: true, CertificateOK: true, Private: true}
-	})
-	for range 2 {
-		start := time.Now()
-		if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "app.home.example.com"}); err != nil {
-			t.Fatal(err)
-		}
-		h.until("the check", func() bool {
-			d, err := h.store.GetDomainByHostname(h.ctx, "app.home.example.com")
-			return err == nil && d.Status == string(apitypes.DomainActive)
-		})
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("the check came after %s", took)
-		}
-		if err := h.c.RemoveDomain(h.ctx, testSystem, web, "app.home.example.com"); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(time.Second) // created_at counts seconds
-	}
+	now = now.Add(time.Second)
+	b.saw(row(apitypes.DomainWaitingForDNS, now), false, now)
+	due("added again", time.Time{})
+	b.checked(false, now)
+	due("waits for DNS", now.Add(domainCheckMin))
+	b.saw(row(apitypes.DomainWaitingForDNS, start.Add(time.Second)), true, now)
+	due("its route is loaded", time.Time{})
+	b.checked(false, now)
+	due("just after that", now.Add(domainBurstEvery))
 }

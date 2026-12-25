@@ -630,25 +630,58 @@ const (
 	domainServerTimeout = time.Minute
 )
 
+// domainSchedule is when one domain is checked next.
+type domainSchedule struct {
+	added, next       time.Time
+	delay             time.Duration
+	dnsOK, burst      time.Time
+	verified, working bool
+}
+
+// saw takes in the domain as it is stored now. routed is whether its route
+// was just loaded.
+func (b *domainSchedule) saw(d store.Domain, routed bool, now time.Time) {
+	working, verified := d.Status == string(apitypes.DomainActive), d.VerifiedAt != nil
+	if b.delay == 0 || !b.added.Equal(d.CreatedAt) {
+		*b = domainSchedule{added: d.CreatedAt, delay: domainCheckMin, verified: verified}
+	}
+	if working != b.working {
+		b.working, b.delay, b.next = working, domainCheckMin, now.Add(domainCheckMin)
+		if working {
+			b.next = now.Add(domainCheckMax)
+		}
+	}
+	if verified != b.verified {
+		b.verified, b.delay, b.next = verified, domainCheckMin, time.Time{}
+	}
+	if routed && !working {
+		b.burst, b.delay, b.next = now.Add(domainBurstFor), domainBurstEvery, time.Time{}
+	}
+}
+
+// checked plans the next check after one. same is whether a domain that
+// worked still does.
+func (b *domainSchedule) checked(same bool, now time.Time) {
+	b.next = now.Add(b.delay)
+	switch {
+	case same:
+		b.next = now.Add(domainCheckMax)
+	case b.working:
+	case now.Before(b.burst):
+	case b.delay < domainCheckMin:
+		b.delay = domainCheckMin
+	default:
+		b.delay = min(b.delay*2, domainCheckMax)
+	}
+}
+
 func (c *Core) checkDomains() {
 	defer c.wg.Done()
-	type backoff struct {
-		added time.Time
-
-		next  time.Time
-		delay time.Duration
-
-		dnsOK time.Time
-
-		verified, working bool
-
-		burst time.Time
-	}
 	type check struct {
 		d store.Domain
-		b *backoff
+		b *domainSchedule
 	}
-	state := map[int64]*backoff{}
+	state := map[int64]*domainSchedule{}
 	for {
 		c.checksMu.Lock()
 		routed := c.routed
@@ -663,24 +696,12 @@ func (c *Core) checkDomains() {
 		byServer := map[int64][]check{}
 		for _, d := range pending {
 			seen[d.ID] = true
-			working := d.Status == string(apitypes.DomainActive)
 			b := state[d.ID]
-			if b == nil || !b.added.Equal(d.CreatedAt) {
-				b = &backoff{added: d.CreatedAt, delay: domainCheckMin, verified: d.VerifiedAt != nil}
+			if b == nil {
+				b = &domainSchedule{}
 				state[d.ID] = b
 			}
-			if working != b.working {
-				b.working, b.delay, b.next = working, domainCheckMin, time.Now().Add(domainCheckMin)
-				if working {
-					b.next = time.Now().Add(domainCheckMax)
-				}
-			}
-			if v := d.VerifiedAt != nil; v != b.verified {
-				b.verified, b.delay, b.next = v, domainCheckMin, time.Time{}
-			}
-			if routed[d.Hostname] && !working {
-				b.burst, b.delay, b.next = time.Now().Add(domainBurstFor), domainBurstEvery, time.Time{}
-			}
+			b.saw(d, routed[d.Hostname], time.Now())
 			if !time.Now().Before(b.next) {
 				var server int64
 				if ss, err := c.scopeOf(c.ctx, d.ServiceID); err == nil {
@@ -699,17 +720,7 @@ func (c *Core) checkDomains() {
 						c.checkDomain(ctx, ch.d, &ch.b.dnsOK)
 					}
 				})
-				ch.b.next = time.Now().Add(ch.b.delay)
-				switch {
-				case same:
-					ch.b.next = time.Now().Add(domainCheckMax)
-				case ch.b.working:
-				case time.Now().Before(ch.b.burst):
-				case ch.b.delay < domainCheckMin:
-					ch.b.delay = domainCheckMin
-				default:
-					ch.b.delay = min(ch.b.delay*2, domainCheckMax)
-				}
+				ch.b.checked(same, time.Now())
 			}
 		})
 		var wake time.Time
