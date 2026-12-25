@@ -81,13 +81,13 @@ func sse[I, T any](s *Server, a huma.API, op huma.Operation, events []string, f 
 			return nil, err
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
-			w := &sseWriter{hctx: hctx}
 			ctx, cancel := context.WithCancel(hctx.Context())
 			defer cancel()
 			stopping := context.Background()
 			if f, ok := any(in).(interface{ follows() bool }); s.opts.Stopping != nil && (!ok || f.follows()) {
 				stopping = s.opts.Stopping
 			}
+			w := &sseWriter{hctx: hctx, stopping: stopping}
 			body := hctx.BodyWriter()
 			defer context.AfterFunc(stopping, func() {
 				cancel()
@@ -150,11 +150,12 @@ type sseEvent struct {
 // answer with a plain problem response. Each write is one batch of events
 // and one flush, with a write deadline.
 type sseWriter struct {
-	mu   sync.Mutex
-	hctx huma.Context
-	w    io.Writer // nil until the stream starts
-	rc   *http.ResponseController
-	buf  []byte
+	mu       sync.Mutex
+	hctx     huma.Context
+	stopping context.Context
+	w        io.Writer // nil until the stream starts
+	rc       *http.ResponseController
+	buf      []byte
 }
 
 func (w *sseWriter) started() bool {
@@ -203,7 +204,8 @@ func (w *sseWriter) write(events ...sseEvent) error {
 	return w.sendLocked(w.buf)
 }
 
-// sendLocked writes and flushes b, giving up after sseWriteTimeout.
+// sendLocked writes and flushes b, giving up after sseWriteTimeout, or
+// sseCutTimeout once the daemon stops.
 func (w *sseWriter) sendLocked(b []byte) error {
 	if w.rc == nil {
 		_, err := w.w.Write(b)
@@ -211,6 +213,9 @@ func (w *sseWriter) sendLocked(b []byte) error {
 	}
 	if err := w.rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err
+	}
+	if w.stopping.Err() != nil {
+		_ = w.rc.SetWriteDeadline(time.Now().Add(sseCutTimeout))
 	}
 	if _, err := w.w.Write(b); err != nil {
 		return err

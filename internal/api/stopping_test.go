@@ -154,3 +154,32 @@ func TestStoppingDropsLiveStreams(t *testing.T) {
 		t.Errorf("shutdown: %v", err)
 	}
 }
+
+// deadlines records the last write deadline set on a response.
+type deadlines struct {
+	http.ResponseWriter
+	last time.Time
+}
+
+func (d *deadlines) SetWriteDeadline(t time.Time) error { d.last = t; return nil }
+
+// A write that starts after the stop gets the short deadline too: the usual
+// one outlasts the daemon's grace for open requests.
+func TestStoppingBoundsLaterWrites(t *testing.T) {
+	stopping, stop := context.WithCancel(t.Context())
+	d := &deadlines{ResponseWriter: httptest.NewRecorder()}
+	w := &sseWriter{stopping: stopping, w: d, rc: http.NewResponseController(d)}
+	left := func() time.Duration {
+		if err := w.write(sseEvent{name: "log", data: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+		return time.Until(d.last)
+	}
+	if got := left(); got <= sseCutTimeout {
+		t.Fatalf("a live stream's write has %v", got)
+	}
+	stop()
+	if got := left(); got > sseCutTimeout {
+		t.Fatalf("a write after the stop has %v, want at most %v", got, sseCutTimeout)
+	}
+}
