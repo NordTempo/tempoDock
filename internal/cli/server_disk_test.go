@@ -37,6 +37,10 @@ func TestFeaturesCommands(t *testing.T) {
 	if s := state(); !s[apitypes.FeatureAnalytics] || s[apitypes.FeatureScanning] || s[apitypes.FeatureTracing] {
 		t.Fatalf("features = %v", s)
 	}
+	waitUntil(t, "the analytics store to start", func() bool {
+		st := ok[apitypes.AnalyticsStatus](t, "analytics")
+		return st.StoreRunning && !st.Starting
+	})
 	if st := ok[apitypes.AnalyticsStatus](t, "analytics", "off"); st.Enabled {
 		t.Fatalf("analytics off = %+v", st)
 	}
