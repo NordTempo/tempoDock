@@ -68,6 +68,16 @@ for s in $scenarios; do
 	[[ -x $script ]] || refuse "no scenario $s: $script doesn't exist"
 	! grep -q '^scenario_' "$script" || grep -q "^scenario_${s#*/}()" "$script" || refuse "no scenario $s: $script has no scenario_${s#*/}"
 done
+# give_back_lock releases a heavy lock (DOCK_HEAVY_LOCK's file) that a caller
+# holds around this run, `flock FILE e2e/affected.sh`: the run mostly waits
+# for its servers, and everyone else's tests would wait with it.
+give_back_lock() {
+	local fd
+	for fd in /proc/$$/fd/*; do
+		[[ $(readlink "$fd") == *heavy.lock ]] || continue
+		flock -u "${fd##*/}" && echo "released the heavy lock: this doesn't need it"
+	done
+}
 # without_slot refuses while this checkout claims a slot, up or not.
 without_slot() {
 	local said
@@ -82,6 +92,7 @@ if grep -q '^fresh-install/' <<<"$scenarios"; then
 	flock -n 9 && [[ -z $(docker ps -aq --filter name=^e2e-fresh-) ]] ||
 		refuse "another run has fresh-install.sh's servers (docker ps -a --filter name=e2e-fresh)"
 fi
+give_back_lock
 echo "running: $(tr '\n' ' ' <<<"$scenarios")"
 
 # One run's scenarios share their projects.
