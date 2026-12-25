@@ -67,14 +67,14 @@ export function JobsPanel({
       : blocked;
   return (
     <div className="flex flex-col gap-1.5">
-      <Panel>
+      <Panel className="@container">
         <table>
           <thead>
             <tr>
               <th>Job</th>
-              <th className="max-sm:hidden">Schedule</th>
+              <th className="@max-[700px]:hidden">Schedule</th>
               <th>Last run</th>
-              <th className="max-md:hidden">Next</th>
+              <th className="@max-[960px]:hidden">Next</th>
               <th>
                 <span className="sr-only">Actions</span>
               </th>
@@ -101,8 +101,8 @@ export function JobsPanel({
                         setOpened(open ? null : j.name);
                     }}
                   >
-                    <td className="max-sm:w-full max-sm:whitespace-normal">
-                      <Long className="max-w-[clamp(160px,16vw,340px)]">
+                    <td className="@max-[700px]:w-full @max-[700px]:whitespace-normal">
+                      <Long className="@max-[700px]:w-auto @max-[700px]:max-w-none max-w-[clamp(160px,20cqw,340px)]">
                         <button
                           type="button"
                           aria-expanded={open}
@@ -120,12 +120,12 @@ export function JobsPanel({
                           </span>
                         )}
                       </Long>
-                      <span className="block pl-4 text-xs text-mut sm:hidden">
+                      <span className="block pl-4 text-xs text-mut @min-[700px]:hidden">
                         {words ?? j.schedule}
                         {!j.enabled && ", off"}
                       </span>
                     </td>
-                    <td className="w-full whitespace-normal max-sm:hidden">
+                    <td className="w-full whitespace-normal @max-[700px]:hidden">
                       {words && <span className="mr-2">{words}</span>}
                       <span className="font-mono text-mut">
                         {j.schedule} · {j.timezone}
@@ -135,7 +135,7 @@ export function JobsPanel({
                       {j.last_run ? (
                         <>
                           <StateText state={runState(j.last_run)} />{" "}
-                          <span className="text-mut max-md:hidden">
+                          <span className="text-mut @max-[960px]:hidden">
                             {ago(j.last_run.started_at)}
                           </span>
                         </>
@@ -144,12 +144,12 @@ export function JobsPanel({
                       )}
                     </td>
                     <td
-                      className="tabular-nums max-md:hidden"
+                      className="tabular-nums @max-[960px]:hidden"
                       title={
                         next && `${when(next)} in your time (${localZone()})`
                       }
                     >
-                      <Long className="max-w-[clamp(160px,14vw,300px)]">
+                      <Long className="@max-[700px]:w-auto @max-[700px]:max-w-none max-w-[clamp(160px,17.5cqw,300px)]">
                         {j.enabled
                           ? next
                             ? `${zoned(new Date(next), j.timezone)} ${j.timezone}`

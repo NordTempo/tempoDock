@@ -69,9 +69,9 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
                     console errors, exceptions, failed or 5xx requests
                     and accessibility problems, and for a page or table
                     too wide or table text squeezed (at desktop, 110%
-                    zoom and phone width, and in the console
-                    beside the Deploys panel); warn lines for 4xx, an
-                    outline of the main region, ok when clean; exit 1 on any FAIL. Desktop
+                    zoom and phone width, and beside the Deploys
+                    panel); warn lines for 4xx, an outline of the main
+                    region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
   --all             every page in docs/feature-map.md whose parameters
@@ -219,8 +219,17 @@ const viewports = everyViewport.filter((v) =>
 const measured = (flags.only ? viewports : everyViewport).flatMap((v) =>
   v.mobile ? [v] : [v, { ...v, width: Math.round(v.width / 1.1) }],
 );
-/** The console opens its Deploys panel at any time, so its pages fit beside it too. */
-const besideDeploys = (route: string) => /^\/console(\/|$)/.test(route);
+/**
+ * The desktop widths measured once more with the room the Deploys panel
+ * takes, and the desktop at 90% zoom, where a table has room between its
+ * narrow and its full form.
+ */
+const besideDeploys = measured.flatMap((v) => {
+  if (v.mobile) return [];
+  return v.width === desktopWidth
+    ? [{ ...v, width: Math.round(v.width / 0.9) }, v]
+    : [v];
+});
 if (viewports.length === 0) fail("--only is desktop or phone");
 
 if (!flags.check) {
@@ -350,7 +359,7 @@ async function checkRoute(page: Page, route: string) {
       page.cdp,
       '!!document.querySelector("[data-not-found]")',
     );
-    const misfit = await layout(page, besideDeploys(route));
+    const misfit = await layout(page);
     const events: PageEvent[] = [
       ...page.events,
       ...(missing ? [{ kind: "notFound" as const }] : []),
@@ -376,24 +385,19 @@ async function checkRoute(page: Page, route: string) {
 /**
  * What doesn't fit on the page now open, at each measured width. It gets
  * two frames to lay out again after a resize, and a second look before
- * something counts. With `beside`, desktop widths are measured once more
- * with the room the Deploys panel takes. Leaves the page at the last width.
+ * something counts. Leaves the page at the last width.
  */
-async function layout(page: Page, beside: boolean): Promise<PageEvent[]> {
+async function layout(page: Page): Promise<PageEvent[]> {
   const measure = () =>
     evaluate<string[]>(
       page.cdp,
       `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(${misfits})`,
     );
   const events: PageEvent[] = [];
-  const states = measured.flatMap((v) =>
-    beside && !v.mobile
-      ? [
-          { v, deploys: false },
-          { v, deploys: true },
-        ]
-      : [{ v, deploys: false }],
-  );
+  const states = [
+    ...measured.map((v) => ({ v, deploys: false })),
+    ...besideDeploys.map((v) => ({ v, deploys: true })),
+  ];
   for (const { v, deploys } of states) {
     await page.size(v);
     await evaluate(

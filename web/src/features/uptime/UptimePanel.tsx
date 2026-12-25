@@ -145,14 +145,14 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         </p>
       )}
       {checks.length > 0 && (
-        <Panel>
+        <Panel className="@container">
           <table>
             <thead>
               <tr>
                 <th>URL</th>
-                <th className="max-sm:hidden">Checked</th>
-                <th className="max-sm:hidden">Up when it answers</th>
-                <th className="max-sm:hidden">Down after</th>
+                <th className="@max-[600px]:hidden">Checked</th>
+                <th className="@max-[600px]:hidden">Up when it answers</th>
+                <th className="@max-[600px]:hidden">Down after</th>
                 <th>
                   <span className="sr-only">Open</span>
                 </th>
@@ -183,17 +183,17 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
 export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
   return (
     <div className="flex flex-col gap-4">
-      <Panel>
+      <Panel className="@container">
         <table className="tabular-nums">
           <thead>
             <tr>
               <th>State</th>
               <th className="w-full">URL</th>
               <th>Last 24 hours</th>
-              <th className="text-right max-sm:hidden">24h</th>
-              <th className="text-right max-sm:hidden">7d</th>
-              <th className="text-right max-sm:hidden">30d</th>
-              <th className="max-lg:hidden">Last check</th>
+              <th className="text-right @max-[620px]:hidden">24h</th>
+              <th className="text-right @max-[620px]:hidden">7d</th>
+              <th className="text-right @max-[620px]:hidden">30d</th>
+              <th className="@max-[960px]:hidden">Last check</th>
             </tr>
           </thead>
           <tbody>
@@ -205,28 +205,28 @@ export function UptimeResults({ checks }: { checks: UptimeCheck[] }) {
                 <td className="w-full max-w-0 min-w-[110px]" title={c.url}>
                   <CheckUrl url={c.url} />
                   <span
-                    className={`block text-xs whitespace-normal lg:hidden ${probeTone(c)}`}
+                    className={`block text-xs whitespace-normal @min-[960px]:hidden ${probeTone(c)}`}
                   >
                     <LastProbe check={c} />
                   </span>
                 </td>
                 <td>
                   <Strip series={c.series} />
-                  <span className="text-xs text-mut sm:hidden">
+                  <span className="text-xs text-mut @min-[620px]:hidden">
                     {percent(c.uptime_24h)}
                   </span>
                 </td>
-                <td className="text-right max-sm:hidden">
+                <td className="text-right @max-[620px]:hidden">
                   {percent(c.uptime_24h)}
                 </td>
-                <td className="text-right max-sm:hidden">
+                <td className="text-right @max-[620px]:hidden">
                   {percent(c.uptime_7d)}
                 </td>
-                <td className="text-right max-sm:hidden">
+                <td className="text-right @max-[620px]:hidden">
                   {percent(c.uptime_30d)}
                 </td>
                 <td
-                  className={`max-lg:hidden ${probeTone(c)}`}
+                  className={`@max-[960px]:hidden ${probeTone(c)}`}
                   title={c.server && `checked from ${c.server}`}
                 >
                   <LastProbe check={c} />
@@ -275,7 +275,8 @@ export function Strip({ series }: { series: UptimeCheck["series"] }) {
 
 /**
  * A URL as host and path: the host faint (cut first when space runs out),
- * the path in full. The scheme is left out unless it isn't https.
+ * the path in full, wrapped if it must. The scheme is left out unless it
+ * isn't https.
  */
 export function CheckUrl({ url }: { url: string }) {
   const u = new URL(url);
@@ -285,7 +286,9 @@ export function CheckUrl({ url }: { url: string }) {
       <span className="min-w-0 truncate text-mut">
         {u.protocol === "https:" ? u.host : u.origin}
       </span>
-      <span className="shrink-0">{path}</span>
+      <span className="max-w-full shrink-0 wrap-anywhere whitespace-normal">
+        {path}
+      </span>
     </span>
   );
 }
@@ -350,13 +353,13 @@ function CheckRow({
               added by Dock for the domain
             </span>
           )}
-          <span className="block text-xs whitespace-normal text-mut sm:hidden">
+          <span className="block text-xs whitespace-normal text-mut @min-[600px]:hidden">
             {checked}, up when it answers {c.expect_status}, down after {down}
           </span>
         </td>
-        <td className="max-sm:hidden">{checked}</td>
-        <td className="font-mono max-sm:hidden">{c.expect_status}</td>
-        <td className="max-sm:hidden">{down}</td>
+        <td className="@max-[600px]:hidden">{checked}</td>
+        <td className="font-mono @max-[600px]:hidden">{c.expect_status}</td>
+        <td className="@max-[600px]:hidden">{down}</td>
         <td aria-hidden className="w-px text-right text-faint">
           {open ? "▾" : "›"}
         </td>

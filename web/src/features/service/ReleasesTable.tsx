@@ -76,25 +76,25 @@ export function ReleasesTable({
   });
   return (
     <>
-      <Panel>
+      <Panel className="@container">
         <table className="table-fixed">
           <colgroup>
-            <col className="w-[46px] sm:w-[68px]" />
-            <col className="w-[92px] sm:w-[116px]" />
+            <col className="w-[46px] @min-[740px]:w-[68px]" />
+            <col className="w-[92px] @min-[740px]:w-[116px]" />
             <col />
-            <col className="w-[200px] max-sm:hidden" />
-            <col className="w-[48px] max-sm:hidden" />
-            <col className="w-[96px] sm:w-[124px]" />
+            <col className="w-[200px] @max-[740px]:hidden" />
+            <col className="w-[48px] @max-[740px]:hidden" />
+            <col className="w-[96px] @min-[480px]:w-[124px]" />
           </colgroup>
           <thead>
             <tr>
               <th>
-                <span className="max-sm:sr-only">Release</span>
+                <span className="@max-[740px]:sr-only">Release</span>
               </th>
               <th>Status</th>
               <th>What</th>
-              <th className="max-sm:hidden">By</th>
-              <th className="max-sm:hidden">Age</th>
+              <th className="@max-[740px]:hidden">By</th>
+              <th className="@max-[740px]:hidden">Age</th>
               <th />
             </tr>
           </thead>
@@ -123,12 +123,14 @@ export function ReleasesTable({
                       </div>
                     </td>
                     <td
-                      className="truncate max-sm:hidden"
+                      className="truncate @max-[740px]:hidden"
                       title={s.commit.author}
                     >
                       {s.commit.author}
                     </td>
-                    <td className="text-faint max-sm:hidden">{since(s.at)}</td>
+                    <td className="text-faint @max-[740px]:hidden">
+                      {since(s.at)}
+                    </td>
                     <td className="py-[6px] text-right">
                       {mayDeploy && (
                         <Act
@@ -175,13 +177,13 @@ export function ReleasesTable({
                       {!dockBuilt(image) && (
                         <>
                           {" "}
-                          <span className="font-mono text-xs whitespace-nowrap text-mut max-sm:block max-sm:truncate">
+                          <span className="font-mono text-xs whitespace-nowrap text-mut @max-[740px]:block @max-[740px]:truncate">
                             {shortImage(image)}
                           </span>
                         </>
                       )}
                     </span>
-                    <span className="block truncate text-xs text-faint sm:hidden">
+                    <span className="block truncate text-xs text-faint @min-[740px]:hidden">
                       {since(r.created_at)} · {r.created_by}
                     </span>
                     {r.status === "failed" && r.error && !quiet && (
@@ -196,10 +198,13 @@ export function ReleasesTable({
                       </div>
                     )}
                   </td>
-                  <td className="truncate max-sm:hidden" title={r.created_by}>
+                  <td
+                    className="truncate @max-[740px]:hidden"
+                    title={r.created_by}
+                  >
                     <Actor name={r.created_by} kind={actorKind(r.created_by)} />
                   </td>
-                  <td className="text-faint max-sm:hidden">
+                  <td className="text-faint @max-[740px]:hidden">
                     {since(r.created_at)}
                   </td>
                   <td className="py-[6px] text-right">

@@ -57,22 +57,22 @@ export function StatusPagesPage() {
             </p>
           )
         ) : (
-          <Panel>
+          <Panel className="@container">
             <table>
               <thead>
                 <tr>
                   <th className="pr-7">Page</th>
                   <th>State</th>
-                  <th className="text-right max-sm:hidden">Components</th>
-                  <th className="pl-7 max-sm:hidden">Address</th>
+                  <th className="text-right @max-[640px]:hidden">Components</th>
+                  <th className="pl-7 @max-[640px]:hidden">Address</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {pages.map((p) => (
                   <tr key={p.slug} className="row-link">
-                    <td className="py-2 max-sm:w-full max-sm:whitespace-normal sm:pr-7">
-                      <Long className="max-w-[clamp(160px,30vw,520px)]">
+                    <td className="py-2 @max-[640px]:w-full @max-[640px]:whitespace-normal @min-[640px]:pr-7">
+                      <Long className="@max-[640px]:w-auto @max-[640px]:max-w-none max-w-[clamp(160px,37.5cqw,520px)]">
                         <Link
                           to="/$org/status/$page"
                           params={{ org, page: p.slug }}
@@ -81,22 +81,22 @@ export function StatusPagesPage() {
                           {p.title}
                         </Link>
                         {p.title !== p.slug && (
-                          <span className="ml-2 font-mono text-mut max-sm:hidden">
+                          <span className="ml-2 font-mono text-mut @max-[640px]:hidden">
                             {p.slug}
                           </span>
                         )}
                       </Long>
-                      <span className="block text-xs break-all text-mut sm:hidden">
+                      <span className="block text-xs break-all text-mut @min-[640px]:hidden">
                         {p.url.replace(/^https?:\/\//, "") || p.slug}
                       </span>
                     </td>
                     <td>
                       <StateText state={publishState(p.published)} />
                     </td>
-                    <td className="text-right tabular-nums max-sm:hidden">
+                    <td className="text-right tabular-nums @max-[640px]:hidden">
                       {p.components}
                     </td>
-                    <td className="w-full pl-7 font-mono text-sec wrap-anywhere whitespace-normal max-sm:hidden">
+                    <td className="w-full pl-7 font-mono text-sec wrap-anywhere whitespace-normal @max-[640px]:hidden">
                       {p.published && p.url ? (
                         <a href={p.url} target="_blank" rel="noreferrer">
                           {p.url.replace(/^https?:\/\//, "")}

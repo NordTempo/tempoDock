@@ -57,15 +57,15 @@ export function Runs({
       </p>
     );
   return (
-    <Panel>
+    <Panel className="@container">
       <table>
         <thead>
           <tr>
             <th>Status</th>
             <th>Command</th>
-            <th className="max-sm:hidden">From</th>
-            <th className="max-sm:hidden">Started</th>
-            <th className="text-right max-sm:hidden">Took</th>
+            <th className="@max-[840px]:hidden">From</th>
+            <th className="@max-[840px]:hidden">Started</th>
+            <th className="text-right @max-[840px]:hidden">Took</th>
           </tr>
         </thead>
         <tbody>
@@ -96,22 +96,22 @@ export function Runs({
                       </span>{" "}
                       {r.command}
                     </button>
-                    <span className="block truncate pl-4 text-xs text-mut sm:hidden">
+                    <span className="block truncate pl-4 text-xs text-mut @min-[840px]:hidden">
                       {[r.job, day(r.started_at), clock(r.started_at), took(r)]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
                   </td>
-                  <td className="max-sm:hidden">
+                  <td className="@max-[840px]:hidden">
                     <From run={r} />
                   </td>
                   <td
-                    className="tabular-nums max-sm:hidden"
+                    className="tabular-nums @max-[840px]:hidden"
                     title={ago(r.started_at)}
                   >
                     {day(r.started_at)} {clock(r.started_at)}
                   </td>
-                  <td className="text-right tabular-nums max-sm:hidden">
+                  <td className="text-right tabular-nums @max-[840px]:hidden">
                     {r.status === "skipped" ? "" : took(r)}
                   </td>
                 </tr>

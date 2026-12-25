@@ -97,7 +97,7 @@ export function PathsOfDomain({
         </tr>
       )}
       {!adding && (
-        <tr className="sm:hidden">
+        <tr className="@min-[780px]:hidden">
           <td colSpan={4} className="pl-[18px]!">
             <Button
               small
@@ -190,7 +190,7 @@ export function PathRow({
     <>
       <tr className={fresh ? "[&>td]:bg-sel" : ""}>
         <td
-          className={`font-mono max-sm:w-full max-sm:break-all max-sm:whitespace-normal ${received ? "" : "pl-[18px]!"}`}
+          className={`font-mono @max-[780px]:w-full @max-[780px]:break-all @max-[780px]:whitespace-normal ${received ? "" : "pl-[18px]!"}`}
         >
           {state.tone === "ok" ? (
             <a
@@ -206,14 +206,14 @@ export function PathRow({
           ) : (
             p.path
           )}
-          <span className="block font-sans text-xs break-normal text-mut sm:hidden">
+          <span className="block font-sans text-xs break-normal text-mut @min-[780px]:hidden">
             {goes}
           </span>
         </td>
         <td>
           <StateText state={state} />
         </td>
-        <td className="w-full whitespace-normal text-mut max-sm:hidden">
+        <td className="w-full whitespace-normal text-mut @max-[780px]:hidden">
           {goes}
         </td>
         <td className="py-1 text-right">

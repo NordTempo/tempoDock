@@ -98,14 +98,14 @@ export function VariablesPage() {
             {admin ? "." : "."}
           </p>
         ) : (
-          <Panel>
+          <Panel className="@container">
             <table>
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th className="max-sm:hidden">Value</th>
-                  <th className="max-sm:hidden">Used by</th>
-                  <th className="max-sm:hidden">Updated</th>
+                  <th className="@max-[760px]:hidden">Value</th>
+                  <th className="@max-[760px]:hidden">Used by</th>
+                  <th className="@max-[760px]:hidden">Updated</th>
                   <th />
                 </tr>
               </thead>
@@ -227,9 +227,11 @@ function VariableRow({
       : plural(uses.length, "variable");
   return (
     <tr>
-      <td className="py-2 font-mono max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-        <Long className="max-w-[clamp(160px,22vw,420px)]">{name}</Long>
-        <span className="block font-sans text-2xs text-mut sm:hidden">
+      <td className="py-2 font-mono @max-[760px]:w-full @max-[760px]:wrap-anywhere @max-[760px]:whitespace-normal">
+        <Long className="@max-[760px]:w-auto @max-[760px]:max-w-none max-w-[clamp(160px,34cqw,420px)]">
+          {name}
+        </Long>
+        <span className="block font-sans text-2xs text-mut @min-[760px]:hidden">
           {uses.length === 0 ? "not used" : `used by ${use}`} · updated{" "}
           {ago(updated)}
           {value !== undefined && (
@@ -237,7 +239,7 @@ function VariableRow({
           )}
         </span>
       </td>
-      <td className="max-w-[420px] py-2 max-sm:hidden">
+      <td className="max-w-[clamp(120px,45cqw,420px)] py-2 @max-[760px]:hidden">
         <span
           className="block truncate font-mono text-faint"
           title={value || undefined}
@@ -246,7 +248,7 @@ function VariableRow({
         </span>
       </td>
       <td
-        className="py-2 max-sm:hidden"
+        className="py-2 @max-[760px]:hidden"
         title={uses.map(useName).join("\n") || undefined}
       >
         {uses.length === 0 ? (
@@ -255,8 +257,8 @@ function VariableRow({
           <span className="text-sec">{use}</span>
         )}
       </td>
-      <td className="py-2 text-faint max-sm:hidden">{ago(updated)}</td>
-      <td className="py-1.5 text-right sm:w-full">
+      <td className="py-2 text-faint @max-[760px]:hidden">{ago(updated)}</td>
+      <td className="py-1.5 text-right @min-[760px]:w-full">
         {admin && (
           <span className="inline-flex items-center gap-2">
             <Button small onClick={() => setEditing(true)}>

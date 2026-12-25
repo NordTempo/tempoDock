@@ -61,24 +61,24 @@ export function DataAccessPage() {
       />
       <Page>
         <section aria-label="Who has data access">
-          <Panel>
+          <Panel className="@container">
             <table>
               <thead>
                 <tr>
                   <th>Who</th>
                   <th>Level</th>
-                  <th className="max-sm:hidden">Sensitive columns</th>
-                  <th className="max-sm:hidden">Approves changes</th>
-                  <th className="max-sm:hidden">On</th>
-                  <th className="max-sm:hidden">From</th>
+                  <th className="@max-[880px]:hidden">Sensitive columns</th>
+                  <th className="@max-[880px]:hidden">Approves changes</th>
+                  <th className="@max-[880px]:hidden">On</th>
+                  <th className="@max-[880px]:hidden">From</th>
                   <th aria-label="Remove" />
                 </tr>
               </thead>
               <tbody>
                 {shown.map((g) => (
                   <tr key={g.grant.id}>
-                    <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                      <Long className="max-w-[clamp(160px,13vw,280px)]">
+                    <td className="py-2 @max-[880px]:w-full @max-[880px]:wrap-anywhere @max-[880px]:whitespace-normal">
+                      <Long className="@max-[880px]:w-auto @max-[880px]:max-w-none max-w-[clamp(160px,20cqw,280px)]">
                         {g.holder_kind === "group" ? (
                           <Link
                             to="/$org/settings/groups"
@@ -94,7 +94,7 @@ export function DataAccessPage() {
                           g.holder
                         )}
                       </Long>
-                      <span className="block text-2xs text-mut sm:hidden">
+                      <span className="block text-2xs text-mut @min-[880px]:hidden">
                         {[
                           `${grantPlace(g.grant)}${g.grant.expires_at ? ` for ${until(g.grant.expires_at)}` : ""}`,
                           roleName(g.grant.role),
@@ -114,22 +114,22 @@ export function DataAccessPage() {
                         g.level
                       )}
                     </td>
-                    <td className="py-2 max-sm:hidden">
+                    <td className="py-2 @max-[880px]:hidden">
                       {g.sensitive ? (
                         "visible"
                       ) : (
                         <span className="text-faint">masked</span>
                       )}
                     </td>
-                    <td className="py-2 max-sm:hidden">
+                    <td className="py-2 @max-[880px]:hidden">
                       {g.approve ? (
                         "yes"
                       ) : (
                         <span className="text-faint">no</span>
                       )}
                     </td>
-                    <td className="py-2 text-sec max-sm:hidden">
-                      <Long className="max-w-[144px] min-[1400px]:max-w-[180px]">
+                    <td className="py-2 text-sec @max-[880px]:hidden">
+                      <Long className="@max-[880px]:w-auto @max-[880px]:max-w-none max-w-[144px] @min-[890px]:max-w-[180px]">
                         {grantPlace(g.grant)}
                         {g.grant.expires_at && (
                           <span
@@ -145,14 +145,14 @@ export function DataAccessPage() {
                       </Long>
                     </td>
                     <td
-                      className="py-2 text-mut max-sm:hidden"
+                      className="py-2 text-mut @max-[880px]:hidden"
                       title={g.grant.role}
                     >
                       {roleName(g.grant.role)}
                       {g.grant.via === "data policy" &&
                         " (from the old policy)"}
                     </td>
-                    <td className="py-1.5 text-right sm:w-full">
+                    <td className="py-1.5 text-right @min-[880px]:w-full">
                       {endsHere(g.grant) && (
                         <Act
                           small

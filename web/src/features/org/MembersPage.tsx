@@ -165,15 +165,15 @@ function Members() {
                   onDone={() => setLink(undefined)}
                 />
               )}
-              <Panel>
+              <Panel className="@container">
                 <table>
                   <thead>
                     <tr>
                       <th>Person</th>
                       {!enforce && <th>Role</th>}
-                      <th className="max-sm:hidden">Groups</th>
+                      <th className="@max-[760px]:hidden">Groups</th>
                       <th
-                        className="max-sm:hidden"
+                        className="@max-[760px]:hidden"
                         title="Whether they sign in with a second factor"
                       >
                         Two-factor
@@ -466,7 +466,7 @@ function MemberRow({
   );
   return (
     <tr className="*:align-middle">
-      <td className="py-2 max-sm:w-full">
+      <td className="py-2 @max-[760px]:w-full">
         <button
           type="button"
           className="text-left hover:underline"
@@ -475,7 +475,7 @@ function MemberRow({
         >
           <PersonCell name={name} email={email} you={you} />
         </button>
-        <span className="mt-1 flex flex-wrap items-center gap-2 pl-[31px] text-xs sm:hidden">
+        <span className="mt-1 flex flex-wrap items-center gap-2 pl-[31px] text-xs @min-[760px]:hidden">
           {groupsField}
           {!member.two_factor && (
             <span className={required ? "text-warn" : "text-mut"}>
@@ -507,11 +507,11 @@ function MemberRow({
           )}
         </td>
       )}
-      <td className="min-w-[150px] py-1.5 max-sm:hidden @min-[1000px]:min-w-[240px]">
+      <td className="min-w-[150px] py-1.5 @max-[760px]:hidden @min-[1000px]:min-w-[240px]">
         {groupsField}
         <ErrorText error={membership.error} />
       </td>
-      <td className="py-2 max-sm:hidden">
+      <td className="py-2 @max-[760px]:hidden">
         <TwoFactorState
           on={member.two_factor}
           required={required}
@@ -526,7 +526,7 @@ function MemberRow({
       <td className="py-2 text-faint @max-[900px]:hidden">
         {day(member.created_at)}
       </td>
-      <td className="py-1.5 text-right sm:w-full">
+      <td className="py-1.5 text-right @min-[760px]:w-full">
         <MoreMenu label={`More for ${email}`}>
           {(close) => (
             <>
@@ -667,11 +667,13 @@ function InviteRow({
   const [renewing, setRenewing] = useState(false);
   return (
     <tr className="*:align-middle">
-      <td className="py-2 max-sm:w-full">
+      <td className="py-2 @max-[760px]:w-full">
         <span className="flex items-center gap-2.5">
           <Avatar />
           <span className="text-mut">
-            <Long className="max-w-[clamp(220px,20vw,300px)]">{email}</Long>
+            <Long className="@max-[760px]:w-auto @max-[760px]:max-w-none max-w-[clamp(220px,20vw,300px)]">
+              {email}
+            </Long>
             <span className="mt-0.5 block">
               <StateText
                 state={
@@ -681,25 +683,25 @@ function InviteRow({
                 }
               />
               <MailNote mail={invite.mail} />
-              <span className="text-xs sm:hidden"> as {role}</span>
+              <span className="text-xs @min-[760px]:hidden"> as {role}</span>
             </span>
           </span>
         </span>
       </td>
       {enforce ? (
-        <td className="py-2 text-mut max-sm:hidden">invited as {role}</td>
+        <td className="py-2 text-mut @max-[760px]:hidden">invited as {role}</td>
       ) : (
         <>
           <td className="py-2 text-mut">{role}</td>
-          <td className="max-sm:hidden" />
+          <td className="@max-[760px]:hidden" />
         </>
       )}
-      <td className="max-sm:hidden" />
+      <td className="@max-[760px]:hidden" />
       <td className="py-2 whitespace-nowrap text-faint @max-[900px]:hidden">
         {invite.expired ? "expired" : `until ${day(expires_at)}`}
       </td>
       <td className="@max-[900px]:hidden" />
-      <td className="py-1.5 text-right sm:w-full">
+      <td className="py-1.5 text-right @min-[760px]:w-full">
         <MoreMenu label={`More for the invite to ${email}`}>
           {(close) => (
             <>

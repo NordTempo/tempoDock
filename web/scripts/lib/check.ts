@@ -162,10 +162,10 @@ export function consoleText(
 }
 
 /**
- * What long text did to the page: the page or a table wider than its
- * place (a box marked data-wide is meant to scroll), and text in a table
- * squeezed into a sliver. Runs in the page, so it uses nothing outside
- * itself.
+ * What long text did to the page: the page, a table or what sticks out
+ * of its cells wider than its place (a box marked data-wide is meant to
+ * scroll), and text in a table squeezed into a sliver. Runs in the page,
+ * so it uses nothing outside itself.
  */
 export function misfits(): string[] {
   const root = document.documentElement;
@@ -182,8 +182,9 @@ export function misfits(): string[] {
     )
       place = place.parentElement;
     const left = place.getBoundingClientRect().left + place.clientLeft;
-    const by = Math.round(
-      box.right + place.scrollLeft - left - place.clientWidth,
+    const by = Math.max(
+      Math.round(box.right + place.scrollLeft - left - place.clientWidth),
+      place === root ? 0 : place.scrollWidth - place.clientWidth,
     );
     const name = [...table.querySelectorAll("th")]
       .flatMap((th) => th.textContent?.trim() || [])
