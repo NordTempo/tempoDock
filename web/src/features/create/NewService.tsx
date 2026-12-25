@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { useDeploy } from "../../data/mutations";
+import { useAction, useDeploy } from "../../data/mutations";
 import {
   canDeploy,
   useEnvironment,
@@ -150,6 +150,10 @@ function ServiceForm({
   const create = useCreateService();
   const connect = useConnectGit();
   const deploy = useDeploy();
+  const submitting = useAction(
+    (steps: () => Promise<void>) => steps(),
+    () => [],
+  );
   const navigate = useNavigate();
   const v = useValidation();
 
@@ -166,7 +170,7 @@ function ServiceForm({
   const pickSource = (next: ServiceSource) => {
     setSwitched(true);
     setSource(next);
-    create.reset();
+    submitting.reset();
   };
   const [done, setDone] = useState<Done | null>(null);
 
@@ -230,7 +234,7 @@ function ServiceForm({
         picked={env.environment}
         onPick={(name) => {
           onEnvironment(name);
-          create.reset();
+          submitting.reset();
         }}
       />
     </Group>
@@ -311,8 +315,7 @@ function ServiceForm({
     );
   }
 
-  async function submit(deployIt: boolean) {
-    if (!v.check(!blocked)) return;
+  async function createIt(deployIt: boolean) {
     const service = await create.mutateAsync({ env, name, ...settings });
     if (source === "github") {
       try {
@@ -341,6 +344,10 @@ function ServiceForm({
     }
   }
 
+  const submit = (deployIt: boolean) => {
+    if (v.check(!blocked)) submitting.mutate(() => createIt(deployIt));
+  };
+
   const set = (key: keyof Advanced) => (v: string) =>
     setAdv((a) => ({ ...a, [key]: v }));
 
@@ -350,7 +357,7 @@ function ServiceForm({
       aria-label="New service"
       onSubmit={(e) => {
         e.preventDefault();
-        submit(true).catch(() => {});
+        submit(true);
       }}
     >
       <Fields>
@@ -559,11 +566,11 @@ function ServiceForm({
       {problem && <p className="mt-3 text-fail">{problem}</p>}
       <Footer
         submit={source === "image" ? "Create and deploy" : "Create service"}
-        pending={create.isPending || connect.isPending || deploy.isPending}
+        pending={submitting.isPending}
         problem={
           v.tried && marked > 0 ? `Fix ${plural(marked, "field")}.` : undefined
         }
-        error={create.error ?? deploy.error}
+        error={submitting.error}
         cli={
           source === "image"
             ? [
@@ -575,8 +582,8 @@ function ServiceForm({
         alt={
           source === "image" && (
             <Button
-              disabled={create.isPending || deploy.isPending}
-              onClick={() => submit(false).catch(() => {})}
+              disabled={submitting.isPending}
+              onClick={() => submit(false)}
             >
               Create, don't deploy
             </Button>

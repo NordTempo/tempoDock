@@ -184,3 +184,58 @@ func TestKeptBackupNotes(t *testing.T) {
 		t.Errorf("s3 note = %q", notes[1])
 	}
 }
+
+// An archived project keeps its name, and a shared database has one of a
+// project: whoever may see them reads that and what to do, creating,
+// renaming or applying a file. A token limited to another project learns
+// only that the name is taken.
+func TestNameHeldOutOfSight(t *testing.T) {
+	h := newHarness(t)
+	h.service("web", apitypes.CreateServiceRequest{})
+	for _, name := range []string{"old", "live"} {
+		if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.c.ArchiveProject(h.ctx, testSystem, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateSharedDatabase(h.ctx, testSystem, apitypes.CreateDatabaseRequest{Name: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := h.c.CreateToken(h.ctx, testSystem, apitypes.CreateTokenRequest{Name: "shop-admin", Scope: apitypes.ScopeAdmin, Project: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, err := h.c.AuthenticateToken(h.ctx, tok.Secret, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(name string) error {
+		_, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: name})
+		return err
+	}
+	rename := func(a Actor, name string) error {
+		_, err := h.c.RenameProject(h.ctx, a, "shop", apitypes.RenameProjectRequest{Name: name})
+		return err
+	}
+	_, database := h.c.CreateSharedDatabase(h.ctx, testSystem, apitypes.CreateDatabaseRequest{Name: "old"})
+	_, apply := h.c.ApplyProject(h.ctx, testSystem, "old", apitypes.ApplyRequest{File: "version = 1\n[[environments]]\nname = \"production\"\n"})
+	const archived, taken = "project old is archived and keeps its name; pick another name, or", "already exists; pick another name"
+	for what, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"create, archived":        {create("old"), archived},
+		"create, shared database": {create("main"), "a shared database is named main"},
+		"create, live":            {create("live"), taken},
+		"rename, archived":        {rename(testSystem, "old"), archived},
+		"rename, out of sight":    {rename(limited, "old"), taken},
+		"shared database":         {database, archived},
+		"apply, archived":         {apply, archived},
+	} {
+		if CodeOf(tc.err) != apitypes.CodeConflict || !strings.Contains(tc.err.Error(), tc.want) {
+			t.Errorf("%s: %v; want %q", what, tc.err, tc.want)
+		}
+	}
+}

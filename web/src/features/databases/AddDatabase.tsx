@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { useProjects, useServersIfOperator } from "../../data/queries";
+import { useAction } from "../../data/action";
+import { useServersIfOperator } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { useOrgEnvironments } from "../create/environments";
 import {
@@ -12,10 +13,10 @@ import {
   Group,
   input,
   invalid,
-  nameProblem,
   toName,
   useValidation,
 } from "../create/form";
+import { useProjectNameProblem } from "../create/projectName";
 import { useCreateDatabase } from "./connections";
 import { useDatabases } from "./data";
 import type { CreateDatabase } from "./list";
@@ -44,7 +45,6 @@ export function AddDatabase({
   const org = useOrg();
   const navigate = useNavigate();
   const create = useCreateDatabase();
-  const projects = useProjects();
   const databases = useDatabases();
   const servers = useServersIfOperator().filter((s) => s.status !== "revoked");
   const v = useValidation();
@@ -61,11 +61,7 @@ export function AddDatabase({
     (d) => d.shared && d.project === name && d.environment === environment,
   );
   const nameError =
-    nameProblem(
-      "project",
-      name,
-      projects.map((p) => p.name),
-    ) ??
+    useProjectNameProblem(name) ??
     (exists
       ? `${name} already has a database for ${environment}.`
       : v.required(!name, "Enter a name, like main."));
@@ -77,20 +73,22 @@ export function AddDatabase({
     .filter(Boolean)
     .join("");
 
-  const submit = async () => {
-    if (!v.check(!!name && !nameError)) return;
-    await create.mutateAsync({
-      name,
-      template,
-      environment,
-      ...(server && { server }),
-    });
-    await navigate({
-      to: "/$org/$project/$environment/$service",
-      params: { org, project: name, environment, service: name },
-    });
-    onClose();
-  };
+  const adding = useAction(
+    async () => {
+      await create.mutateAsync({
+        name,
+        template,
+        environment,
+        ...(server && { server }),
+      });
+      await navigate({
+        to: "/$org/$project/$environment/$service",
+        params: { org, project: name, environment, service: name },
+      });
+      onClose();
+    },
+    () => [],
+  );
 
   return (
     <form
@@ -98,7 +96,7 @@ export function AddDatabase({
       aria-label="Add database"
       onSubmit={(e) => {
         e.preventDefault();
-        submit().catch(() => {});
+        if (v.check(!!name && !nameError)) adding.mutate();
       }}
     >
       <Fields>
@@ -159,9 +157,9 @@ export function AddDatabase({
       </Fields>
       <Footer
         submit="Add database"
-        pending={create.isPending}
+        pending={adding.isPending}
         problem={v.problem([!name && "a name"], !!nameError)}
-        error={create.error}
+        error={adding.error}
         cli={[`dock db create ${name || "<name>"}${flags}`]}
         onClose={onClose}
       />

@@ -835,6 +835,13 @@ func deref[T any](p *T) T {
 	return *p
 }
 
+// hasIdleTunnel reports whether a direct server could send its domains
+// through the Cloudflare tunnel Dock runs for it, and doesn't.
+func (c *Core) hasIdleTunnel(ctx context.Context, serverID int64) bool {
+	srv, err := c.store.GetServer(ctx, serverID)
+	return err == nil && c.ingressOf(srv).mode == apitypes.IngressDirect && c.checkThroughTunnel(ctx, srv, true) == nil
+}
+
 func (c *Core) checkThroughTunnel(ctx context.Context, srv store.Server, on bool) error {
 	if c.installedIngress(srv).mode == apitypes.IngressCloudflareTunnel {
 		if on {

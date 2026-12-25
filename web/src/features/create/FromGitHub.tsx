@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
+import { useAction } from "../../data/action";
 import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Button, DialogFoot, ErrorText, Menu, menuItem } from "../../ui/kit";
@@ -102,7 +103,7 @@ export function suggestName(
 function PathStep({
   env,
   repo,
-  taken,
+  taken: names,
   head,
   onBack,
   onClose,
@@ -124,7 +125,9 @@ function PathStep({
   const [other, setOther] = useState("");
   const [otherName, setOtherName] = useState<string | null>(null);
   const otherDir = other.trim().replace(/^\/+|\/+$/g, "");
-  const created = useRef<string[]>([]);
+  // Those a try that failed halfway made: a retry goes on after them.
+  const [created, setCreated] = useState<readonly string[]>([]);
+  const taken = names.filter((n) => !created.includes(n));
 
   const toggle = (dir: string) =>
     setPicks((ps) =>
@@ -179,38 +182,45 @@ function PathStep({
       `dock service create ${p.name} --repo ${repo.full_name}${branch !== repo.default_branch ? ` --branch ${branch}` : ""}${p.dir ? ` --dir ${p.dir}` : ""} ${where}`,
   );
 
-  async function submit() {
-    if (blocked) return;
-    for (const p of all) {
-      if (created.current.includes(p.name)) continue;
-      await create.mutateAsync({
-        env,
-        name: p.name,
-        git: { repo: repo.full_name, branch, dir: p.dir },
-      });
-      created.current.push(p.name);
-    }
-    const first = created.current[0];
-    onClose();
-    if (first) {
-      await navigate({
-        to: "/$org/$project/$environment/$service",
-        params: { org, ...env, service: first },
-      });
-    }
-  }
+  const creating = useAction(
+    async () => {
+      const made = [...created];
+      for (const p of all) {
+        if (made.includes(p.name)) continue;
+        await create.mutateAsync({
+          env,
+          name: p.name,
+          git: { repo: repo.full_name, branch, dir: p.dir },
+        });
+        made.push(p.name);
+        setCreated([...made]);
+      }
+      const first = made[0];
+      if (first) {
+        await navigate({
+          to: "/$org/$project/$environment/$service",
+          params: { org, ...env, service: first },
+        });
+      }
+      onClose();
+    },
+    () => [],
+  );
+  const submit = () => {
+    if (!blocked && !creating.isPending) creating.mutate();
+  };
 
   return (
     <form
       aria-label="Pick directories"
       onSubmit={(e) => {
         e.preventDefault();
-        submit().catch(() => {});
+        submit();
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
-          submit().catch(() => {});
+          submit();
         }
       }}
     >
@@ -360,12 +370,12 @@ function PathStep({
           </span>
         </div>
       )}
-      <DialogFoot cli={cli} note={<ErrorText error={create.error} />}>
+      <DialogFoot cli={cli} note={<ErrorText error={creating.error} />}>
         <Button onClick={onBack}>Back</Button>
         <button
           type="submit"
           className="btn pri"
-          disabled={blocked || create.isPending}
+          disabled={blocked || creating.isPending}
         >
           {all.length > 1
             ? `Create ${all.length} and deploy`

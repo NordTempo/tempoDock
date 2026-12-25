@@ -293,6 +293,26 @@ func notArchived(p store.Project) error {
 	return nil
 }
 
+func archivedName(p store.Project) error {
+	return conflict("project %s is archived and keeps its name; pick another name, or an admin of the organization can delete the archived one for good (`dock project delete %s`)", p.Name, p.Name)
+}
+
+// projectNameTaken says what holds a project's name, to an actor who may
+// see it: an archived project and a shared database aren't in the list of
+// projects, so "already exists" alone would read as wrong.
+func (c *Core) projectNameTaken(ctx context.Context, a Actor, name string) error {
+	p, err := c.loadProject(ctx, a.OrgID, name)
+	if err == nil && a.seesProject(p.ID) {
+		switch {
+		case p.ArchivedAt != nil:
+			return archivedName(p)
+		case p.Kind == string(apitypes.ProjectDatabase):
+			return conflict("a shared database is named %s; pick another name", name)
+		}
+	}
+	return conflict("project %q already exists; pick another name", name)
+}
+
 func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
 	return notMovingIn(ctx, c.store.Queries, es, what)
 }
@@ -381,7 +401,7 @@ func (c *Core) createProject(ctx context.Context, a Actor, name string, envs []n
 		return nil
 	})
 	if store.IsUnique(err) {
-		return apitypes.Project{}, conflict("project %q already exists", name)
+		return apitypes.Project{}, c.projectNameTaken(ctx, a, name)
 	}
 	if err != nil {
 		return apitypes.Project{}, err
@@ -718,7 +738,7 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 	}
 	unlock()
 	if store.IsUnique(err) {
-		return apitypes.Project{}, conflict("project %q already exists; pick another name", req.Name)
+		return apitypes.Project{}, c.projectNameTaken(ctx, a, req.Name)
 	}
 	if err != nil || name == p.Name {
 		return toProject(p), err

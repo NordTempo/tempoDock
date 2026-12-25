@@ -306,8 +306,8 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 	if err := a.checkProject(apitypes.ScopeRead, "applying a project file", p); err != nil {
 		return out, nil, err
 	}
-	if err := notArchived(p); err != nil {
-		return out, nil, err
+	if p.ArchivedAt != nil {
+		return out, nil, archivedName(p)
 	}
 	if err := notShared(p, "apply a project file to"); err != nil {
 		return out, nil, err

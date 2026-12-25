@@ -139,8 +139,8 @@ export default function ComposeImport({
           </details>
         </div>
       )}
-      <ErrorText error={preview.error ?? creating.error} />
       <DialogFoot
+        note={<ErrorText error={creating.error ?? preview.error} />}
         className="sticky bottom-0 bg-panel"
         cli={
           shown
@@ -169,7 +169,7 @@ export default function ComposeImport({
               )
             }
           >
-            Create project
+            {creating.isPending ? "Creating…" : "Create project"}
           </Button>
         ) : (
           <Button

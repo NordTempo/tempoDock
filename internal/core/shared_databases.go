@@ -62,10 +62,10 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 		switch {
 		case store.IsNotFound(err):
 			p, err = q.CreateDatabaseProject(ctx, store.CreateDatabaseProjectParams{OrgID: a.OrgID, Name: req.Name})
+		case err == nil && p.ArchivedAt != nil:
+			return archivedName(p)
 		case err == nil && p.Kind != string(apitypes.ProjectDatabase):
 			return conflict("a project is named %s; pick another name for the database", req.Name)
-		case err == nil:
-			err = notArchived(p)
 		}
 		if err != nil {
 			return err

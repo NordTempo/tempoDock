@@ -1,6 +1,7 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
+import { useAction } from "../../data/action";
 import { useIsAdmin, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
@@ -1009,7 +1010,24 @@ function ComponentDialog({
   const candidates = useQuery(statusQueries.sources());
   const outside = useQuery(statusQueries.outside());
   const [staged, setStaged] = useState<StagedCheck[]>([]);
-  const [busy, setBusy] = useState(false);
+  const saving = useAction(
+    async ({ next, at }: { next: StatusComponentInput[]; at: number }) => {
+      let comp = c;
+      for (const st of staged) {
+        const made = await addOutside.mutateAsync(st);
+        comp = {
+          ...comp,
+          sources: [...(comp.sources ?? []), { check: made.id }],
+        };
+        setC(comp);
+        setStaged((all) => all.filter((x) => x !== st));
+      }
+      await set.mutateAsync(next.with(at, comp));
+      onClose();
+    },
+    () => [],
+  );
+  const busy = saving.isPending;
   const pending = busy || set.isPending;
   const close = () => {
     if (!busy) onClose();
@@ -1034,26 +1052,6 @@ function ComponentDialog({
     });
   const save = (next: StatusComponentInput[]) =>
     set.mutate(next, { onSuccess: onClose });
-  const submit = async (next: StatusComponentInput[], at: number) => {
-    setBusy(true);
-    try {
-      let comp = c;
-      for (const st of staged) {
-        const made = await addOutside.mutateAsync(st);
-        comp = {
-          ...comp,
-          sources: [...(comp.sources ?? []), { check: made.id }],
-        };
-        setC(comp);
-        setStaged((all) => all.filter((x) => x !== st));
-      }
-      next[at] = comp;
-      await set.mutateAsync(next);
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  };
   const cli = [
     ...staged.map(
       (st) =>
@@ -1082,7 +1080,7 @@ function ComponentDialog({
           const next = [...list];
           if (index === null) next.push(c);
           else next[index] = c;
-          submit(next, index ?? next.length - 1).catch(() => {});
+          saving.mutate({ next, at: index ?? next.length - 1 });
         }}
       >
         <fieldset disabled={busy} className="contents">
@@ -1176,7 +1174,7 @@ function ComponentDialog({
               />
             </div>
           </div>
-          <ErrorText error={addOutside.error ?? set.error} />
+          <ErrorText error={saving.error ?? set.error} />
           <DialogFoot cli={cli}>
             {index !== null && (
               <Button

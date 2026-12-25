@@ -67,6 +67,23 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     });
   },
 
+  async "new-project-refused"(page) {
+    await api.POST("/api/v1/projects", { body: { name: "flows-old" } });
+    await api.POST("/api/v1/projects/{project}/archive", {
+      params: { path: { project: "flows-old" } },
+    });
+    await open(page, "/acme");
+    await page.click(button("New project"));
+    await page.click({ role: "radio", name: "Template" });
+    await page.fill(field("Name"), "flows-old");
+    await page.sees("An archived project is named flows-old.");
+    await page.fill(field("Name"), "main");
+    await page.click({ role: "option", name: /^Apprise API/ });
+    await page.fill(field("Admin password"), "flows-password");
+    await page.click(button(/^Create \w+/));
+    await page.sees("a shared database is named main; pick another name");
+  },
+
   async "create-environment"(page) {
     await open(page, "/acme/docs");
     await page.click(button("New"));

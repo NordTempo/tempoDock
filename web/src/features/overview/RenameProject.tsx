@@ -4,7 +4,6 @@ import { useState } from "react";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { followProjectRename } from "../../data/projectRename";
-import { useProjects } from "../../data/queries";
 import type { Project } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
@@ -15,9 +14,9 @@ import {
   Footer,
   input,
   invalid,
-  nameProblem,
   useValidation,
 } from "../create/form";
+import { useProjectNameProblem } from "../create/projectName";
 
 /** The explicit project rename action. Its form loads only when opened. */
 export default function RenameProject({
@@ -30,7 +29,6 @@ export default function RenameProject({
   const org = useOrg();
   const router = useRouter();
   const client = useQueryClient();
-  const projects = useProjects();
   const [name, setName] = useState(project.name);
   const rename = useAction(
     async (name: string) => {
@@ -49,11 +47,7 @@ export default function RenameProject({
     () => [],
   );
   const v = useValidation();
-  const problem = nameProblem(
-    "project",
-    name,
-    projects.filter((p) => p.id !== project.id).map((p) => p.name),
-  );
+  const problem = useProjectNameProblem(name, project.id);
   const same = name === project.name;
   const nameError =
     problem ??

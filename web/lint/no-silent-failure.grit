@@ -1,0 +1,7 @@
+language js
+
+`$call.catch(() => {})` where {
+  $call <: r"(?s)^(?:\w+|.*\.mutateAsync)\(.*",
+  not $call <: r"(?s)^fetch\(.*",
+  register_diagnostic(span=$call, message="This hides why it failed: the person clicks and nothing happens. Run every step in one useAction (src/data/action.ts), call its mutate, and show its error and isPending beside the button.")
+}
