@@ -22,7 +22,8 @@ const homeHost = "app.home.example.com"
 // homeHarness is a harness where every name resolves to the server's
 // private address and works once the server has a certificate for it. The
 // fake Cloudflare holds home.example.com; connect adds the platform's
-// connection to it, not shared with orgs.
+// connection to it, not shared with orgs, and returns once the certificate
+// worker won't retry a later failure because of it.
 func homeHarness(t *testing.T, zones ...string) (*harness, *cloudflaretest.Server, func()) {
 	t.Helper()
 	h := newHarness(t)
@@ -37,6 +38,7 @@ func homeHarness(t *testing.T, zones ...string) (*harness, *cloudflaretest.Serve
 		if _, err := h.c.AddCloudflare(h.ctx, testSystem, true, apitypes.CreateCloudflareRequest{Name: "home", Token: cloudflaretest.Token}); err != nil {
 			t.Fatal(err)
 		}
+		h.until("the certificate worker to take up the new connection", func() bool { return len(h.c.wild.kick) == 0 })
 	}
 }
 
