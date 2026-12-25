@@ -1,5 +1,6 @@
 # openapi-typescript declares typescript ^5.x but works with 6.x, the last
 # release with the JS compiler API it needs (TypeScript 7 is native-only).
+# typescript-native is that 7: it checks web/ in 2 seconds where 6 takes 16.
 # Glide Data Grid 6.0.3 (the data panel's grid) declares React ^18 but runs
 # on 19.
 peerDependencyRules:
