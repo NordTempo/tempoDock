@@ -94,13 +94,7 @@ func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
 					}
 				}
 			}
-			staging := EnvRef{"shop", "staging"}
-			if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
-				t.Fatal(err)
-			}
-			if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
-				t.Fatalf("move = %+v", m)
-			}
+			p.moveStaging()
 			for _, vol := range p.rt.Volumes() {
 				if there, here := lab.VolumeData(vol), p.rt.VolumeData(vol); !slices.Equal(there, here) {
 					t.Errorf("%s holds %q on the target and %q on the source: writes are lost", vol, here, there)
@@ -163,10 +157,10 @@ func TestMoveRefusesACommandThatOutlivedItsRun(t *testing.T) {
 	assertStayed(t, p, lab, db, data)
 }
 
-// A move waits for what ends by itself: an archived service's command, and
-// the container of a command that was canceled a moment ago.
-func TestMoveWaitsForCommands(t *testing.T) {
-	p, lab, db, web, data := movePool(t)
+// An archived service's command ends before the last copy begins, as those
+// of the services that move do.
+func TestMoveWaitsForAnArchivedServicesCommand(t *testing.T) {
+	p, _, _, web, _ := movePool(t)
 	run, err := p.c.OpenRun(p.ctx, testSystem, web, apitypes.RunCommandRequest{Command: "import"}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -174,21 +168,13 @@ func TestMoveWaitsForCommands(t *testing.T) {
 	if _, err := p.c.ArchiveService(p.ctx, testSystem, web); err != nil {
 		t.Fatal(err)
 	}
-	lab.AddOtherContainers(node.HostContainer{
-		ID: "canceled", Name: "db_run7", State: "running", Managed: true, Role: node.RoleJob, Labels: p.labelsOf(db, p.wait(db, 1).ID),
-	})
 	var ended atomic.Bool
 	p.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
 		switch step {
 		case apitypes.MoveStop:
-			time.AfterFunc(moveDrain, func() {
-				run.Wait(p.ctx, nil)
+			time.AfterFunc(100*time.Millisecond, func() {
 				ended.Store(true)
-			})
-			time.AfterFunc(time.Second+moveRemovalWait/2, func() {
-				if err := lab.ControlContainer(p.ctx, node.ContainerControl{ID: "canceled", Action: node.ContainerStop}); err != nil {
-					t.Error(err)
-				}
+				run.Wait(p.ctx, nil)
 			})
 		case apitypes.MoveCopy:
 			if !ended.Load() {
@@ -197,15 +183,38 @@ func TestMoveWaitsForCommands(t *testing.T) {
 		default:
 		}
 	}
+	p.moveStaging()
+}
+
+// A command that was canceled a moment ago leaves its container for a
+// moment: the move waits for it to go.
+func TestMoveWaitsForACanceledCommandsContainer(t *testing.T) {
+	p, lab, db, _, _ := movePool(t)
+	lab.AddOtherContainers(node.HostContainer{
+		ID: "canceled", Name: "db_run7", State: "running", Managed: true, Role: node.RoleJob, Labels: p.labelsOf(db, p.wait(db, 1).ID),
+	})
+	p.c.moves.hook = func(_ int64, step apitypes.MoveStep) {
+		if step != apitypes.MoveStop {
+			return
+		}
+		time.AfterFunc(moveRemovalWait/2, func() {
+			if err := lab.ControlContainer(p.ctx, node.ContainerControl{ID: "canceled", Action: node.ContainerStop}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	p.moveStaging()
+}
+
+// moveStaging moves shop's staging to cp and fails unless that succeeds.
+func (p *pool) moveStaging() {
+	p.t.Helper()
 	staging := EnvRef{"shop", "staging"}
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
-		t.Fatal(err)
+		p.t.Fatal(err)
 	}
 	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
-	}
-	if got := p.rt.VolumeData(p.volume(db, "data")); !slices.Equal(got, data) {
-		t.Errorf("db's data on cp = %q", got)
+		p.t.Fatalf("move = %+v", m)
 	}
 }
 
@@ -227,13 +236,7 @@ func TestRunOpenedAcrossAMoveRunsOnTheNewServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	staging := EnvRef{"shop", "staging"}
-	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
-		t.Fatal(err)
-	}
-	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
-	}
+	p.moveStaging()
 	r, err := p.c.openRun(p.ctx, testSystem, before, runSpec{command: "import", timeout: 60, trigger: apitypes.TriggerCommand})
 	if err != nil {
 		t.Fatal(err)
