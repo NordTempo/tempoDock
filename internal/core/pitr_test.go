@@ -513,7 +513,7 @@ func TestPITROffRowWriteFails(t *testing.T) {
 	}
 	select {
 	case <-gaveUp:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the turn-off never gave up")
 	}
 	state := func() (row, page, archiver bool) {

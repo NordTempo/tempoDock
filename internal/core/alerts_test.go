@@ -29,7 +29,7 @@ import (
 // not open) and returns it.
 func (h *harness) openAlert(key string, want bool) store.Alert {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		a, ok := h.c.alerting.Open(key)
 		if ok == want {
@@ -93,7 +93,7 @@ func newReceiver(h *harness) *receiver {
 // events waits for n deliveries and returns their events.
 func (k *receiver) events(t *testing.T, n int) []string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		k.mu.Lock()
 		got := len(k.got)
@@ -193,7 +193,7 @@ func TestDeployFailureAlertDedupesAndResolves(t *testing.T) {
 		t.Fatalf("target %+v, command %q, message %q", out.Target, out.Command, out.Message)
 	}
 	h.deploy(web, "app:3")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !strings.Contains(h.openAlert("deploy:service:1", true).Message, "Release 3") {
 		if time.Now().After(deadline) {
 			t.Fatal("the open alert should follow the newest failure")
@@ -576,7 +576,7 @@ func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {
 		t.Fatalf("slack text = %q", text)
 	}
 	waitChannel := func(name string, ok func(apitypes.AlertChannel) bool) apitypes.AlertChannel {
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for {
 			chs, err := h.c.ListAlertChannels(h.ctx, testSystem, true)
 			if err != nil {
@@ -736,7 +736,7 @@ func TestFullDiskIsPruned(t *testing.T) {
 		h.rt.SetHostStats(node.HostStats{CPUs: 1, CPUBusy: i, CPUTotal: 10 * i, MemoryTotal: 1 << 30, MemoryAvailable: 1 << 29, Disks: disk})
 		h.statsTick(col, at.Add(time.Duration(i)*time.Minute))
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		ops := strings.Join(h.rt.Ops(), "\n")
 		if strings.Contains(ops, "prune images keep=sha256:") && strings.Contains(ops, "prune cache 2147483648") {
@@ -776,7 +776,7 @@ func TestRegistryBucketAlert(t *testing.T) {
 		t.Fatalf("degraded alert = %+v", a)
 	}
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "failing", Refusing: "spool", WaitingBytes: 20 << 30})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for a = h.openAlert(registryupkeep.BucketAlertKey, true); a.Severity != string(apitypes.SeverityCritical); a = h.openAlert(registryupkeep.BucketAlertKey, true) {
 		if time.Now().After(deadline) {
 			t.Fatalf("refusing alert = %+v", a)

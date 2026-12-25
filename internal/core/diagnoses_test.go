@@ -108,7 +108,7 @@ func TestCrashLoopDiagnosis(t *testing.T) {
 	h.deploy(web, "shop:1")
 	select {
 	case <-sub.ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("no live event")
 	}
 	sub.close()

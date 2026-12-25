@@ -98,7 +98,7 @@ func TestConcurrentUploadsAreLimited(t *testing.T) {
 			errs <- err
 		}()
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for uploading() < maxOrgUploads {
 		if time.Now().After(deadline) {
 			t.Fatal("uploads never started")
@@ -266,7 +266,7 @@ func TestPendingCertificateIsIssuing(t *testing.T) {
 // waitOp waits until the runtime has seen op.
 func (h *harness) waitOp(op string) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(h.rt.Ops(), op) {
 		if time.Now().After(deadline) {
 			h.t.Fatalf("no %q in ops %v", op, h.rt.Ops())
@@ -316,7 +316,7 @@ func TestStatefulRecreateFreesOldPort(t *testing.T) {
 	h.deploy(db, "postgres:17.1")
 	// Release 1's port is freed once its container is removed, just after
 	// release 2 goes live.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		used, err := h.store.ListUsedHostPorts(h.ctx, 1)
 		if err != nil {

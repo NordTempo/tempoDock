@@ -34,7 +34,7 @@ func TestOverviewMatchesPerServiceReads(t *testing.T) {
 
 	// The domain checker moves the domain on from "added" in the
 	// background; let it settle so both reads below see the same status.
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		ds, err := h.c.ListDomains(h.ctx, testSystem, web)
 		if err != nil {
 			t.Fatal(err)

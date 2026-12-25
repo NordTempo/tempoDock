@@ -271,7 +271,7 @@ func (h *harness) push(k *hook, body []byte) (string, error) {
 // newest first.
 func (h *harness) waitReleases(ref ServiceRef, n int) []apitypes.Release {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		rels, err := h.c.ListReleases(h.ctx, testSystem, ref, 100)
 		if err != nil {
@@ -410,7 +410,7 @@ func TestGitWebhookDeploys(t *testing.T) {
 		"aaaaaaa pending " + ctx + " https://dock.example.com/test/shop/production/web/releases/1",
 		"aaaaaaa success " + ctx + " https://dock.example.com/test/shop/production/web/releases/1",
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Equal(statuses, want) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 		statuses, auth, tarballs = gh.seen()
@@ -425,7 +425,7 @@ func TestGitWebhookDeploys(t *testing.T) {
 	// The token never comes back; status shows what happened (the worker
 	// records it in the background).
 	var src apitypes.GitSource
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(2 * time.Millisecond) {
 		src, err = h.c.GitStatus(h.ctx, testSystem, web)
 		if err != nil || (src.Connection != nil && strings.Contains(src.Connection.LastEvent, "already live")) || time.Now().After(deadline) {
 			break
@@ -606,7 +606,7 @@ func TestGitDeployAndFetchFailure(t *testing.T) {
 	if err != nil || res.Commit != (apitypes.Commit{SHA: shaC, Message: "ship it", Author: "ada"}) {
 		t.Fatalf("deploy: %+v, %v", res, err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		src, err := h.c.GitStatus(h.ctx, testSystem, web)
 		if err != nil {
@@ -626,7 +626,7 @@ func TestGitDeployAndFetchFailure(t *testing.T) {
 	if rels, _ := h.c.ListReleases(h.ctx, testSystem, web, 10); len(rels) != 0 {
 		t.Fatalf("releases: %+v", rels)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(2 * time.Millisecond) {
 		if statuses, _, _ := gh.seen(); len(statuses) == 1 && strings.HasPrefix(statuses[0], "ccccccc error dock/shop/production/web") {
 			break
 		} else if time.Now().After(deadline) {
@@ -847,7 +847,7 @@ func TestGitEventPublishesConnection(t *testing.T) {
 		if ev.Service != "web" || ev.Git == nil || !strings.Contains(ev.Git.LastEvent, "ignored") || ev.Git.LastEventAt == nil {
 			t.Fatalf("event: %+v", ev.Event)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("no git event")
 	}
 }

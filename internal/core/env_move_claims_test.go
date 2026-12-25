@@ -203,7 +203,7 @@ func TestCancelWhileWaitingForAMove(t *testing.T) {
 	if _, err := p.c.DeployImage(p.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "app:2"}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(p.ctx, waitLimit)
 	defer cancel()
 	rel, err := p.c.CancelRelease(ctx, testSystem, web, 0)
 	if err != nil {

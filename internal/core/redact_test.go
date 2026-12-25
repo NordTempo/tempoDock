@@ -208,7 +208,7 @@ func TestBuildLogEventsMaskSecrets(t *testing.T) {
 		// got waits for the pull line, then stops watching.
 		return func() []string {
 			defer func() { cancel(); <-done }()
-			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+			for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 				mu.Lock()
 				got := slices.Clone(lines)
 				mu.Unlock()

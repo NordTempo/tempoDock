@@ -237,7 +237,7 @@ func (h *requestHarness) waitFor(id int64) <-chan apitypes.AccessRequest {
 	got := make(chan apitypes.AccessRequest, 1)
 	before := h.c.bus.subscriptions()
 	go func() {
-		r, err := h.c.WaitRequest(h.ctx, h.admin, id, 5*time.Second)
+		r, err := h.c.WaitRequest(h.ctx, h.admin, id, waitLimit)
 		if err != nil {
 			h.t.Errorf("wait: %v", err)
 		}
@@ -297,7 +297,7 @@ func TestRequestExpiryWakesWaiter(t *testing.T) {
 	}
 	// No waitFor barrier: the request may run out before the waiter is
 	// seen subscribed, and a waiter that reads it expired returns at once.
-	if got, err := h.c.WaitRequest(h.ctx, h.admin, r.Request, 5*time.Second); err != nil || got.Status != apitypes.RequestExpired {
+	if got, err := h.c.WaitRequest(h.ctx, h.admin, r.Request, waitLimit); err != nil || got.Status != apitypes.RequestExpired {
 		t.Fatalf("waiter got %s %v", got.Status, err)
 	}
 	if err := h.c.expireRequests(h.ctx, now()); err != nil {

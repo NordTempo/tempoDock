@@ -187,7 +187,7 @@ func (h *harness) shopAudit() []apitypes.AuditEvent {
 // waitState waits for a check's state.
 func (h *harness) waitState(ref ServiceRef, id int64, want apitypes.UptimeState) apitypes.UptimeCheck {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		checks, err := h.c.ListUptimeChecks(h.ctx, testSystem, ref)
 		if err != nil {
@@ -270,7 +270,7 @@ func TestUptimeSkipsADueCheckWhoseProbeRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ten intervals pass while the first probe hangs.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(h.rt.Probed()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -303,7 +303,7 @@ func TestUptimeProbesFromAnotherServer(t *testing.T) {
 		if id, ok := p.ids[name]; ok && name != "cp" {
 			rt = p.rts[id]
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for len(rt.Probed()) < n {
 			if time.Now().After(deadline) {
 				t.Fatalf("%s probed %d times, want %d", name, len(rt.Probed()), n)
@@ -365,7 +365,7 @@ func (h *harness) waitUptimeChecks(ref ServiceRef, n int) {
 	h.t.Helper()
 	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Service == ref.Service })
 	defer sub.close()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(waitLimit)
 	defer timeout.Stop()
 	for {
 		checks, err := h.c.ListUptimeChecks(h.ctx, testSystem, ref)
@@ -503,7 +503,7 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 	// of each URL from after.
 	from := len(h.rt.ProbeRequests())
 	seen := map[string]bool{}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(seen) < 3 {
 		if time.Now().After(deadline) {
 			t.Fatalf("probed only %v", seen)
@@ -538,7 +538,7 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	probeKey := h.c.probeKey(webSvc.svc.ID)
-	for deadline, ok := time.Now().Add(5*time.Second), false; !ok; {
+	for deadline, ok := time.Now().Add(waitLimit), false; !ok; {
 		if time.Now().After(deadline) {
 			t.Fatal("no probe with the password route's session")
 		}
@@ -612,7 +612,7 @@ func TestUptimeChecksOnPaths(t *testing.T) {
 			keys[u] = h.c.probeKey(ss.svc.ID)
 		}
 		from, seen := len(h.rt.ProbeRequests()), map[string]bool{}
-		for deadline := time.Now().Add(5 * time.Second); len(seen) < len(want); time.Sleep(5 * time.Millisecond) {
+		for deadline := time.Now().Add(waitLimit); len(seen) < len(want); time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("right sessions only for %v", seen)
 			}
@@ -670,7 +670,7 @@ func TestUptimeChecksOnPathsOfAnArchivedDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	probed := func() int { return len(h.rt.ProbeRequests()) }
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for probed() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("never probed")

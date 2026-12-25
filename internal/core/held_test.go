@@ -160,7 +160,7 @@ func TestHeldPush(t *testing.T) {
 
 	pending := func() []apitypes.AccessRequest {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for {
 			rs, err := h.c.ListRequests(h.ctx, admin, RequestFilter{Status: apitypes.RequestPending, Limit: 10})
 			if err != nil {
@@ -186,7 +186,7 @@ func TestHeldPush(t *testing.T) {
 	// The newer push is filed as a new request, so approving the one an
 	// admin reviewed can't run the newer commit.
 	var newer apitypes.AccessRequest
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		rs := pending()
 		if len(rs) == 1 && rs[0].ID != first[0].ID {
@@ -238,7 +238,7 @@ func TestHeldPushRejectedStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rs []apitypes.AccessRequest
-	for deadline := time.Now().Add(5 * time.Second); len(rs) == 0; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); len(rs) == 0; time.Sleep(5 * time.Millisecond) {
 		rs, _ = h.c.ListRequests(h.ctx, admin, RequestFilter{Status: apitypes.RequestPending, Limit: 10})
 		if time.Now().After(deadline) {
 			t.Fatal("no held push")
@@ -250,7 +250,7 @@ func TestHeldPushRejectedStatus(t *testing.T) {
 	ctx := "dock/shop/production/web"
 	want := []string{"aaaaaaa pending " + ctx, "aaaaaaa failure " + ctx}
 	statuses, _, _ := gh.seen()
-	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(statuses, want) && time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); !slices.Equal(statuses, want) && time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		statuses, _, _ = gh.seen()
 	}
 	if !slices.Equal(statuses, want) {

@@ -148,7 +148,7 @@ func TestOutsideUptimeCheckOnAStatusPage(t *testing.T) {
 // eventuallyStatus waits for a status page's overall status.
 func (h *harness) eventuallyStatus(slug string, want apitypes.ComponentStatus) apitypes.StatusPage {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		p, err := h.c.GetStatusPage(h.ctx, testSystem, slug)
 		if err != nil {

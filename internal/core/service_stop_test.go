@@ -376,7 +376,7 @@ func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the stop never ended")
 	}
 	if got := h.rt.Running(); len(got) != 0 {

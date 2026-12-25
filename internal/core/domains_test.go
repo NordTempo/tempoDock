@@ -251,7 +251,7 @@ func TestDomainAddedDuringCutoverIsRouted(t *testing.T) {
 	}
 	select {
 	case <-held:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the publishing deploy never reached its cutover")
 	}
 	done := make(chan error, 1)

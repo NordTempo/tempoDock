@@ -115,7 +115,7 @@ func TestOrgsAreIsolated(t *testing.T) {
 				}
 				done = true
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("acme's own event never came")
 		}
 	}
@@ -157,7 +157,7 @@ func (h *harness) follow(a Actor) <-chan LiveEvent {
 			for _, ev := range evs {
 				select {
 				case out <- ev:
-				case <-time.After(5 * time.Second):
+				case <-time.After(waitLimit):
 				}
 			}
 			return nil

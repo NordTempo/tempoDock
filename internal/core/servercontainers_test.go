@@ -199,7 +199,7 @@ func TestServerContainerLogsEndWithTheShell(t *testing.T) {
 		if !errors.Is(err, errHostShellOff) {
 			t.Fatalf("stream ended with %v, want errHostShellOff", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the logs kept following with the shell off")
 	}
 }

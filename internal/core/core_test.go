@@ -218,7 +218,7 @@ func (h *harness) waitStatus(ref ServiceRef, number int64, want apitypes.Release
 }
 
 // waitRelease waits until a release's status satisfies ok and returns the
-// release, failing the test after 5 seconds. It doesn't poll: every
+// release, failing the test after waitLimit. It doesn't poll: every
 // release status change is followed by an event for its service on the
 // bus, so it reads the release again after each of those. Subscribing
 // before the first read means no change can fall in between.
@@ -228,7 +228,7 @@ func (h *harness) waitRelease(ref ServiceRef, number int64, want string, ok func
 		return e.ev.Project == ref.Project && e.ev.Environment == ref.Environment && e.ev.Service == ref.Service
 	})
 	defer sub.close()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(waitLimit)
 	defer timeout.Stop()
 	for {
 		rel, err := h.c.GetRelease(h.ctx, testSystem, ref, number)
@@ -271,7 +271,7 @@ func indexOf(ops []string, op string) int { return slices.Index(ops, op) }
 // old containers are stopped after a release goes live.
 func (h *harness) waitRunning(want ...string) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Equal(h.rt.Running(), want) {
 		if time.Now().After(deadline) {
 			h.t.Fatalf("running = %v, want %v", h.rt.Running(), want)
@@ -582,7 +582,7 @@ func TestArchiveStopsInBackground(t *testing.T) {
 	release()
 	h.waitRunning()
 	// The port is freed before the stop is recorded as an event.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		ports, _ := h.c.store.ListUsedHostPorts(h.ctx, ss.env.ServerID)
 		r1, _ := h.c.GetRelease(h.ctx, testSystem, web, 1)
@@ -637,7 +637,7 @@ func TestArchiveProject(t *testing.T) {
 	h.waitRunning()
 	// The environments' networks go once their containers are stopped, so
 	// their subnets return to the pool.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(h.rt.Networks()) > 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("networks left after the archive: %v", h.rt.Networks())
@@ -678,7 +678,7 @@ func TestOOMKillStatusHasLimit(t *testing.T) {
 	active, _ := h.c.store.GetActiveRelease(h.ctx, ss.svc.ID)
 	h.rt.Emit(node.ContainerEvent{ContainerID: active.ContainerID, Action: "oom"})
 	h.rt.Emit(node.ContainerEvent{ContainerID: active.ContainerID, Action: "die", ExitCode: 137})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		svc, _ := h.c.GetService(h.ctx, testSystem, web)
 		if s := svc.Status; s.State == apitypes.ServiceCrashed {
@@ -937,10 +937,15 @@ func TestNamesAvoidUIPages(t *testing.T) {
 	}
 }
 
-// eventually fails the test unless ok becomes true within 5 seconds.
+// waitLimit is how long a test waits for something before it fails. It is
+// for giving up on what hangs, not for checking that something is fast:
+// tests share the CPUs, and the race detector slows them further.
+const waitLimit = 30 * time.Second
+
+// eventually fails the test unless ok becomes true within waitLimit.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !ok(); {
+	for deadline := time.Now().Add(waitLimit); !ok(); {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
@@ -964,7 +969,7 @@ func (h *harness) startWaits() <-chan int64 {
 // waitedFor waits until a path waits for service id's start hold.
 func waitedFor(t *testing.T, waits <-chan int64, id int64) {
 	t.Helper()
-	timeout := time.After(5 * time.Second)
+	timeout := time.After(waitLimit)
 	for {
 		select {
 		case got := <-waits:

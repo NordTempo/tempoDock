@@ -356,7 +356,7 @@ func TestSyslogDrainFraming(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(waitLimit))
 	r := bufio.NewReader(conn)
 	for _, text := range []string{"first", "second line"} {
 		n, err := r.ReadString(' ')
@@ -398,7 +398,7 @@ func TestSyslogDrainUDP(t *testing.T) {
 		t.Fatalf("test = %+v, %v", res, err)
 	}
 	buf := make([]byte, 2048)
-	_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = pc.SetReadDeadline(time.Now().Add(waitLimit))
 	n, _, err := pc.ReadFrom(buf)
 	if err != nil {
 		t.Fatal(err)
@@ -506,13 +506,13 @@ func TestSyslogDrainRedials(t *testing.T) {
 	// a server restarting or dropping idle connections does.
 	accept := func(want string) {
 		t.Helper()
-		_ = ln.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = ln.SetDeadline(time.Now().Add(waitLimit))
 		conn, err := ln.Accept()
 		if err != nil {
 			t.Fatalf("waiting for %q: %v", want, err)
 		}
 		defer func() { _ = conn.Close() }()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(waitLimit))
 		if got := readSyslogFrame(t, bufio.NewReader(conn)); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}

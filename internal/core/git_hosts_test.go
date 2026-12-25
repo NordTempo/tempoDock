@@ -160,7 +160,7 @@ func TestGitHostPushesDeploy(t *testing.T) {
 		}
 		ctx := " dock/shop/production/" + string(tc.provider)
 		want := []string{"aaaaaaa " + tc.states[0] + ctx, "aaaaaaa " + tc.states[1] + ctx}
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		for deadline := time.Now().Add(waitLimit); ; time.Sleep(2 * time.Millisecond) {
 			f.mu.Lock()
 			got := slices.Clone(f.statuses)
 			f.mu.Unlock()

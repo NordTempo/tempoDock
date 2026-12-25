@@ -32,7 +32,7 @@ func (h *harness) waitScan(ref ServiceRef, want apitypes.ScanState) apitypes.Ima
 	h.t.Helper()
 	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventScan && e.ev.Service == ref.Service })
 	defer sub.close()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(waitLimit)
 	defer timeout.Stop()
 	for {
 		var got apitypes.ImageScan
@@ -148,7 +148,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 	h.deploy(ref, "web:1")
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("no scan started")
 	}
 
@@ -162,7 +162,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 	// proves the first was cancelled and requeued.
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the preempted scan never ran again")
 	}
 	release()
@@ -188,7 +188,7 @@ func TestScanFailureRetriesLater(t *testing.T) {
 		if !strings.Contains(ev.Scan.Error, "boom") {
 			t.Fatalf("error = %q", ev.Scan.Error)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the failure was never recorded")
 	}
 	d, err := h.c.ServiceVulnerabilities(h.ctx, testSystem, ref, 0)

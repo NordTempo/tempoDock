@@ -15,7 +15,7 @@ import (
 // waitCheck waits until the repository's latest check has finished.
 func (h *harness) waitCheck(after int64) apitypes.BackupCheck {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		set, err := h.c.GetBackupSettings(h.ctx, testSystem, false)
 		if err != nil {

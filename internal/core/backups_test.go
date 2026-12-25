@@ -139,7 +139,7 @@ func resticOutput(snapshot string, size int64, kept ...string) string {
 // waitRun waits until a service's backup or restore run finished.
 func (h *harness) waitRun(ref ServiceRef, id int64) apitypes.BackupRun {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		b, err := h.c.ServiceBackups(h.ctx, testSystem, ref)
 		if err != nil {
@@ -651,7 +651,7 @@ func TestScheduledBackupRunsWhenDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.c.backupSched.Kick()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	var b apitypes.ServiceBackups
 	for {
 		var err error

@@ -121,7 +121,7 @@ func TestFailedReleaseWriteIsRetried(t *testing.T) {
 	}
 	select {
 	case <-logged:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the failure was never written")
 	}
 	if _, err := db.ExecContext(h.ctx, `DROP TRIGGER no_fail`); err != nil {

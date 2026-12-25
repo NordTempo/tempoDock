@@ -193,7 +193,7 @@ func (p *pool) deploySource(ref ServiceRef) apitypes.Release {
 // waitOps waits until rt has seen an op starting with prefix.
 func waitOps(t *testing.T, rt *fake.Runtime, prefix string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.ContainsFunc(rt.Ops(), func(op string) bool { return strings.HasPrefix(op, prefix) }) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no op %q in %v", prefix, rt.Ops())
@@ -409,7 +409,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 	// The next prune keeps only api's image. The deploys' own background
 	// prune may still hold the registry; prune again until one runs
 	// (anything from now on keeps only api).
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(reg.Ops(), "prune keep="+apiRel.ImageDigest) {
 		if time.Now().After(deadline) {
 			t.Fatalf("registry ops: %v", reg.Ops())
@@ -438,7 +438,7 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 	}
 	idle := func() {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for {
 			info, err := p.c.GetRegistry(p.ctx, testSystem)
 			if err != nil {
@@ -541,7 +541,7 @@ func TestReconnectReconcilesServer(t *testing.T) {
 
 	_, id := p.activeContainer(web)
 	lab.Emit(node.ContainerEvent{ContainerID: id, Action: "die", ExitCode: 137})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for p.c.getStatus(ss.svc.ID).State != apitypes.ServiceCrashed {
 		if time.Now().After(deadline) {
 			t.Fatalf("status after a remote die event: %+v", p.c.getStatus(ss.svc.ID))
@@ -593,7 +593,7 @@ func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 	waitOps(t, p.rt, "rmi 127.0.0.1:5000/"+repo+"@"+digest)
 	waitOps(t, lab, "rmi "+tag)
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(reg.Ops(), "gc") {
 		if time.Now().After(deadline) {
 			t.Fatalf("registry ops: %v", reg.Ops())

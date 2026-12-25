@@ -180,7 +180,7 @@ func TestRenameProjectDuringDeployment(t *testing.T) {
 				}
 				return
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("filtered stream missed deployment completion")
 		}
 	}

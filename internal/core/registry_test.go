@@ -22,7 +22,7 @@ func TestBuildStopsTheRegistrysGarbageCollection(t *testing.T) {
 	web := p.createService("production", "web", apitypes.CreateServiceRequest{})
 	p.deploySource(web) // its prune deletes a manifest and collects, for ever
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(reg.Ops(), "gc") {
 		if time.Now().After(deadline) {
 			t.Fatalf("registry ops: %v", reg.Ops())

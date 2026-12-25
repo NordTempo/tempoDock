@@ -536,7 +536,7 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	pull("d2", prEvent{action: "closed"})
 	select {
 	case <-dropping:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the preview's data isn't deleted")
 	}
 	eventually(t, "the others to go on while the preview's data is deleted", func() bool {

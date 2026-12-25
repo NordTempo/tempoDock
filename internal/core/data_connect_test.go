@@ -189,7 +189,7 @@ func TestTunnelRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	buf := make([]byte, len("early hello"))
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = client.SetReadDeadline(time.Now().Add(waitLimit))
 	if _, err := io.ReadFull(client, buf); err != nil || string(buf) != "early hello" {
 		t.Fatalf("echo: %q %v", buf, err)
 	}
@@ -198,7 +198,7 @@ func TestTunnelRoundTrip(t *testing.T) {
 	for _, ch := range []<-chan struct{}{ended, piped} {
 		select {
 		case <-ch:
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("closing the client didn't end the tunnel")
 		}
 	}
@@ -255,10 +255,10 @@ func TestTunnelLimit(t *testing.T) {
 	h.c.Close()
 	select {
 	case <-piped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("stopping the daemon didn't end the tunnel")
 	}
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = client.SetReadDeadline(time.Now().Add(waitLimit))
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Error("client still open after shutdown")
 	}

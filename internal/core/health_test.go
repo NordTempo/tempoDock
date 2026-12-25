@@ -31,10 +31,10 @@ func (h *harness) ctrID(ref ServiceRef, number int64) string {
 	return ""
 }
 
-// until waits for cond, failing with what after 5 seconds.
+// until waits for cond, failing with what after waitLimit.
 func (h *harness) until(what string, cond func() bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !cond() {
 		if time.Now().After(deadline) {
 			h.t.Fatal("timed out waiting: " + what)

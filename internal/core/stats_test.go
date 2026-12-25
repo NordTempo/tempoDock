@@ -217,7 +217,7 @@ func TestStatsTickPublishesUsage(t *testing.T) {
 				default:
 					envs = append(envs, ev.Event)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(waitLimit):
 				t.Fatal("no end event")
 			}
 		}
@@ -346,7 +346,7 @@ func TestLiveStatsStopWhenUnwatched(t *testing.T) {
 			if u.MemoryBytes != 64<<20 {
 				t.Fatalf("live sample = %+v", u)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("no live service samples")
 		}
 	}
@@ -355,7 +355,7 @@ func TestLiveStatsStopWhenUnwatched(t *testing.T) {
 		if u.CPUPercent != 25 || u.CPUs != 4 {
 			t.Fatalf("live host sample = %+v", u)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("no live host samples")
 	}
 

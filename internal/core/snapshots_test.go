@@ -524,7 +524,7 @@ func TestSnapshotFinishedFreesTheService(t *testing.T) {
 	app := h.volumeService("app")
 	finished := func(done func(apitypes.ServiceSnapshots) bool) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); ; {
+		for deadline := time.Now().Add(waitLimit); ; {
 			list, err := h.c.ServiceSnapshots(h.ctx, testSystem, app)
 			if err != nil {
 				t.Fatal(err)

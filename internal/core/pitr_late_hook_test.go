@@ -42,7 +42,7 @@ func TestPITRNoBaseFromAContainerThatDoesntArchive(t *testing.T) {
 	for range 2 {
 		select {
 		case <-setupGaveUp:
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("the template setup never gave up")
 		}
 	}

@@ -249,7 +249,7 @@ func TestGoCaughtRecovers(t *testing.T) {
 	})
 	c.wg.Wait()
 	// recovered runs after the goroutine's own defers.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for logged.String() == "" && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
