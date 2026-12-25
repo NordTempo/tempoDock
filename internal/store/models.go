@@ -1376,6 +1376,16 @@ type ServiceJob struct {
 	Concurrency    int64
 }
 
+type ServicePlace struct {
+	ID            int64
+	ServiceID     int64
+	EnvironmentID *int64
+	Name          string
+	NextRelease   int64
+	Since         time.Time
+	LeftAt        time.Time
+}
+
 type ServicePreview struct {
 	ServiceID     int64
 	Build         bool

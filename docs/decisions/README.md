@@ -209,6 +209,7 @@ decided.
 | [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) | Servers have no kinds, only the organizations' lists | accepted |
 | [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) | Servers are picked by the memory they use | accepted |
 | [2026-12-25-a-certificate-for-a-home-name](2026-12-25-a-certificate-for-a-home-name.md) | A home name gets its own certificate through DNS | accepted |
+| [2026-12-25-a-service-can-be-renamed](2026-12-25-a-service-can-be-renamed.md) | A service can be renamed | accepted |
 | [2026-12-25-an-old-address-is-said](2026-12-25-an-old-address-is-said.md) | An old address is said, and a redeploy settles it | accepted |
 | [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md) | Errors: happening now, and stopped | accepted |
 | [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) | Known noise is not an error | accepted |

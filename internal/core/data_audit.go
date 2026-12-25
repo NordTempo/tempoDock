@@ -81,7 +81,7 @@ func (c *Core) dataDetailAccess(ctx context.Context, a Actor, ev store.AuditEven
 	if len(target) != 3 {
 		return "", perm, false, true, nil
 	}
-	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: env.ID, Name: target[2]})
+	svc, err := c.calledThen(ctx, env.ID, target[2], ev.CreatedAt)
 	if store.IsNotFound(err) {
 		return "", perm, false, true, nil
 	}

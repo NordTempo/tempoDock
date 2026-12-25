@@ -21,6 +21,7 @@ func newServiceCmd(g *globals) *cobra.Command {
 		newServiceCreateCmd(g),
 		newServiceShowCmd(g),
 		newServiceUpdateCmd(g),
+		newServiceRenameCmd(g),
 		newServiceStopCmd(g),
 		newServiceStartCmd(g),
 		newServiceArchiveCmd(g),
@@ -414,6 +415,86 @@ next deploy, ` + "`dock apply`" + `, or right away with --deploy.`,
 // newServiceSwitchReferencesCmd is `dock service switch-references`:
 // point the environment's ${{name.KEY}} references at another service,
 // such as a restored database, and redeploy those using it (ADR 0061).
+func newServiceRenameCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "rename <current> <new>",
+		Short: "Rename a service, with its address and the references to it",
+		Long: `Rename a service. Its volumes, domains, settings and history stay, and every
+${{current.KEY}} reference in the environment follows, so the services that
+use it are deployed again. The service itself is deployed first, answering to
+both names; if that fails, nothing is renamed. One with a volume, like a
+database, stops for a few seconds.
+
+Variables with the old address typed in are listed and stay as they are: the
+service answers to its old name while a running service uses it. --dry-run
+says what a rename would do.`,
+		Example: `  dock service rename db orders-db -p club -e production --dry-run
+  dock service rename db orders-db -p club -e production`,
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completeServiceArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			f.service = args[0]
+			s, t, err := g.open(f, needService)
+			if err != nil {
+				return err
+			}
+			current, err := get[apitypes.Service](cmd.Context(), s, t.servicePath())
+			if err != nil {
+				return err
+			}
+			req := apitypes.RenameServiceRequest{Name: args[1], ID: current.ID, DryRun: dryRun}
+			if !dryRun {
+				g.io.Progressf("Renaming %s…", args[0])
+			}
+			res, err := send[apitypes.RenameServiceResult](cmd.Context(), s, http.MethodPost, t.servicePath()+"/rename", req)
+			if err != nil {
+				return err
+			}
+			return g.io.Print(res, func() error {
+				printRename(g, res, dryRun)
+				return nil
+			})
+		},
+	}
+	f.add(cmd, needEnvironment)
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "only say what the rename would do")
+	return cmd
+}
+
+func printRename(g *globals, res apitypes.RenameServiceResult, dryRun bool) {
+	if dryRun {
+		g.io.Successf("%s can be renamed to %s.", res.From, res.To)
+		if res.Stops {
+			g.io.Progressf("It has a volume, so it stops for a few seconds.")
+		}
+		if len(res.Redeploys) > 0 {
+			g.io.Progressf("Deployed again with the new address: %s.", strings.Join(res.Redeploys, ", "))
+		}
+	} else {
+		g.io.Successf("Renamed %s to %s.", res.From, res.To)
+		rels := make([]string, 0, len(res.Releases))
+		for _, r := range res.Releases {
+			if r.Service != res.To {
+				rels = append(rels, fmt.Sprintf("%s r%d", r.Service, r.Number))
+			}
+		}
+		if len(rels) > 0 {
+			g.io.Progressf("Releasing %s with the new address; `dock status -a` follows them.", strings.Join(rels, ", "))
+		}
+	}
+	if len(res.ByHand) > 0 {
+		g.io.Progressf("Typed by hand, still %s: %s. It answers to %s until no running service uses it.", res.From, strings.Join(res.ByHand, ", "), res.From)
+	}
+	if res.ComposeFile != "" {
+		g.io.Progressf("Rename it in %s too: its next sync makes a new %s otherwise.", res.ComposeFile, res.From)
+	}
+	if len(res.AlsoIn) > 0 {
+		g.io.Progressf("%s has a %s too. Promoting between environments matches services by name.", strings.Join(res.AlsoIn, ", "), res.From)
+	}
+}
+
 func newServiceSwitchReferencesCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var to string

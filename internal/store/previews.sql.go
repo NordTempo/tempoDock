@@ -828,6 +828,39 @@ func (q *Queries) ListOpenPreviews(ctx context.Context, projectID int64) ([]Prev
 	return items, nil
 }
 
+const listPreviewDataSources = `-- name: ListPreviewDataSources :many
+SELECT service_id, from_service_id FROM preview_data WHERE preview_id = +?
+`
+
+type ListPreviewDataSourcesRow struct {
+	ServiceID     int64
+	FromServiceID int64
+}
+
+// Which service each database of a preview was filled from.
+func (q *Queries) ListPreviewDataSources(ctx context.Context, previewID int64) ([]ListPreviewDataSourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPreviewDataSources, previewID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPreviewDataSourcesRow
+	for rows.Next() {
+		var i ListPreviewDataSourcesRow
+		if err := rows.Scan(&i.ServiceID, &i.FromServiceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPreviewDomains = `-- name: ListPreviewDomains :many
 SELECT services.environment_id, services.name AS service, domains.hostname, domains.status
 FROM previews

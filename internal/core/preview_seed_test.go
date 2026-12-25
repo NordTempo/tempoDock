@@ -96,6 +96,88 @@ func TestPreviewSeedFromSnapshot(t *testing.T) {
 	}
 }
 
+// A preview made before its base database was renamed is still refreshed
+// from it.
+func TestPreviewSeedAfterARename(t *testing.T) {
+	t.Parallel()
+	h, appHook, restores := seedHarness(t)
+	base := ServiceRef{"shop", "staging", "db"}
+	h.snapshot(base)
+	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	db := ServiceRef{"shop", "pr-7", "db"}
+	h.wait(db, h.waitReleases(db, 1)[0].Number)
+	h.waitPreviewEvent("pr-7", "newest snapshot of")
+	h.settled("pr-7")
+	orders, _ := h.rename(base, "orders-db")
+	h.redeploy(orders)
+	if _, err := h.c.CreateService(h.ctx, testSystem, base.Env(), apitypes.CreateServiceRequest{Name: "db", Template: apitypes.TemplatePostgres}); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := h.c.loadService(h.ctx, 1, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := h.c.loadEnv(h.ctx, 1, db.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := h.store.GetPreviewByEnvironment(h.ctx, preview.env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := h.c.cloneOf(h.ctx, preview, pv.ID, newer.svc); CodeOf(err) != apitypes.CodeNotFound {
+		t.Errorf("the newer db has a copy in the preview: %s, %v", s.Name, err)
+	}
+	if _, err := h.c.RefreshPreviewData(h.ctx, testSystem, EnvRef{"shop", "pr-7"}, apitypes.RefreshPreviewDataRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a second seed", func() bool { return len(restores()) == 2 })
+	h.settled("pr-7")
+	if n := len(h.waitReleases(db, 1)); n != 1 {
+		t.Errorf("the refreshed database was restarted on top: %d releases", n)
+	}
+}
+
+// A preview's database that wasn't filled is still the copy of the one it was
+// made from, and never of a newer one with that name.
+func TestPreviewOfARenamedEmptyDatabase(t *testing.T) {
+	t.Parallel()
+	h, appHook, _ := seedHarness(t)
+	base := ServiceRef{"shop", "staging", "db"}
+	h.servicePreviews(base, apitypes.SetServicePreviewsRequest{Data: apitypes.PreviewDataEmpty})
+	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	db := ServiceRef{"shop", "pr-7", "db"}
+	h.wait(db, h.waitReleases(db, 1)[0].Number)
+	h.settled("pr-7")
+	orders, _ := h.rename(base, "orders-db")
+	h.redeploy(orders)
+	if _, err := h.c.CreateService(h.ctx, testSystem, base.Env(), apitypes.CreateServiceRequest{Name: "db", Template: apitypes.TemplatePostgres}); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := h.c.loadEnv(h.ctx, 1, db.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := h.store.GetPreviewByEnvironment(h.ctx, preview.env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, want := range map[ServiceRef]string{orders: "db", base: ""} {
+		from, err := h.c.loadService(h.ctx, 1, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := h.c.cloneOf(h.ctx, preview, pv.ID, from.svc)
+		if want == "" && CodeOf(err) != apitypes.CodeNotFound || want != "" && (err != nil || s.Name != want) {
+			t.Errorf("the preview's copy of %s is %s, %v; want %q", ref, s.Name, err, want)
+		}
+	}
+}
+
 // Without a snapshot, a seeded database starts empty and the preview says
 // so; nothing is restored.
 func TestPreviewSeedWithoutSnapshot(t *testing.T) {

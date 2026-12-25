@@ -334,6 +334,8 @@ type Core struct {
 	uploads   map[int64]int64
 
 	envDeletes sync.Map
+	// renaming has the ID of every environment a service is renamed in.
+	renaming sync.Map
 
 	git gitState
 

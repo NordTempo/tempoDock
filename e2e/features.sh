@@ -390,6 +390,32 @@ scenario_snapshot() {
 	check "the in-place restore left a safety snapshot" test "$(api GET "$(svc_path $p db)/snapshots" | jq 'if type == "array" then . else .snapshots end | length')" -ge 2
 }
 
+# A database's rename keeps its rows and takes its clients along: web never
+# stops answering, a reference has the new address and a typed one still works.
+scenario_rename() {
+	local p=e2e2-rename-$RUN h misses
+	fresh $p || return
+	h=$(busybox_web $p web hello) || return
+	dk service create db $(pe $p) --template postgres >/dev/null || { fail "$p: db not created"; return; }
+	check "db is active" wait_for 180 newest_active $p db
+	sleep 3
+	psql_in $p db "create table t (n int); insert into t select generate_series(1, 3)" >/dev/null
+	set_vars $p web '{"DATABASE_URL":"${{db.DATABASE_URL}}","DB_HOST":"db"}' true >/dev/null
+	check "web is active" wait_for 60 newest_active $p web
+
+	misses=$(mktemp)
+	(while [[ -f $misses ]]; do code_is "$h" / 200 || echo x >>"$misses"; sleep 0.1; done) 2>/dev/null &
+	check "the dry run names the typed address" out_has 'web\.DB_HOST' dk service rename db orders-db $(pe $p) --dry-run
+	check "dock service rename" dk service rename db orders-db $(pe $p)
+	check "web is active with the new address" wait_for 60 newest_active $p web
+	check "web answered all along" test ! -s "$misses"
+	rm -f "$misses"
+	check "the rows are there under the new name" out_has '^3$' psql_in $p orders-db "select count(*) from t"
+	check "web's reference has the new name" out_has '@orders-db:5432' dk run web $(pe $p) -- 'echo $DATABASE_URL'
+	check "both names answer on the network" dk run web $(pe $p) -- 'nc -z -w 5 orders-db 5432 && nc -z -w 5 db 5432'
+	check "the old name's error says the new one" out_has orders-db dk service show db $(pe $p)
+}
+
 # env_containers SERVER P prints the containers of P's environment on
 # SERVER's Docker (e2e/vm names the server containers as the servers).
 env_containers() {
@@ -806,7 +832,7 @@ scenario_alerts() {
 }
 
 main() {
-	local all=(predeploy stopstart stopnode run lock logs snapshot move paths apply health nodedown backup alerts)
+	local all=(predeploy stopstart stopnode run lock logs snapshot rename move paths apply health nodedown backup alerts)
 	for s in "${@:-${all[@]}}"; do
 		log "scenario $s"
 		"scenario_$s"

@@ -63,3 +63,60 @@ func TestLinkTargetsEnd(t *testing.T) {
 		t.Errorf("points at %q, want db", got)
 	}
 }
+
+func TestHost(t *testing.T) {
+	h := NewHost("db")
+	for text, want := range map[string]bool{
+		"wait-for db:5432 && work":        true,
+		"psql postgres://app:pw@db/app":   true,
+		"curl http://db/health":           true,
+		"pg_dump -h db app":               true,
+		"redis-cli --host=db ping":        true,
+		"migrate --hostname 'db'":         true,
+		"migrate --db-host=db":            true,
+		"migrate --db-host db up":         true,
+		"DB_HOST=db migrate":              true,
+		"nc -z db 5432":                   true,
+		"root:pw@tcp(db:3306)/app":        true,
+		"http://api:80 http://db:80":      true,
+		"api:1;db:2":                      true,
+		"jdbc:sqlserver://db;user=app":    true,
+		`{"host": "db", "port": 5432}`:    true,
+		"dock-db:5432":                    false,
+		"curl http://db.example.com":      false,
+		"make db":                         false,
+		"rake db:migrate":                 false,
+		"curl https://example.com/db/one": false,
+		"the host is db":                  false,
+		"":                                false,
+		"postgres://db:pw@pg:5432/app":    false,
+		"postgres://db@pg/app":            false,
+		"db:1234@tcp(pg:3306)/app":        false,
+		"db:1234@tcp(db:3306)/app":        true,
+
+		`{"redis":"db:6379","from":"me@example.com"}`: true,
+		"run --brokers=db:9092,u:p@k:9092":            true,
+	} {
+		if got := h.InText(text); got != want {
+			t.Errorf("InText(%q) = %v", text, got)
+		}
+	}
+	for _, tt := range []struct {
+		key, value string
+		want       bool
+	}{
+		{"DB_HOST", "db", true},
+		{"UPSTREAM", "db", true},
+		{"APP_NAME", "db", false},
+		{"DATABASE", "db", false},
+		{"PGUSER", "db", false},
+		{"PGHOST", "db", true},
+		{"DB_CONNECTION", "db", false},
+		{"URL", "postgres://app@${{db.DOCK_PRIVATE_DOMAIN}}/app", false},
+		{"URL", "postgres://app:${{db.POSTGRES_PASSWORD}}@db/app", true},
+	} {
+		if got := h.InVariable(tt.key, tt.value); got != tt.want {
+			t.Errorf("InVariable(%s, %q) = %v", tt.key, tt.value, got)
+		}
+	}
+}

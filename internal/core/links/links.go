@@ -16,6 +16,55 @@ import (
 // service's name, Shared or the organization's) and the key.
 var Reference = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
+// Repoint has value's references to service from point at to.
+func Repoint(value, from, to string) string {
+	return Reference.ReplaceAllStringFunc(value, func(ref string) string {
+		if m := Reference.FindStringSubmatch(ref); m[1] == from {
+			return "${{" + to + "." + m[2] + "}}"
+		}
+		return ref
+	})
+}
+
+// Host finds a host name used as an address.
+type Host struct {
+	name string
+	re   *regexp.Regexp
+}
+
+// NewHost finds name.
+func NewHost(name string) Host {
+	h := regexp.QuoteMeta(name)
+	const before, after = `(?:^|[\s=,;'"@(\[|]|//)`, `(?:$|[^\w.-])`
+	return Host{name, regexp.MustCompile(before + h + `(?::\d|\s+\d{2,5}\b)` +
+		`|(?:@|//)` + h + after +
+		`|(?i:(?:^|[\s;&?{"'-])\w*(?:host|hostname|server|addr|address))["']?(?:\s*[=:]\s*|\s+)["']?` + h + after +
+		`|(?:^|\s)-h\s*["']?` + h + after)}
+}
+
+// InText reports whether a command, or a value with several addresses, has
+// it: "db:5432", "nc db 5432", "postgres://app@db/app", "--db-host=db".
+func (h Host) InText(text string) bool {
+	return h.re.MatchString(userRe.ReplaceAllString(text, "@"))
+}
+
+// userRe matches who signs in to an address: "app:pw@" in
+// "postgres://app:pw@db/app".
+var userRe = regexp.MustCompile(`[^\s/@:=,;'"(\[|]+(?::[^\s/@,;'"?]*)?@`)
+
+// InVariable reports whether a variable has it. A value that is the name
+// and nothing else is an address unless the key says it names something
+// (APP_NAME=web). A reference is none.
+func (h Host) InVariable(key, value string) bool {
+	if value == h.name {
+		return !nameKeyRe.MatchString(key)
+	}
+	value = Reference.ReplaceAllString(value, unread)
+	return h.InText(value) || len(Find(map[string]string{h.name: h.name}, []Variable{{Key: key, Value: value}})) > 0
+}
+
+var nameKeyRe = regexp.MustCompile(`(?i)(^|_|^pg)(name|app|application|service|project|env|environment|database|db|schema|user|username|role|owner|tag|id|key|password|secret|token|mode|type|connection|driver|dialect|engine|client|adapter)$`)
+
 // Shared is the scope of the environment's shared variables.
 const Shared = "shared"
 

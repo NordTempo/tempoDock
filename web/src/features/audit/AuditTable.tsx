@@ -400,6 +400,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "service.exec": ["open shell", "opened a shell in"],
   "service.health_restart": ["restart unhealthy", "restarted unhealthy"],
   "service.previews": ["set previews", "set what previews do with"],
+  "service.rename": ["rename service", "renamed a service to"],
   "service.run": ["run command", "ran a command in"],
   "service.scan": ["scan image", "scanned the image of"],
   "service.start": ["start service", "started"],

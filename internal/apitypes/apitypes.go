@@ -1266,7 +1266,10 @@ type ProjectOverview struct {
 
 // ServiceOverview is one service with its live state.
 type ServiceOverview struct {
-	Service       Service         `json:"service"`
+	Service Service `json:"service"`
+	// PreviousNames are the names it had before that no service of the
+	// environment has now, so an old address finds it.
+	PreviousNames []string        `json:"previous_names,omitempty"`
 	ActiveRelease *ReleaseSummary `json:"active_release,omitempty"`
 	// Deploying is the in-flight release, if a deploy is running.
 	Deploying *ReleaseSummary `json:"deploying,omitempty"`

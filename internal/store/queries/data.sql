@@ -161,7 +161,8 @@ SELECT * FROM audit_events WHERE detail_id = +CAST(sqlc.arg(detail_id) AS INTEGE
 -- token_id for a token, the other NULL. Pages back with before_id (pass
 -- math.MaxInt64 for the newest). service is "/name": with the stable
 -- environment ID it keeps this history available after a project or
--- environment rename, isolated from other orgs.
+-- environment rename, isolated from other orgs. since and until bound it to
+-- while the database had that name.
 SELECT audit_events.id AS audit_id, audit_events.created_at, sqlc.embed(audit_details)
 FROM audit_events
 JOIN audit_details ON audit_details.id = audit_events.detail_id
@@ -171,6 +172,8 @@ WHERE audit_events.action = 'data.query'
   AND audit_events.user_id IS +CAST(sqlc.narg(user_id) AS INTEGER)
   AND audit_events.token_id IS +CAST(sqlc.narg(token_id) AS INTEGER)
   AND audit_events.id < sqlc.arg(before_id)
+  AND (audit_events.created_at >= sqlc.narg(since) OR sqlc.narg(since) IS NULL)
+  AND (audit_events.created_at < sqlc.narg(until) OR sqlc.narg(until) IS NULL)
 ORDER BY audit_events.id DESC
 LIMIT +sqlc.arg(max_rows);
 

@@ -66,6 +66,9 @@ type Actor struct {
 	ownerApproved int64
 
 	checkOnly bool
+	// dryRun is a call that changes nothing: it needs the access of the
+	// real one, but no lock holds it and it asks nobody.
+	dryRun bool
 
 	askFirst bool
 
@@ -369,13 +372,14 @@ func (a Actor) checkEnv(need apitypes.Scope, action string, p store.Project, e s
 	if err := a.checkEnvAccess(need, action, p, e); err != nil {
 		return err
 	}
-	if rank(need) > rank(apitypes.ScopeRead) && a.lockedOut(e) {
+	switch {
+	case rank(need) <= rank(apitypes.ScopeRead) || a.dryRun && !a.checkOnly:
+		return nil
+	case a.lockedOut(e):
 		return a.lockedErr(p, e, action)
-	}
-	if rank(need) > rank(apitypes.ScopeRead) && a.asksApprover(need, action, e) {
+	case a.asksApprover(need, action, e):
 		return a.ruleAskErr(p, e, action)
-	}
-	if rank(need) > rank(apitypes.ScopeRead) && a.asksOwner(need, action, e) {
+	case a.asksOwner(need, action, e):
 		return a.askOwnerErr(p, e, action)
 	}
 	return nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
 	"github.com/NordTempo/tempoDock/internal/secrets"
@@ -41,7 +42,11 @@ func BenchmarkOutgoingTick50(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		rel, err := st.CreateRelease(ctx, store.CreateReleaseParams{ServiceID: svc.ID, Number: 1, Source: "image", Config: []byte("{}")})
+		sealed, err := c.sealConfig(relconfig.Config{}, svc.ID, 1)
+		if err != nil {
+			b.Fatal(err)
+		}
+		rel, err := st.CreateRelease(ctx, store.CreateReleaseParams{ServiceID: svc.ID, Number: 1, Source: "image", Config: sealed})
 		if err != nil {
 			b.Fatal(err)
 		}

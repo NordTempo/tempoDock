@@ -986,55 +986,59 @@ func (c *Core) useInstead(ctx context.Context, a Actor, es envScope, from, to da
 // deploy: for services that run on to already, or will with their next one.
 func (c *Core) pointAt(ctx context.Context, es envScope, from, to dataPlace) error {
 	return c.store.Tx(ctx, func(q *store.Queries) error {
-		vars, err := q.ListVariables(ctx, es.env.ID)
+		return c.rewriteVariables(ctx, q, es, func(v store.Variable, val string) string {
+			if id := v.ServiceID; id != nil && (*id == from.ss.svc.ID || *id == to.ss.svc.ID) {
+				return val
+			}
+			return links.Repoint(val, from.name, to.name)
+		})
+	})
+}
+
+// rewriteVariables stores what rewrite makes of every live and staged value
+// of the environment's variables, without a deploy. A staged value that
+// becomes the live one is staged no more.
+func (c *Core) rewriteVariables(ctx context.Context, q *store.Queries, es envScope, rewrite func(v store.Variable, val string) string) error {
+	vars, err := q.ListVariables(ctx, es.env.ID)
+	if err != nil {
+		return err
+	}
+	for _, v := range vars {
+		aad := variableAAD(v.EnvironmentID, v.ServiceID, v.Key)
+		changed := false
+		apply := func(sealed []byte) (string, []byte, error) {
+			val, err := c.openValue(sealed, aad, v.Key)
+			if err != nil || val == nil {
+				return "", sealed, err
+			}
+			next := rewrite(v, *val)
+			if next == *val {
+				return next, sealed, nil
+			}
+			changed = true
+			sealed, err = c.box.Seal([]byte(next), aad)
+			return next, sealed, err
+		}
+		live, sealed, err := apply(v.Value)
 		if err != nil {
 			return err
 		}
-		for _, v := range vars {
-			if id := v.ServiceID; id != nil && (*id == from.ss.svc.ID || *id == to.ss.svc.ID) {
-				continue
-			}
-			aad := variableAAD(v.EnvironmentID, v.ServiceID, v.Key)
-			changed := false
-			point := func(sealed []byte) (string, []byte, error) {
-				val, err := c.openValue(sealed, aad, v.Key)
-				if err != nil || val == nil {
-					return "", sealed, err
-				}
-				next := refRe.ReplaceAllStringFunc(*val, func(m string) string {
-					if sub := refRe.FindStringSubmatch(m); sub[1] == from.name {
-						return "${{" + to.name + "." + sub[2] + "}}"
-					}
-					return m
-				})
-				if next == *val {
-					return next, sealed, nil
-				}
-				changed = true
-				sealed, err = c.box.Seal([]byte(next), aad)
-				return next, sealed, err
-			}
-			live, sealed, err := point(v.Value)
-			if err != nil {
-				return err
-			}
-			staged, pending, err := point(v.PendingValue)
-			if err != nil {
-				return err
-			}
-			if !changed {
-				continue
-			}
-			state := v.Pending
-			if state == "set" && sealed != nil && staged == live {
-				state, pending = "", nil
-			}
-			if err := q.RestoreVariable(ctx, store.RestoreVariableParams{Value: sealed, Pending: state, PendingValue: pending, UpdatedAt: now(), ID: v.ID}); err != nil {
-				return err
-			}
+		staged, pending, err := apply(v.PendingValue)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+		if !changed {
+			continue
+		}
+		state := v.Pending
+		if state == "set" && sealed != nil && staged == live {
+			state, pending = "", nil
+		}
+		if err := q.RestoreVariable(ctx, store.RestoreVariableParams{Value: sealed, Pending: state, PendingValue: pending, UpdatedAt: now(), ID: v.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Core) applyAndWait(ctx context.Context, a Actor, es envScope) (services []string, err error) {

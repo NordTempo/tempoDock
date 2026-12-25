@@ -363,7 +363,7 @@ func (c *Core) awake(ctx context.Context, es envScope, by string) (envScope, err
 		return es, nil
 	}
 	if err := c.wake(ctx, es, by); err != nil {
-		return es, fmt.Errorf("wake %s before moving it: %w", es, err)
+		return es, fmt.Errorf("wake %s first: %w", es, err)
 	}
 	return c.envByID(ctx, es.env.ID)
 }

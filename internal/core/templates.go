@@ -83,7 +83,7 @@ func (c *Core) createFromTemplate(ctx context.Context, a Actor, es envScope, nam
 	maps.Copy(vars, t.Vars(name, newPassword()))
 	maps.Copy(vars, opts.keep)
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
-		s, err := createService(ctx, q, store.CreateServiceParams{
+		s, err := c.createService(ctx, q, store.CreateServiceParams{
 			EnvironmentID: es.env.ID, Name: name, Image: image, StartCommand: command, MemoryMb: memory,
 			SecurityHeaders: true, // as every new service (ADR 0107)
 		})

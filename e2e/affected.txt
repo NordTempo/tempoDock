@@ -11,6 +11,7 @@ internal/core/releases.go           run/zerodowntime
 internal/core/relconfig/*           run/zerodowntime
 internal/core/routes.go             run/zerodowntime features/stopstart
 internal/core/service_stop.go       features/stopstart features/stopnode
+internal/core/services.go           features/rename
 internal/core/recovery_*.go         run/daemon
 internal/node/caddy/*               run/zerodowntime features/stopstart features/move features/paths
 cmd/dock-caddy/*                    run/zerodowntime features/stopstart

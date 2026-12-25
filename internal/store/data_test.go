@@ -327,7 +327,7 @@ func TestDataQueryPlans(t *testing.T) {
 		{"ExpireServiceChangesets", expireServiceChangesets, []any{now, "r", 1}},
 		{"GetAuditDetail", getAuditDetail, []any{1}},
 		{"GetAuditEventByDetail", getAuditEventByDetail, []any{1}},
-		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "/postgres", 1, nil, math.MaxInt64, 50}},
+		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "/postgres", 1, nil, math.MaxInt64, nil, nil, 50}},
 		{"SetServiceDatabaseSettings", setServiceDatabaseSettings, []any{"", "", 1}},
 		{"ListOrgDataPolicyRules", listOrgDataPolicyRules, []any{1}},
 		{"ListOrgAgentTokens", listOrgAgentTokens, []any{1}},

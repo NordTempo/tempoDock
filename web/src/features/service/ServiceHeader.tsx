@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useRollback } from "../../data/mutations";
 import {
   envPath,
@@ -67,6 +67,8 @@ import { UptimeFact, VisitorsFact } from "./Signals";
 import { serviceTabs } from "./tabs";
 import { CpuUsage, MemoryUsage } from "./Usage";
 import { useServicePlace } from "./useServicePlace";
+
+const RenameService = lazy(() => import("./RenameService"));
 
 /**
  * The Overview's facts, a row each: one thing about the service that its
@@ -399,7 +401,7 @@ const actionNote = "order-2 basis-full pb-2 text-right text-xs";
  * The header's actions (ADR 0099): Restart (Start while stopped) and
  * Deploy, with keys and CLI equivalents, then one "···" menu with every
  * other action in a fixed order: roll back and stop, connect, then
- * archive in red (admins). Stop, roll back and archive ask
+ * rename, and archive in red (admins). Stop, roll back and archive ask
  * first, and restart does in production. While changes wait to apply,
  * Apply, on a line under them, is the primary. Stop and Start have no key (S opens
  * Settings, see ServiceBar). A line under the bar says why actions wait.
@@ -432,7 +434,7 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const start = useStartService();
   const target = rollbackTarget(releases);
   const [confirming, setConfirming] = useState<
-    "rollback" | "stop" | "archive" | "restart" | null
+    "rollback" | "stop" | "rename" | "archive" | "restart" | null
   >(null);
   const stopped = !!service.stopped_at;
   const wake = useWakeEnvironment();
@@ -644,6 +646,10 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         Its container is removed and its domains answer 503 until you start it
         again. Volumes and releases are kept.
       </Confirm>
+    ) : confirming === "rename" ? (
+      <Suspense>
+        <RenameService serviceRef={ref} onClose={close} />
+      </Suspense>
     ) : confirming === "archive" ? (
       <ArchiveConfirm serviceRef={ref} onCancel={close} />
     ) : confirming === "rollback" && target ? (
@@ -758,6 +764,17 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               {isAdmin && (
                 <>
                   <MoreSeparator />
+                  <MoreItem
+                    close={close}
+                    disabled={!!busy}
+                    cli={
+                      busy ??
+                      `dock service rename ${ref.service} <new> -e ${ref.environment}`
+                    }
+                    onClick={() => setConfirming("rename")}
+                  >
+                    Rename…
+                  </MoreItem>
                   <MoreItem
                     close={close}
                     danger

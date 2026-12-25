@@ -16764,6 +16764,95 @@
         ],
         "type": "object"
       },
+      "RenameServiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Expected service ID; prevents renaming a service that took a reused name",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "New DNS-safe name, free in the environment (an archived service keeps its name)",
+            "examples": [
+              "orders-db"
+            ],
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RenameServiceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "also_in": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "by_hand": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "compose_file": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "redeploys": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stops": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "stops",
+          "redeploys",
+          "by_hand",
+          "also_in",
+          "releases"
+        ],
+        "type": "object"
+      },
       "Replay": {
         "additionalProperties": false,
         "properties": {
@@ -19335,6 +19424,15 @@
           "paths": {
             "items": {
               "$ref": "#/components/schemas/DomainPath"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "previous_names": {
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",
@@ -74717,6 +74815,177 @@
         "summary": "Roll back to a release",
         "tags": [
           "releases"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/rename": {
+      "post": {
+        "description": "Changes its name, and with it its address on the environment's network; its ID, volumes, domains, settings and history stay. A running service is deployed first with both names, so nothing is renamed if that fails, and the call waits for it; one with a volume stops for as long as a deploy of it takes. Then every `${{service.KEY}}` reference to it follows, and the running services whose variables change are deployed again. `by_hand` lists variables with the old address typed in, which stay: the service answers to its old name while a running service uses it. `dry_run` only reports what would happen; with the current name, for any new one. Refused for a preview's services, and while the service is deploying, being restored or moving. Scope: admin.",
+        "operationId": "rename-service",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected project identity for linked clients",
+            "in": "header",
+            "name": "Dock-Project-ID",
+            "schema": {
+              "description": "Expected project identity for linked clients",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Environment name",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "description": "Environment name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Service name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "description": "Service name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameServiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenameServiceResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Rename a service",
+        "tags": [
+          "services"
         ]
       }
     },
