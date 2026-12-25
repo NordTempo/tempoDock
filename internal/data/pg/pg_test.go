@@ -157,11 +157,11 @@ func TestCatalog(t *testing.T) {
 // read the catalog.
 func TestRereadSchema(t *testing.T) {
 	e := New()
-	e.schemas[1] = &catalog{readAt: time.Now()}
+	e.schemas[1] = map[scope]*catalog{whole: {readAt: time.Now()}}
 	if e.RereadSchema(1) || e.schemas[1] == nil {
 		t.Fatal("a catalog read a moment ago was dropped")
 	}
-	e.schemas[1].readAt = time.Now().Add(-data.SchemaReread)
+	e.schemas[1][whole].readAt = time.Now().Add(-data.SchemaReread)
 	if !e.RereadSchema(1) || e.schemas[1] != nil {
 		t.Fatal("an older catalog was kept")
 	}

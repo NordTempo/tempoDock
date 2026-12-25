@@ -43,7 +43,7 @@ type Engine struct {
 	mu     sync.Mutex
 	closed bool
 
-	schemas   map[int64]*catalog
+	schemas   map[int64]map[scope]*catalog
 	schemaTTL time.Duration
 
 	countTimeout time.Duration
@@ -60,7 +60,7 @@ var (
 // until the first call.
 func New() *Engine {
 	e := &Engine{
-		schemas:      map[int64]*catalog{},
+		schemas:      map[int64]map[scope]*catalog{},
 		schemaTTL:    data.SchemaTTL,
 		countTimeout: exactCountTimeout,
 		callTimeout:  data.CallTimeout,
@@ -141,7 +141,7 @@ func unsupported(info data.ServerInfo) error {
 func (e *Engine) RereadSchema(serviceID int64) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if cat := e.schemas[serviceID]; cat != nil && time.Since(cat.readAt) < data.SchemaReread {
+	if cat := e.schemas[serviceID][whole]; cat != nil && time.Since(cat.readAt) < data.SchemaReread {
 		return false
 	}
 	delete(e.schemas, serviceID)
