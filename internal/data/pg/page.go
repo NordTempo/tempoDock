@@ -60,7 +60,7 @@ type cursor struct {
 func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apitypes.DataPageRequest) (apitypes.DataPage, error) {
 	var page apitypes.DataPage
 	err := e.read(ctx, t, data.RoleReader, c, apitypes.DataQueryTimeout, func(cn *conn) error {
-		cat, err := e.catalog(ctx, t, cn, true)
+		cat, err := e.tables(ctx, t, cn, false, req.Table)
 		if err != nil {
 			return err
 		}
@@ -471,7 +471,7 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 	}
 	var out []apitypes.DataReferences
 	err := e.read(ctx, t, role, c, apitypes.DataQueryTimeout, func(cn *conn) error {
-		cat, err := e.catalog(ctx, t, cn, true)
+		cat, err := e.tables(ctx, t, cn, true, req.Table)
 		if err != nil {
 			return err
 		}

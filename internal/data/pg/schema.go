@@ -4,26 +4,30 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-const catalogSQL = `
+const relationsSQL = `
 SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
   SELECT n.nspname AS schema, c.relname AS name,
     CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table' WHEN 'v' THEN 'view'
       WHEN 'm' THEN 'materialized_view' ELSE 'foreign_table' END AS kind,
     CASE WHEN c.relkind IN ('r', 'm') THEN c.reltuples::int8 ELSE -1 END AS estimated_rows,
     coalesce(pg_total_relation_size(c.oid), 0) AS size_bytes,
-    coalesce(obj_description(c.oid, 'pg_class'), '') AS comment,
+    coalesce((SELECT d.description FROM pg_description d
+      WHERE d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0), '') AS comment,
     (SELECT coalesce(json_agg(json_build_object(
         'name', a.attname,
         'type', format_type(a.atttypid, a.atttypmod),
@@ -31,7 +35,8 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
         'nullable', NOT a.attnotnull,
         'default', CASE WHEN a.attgenerated = '' THEN pg_get_expr(ad.adbin, ad.adrelid) END,
         'generated', a.attgenerated <> '' OR a.attidentity = 'a',
-        'comment', col_description(c.oid, a.attnum)) ORDER BY a.attnum), '[]')
+        'comment', (SELECT d.description FROM pg_description d
+          WHERE d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = a.attnum)) ORDER BY a.attnum), '[]')
       FROM pg_attribute a
       JOIN pg_type t ON t.oid = a.atttypid
       LEFT JOIN pg_type bt ON t.typtype = 'd' AND bt.oid = t.typbasetype
@@ -75,8 +80,21 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
     AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-    AND n.nspname !~ '^pg_(toast|temp_)'
-) r`
+    AND n.nspname !~ '^pg_(toast|temp_)'`
+
+const catalogSQL = relationsSQL + `) r`
+
+const namedSQL = `
+    SELECT nc.oid FROM unnest($1::text[], $2::text[]) w(schema, name)
+    JOIN pg_namespace nn ON nn.nspname = w.schema::name
+    JOIN pg_class nc ON nc.relname = w.name::name AND nc.relnamespace = nn.oid`
+
+const someTablesSQL = relationsSQL + ` AND c.oid IN (` + namedSQL + `)) r`
+
+const referencingSQL = relationsSQL + ` AND c.oid IN (` + namedSQL + `
+    UNION
+    SELECT f.conrelid FROM pg_constraint f
+    WHERE f.contype = 'f' AND f.conparentid = 0 AND f.confrelid IN (` + namedSQL + `))) r`
 
 type rawTable struct {
 	apitypes.DataTable
@@ -98,6 +116,16 @@ type catalog struct {
 
 	incoming map[string][]incomingFK
 }
+
+type scope struct {
+	names string
+
+	referencing bool
+
+	whole bool
+}
+
+var whole = scope{whole: true}
 
 type tableMeta struct {
 	*apitypes.DataTable
@@ -132,15 +160,13 @@ func (cat *catalog) table(name string) (*tableMeta, error) {
 // connection.
 func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensitive []apitypes.DataColumnRef) (apitypes.DataSchema, error) {
 	marks := markSet(sensitive)
-	e.mu.Lock()
-	cat := e.schemas[t.ServiceID]
-	e.mu.Unlock()
-	if cat != nil && time.Since(cat.readAt) < e.schemaTTL {
+	cat, _ := e.cached(t.ServiceID, whole)
+	if cat != nil {
 		return markSensitive(cat, marks), nil
 	}
 	err := e.read(ctx, t, data.RoleReader, c, apitypes.DataQueryTimeout, func(cn *conn) error {
 		var err error
-		cat, err = e.catalog(ctx, t, cn, true)
+		cat, err = e.catalog(ctx, t, cn)
 		return err
 	})
 	if err != nil {
@@ -172,32 +198,103 @@ func markSensitive(cat *catalog, marks map[colRef]bool) apitypes.DataSchema {
 	return out
 }
 
-func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn, inTx bool) (*catalog, error) {
+func (e *Engine) cached(serviceID int64, s scope) (cat *catalog, forgets int) {
 	e.mu.Lock()
-	cat := e.schemas[t.ServiceID]
-	e.mu.Unlock()
-	if cat != nil && time.Since(cat.readAt) < e.schemaTTL {
+	defer e.mu.Unlock()
+	for _, k := range []scope{whole, s} {
+		if cat := e.schemas[serviceID][k]; cat != nil && time.Since(cat.readAt) < e.schemaTTL {
+			return cat, e.forgets
+		}
+	}
+	return nil, e.forgets
+}
+
+func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn) (*catalog, error) {
+	cat, forgets := e.cached(t.ServiceID, whole)
+	if cat != nil {
 		return cat, nil
 	}
-	var doc string
-	if err := cn.Conn.QueryRow(ctx, catalogSQL).Scan(&doc); err != nil {
-		return nil, fmt.Errorf("read schema: %w", err)
-	}
-	cat, err := parseCatalog([]byte(doc), time.Now())
+	cat, err := readCatalog(ctx, cn.Conn, catalogSQL)
 	if err != nil {
 		return nil, err
 	}
-	if inTx {
-		if err := e.countUnanalysed(ctx, cn, cat); err != nil {
-			return nil, err
+	if err := e.countUnanalysed(ctx, cn, cat); err != nil {
+		return nil, err
+	}
+	e.keep(t.ServiceID, whole, cat, forgets)
+	return cat, nil
+}
+
+// maxKept is how many tables the kept scopes of one service hold together,
+// at about 3 KB each. A whole catalog is kept whatever its size.
+const maxKept = 2000
+
+func (e *Engine) keep(serviceID int64, s scope, cat *catalog, forgets int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed || e.forgets != forgets {
+		return
+	}
+	kept := e.schemas[serviceID]
+	maps.DeleteFunc(kept, func(_ scope, old *catalog) bool { return time.Since(old.readAt) >= e.schemaTTL })
+	tables := len(cat.tables)
+	for _, old := range kept {
+		tables += len(old.tables)
+	}
+	if kept == nil || s == whole || tables > maxKept {
+		kept = map[scope]*catalog{}
+		e.schemas[serviceID] = kept
+	}
+	kept[s] = cat
+}
+
+// maxTableName is the longest "schema.name": two names of 63 bytes.
+const maxTableName = 127
+
+func (e *Engine) tables(ctx context.Context, t data.Target, cn *conn, referencing bool, names ...string) (*catalog, error) {
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	s := scope{names: strings.Join(names, "\x00"), referencing: referencing}
+	cat, forgets := e.cached(t.ServiceID, s)
+	if cat != nil {
+		return cat, nil
+	}
+	var schemas, tables []string
+	for _, name := range names {
+		if len(name) > maxTableName {
+			return nil, fmt.Errorf("%w: a name of %d bytes", data.ErrNoTable, len(name))
+		}
+		for i := range len(name) {
+			if name[i] == '.' {
+				schemas, tables = append(schemas, name[:i]), append(tables, name[i+1:])
+			}
 		}
 	}
-	e.mu.Lock()
-	if !e.closed {
-		e.schemas[t.ServiceID] = cat
+	sql := someTablesSQL
+	if referencing {
+		sql = referencingSQL
 	}
-	e.mu.Unlock()
+	cat, err := readCatalog(ctx, cn.Conn, sql, schemas, tables)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && strings.HasPrefix(pgErr.Code, "22") {
+		return nil, fmt.Errorf("%w: %s", data.ErrNoTable, pgErr.Message)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(names) != 1 {
+		return cat, nil
+	}
+	if _, err := cat.table(names[0]); err == nil {
+		e.keep(t.ServiceID, s, cat, forgets)
+	}
 	return cat, nil
+}
+
+func readCatalog(ctx context.Context, pg *pgx.Conn, sql string, args ...any) (*catalog, error) {
+	var doc string
+	if err := pg.QueryRow(ctx, sql, args...).Scan(&doc); err != nil {
+		return nil, fmt.Errorf("read schema: %w", err)
+	}
+	return parseCatalog([]byte(doc), time.Now())
 }
 
 const (

@@ -51,7 +51,7 @@ func (s *sqlPair) val(v *string) {
 func (e *Engine) Render(ctx context.Context, t data.Target, changes []apitypes.DataChange) (string, error) {
 	var sql string
 	err := e.read(ctx, t, data.RoleReader, data.Call{}, apitypes.DataQueryTimeout, func(cn *conn) error {
-		cat, err := e.catalog(ctx, t, cn, true)
+		cat, err := e.tables(ctx, t, cn, false, changedTables(changes)...)
 		if err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		return res, err
 	}
 	defer e.release(cn)
-	cat, err := e.catalog(ctx, t, cn, false)
+	cat, err := e.tables(ctx, t, cn, false, changedTables(changes)...)
 	if err != nil {
 		return res, err
 	}
@@ -176,6 +176,14 @@ func renderTx(plans []changePlan) string {
 	}
 	b.WriteString("COMMIT;\n")
 	return b.String()
+}
+
+func changedTables(changes []apitypes.DataChange) []string {
+	names := make([]string, len(changes))
+	for i, ch := range changes {
+		names[i] = ch.Table
+	}
+	return names
 }
 
 func planChanges(cat *catalog, changes []apitypes.DataChange) ([]changePlan, error) {

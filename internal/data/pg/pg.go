@@ -24,6 +24,7 @@ package pg
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,8 @@ type Engine struct {
 	mu     sync.Mutex
 	closed bool
 
-	schemas   map[int64]*catalog
+	schemas   map[int64]map[scope]*catalog
+	forgets   int
 	schemaTTL time.Duration
 
 	countTimeout time.Duration
@@ -60,7 +62,7 @@ var (
 // until the first call.
 func New() *Engine {
 	e := &Engine{
-		schemas:      map[int64]*catalog{},
+		schemas:      map[int64]map[scope]*catalog{},
 		schemaTTL:    data.SchemaTTL,
 		countTimeout: exactCountTimeout,
 		callTimeout:  data.CallTimeout,
@@ -141,11 +143,13 @@ func unsupported(info data.ServerInfo) error {
 func (e *Engine) RereadSchema(serviceID int64) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if cat := e.schemas[serviceID]; cat != nil && time.Since(cat.readAt) < data.SchemaReread {
-		return false
+	kept := e.schemas[serviceID]
+	before := len(kept)
+	maps.DeleteFunc(kept, func(_ scope, cat *catalog) bool { return time.Since(cat.readAt) >= data.SchemaReread })
+	if len(kept) == 0 {
+		delete(e.schemas, serviceID)
 	}
-	delete(e.schemas, serviceID)
-	return true
+	return len(kept) < before
 }
 
 // Forget closes the service's idle connections (busy ones close when
@@ -154,6 +158,7 @@ func (e *Engine) Forget(serviceID int64) {
 	e.conns.Drop(func(k conncache.Key) bool { return k.ID == serviceID })
 	e.mu.Lock()
 	delete(e.schemas, serviceID)
+	e.forgets++
 	e.mu.Unlock()
 }
 

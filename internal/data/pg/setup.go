@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -151,11 +150,8 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	if err != nil {
 		return "", fmt.Errorf("read schemas: %w", err)
 	}
-	var doc string
-	if err := pg.QueryRow(ctx, catalogSQL).Scan(&doc); err != nil {
-		return "", fmt.Errorf("read schema: %w", err)
-	}
-	cat, err := parseCatalog([]byte(doc), time.Now())
+	_, forgets := e.cached(t.ServiceID, whole)
+	cat, err := readCatalog(ctx, pg, catalogSQL)
 	if err != nil {
 		return "", err
 	}
@@ -175,11 +171,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
 		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
-	e.mu.Lock()
-	if !e.closed {
-		e.schemas[t.ServiceID] = cat
-	}
-	e.mu.Unlock()
+	e.keep(t.ServiceID, whole, cat, forgets)
 	return data.GrantsHash(schema.Tables), nil
 }
 

@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -372,13 +374,6 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	if got := schema(slow); exact(got["big"]) != -1 || len(got) != 3 {
 		t.Fatalf("with a count over the timeout: big %d, %d tables", exact(got["big"]), len(got))
 	}
-	// A page whose read loads the catalog: the timed-out count's
-	// savepoint is gone and the page runs under its own timeout again.
-	slow.Forget(tg.ServiceID)
-	if page, err := slow.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.big", Limit: 1000, Count: true}); err != nil || len(page.Rows) != 1000 || page.ExactRows == nil {
-		t.Fatalf("page after a timed-out count: %v", err)
-	}
-
 	// Past maxExactCounts, the largest tables stay unknown.
 	if err := simpleExec(ctx, cn, fmt.Sprintf(create, "a3", 3)+";"+fmt.Sprintf(create, "a4", 4)); err != nil {
 		t.Fatal(err)
@@ -397,6 +392,166 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 		if tb.Name == "items" && (tb.ExactRows != nil || tb.EstimatedRows != 250) {
 			t.Fatalf("analysed items: %+v", tb)
 		}
+	}
+}
+
+// A table read by its name is what the whole catalog has for it, whatever
+// it is called and whichever kind it is, with every foreign key that
+// references it.
+func TestTablesMatchTheCatalog(t *testing.T) {
+	ctx := ctxT(t)
+	ownerExec(t, ctx, `CREATE SCHEMA "a.b"; CREATE SCHEMA a;
+CREATE TABLE "a.b".c (id int PRIMARY KEY); COMMENT ON TABLE "a.b".c IS 'dotted'; COMMENT ON COLUMN "a.b".c.id IS 'its key';
+CREATE TABLE a."b.c" (id int PRIMARY KEY, "Up" int REFERENCES "a.b".c, self int REFERENCES a."b.c");
+CREATE TABLE a."Mixed Case" (id int, day date, "q""uote" int REFERENCES "a.b".c, PRIMARY KEY (id, day)) PARTITION BY RANGE (day);
+CREATE TABLE a.mixed_26 PARTITION OF a."Mixed Case" FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+CREATE VIEW a.seen AS SELECT id FROM a."b.c"; CREATE MATERIALIZED VIEW a.kept AS SELECT id FROM a."b.c"`)
+	t.Cleanup(func() { ownerExec(t, context.Background(), `DROP SCHEMA a, "a.b" CASCADE`) })
+
+	tg := target(70)
+	read := func(fn func(e *Engine, cn *conn) (*catalog, error)) *catalog {
+		t.Helper()
+		e := newEngine(t)
+		var cat *catalog
+		if err := e.read(ctx, tg, data.RoleReader, data.Call{}, time.Minute, func(cn *conn) (err error) {
+			cat, err = fn(e, cn)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return cat
+	}
+	describe := func(cat *catalog, name string) string {
+		t.Helper()
+		tm, err := cat.table(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		tb := *tm.DataTable
+		tb.ExactRows = nil
+		var refs []string
+		for _, in := range cat.incoming[tableKey(tb.Schema, tb.Name)] {
+			refs = append(refs, fmt.Sprintf("%s.%s%v %+v", in.from.Schema, in.from.Name, in.from.key, in.fk))
+		}
+		doc, err := json.Marshal(tb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%s\nkey %v %v\nreferenced by %q", doc, tm.key, tm.sysKey, refs)
+	}
+	all := read(func(e *Engine, cn *conn) (*catalog, error) { return e.catalog(ctx, tg, cn) })
+	for _, tb := range all.tables {
+		name := tb.Schema + "." + tb.Name
+		one := read(func(e *Engine, cn *conn) (*catalog, error) { return e.tables(ctx, tg, cn, true, name) })
+		if got, want := describe(one, name), describe(all, name); got != want {
+			t.Errorf("%s\n got %s\nwant %s", name, got, want)
+		}
+	}
+	if _, err := all.table("a.mixed_26"); !errors.Is(err, data.ErrNoTable) {
+		t.Fatalf("a partition is listed: %v", err)
+	}
+
+	e := newEngine(t)
+	for _, name := range []string{"items", "public.nope", "a.mixed_26", "public.a\x00b", "public.\xff", "public." + strings.Repeat("x", 100), "pg_catalog.pg_class"} {
+		if _, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: name}); !errors.Is(err, data.ErrNoTable) {
+			t.Errorf("page of %q: %v", name, err)
+		}
+	}
+}
+
+// Pages, edit checks and references read the catalog of the tables they
+// name and nothing else: a database's other tables neither cost them time
+// nor make them wait for a lock. What they read is kept for the next call,
+// and the whole catalog takes its place.
+func TestTableCallsReadOnlyTheirTables(t *testing.T) {
+	ctx := ctxT(t)
+	ownerExec(t, ctx, "CREATE TABLE busy (id int PRIMARY KEY)")
+	t.Cleanup(func() { ownerExec(t, context.Background(), "DROP TABLE busy") })
+	pg, err := connect(ctx, target(0), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pg.Close(ctx) }()
+	if err := simpleExec(ctx, pg, "BEGIN; LOCK TABLE busy IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+
+	e := newEngine(t)
+	tg := target(71)
+	key := map[string]string{"id": "1"}
+	calls := []struct {
+		name string
+		run  func() error
+		read []string
+	}{
+		{"page", func() error {
+			_, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.customers"})
+			return err
+		}, []string{"customers"}},
+		{"edit check", func() error {
+			_, err := e.Render(ctx, tg, []apitypes.DataChange{
+				{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
+				{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
+			})
+			return err
+		}, []string{"notes"}},
+		{"references", func() error {
+			_, err := e.References(ctx, tg, data.Call{}, apitypes.DataReferencesRequest{Table: "public.customers", Key: key})
+			return err
+		}, []string{"customers", "items"}},
+	}
+	for _, c := range calls {
+		e.Forget(tg.ServiceID)
+		if err := c.run(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		kept := maps.Clone(e.schemas[tg.ServiceID])
+		if len(kept) != 1 {
+			t.Fatalf("%s: %d reads kept", c.name, len(kept))
+		}
+		for s, cat := range kept {
+			var read []string
+			for _, tb := range cat.tables {
+				read = append(read, tb.Name)
+			}
+			if !slices.Equal(read, c.read) {
+				t.Errorf("%s read the catalog of %v, want %v", c.name, read, c.read)
+			}
+			if err := c.run(); err != nil || e.schemas[tg.ServiceID][s] != cat {
+				t.Errorf("%s again: read the catalog again, %v", c.name, err)
+			}
+		}
+	}
+
+	// Several tables together aren't kept: there is no end of such sets.
+	e.Forget(tg.ServiceID)
+	if _, err := e.Render(ctx, tg, []apitypes.DataChange{
+		{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
+		{Op: apitypes.DataChangeDelete, Table: "public.customers", Key: key},
+	}); err != nil || len(e.schemas[tg.ServiceID]) != 0 {
+		t.Errorf("edit check of two tables: %d reads kept, %v", len(e.schemas[tg.ServiceID]), err)
+	}
+
+	if err := simpleExec(ctx, pg, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Schema(ctx, tg, data.Call{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := calls[0].run(); err != nil || len(e.schemas[tg.ServiceID]) != 1 {
+		t.Fatalf("page after the schema: %d reads kept, %v", len(e.schemas[tg.ServiceID]), err)
+	}
+
+	// Expired reads go when the next one is kept.
+	e.Forget(tg.ServiceID)
+	e.schemaTTL = 0
+	for _, c := range calls {
+		if err := c.run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(e.schemas[tg.ServiceID]); n != 1 {
+		t.Fatalf("%d reads kept, want the newest", n)
 	}
 }
 

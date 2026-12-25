@@ -298,8 +298,8 @@ type Tables interface {
 	// SchemaTTL. sensitive marks columns in the result.
 	Schema(ctx context.Context, t Target, c Call, sensitive []apitypes.DataColumnRef) (apitypes.DataSchema, error)
 	// RereadSchema drops the service's cached introspection unless it was
-	// read less than SchemaReread ago, and reports whether the next read
-	// is a new one: called when a table a caller names isn't in it.
+	// read less than SchemaReread ago, and reports whether asking again
+	// may find a table the last read lacked.
 	RereadSchema(serviceID int64) bool
 	// Page reads one keyset page. Core has applied defaults and limits to
 	// req.Limit. Next (and req.After) are the engine's own cursors, which
