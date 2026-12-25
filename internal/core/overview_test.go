@@ -135,6 +135,8 @@ func TestListAuditFiltersAndPages(t *testing.T) {
 // (rollbackTarget in web/src/features/service/releases.ts).
 func TestRollbackToMatchesReleaseList(t *testing.T) {
 	h := newHarness(t)
+	// Its release makes web's IDs differ from their numbers.
+	h.deploy(h.service("api", apitypes.CreateServiceRequest{Port: 3000}), "api:1")
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventRelease })
 	defer sub.close()
@@ -157,7 +159,9 @@ func TestRollbackToMatchesReleaseList(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := ov.Environments[0].Services[0].RollbackTo; got != want || listed != want {
+		services := ov.Environments[0].Services
+		i := slices.IndexFunc(services, func(s apitypes.ServiceOverview) bool { return s.Service.Name == "web" })
+		if got := services[i].RollbackTo; got != want || listed != want {
 			t.Fatalf("%s: overview says r%d, the list r%d, want r%d", step, got, listed, want)
 		}
 	}

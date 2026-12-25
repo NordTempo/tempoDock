@@ -288,6 +288,7 @@ export function useCommands(): Command[] {
                   queryClient.fetchQuery({
                     ...queries.releases(params),
                     staleTime: 60_000,
+                    networkMode: "always",
                   }),
             run:
               refuse ??
