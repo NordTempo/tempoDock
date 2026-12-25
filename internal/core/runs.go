@@ -121,10 +121,6 @@ func checkTimeout(timeout int) (int, error) {
 }
 
 func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) (*Run, error) {
-
-	if err := c.moveHolds(ctx, ss.envScope, "run a command"); err != nil {
-		return nil, err
-	}
 	if ss.svc.ArchivedAt != nil {
 		return nil, invalid("service %s is archived; restore it to run commands in it", ss.svc.Name)
 	}
@@ -158,6 +154,15 @@ func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) 
 	}
 	endAwake := c.holdAwake(ss.env.ID)
 	release := func() { endRun(); endJob(); endAwake() }
+	// A move waits for the runs it counts once it is in its hold: only a
+	// counted run can tell that none is, and where the environment is.
+	if ss.env, err = c.store.GetEnvironment(ctx, ss.env.ID); err == nil {
+		err = c.moveHolds(ctx, ss.envScope, "run a command")
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
 	var snapshot *int64
 	if spec.job == nil && volumes == apitypes.VolumesWrite && !spec.noSnapshot {
 		if snapshot, err = c.snapshotBeforeRun(ctx, a, ss, spec.command); err != nil {

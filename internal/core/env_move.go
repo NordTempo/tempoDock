@@ -833,6 +833,9 @@ func (c *Core) preparePart(ctx context.Context, p movePart) error {
 	if err != nil {
 		return err
 	}
+	if err := c.clearSource(ctx, p, src); err != nil {
+		return err
+	}
 	to, err := c.store.GetServer(ctx, m.ToServerID)
 	if err != nil {
 		return err
@@ -1029,69 +1032,6 @@ func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.Environme
 		}
 	}
 	return nil
-}
-
-func (c *Core) runningRuns(svcs []movingService) int {
-	c.runs.mu.Lock()
-	defer c.runs.mu.Unlock()
-	n := 0
-	for _, s := range svcs {
-		n += c.runs.running[s.ss.svc.ID]
-	}
-	return n
-}
-
-const moveRunsWait = 5 * time.Minute
-
-var moveDrain = time.Second
-
-// moveStop starts the hold, the fence after which nothing writes to the
-// source: new commands are refused (moveHolds), the ones running end
-// first, the routes of services with domains point at fresh ports the
-// source listens on, where their requests wait for the switch
-// (holdFreshPort, ADR 0091), and every service stops cleanly on the
-// source once the requests sent before that finished (moveDrain),
-// stateless ones first so no request is in flight when the databases
-// stop. A service that got no fresh port has its own port listened on
-// once it stopped (holdPort).
-func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
-	if _, _, err := c.moveRuntimes(parts[0].m); err != nil {
-		return err
-	}
-
-	deadline := time.Now().Add(moveRunsWait)
-	for c.runningRuns(servicesOf(parts)) > 0 {
-		if time.Now().After(deadline) {
-			i := slices.IndexFunc(parts, func(p movePart) bool { return c.runningRuns(p.svcs) > 0 })
-			return fmt.Errorf("a command still runs in %s after %s; move once it ended", parts[max(i, 0)].es, moveRunsWait)
-		}
-		select {
-		case <-time.After(time.Second):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-
-	fresh := false
-	for i := range parts {
-		if err := parts[i].named(parts, c.holdPart(ctx, &parts[i])); err != nil {
-			return err
-		}
-		fresh = fresh || len(parts[i].fresh) > 0
-	}
-	if fresh {
-		select {
-		case <-time.After(moveDrain):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-
-	databases, rest := databasesFirst(parts)
-	if err := c.atOnce(ctx, rest, "stopping a moving environment", c.stopPart); err != nil {
-		return err
-	}
-	return c.atOnce(ctx, databases, "stopping a moving shared database", c.stopPart)
 }
 
 // holdPart starts the hold of an environment's requests.

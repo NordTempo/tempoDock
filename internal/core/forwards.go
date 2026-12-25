@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -534,4 +535,169 @@ func (c *Core) pruneGeneratedDomains(ctx context.Context, es envScope, svc store
 		notes = append(notes, fmt.Sprintf("removed generated domain %s: no server serves it any more", d.Hostname))
 	}
 	return notes, nil
+}
+
+// A move's fence (ADR 0063): nothing of what moves runs on its source once
+// the last copy begins.
+
+// clearSource leaves only the active releases of what p moves running on
+// its source: a release that was replaced finishes its requests first, and
+// one that failed or was stopped but still runs is stopped. It fails when
+// something keeps running, before the move stopped anything.
+func (c *Core) clearSource(ctx context.Context, p movePart, src node.Runtime) error {
+	if err := c.awaitReplaced(ctx, p.svcs); err != nil {
+		return err
+	}
+	if c.nothingElseRuns(ctx, p, src, true) == nil {
+		return nil
+	}
+	// Archived ones too: they don't move, but may still be stopping.
+	all, err := c.store.ListServices(ctx, p.es.env.ID)
+	if err != nil {
+		return err
+	}
+	for _, svc := range all {
+		var active int64
+		if i := slices.IndexFunc(p.svcs, func(s movingService) bool { return s.ss.svc.ID == svc.ID && s.rel != nil }); i >= 0 {
+			active = p.svcs[i].rel.ID
+		}
+		ss := svcScope{p.es, svc}
+		if err := c.removeLeftovers(ctx, ss, src, active); err != nil {
+			return fmt.Errorf("stop what else runs of %s: %w", svc.Name, c.nodeErr(p.m.FromServerID, err))
+		}
+		if active != 0 && svc.StoppedAt != nil {
+			if err := c.removeReleaseContainers(ctx, ss, active, keepData); err != nil {
+				return fmt.Errorf("stop %s: %w", svc.Name, c.nodeErr(p.m.FromServerID, err))
+			}
+		}
+	}
+	return c.nothingElseRuns(ctx, p, src, true)
+}
+
+// awaitReplaced waits, at most moveRunsWait, until the deploys that put
+// releases of svcs live have stopped the ones before them.
+func (c *Core) awaitReplaced(ctx context.Context, svcs []movingService) error {
+	timeout := time.After(moveRunsWait)
+	ids := serviceIDs(svcs)
+	for _, id := range c.deploys.going() {
+		rel, err := c.store.GetRelease(ctx, id)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		live := rel.Status == string(apitypes.ReleaseActive) || rel.Status == string(apitypes.ReleaseSuperseded)
+		run := c.deploys.get(id)
+		if !live || run == nil || !slices.Contains(ids, rel.ServiceID) {
+			continue
+		}
+		select {
+		case <-run.done:
+		case <-timeout:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// nothingElseRuns fails when a container of p's environment runs, or may
+// start again by itself, on its source. With serving, those of its
+// services' active releases may.
+func (c *Core) nothingElseRuns(ctx context.Context, p movePart, src node.Runtime, serving bool) error {
+	ctrs, err := src.List(ctx)
+	if err != nil {
+		return c.nodeErr(p.m.FromServerID, err)
+	}
+	active := map[string]bool{}
+	for _, s := range p.svcs {
+		if serving && s.runs() {
+			active[strconv.FormatInt(s.rel.ID, 10)] = true
+		}
+	}
+	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
+	var names []string
+	for _, ct := range ctrs {
+		ended := ct.State == node.StateExited || ct.State == node.StateCreated || ct.State == node.StateDead
+		if !ended && ct.Labels.Matches(want) && !active[ct.Labels.Release] {
+			names = append(names, ct.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	list := strings.Join(names, " ")
+	return fmt.Errorf("%s still runs on the server %s moves from, and what it writes during the last copy would be lost; remove it there with `docker rm -f %s`, then move again", list, p.es, list)
+}
+
+func (c *Core) runningRuns(svcs []movingService) int {
+	c.runs.mu.Lock()
+	defer c.runs.mu.Unlock()
+	n := 0
+	for _, s := range svcs {
+		n += c.runs.running[s.ss.svc.ID]
+	}
+	return n
+}
+
+const moveRunsWait = 5 * time.Minute
+
+var moveDrain = time.Second
+
+// moveStop starts the hold, the fence after which nothing writes to the
+// source: new commands are refused (moveHolds), the ones running end
+// first, the routes of services with domains point at fresh ports the
+// source listens on, where their requests wait for the switch
+// (holdFreshPort, ADR 0091), and every service stops cleanly on the
+// source once the requests sent before that finished (moveDrain),
+// stateless ones first so no request is in flight when the databases
+// stop. A service that got no fresh port has its own port listened on
+// once it stopped (holdPort). It fails when anything of the environments
+// still runs there after that.
+func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
+	src, _, err := c.moveRuntimes(parts[0].m)
+	if err != nil {
+		return err
+	}
+
+	deadline := time.Now().Add(moveRunsWait)
+	for c.runningRuns(servicesOf(parts)) > 0 {
+		if time.Now().After(deadline) {
+			i := slices.IndexFunc(parts, func(p movePart) bool { return c.runningRuns(p.svcs) > 0 })
+			return fmt.Errorf("a command still runs in %s after %s; move once it ended", parts[max(i, 0)].es, moveRunsWait)
+		}
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	fresh := false
+	for i := range parts {
+		if err := parts[i].named(parts, c.holdPart(ctx, &parts[i])); err != nil {
+			return err
+		}
+		fresh = fresh || len(parts[i].fresh) > 0
+	}
+	if fresh {
+		select {
+		case <-time.After(moveDrain):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	databases, rest := databasesFirst(parts)
+	if err := c.atOnce(ctx, rest, "stopping a moving environment", c.stopPart); err != nil {
+		return err
+	}
+	if err := c.atOnce(ctx, databases, "stopping a moving shared database", c.stopPart); err != nil {
+		return err
+	}
+	return c.atOnce(ctx, parts, "checking that a moving environment stopped", func(ctx context.Context, p *movePart) error {
+		return c.nothingElseRuns(ctx, *p, src, false)
+	})
 }

@@ -45,7 +45,7 @@ const maxFileLines = 1500
 // size then. They may shrink, not grow; one under the cap leaves the list.
 var bigFiles = map[string]int{
 	"internal/node/fake/fake.go":                1713,
-	"internal/core/env_move.go":                 1565,
+	"internal/core/env_move.go":                 1505,
 	"internal/cli/analytics.go":                 1733,
 	"internal/analytics/fakestore/fakestore.go": 1641,
 }
