@@ -68,14 +68,15 @@ for s in $scenarios; do
 	[[ -x $script ]] || refuse "no scenario $s: $script doesn't exist"
 	! grep -q '^scenario_' "$script" || grep -q "^scenario_${s#*/}()" "$script" || refuse "no scenario $s: $script has no scenario_${s#*/}"
 done
-# give_back_lock releases a heavy lock (DOCK_HEAVY_LOCK's file) that a caller
-# holds around this run, `flock FILE e2e/affected.sh`: the run mostly waits
-# for its servers, and everyone else's tests would wait with it.
+# give_back_lock releases a heavy lock (a file named *heavy.lock) that the
+# caller holds around this run, `flock FILE e2e/affected.sh`, for the caller
+# too: scenarios mostly wait for their servers, and everyone else's tests
+# would wait with them.
 give_back_lock() {
 	local fd
 	for fd in /proc/$$/fd/*; do
 		[[ $(readlink "$fd") == *heavy.lock ]] || continue
-		flock -u "${fd##*/}" && echo "released the heavy lock: this doesn't need it"
+		flock -u "${fd##*/}" && echo "released the heavy lock: scenarios don't need it"
 	done
 }
 # without_slot refuses while this checkout claims a slot, up or not.
@@ -88,11 +89,10 @@ without_slot() {
 without_slot
 if grep -q '^fresh-install/' <<<"$scenarios"; then
 	mkdir -p ~/.cache/dock-e2e-slots
-	exec 9>~/.cache/dock-e2e-slots/affected-fresh
-	flock -n 9 && [[ -z $(docker ps -aq --filter name=^e2e-fresh-) ]] ||
+	exec {fresh}>~/.cache/dock-e2e-slots/affected-fresh
+	flock -n "$fresh" && [[ -z $(docker ps -aq --filter name=^e2e-fresh-) ]] ||
 		refuse "another run has fresh-install.sh's servers (docker ps -a --filter name=e2e-fresh)"
 fi
-give_back_lock
 echo "running: $(tr '\n' ' ' <<<"$scenarios")"
 
 # One run's scenarios share their projects.
@@ -109,6 +109,7 @@ if grep -qv '^fresh-install/' <<<"$scenarios"; then
 	trap 'e2e/slot down "$E2E_SLOT" >/dev/null 2>&1' EXIT
 fi
 
+give_back_lock
 failed=0 table=$'| Real servers | Result | Time |\n| --- | --- | --- |'
 for s in $scenarios; do
 	log=$logs/${s//\//-}.log start=$SECONDS result=passed
