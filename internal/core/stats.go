@@ -53,12 +53,13 @@ type statsState struct {
 	closed   bool
 
 	firstTick chan struct{}
+	untilNext func(now time.Time) time.Duration
 }
 
 func newStatsState() *statsState {
 	return &statsState{
 		server: map[int64]apitypes.ServerUsage{}, service: map[int64]apitypes.ServiceUsage{},
-		watchers: map[*watcher]struct{}{}, firstTick: make(chan struct{}),
+		watchers: map[*watcher]struct{}{}, firstTick: make(chan struct{}), untilNext: untilNextMinute,
 	}
 }
 
@@ -266,7 +267,7 @@ func (c *Core) collectStats() {
 
 	c.safely("a statistics tick", func() { c.statsTick(c.ctx, col, time.Now()) })
 	close(c.stats.firstTick)
-	t := time.NewTimer(untilNextMinute(time.Now()))
+	t := time.NewTimer(c.stats.untilNext(time.Now()))
 	defer t.Stop()
 	for {
 		select {
@@ -274,7 +275,7 @@ func (c *Core) collectStats() {
 			return
 		case now := <-t.C:
 			c.safely("a statistics tick", func() { c.statsTick(c.ctx, col, now) })
-			t.Reset(untilNextMinute(time.Now()))
+			t.Reset(c.stats.untilNext(time.Now()))
 		}
 	}
 }
