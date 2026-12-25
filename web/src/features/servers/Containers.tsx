@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { components } from "../../api/schema";
-import { LOG_CAP, useLineStream } from "../../data/live";
+import { useLineStream } from "../../data/live";
+import { LOG_CAP } from "../../data/logsPath";
 import type { Server, ServerService } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { clockSec, pct, size } from "../../ui/format";

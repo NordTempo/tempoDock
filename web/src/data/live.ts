@@ -37,6 +37,7 @@ import { useMountEffect } from "../ui/hooks";
 import { refetchedOnSettle } from "./action";
 import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
+import { type Backlog, LOG_CAP, logsPath, serviceUrl } from "./logsPath";
 import { signedOut } from "./mutations";
 import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
@@ -1065,9 +1066,6 @@ const streamQuery = (org: string | undefined, attempt: number) => {
   return q.size ? `?${q}` : "";
 };
 
-/** Lines kept per log view; older ones fall off. */
-export const LOG_CAP = 2000;
-
 export type LogStream = {
   /** Newest first. */
   lines: LogLine[];
@@ -1158,33 +1156,14 @@ export function useLineStream<T>(
   };
 }
 
-const serviceUrl = (ref: ServiceRef) =>
-  `/api/v1/projects/${ref.project}/environments/${ref.environment}/services/${ref.service}`;
-
-/**
- * How much backlog a log view starts with, like `dock logs`: the last
- * `tail` lines (0 for all), only those newer than `since` (10m, 1h, an
- * RFC 3339 time) when set, and before `until` (RFC 3339). `follow: false`
- * reads the backlog only, for an earlier release whose output was kept
- * after its container went.
- */
-export type Backlog = {
-  tail: number;
-  since?: string;
-  until?: string;
-  follow?: boolean;
-};
-
 /** Follows a release's container output: its backlog, then live. */
 export const useServiceLogs = (
   ref: ServiceRef,
   release: number | null,
-  { tail, since, until, follow = true }: Backlog = { tail: 500 },
+  backlog: Backlog = { tail: 500 },
 ) =>
   useLineStream<components["schemas"]["LogLine"]>(
-    release === null
-      ? null
-      : `${serviceUrl(ref)}/logs?follow=${follow}&tail=${tail}&release=${release}${since ? `&since=${encodeURIComponent(since)}` : ""}${until ? `&until=${encodeURIComponent(until)}` : ""}`,
+    release === null ? null : logsPath(ref, release, backlog),
     (line, n) => ({
       key: `${release}:${n}`,
       time: line.time,
