@@ -1103,7 +1103,7 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 	if wantGen && !liveGen {
 		switch {
 		case !baseDomain:
-			line(&ep.manual, ch(apitypes.ChangeAdd, "", "a generated domain needs a base domain on the environment's server: `dock server set <server> --base-domain <domain>`, or name the hostname in the file"))
+			line(&ep.manual, ch(apitypes.ChangeAdd, "", "a generated domain needs a base domain on the environment's server: `dock server update <server> --base-domain <domain>`, or name the hostname in the file"))
 		default:
 			c := ch(apitypes.ChangeAdd, "", "generated")
 			line(&ep.changes, c)

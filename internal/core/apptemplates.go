@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -131,14 +132,32 @@ func (c *Core) GetAppTemplate(ctx context.Context, a Actor, name string) (apityp
 // exist, a domain or first deploy that fails is listed in Failed rather
 // than undoing them; they deploy like any other service once it's fixed.
 // With req.Detach it returns once they exist and their deploys run on.
+// With req.NewProject it creates the project first, in the same
+// transaction, which takes what creating one does.
 func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name string, req apitypes.UseTemplateRequest) (apitypes.UseTemplateResult, error) {
 	out := apitypes.UseTemplateResult{Plan: newPlan(ref.Project), Services: []string{}, Releases: []apitypes.Release{}, Failed: []string{}}
-	es, err := c.envFor(ctx, a, ref, apitypes.ScopeDeploy, "using a template")
-	if req.Plan {
-		es, err = c.envFor(ctx, a, ref, apitypes.ScopeRead, "using a template")
-	}
-	if err != nil {
-		return out, err
+	const action = "using a template"
+	var es envScope
+	var envs []newEnv // of the project to create; none for one that exists
+	var err error
+	if req.NewProject != nil {
+		names := req.NewProject.Environments
+		if !slices.Contains(names, ref.Environment) {
+			names = append([]string{ref.Environment}, names...)
+		}
+		if envs, err = c.newProjectEnvs(ctx, a, names); err != nil {
+			return out, err
+		}
+		i := slices.Index(names, ref.Environment)
+		es = envScope{store.Project{OrgID: a.OrgID, Name: ref.Project}, store.Environment{Name: ref.Environment, Kind: string(envs[i].kind)}}
+	} else {
+		need := apitypes.ScopeDeploy
+		if req.Plan {
+			need = apitypes.ScopeRead
+		}
+		if es, err = c.envFor(ctx, a, ref, need, action); err != nil {
+			return out, err
+		}
 	}
 	if err := notArchived(es.project); err != nil {
 		return out, err
@@ -165,6 +184,17 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		deps[s.Name] = s.DependsOn
 	}
 	plan := func(q *store.Queries) (*liveEnv, envPlan, error) {
+		if envs != nil {
+			p, made, err := c.createProjectIn(ctx, q, a, ref.Project, envs)
+			if err != nil {
+				return nil, envPlan{}, err
+			}
+			es = envScope{p, made[slices.IndexFunc(made, func(e store.Environment) bool { return e.Name == ref.Environment })]}
+			// It may start locked. There is nothing yet to ask access to.
+			if err := a.checkEnv(apitypes.ScopeDeploy, action, es.project, es.env); err != nil {
+				return nil, envPlan{}, errf(apitypes.CodeForbidden, "%v. Create the project without a template first, then ask for access to it", err)
+			}
+		}
 		le, err := loadLiveEnv(ctx, q, c, es.env)
 		if err != nil {
 			return nil, envPlan{}, err
@@ -187,7 +217,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 				ep.changes = append(ep.changes, m)
 				continue
 			case m.Kind == apitypes.PlanDomain && m.Name == "":
-				return nil, ep, invalid("%s's server has no base domain to generate a hostname for %s from; give it a hostname (--domain app.example.com, with an A record to the server), or give the server a base domain with wildcard DNS for every app (`dock server update <server> --base-domain apps.example.com`)", es, ex.Main)
+				return nil, ep, invalid("Dock can't generate an address for %s: the server of %s has no base domain. Give %s a domain that points at the server (--domain app.example.com), or a platform operator can give the server a base domain (`dock server update <server> --base-domain apps.example.com`)", ex.Main, es, ex.Main)
 			case m.Kind == apitypes.PlanDomain:
 				return nil, ep, errf(apitypes.CodeHostnameTaken, "%s; give %s another hostname with --domain", strings.TrimSuffix(m.Note, "; use another hostname"), ex.Main)
 			}
@@ -195,12 +225,31 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		}
 		return le, ep, err
 	}
+	addTemplatePlan := func(ep envPlan) {
+		if envs != nil {
+			out.Plan.Changes = append(out.Plan.Changes, apitypes.PlanChange{Kind: apitypes.PlanProject, Action: apitypes.ChangeAdd, Name: ref.Project})
+			for _, e := range envs {
+				out.Plan.Changes = append(out.Plan.Changes, apitypes.PlanChange{Environment: e.name, Kind: apitypes.PlanEnvironment, Action: apitypes.ChangeAdd, Name: e.name, New: string(e.kind)})
+			}
+		}
+		addPlan(&out.Plan, ep)
+	}
 	if req.Plan {
-		_, ep, err := plan(c.store.Queries)
+		var ep envPlan
+		if envs == nil {
+			_, ep, err = plan(c.store.Queries)
+		} else if err = c.store.Tx(ctx, func(q *store.Queries) (err error) {
+			if _, ep, err = plan(q); err != nil {
+				return err
+			}
+			return errDryRun
+		}); errors.Is(err, errDryRun) {
+			err = nil
+		}
 		if err != nil {
 			return out, err
 		}
-		addPlan(&out.Plan, ep)
+		addTemplatePlan(ep)
 		header := fmt.Sprintf("The %s template (revision %d) for %s, as a project file.\n", t.Title, t.Revision, es) +
 			"Its generated secrets are listed in variables without values: set them before deploying.\n"
 		for _, s := range ex.Services {
@@ -222,7 +271,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 			return err
 		}
 		out.Plan = newPlan(ref.Project)
-		addPlan(&out.Plan, ep)
+		addTemplatePlan(ep)
 
 		if err := c.stageEnv(ctx, q, nil, es, le, ep); err != nil {
 			return err
@@ -249,6 +298,9 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	})
 	if err != nil {
 		return out, err
+	}
+	if envs != nil {
+		c.auditProject(ctx, a, es.project, envs)
 	}
 	summary := fmt.Sprintf("created %s from the %s template (revision %d)", strings.Join(out.Services, ", "), t.Title, t.Revision)
 	if t.Private {

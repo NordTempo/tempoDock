@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
@@ -20,23 +20,36 @@ export function useCreateOrg() {
 }
 
 /**
- * Creates a project with some of the organization's environments. Its overview is
- * loaded before it joins the project list, so the sidebar tree and the
- * page it navigates to don't wait on it.
+ * Puts a project just created in the project list, once its overview is
+ * loaded, so the sidebar tree and the page it navigates to don't wait on
+ * it. For a mutationFn, with newProjectTouches as what it touches.
  */
+export async function listNewProject(queryClient: QueryClient, name: string) {
+  const { project } = await queryClient.fetchQuery(queries.overview(name));
+  queryClient.setQueryData<Project[]>(
+    keys.projects,
+    (old) => old && [...old.filter((p) => p.id !== project.id), project],
+  );
+}
+
+/** What creating a project changes. */
+export const newProjectTouches = [
+  keys.projects,
+  keys.servers,
+  ["org", "environments"],
+  ["audit"],
+];
+
+/** Creates a project with some of the organization's environments. */
 export function useCreateProject() {
   const queryClient = useQueryClient();
   return useAction(
     async (req: Schemas["CreateProjectRequest"]) => {
       const project = await body(api.POST("/api/v1/projects", { body: req }));
-      await queryClient.fetchQuery(queries.overview(project.name));
-      queryClient.setQueryData<Project[]>(
-        keys.projects,
-        (old) => old && [...old.filter((p) => p.id !== project.id), project],
-      );
+      await listNewProject(queryClient, project.name);
       return project;
     },
-    () => [keys.projects, keys.servers, ["org", "environments"], ["audit"]],
+    () => newProjectTouches,
   );
 }
 

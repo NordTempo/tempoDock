@@ -3,7 +3,7 @@ import { lazy, Suspense, useState } from "react";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { FromTemplate } from "../templates/FromTemplate";
-import { EnvironmentTicks } from "./environments";
+import { EnvironmentTicks, useOrgEnvironments } from "./environments";
 import {
   autofocus,
   Choice,
@@ -50,13 +50,16 @@ export function NewProject({ onClose }: { onClose: () => void }) {
     await create.mutateAsync({ name, environments: envs });
   };
   const target = envs[0] ?? "production";
-  const fields = (
+  const generates =
+    useOrgEnvironments().find((e) => e.name === target)?.generates_domains ??
+    true;
+  const fields = (creating: boolean) => (
     <Fields>
-      <Field label="Name" error={nameError}>
+      <Field label="Name" error={creating ? undefined : nameError}>
         <input
           ref={autofocus}
           value={name}
-          disabled={!!create.data}
+          disabled={creating || !!create.data}
           onChange={(e) => setName(toName(e.target.value))}
           placeholder="my-app"
           spellCheck={false}
@@ -67,7 +70,7 @@ export function NewProject({ onClose }: { onClose: () => void }) {
       </Field>
       <EnvironmentTicks
         value={envs}
-        disabled={!!create.data}
+        disabled={creating || !!create.data}
         onChange={setEnvs}
       />
       <Group label="Start">
@@ -93,8 +96,8 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           taken={[]}
           head={fields}
           missing={(!name || !!problem) && "a project name"}
-          beforeCli={[cli]}
-          before={createOnce}
+          newProject={{ environments: envs }}
+          generates={generates}
           onClose={onClose}
         />
       </Dialog>
@@ -120,7 +123,7 @@ export function NewProject({ onClose }: { onClose: () => void }) {
           else create.mutate({ name, environments: envs }, { onSuccess: open });
         }}
       >
-        {fields}
+        {fields(create.isPending)}
         {start === "empty" ? (
           <Footer
             submit={create.isPending ? "Creating…" : "Create project"}

@@ -9204,6 +9204,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "generates_domains": {
+            "description": "Whether Dock can generate hostnames here: the server has a base domain",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -9263,6 +9267,7 @@
           "name",
           "kind",
           "server_status",
+          "generates_domains",
           "created_at"
         ],
         "type": "object"
@@ -13835,6 +13840,10 @@
             "description": "It runs on any server the organization may use",
             "type": "boolean"
           },
+          "generates_domains": {
+            "description": "Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now",
+            "type": "boolean"
+          },
           "kind": {
             "description": "The kind a new one gets",
             "enum": [
@@ -13866,7 +13875,8 @@
           "name",
           "kind",
           "any_server",
-          "projects"
+          "projects",
+          "generates_domains"
         ],
         "type": "object"
       },
@@ -23774,6 +23784,23 @@
         ],
         "type": "object"
       },
+      "TemplateProject": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "description": "The environments it starts with, from the organization's; the one the template goes in is always one of them",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "TestEmailRequest": {
         "additionalProperties": false,
         "properties": {
@@ -25643,6 +25670,10 @@
           "name": {
             "description": "The main service's name; the others are NAME-\u003cpart\u003e. Default: the template's name",
             "type": "string"
+          },
+          "new_project": {
+            "$ref": "#/components/schemas/TemplateProject",
+            "description": "Create the project too, in the same step: when the template can't be used, no project is left"
           },
           "plan": {
             "description": "Only plan: say what it would create, change nothing",

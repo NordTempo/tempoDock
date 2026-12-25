@@ -300,8 +300,8 @@ func archivedName(p store.Project) error {
 // projectNameTaken says what holds a project's name, to an actor who may
 // see it: an archived project and a shared database aren't in the list of
 // projects, so "already exists" alone would read as wrong.
-func (c *Core) projectNameTaken(ctx context.Context, a Actor, name string) error {
-	p, err := c.loadProject(ctx, a.OrgID, name)
+func projectNameTaken(ctx context.Context, q *store.Queries, a Actor, name string) error {
+	p, err := q.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: a.OrgID, Name: name})
 	if err == nil && a.seesProject(p.ID) {
 		switch {
 		case p.ArchivedAt != nil:
@@ -359,55 +359,77 @@ func (c *Core) GetProject(ctx context.Context, a Actor, name string) (apitypes.P
 // CreateProject creates a project with the environments asked for, each
 // one of the org's; without any, `production`.
 func (c *Core) CreateProject(ctx context.Context, a Actor, req apitypes.CreateProjectRequest) (apitypes.Project, error) {
-	if err := a.requireUnlimited(apitypes.ScopeDeploy, "creating a project"); err != nil {
+	envs, err := c.newProjectEnvs(ctx, a, req.Environments)
+	if err != nil {
 		return apitypes.Project{}, err
-	}
-	envs := make([]newEnv, 0, max(1, len(req.Environments)))
-	for _, name := range req.Environments {
-		kind, err := c.kindFor(ctx, a.OrgID, name, "")
-		if err != nil {
-			return apitypes.Project{}, err
-		}
-		envs = append(envs, newEnv{name: name, kind: kind})
-	}
-	if len(envs) == 0 {
-		envs = append(envs, newEnv{name: "production", kind: apitypes.KindProduction})
 	}
 	return c.createProject(ctx, a, req.Name, envs)
 }
 
+// newProjectEnvs checks that the actor may create a project and returns
+// the environments of those names, `production` without any.
+func (c *Core) newProjectEnvs(ctx context.Context, a Actor, names []string) ([]newEnv, error) {
+	if err := a.requireUnlimited(apitypes.ScopeDeploy, "creating a project"); err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return []newEnv{{name: "production", kind: apitypes.KindProduction}}, nil
+	}
+	envs := make([]newEnv, len(names))
+	for i, name := range names {
+		kind, err := c.kindFor(ctx, a.OrgID, name, "")
+		if err != nil {
+			return nil, err
+		}
+		envs[i] = newEnv{name: name, kind: kind}
+	}
+	return envs, nil
+}
+
 func (c *Core) createProject(ctx context.Context, a Actor, name string, envs []newEnv) (apitypes.Project, error) {
-	if err := validProjectName(name); err != nil {
-		return apitypes.Project{}, err
-	}
-	names := make([]string, len(envs))
-	for i, e := range envs {
-		if slices.Contains(names, e.name) {
-			return apitypes.Project{}, invalid("environment %s is named twice", e.name)
-		}
-		names[i] = e.name
-	}
 	var p store.Project
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
-		var err error
-		if p, err = q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: name}); err != nil {
-			return err
-		}
-		for _, e := range envs {
-			if _, err := c.createEnv(ctx, q, p, e); err != nil {
-				return err
-			}
-		}
-		return nil
+	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+		p, _, err = c.createProjectIn(ctx, q, a, name, envs)
+		return err
 	})
-	if store.IsUnique(err) {
-		return apitypes.Project{}, c.projectNameTaken(ctx, a, name)
-	}
 	if err != nil {
 		return apitypes.Project{}, err
 	}
-	c.audit(ctx, a, "project.create", &p, nil, p.Name, "created project "+p.Name+" with "+plural(len(names), "environment")+" "+strings.Join(names, ", "))
+	c.auditProject(ctx, a, p, envs)
 	return toProject(p), nil
+}
+
+// createProjectIn is createProject in q, for a caller that creates more
+// with it and then says so with auditProject.
+func (c *Core) createProjectIn(ctx context.Context, q *store.Queries, a Actor, name string, envs []newEnv) (store.Project, []store.Environment, error) {
+	if err := validProjectName(name); err != nil {
+		return store.Project{}, nil, err
+	}
+	p, err := q.CreateProject(ctx, store.CreateProjectParams{OrgID: a.OrgID, Name: name})
+	if store.IsUnique(err) {
+		return p, nil, projectNameTaken(ctx, q, a, name)
+	}
+	if err != nil {
+		return p, nil, err
+	}
+	made := make([]store.Environment, len(envs))
+	for i, e := range envs {
+		if slices.ContainsFunc(envs[:i], func(x newEnv) bool { return x.name == e.name }) {
+			return p, nil, invalid("environment %s is named twice", e.name)
+		}
+		if made[i], err = c.createEnv(ctx, q, p, e); err != nil {
+			return p, nil, err
+		}
+	}
+	return p, made, nil
+}
+
+func (c *Core) auditProject(ctx context.Context, a Actor, p store.Project, envs []newEnv) {
+	names := make([]string, len(envs))
+	for i, e := range envs {
+		names[i] = e.name
+	}
+	c.audit(ctx, a, "project.create", &p, nil, p.Name, "created project "+p.Name+" with "+plural(len(names), "environment")+" "+strings.Join(names, ", "))
 }
 
 // createEnv places and creates an environment; call it in a transaction
@@ -559,7 +581,7 @@ func toProject(p store.Project) apitypes.Project {
 func (c *Core) toEnvironment(a Actor, p store.Project, e store.Environment, srv store.Server) apitypes.Environment {
 	return apitypes.Environment{
 		ID: e.ID, Project: p.Name, Name: e.Name, Kind: apitypes.EnvironmentKind(e.Kind), Server: a.serverName(srv.Name),
-		ServerStatus: c.serverStatus(srv), ServerUpdating: c.updates.Updating(srv.ID), CreatedAt: e.CreatedAt, Lock: envLock(e), Sleep: c.envSleep(e),
+		ServerStatus: c.serverStatus(srv), ServerUpdating: c.updates.Updating(srv.ID), GeneratesDomains: c.ingressOf(srv).baseDomain != "", CreatedAt: e.CreatedAt, Lock: envLock(e), Sleep: c.envSleep(e),
 	}
 }
 
@@ -738,7 +760,7 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 	}
 	unlock()
 	if store.IsUnique(err) {
-		return apitypes.Project{}, c.projectNameTaken(ctx, a, req.Name)
+		return apitypes.Project{}, projectNameTaken(ctx, c.store.Queries, a, req.Name)
 	}
 	if err != nil || name == p.Name {
 		return toProject(p), err

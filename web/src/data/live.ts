@@ -825,6 +825,12 @@ function invalidateForAudit(
     invalidate(keys.placements(audit.project));
   if (audit.action.startsWith("org.environment_") || kind === "environment")
     invalidate(["org", "environments"]);
+  // A base domain decides whether its environments get addresses.
+  if (audit.action === "server.update")
+    queryClient.invalidateQueries({
+      predicate: ({ queryKey: [root, , part] }) =>
+        root === "project" && part === "overview",
+    });
   if (kind === "server") {
     invalidate(["org", "environments"]);
     invalidate(["org", "servers"]);

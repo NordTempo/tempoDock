@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -494,10 +495,41 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 		out[i] = apitypes.OrgEnvironment{Name: r.Name, Kind: kindIn(used, r.Name), AnyServer: r.AnyServer, Projects: len(projects[r.Name])}
 	}
 	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
+	loads, err := c.orgServerLoads(ctx, c.store.Queries, a.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].GeneratesDomains, err = c.newGeneratesDomains(ctx, a.OrgID, out[i], loads); err != nil {
+			return nil, err
+		}
+	}
 	if a.mayListOrgServers() != nil {
 		return out, nil
 	}
-	return out, c.addEnvironmentServers(ctx, a.OrgID, out)
+	return out, c.addEnvironmentServers(ctx, a.OrgID, out, loads)
+}
+
+// newGeneratesDomains reports whether a new project's environment e would
+// get generated hostnames: it asks placeEnvironment where e would go now,
+// unless every one of loads, the org's servers, gives the same answer.
+func (c *Core) newGeneratesDomains(ctx context.Context, orgID int64, e apitypes.OrgEnvironment, loads []serverLoad) (bool, error) {
+	generates := func(l serverLoad) bool { return c.ingressOf(l.server).baseDomain != "" }
+	if !slices.ContainsFunc(loads, generates) {
+		return false, nil
+	}
+	if !slices.ContainsFunc(loads, func(l serverLoad) bool { return !generates(l) }) {
+		return true, nil
+	}
+	id, err := c.placeEnvironment(ctx, c.store.Queries, store.Project{OrgID: orgID}, newEnv{name: e.Name, kind: e.Kind, preview: e.Name == previewsName})
+	if _, refused := errors.AsType[*Error](err); refused {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	srv, err := c.store.GetServer(ctx, id)
+	return c.ingressOf(srv).baseDomain != "", err
 }
 
 func (a Actor) mayListOrgServers() error {
@@ -536,11 +568,7 @@ func environmentOrder(name string) int {
 	return 1
 }
 
-func (c *Core) addEnvironmentServers(ctx context.Context, orgID int64, envs []apitypes.OrgEnvironment) error {
-	loads, err := c.orgServerLoads(ctx, c.store.Queries, orgID)
-	if err != nil {
-		return err
-	}
+func (c *Core) addEnvironmentServers(ctx context.Context, orgID int64, envs []apitypes.OrgEnvironment, loads []serverLoad) error {
 	named, err := c.store.ListOrgEnvironmentServers(ctx, orgID)
 	if err != nil {
 		return err

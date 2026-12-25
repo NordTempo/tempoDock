@@ -105,6 +105,14 @@ type UseTemplateRequest struct {
 	// order in the background, and the result lists no releases. The
 	// console's dialog and `dock template use --detach` send it.
 	Detach bool `json:"detach,omitempty" doc:"Return once the services exist; their first deploys run in the background and releases is empty"`
+	// NewProject creates the project with the services: a refusal leaves
+	// neither.
+	NewProject *TemplateProject `json:"new_project,omitempty" doc:"Create the project too, in the same step: when the template can't be used, no project is left"`
+}
+
+// TemplateProject is the project a template is used in, created with it.
+type TemplateProject struct {
+	Environments []string `json:"environments,omitempty" maxItems:"50" doc:"The environments it starts with, from the organization's; the one the template goes in is always one of them"`
 }
 
 // UseTemplateResult is what using a template created, or would create.

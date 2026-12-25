@@ -11049,6 +11049,8 @@ export interface components {
         Environment: {
             /** Format: date-time */
             created_at: string;
+            /** @description Whether Dock can generate hostnames here: the server has a base domain */
+            generates_domains: boolean;
             /** Format: int64 */
             id: number;
             /** @enum {string} */
@@ -12431,6 +12433,8 @@ export interface components {
         OrgEnvironment: {
             /** @description It runs on any server the organization may use */
             any_server: boolean;
+            /** @description Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now */
+            generates_domains: boolean;
             /**
              * @description The kind a new one gets
              * @enum {string}
@@ -15533,6 +15537,10 @@ export interface components {
             optional?: boolean;
             service?: string;
         };
+        TemplateProject: {
+            /** @description The environments it starts with, from the organization's; the one the template goes in is always one of them */
+            environments?: string[] | null;
+        };
         TestEmailRequest: {
             to?: string;
         };
@@ -16148,6 +16156,8 @@ export interface components {
             };
             /** @description The main service's name; the others are NAME-<part>. Default: the template's name */
             name?: string;
+            /** @description Create the project too, in the same step: when the template can't be used, no project is left */
+            new_project?: components["schemas"]["TemplateProject"];
             /** @description Only plan: say what it would create, change nothing */
             plan?: boolean;
         };

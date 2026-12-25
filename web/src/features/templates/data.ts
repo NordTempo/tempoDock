@@ -1,9 +1,10 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { api, body, list } from "../../api/client";
 import type { components } from "../../api/schema";
 import { staging, useAction } from "../../data/mutations";
 import { envPath } from "../../data/queries";
 import type { EnvRef } from "../../data/types";
+import { listNewProject, newProjectTouches } from "../create/mutations";
 
 type Schemas = components["schemas"];
 export type AppTemplate = Schemas["AppTemplate"];
@@ -30,23 +31,29 @@ export const appTemplates = () =>
 /**
  * Uses a template in an environment: creates its services and starts
  * their first deploys (with `detach`, settling once the services exist).
- * The environment's pages pick them up when the mutation settles.
+ * The environment's pages pick them up when the mutation settles. With
+ * `new_project` it creates the project too, or neither.
  */
-export const useUseTemplate = () =>
-  useAction(
-    ({
+export function useUseTemplate() {
+  const queryClient = useQueryClient();
+  return useAction(
+    async ({
       env,
       template,
       ...req
-    }: { env: EnvRef; template: string } & UseTemplate) =>
-      body(
+    }: { env: EnvRef; template: string } & UseTemplate) => {
+      const used = await body(
         api.POST(
           "/api/v1/projects/{project}/environments/{environment}/app-templates/{template}",
           { params: { path: { ...envPath(env), template } }, body: req },
         ),
-      ),
-    ({ env }) => staging(env),
+      );
+      if (req.new_project) await listNewProject(queryClient, env.project);
+      return used;
+    },
+    ({ env, new_project }) => (new_project ? newProjectTouches : staging(env)),
   );
+}
 
 /** Saves an environment's services as the organization's template. */
 export const useSaveTemplateFrom = () =>

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -409,5 +410,126 @@ main = "app"
 	src, err = h.c.GitStatus(h.ctx, testSystem, ServiceRef{"shop", "production", "gone"})
 	if err != nil || src.Connection == nil || !strings.Contains(src.Connection.LastEvent, "not deployed") {
 		t.Fatalf("the gone repository's source: %v %+v", err, src.Connection)
+	}
+}
+
+// A template creates its project with it, in one step: a refusal (a taken
+// hostname or name, a token limited to a project, an environment that
+// starts locked) leaves no project, and neither does a plan. A first
+// deploy that fails afterwards keeps it.
+func TestUseAppTemplateInANewProject(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "stats.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetOrgEnvironment(h.ctx, testSystem, "staging", apitypes.SetOrgEnvironmentRequest{AnyServer: true}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := h.c.CreateToken(h.ctx, testSystem, apitypes.CreateTokenRequest{Name: "shop", Scope: apitypes.ScopeDeploy, Project: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, err := h.c.AuthenticateToken(h.ctx, tok.Secret, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := &apitypes.TemplateProject{Environments: []string{"production", "staging"}}
+	use := func(a Actor, project string, req apitypes.UseTemplateRequest) (apitypes.UseTemplateResult, error) {
+		req.NewProject = created
+		return h.c.UseAppTemplate(h.ctx, a, EnvRef{project, "production"}, "umami", req)
+	}
+	only := func(what string, want ...string) {
+		t.Helper()
+		ps, err := h.c.ListProjects(h.ctx, testSystem, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range ps {
+			got = append(got, p.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: projects = %v; want %v", what, got, want)
+		}
+	}
+
+	_, err = use(testSystem, "stats", apitypes.UseTemplateRequest{Domain: "stats.example.com"})
+	wantCode(t, "a taken hostname", err, apitypes.CodeHostnameTaken)
+	_, err = use(limited, "stats", apitypes.UseTemplateRequest{})
+	wantCode(t, "a token limited to a project", err, apitypes.CodeForbidden)
+	_, err = use(limited, "stats", apitypes.UseTemplateRequest{Plan: true})
+	wantCode(t, "a plan by a token limited to a project", err, apitypes.CodeForbidden)
+	_, err = use(testSystem, "shop", apitypes.UseTemplateRequest{})
+	wantCode(t, "a project that exists", err, apitypes.CodeConflict)
+	only("after refusals", "shop")
+
+	plan, err := use(testSystem, "stats", apitypes.UseTemplateRequest{Plan: true})
+	if err != nil || plan.Plan.Changes[0].Kind != apitypes.PlanProject {
+		t.Fatalf("plan: %v %v", err, lines(plan.Plan.Changes))
+	}
+	only("after a plan", "shop")
+
+	h.rt.FailPull(errors.New("no such image"))
+	res, err := use(testSystem, "stats", apitypes.UseTemplateRequest{})
+	if err != nil || len(res.Services) != 2 {
+		t.Fatalf("use: %v %+v", err, res)
+	}
+	only("after a failed deploy", "shop", "stats")
+	envs, err := h.c.ListEnvironments(h.ctx, testSystem, "stats")
+	if err != nil || len(envs) != 2 {
+		t.Fatalf("environments: %v %+v", err, envs)
+	}
+	if svcs, err := h.c.ListServices(h.ctx, testSystem, EnvRef{"stats", "production"}); err != nil || len(svcs) != 2 {
+		t.Fatalf("services: %v %+v", err, svcs)
+	}
+
+	if _, err := h.c.SetOrgLockSettings(h.ctx, testSystem, apitypes.OrgLockSettings{LockProduction: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = use(Actor{Name: "ci", Kind: "token", OrgID: 1, Scope: apitypes.ScopeDeploy}, "locked", apitypes.UseTemplateRequest{})
+	wantCode(t, "production starts locked", err, apitypes.CodeForbidden)
+	only("after a lock", "shop", "stats")
+}
+
+// Whether Dock can generate addresses for a new project is known before
+// it is created, from the server it would go to: to everyone, without
+// naming the server. A template that needs one there is refused, in
+// words, and leaves no project.
+func TestNoGeneratedDomainSaidBefore(t *testing.T) {
+	p, _ := labPool(t)
+	member := p.in(p.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
+	envs, err := p.c.ListOrgEnvironments(p.ctx, member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]bool{}
+	for _, e := range envs {
+		if e.Servers != nil {
+			t.Fatalf("a member sees servers: %+v", e)
+		}
+		said[e.Name] = e.GeneratesDomains
+	}
+	if !said["production"] || said["staging"] {
+		t.Fatalf("generates domains = %v; want production only", said)
+	}
+	_, err = p.c.UseAppTemplate(p.ctx, member, EnvRef{"stats", "staging"}, "umami", apitypes.UseTemplateRequest{NewProject: &apitypes.TemplateProject{}})
+	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "no base domain") {
+		t.Fatalf("a template without an address: %v", err)
+	}
+	if _, err := p.c.GetProject(p.ctx, testSystem, "stats"); CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("the project of a refused template: %v", err)
+	}
+	if _, err := p.c.CreateProject(p.ctx, member, apitypes.CreateProjectRequest{Name: "stats", Environments: []string{"production", "staging"}}); err != nil {
+		t.Fatal(err)
+	}
+	made, err := p.c.ListEnvironments(p.ctx, member, "stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range made {
+		if e.GeneratesDomains != said[e.Name] || e.Server != "" {
+			t.Errorf("%s = %+v; want generates domains %v and no server", e.Name, e, said[e.Name])
+		}
 	}
 }

@@ -260,8 +260,11 @@ type Environment struct {
 	// ServerUpdating is set while the control plane updates that server's
 	// dock (ADR 2026-12-17-server-updates-are-not-outages): its link may
 	// drop while the node restarts, and its services keep running.
-	ServerUpdating bool      `json:"server_updating,omitempty" doc:"The environment's server is being updated; its link may drop for a few minutes"`
-	CreatedAt      time.Time `json:"created_at"`
+	ServerUpdating bool `json:"server_updating,omitempty" doc:"The environment's server is being updated; its link may drop for a few minutes"`
+	// GeneratesDomains: the server has a base domain. Without one, a
+	// service gets only the hostnames people give it.
+	GeneratesDomains bool      `json:"generates_domains" doc:"Whether Dock can generate hostnames here: the server has a base domain"`
+	CreatedAt        time.Time `json:"created_at"`
 	// Lock is set while the environment is locked (ADR 0044), also while
 	// it is opened for a while.
 	Lock *EnvironmentLock `json:"lock,omitempty"`
