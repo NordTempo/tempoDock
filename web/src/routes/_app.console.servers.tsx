@@ -1,21 +1,25 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import { queries, useServers } from "../data/queries";
 import type { Server } from "../data/types";
 import { usePlatformOpenAlerts } from "../features/alerts/data";
 import { ConsoleTabs } from "../features/console/ConsoleTabs";
 import { AddServer } from "../features/servers/AddServer";
-import { statusTitle, Version } from "../features/servers/parts";
-import { RunsHere } from "../features/servers/RunsHere";
+import {
+  environmentsHere,
+  needsLook,
+  serverNotes,
+} from "../features/servers/notes";
+import { statusTitle, useControlPlaneVersion } from "../features/servers/parts";
 import { useShortcuts } from "../shell/keys";
-import { pct, plural, since, size, until } from "../ui/format";
-import { Act, Glyph, Page, PageBar, Panel, StateText } from "../ui/kit";
-import { serverState } from "../ui/status";
+import { pct, size } from "../ui/format";
+import { Act, Glyph, Page, PageBar, Panel } from "../ui/kit";
+import { serverState, type Tone, toneText } from "../ui/status";
 
-// Every server: link status, version, ingress, what organizations run on
-// it, how full it is. Add servers (N), and open a server for its link and
-// statistics. The list carries each
-// server's latest sample; usage and server status events keep it current.
+// Every server: what runs on it now and how full it is. One that needs a
+// look comes first and says why under its name. Add servers (N), and open
+// one for the rest. The list carries each server's latest sample; usage and
+// server status events keep it current.
 export const Route = createFileRoute("/_app/console/servers")({
   loader: ({ context: { queryClient } }) =>
     Promise.all([
@@ -35,11 +39,19 @@ function Tabbed() {
 
 function Servers() {
   const servers = useServers();
+  const controlPlane = useControlPlaneVersion();
   const [adding, setAdding] = useState(false);
   const alerts = usePlatformOpenAlerts().filter((a) => a.kind === "memory");
-  const full = servers.filter(
-    (s) => s.status === "online" && alerts.some((a) => a.server === s.name),
-  );
+  const live = servers.filter((s) => s.status !== "revoked");
+  const rows = servers.map((server) => ({
+    server,
+    full:
+      server.status === "online" &&
+      alerts.some((a) => a.server === server.name),
+    alone: live.length === 1 && live[0] === server,
+    controlPlane,
+  }));
+  const look = rows.filter((r) => needsLook(serverNotes(r.server, r)));
 
   useShortcuts([{ key: "n", label: "add server", run: () => setAdding(true) }]);
 
@@ -47,6 +59,13 @@ function Servers() {
     <>
       <PageBar
         title="Servers"
+        after={
+          controlPlane && (
+            <span className="font-mono text-xs text-mut max-sm:hidden">
+              dock {controlPlane}
+            </span>
+          )
+        }
         actions={
           <Act primary cli="dock server add" onClick={() => setAdding(true)}>
             Add server <kbd>N</kbd>
@@ -55,24 +74,23 @@ function Servers() {
       />
       <Page>
         {adding && <AddServer onClose={() => setAdding(false)} />}
-        <Warnings servers={servers} full={full} />
-        <Panel>
+        <Panel className="@container">
           <table>
             <thead>
               <tr>
-                <th>Server</th>
-                <th>Status</th>
-                <th className="max-sm:hidden">Environments</th>
-                <th className="text-right max-sm:hidden">CPU</th>
-                <th className="text-right max-sm:hidden">Memory</th>
-                <th className="text-right max-md:hidden">Disk</th>
-                <th className="max-lg:hidden">Version</th>
-                <th aria-hidden />
+                <th className="pr-5">
+                  <span className="pl-[22px]">Server</span>
+                </th>
+                <th className="pr-5 @max-[520px]:hidden">Environments</th>
+                <th className="pr-5 text-right @max-[560px]:hidden">CPU</th>
+                <th className="pr-5 text-right">Memory</th>
+                <th className="pr-5 text-right @max-[520px]:pr-0">Disk</th>
+                <th className="@max-[520px]:hidden" aria-hidden />
               </tr>
             </thead>
             <tbody>
-              {servers.map((s) => (
-                <ServerRow key={s.id} server={s} full={full.includes(s)} />
+              {[...look, ...rows.filter((r) => !look.includes(r))].map((r) => (
+                <ServerRow key={r.server.id} {...r} />
               ))}
             </tbody>
           </table>
@@ -82,148 +100,134 @@ function Servers() {
   );
 }
 
-/** What needs a look before the table: nothing while every server is fine. */
-function Warnings({ servers, full }: { servers: Server[]; full: Server[] }) {
-  const live = servers.filter((s) => s.status !== "revoked");
-  const lines = [
-    ...full.map(({ name, usage: u }) => {
-      const left = u && size(u.memory_total_bytes - u.memory_used_bytes);
-      return `${name} ${left ? `has ${left} of memory left` : "is nearly out of memory"}. Services may be killed. Move something off it, or add a server.`;
-    }),
-    live.length === 1 &&
-      "One server runs the control plane and every app. Add a second to spread the load.",
-  ].filter((l) => l !== false);
-  if (!lines.length) return null;
-  return (
-    <div className="flex flex-col gap-1.5 text-warn-text">
-      {lines.map((line) => (
-        <p key={line}>
-          <span className="text-warn">
-            <Glyph char="▲" />
-          </span>{" "}
-          {line}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-function statusNote(s: Server) {
-  switch (s.status) {
-    case "offline":
-      return s.last_seen_at
-        ? `last seen ${since(s.last_seen_at)} ago`
-        : "never connected";
-    case "joining":
-      if (!s.join_expires_at) return "waiting for it to connect";
-      return Date.parse(s.join_expires_at) > Date.now()
-        ? `token expires in ${until(s.join_expires_at)}`
-        : "token expired, remove and add again";
-    case "incompatible":
-      return "upgrade dock there";
-    case "revoked":
-      return s.revoked_at ? `${since(s.revoked_at)} ago` : undefined;
-    case "online":
-      return undefined;
-  }
-}
-
 const ServerRow = memo(function ServerRow({
   server: s,
   full,
+  alone,
+  controlPlane,
 }: {
   server: Server;
   full: boolean;
+  alone: boolean;
+  controlPlane: string;
 }) {
-  const offline = s.status === "offline";
-  const usage = s.usage;
-  const memoryTotal = usage?.memory_total_bytes || s.memory_bytes;
-  const memory =
-    usage && memoryTotal
-      ? pct((100 * usage.memory_used_bytes) / memoryTotal)
-      : undefined;
-  const disk = usage?.disk_total_bytes
-    ? pct((100 * usage.disk_used_bytes) / usage.disk_total_bytes)
-    : undefined;
-  const dash = <span className="text-faint">·</span>;
-  const note = statusNote(s);
-  const holds = s.environments
-    ? `${plural(s.environments, "environment")} of ${plural(s.projects, "project")}`
-    : s.status === "joining"
-      ? ""
-      : `empty${offline && !s.local ? ", safe to remove" : ""}`;
+  const notes = serverNotes(s, { controlPlane, full, alone });
+  const { count, orgs, note } = environmentsHere(s);
+  const state = serverState(s.status);
+  const warns = s.status === "online" && needsLook(notes);
+  const u = s.usage;
+  const memoryTotal = u?.memory_total_bytes || s.memory_bytes;
+  const cell = `pr-5 ${notes.length ? "border-b-0 pb-0" : ""}`;
   return (
-    <tr id={s.name} className={`row-link ${offline ? "bg-fail-bg/50" : ""}`}>
-      <td className="py-2.5 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-        <Link
-          to="/console/servers/$server"
-          params={{ server: s.name }}
-          className="row-main font-mono font-medium"
-        >
-          {s.name}
-        </Link>
-        <span className="block text-xs text-mut">
-          {[s.local && "control plane", holds].filter(Boolean).join(", ")}
-        </span>
-        {usage && (
-          <span className="block text-xs text-mut sm:hidden">
-            CPU {pct(usage.cpu_percent)}
-            {memory && (
-              <>
-                {" · "}
-                <span className={full ? "text-warn" : ""}>memory {memory}</span>
-              </>
+    <Fragment>
+      <tr id={s.name} className="row-link">
+        <td className={`${cell} @max-[520px]:w-full @max-[520px]:max-w-0`}>
+          <div className="flex items-baseline gap-[8px]">
+            <span
+              className={`w-[14px] flex-none text-center text-xs ${warns ? "text-warn" : toneText[state.tone]}`}
+              title={statusTitle(s)}
+            >
+              <Glyph char={warns ? "▲" : (state.glyph ?? "?")} />
+              <span className="sr-only">{state.label}</span>
+            </span>
+            <Link
+              to="/console/servers/$server"
+              params={{ server: s.name }}
+              className="row-main max-w-[300px] truncate font-mono font-medium @max-[620px]:max-w-[170px] @max-[520px]:max-w-full"
+              title={s.name}
+            >
+              {s.name}
+            </Link>
+            {s.local && (
+              <span className="text-xs text-mut @max-[520px]:hidden">
+                control plane
+              </span>
             )}
-            {disk && ` · disk ${disk}`}
-          </span>
-        )}
-      </td>
-      <td className="py-2.5" title={statusTitle(s)}>
-        <StateText state={serverState(s.status)} />
-        {note && <div className="text-xs text-mut">{note}</div>}
-      </td>
-      <td className="w-full py-2.5 whitespace-normal text-sec max-sm:hidden">
-        <RunsHere server={s} />
-        {s.ingress === "cloudflare_tunnel" && s.status !== "joining" && (
-          <span className="block text-xs text-mut">
-            through a Cloudflare tunnel
-          </span>
-        )}
-      </td>
-      <td className="py-2.5 text-right tabular-nums max-sm:hidden">
-        {usage ? pct(usage.cpu_percent) : dash}
-        {usage && (
-          <span className="block text-xs text-mut">
-            of {plural(usage.cpus, "CPU")}
-          </span>
-        )}
-      </td>
-      <td className="py-2.5 text-right tabular-nums max-sm:hidden">
-        {memory ? (
-          <span className={full ? "text-warn" : ""}>{memory}</span>
-        ) : (
-          dash
-        )}
-        {memoryTotal > 0 && (
-          <span className="block text-xs text-mut">
-            {usage && size(usage.memory_used_bytes)} of {size(memoryTotal)}
-          </span>
-        )}
-      </td>
-      <td className="py-2.5 text-right tabular-nums max-md:hidden">
-        {disk ?? dash}
-        {usage && disk && (
-          <span className="block text-xs text-mut">
-            {size(usage.disk_used_bytes)} of {size(usage.disk_total_bytes)}
-          </span>
-        )}
-      </td>
-      <td className="py-2.5 max-lg:hidden">
-        <Version server={s} />
-      </td>
-      <td className="row-go" aria-hidden>
-        ›
-      </td>
-    </tr>
+          </div>
+          {note && (
+            <div className="truncate pl-[22px] text-xs text-mut @min-[520px]:hidden">
+              {note}
+            </div>
+          )}
+        </td>
+        <td
+          className={`${cell} w-full max-w-0 truncate text-mut @max-[520px]:hidden`}
+          title={note}
+        >
+          {count && (
+            <span className={s.environments ? "text-fg" : ""}>{count}</span>
+          )}
+          {orgs && ` in ${orgs}`}
+          {count && note && ", "}
+          {note}
+        </td>
+        <td className={`${cell} text-right tabular-nums @max-[560px]:hidden`}>
+          <Used percent={u?.cpu_percent} of={u && String(u.cpus)} />
+        </td>
+        <td className={`${cell} text-right tabular-nums`}>
+          <Used
+            percent={
+              u && memoryTotal
+                ? (100 * u.memory_used_bytes) / memoryTotal
+                : undefined
+            }
+            of={size(memoryTotal)}
+            warn={full}
+          />
+        </td>
+        <td className={`${cell} text-right tabular-nums @max-[520px]:pr-0`}>
+          <Used
+            percent={
+              u?.disk_total_bytes
+                ? (100 * u.disk_used_bytes) / u.disk_total_bytes
+                : undefined
+            }
+            of={u && size(u.disk_total_bytes)}
+          />
+        </td>
+        <td
+          className={`row-go ${notes.length ? "border-b-0 pb-0" : ""} @max-[520px]:hidden`}
+          aria-hidden
+        >
+          ›
+        </td>
+      </tr>
+      {notes.length > 0 && (
+        <tr>
+          <td colSpan={6} className="pt-px pb-2.5 text-xs text-mut">
+            {notes.map(({ tone, says, next }) => (
+              <div key={says} className="pl-[22px]">
+                <span className={noteText[tone]}>{says}</span> {next}
+              </div>
+            ))}
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 });
+
+const noteText: Partial<Record<Tone, string>> = {
+  fail: "text-fail",
+  warn: "text-warn-text",
+  prog: "text-sec",
+};
+
+/** "76% of 3.7G"; the total goes when the table is narrow. */
+function Used({
+  percent,
+  of,
+  warn = false,
+}: {
+  percent?: number;
+  of?: string;
+  warn?: boolean;
+}) {
+  if (percent === undefined) return <span className="text-faint">·</span>;
+  return (
+    <>
+      <span className={warn ? "text-warn" : ""}>{pct(percent)}</span>
+      <span className="text-mut @max-[760px]:hidden"> of {of}</span>
+    </>
+  );
+}
