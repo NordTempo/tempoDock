@@ -102,6 +102,10 @@ linters:
         - pattern: ^cobra\.Command\.(Print|Println|Printf|PrintErr|PrintErrln|PrintErrf)$
           pkg: ^github\.com/spf13/cobra$
           msg: "print through g.io (g.io.Print, Successf, Warnf, Detail) instead of cobra's Print, which writes outside the output contract"
+        # Each element type of these adds about 15 KB to the binary.
+        - pattern: ^slices\.Sort(ed)?(Stable)?Func$
+          pkg: ^slices$
+          msg: "sort with sorted.By, StableBy or CopyBy (internal/sorted), which don't add a whole sort to the binary for each type"
     # A //nolint names its linter and says why (scripts/ci/suppressions.sh
     # keeps their number on a budget).
     nolintlint:
@@ -112,9 +116,14 @@ linters:
       # The output contract is internal/cli's commands'; output.IO itself
       # opens the process's streams, and tests report as they like.
       - linters: [forbidigo]
+        text: g\.io
         path-except: ^internal/cli/
       - linters: [forbidigo]
         path: (^internal/cli/output/|_test\.go$)
+      # Their binaries aren't dock's.
+      - linters: [forbidigo]
+        text: internal/sorted
+        path: ^(scripts|e2e|cmd/dock-analytics|cmd/dock-caddy)/
 formatters:
   enable:
     - gofmt

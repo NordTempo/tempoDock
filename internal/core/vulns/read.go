@@ -2,7 +2,6 @@ package vulns
 
 import (
 	"cmp"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -10,6 +9,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -129,12 +129,12 @@ func FixGroups(findings []apitypes.Finding) []apitypes.FixGroup {
 	}
 	out := make([]apitypes.FixGroup, 0, len(groups))
 	for _, g := range groups {
-		slices.SortStableFunc(g.Packages, func(x, y apitypes.PackageFix) int {
+		sorted.StableBy(g.Packages, func(x, y apitypes.PackageFix) int {
 			return cmp.Or(-cmp.Compare(SeverityLevel(x.Worst), SeverityLevel(y.Worst)), -cmp.Compare(len(x.Findings), len(y.Findings)), cmp.Compare(x.Package, y.Package))
 		})
 		out = append(out, *g)
 	}
-	slices.SortFunc(out, func(x, y apitypes.FixGroup) int {
+	sorted.By(out, func(x, y apitypes.FixGroup) int {
 		if (x.Kind == apitypes.FixNone) != (y.Kind == apitypes.FixNone) {
 			return boolCmp(x.Kind == apitypes.FixNone)
 		}

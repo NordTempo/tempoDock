@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -132,7 +133,7 @@ func toZones(rows []store.ListCloudflareZonesRow) []cfZone {
 	for i, r := range rows {
 		zones[i] = cfZone{CloudflareZone: r.CloudflareZone, org: r.OrgID, shared: r.Shared}
 	}
-	slices.SortStableFunc(zones, func(a, b cfZone) int { return cmp.Compare(len(b.Name), len(a.Name)) })
+	sorted.StableBy(zones, func(a, b cfZone) int { return cmp.Compare(len(b.Name), len(a.Name)) })
 	return zones
 }
 

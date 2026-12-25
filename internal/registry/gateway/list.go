@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/s3"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // listItem is a name in a listing: an object or, with a delimiter, a
@@ -85,7 +86,7 @@ func (g *Gateway) list(ctx context.Context, w http.ResponseWriter, q url.Values)
 				remote = append(remote, listItem{name: p, prefix: true})
 			}
 		}
-		slices.SortFunc(remote, func(a, b listItem) int { return strings.Compare(a.name, b.name) })
+		sorted.By(remote, func(a, b listItem) int { return strings.Compare(a.name, b.name) })
 		truncated = page.Next != ""
 	}
 

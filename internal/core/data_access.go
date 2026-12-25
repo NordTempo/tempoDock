@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -313,7 +313,7 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 		})
 	}
 	kindRank := map[string]int{"group": 0, "person": 1, "token": 2}
-	slices.SortStableFunc(out, func(x, y apitypes.DataGrant) int {
+	sorted.StableBy(out, func(x, y apitypes.DataGrant) int {
 		return cmp.Or(cmp.Compare(kindRank[x.HolderKind], kindRank[y.HolderKind]), strings.Compare(x.Holder, y.Holder))
 	})
 	return out, nil

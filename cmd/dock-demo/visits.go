@@ -7,11 +7,11 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 type visitsFor struct {
@@ -158,7 +158,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 		}
 	}
 	out = append(out, returning(at, visitors, out, end)...)
-	slices.SortFunc(out, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
+	sorted.By(out, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
 
 	f, err := os.Create(path)
 	if err != nil {

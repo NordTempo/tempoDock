@@ -6,13 +6,13 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // App metrics (ADR 0075, phase 6): an export's points become
@@ -355,7 +355,7 @@ func toPoint(m *rawMetric, p *rawPoint, c Claims, attrs []byte) (analytics.Metri
 }
 
 func metricAttrs(b []byte, attrs []attr) jsontext.Value {
-	slices.SortStableFunc(attrs, func(x, y attr) int { return strings.Compare(x.key, y.key) })
+	sorted.StableBy(attrs, func(x, y attr) int { return strings.Compare(x.key, y.key) })
 	b = append(b, '{')
 	kept := 0
 	for i, a := range attrs {

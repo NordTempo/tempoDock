@@ -16,6 +16,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -683,7 +684,7 @@ func (c *Core) openParts(ctx context.Context, ids []int64) (parts []movePart, er
 		}
 		parts = append(parts, movePart{es: es, m: m})
 	}
-	slices.SortFunc(parts, func(a, b movePart) int { return databaseFirst(a.es, b.es) })
+	sorted.By(parts, func(a, b movePart) int { return databaseFirst(a.es, b.es) })
 	return parts, nil
 }
 
@@ -877,8 +878,7 @@ const (
 )
 
 func (c *Core) moveSync(ctx context.Context, parts []movePart) error {
-	var predicted time.Duration
-	var slowest string
+	predicted, slowest := time.Duration(0), ""
 	for i := range parts {
 		if err := parts[i].named(parts, c.syncPart(ctx, &parts[i], &predicted, &slowest)); err != nil {
 			return err

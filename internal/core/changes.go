@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -646,7 +647,7 @@ func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, dom
 		}
 		return 2
 	}
-	slices.SortStableFunc(domains, func(x, y store.ListEnvironmentStagedDomainsRow) int { return cmp.Compare(turn(x), turn(y)) })
+	sorted.StableBy(domains, func(x, y store.ListEnvironmentStagedDomainsRow) int { return cmp.Compare(turn(x), turn(y)) })
 	for _, d := range domains {
 		ref := ServiceRef{es.project.Name, es.env.Name, d.ServiceName}
 		host, path, isPath := strings.Cut(d.Hostname, "/")

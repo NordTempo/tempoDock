@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Runtime is a fake node.Runtime. The zero value is not usable; use New.
@@ -1597,9 +1598,8 @@ func (r *Runtime) HostStats(context.Context) (node.HostStats, error) {
 		r.host.Disks = []node.Disk{{Paths: []string{"/var/lib/docker", "/var/lib/dock"}, Total: 40 << 30, Used: 11 << 30}}
 		r.host.CPUBusy += 25
 		r.host.CPUTotal += 100
-		var used uint64
-		r.host.MemoryParts, used = r.fakeMemoryParts()
-		r.host.MemoryAvailable = r.host.MemoryTotal - used
+		parts, used := r.fakeMemoryParts()
+		r.host.MemoryParts, r.host.MemoryAvailable = parts, r.host.MemoryTotal-used
 	}
 	return r.host, nil
 }
@@ -1626,7 +1626,7 @@ func (r *Runtime) fakeMemoryParts() (parts []node.MemoryPart, used uint64) {
 	for _, p := range parts {
 		used += p.Bytes
 	}
-	slices.SortStableFunc(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	sorted.StableBy(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	return parts, used
 }
 

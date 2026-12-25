@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/mongo/wire"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 const (
@@ -88,7 +89,7 @@ func readCatalog(ctx context.Context, cn *cached) (*catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: list collections of %s: %w", data.ErrUnreachable, db, err)
 		}
-		slices.SortFunc(colls, func(a, b any) int { return strings.Compare(docStr(a, "name"), docStr(b, "name")) })
+		sorted.By(colls, func(a, b any) int { return strings.Compare(docStr(a, "name"), docStr(b, "name")) })
 		for _, cv := range colls {
 			name, kind := docStr(cv, "name"), docStr(cv, "type")
 			if strings.HasPrefix(name, "system.") {

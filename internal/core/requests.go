@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -400,7 +400,7 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 			for _, g := range own {
 				rows = append(rows, row{g.AccessRequest, g.ProjectName, g.EnvironmentName})
 			}
-			slices.SortFunc(rows, func(x, y row) int { return cmp.Compare(y.r.ID, x.r.ID) })
+			sorted.By(rows, func(x, y row) int { return cmp.Compare(y.r.ID, x.r.ID) })
 			rows = rows[:min(len(rows), int(limit))]
 		}
 	default:

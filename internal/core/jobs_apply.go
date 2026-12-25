@@ -4,8 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/oneline"
@@ -42,7 +43,7 @@ func (ep *envPlan) planJobs(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 	}
 	pending := ls.row.ID == 0 || ls.row.Staged == "create"
 	inFile := make(map[string]bool, len(fs.Jobs))
-	for _, fj := range slices.SortedFunc(slices.Values(fs.Jobs), func(x, y apitypes.JobExport) int { return cmp.Compare(x.Name, y.Name) }) {
+	for _, fj := range sorted.CopyBy(fs.Jobs, func(x, y apitypes.JobExport) int { return cmp.Compare(x.Name, y.Name) }) {
 		inFile[fj.Name] = true
 		req := apitypes.SetJobRequest{
 			Schedule: strings.TrimSpace(fj.Schedule), Timezone: fj.Timezone, Command: fj.Command,
@@ -206,7 +207,7 @@ func (c *Core) applyCreatedJobs(ctx context.Context, a Actor, es envScope, fe ap
 			ch.Environment = fe.Name
 			*to = append(*to, ch)
 		}
-		for _, fs := range slices.SortedFunc(slices.Values(fe.Services), func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) }) {
+		for _, fs := range sorted.CopyBy(fe.Services, func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) }) {
 			ls := le.svcs[fs.Name]
 			if ls == nil || len(fs.Jobs) == 0 {
 				continue

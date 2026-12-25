@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -165,7 +166,7 @@ func toHostChecks(res []node.HostCheck, before []apitypes.HostCheck, at time.Tim
 		}
 		out = append(out, h)
 	}
-	slices.SortStableFunc(out, func(a, b apitypes.HostCheck) int {
+	sorted.StableBy(out, func(a, b apitypes.HostCheck) int {
 		return cmp.Compare(hostCheckRank(b), hostCheckRank(a))
 	})
 	return out
@@ -304,7 +305,7 @@ func (c *Core) ListHostChecks(ctx context.Context, a Actor) ([]apitypes.HostChec
 	for _, r := range rows {
 		byServer[r.ServerID] = r
 	}
-	slices.SortFunc(servers, func(x, y store.Server) int { return cmp.Compare(x.Name, y.Name) })
+	sorted.By(servers, func(x, y store.Server) int { return cmp.Compare(x.Name, y.Name) })
 	out := make([]apitypes.HostChecks, 0, len(servers))
 	for _, srv := range servers {
 		r, ok := byServer[srv.ID]

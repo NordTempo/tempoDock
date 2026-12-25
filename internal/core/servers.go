@@ -20,6 +20,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/registry"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/update"
 	"github.com/NordTempo/tempoDock/internal/version"
@@ -169,7 +170,7 @@ func (c *Core) serverServices(ctx context.Context, serverID int64, link serverLi
 		}
 		return s.Usage.MemoryBytes
 	}
-	slices.SortStableFunc(out, func(a, b apitypes.ServerService) int { return cmp.Compare(memory(b), memory(a)) })
+	sorted.StableBy(out, func(a, b apitypes.ServerService) int { return cmp.Compare(memory(b), memory(a)) })
 	return out, nil
 }
 
@@ -1048,7 +1049,7 @@ func (c *Core) readContainers(ctx context.Context, a Actor, srv store.Server) (a
 			out.Containers[i].Usage = &u
 		}
 	}
-	slices.SortStableFunc(out.Containers, func(a, b apitypes.ServerContainer) int {
+	sorted.StableBy(out.Containers, func(a, b apitypes.ServerContainer) int {
 		return cmp.Or(cmp.Compare(ownerOrder[a.Owner], ownerOrder[b.Owner]), cmp.Compare(a.Name, b.Name))
 	})
 	if err := cmp.Or(mayActOnContainers(a, srv), c.nodeTooOld(srv, remote.ControlContainerProtocol, "act on containers Dock doesn't manage")); err != nil {

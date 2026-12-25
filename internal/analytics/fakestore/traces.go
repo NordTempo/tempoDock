@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Traces is an in-memory trace store behind the real one's HTTP API
@@ -160,7 +161,7 @@ func (t *Traces) Handler() http.Handler {
 			}
 		}
 		t.mu.Unlock()
-		slices.SortStableFunc(res.Spans, func(a, b analytics.Span) int {
+		sorted.StableBy(res.Spans, func(a, b analytics.Span) int {
 			return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(int64(a.ID), int64(b.ID)))
 		})
 		if q.After != nil {
@@ -239,9 +240,9 @@ func (t *Traces) list(q analytics.TracesQuery) analytics.TracesResult {
 	}
 	t.mu.Unlock()
 	if q.Sort == analytics.SortSlowest {
-		slices.SortStableFunc(out, func(a, b analytics.Call) int { return int(b.Duration - a.Duration) })
+		sorted.StableBy(out, func(a, b analytics.Call) int { return int(b.Duration - a.Duration) })
 	} else {
-		slices.SortStableFunc(out, func(a, b analytics.Call) int { return int(b.Start - a.Start) })
+		sorted.StableBy(out, func(a, b analytics.Call) int { return int(b.Start - a.Start) })
 	}
 	limit := q.Limit
 	if limit == 0 {

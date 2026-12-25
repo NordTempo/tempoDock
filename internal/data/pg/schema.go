@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 const catalogSQL = `
@@ -213,7 +214,7 @@ func (e *Engine) countUnanalysed(ctx context.Context, cn *conn, cat *catalog) er
 			todo = append(todo, tb)
 		}
 	}
-	slices.SortStableFunc(todo, func(a, b *apitypes.DataTable) int { return cmp.Compare(a.SizeBytes, b.SizeBytes) })
+	sorted.StableBy(todo, func(a, b *apitypes.DataTable) int { return cmp.Compare(a.SizeBytes, b.SizeBytes) })
 	if len(todo) > maxExactCounts {
 		todo = todo[:maxExactCounts]
 	}

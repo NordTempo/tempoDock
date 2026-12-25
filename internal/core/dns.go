@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -45,7 +46,7 @@ func (c *Core) ListDNSZones(_ context.Context, a Actor) ([]apitypes.DNSZone, err
 			out = append(out, z)
 		}
 	}
-	slices.SortFunc(out, func(a, b apitypes.DNSZone) int { return cmp.Compare(a.Name, b.Name) })
+	sorted.By(out, func(a, b apitypes.DNSZone) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
 }
 

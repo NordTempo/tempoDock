@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -574,7 +574,7 @@ func (c *Core) ListTokens(ctx context.Context, a Actor) ([]apitypes.Token, error
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(rows, func(x, y store.ListOrgTokensRow) int { return cmp.Compare(x.Token.ID, y.Token.ID) })
+	sorted.By(rows, func(x, y store.ListOrgTokensRow) int { return cmp.Compare(x.Token.ID, y.Token.ID) })
 	names := newNames(c.store)
 	out := make([]apitypes.Token, 0, len(rows))
 	for _, r := range rows {

@@ -20,6 +20,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 type caddyConfig struct {
@@ -693,7 +694,7 @@ func pathsFirst(routes []node.Route) (ordered []node.Route, shared map[string]bo
 		}
 	}
 	ordered = slices.Clone(routes)
-	slices.SortStableFunc(ordered, func(a, b node.Route) int { return cmp.Compare(len(b.Path), len(a.Path)) })
+	sorted.StableBy(ordered, func(a, b node.Route) int { return cmp.Compare(len(b.Path), len(a.Path)) })
 	return ordered, shared
 }
 

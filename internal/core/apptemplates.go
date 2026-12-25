@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apptemplates"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/repohost"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -97,7 +98,7 @@ func (c *Core) ListAppTemplates(ctx context.Context, a Actor) ([]apitypes.AppTem
 	for _, t := range cat {
 		out = append(out, appTemplateInfo(t))
 	}
-	slices.SortFunc(out[own:], func(x, y apitypes.AppTemplate) int {
+	sorted.By(out[own:], func(x, y apitypes.AppTemplate) int {
 		return cmp.Compare(strings.ToLower(x.Title), strings.ToLower(y.Title))
 	})
 	for _, name := range slices.Sorted(maps.Keys(dbtemplates.All)) {

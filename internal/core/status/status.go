@@ -14,11 +14,11 @@ package status
 import (
 	"cmp"
 	"context"
-	"slices"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -257,7 +257,7 @@ func dayDowntime(spans []downSpan, since, now int64) []int64 {
 	if len(spans) == 0 {
 		return out
 	}
-	slices.SortFunc(spans, func(a, b downSpan) int { return cmp.Compare(a.start, b.start) })
+	sorted.By(spans, func(a, b downSpan) int { return cmp.Compare(a.start, b.start) })
 	add := func(sp downSpan) {
 		for t := max(sp.start, since); t < min(sp.end, now); {
 			d := (t - since) / uptime.Day

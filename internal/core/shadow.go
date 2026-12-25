@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // The shadow (ADR 0080, phase 3): today's checks decide, and beside each
@@ -390,7 +390,7 @@ func ShadowReport() []apitypes.AccessDisagreement {
 	for k, n := range shadowRecord.counts {
 		out = append(out, apitypes.AccessDisagreement{Check: k, Count: n})
 	}
-	slices.SortFunc(out, func(x, y apitypes.AccessDisagreement) int {
+	sorted.By(out, func(x, y apitypes.AccessDisagreement) int {
 		if x.Count != y.Count {
 			return int(y.Count - x.Count)
 		}

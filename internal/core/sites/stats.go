@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -256,6 +257,6 @@ func (s *Service) markers(ctx context.Context, site store.Site, from, to int64) 
 		}
 	}
 
-	slices.SortStableFunc(out, func(a, b apitypes.SiteMarker) int { return a.At.Compare(b.At) })
+	sorted.StableBy(out, func(a, b apitypes.SiteMarker) int { return a.At.Compare(b.At) })
 	return out, moved, nil
 }

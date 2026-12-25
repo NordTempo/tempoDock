@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
 	"github.com/NordTempo/tempoDock/internal/projectfile"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -670,7 +671,7 @@ func (c *Core) planEnv(ctx context.Context, q *store.Queries, a Actor, fe apityp
 	}
 
 	inFile := map[string]bool{}
-	for _, fs := range slices.SortedFunc(slices.Values(fe.Services), func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) }) {
+	for _, fs := range sorted.CopyBy(fe.Services, func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) }) {
 		inFile[fs.Name] = true
 		if err := c.planService(&ep, line, fs, le, given(fs.Name), pr); err != nil {
 			return ep, err
@@ -935,7 +936,7 @@ func (ep *envPlan) planVars(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 
 func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, tmpl *dbtemplates.Template) {
 	inFile := map[string]bool{}
-	for _, v := range slices.SortedFunc(slices.Values(fs.Volumes), func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) }) {
+	for _, v := range sorted.CopyBy(fs.Volumes, func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) }) {
 		inFile[v.Name] = true
 		ch := apitypes.PlanChange{Service: service, Kind: apitypes.PlanVolume, Name: v.Name, New: v.MountPath}
 		if err := validName("volume", v.Name); err != nil {
@@ -1401,7 +1402,7 @@ func discardStagedService(ctx context.Context, q *store.Queries, envID, id int64
 }
 
 func firstDeployOrder(svcs []store.Service, deps map[string][]string) []store.Service {
-	slices.SortFunc(svcs, func(x, y store.Service) int {
+	sorted.By(svcs, func(x, y store.Service) int {
 		return cmp.Or(cmp.Compare(boolCount(x.Template == ""), boolCount(y.Template == "")), cmp.Compare(x.Name, y.Name))
 	})
 	var out []store.Service

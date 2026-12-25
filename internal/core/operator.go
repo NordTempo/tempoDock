@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -93,7 +93,7 @@ func (c *Core) OperatorOrgs(ctx context.Context, a Actor, readDisks bool) ([]api
 		}
 		out = append(out, o)
 	}
-	slices.SortStableFunc(out, func(x, y apitypes.OperatorOrg) int {
+	sorted.StableBy(out, func(x, y apitypes.OperatorOrg) int {
 		return cmp.Or(cmp.Compare(y.Usage.CPUPercent, x.Usage.CPUPercent), cmp.Compare(y.Usage.MemoryBytes, x.Usage.MemoryBytes))
 	})
 	return out, nil

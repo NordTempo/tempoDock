@@ -26,6 +26,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Template is an app template as its file in catalog/ writes it.
@@ -305,7 +306,7 @@ func (t Template) Info() apitypes.AppTemplate {
 		out.Services = append(out.Services, svc)
 	}
 
-	slices.SortStableFunc(out.Services, func(x, y apitypes.AppTemplateService) int { return boolInt(y.Main) - boolInt(x.Main) })
+	sorted.StableBy(out.Services, func(x, y apitypes.AppTemplateService) int { return boolInt(y.Main) - boolInt(x.Main) })
 	return out
 }
 
@@ -427,7 +428,7 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 		}
 	}
 
-	slices.SortStableFunc(out.Services, func(x, y apitypes.ServiceExport) int { return boolInt(y.Name == main) - boolInt(x.Name == main) })
+	sorted.StableBy(out.Services, func(x, y apitypes.ServiceExport) int { return boolInt(y.Name == main) - boolInt(x.Name == main) })
 	return out, nil
 }
 

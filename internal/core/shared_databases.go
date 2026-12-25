@@ -19,6 +19,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -352,7 +353,7 @@ func (c *Core) connectShared(ctx context.Context, q *store.Queries, es envScope,
 		}
 		return op.req.Limit - int(op.have.DatabaseConnection.ConnectionLimit)
 	}
-	ops = slices.SortedStableFunc(slices.Values(ops), func(x, y connectOp) int { return cmp.Compare(more(x), more(y)) })
+	ops = sorted.CopyBy(ops, func(x, y connectOp) int { return cmp.Compare(more(x), more(y)) })
 	var out []madeConnection
 	for _, op := range ops {
 		ss := op.ss
@@ -1264,7 +1265,7 @@ func movesTogether(ctx context.Context, q *store.Queries, es envScope) ([]envSco
 			add(ss.project, ss.env)
 		}
 	}
-	slices.SortFunc(envs, databaseFirst)
+	sorted.By(envs, databaseFirst)
 	return envs, nil
 }
 

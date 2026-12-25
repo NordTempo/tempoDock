@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -19,7 +20,7 @@ func (s *Service) paths(ctx context.Context) (hostPaths, error) {
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(rows, func(a, b store.ListCheckPathsRow) int { return cmp.Compare(len(b.Path), len(a.Path)) })
+	sorted.By(rows, func(a, b store.ListCheckPathsRow) int { return cmp.Compare(len(b.Path), len(a.Path)) })
 	out := hostPaths{}
 	for _, r := range rows {
 		out[r.Hostname] = append(out[r.Hostname], r)

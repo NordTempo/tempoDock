@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Hint thresholds. They flag what usually needs a person's look; nothing
@@ -127,7 +128,7 @@ func (e *Engine) hints(in *apitypes.DataInsights, ev evidence, now time.Time) []
 // one backing a constraint comes first and is the one kept.
 func sortedForDuplicates(list []apitypes.DataIndexStats) []apitypes.DataIndexStats {
 	out := slices.Clone(list)
-	slices.SortStableFunc(out, func(a, b apitypes.DataIndexStats) int {
+	sorted.StableBy(out, func(a, b apitypes.DataIndexStats) int {
 		return cmp.Or(cmp.Compare(a.Schema+"."+a.Table, b.Schema+"."+b.Table), boolRank(b.Constraint)-boolRank(a.Constraint), cmp.Compare(a.Name, b.Name))
 	})
 	return out

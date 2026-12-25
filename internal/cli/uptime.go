@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cli/output"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // newUptimeCmd is `dock uptime`: a service's uptime checks, and with
@@ -131,7 +131,7 @@ func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 	if len(lines) == 0 {
 		return
 	}
-	slices.SortFunc(lines, func(a, b line) int { return b.at.Compare(a.at) })
+	sorted.By(lines, func(a, b line) int { return b.at.Compare(a.at) })
 	_, _ = fmt.Fprintln(g.io.Out, "\nNot counted as down:")
 	for _, l := range lines[:min(len(lines), 5)] {
 		_, _ = fmt.Fprintln(g.io.Out, l.text)

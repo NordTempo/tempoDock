@@ -17,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/sbom"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
@@ -92,7 +93,7 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 		}
 		out.Images = append(out.Images, item)
 	}
-	slices.SortStableFunc(out.Images, func(x, y apitypes.ImageListItem) int {
+	sorted.StableBy(out.Images, func(x, y apitypes.ImageListItem) int {
 		return cmp.Or(-cmp.Compare(vulns.ScanRank(x.Scan), vulns.ScanRank(y.Scan)), cmp.Compare(x.Image, y.Image))
 	})
 	return out, nil

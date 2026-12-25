@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -113,7 +114,7 @@ func (s *Service) OutsideChecks(ctx context.Context, org int64, operator bool) (
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(uses, func(x, y store.ListOutsideUptimeUsesRow) int {
+	sorted.By(uses, func(x, y store.ListOutsideUptimeUsesRow) int {
 		return cmp.Or(cmp.Compare(x.Page, y.Page), cmp.Compare(x.Component, y.Component))
 	})
 	t := make([]store.UptimeTotalsRow, len(totals))

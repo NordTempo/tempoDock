@@ -11,12 +11,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/mod/semver"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Release is a published release.
@@ -307,5 +308,5 @@ func (d DirSource) Open(_ context.Context, version, asset string) (io.ReadCloser
 }
 
 func sortNewestFirst(rs []Release) {
-	slices.SortFunc(rs, func(a, b Release) int { return semver.Compare(b.Version, a.Version) })
+	sorted.By(rs, func(a, b Release) int { return semver.Compare(b.Version, a.Version) })
 }

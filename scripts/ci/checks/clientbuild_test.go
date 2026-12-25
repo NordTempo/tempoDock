@@ -22,6 +22,7 @@ var clientDeps = []string{
 	"github.com/NordTempo/tempoDock/internal/projectfile",
 	"github.com/NordTempo/tempoDock/internal/repoconfig",
 	"github.com/NordTempo/tempoDock/internal/runframe",
+	"github.com/NordTempo/tempoDock/internal/sorted",
 	"github.com/NordTempo/tempoDock/internal/update",
 	"github.com/NordTempo/tempoDock/internal/version",
 	"github.com/coder/websocket",     // `dock exec`, `run`, `connect` and `server shell`

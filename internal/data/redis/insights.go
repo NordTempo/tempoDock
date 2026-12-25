@@ -15,6 +15,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/redis/resp"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Insights (ADR 0069, 0072): the monitor reads INFO, the slow log and
@@ -292,7 +293,7 @@ func statements(c *conn, in info, req apitypes.DataInsightsRequest) ([]apitypes.
 	if by == nil {
 		by = func(s apitypes.DataStatement) float64 { return s.TotalMs }
 	}
-	slices.SortFunc(out, func(a, b apitypes.DataStatement) int {
+	sorted.By(out, func(a, b apitypes.DataStatement) int {
 		return cmp.Or(cmp.Compare(by(b), by(a)), cmp.Compare(a.ID, b.ID))
 	})
 	tracked := int64(len(out))
@@ -361,7 +362,7 @@ func (e *Engine) sessions(c *conn, in info) ([]apitypes.DataSession, bool, error
 		rows = append(rows, row{s, idle})
 	}
 	rank := map[string]int{"idle_in_transaction": 0, "other": 1, "active": 2, "idle": 3}
-	slices.SortStableFunc(rows, func(a, b row) int {
+	sorted.StableBy(rows, func(a, b row) int {
 		return cmp.Or(cmp.Compare(rank[a.s.State], rank[b.s.State]), cmp.Compare(a.idle, b.idle))
 	})
 	if len(rows) > apitypes.DataInsightSessionsLimit {
@@ -462,7 +463,7 @@ func (e *Engine) prefixes(ctx context.Context, t data.Target, c data.Call, in in
 			out = append(out, *g)
 		}
 	}
-	slices.SortFunc(out, func(a, b apitypes.DataKeyPrefix) int {
+	sorted.By(out, func(a, b apitypes.DataKeyPrefix) int {
 		return cmp.Or(cmp.Compare(b.EstimatedBytes, a.EstimatedBytes), cmp.Compare(a.DB, b.DB), cmp.Compare(a.Prefix, b.Prefix))
 	})
 	if len(out) > prefixesLimit {
