@@ -22,6 +22,10 @@ type watcher struct {
 	s      *session
 	events <-chan apitypes.Event
 	cancel context.CancelFunc
+
+	// late: the deploys had already begun when the stream opened, so it may
+	// have missed their end.
+	late bool
 }
 
 // watch follows t's live events. Without a project (a server's drain) no
@@ -101,6 +105,9 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 		}
 	}
 
+	if w.late {
+		refetch()
+	}
 	tick := time.NewTicker(refetchEvery)
 	defer tick.Stop()
 	events := w.events

@@ -324,6 +324,7 @@ edit and apply with ` + "`dock apply`" + `.`,
 					return err
 				}
 				defer w.close()
+				w.late = true
 			}
 			if w != nil && len(res.Releases) > 0 {
 				rels, err := w.follow(cmd.Context(), res.Releases)

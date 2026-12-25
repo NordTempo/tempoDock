@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cli/output"
@@ -61,8 +62,14 @@ func TestTemplateCommands(t *testing.T) {
 		t.Fatalf("failed first deploy: exit %d\n%s", code, stderr)
 	}
 	t.Setenv(clientconfig.EnvToken, srv.tokens[apitypes.ScopeAdmin])
+	start := time.Now()
 	if code, _, stderr := exec(t, "template", "use", "umami", "--new-project", "-p", "stats", "-e", "production"); code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "dock diagnose") {
 		t.Fatalf("failed first deploy in a new project: exit %d\n%s", code, stderr)
+	}
+	// The deploy is over before the CLI watches it: it must look, not wait
+	// for an event that has gone by.
+	if took := time.Since(start); took >= refetchEvery {
+		t.Errorf("following a deploy that had ended took %s", took)
 	}
 }
 
