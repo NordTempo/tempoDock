@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -134,12 +135,16 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// start starts a daemon that ticks its statistics once, at its start. Later
+// ticks are the test's own (statsTick, outgoingTick, trafficTick): the
+// daemon's would race them for the state they share.
 func (h *harness) start() *Core {
 	h.t.Helper()
 	c, err := New(h.ctx, h.opts)
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	c.stats.untilNext = func(time.Time) time.Duration { return math.MaxInt64 }
 	if h.nodes != nil {
 		c.SetNodes(h.nodes)
 	}
