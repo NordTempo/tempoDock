@@ -1,7 +1,7 @@
 -- Error issues (ADR 0062, "One place for errors"). The statistics tick
 -- writes them in one transaction a minute; the errors page reads them in
--- a fixed number of queries: the issues, the org's counts for trends, and
--- the facets.
+-- a fixed number of queries: the issues, their counts for trends, and the
+-- facets.
 
 -- name: GetErrorIssueByFingerprint :one
 SELECT * FROM error_issues WHERE service_id = +? AND fingerprint = +?;
@@ -29,10 +29,12 @@ INSERT INTO error_counts (issue_id, hour, count) VALUES (?, ?, ?)
 ON CONFLICT (issue_id, hour) DO UPDATE SET count = count + excluded.count;
 
 -- name: ListBusyErrorIssues :many
--- Which of some issues had at least min_count errors in an hour since
--- from_hour, with their busiest such hour: the ones that may spike.
+-- Which of some issues (a JSON array of IDs) had at least min_count
+-- errors in an hour since from_hour, with their busiest such hour: the
+-- ones that may spike.
 SELECT issue_id, CAST(max(count) AS INTEGER) AS count FROM error_counts
-WHERE hour >= +sqlc.arg(from_hour) AND count >= +sqlc.arg(min_count) AND issue_id IN (sqlc.slice(ids))
+WHERE hour >= +sqlc.arg(from_hour) AND count >= +sqlc.arg(min_count)
+  AND issue_id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)))
 GROUP BY issue_id;
 
 -- name: GetErrorTarget :one
@@ -64,6 +66,23 @@ JOIN projects p ON p.id = i.project_id
 WHERE i.org_id = +sqlc.arg(org_id)
   AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND (CAST(sqlc.arg(state) AS INTEGER) = 0 OR (i.resolved_at IS NULL) = (CAST(sqlc.arg(state) AS INTEGER) = 1))
+  AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
+ORDER BY i.last_seen DESC
+LIMIT +sqlc.arg(max_rows);
+
+-- name: ListOrgOpenErrorIssues :many
+-- ListOrgErrorIssues for the open ones, through their own index: an org
+-- may have few among many resolved ones.
+SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by,
+       i.ignored_until, i.ignored_until_count, i.ignored_until_spike, i.project_id, i.environment_id, i.service_id,
+       p.name AS project, e.name AS environment, s.name AS service
+FROM error_issues i
+JOIN services s ON s.id = i.service_id
+JOIN environments e ON e.id = i.environment_id
+JOIN projects p ON p.id = i.project_id
+WHERE i.org_id = +sqlc.arg(org_id) AND i.resolved_at IS NULL
+  AND (CAST(sqlc.arg(environment) AS TEXT) = '' OR e.name = CAST(sqlc.arg(environment) AS TEXT))
   AND s.archived_at IS NULL AND e.archived_at IS NULL AND p.archived_at IS NULL
 ORDER BY i.last_seen DESC
 LIMIT +sqlc.arg(max_rows);
@@ -101,13 +120,11 @@ WHERE i.service_id = +sqlc.arg(service_id)
 ORDER BY i.last_seen DESC
 LIMIT +sqlc.arg(max_rows);
 
--- name: ListOrgErrorCounts :many
--- The hourly counts since an hour of an org's issues last seen since a
--- time: every trend the errors page shows, in one range.
-SELECT c.issue_id, c.hour, c.count
-FROM error_issues i
-JOIN error_counts c ON c.issue_id = i.id AND c.hour >= +sqlc.arg(since_hour)
-WHERE i.org_id = +sqlc.arg(org_id) AND i.last_seen >= +sqlc.arg(seen_since);
+-- name: ListErrorCounts :many
+-- The hourly counts since an hour of some issues (a JSON array of IDs):
+-- the trends a list shows.
+SELECT issue_id, hour, count FROM error_counts
+WHERE hour >= +sqlc.arg(since_hour) AND issue_id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)));
 
 -- name: ListErrorFacets :many
 -- An org's open issues per live service: how many, how many are new or

@@ -263,3 +263,91 @@ func TestServiceIssuesCapped(t *testing.T) {
 		t.Fatalf("%d issues, %v; want %d", n, err, maxServiceIssues)
 	}
 }
+
+// Marks says of every issue what List says, reading trends only for the
+// busy ones: its state, whether it changed and its spike.
+func TestMarksMatchList(t *testing.T) {
+	f := newFixture(t)
+	at := now()
+	hour := at.Truncate(time.Hour).Unix()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.st.DB.ExecContext(f.ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ago := func(h int) time.Time { return at.Add(-time.Duration(h) * time.Hour) }
+	for n := range 60 {
+		i, err := f.st.CreateErrorIssue(f.ctx, store.CreateErrorIssueParams{
+			OrgID: 1, ProjectID: 1, EnvironmentID: 1, ServiceID: f.web, Fingerprint: strconv.Itoa(n), Source: "logs",
+			Title: strconv.Itoa(n), Count: 1, FirstSeen: ago(12 + n%3*40), LastSeen: ago(n % 30),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch n % 5 {
+		case 1:
+			exec("UPDATE error_issues SET regressed_at = ? WHERE id = ?", ago(n%40), i.ID)
+		case 2:
+			exec("UPDATE error_issues SET resolved_at = ? WHERE id = ?", at, i.ID)
+		}
+		for h, count := range []int64{int64(n%4) * 30, int64(n%2) * 90, 2, 1} {
+			if err := f.st.AddErrorCount(f.ctx, store.AddErrorCountParams{IssueID: i.ID, Hour: hour - int64(h)*3600, Count: count}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	all := func(int64, int64) bool { return true }
+	seen := Seen{At: new(ago(5)), Since: ago(5), spiking: map[int64]bool{4: true, 10: true}, lastIssue: 50}
+	for name, q := range map[string]ListQuery{
+		"no since":       {},
+		"since a day":    {Since: ago(24)},
+		"since you look": {Since: seen.Since, Seen: seen},
+	} {
+		rows, err := f.st.ListOrgErrorIssues(f.ctx, store.ListOrgErrorIssuesParams{OrgID: 1, MaxRows: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			q.Rows = append(q.Rows, Row(r))
+		}
+		q.Org, q.Limit, q.Reads, q.Sees = 1, 55, all, all
+		type mark struct {
+			state   apitypes.ErrorState
+			changed bool
+			spike   apitypes.ErrorSpike
+		}
+		marks := func(issues []apitypes.ErrorIssue) (map[int64]mark, int) {
+			out, spikes := map[int64]mark{}, 0
+			for _, i := range issues {
+				m := mark{state: i.State, changed: i.Changed}
+				if i.Spike != nil {
+					m.spike = *i.Spike
+					spikes++
+				}
+				out[i.ID] = m
+			}
+			return out, spikes
+		}
+		list, err := f.s.List(f.ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.s.Marks(f.ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, spikes := marks(list.Issues)
+		if spikes == 0 || len(want) != 55 {
+			t.Fatalf("%s: %d issues with %d spikes, want 55 and some", name, len(want), spikes)
+		}
+		if have, _ := marks(got); !reflect.DeepEqual(have, want) {
+			t.Errorf("%s: marks %v, want the list's %v", name, have, want)
+		}
+		q.NoFacets = true
+		plain, err := f.s.List(f.ctx, q)
+		if err != nil || plain.Facets != nil || len(list.Facets) != 1 || !reflect.DeepEqual(plain.Issues, list.Issues) {
+			t.Errorf("%s: without facets the list has %v, %v; want its issues alone", name, plain.Facets, err)
+		}
+	}
+}

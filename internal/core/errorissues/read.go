@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +35,7 @@ const (
 )
 
 // Row is an issue as the list queries read it.
-type Row = store.ListOrgErrorIssuesRow
+type Row = store.ListOrgOpenErrorIssuesRow
 
 // ListQuery is what List lists: rows core picked for a reader and what
 // the reader may see.
@@ -47,6 +48,9 @@ type ListQuery struct {
 	// Environment is the environment the facets and releases cover, ""
 	// for all.
 	Environment string
+	// NoFacets leaves the facets out: they count every open issue of the
+	// org, whatever Rows holds.
+	NoFacets bool
 	// Project and Service narrow the releases too, "" for all.
 	Project, Service string
 	// Since, when set, marks the issues that changed since then and adds
@@ -62,27 +66,85 @@ type ListQuery struct {
 }
 
 // List returns q's issues with their trends: new first, then regressed,
-// then ongoing (and resolved), each by last seen; and the facets of
-// every live service with open issues in q's environment.
+// then ongoing (and resolved), each by last seen; and, unless NoFacets,
+// the facets of every live service with open issues in q's environment.
 func (s *Service) List(ctx context.Context, q ListQuery) (apitypes.ErrorList, error) {
-	rows := slices.DeleteFunc(q.Rows, func(r Row) bool { return !q.Reads(r.ProjectID, r.EnvironmentID) })
-	out := apitypes.ErrorList{Issues: make([]apitypes.ErrorIssue, 0, min(len(rows), q.Limit)), Facets: []apitypes.ErrorFacet{}}
-	if len(rows) > q.Limit {
-		rows, out.Truncated = rows[:q.Limit], true
-	}
-
 	t := now()
-	since := trendStart(t)
-	counts, err := s.d.Store.ListOrgErrorCounts(ctx, store.ListOrgErrorCountsParams{SinceHour: since, OrgID: q.Org, SeenSince: time.Unix(since, 0).UTC()})
+	rows, truncated := q.shown()
+	var recent []int64
+	for _, r := range rows {
+		if r.LastSeen.Unix() >= trendStart(t) {
+			recent = append(recent, r.ID)
+		}
+	}
+	issues, err := s.issues(ctx, q, rows, recent, t)
 	if err != nil {
 		return apitypes.ErrorList{}, err
 	}
-	trends := make(map[int64][]int64, len(rows))
-	for _, r := range rows {
-		trends[r.ID] = nil
+	out := apitypes.ErrorList{Issues: issues, Truncated: truncated}
+	slices.SortStableFunc(out.Issues, func(x, y apitypes.ErrorIssue) int {
+		return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), y.LastSeen.Compare(x.LastSeen))
+	})
+
+	if !q.NoFacets {
+		if out.Facets, err = s.facets(ctx, q, t); err != nil {
+			return apitypes.ErrorList{}, err
+		}
 	}
-	for _, n := range counts {
-		if tr, ok := trends[n.IssueID]; ok {
+	if !q.Since.IsZero() {
+		out.Since, out.SeenAt = new(q.Since.UTC()), q.Seen.At
+		if out.Releases, err = s.releasesLive(ctx, q, q.Since); err != nil {
+			return apitypes.ErrorList{}, err
+		}
+	}
+	return out, nil
+}
+
+// Marks returns the issues List holds, in no order, for what only needs
+// their State, Changed and Spike: Trend is empty but for the issues busy
+// enough to spike, so an org without one reads no trends.
+func (s *Service) Marks(ctx context.Context, q ListQuery) ([]apitypes.ErrorIssue, error) {
+	t := now()
+	rows, _ := q.shown()
+	var ongoing []int64
+	for _, r := range rows {
+		if state(r, t) == apitypes.ErrorOngoing && r.LastSeen.Unix() >= trendStart(t) {
+			ongoing = append(ongoing, r.ID)
+		}
+	}
+	_, lastHour := UsualWindow(t)
+	busy, err := s.d.Store.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: jsonIDs(ongoing), FromHour: lastHour, MinCount: spikeMin})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(busy))
+	for x, b := range busy {
+		ids[x] = b.IssueID
+	}
+	return s.issues(ctx, q, rows, ids, t)
+}
+
+// shown is q's rows its reader may read, at most Limit, and whether that
+// left some out.
+func (q ListQuery) shown() (rows []Row, truncated bool) {
+	rows = slices.DeleteFunc(q.Rows, func(r Row) bool { return !q.Reads(r.ProjectID, r.EnvironmentID) })
+	if len(rows) > q.Limit {
+		return rows[:q.Limit], true
+	}
+	return rows, false
+}
+
+// issues returns rows as issues, with the trends of the ones in trended.
+func (s *Service) issues(ctx context.Context, q ListQuery, rows []Row, trended []int64, t time.Time) ([]apitypes.ErrorIssue, error) {
+	trends := make(map[int64][]int64, len(trended))
+	if len(trended) > 0 {
+		since := trendStart(t)
+		counts, err := s.d.Store.ListErrorCounts(ctx, store.ListErrorCountsParams{SinceHour: since, Ids: jsonIDs(trended)})
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range counts {
+			tr := trends[n.IssueID]
 			if tr == nil {
 				tr = make([]int64, TrendHours)
 				trends[n.IssueID] = tr
@@ -92,41 +154,50 @@ func (s *Service) List(ctx context.Context, q ListQuery) (apitypes.ErrorList, er
 	}
 	week, err := s.weeks(ctx, rows, trends, t)
 	if err != nil {
-		return apitypes.ErrorList{}, err
+		return nil, err
 	}
-	for _, r := range rows {
-		i := toAPI(r, trends[r.ID], week[r.ID], t)
-		i.Changed = !q.Since.IsZero() && q.Seen.changed(r, i, q.Since)
-		out.Issues = append(out.Issues, i)
+	out := make([]apitypes.ErrorIssue, len(rows))
+	for x, r := range rows {
+		out[x] = toAPI(r, trends[r.ID], week[r.ID], t)
+		out[x].Changed = !q.Since.IsZero() && q.Seen.changed(r, out[x], q.Since)
 	}
-	slices.SortStableFunc(out.Issues, func(x, y apitypes.ErrorIssue) int {
-		return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), y.LastSeen.Compare(x.LastSeen))
-	})
+	return out, nil
+}
 
-	facets, err := s.d.Store.ListErrorFacets(ctx, store.ListErrorFacetsParams{
-		NewSince: t.Add(-NewFor), SinceHour: since, OrgID: q.Org, Environment: q.Environment,
+// facets counts the open issues of every live service in q's environment
+// that q's reader may read.
+func (s *Service) facets(ctx context.Context, q ListQuery, t time.Time) ([]apitypes.ErrorFacet, error) {
+	rows, err := s.d.Store.ListErrorFacets(ctx, store.ListErrorFacetsParams{
+		NewSince: t.Add(-NewFor), SinceHour: trendStart(t), OrgID: q.Org, Environment: q.Environment,
 	})
 	if err != nil {
-		return apitypes.ErrorList{}, err
+		return nil, err
 	}
-	for _, r := range facets {
+	out := []apitypes.ErrorFacet{}
+	for _, r := range rows {
 		if q.Reads(r.ProjectID, r.EnvironmentID) {
-			out.Facets = append(out.Facets, apitypes.ErrorFacet{
+			out = append(out, apitypes.ErrorFacet{
 				Project: r.Project, Environment: r.Environment, Service: r.Service,
 				Issues: int(r.Issues), New: int(r.NewIssues), Events: r.Events,
 			})
 		}
 	}
-	if !q.Since.IsZero() {
-		out.Since, out.SeenAt = new(q.Since.UTC()), q.Seen.At
-		if out.Releases, err = s.releasesLive(ctx, q, q.Since); err != nil {
-			return apitypes.ErrorList{}, err
-		}
-	}
-	slices.SortFunc(out.Facets, func(x, y apitypes.ErrorFacet) int {
+	slices.SortFunc(out, func(x, y apitypes.ErrorFacet) int {
 		return cmp.Or(cmp.Compare(x.Project, y.Project), cmp.Compare(x.Environment, y.Environment), cmp.Compare(x.Service, y.Service))
 	})
 	return out, nil
+}
+
+// jsonIDs is ids as the JSON array the queries over some issues take.
+func jsonIDs(ids []int64) string {
+	b := []byte{'['}
+	for x, id := range ids {
+		if x > 0 {
+			b = append(b, ',')
+		}
+		b = strconv.AppendInt(b, id, 10)
+	}
+	return string(append(b, ']'))
 }
 
 // weeks sums the errors in UsualWindow of the issues whose last hours

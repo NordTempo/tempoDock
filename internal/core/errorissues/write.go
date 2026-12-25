@@ -178,7 +178,7 @@ func busyIssues(ctx context.Context, q *store.Queries, ongoing map[int64]issueEv
 		return nil
 	}
 	from, before := UsualWindow(now)
-	busy, err := q.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: slices.Collect(maps.Keys(ongoing)), FromHour: before, MinCount: spikeMin})
+	busy, err := q.ListBusyErrorIssues(ctx, store.ListBusyErrorIssuesParams{Ids: jsonIDs(slices.Collect(maps.Keys(ongoing))), FromHour: before, MinCount: spikeMin})
 	if err != nil || len(busy) == 0 {
 		return err
 	}

@@ -111,6 +111,21 @@ func BenchmarkListErrors(b *testing.B) {
 	benchListErrors(b, c)
 }
 
+// BenchmarkErrorChanges is the sidebar's count for BenchmarkListErrors'
+// org, which every open page asks for: the issues alone.
+func BenchmarkErrorChanges(b *testing.B) {
+	c, ids := errorBench(b)
+	ctx := context.Background()
+	sinkBench(c, ids, 4, time.Now())
+	c.errorsTick(ctx, time.Now())
+	b.ReportAllocs()
+	for b.Loop() {
+		if got, err := c.ErrorChanges(ctx, testSystem); err != nil || got.Changes != 200 {
+			b.Fatalf("changes = %+v, %v; want 200", got, err)
+		}
+	}
+}
+
 // BenchmarkListErrorsSpiking is BenchmarkListErrors with a week of hourly
 // counts behind every issue and all 200 spiking: the most usual rates
 // the list sums.

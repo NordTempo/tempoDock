@@ -60,6 +60,9 @@ issues are resolved until their ignore ends (see dock errors ignore):
 			if t.Environment != "" {
 				q.Set("environment", t.Environment)
 			}
+			if !g.io.JSON {
+				q.Set("facets", "false")
+			}
 			list, err := get[apitypes.ErrorList](cmd.Context(), s, apiPrefix+"/errors?"+q.Encode())
 			if err != nil {
 				return err

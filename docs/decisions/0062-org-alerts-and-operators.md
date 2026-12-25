@@ -315,9 +315,10 @@ How it works:
 - **Reading.** `GET /errors` takes project, environment, service, state
   (open, resolved, all) and limit (200, at most 500): the most recently
   seen issues of the filter in one indexed query, ordered new, regressed,
-  ongoing, each by last seen, their trends from one range query over the
-  org's counts, and facets (open issues, new or regressed ones and the
-  last 24 hours' errors per service) for the environment filter only.
+  ongoing, each by last seen, their trends from one query over their
+  own counts, and facets (open issues, new or regressed ones and the
+  last 24 hours' errors per service) for the environment filter only;
+  `facets=false` leaves them out.
   `GET /errors/{id}` adds the sample. A release's `new_errors` counts the
   issues first seen in it. `dock errors` and the MCP tool `list_errors`
   read the same.

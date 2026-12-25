@@ -14,9 +14,8 @@ import (
 
 // The errors page and a service's Errors view (ADR 0062): an org's error
 // issues, read in a fixed number of queries however many services it
-// has: the issues, the org's hourly counts for their trends, and the
-// facets. Issues of archived services, environments and projects are
-// hidden.
+// has: the issues, their hourly counts for the trends, and the facets.
+// Issues of archived services, environments and projects are hidden.
 
 const (
 	defaultErrorList = 200
@@ -38,25 +37,36 @@ type ErrorFilter struct {
 	// actor's seen time, or 24 hours ago without one.
 	Since     time.Time
 	SinceSeen bool
+	// NoFacets leaves the facets out, for a caller that doesn't show
+	// them: they count every open issue of the org, whatever f picks.
+	NoFacets bool
 }
 
 var errorStates = map[string]int64{"": 1, "open": 1, "resolved": 2, "all": 0}
 
 // ListErrors returns the issues of the actor's org that match f, new
 // first, then regressed, then ongoing (and resolved), each by last seen;
-// and the facets of every live service with open issues in f's
-// environment, whatever project and service f names. The list holds the
-// most recently seen issues of the filter, at most f.Limit of them
-// (Truncated says there were more). A token limited to a project or an
-// environment sees only issues there.
+// and, unless f.NoFacets, the facets of every live service with open
+// issues in f's environment, whatever project and service f names. The
+// list holds the most recently seen issues of the filter, at most f.Limit
+// of them (Truncated says there were more). A token limited to a project
+// or an environment sees only issues there.
 func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes.ErrorList, error) {
+	q, err := c.errorQuery(ctx, a, f)
+	if err != nil {
+		return apitypes.ErrorList{}, err
+	}
+	return c.errorIssues.List(ctx, q)
+}
+
+func (c *Core) errorQuery(ctx context.Context, a Actor, f ErrorFilter) (errorissues.ListQuery, error) {
 	const action = "reading errors"
 	if err := a.require(apitypes.ScopeRead, action); err != nil {
-		return apitypes.ErrorList{}, err
+		return errorissues.ListQuery{}, err
 	}
 	state, ok := errorStates[f.State]
 	if !ok {
-		return apitypes.ErrorList{}, invalid("state %q: pass open, resolved or all", f.State)
+		return errorissues.ListQuery{}, invalid("state %q: pass open, resolved or all", f.State)
 	}
 	limit := f.Limit
 	if limit <= 0 {
@@ -67,30 +77,30 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 	if f.SinceSeen {
 		var err error
 		if seen, err = c.errorIssues.Seen(ctx, a.UserID, a.OrgID); err != nil {
-			return apitypes.ErrorList{}, err
+			return errorissues.ListQuery{}, err
 		}
 		f.Since = seen.Since
 	}
 	rows, err := c.errorIssueRows(ctx, a, f, state, int64(limit+1))
 	if err != nil {
-		return apitypes.ErrorList{}, err
+		return errorissues.ListQuery{}, err
 	}
 	// Errors are logs: logs.read where each one is (ADR 0080).
 	kinds, err := c.envKinds(ctx, a)
 	if err != nil {
-		return apitypes.ErrorList{}, err
+		return errorissues.ListQuery{}, err
 	}
 	env := f.Environment
 	if a.EnvironmentID != 0 {
 		env = a.EnvironmentName
 	}
-	return c.errorIssues.List(ctx, errorissues.ListQuery{
-		Org: a.OrgID, Rows: rows, Limit: limit, Project: f.Project, Environment: env, Service: f.Service, Since: f.Since, Seen: seen,
+	return errorissues.ListQuery{
+		Org: a.OrgID, Rows: rows, Limit: limit, NoFacets: f.NoFacets, Project: f.Project, Environment: env, Service: f.Service, Since: f.Since, Seen: seen,
 		Reads: func(project, env int64) bool {
 			return a.canSee(a.OrgID, project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
 		},
 		Sees: func(project, env int64) bool { return a.canSee(a.OrgID, project, env) },
-	})
+	}, nil
 }
 
 func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state, maxRows int64) ([]errorissues.Row, error) {
@@ -122,7 +132,11 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 		rows, err := c.store.ListProjectErrorIssues(ctx, store.ListProjectErrorIssuesParams{ProjectID: id, Environment: env, State: state, MaxRows: maxRows})
 		return convertRows(rows, func(r store.ListProjectErrorIssuesRow) errorissues.Row { return errorissues.Row(r) }), err
 	}
-	return c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, MaxRows: maxRows})
+	if state == errorStates["open"] {
+		return c.store.ListOrgOpenErrorIssues(ctx, store.ListOrgOpenErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, MaxRows: maxRows})
+	}
+	rows, err := c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, MaxRows: maxRows})
+	return convertRows(rows, func(r store.ListOrgErrorIssuesRow) errorissues.Row { return errorissues.Row(r) }), err
 }
 
 func convertRows[T, U any](rows []T, conv func(T) U) []U {
@@ -296,12 +310,16 @@ func (c *Core) changeError(ctx context.Context, a Actor, id int64, action string
 // since then: since 24 hours ago for a person who never looked and a
 // token of no one.
 func (c *Core) ErrorChanges(ctx context.Context, a Actor) (apitypes.ErrorChanges, error) {
-	list, err := c.ListErrors(ctx, a, ErrorFilter{SinceSeen: true})
+	q, err := c.errorQuery(ctx, a, ErrorFilter{SinceSeen: true})
 	if err != nil {
 		return apitypes.ErrorChanges{}, err
 	}
-	out := apitypes.ErrorChanges{SeenAt: list.SeenAt, Since: *list.Since}
-	for _, i := range list.Issues {
+	issues, err := c.errorIssues.Marks(ctx, q)
+	if err != nil {
+		return apitypes.ErrorChanges{}, err
+	}
+	out := apitypes.ErrorChanges{SeenAt: q.Seen.At, Since: q.Since.UTC()}
+	for _, i := range issues {
 		if i.Changed {
 			out.Changes++
 		}
@@ -319,12 +337,16 @@ func (c *Core) MarkErrorsSeen(ctx context.Context, a Actor) (apitypes.ErrorChang
 		return apitypes.ErrorChanges{}, invalid("only a person in an organization has a seen time for its errors")
 	}
 	t := now().UTC()
-	list, err := c.ListErrors(ctx, a, ErrorFilter{})
+	q, err := c.errorQuery(ctx, a, ErrorFilter{})
+	if err != nil {
+		return apitypes.ErrorChanges{}, err
+	}
+	issues, err := c.errorIssues.Marks(ctx, q)
 	if err != nil {
 		return apitypes.ErrorChanges{}, err
 	}
 	spiking := []int64{}
-	for _, i := range list.Issues {
+	for _, i := range issues {
 		if i.Spike != nil {
 			spiking = append(spiking, i.ID)
 		}

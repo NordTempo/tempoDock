@@ -41,6 +41,7 @@ export const errorKeys = {
     ["errors", "site", project, site, group] as const,
 };
 
+/** A list of issues; its facets come only with `since`, for the org's picker. */
 export const errorsQuery = (f: ErrorFilter) =>
   queryOptions({
     queryKey: errorKeys.list(f),
@@ -54,6 +55,7 @@ export const errorsQuery = (f: ErrorFilter) =>
               service: f.service,
               state: f.all ? "all" : "open",
               since: f.since,
+              facets: !!f.since,
             },
           },
         }),
