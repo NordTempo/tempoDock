@@ -22,7 +22,9 @@ var deleteSets = []string{
 // keep the project's and environment's IDs and name their target in
 // words. Neither is service_stats, keyed by service ID without an index
 // that leads with it: its rows age out with the stats' retention, and no
-// new service gets the ID (migration 0103).
+// new service gets the ID (migration 0103). Nor are the tables of
+// serviceCounts, too large for one transaction: PurgeServiceCounts empties
+// them after it.
 //
 // A new table holding a project's, environment's, service's, release's
 // or site's ID gets a statement here; TestProjectDeletesCoverForeignKeys
@@ -86,13 +88,6 @@ var projectDeletes = []rowDelete{
 	{"uptime_checks", `service_id IN {services}`, ``},
 	{"status_sources", `service_id IN {services}`, ``},
 	{"metric_dashboards", `service_id IN {services}`, ``},
-	{"traffic_stats", `service_id IN {services}`, ``},
-	{"traffic_paths", `service_id IN {services}`, ``},
-	{"traffic_bots", `service_id IN {services}`, ``},
-	{"outgoing_stats", `service_id IN {services}`, ``},
-	{"outgoing_answers", `service_id IN {services}`, ``},
-	{"outgoing_paths", `service_id IN {services}`, ``},
-	{"outgoing_traced", `service_id IN {services}`, ``},
 	{"variables", `environment_id IN {envs}`, ``},
 	{"site_funnels", `site_id IN {sites}`, ``},
 	{"site_goals", `site_id IN {sites}`, ``},
@@ -137,7 +132,8 @@ func deleteStatements(envs string, whole bool) (unlinks, stmts []string) {
 
 // DeleteProject deletes a project and every row that belongs to it
 // (projectDeletes) in one transaction, after check, which runs in it
-// first and stops the delete with an error. The statements run
+// first and stops the delete with an error. Call PurgeServiceCounts after
+// it, for its services' traffic. The statements run
 // unprepared, outside the statement cache: a delete is rare, and caching
 // its fifty statements would keep them for the daemon's life. What
 // another project keeps of it (deleteUnlinks) is unlinked.
@@ -149,7 +145,8 @@ func (s *Store) DeleteProject(ctx context.Context, projectID int64, check func(q
 // DeleteEnvironments deletes environments of one project and every row
 // that belongs to them, as DeleteProject does for a whole project; the
 // project's own rows stay, and its other environments' rows that point
-// at the deleted ones are unlinked (deleteUnlinks).
+// at the deleted ones are unlinked (deleteUnlinks). Call
+// PurgeServiceCounts after it too.
 func (s *Store) DeleteEnvironments(ctx context.Context, envIDs []int64, check func(q *Queries) error) error {
 	ids, err := json.Marshal(envIDs)
 	if err != nil {

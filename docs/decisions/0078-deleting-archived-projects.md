@@ -43,10 +43,12 @@ There was no way to get either back.
     Dock made were already marked for removal by the archive), git
     connections, backup and snapshot records, jobs and runs, alerts,
     access requests, data panel settings, previews, sites, uptime checks,
-    traffic numbers, and the tokens limited to it (without it they could
-    do nothing; dropping the limit would widen them to the whole org).
-    Log archives on servers go at the hourly retention pass, which
-    removes those of services that no longer exist
+    and the tokens limited to it (without it they could do nothing;
+    dropping the limit would widen them to the whole org). Its services'
+    traffic numbers can be millions of rows, so they go right after it in
+    small batches (`store.PurgeServiceCounts`); the hourly retention pass
+    finishes what a restart cut short. Log archives on servers go at that
+    pass, which removes those of services that no longer exist
     ([0046](0046-log-history-and-drains.md)). Its images leave the
     registry and the servers with the next prune, as after an archive.
   - **What stays:** the audit log: its events keep the project's ID, and

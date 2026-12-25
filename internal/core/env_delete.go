@@ -341,6 +341,7 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		return nil, err
 	}
 	c.forgetDeleted(d)
+	c.purgeServiceCounts()
 	return paths, nil
 }
 
