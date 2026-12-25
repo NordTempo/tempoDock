@@ -225,13 +225,12 @@ type Containers interface {
 	// A stream that fails partway says so in its last value (LogLine.Err).
 	Logs(ctx context.Context, id string, opts LogOptions) (<-chan LogLine, error)
 	// ArchiveLogs copies a managed container's whole log into its
-	// release's archive in this server's data dir (ADR 0046), as a new
-	// gzip member of logs/<service>/<release>.jsonl.gz, then applies
-	// limits to that service's archives (oldest files first). Core calls
-	// it between Stop and Remove, so the archive holds everything the
-	// container wrote. The service and release come from the container's
-	// labels and are returned with the bytes written, and with an error
-	// once they are known.
+	// release's archive in this server's data dir (ADR 0046), appended to
+	// logs/<service>/<release>.jsonl.gz, then applies limits to that
+	// service's archives (oldest files first). Core calls it between Stop
+	// and Remove, so the archive holds everything the container wrote. The
+	// service and release come from the container's labels and are returned
+	// with the bytes written, and with an error once they are known.
 	ArchiveLogs(ctx context.Context, id string, limits LogLimits) (LogArchive, error)
 	// ArchivedLogs streams a release's archived lines, oldest first; the
 	// channel closes after the last one or when ctx ends. A release

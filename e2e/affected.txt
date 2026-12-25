@@ -57,6 +57,7 @@ internal/core/sso*                  sso/keycloak
 internal/core/alerts*               features/alerts
 internal/core/drains*.go            features/logs
 internal/core/logdrains/*           features/logs
+internal/node/logarchive/*          features/logs
 internal/core/traces*.go            release/traces
 internal/core/status*               release/status
 internal/core/scans*                release/vulns

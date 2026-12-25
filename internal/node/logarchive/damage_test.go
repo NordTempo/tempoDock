@@ -182,19 +182,20 @@ func TestReadDiskError(t *testing.T) {
 	}
 }
 
-// A damaged archive reads up to the damage, without an error, whole and
-// with a long tail: garbage after the last member, a corrupt first
-// header, an empty file. (A member cut short is TestReadDamagedEnd.)
+// A damaged archive reads without an error, whole and with a long tail,
+// and loses only the damaged member: garbage after the last member, a
+// corrupt first header, an empty file. (A member cut short is
+// TestReadDamagedEnd.)
 func TestReadDamage(t *testing.T) {
 	all := []string{"line 0", "line 1", "line 2", "line 3"}
 	for _, tc := range []struct {
 		name   string
 		damage func(b []byte) []byte
-		want   int
+		want   []string
 	}{
-		{"garbage appended", func(b []byte) []byte { return append(b, "not gzip at all"...) }, 4},
-		{"bad first header", func(b []byte) []byte { b[0] = 0; return b }, 0},
-		{"empty", func([]byte) []byte { return nil }, 0},
+		{"garbage appended", func(b []byte) []byte { return append(b, "not gzip at all"...) }, all},
+		{"bad first header", func(b []byte) []byte { b[0] = 0; return b }, all[2:]},
+		{"empty", func([]byte) []byte { return nil }, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -208,10 +209,10 @@ func TestReadDamage(t *testing.T) {
 			if err := os.WriteFile(p, tc.damage(b), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2"}); !slices.Equal(got, all[:tc.want]) {
+			if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2"}); !slices.Equal(got, tc.want) {
 				t.Fatalf("read %v", got)
 			}
-			if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2", Tail: 1000}); !slices.Equal(got, all[:tc.want]) {
+			if got := read(t, root, node.LogArchiveQuery{Service: "1", Release: "2", Tail: 1000}); !slices.Equal(got, tc.want) {
 				t.Fatalf("tail 1000 read %v", got)
 			}
 		})

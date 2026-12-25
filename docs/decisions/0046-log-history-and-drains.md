@@ -25,7 +25,7 @@ can't use it.
 | Topic | Decision |
 |---|---|
 | What is kept | When dock removes a release's container (replaced, failed, drift, archive), after it stopped, its whole Docker log is copied into the release's archive on the same server |
-| Storage | `<data dir>/logs/<service id>/<release id>.jsonl.gz`: gzip'd JSON lines (`{"t","s","x"}`: time, stream, text). A release that had several containers (a stateful restart) appends a gzip member per container; gzip readers read them as one stream |
+| Storage | `<data dir>/logs/<service id>/<release id>.jsonl.gz`: gzip'd JSON lines (`{"t","s","x"}`: time, stream, text). A gzip member holds about 1 MB of lines and is followed by its mark, an empty member whose extra field gives that member's length and latest time, with a checksum, so a reader steps back from the end to the members it needs. A release that had several containers (a stateful restart) appends each one's members. Any gzip reader, older daemons included, reads the file as one stream |
 | Limits | `[logs] keep_mb_per_service` (64, compressed), `keep_mb_per_server` (2048, every service's together) and `keep_days` (30), from the control plane's config, passed with each call. Applied after each archive (oldest release files first) and on the hourly retention pass, which also removes the archives of services that no longer exist |
 | A full disk | Nothing is archived while the data dir's filesystem has less than 1 GB or 5% free; the container is removed anyway. A disk that fills during an archive leaves the release's earlier archive as it was and no temporary file |
 | Runtime interface | `ArchiveLogs(id, LogArchive)`, `ArchivedLogs(LogArchiveQuery)` and `PruneLogs(LogPrune)`, over the node link as `archive-logs`, `archived-logs` and `prune-logs` (protocol 14). An older node answers with an error: the release's last lines are saved on the control plane as before |
@@ -51,8 +51,9 @@ Archiving is best effort: a failure is logged as a release event and
 removal goes on, as a stuck archive must never keep an old release
 running. Reading never needs the control plane's disk: the archive is
 read where it was written, through the node link for a remote server,
-and streamed line by line. A `tail` keeps only the last N lines in a
-ring while it reads, so memory is bounded by the request.
+and streamed line by line. A `tail` opens the last members only, and
+keeps only the last N lines in a ring while it reads, so memory is
+bounded by the request; `since` skips the members that ended before it.
 
 The service's limits are applied right after each archive, so a service
 that deploys often keeps the newest 64 MB of its history. Age is applied
@@ -69,6 +70,9 @@ nothing and says so (a release event, "the disk is nearly full"), and
 core removes the container anyway. A disk that fills while a member is
 written fails that write: the temporary file goes and the release's
 earlier archive is left as it was. Serving never waits on any of it.
+A daemon killed while it appends keeps the lines it had appended, and
+archives the container's whole log again once it is back, so those lines
+appear twice.
 
 The 200-line copy on the control plane (`saveContainerLogs`) stays as a
 fallback for nodes without protocol 14 and for releases from before

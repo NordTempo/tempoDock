@@ -445,9 +445,9 @@
       "allocs_op": 64
     },
     "node/logarchive.BenchmarkArchivedLogsTail": {
-      "ns_op": 7327437,
-      "bytes_op": 217876,
-      "allocs_op": 712
+      "ns_op": 910304.1,
+      "bytes_op": 216103,
+      "allocs_op": 379
     },
     "node/stats.BenchmarkContainerStats50/io=files": {
       "ns_op": 1306520,

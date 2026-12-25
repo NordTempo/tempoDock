@@ -4,10 +4,15 @@
 // in bytes and age.
 //
 // Each line is {"t","s","x"}: time (RFC 3339), stream (stdout, stderr)
-// and text. A release that had several containers gets one gzip member
-// per container appended to its file; gzip readers read them as one
-// stream. Writing and reading both stream: memory is bounded by a line,
-// or by the tail a reader asked for.
+// and text. The file is a series of gzip members of about 1 MB of lines
+// each, every one followed by its mark: an empty member whose extra field
+// holds that member's length, the time of its latest line (Unix ms) and a
+// CRC-32 of the two. Read steps back from mark to mark, so it opens only
+// the members it needs. gzip readers read the file as one stream, marks
+// and all, and what no mark leads to (a file from before marks, one cut
+// short) Read reads that way too. A release that had several containers
+// has each one's members appended to its file. Writing and reading both
+// stream: memory is bounded by a line, or by the tail a reader asked for.
 //
 // The docker runtime writes and reads archives (docker.Runtime's
 // ArchiveLogs, ArchivedLogs and PruneLogs); nothing here talks to Docker.
@@ -26,6 +31,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +53,8 @@ const (
 	maxText = 64 << 10
 
 	maxLine = 1 << 20
+
+	memberText = 1 << 20
 
 	minFreeBytes   = 1 << 30
 	minFreePercent = 5
@@ -88,13 +96,13 @@ func path(root, service, release string) (string, error) {
 	return filepath.Join(root, service, release+ext), nil
 }
 
-// Write appends one gzip member to the release's archive under root, with
-// the lines fill adds, then applies limits to the service's archives. The
-// member is written to a temporary file first and renamed into place (or
-// appended to the release's file), so a reader never sees half of one
-// unless the process dies while appending. It returns the compressed
-// bytes added. On a nearly full disk nothing is written (ErrLowDisk);
-// a write that fails partway (a disk filling meanwhile) leaves nothing.
+// Write appends the lines fill adds to the release's archive under root,
+// then applies limits to the service's archives. They are written to a
+// temporary file first and renamed into place (or appended to the
+// release's file), so a reader never sees half of them unless the process
+// dies while appending. It returns the compressed bytes added. On a nearly
+// full disk nothing is written (ErrLowDisk); a write that fails partway (a
+// disk filling meanwhile) leaves nothing.
 func Write(root, service, release string, limits node.LogLimits, fill func(add func(node.LogLine) error) error) (int64, error) {
 	target, err := path(root, service, release)
 	if err != nil {
@@ -119,19 +127,14 @@ func Write(root, service, release string, limits node.LogLimits, fill func(add f
 		_ = os.Remove(tmp.Name())
 	}()
 	bw := bufio.NewWriterSize(tmp, 64<<10)
-	gz, err := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+	mw, err := newMemberWriter(bw)
 	if err != nil {
 		return 0, err
 	}
-	enc := json.NewEncoder(gz)
-	enc.SetEscapeHTML(false)
-	err = fill(func(l node.LogLine) error {
-		return enc.Encode(record{T: l.Time, S: l.Stream, X: truncate(l.Text, maxText)})
-	})
-	if err != nil {
+	if err := fill(mw.add); err != nil {
 		return 0, err
 	}
-	if err := gz.Close(); err != nil {
+	if err := mw.close(); err != nil {
 		return 0, err
 	}
 	if err := bw.Flush(); err != nil {
@@ -379,9 +382,9 @@ const lineBuffer = 256
 // Read streams the lines of a release's archive under root, oldest first:
 // those at or after q.Since, and of them the last q.Tail (all for 0). A
 // tail keeps only that many lines in memory while it reads. The channel
-// closes after the last line, on a damaged end of the file (the lines
-// before it are sent), or when ctx ends. A file the disk fails to read ends
-// with LogLine.Err. No archive is node.ErrNotFound.
+// closes after the last line or when ctx ends. A damaged member is read up
+// to the damage, and the members after it whole. A file the disk fails to
+// read ends with LogLine.Err. No archive is node.ErrNotFound.
 func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node.LogLine, error) {
 	p, err := path(root, q.Service, q.Release)
 	if err != nil {
@@ -392,6 +395,11 @@ func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node
 		return nil, fmt.Errorf("logs of release %s: %w", q.Release, node.ErrNotFound)
 	}
 	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
 		return nil, err
 	}
 	ch := make(chan node.LogLine, lineBuffer)
@@ -406,66 +414,104 @@ func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node
 				return false
 			}
 		}
-		if err := readArchive(ctx, f, q, emit); err != nil {
+		if err := readArchive(ctx, f, info.Size(), q, emit); err != nil {
 			emit(node.LogLine{Err: err})
 		}
 	}()
 	return ch, nil
 }
 
-func readArchive(ctx context.Context, f *os.File, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
-	if q.Tail <= maxRing {
-		return scan(f, q, emit)
+func readArchive(ctx context.Context, f io.ReaderAt, size int64, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
+	var r lineReader
+	if q.Tail > 0 && q.Tail <= maxRing {
+		return r.shortTail(f, size, q, emit)
 	}
-	all := node.LogArchiveQuery{Since: q.Since}
-	skip := -q.Tail
-	if err := scan(f, all, func(node.LogLine) bool { skip++; return ctx.Err() == nil }); err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	return scan(f, all, func(l node.LogLine) bool {
-		if skip > 0 {
-			skip--
-			return true
+	var newestFirst []member
+	lines := 0
+	for m := range membersBack(f, size, q.Since) {
+		newestFirst = append(newestFirst, m)
+		if q.Tail == 0 {
+			continue
 		}
-		return emit(l)
-	})
+		if err := r.scan(f, m, q.Since, func([]byte) bool { lines++; return ctx.Err() == nil }); err != nil {
+			return err
+		}
+		if lines >= q.Tail {
+			break
+		}
+	}
+	skip := lines - q.Tail
+	open := true
+	for _, m := range slices.Backward(newestFirst) {
+		err := r.scan(f, m, q.Since, func(raw []byte) bool {
+			if skip > 0 {
+				skip--
+				return ctx.Err() == nil
+			}
+			if l, ok := decode(raw); ok {
+				open = emit(l)
+			}
+			return open
+		})
+		if err != nil || !open {
+			return err
+		}
+	}
+	return nil
 }
 
 const maxRing = 4096
 
-func scan(r io.Reader, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
-	gz, err := gzip.NewReader(bufio.NewReaderSize(r, 64<<10))
-	if err != nil {
+func (r *lineReader) shortTail(f io.ReaderAt, size int64, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
+	var newestFirst []*ring
+	var err error
+	left := q.Tail
+	for m := range membersBack(f, size, q.Since) {
+		lines := &ring{n: left}
+		err = r.scan(f, m, q.Since, lines.add)
+		newestFirst = append(newestFirst, lines)
+		if left -= len(lines.slots); err != nil || left == 0 {
+			break
+		}
+	}
+	for _, lines := range slices.Backward(newestFirst) {
+		for raw := range lines.all() {
+			if l, ok := decode(raw); ok && !emit(l) {
+				return nil
+			}
+		}
+	}
+	return err
+}
+
+type lineReader struct {
+	br  *bufio.Reader
+	gz  gzip.Reader
+	buf []byte
+}
+
+func (r *lineReader) scan(f io.ReaderAt, m member, since time.Time, line func(raw []byte) bool) error {
+	section := io.NewSectionReader(f, m.off, m.size)
+	if r.br == nil {
+		r.br = bufio.NewReaderSize(section, 64<<10)
+		r.buf = make([]byte, 0, 64<<10)
+	} else {
+		r.br.Reset(section)
+	}
+	if err := r.gz.Reset(r.br); err != nil {
 		return diskErr(err)
 	}
-	sc := bufio.NewScanner(gz)
-	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
+	sc := bufio.NewScanner(&r.gz)
+	sc.Buffer(r.buf, maxLine)
 	sc.Split(wholeLines)
-	var tail ring
-	if q.Tail > 0 {
-		tail.slots = make([][]byte, 0, min(q.Tail, maxRing))
-		tail.n = q.Tail
-	}
 	for sc.Scan() {
 		raw := sc.Bytes()
-		if !q.Since.IsZero() {
-			if t, ok := lineTime(raw); ok && t.Before(q.Since) {
+		if !since.IsZero() {
+			if t, ok := lineTime(raw); ok && t.Before(since) {
 				continue
 			}
 		}
-		if q.Tail > 0 {
-			tail.add(raw)
-			continue
-		}
-		if l, ok := decode(raw); ok && !emit(l) {
-			return nil
-		}
-	}
-	for raw := range tail.all() {
-		if l, ok := decode(raw); ok && !emit(l) {
+		if !line(raw) {
 			return nil
 		}
 	}
@@ -495,13 +541,14 @@ type ring struct {
 	next  int
 }
 
-func (r *ring) add(line []byte) {
+func (r *ring) add(line []byte) bool {
 	if len(r.slots) < r.n {
 		r.slots = append(r.slots, append([]byte(nil), line...))
-		return
+		return true
 	}
 	r.slots[r.next] = append(r.slots[r.next][:0], line...)
 	r.next = (r.next + 1) % r.n
+	return true
 }
 
 func (r *ring) all() func(yield func([]byte) bool) {
