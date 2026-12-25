@@ -82,8 +82,8 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 
 	var dst envScope
 	var left clonedLeft
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err := c.createEnv(ctx, q, p, newEnv{name: req.Name, kind: kind, server: req.Server})
+	err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) error {
+		e, err := c.createEnv(ctx, q, week, p, newEnv{name: req.Name, kind: kind, server: req.Server})
 		if err != nil {
 			return err
 		}

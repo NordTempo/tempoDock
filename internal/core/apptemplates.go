@@ -183,9 +183,9 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		out.Services = append(out.Services, s.Name)
 		deps[s.Name] = s.DependsOn
 	}
-	plan := func(q *store.Queries) (*liveEnv, envPlan, error) {
+	plan := func(q *store.Queries, week *weekMemory) (*liveEnv, envPlan, error) {
 		if envs != nil {
-			p, made, err := c.createProjectIn(ctx, q, a, ref.Project, envs)
+			p, made, err := c.createProjectIn(ctx, q, week, a, ref.Project, envs)
 			if err != nil {
 				return nil, envPlan{}, err
 			}
@@ -237,9 +237,9 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	if req.Plan {
 		var ep envPlan
 		if envs == nil {
-			_, ep, err = plan(c.store.Queries)
-		} else if err = c.store.Tx(ctx, func(q *store.Queries) (err error) {
-			if _, ep, err = plan(q); err != nil {
+			_, ep, err = plan(c.store.Queries, nil)
+		} else if err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) (err error) {
+			if _, ep, err = plan(q, week); err != nil {
 				return err
 			}
 			return errDryRun
@@ -264,9 +264,9 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	}
 
 	var created []store.Service
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
+	err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) error {
 		created = nil
-		le, ep, err := plan(q)
+		le, ep, err := plan(q, week)
 		if err != nil {
 			return err
 		}

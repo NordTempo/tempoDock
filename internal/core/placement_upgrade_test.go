@@ -299,6 +299,10 @@ func checkUpgrade(t *testing.T, path string, w before) (kept int64) {
 		nodes.setOffline(int64(i)+2, !s.online)
 	}
 	c := &Core{store: st, localID: 1, rt: fake.New(), nodes: nodes}
+	week, err := c.week.read(t.Context(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, p := range w.projects {
 		project, err := st.GetProject(t.Context(), int64(i)+1)
 		if err != nil {
@@ -306,7 +310,7 @@ func checkUpgrade(t *testing.T, path string, w before) (kept int64) {
 		}
 		for _, name := range upgradeNames {
 			kind := w.kindOf(p.org, name)
-			got, err := c.placeEnvironment(t.Context(), st.Queries, project, newEnv{name: name, kind: kind, preview: name == previewsName})
+			got, err := c.placeEnvironment(t.Context(), st.Queries, week, project, newEnv{name: name, kind: kind, preview: name == previewsName})
 			want, allowed := w.place(p, name)
 			own, placed := p.placements[kind]
 			placed = placed && w.mayUse(p.org, own.server)

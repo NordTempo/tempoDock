@@ -3,9 +3,11 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"regexp"
@@ -136,7 +138,7 @@ func (c *Core) mayChooseServer(a Actor, server string) error {
 	return a.requirePlatform(ServersManage, "choosing an environment's server")
 }
 
-// serverLoads returns every server, not yet weighed (weighServers).
+// serverLoads returns every server, not yet weighed (weekMemory.weigh).
 func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad, error) {
 	rows, err := q.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
 	if err != nil {
@@ -149,14 +151,52 @@ func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad,
 	return out, nil
 }
 
-// weighServers fills in the memory each of loads uses, and returns what
-// each service needs: the most it used in the past week, or its limit
-// until it is a week old. A server uses the most it did in that week had
-// the services on it now been there all along, and the ones that left it
-// not, plus what its new services haven't shown yet.
-func weighServers(ctx context.Context, q *store.Queries, loads []serverLoad, defaultMB int64) (map[int64]int64, error) {
-	week := now().Add(-statsKeep10m * time.Second)
-	since := week.Unix()
+// weekMemory is what servers and services used in the past week, by id:
+// the slow part of weighing servers, read before the transaction that
+// places by it (placeTx).
+type weekMemory struct {
+	// servers has the most each server used, had the services on it now
+	// been there all along, and the ones that left it not.
+	servers map[int64]int64
+	// services has the most each service used.
+	services map[int64]int64
+}
+
+// weekReader reads the week for one caller at a time: it is every
+// service's points, and several reads at once would take every connection
+// and as many times the memory.
+type weekReader struct {
+	mu    sync.Mutex
+	began time.Time
+	last  *weekMemory
+}
+
+// read returns the week as it is at the call or later: callers that waited
+// for the same read share it. Never call it in a write transaction, which
+// every other writer waits for.
+func (r *weekReader) read(ctx context.Context, st *store.Store) (*weekMemory, error) {
+	asked := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.began.After(asked) {
+		return r.last, nil
+	}
+	began := time.Now()
+	err := st.ReadTx(ctx, func(q *store.Queries) error {
+		week, err := readWeekMemory(ctx, q)
+		if err == nil {
+			r.began, r.last = began, week
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.last, nil
+}
+
+func readWeekMemory(ctx context.Context, q *store.Queries) (*weekMemory, error) {
+	since := now().Unix() - statsKeep10m
 	recent := now().Unix() - 2*statsTen
 	hosts, err := q.ListServerMemory(ctx, store.ListServerMemoryParams{Since: since, Recent: recent})
 	if err != nil {
@@ -214,6 +254,21 @@ func weighServers(ctx context.Context, q *store.Queries, loads []serverLoad, def
 		used[p.server] = max(used[p.server], rest[p.server]+memory)
 	}
 
+	return &weekMemory{servers: used, services: need}, nil
+}
+
+// weigh fills in the memory each of loads uses, and returns what each
+// service needs: the most it used in the past week, or its limit until it
+// is a week old. A server uses the most it did in that week, plus what
+// its new services haven't shown yet: those are read from q, so services
+// made since m was read count too.
+func (m *weekMemory) weigh(ctx context.Context, q *store.Queries, loads []serverLoad, defaultMB int64) (map[int64]int64, error) {
+	services, err := q.ListServiceLimits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	week := now().Add(-statsKeep10m * time.Second)
+	used, need := maps.Clone(m.servers), maps.Clone(m.services)
 	for _, s := range services {
 		if s.CreatedAt.After(week) {
 			limit := cmpOr(s.MemoryMb, defaultMB) << 20
@@ -227,14 +282,44 @@ func weighServers(ctx context.Context, q *store.Queries, loads []serverLoad, def
 	return need, nil
 }
 
+// weighServers reads the week and weighs loads by it, outside any
+// transaction.
+func (c *Core) weighServers(ctx context.Context, loads []serverLoad) (map[int64]int64, error) {
+	week, err := c.week.read(ctx, c.store)
+	if err != nil {
+		return nil, err
+	}
+	return week.weigh(ctx, c.store.Queries, loads, int64(c.cfg.Defaults.MemoryMB))
+}
+
 // weighedServers is serverLoads and weighServers in one.
 func (c *Core) weighedServers(ctx context.Context) ([]serverLoad, map[int64]int64, error) {
 	loads, err := c.serverLoads(ctx, c.store.Queries)
 	if err != nil {
 		return nil, nil, err
 	}
-	need, err := weighServers(ctx, c.store.Queries, loads, int64(c.cfg.Defaults.MemoryMB))
+	need, err := c.weighServers(ctx, loads)
 	return loads, need, err
+}
+
+// errUnweighed is placeEnvironment's answer when several servers could
+// take the environment and it has no week to choose by.
+var errUnweighed = errors.New("servers not weighed")
+
+// placeTx runs fn in a write transaction that creates environments
+// (createEnv, with fn's week). When that has to choose between servers,
+// the transaction is rolled back, the week is read while other writers go
+// on, and fn runs once more with it: fn starts over what it collects.
+func (c *Core) placeTx(ctx context.Context, fn func(q *store.Queries, week *weekMemory) error) error {
+	err := c.store.Tx(ctx, func(q *store.Queries) error { return fn(q, nil) })
+	if !errors.Is(err, errUnweighed) {
+		return err
+	}
+	week, err := c.week.read(ctx, c.store)
+	if err != nil {
+		return err
+	}
+	return c.store.Tx(ctx, func(q *store.Queries) error { return fn(q, week) })
 }
 
 // chosenServer is the server an operator named for a new environment, if
@@ -278,8 +363,9 @@ func (e newEnv) definedName() string {
 // placeEnvironment returns the server a new environment goes to, refusing
 // a name the org hasn't defined: the one an operator chose, or the one its
 // project keeps environments of that name on (while it is online and has
-// room, unless pinned), or one of those the org runs it on.
-func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.Project, e newEnv) (int64, error) {
+// room, unless pinned), or one of those the org runs it on. week is only
+// needed to choose between several (errUnweighed without it).
+func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, week *weekMemory, p store.Project, e newEnv) (int64, error) {
 	defined, err := definedEnvironment(ctx, q, p.OrgID, e.definedName())
 	if err != nil {
 		return 0, err
@@ -300,12 +386,23 @@ func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.P
 	if keeps && kept.Pinned {
 		return kept.ServerID, nil
 	}
-	if _, err := weighServers(ctx, q, loads, int64(c.cfg.Defaults.MemoryMB)); err != nil {
-		return 0, err
-	}
 	on, err := runsOnServers(ctx, q, defined)
 	if err != nil {
 		return 0, err
+	}
+	choices := 0
+	for _, l := range loads {
+		if l.online && (on.allows(l.server.ID) || keeps && l.server.ID == kept.ServerID) {
+			choices++
+		}
+	}
+	if choices > 1 {
+		if week == nil {
+			return 0, errUnweighed
+		}
+		if _, err := week.weigh(ctx, q, loads, int64(c.cfg.Defaults.MemoryMB)); err != nil {
+			return 0, err
+		}
 	}
 	envs, err := q.ListEnvironments(ctx, p.ID)
 	if err != nil {
@@ -520,7 +617,7 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 func (c *Core) setGeneratesDomains(ctx context.Context, rows []store.OrgEnvironment, envs []apitypes.OrgEnvironment, loads []serverLoad) error {
 	generates := func(l serverLoad) bool { return c.ingressOf(l.server).baseDomain != "" }
 	if slices.ContainsFunc(loads, generates) && slices.ContainsFunc(loads, func(l serverLoad) bool { return !generates(l) }) {
-		if _, err := weighServers(ctx, c.store.Queries, loads, int64(c.cfg.Defaults.MemoryMB)); err != nil {
+		if _, err := c.weighServers(ctx, loads); err != nil {
 			return err
 		}
 	}
