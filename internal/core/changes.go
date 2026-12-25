@@ -332,8 +332,9 @@ type applied struct {
 	shared []carriedVar
 	own    map[int64]*carried
 
-	created []int64
-	archive []int64
+	created   []int64
+	archive   []int64
+	deploying []int64
 }
 
 func (a *applied) ownOf(serviceID int64) *carried {
@@ -341,6 +342,27 @@ func (a *applied) ownOf(serviceID int64) *carried {
 		a.own[serviceID] = &carried{}
 	}
 	return a.own[serviceID]
+}
+
+// restageDeploying stages the changes again of services that are deploying,
+// so nothing in the apply, a reference to one of them included, sees
+// values that don't go live. Those services are a.deploying.
+func (a *applied) restageDeploying(ctx context.Context, q *store.Queries, envID int64) error {
+	for _, id := range slices.Sorted(maps.Keys(a.own)) {
+		if _, err := q.GetInFlightRelease(ctx, id); store.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		n, err := restageIn(ctx, q, envID, id, *a.own[id])
+		if err != nil {
+			return err
+		}
+		a.count -= n
+		delete(a.own, id)
+		a.deploying = append(a.deploying, id)
+	}
+	return nil
 }
 
 func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int64) (applied, error) {
@@ -478,8 +500,10 @@ func servesImage(ctx context.Context, q *store.Queries, serviceID int64, image s
 // transaction, so no change goes live without a release carrying it: a
 // crash after the commit leaves queued releases, which recovery fails
 // and whose changes it stages again. A service that is deploying already
-// is skipped and its own changes stay staged. While the server is
-// offline, an apply that would release anything is refused.
+// is skipped and its own changes stay staged, for the services that refer
+// to it too. Once it is committed, every release it queued starts, whatever
+// fails after that. While the server is offline, an apply that would
+// release anything is refused.
 //
 // Staged structure from project files (ADR 0049) goes live in the same
 // transaction: services whose staged creation it applies get their first
@@ -517,6 +541,9 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 				return err
 			}
 		}
+		if err := res.restageDeploying(ctx, q, es.env.ID); err != nil {
+			return err
+		}
 		after, broken, err := c.resolveEnvs(ctx, q, es, false)
 		if err != nil {
 			return err
@@ -542,15 +569,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 			case errors.Is(err, errNoActiveRelease):
 				return nil
 			case CodeOf(err) == apitypes.CodeDeployInProgress:
-
 				out.Skipped = append(out.Skipped, s.Name)
-				if own := res.own[s.ID]; own != nil {
-					n, err := restageIn(ctx, q, es.env.ID, s.ID, *own)
-					if err != nil {
-						return err
-					}
-					res.count -= n
-				}
 				return nil
 			case err != nil:
 				return fmt.Errorf("release %s: %w", ss, err)
@@ -573,6 +592,10 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 				if ok {
 					archived = append(archived, as)
 				}
+				continue
+			}
+			if slices.Contains(res.deploying, s.ID) {
+				out.Skipped = append(out.Skipped, s.Name)
 				continue
 			}
 			if _, own := res.services[s.ID]; s.ArchivedAt != nil || !own && maps.Equal(before[s.ID], after[s.ID]) && !slices.Contains(res.created, s.ID) {
@@ -607,10 +630,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 	if err != nil {
 		return apitypes.AppliedChanges{}, err
 	}
-	domains, err := c.store.ListEnvironmentStagedDomains(ctx, es.env.ID)
-	if err != nil || res.count+len(domains) == 0 {
-		return out, err
-	}
+	ctx = context.WithoutCancel(ctx)
 	if len(archived) > 0 {
 		notes, _ := c.finishArchive(ctx, archived)
 		c.regUpkeep.MaybePrune()
@@ -620,6 +640,12 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 	}
 	for _, j := range jobs {
 		c.launch(ctx, a, j.ss, j.rel, j.spec)
+	}
+	domains, err := c.store.ListEnvironmentStagedDomains(ctx, es.env.ID)
+	if err != nil || res.count+len(domains) == 0 {
+		return out, err
+	}
+	for _, j := range jobs {
 		r, err := c.toRelease(ctx, j.ss, j.rel, false)
 		if err != nil {
 			return out, err

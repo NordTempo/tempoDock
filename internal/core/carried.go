@@ -147,7 +147,7 @@ func restageIn(ctx context.Context, q *store.Queries, envID, serviceID int64, ch
 						return n, err
 					}
 				}
-				n++
+				n += len(settingChanges(svc.Name, s.Old, staged))
 			}
 		}
 	}

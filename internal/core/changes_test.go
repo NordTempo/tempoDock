@@ -242,6 +242,85 @@ func TestApplySkipsDeployingServiceKeepsItsChangesStaged(t *testing.T) {
 	}
 }
 
+// A skipped service's changes are staged for the services that refer to it
+// too, whichever comes first by name: they get no release, and nothing
+// keeps them from deploying.
+func TestApplySkipsAServiceForThoseThatReferToIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	busy := h.service("busy", apitypes.CreateServiceRequest{})
+	env := busy.Env()
+	h.set(env, "busy", map[string]string{"TOKEN": "live"}, true)
+	h.deploy(busy, "app:1")
+	users := []ServiceRef{h.service("api", apitypes.CreateServiceRequest{}), h.service("web", apitypes.CreateServiceRequest{})}
+	for _, ref := range users {
+		h.set(env, ref.Service, map[string]string{"UP": "${{busy.TOKEN}}"}, true)
+		h.deploy(ref, "app:1")
+	}
+	release := h.rt.HoldHealthChecks()
+	defer release()
+	rel, err := h.c.DeployImage(h.ctx, testSystem, busy, apitypes.DeployImageRequest{Image: "app:2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(busy, rel.Number, apitypes.ReleaseHealthChecking)
+	h.set(env, "busy", map[string]string{"TOKEN": "staged"}, false)
+
+	applied, err := h.c.ApplyChanges(h.ctx, testSystem, env)
+	release()
+	if err != nil || !slices.Equal(applied.Skipped, []string{"busy"}) || len(applied.Releases) != 0 {
+		t.Fatalf("applied = %+v, %v", applied, err)
+	}
+	h.wait(busy, rel.Number)
+	for _, ref := range users {
+		r := h.deploy(ref, "app:2")
+		if spec, _ := h.rt.Spec(h.ctr(ref, r.Number)); r.Number != 2 || r.Status != apitypes.ReleaseActive || spec.Env["UP"] != "live" {
+			t.Errorf("%s: release %d is %s and refers to %q", ref, r.Number, r.Status, spec.Env["UP"])
+		}
+	}
+
+	applied, err = h.c.ApplyChanges(h.ctx, testSystem, env)
+	if err != nil || len(applied.Skipped) != 0 || len(applied.Releases) != 3 {
+		t.Fatalf("applied once it finished = %+v, %v", applied, err)
+	}
+}
+
+// Settings that need no release stay staged too while their service
+// deploys: canceling the deploy then puts back all it carried.
+func TestApplyKeepsADeployingServicesBuildSettingsStaged(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	h.deploy(web, "app:1")
+	stage := func(req apitypes.UpdateServiceRequest) {
+		t.Helper()
+		if _, err := h.c.UpdateService(h.ctx, testSystem, web, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage(apitypes.UpdateServiceRequest{Port: new(9999)})
+	release := h.rt.HoldHealthChecks()
+	defer release()
+	rel, err := h.c.DeployImage(h.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "app:2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(web, rel.Number, apitypes.ReleaseHealthChecking)
+	stage(apitypes.UpdateServiceRequest{BuildCommand: new("make")})
+
+	applied, err := h.c.ApplyChanges(h.ctx, testSystem, web.Env())
+	if err != nil || !slices.Equal(applied.Skipped, []string{"web"}) || len(applied.Releases) != 0 {
+		t.Fatalf("applied = %+v, %v", applied, err)
+	}
+	if _, err := h.c.CancelRelease(h.ctx, testSystem, web, rel.Number); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := h.c.GetService(h.ctx, testSystem, web)
+	if err != nil || svc.Port != 3000 || svc.Image != "app:1" || svc.BuildCommand != "" {
+		t.Errorf("live after the cancel: port %d, image %q, build command %q, %v", svc.Port, svc.Image, svc.BuildCommand, err)
+	}
+}
+
 // A failed image or source deploy puts the image setting back, and the
 // staged settings it took with it are staged again.
 func TestFailedDeployRestoresSettings(t *testing.T) {
