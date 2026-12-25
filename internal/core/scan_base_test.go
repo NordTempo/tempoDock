@@ -16,6 +16,7 @@ import (
 // A built image knows its base image; the daily check asks the
 // registry whether its tag moved, and the image's scan says so.
 func TestBaseImageHint(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetBuildBase("node:22-alpine", "sha256:old")
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -44,6 +45,7 @@ func TestBaseImageHint(t *testing.T) {
 // scan offers the newer image, a new database starts on it, and a project
 // file that leaves the image out doesn't take an updated one back.
 func TestTagUpdate(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	newer := "sha256:" + strings.Repeat("f", 64)
 	pinned := dbtemplates.All[apitypes.TemplatePostgres].Image
@@ -86,6 +88,7 @@ func TestTagUpdate(t *testing.T) {
 // An imported database reaches every builder as a scan step and the
 // live images are matched against it; offline builders never download.
 func TestImportScanDatabase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.opts.ScanQuiet = 20 * time.Millisecond
 	h.opts.Config.Scan.Offline = true

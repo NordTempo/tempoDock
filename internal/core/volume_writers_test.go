@@ -30,6 +30,7 @@ func (h *harness) blockRestoreCopy() (copying <-chan struct{}, release func()) {
 // service's volumes, no deploy, stop or `dock run` writing them goes
 // ahead, and the refusal says what runs and what to do.
 func TestInPlaceRestoreShutsOutVolumeWriters(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -65,6 +66,7 @@ func TestInPlaceRestoreShutsOutVolumeWriters(t *testing.T) {
 // TestInPlaceRestoreWaitsForAWritingRun: a run with the volumes open for
 // writing keeps an in-place restore out until it ends.
 func TestInPlaceRestoreWaitsForAWritingRun(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -94,6 +96,7 @@ func TestInPlaceRestoreWaitsForAWritingRun(t *testing.T) {
 // deployed while the snapshot fills its volume; the restore deploys it
 // once the copy is done.
 func TestRestoreIntoNewShutsOutDeploys(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	db := h.templateDB("db", apitypes.TemplatePostgres)

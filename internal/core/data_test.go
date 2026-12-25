@@ -63,6 +63,7 @@ func (h *harness) setVars(ref ServiceRef, vars map[string]string) {
 }
 
 func TestDatabaseDetection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		image, setting string
 		want           apitypes.DataEngine
@@ -96,6 +97,7 @@ func TestDatabaseDetection(t *testing.T) {
 // the image's root password and database, or comes from a mysql:// URL,
 // whose missing database means every user database.
 func TestMySQLConnection(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Image: "mariadb:11.4"})
 	h.setVars(db, map[string]string{"MARIADB_ROOT_PASSWORD": "pw", "MARIADB_DATABASE": "shop"})
@@ -131,6 +133,7 @@ func TestMySQLConnection(t *testing.T) {
 }
 
 func TestDataConnection(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Image: "postgres:17"})
 	api := h.service("api", apitypes.CreateServiceRequest{})
@@ -204,6 +207,7 @@ func TestDataConnection(t *testing.T) {
 }
 
 func TestDataInfoWithoutAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Image: "postgres:17"})
 	h.deploy(db, "postgres:17")
@@ -340,6 +344,7 @@ func fakeDatabase(t *testing.T) (*harness, *pageEngine, ServiceRef, svcScope) {
 // name, in public first, else in the one schema that has it (MySQL's
 // databases); with several candidates the caller is told to name one.
 func TestDataRowsBareTableName(t *testing.T) {
+	t.Parallel()
 	h, eng, db, _ := fakeDatabase(t)
 	eng.schema = []apitypes.DataTable{{Schema: "shop", Name: "orders"}, {Schema: "a", Name: "users"}, {Schema: "public", Name: "users"},
 		{Schema: "a", Name: "logs"}, {Schema: "b", Name: "logs"}}
@@ -360,6 +365,7 @@ func TestDataRowsBareTableName(t *testing.T) {
 // hold sensitive key values), and a sealed cursor only opens for the
 // caller and database it was made for.
 func TestDataCursorsSealed(t *testing.T) {
+	t.Parallel()
 	h, eng, db, _ := fakeDatabase(t)
 	eng.next = `{"c":"x","k":["secret@x.io"]}`
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
@@ -398,6 +404,7 @@ func TestDataCursorsSealed(t *testing.T) {
 // details need data access level read, and masked callers get others'
 // SQL with its values redacted.
 func TestDataAuditPrivacy(t *testing.T) {
+	t.Parallel()
 	h, _, db, _ := fakeDatabase(t)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
@@ -461,6 +468,7 @@ func TestDataAuditPrivacy(t *testing.T) {
 // for a release, on its own server, drops the panel's connections to the
 // service; events that merely carry its labels don't.
 func TestContainerEventForget(t *testing.T) {
+	t.Parallel()
 	h, eng, _, ss := fakeDatabase(t)
 	rel, err := h.c.store.GetActiveRelease(h.ctx, ss.svc.ID)
 	if err != nil {
@@ -489,6 +497,7 @@ func TestContainerEventForget(t *testing.T) {
 // sensitive visible until they reveal them; a reveal is audited (once per
 // caller and table per interval), and masked callers can't reveal.
 func TestDataReveal(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	eng := &pageEngine{schema: []apitypes.DataTable{{Schema: "public", Name: "customers", Columns: []apitypes.DataColumn{{Name: "email"}, {Name: "password_hash"}}}}}
 	h.opts.DataEngines = []data.Engine{eng}
@@ -591,6 +600,7 @@ func (h *harness) sealedRoles(serviceID int64) (reader, writer []byte) {
 // masked caller reads, as sensitive columns do: an admin's commit of
 // session:1 doesn't show its value to a deploy member.
 func TestRedisAuditDetailMasked(t *testing.T) {
+	t.Parallel()
 	h, _, _, _ := fakeDatabase(t)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
@@ -620,6 +630,7 @@ func TestRedisAuditDetailMasked(t *testing.T) {
 // In a suspended org (ADR 0062) the data panel reads and changes nothing,
 // admins included.
 func TestSuspendedOrgDataReadOnly(t *testing.T) {
+	t.Parallel()
 	h, _, db, _ := fakeDatabase(t)
 	op := h.operator("op@x")
 	if _, err := h.c.SuspendOrg(h.ctx, op, "test", true); err != nil {
@@ -643,6 +654,7 @@ func TestSuspendedOrgDataReadOnly(t *testing.T) {
 // below full in the Data panel doesn't manage it either: it can't say
 // which columns are sensitive, which is what its own masking rests on.
 func TestAgentDataCapTakesManageAway(t *testing.T) {
+	t.Parallel()
 	h, _, db, ss := fakeDatabase(t)
 	h.enforce()
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)
@@ -696,6 +708,7 @@ func TestAgentDataCapTakesManageAway(t *testing.T) {
 // longer a member of the org the token gets no data access, and whoever
 // holds the creator's email later doesn't stand in for them.
 func TestTokenDataFollowsItsCreatorByID(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("db", apitypes.CreateServiceRequest{Image: "postgres:17"})
 	admin := h.user("admin@x", apitypes.ScopeAdmin)

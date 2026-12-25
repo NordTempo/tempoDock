@@ -16,6 +16,7 @@ import (
 // and their effective access says so. Kinds narrow a grant; Approvers
 // approve without being admins; the org keeps someone with Full access.
 func TestGroupsDecide(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -93,6 +94,7 @@ func TestGroupsDecide(t *testing.T) {
 // An org from before groups gets them at start, its members in them by
 // their role.
 func TestSeedAccessForOlderOrgs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	o, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "older", Name: "Older"})
@@ -145,6 +147,7 @@ func (h *harness) userRow(id int64) store.User {
 // leaves production out can't, there. These checks once named no
 // permission, and people fell back to their role, wherever it held.
 func TestSiteReadsFollowGrants(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	countingSite(h)
@@ -179,6 +182,7 @@ func TestSiteReadsFollowGrants(t *testing.T) {
 // A check that names no permission refuses people, whatever their role:
 // it can't say where they would hold it.
 func TestUnmappedCheckRefusesPeople(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	admin := h.user("ada@example.com", apitypes.ScopeAdmin)

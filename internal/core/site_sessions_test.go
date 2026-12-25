@@ -13,6 +13,7 @@ import (
 // that one's events with the answering server and the release named, and
 // counts the paths both took.
 func TestSiteSessions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

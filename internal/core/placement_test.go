@@ -29,6 +29,7 @@ func load(id int64, name string, memGiB, usedGiB int64, projects int) serverLoad
 }
 
 func TestPickServer(t *testing.T) {
+	t.Parallel()
 	leaving := func(l serverLoad) serverLoad { l.leaving = true; return l }
 	offline := func(l serverLoad) serverLoad { l.online = false; return l }
 	for _, tc := range []struct {
@@ -57,6 +58,7 @@ func TestPickServer(t *testing.T) {
 // A call that panics ends alone: fanOut returns, and the other servers'
 // results are there. Unrecovered, the panic would end the process.
 func TestFanOutOutlivesAPanic(t *testing.T) {
+	t.Parallel()
 	got := make([]bool, 3)
 	fanOut(context.Background(), len(got), time.Minute, func(_ context.Context, i int) {
 		if i == 1 {
@@ -228,6 +230,7 @@ func (p *pool) server(project, env string) string {
 }
 
 func TestPlacementKeepsProjectsTogether(t *testing.T) {
+	t.Parallel()
 	p := newPool(t,
 		poolServer{"cp", true, false, 8},
 		poolServer{"vps2", true, false, 16},
@@ -312,6 +315,7 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 // (archived environments), a project with nothing else there, or archived
 // projects.
 func TestServerCountsLeaveOutArchived(t *testing.T) {
+	t.Parallel()
 	p := newPool(t,
 		poolServer{"cp", true, false, 8},
 		poolServer{"lab", false, true, 16},
@@ -354,6 +358,7 @@ func TestServerCountsLeaveOutArchived(t *testing.T) {
 // The limits a server shows are those of the services that run: deployed,
 // not stopped and not asleep.
 func TestServerRunningLimits(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db, _ := h.sleepEnv() // db and web run in staging, api was never deployed
 	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.CreateServiceRequest{Name: "worker", MemoryMB: 300}); err != nil {
@@ -381,6 +386,7 @@ func TestServerRunningLimits(t *testing.T) {
 
 // An offline server's last sample isn't shown as its use now.
 func TestOfflineServerHasNoUsage(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", false, true, 16})
 	<-p.c.stats.firstTick
 	p.c.stats.mu.Lock()
@@ -425,6 +431,7 @@ func (p *pool) keep(project, env, server string, pinned bool) {
 // What a project keeps on a server goes there whatever the org's list
 // says, until an operator ends it. What is there stays.
 func TestUnpinPlacement(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 64}, poolServer{"lab", false, true, 16})
 	cp := p.ids2name("cp")
 	p.runsOn("staging", cp)
@@ -463,6 +470,7 @@ func (p *pool) ids2name(name string) string {
 }
 
 func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	name := h.c.localName()
 	for _, a := range []Actor{
@@ -482,6 +490,7 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 }
 
 func TestServerShellStartsOff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	name := h.c.localName()
 	if s, err := h.c.GetServer(h.ctx, testSystem, name); err != nil || s.Server.Shell {
@@ -500,6 +509,7 @@ func TestServerShellStartsOff(t *testing.T) {
 // Changes of one server made at the same time all stay: a shell turned off
 // beside an update or a drain stays off.
 func TestServerUpdatesKeepEachOther(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", true, true, 8})
 	update := func(req apitypes.UpdateServerRequest) error {
 		_, err := p.c.UpdateServer(p.ctx, testSystem, "lab", req)
@@ -534,6 +544,7 @@ func TestServerUpdatesKeepEachOther(t *testing.T) {
 }
 
 func TestChooseServer(t *testing.T) {
+	t.Parallel()
 	p := newPool(t,
 		poolServer{"cp", true, false, 8},
 		poolServer{"lab", false, true, 16},
@@ -608,6 +619,7 @@ func TestChooseServer(t *testing.T) {
 // Servers are weighed by what they really used over the past week, new
 // services by their limit, and a fifth of each stays free.
 func TestServersAreWeighedByUse(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"idle", true, true, 8}, poolServer{"busy", true, true, 8})
 	old := now().Add(-9 * 24 * time.Hour)
 	at := now().Add(-3 * 24 * time.Hour).Unix()

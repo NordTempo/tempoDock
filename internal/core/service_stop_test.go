@@ -60,6 +60,7 @@ func (h *harness) assertStopped(web ServiceRef) {
 }
 
 func TestStopAndStartService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := stoppedWeb(t, h)
 	h.assertStopped(web)
@@ -105,6 +106,7 @@ func TestStopAndStartService(t *testing.T) {
 }
 
 func TestFailedStartLeavesServiceStopped(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := stoppedWeb(t, h)
 	h.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
@@ -123,6 +125,7 @@ func TestFailedStartLeavesServiceStopped(t *testing.T) {
 // stopped, even for a stateful service whose deploys replace the
 // container.
 func TestDeployToStoppedService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -159,6 +162,7 @@ func TestDeployToStoppedService(t *testing.T) {
 // Daemon restarts, crashes (with a start in flight) and reconciles never
 // start a stopped service, nor report it as drift.
 func TestStoppedServiceStaysStopped(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := stoppedWeb(t, h)
 
@@ -194,6 +198,7 @@ func TestStoppedServiceStaysStopped(t *testing.T) {
 // A stop whose container couldn't be removed leaves the service stopped,
 // and the next start of the daemon removes the container.
 func TestStopFinishesAfterFailedRemoval(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -214,6 +219,7 @@ func TestStopFinishesAfterFailedRemoval(t *testing.T) {
 }
 
 func TestStopServiceRefusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.StopService(h.ctx, testSystem, web); CodeOf(err) != apitypes.CodeValidation {
@@ -251,6 +257,7 @@ func TestStopServiceRefusals(t *testing.T) {
 // A stopped service's logs are its active release's archived output: the
 // stop archived it before removing the container.
 func TestStoppedServiceLogs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -267,6 +274,7 @@ func TestStoppedServiceLogs(t *testing.T) {
 // A snapshot restored in place into a stopped service leaves it stopped;
 // a stop waits while one is being restored.
 func TestStoppedServiceAndRestoreInPlace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -308,6 +316,7 @@ func TestStoppedServiceAndRestoreInPlace(t *testing.T) {
 // through doesn't start it again: it reads whether the service is stopped
 // once it holds the service, not from what it loaded before.
 func TestRestoreInPlaceAfterRacingStop(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	app := h.volumeService("app")
@@ -346,6 +355,7 @@ func TestRestoreInPlaceAfterRacingStop(t *testing.T) {
 // TestPropertyMovesAndDrains: recovery started a service stopped just
 // after it looked.
 func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.deploy(web, "app:1")
@@ -366,7 +376,7 @@ func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the stop never ended")
 	}
 	if got := h.rt.Running(); len(got) != 0 {

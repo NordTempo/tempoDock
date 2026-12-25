@@ -41,6 +41,7 @@ func waitStoreStarted(t *testing.T, c *Core, server string) {
 }
 
 func TestAnalyticsForwardsTheSpool(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// Events wait in the spool before analytics is even on.
 	h.rt.AppendSpool(pageview(1), pageview(2))
@@ -75,6 +76,7 @@ func TestAnalyticsForwardsTheSpool(t *testing.T) {
 }
 
 func TestAnalyticsWaitsForTheStore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
@@ -93,6 +95,7 @@ func TestAnalyticsWaitsForTheStore(t *testing.T) {
 }
 
 func TestAnalyticsSalts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	today := ingest.Day(now())
 	eventually(t, "today's and tomorrow's salts on the server", func() bool {
@@ -133,6 +136,7 @@ func TestAnalyticsSalts(t *testing.T) {
 }
 
 func TestAnalyticsNeedsAnOperator(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := Actor{Name: "org-admin", Kind: "token", Scope: apitypes.ScopeAdmin, OrgID: 1}
 	if err := h.c.EnableAnalytics(h.ctx, admin); CodeOf(err) != apitypes.CodeForbidden {
@@ -169,6 +173,7 @@ func visitors(s *fakestore.Store) []uint64 {
 }
 
 func TestAnalyticsOnAnotherServer(t *testing.T) {
+	t.Parallel()
 	p, lab := analyticsPool(t)
 	cp := p.rt
 	lab.AppendSpool(pageview(1))
@@ -194,6 +199,7 @@ func TestAnalyticsOnAnotherServer(t *testing.T) {
 // store (container, data, binary) from the old one; events that arrive
 // meanwhile wait in the spools and none is lost.
 func TestAnalyticsMovesWithItsData(t *testing.T) {
+	t.Parallel()
 	p, lab := analyticsPool(t)
 	cp := p.rt
 	cp.AppendSpool(pageview(1), pageview(2))
@@ -241,6 +247,7 @@ func TestAnalyticsMovesWithItsData(t *testing.T) {
 // A move that fails leaves the store where it was, removes the partial
 // copy and says why; forwarding goes on to the old store.
 func TestAnalyticsMoveThatFailsStays(t *testing.T) {
+	t.Parallel()
 	p, lab := analyticsPool(t)
 	cp := p.rt
 	if err := p.c.EnableAnalytics(p.ctx, testSystem); err != nil {
@@ -268,6 +275,7 @@ func TestAnalyticsMoveThatFailsStays(t *testing.T) {
 
 // A retry of an update that failed leaves why a move failed on the page.
 func TestAnalyticsMoveErrorOutlivesARetry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
@@ -290,6 +298,7 @@ func TestAnalyticsMoveErrorOutlivesARetry(t *testing.T) {
 // The old server offline: its data can't be copied, so the move needs
 // --start-empty; the old store goes once that server is back.
 func TestAnalyticsMoveFromAnOfflineServer(t *testing.T) {
+	t.Parallel()
 	p, lab := analyticsPool(t)
 	if _, err := p.c.SetAnalyticsServer(p.ctx, testSystem, apitypes.SetAnalyticsServerRequest{Server: "homelab"}); err != nil {
 		t.Fatal(err)
@@ -318,6 +327,7 @@ func TestAnalyticsMoveFromAnOfflineServer(t *testing.T) {
 // A store that fails to start says why, and starts once the status is
 // read again after the cause is gone.
 func TestAnalyticsStoreStartsAgain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.FailEnsureAnalyticsStore(errors.New("pull access denied"))
 	if err := h.c.EnableAnalytics(h.ctx, testSystem); err != nil {
@@ -351,6 +361,7 @@ func TestAnalyticsStoreStartsAgain(t *testing.T) {
 // statistics tick, waiting longer after each failure, and by reading the
 // status. Once it works the error is gone.
 func TestStoreUpdateIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	type status struct {
 		running, starting bool
 		err               string

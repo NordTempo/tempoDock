@@ -17,6 +17,7 @@ func linkLines(links []apitypes.ServiceLink) string {
 }
 
 func TestServiceLinksReadLiveVariables(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.service("api", apitypes.CreateServiceRequest{Image: "app:1"})

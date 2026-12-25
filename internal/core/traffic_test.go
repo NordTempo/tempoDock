@@ -29,6 +29,7 @@ func (h *harness) trafficTick(col *collector, at time.Time, hosts ...node.HostTr
 // service's hostnames to its minute and hour points, and
 // serves the range with its top paths. Unknown hostnames are ignored.
 func TestTrafficTickStoresAndServes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	for _, host := range []string{"shop.example.com", "www.shop.example.com"} {
@@ -103,6 +104,7 @@ func TestTrafficTickStoresAndServes(t *testing.T) {
 // Once an hour is over its paths are trimmed to the top 100, and a month
 // later everything is gone.
 func TestTrafficHoursTrimAndPrune(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, ref, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -144,6 +146,7 @@ func TestTrafficHoursTrimAndPrune(t *testing.T) {
 // The Projects page's traffic lines: a project's requests per hour over
 // the last 24 hours, the hour so far last, for the projects an actor sees.
 func TestProjectsTraffic(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, ref, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {

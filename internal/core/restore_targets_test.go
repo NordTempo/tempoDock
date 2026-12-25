@@ -38,6 +38,7 @@ func (h *harness) restoreBackup(ref ServiceRef, snap string) apitypes.RestoreRes
 }
 
 func TestSwitchReferencesRefusesARunningRestore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "aaaa1111aaaa1111"
@@ -71,6 +72,7 @@ func TestSwitchReferencesRefusesARunningRestore(t *testing.T) {
 // A failed restore's target that someone deploys meanwhile is renamed, not
 // archived, and the alert says so.
 func TestFailedRestoreIntoADeployingServiceIsRenamed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{})
 	to := h.service("db-restored", apitypes.CreateServiceRequest{})
@@ -95,6 +97,7 @@ func TestFailedRestoreIntoADeployingServiceIsRenamed(t *testing.T) {
 }
 
 func TestFailedRestoreFreesItsName(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "bbbb2222bbbb2222"
@@ -150,6 +153,7 @@ func TestFailedRestoreFreesItsName(t *testing.T) {
 }
 
 func TestFailedSnapshotRestoreFreesItsName(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	var mu sync.Mutex
 	fail := true
@@ -191,6 +195,7 @@ func TestFailedSnapshotRestoreFreesItsName(t *testing.T) {
 // one, at the next start: the target is archived under its other name, so
 // the name is free, and an alert opens on the service restored from.
 func TestRestartArchivesACutRestoresTarget(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "cccc3333cccc3333"
@@ -231,6 +236,7 @@ func TestRestartArchivesACutRestoresTarget(t *testing.T) {
 // drill's own alert is the only one. A person's failed restore into the
 // same name is archived like any other.
 func TestFailedDrillTargetIsLeftToItsDrill(t *testing.T) {
+	t.Parallel()
 	h, db, restoreErr := drillDB(t, 100)
 	*restoreErr = errors.New("pg_restore: error: could not read from input file")
 	if d := h.drillNow(db, true); d.Status != apitypes.BackupFailed {

@@ -12,6 +12,7 @@ import (
 // An invite works once, for the email it names, until it expires or is
 // revoked, and makes that person a member with its role.
 func TestInvites(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.in(h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
 	bob := h.member("Bob@x", nil)
@@ -64,6 +65,7 @@ func TestInvites(t *testing.T) {
 
 // Roles change and members go, but an org always keeps an admin.
 func TestMembersKeepAnAdmin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.member("ada@x", map[string]apitypes.Scope{"acme": apitypes.ScopeAdmin})
 	bob := h.member("bob@x", map[string]apitypes.Scope{"acme": apitypes.ScopeRead})
@@ -93,6 +95,7 @@ func TestMembersKeepAnAdmin(t *testing.T) {
 // used shows, it can't be removed while used, and a redeploy rolls a new
 // value out.
 func TestOrgVariables(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetOrgVariable(h.ctx, testSystem, "SENTRY_DSN", "https://one"); err != nil {
@@ -138,6 +141,7 @@ func TestOrgVariables(t *testing.T) {
 
 // Only an org without projects can be deleted; its tokens stop working.
 func TestDeleteOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if err := h.c.DeleteOrg(h.ctx, testSystem); CodeOf(err) != apitypes.CodeConflict {
@@ -173,6 +177,7 @@ func TestDeleteOrg(t *testing.T) {
 // that acts for them (their `dock login`, which an agent runs with)
 // doesn't end their membership.
 func TestOnlyThePersonLeaves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.user("ada@example.com", apitypes.ScopeAdmin)
 	dev := h.cliUser("dev@example.com", apitypes.ScopeRead)
@@ -191,6 +196,7 @@ func TestOnlyThePersonLeaves(t *testing.T) {
 // The open invites a member made end when they leave, are removed or
 // hold a lower role: nobody is left to vouch for the roles they offered.
 func TestInvitesEndWithTheirMakersRole(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	root := h.user("root@example.com", apitypes.ScopeAdmin)
 	open := func() []string {

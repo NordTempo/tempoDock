@@ -16,6 +16,7 @@ import (
 // A sealed value pasted into another row doesn't open there: someone who
 // can write the database can't move a secret to where it is shown.
 func TestSealedValueStaysInItsRow(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.set(web.Env(), "web", map[string]string{"SECRET": "hunter2", "SHOWN": "hello"}, false)
@@ -31,6 +32,7 @@ func TestSealedValueStaysInItsRow(t *testing.T) {
 // Values sealed before ADR 0041 are bound on start, once, and the same
 // way every time; from then on an unbound value doesn't open.
 func TestResealSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.SetOrgVariable(h.ctx, testSystem, "SENTRY_DSN", "https://sentry"); err != nil {

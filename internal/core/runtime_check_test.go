@@ -15,6 +15,7 @@ import (
 // when Core is made: a node.Local missing a part, or a nil pointer in the
 // interface. A nil hub gives no Nodes at all.
 func TestNewRefusesRuntimesThatPanic(t *testing.T) {
+	t.Parallel()
 	f := fake.New()
 	whole := node.Local{Containers: f, Builder: f, Proxy: f, Stats: f, Traffic: f, Outgoing: f, Tunnel: f, Analytics: f, Prober: f, Scanner: f, HostChecker: f}
 	if m := whole.Missing(); len(m) != 0 {

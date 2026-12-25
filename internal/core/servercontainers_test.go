@@ -12,6 +12,7 @@ import (
 )
 
 func TestServerContainers(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -66,6 +67,7 @@ func TestServerContainers(t *testing.T) {
 }
 
 func TestInventoryKeepsTheNewerSample(t *testing.T) {
+	t.Parallel()
 	var s inventoryState
 	t0 := time.Now()
 	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0.Add(time.Second), CPUUsec: 2}}, 0)
@@ -84,6 +86,7 @@ func TestInventoryKeepsTheNewerSample(t *testing.T) {
 // root shell, on a server whose shell is on, never on Dock's own; each
 // action is audited, and a change needs a recent sign-in.
 func TestControlServerContainer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -136,6 +139,7 @@ func TestControlServerContainer(t *testing.T) {
 }
 
 func TestServerContainerLogs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
 	console := operatorSession(t, h)
@@ -161,6 +165,7 @@ func TestServerContainerLogs(t *testing.T) {
 // Following a container's logs ends when its server's shell is turned
 // off, and doesn't start if it went off after the stream was asked for.
 func TestServerContainerLogsEndWithTheShell(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", Image: "plex", State: "running"})
 	console := operatorSession(t, h)
@@ -194,12 +199,13 @@ func TestServerContainerLogsEndWithTheShell(t *testing.T) {
 		if !errors.Is(err, errHostShellOff) {
 			t.Fatalf("stream ended with %v, want errHostShellOff", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the logs kept following with the shell off")
 	}
 }
 
 func TestFindContainer(t *testing.T) {
+	t.Parallel()
 	all := []node.HostContainer{
 		{ID: "aaaaaaaaaaaa1111", Name: "one"},
 		{ID: "aaaaaaaaaaaa2222", Name: "aaaaaaaaaaaa1111"},
@@ -215,6 +221,7 @@ func TestFindContainer(t *testing.T) {
 }
 
 func TestServerContainersLive(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", State: "exited"})
 	stream, err := h.c.ServerContainersLive(h.ctx, testSystem, h.c.localName())

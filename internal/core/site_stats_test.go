@@ -14,6 +14,7 @@ import (
 // DashboardPath, which an update leaves running for a while, gets the
 // separate requests instead and gives the same dashboard.
 func TestSiteStatsAsksOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")
@@ -75,6 +76,7 @@ func diffCalls(before, after map[string]int) map[string]int {
 // from before Compare answers with the range before, so the year is read
 // on its own.
 func TestSiteStatsCompareYear(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

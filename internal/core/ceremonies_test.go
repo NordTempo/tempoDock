@@ -12,6 +12,7 @@ import (
 // one), and a store full of them makes room by dropping one, so a few
 // addresses can't lock everyone out of passkeys and single sign-on.
 func TestCeremoniesPerClient(t *testing.T) {
+	t.Parallel()
 	cs := newCeremonies()
 	put := func(cer *ceremony) string {
 		t.Helper()
@@ -57,6 +58,7 @@ func TestCeremoniesPerClient(t *testing.T) {
 // start many replace their own, and a person with one sign-in in flight
 // (here at their identity provider) keeps it.
 func TestCeremoniesFullStoreKeepsOthersSignIns(t *testing.T) {
+	t.Parallel()
 	cs := newCeremonies()
 	mine, err := cs.put(&ceremony{purpose: ceremonySSO, client: "198.51.100.7", sso: &sso.Flow{}})
 	if err != nil {

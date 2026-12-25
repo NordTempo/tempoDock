@@ -88,6 +88,7 @@ func setPITR(on bool, days int) apitypes.SetPITRRequest {
 // restarts the database with the archive settings (in its container, not
 // its start command) and takes the first base backup; off removes them.
 func TestPITROnOff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	bases := h.baseJobs()
@@ -178,6 +179,7 @@ func TestPITROnOff(t *testing.T) {
 // restores. The ended range is read from the bucket once; "latest" is
 // where the newest archive ends.
 func TestPITRWindowAcrossOffAndOn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.baseJobs()
@@ -322,6 +324,7 @@ func TestPITRWindowAcrossOffAndOn(t *testing.T) {
 // over) the turn-off stands, and the old release comes back without
 // archiving.
 func TestPITROffRestartFails(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		stopped bool
@@ -388,6 +391,7 @@ func TestPITROffRestartFails(t *testing.T) {
 // that turns point-in-time restore off still deploys changes nothing:
 // the turn-off finishes, and nothing says the database archives.
 func TestPITROnWhileTheOffRestartRuns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	bases := h.baseJobs()
@@ -452,6 +456,7 @@ func TestPITROnWhileTheOffRestartRuns(t *testing.T) {
 // refused (the org is suspended) leaves the database as it was: no row,
 // no archiver, and its containers start without archiving.
 func TestPITROnThatCantRestartChangesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -478,6 +483,7 @@ func TestPITROnThatCantRestartChangesNothing(t *testing.T) {
 // restart then needs. Turning it off again finishes it, and says so when
 // it can't.
 func TestPITROffRowWriteFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	gaveUp := make(chan struct{}, 1)
 	h.opts.Logger = slog.New(slog.NewTextHandler(signalWriter{"attempt=6", gaveUp}, nil))
@@ -507,7 +513,7 @@ func TestPITROffRowWriteFails(t *testing.T) {
 	}
 	select {
 	case <-gaveUp:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the turn-off never gave up")
 	}
 	state := func() (row, page, archiver bool) {
@@ -546,6 +552,7 @@ func TestPITROffRowWriteFails(t *testing.T) {
 // container (no archive settings) still running, leaves the new
 // archive's first base backup to that restart.
 func TestPITRMoveDuringATurnOn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -576,6 +583,7 @@ func TestPITRMoveDuringATurnOn(t *testing.T) {
 // deploy of a database that archives is in flight takes the new
 // archive's first base backup then, so the deploy failing leaves no gap.
 func TestPITRMoveDuringAFailingDeploy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -623,6 +631,7 @@ func TestPITRMoveDuringAFailingDeploy(t *testing.T) {
 // the old container stopped, the old release comes back in a container
 // that archives and takes it.
 func TestPITRMoveDuringAFailingTurnOn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -662,6 +671,7 @@ func TestPITRMoveDuringAFailingTurnOn(t *testing.T) {
 // off, as it was: that container never archived. After a daemon restart,
 // a backups move takes no base backup from it.
 func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -708,6 +718,7 @@ func TestPITROnThatFailsBeforeTheStopStaysOff(t *testing.T) {
 // before anything changes: the move starts the old release elsewhere
 // while the restart that turns it on waits.
 func TestPITRTurnWhileTheEnvironmentMoves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.offBoxBackups()
@@ -803,6 +814,7 @@ func (h *harness) untilNoFirstBase(ss svcScope) {
 // archiver has archived since, and a later time is refused saying which
 // backup it waits for and what restores meanwhile.
 func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	var failBase atomic.Bool
@@ -891,6 +903,7 @@ func TestPITRWindowBeforeTheNewArchivesBase(t *testing.T) {
 // the database's alert with what it says (how much WAL waits and how
 // long), and its recovery resolves it.
 func TestStalledArchiverAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.baseJobs()
@@ -929,6 +942,7 @@ func TestStalledArchiverAlerts(t *testing.T) {
 // its archive_command, the archiver's arguments or a job's script, which
 // docker inspect and ps show.
 func TestPITRSecretsStayWithDock(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.baseJobs()

@@ -16,6 +16,7 @@ import (
 // value (only references), a token or a webhook secret. Environment-limited readers see
 // their environment only.
 func TestExportProject(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("dev")
 	cloneSource(h) // web, postgres, archived old; a domain; a staged variable

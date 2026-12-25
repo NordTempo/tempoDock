@@ -16,6 +16,7 @@ import (
 // frees above the kept amount, Dock's own, and the rest of the
 // filesystem, which makes the parts add up to what is used.
 func TestServerDisk(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, web, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
@@ -99,6 +100,7 @@ func TestServerDisk(t *testing.T) {
 // one, and without targets the safe ones; each says what it freed. An
 // unknown target is refused before anything runs.
 func TestPruneServerTargets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.c.localName()
 	since := len(h.rt.Ops())
@@ -155,6 +157,7 @@ func TestPruneServerTargets(t *testing.T) {
 // scanner database it kept: both are reclaimable in full, and a prune
 // without targets frees them.
 func TestDiskOfServerThatStoppedBuilding(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const gb = 1 << 30
 	h.rt.SetHostStats(node.HostStats{Disks: []node.Disk{{Paths: []string{"/var/lib/docker", "/var/lib/dock"}, Total: 40 * gb, Used: 20 * gb}}})
@@ -192,6 +195,7 @@ func TestDiskOfServerThatStoppedBuilding(t *testing.T) {
 // A builder that scans nothing needs none of its scanner database: a
 // prune without targets frees all of it and keeps the build cache.
 func TestDiskOfBuilderThatScansNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const gb = 1 << 30
 	h.rt.SetHostStats(node.HostStats{Disks: []node.Disk{{Paths: []string{"/var/lib/docker", "/var/lib/dock"}, Total: 40 * gb, Used: 20 * gb}}})
@@ -227,6 +231,7 @@ func TestDiskOfBuilderThatScansNothing(t *testing.T) {
 // unneeded, and with the registry the kept ones it has too, but the
 // active release's and the one before it, are older rollbacks.
 func TestImagePruneSortsReleases(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.opts.Config.Defaults.KeepReleases = 3
 	p.withRegistry(&fakeRegistry{})
@@ -267,6 +272,7 @@ func TestImagePruneSortsReleases(t *testing.T) {
 // fresh. An older one is answered at once, marked refreshing, and the new
 // reading goes out as a disk event; a prune reads it again too.
 func TestServerDiskKeepsTheLastReading(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.c.localName()
 	reads := func() int {

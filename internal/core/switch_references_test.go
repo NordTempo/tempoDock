@@ -11,6 +11,7 @@ import (
 // Switching references to a restored database rewrites service and shared
 // references, redeploys who uses them, and switches back the same way.
 func TestSwitchReferences(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{})
 	h.service("db-restored", apitypes.CreateServiceRequest{})

@@ -29,6 +29,7 @@ func (h *harness) execAs(a Actor, ref ServiceRef, cmd ...string) (apitypes.ExecE
 // exit code; without a command it is a shell. Each is audited when it
 // opens.
 func TestExec(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, _, err := h.execAs(testSystem, web, "ls"); CodeOf(err) != apitypes.CodeConflict {
@@ -68,6 +69,7 @@ func TestExec(t *testing.T) {
 // A shell takes admin on the environment (perms.Shell): deploy isn't
 // enough. A locked environment refuses tokens and files no request.
 func TestExecPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -90,6 +92,7 @@ func TestExecPermissions(t *testing.T) {
 
 // An open session ends when its actor's access does.
 func TestExecEndsWithAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -133,6 +136,7 @@ func TestExecEndsWithAccess(t *testing.T) {
 // Locking the environment ends a token's open session; the audit never
 // quotes a secret value typed into a command.
 func TestExecLockAndMask(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"API_KEY": "sk-live-0123456789"}}); err != nil {
@@ -234,6 +238,7 @@ func TestExecEndsWithTheOpenWindow(t *testing.T) {
 // Shortening an open window while a token's shell runs moves its end:
 // the lock change asks the session again, which follows the new window.
 func TestExecFollowsAShortenedWindow(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -275,6 +280,7 @@ func TestExecFollowsAShortenedWindow(t *testing.T) {
 // A session whose caller stopped reading ends with its access all the
 // same: Cut frees the write that holds it.
 func TestExecCutsAStalledCaller(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -325,6 +331,7 @@ func (s *stalledWriter) Cut() { s.cutOnce.Do(func() { close(s.cut) }) }
 // A deploy between opening a session and starting it is a conflict: the
 // session would start in the container on its way out.
 func TestExecRefusesAReplacedContainer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -341,6 +348,7 @@ func TestExecRefusesAReplacedContainer(t *testing.T) {
 // A token that expires while its shell is open ends it then: nothing
 // writes at the expiry, so the session's deadline is it.
 func TestExecEndsWhenItsTokenExpires(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -372,6 +380,7 @@ func TestExecEndsWhenItsTokenExpires(t *testing.T) {
 // A ticket opens a shell once, in the service it was made for, as the
 // person it was made for; making one checks what the session will.
 func TestExecTicket(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	api := h.service("api", apitypes.CreateServiceRequest{Image: "app:1"})

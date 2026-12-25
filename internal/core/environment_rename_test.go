@@ -13,6 +13,7 @@ import (
 // A rename keeps the environment's runtime, kind, tokens, history and open
 // alerts, and frees the old name.
 func TestRenameEnvironmentPreservesIdentityAndHistory(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -78,6 +79,7 @@ func TestRenameEnvironmentPreservesIdentityAndHistory(t *testing.T) {
 // whole project, and is refused for a preview, in a locked environment for a
 // token, and while a service deploys.
 func TestRenameEnvironmentRefusals(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	ref := web.Env()
@@ -134,6 +136,7 @@ func TestRenameEnvironmentRefusals(t *testing.T) {
 
 // A preview is named after its pull request, which finds it by that name.
 func TestRenameEnvironmentRefusesPreview(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.openPreview(appHook, 7)
 	h.previewLive("pr-7")
@@ -144,6 +147,7 @@ func TestRenameEnvironmentRefusesPreview(t *testing.T) {
 // A waiting request names the environment as it was, so a rename ends it:
 // approving it later must not reach an environment that took the old name.
 func TestRenameEnvironmentEndsWaitingRequests(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	h.define("live")
 	r := h.ask("1", "")
@@ -163,6 +167,7 @@ func TestRenameEnvironmentEndsWaitingRequests(t *testing.T) {
 // collector) reports under its new name, so an environment that takes the
 // old one never gets its alerts or events.
 func TestRenameEnvironmentWithWorkRunning(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -190,6 +195,7 @@ func TestRenameEnvironmentWithWorkRunning(t *testing.T) {
 // A rename waits for a delete in the project, and a delete or move that
 // loaded the environment under its old name stops before it changes anything.
 func TestRenameEnvironmentAndDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("live")
 	web := h.service("web", apitypes.CreateServiceRequest{})

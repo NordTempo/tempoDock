@@ -37,6 +37,7 @@ func (p *pool) driverEnds() {
 // the environment and its data are on the other server, and the old one
 // goes with its history.
 func TestDrainServer(t *testing.T) {
+	t.Parallel()
 	p, _, db, _, data := movePool(t)
 	admin := p.token(testSystem, apitypes.CreateTokenRequest{Name: "admin", Scope: apitypes.ScopeAdmin})
 	if _, err := p.c.DrainServer(p.ctx, admin, "homelab", apitypes.DrainServerRequest{DryRun: true}); CodeOf(err) != apitypes.CodeForbidden {
@@ -87,6 +88,7 @@ func TestDrainServer(t *testing.T) {
 // hold starts no move: the move reads the drain again as it records
 // itself. Found in review.
 func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
+	t.Parallel()
 	p, _, db, _, _ := movePool(t)
 	waits := p.startWaits()
 	id := p.serviceID(db)
@@ -118,6 +120,7 @@ func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
 // where it was and pauses the drain; resuming with skip leaves it there
 // and finishes. A kind drain leaves the server open.
 func TestDrainServerPausesAndSkips(t *testing.T) {
+	t.Parallel()
 	p, lab, db, _, data := movePool(t)
 	p.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
 	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{Kind: apitypes.KindNonProduction}); err != nil {
@@ -145,6 +148,7 @@ func TestDrainServerPausesAndSkips(t *testing.T) {
 // A drain resumed while the goroutine that paused it is about to end is
 // worked through again, once.
 func TestDrainResumedAsItsDriverEnds(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	p.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
 	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{}); err != nil {
@@ -174,6 +178,7 @@ func TestDrainResumedAsItsDriverEnds(t *testing.T) {
 // Environments that fit on the other server one by one but not together
 // are a problem in the plan, before anything moves.
 func TestDrainPlanAddsUpMemory(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	p.runsOn("qa", "homelab")
 	p.mustEnv("shop", "qa", "", "homelab")
@@ -195,6 +200,7 @@ func TestDrainPlanAddsUpMemory(t *testing.T) {
 // A drain waits for a move that was on its way before the server closed,
 // then moves what came.
 func TestDrainWaitsForWhatIsComing(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	p.setServer("shop", "production", "homelab")
 	arrive := holdMoveAt(p, apitypes.MoveCopy)
@@ -214,6 +220,7 @@ func TestDrainWaitsForWhatIsComing(t *testing.T) {
 // An environment that comes to a draining server and may run on no other
 // pauses the drain, which can leave it there or look again.
 func TestDrainArrivalWithNowhereToGo(t *testing.T) {
+	t.Parallel()
 	p, _, _, _, _ := movePool(t)
 	p.runsOn("qa", "homelab")
 	p.mustEnv("shop", "qa", "", "homelab")

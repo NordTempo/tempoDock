@@ -53,6 +53,7 @@ func (h *harness) setCheck(id int64, state apitypes.UptimeState) {
 // loop partial and unhealthy degraded. An asleep environment is idle,
 // never down, and a component with auto off says operational.
 func TestStatusComponentStatus(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme", Title: "Acme"}); err != nil {
 		t.Fatal(err)
@@ -120,6 +121,7 @@ func TestStatusComponentStatus(t *testing.T) {
 // Sources are the org's live services and their checks: never a preview,
 // another org's service or a check of one.
 func TestStatusComponentSources(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	h.define("pr-7")
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
@@ -192,6 +194,7 @@ func TestStatusComponentSources(t *testing.T) {
 // orgs can't take it. Its public view holds the names people chose and
 // nothing about services or checks.
 func TestStatusPagePublished(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme", Title: "Acme"}); err != nil {
 		t.Fatal(err)
@@ -281,6 +284,7 @@ func TestStatusPagePublished(t *testing.T) {
 // certificate, until another of the org's pages takes the name. A page
 // keeps its statusOldSlugs newest old names.
 func TestStatusPageRename(t *testing.T) {
+	t.Parallel()
 	h, _ := statusHarness(t)
 	admin := h.user("admin@example.com", apitypes.ScopeAdmin)
 	if _, err := h.c.CreateStatusPage(h.ctx, admin, apitypes.CreateStatusPageRequest{Slug: "api", Title: "API"}); err != nil {
@@ -390,6 +394,7 @@ func TestStatusPageRename(t *testing.T) {
 // it is renamed; then it gets a random part and the old address
 // redirects (ADR 0087).
 func TestStatusPageFromBeforeKeys(t *testing.T) {
+	t.Parallel()
 	h, _ := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "status"}); err != nil {
 		t.Fatal(err)
@@ -423,6 +428,7 @@ func TestStatusPageFromBeforeKeys(t *testing.T) {
 // Members read pages; only admins acting for the whole org change them.
 // A token limited to a project sees other projects' sources unnamed.
 func TestStatusPagePermissions(t *testing.T) {
+	t.Parallel()
 	h, _ := statusHarness(t)
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
 		t.Fatal(err)
@@ -479,6 +485,7 @@ func TestStatusPagePermissions(t *testing.T) {
 // day to hour rows at any moment, so the test reads only once both kinds
 // hold the day.
 func TestStatusHistoryDays(t *testing.T) {
+	t.Parallel()
 	h, checks := statusHarness(t)
 	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
 		t.Fatal(err)

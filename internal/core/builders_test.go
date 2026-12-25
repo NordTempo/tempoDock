@@ -14,6 +14,7 @@ import (
 // to the builder, validated, and only operators change them. Removing a
 // builder takes it off the list.
 func TestBuildersSetFromDock(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	op := h.operator("op@x")
 	list := func() apitypes.Builders {
@@ -77,6 +78,7 @@ func TestBuildersSetFromDock(t *testing.T) {
 // kinds include previews apart from other non-production; a build nobody
 // takes says why.
 func TestBuilderScopes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	op := h.operator("op@x")
@@ -148,6 +150,7 @@ func TestBuilderScopes(t *testing.T) {
 // A node's [buildkit] caps from its hello become Dock's once; a node too
 // old to report them keeps its file's and is sent none.
 func TestNodeBuildCapsAdoptedOnce(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	id := p.ids["homelab"]

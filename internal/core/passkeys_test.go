@@ -26,6 +26,7 @@ func addPasskey(t *testing.T, h *harness, s signedIn, auth *authenticator) apity
 }
 
 func TestPasskeySecondFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	auth := newAuthenticator(t, devOrigin, "localhost")
 	added := addPasskey(t, h, adaSession(t, h), auth)
@@ -107,6 +108,7 @@ func TestPasskeySecondFactor(t *testing.T) {
 }
 
 func TestPasskeyOnlyOnDocksOwnHost(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	refused := []string{"https://evil.example", "http://192.168.10.50:7070", "http://127.0.0.1:7070", "http://[::1]:7070", "", "null", "http://localhost:7070/path"}
@@ -140,6 +142,7 @@ func TestPasskeyOnlyOnDocksOwnHost(t *testing.T) {
 }
 
 func TestPasskeySignInAlone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	auth := newAuthenticator(t, devOrigin, "localhost")
 	s := adaSession(t, h)
@@ -178,6 +181,7 @@ func TestPasskeySignInAlone(t *testing.T) {
 }
 
 func TestPasskeyStepUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	auth := newAuthenticator(t, devOrigin, "localhost")
 	s := adaSession(t, h)
@@ -214,6 +218,7 @@ func TestPasskeyStepUp(t *testing.T) {
 // Two sign-ins answered with the same passkey at once: only the first to
 // store its sign count passes.
 func TestPasskeyConcurrentUse(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	auth := newAuthenticator(t, devOrigin, "localhost")
 	s := adaSession(t, h)

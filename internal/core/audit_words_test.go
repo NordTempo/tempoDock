@@ -16,6 +16,7 @@ import (
 // action when it is a literal, and looks it up in the words table of
 // web/src/features/audit/AuditTable.tsx.
 func TestEveryAuditActionHasWords(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "features", "audit", "AuditTable.tsx"))
 	if err != nil {
 		t.Fatal(err)

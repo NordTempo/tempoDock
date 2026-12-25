@@ -38,6 +38,7 @@ func releaseSpan(t *testing.T, h *harness, env, name string) analytics.Span {
 // A trace that crosses environments shows a span only where the reader
 // may read logs: seeing that an environment exists is not enough.
 func TestTraceSpansNeedLogsReadWhereTheyAre(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	prodRef := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -90,6 +91,7 @@ func TestTraceSpansNeedLogsReadWhereTheyAre(t *testing.T) {
 // gone there are no values to mask it with, so a reader who gets spans
 // masked gets all of that span's text masked.
 func TestSpansOfGoneReleasesAreMaskedWhole(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := tracedService(t, h, "web")
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "old"}); err != nil {
@@ -155,6 +157,7 @@ func TestSpansOfGoneReleasesAreMaskedWhole(t *testing.T) {
 // One trace read decodes a bounded amount of attributes and events: the
 // spans past it come without theirs and the trace says it isn't whole.
 func TestTraceReadDecodesABoundedAmount(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := tracedService(t, h, "web")
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
@@ -209,6 +212,7 @@ func TestTraceReadDecodesABoundedAmount(t *testing.T) {
 // A service with a great many values has its traces masked like any
 // other: each value where it shows, and no string masked whole.
 func TestTraceMaskingWithManyValues(t *testing.T) {
+	t.Parallel()
 	var big strings.Builder
 	for i := range 20_000 {
 		fmt.Fprintf(&big, "%08d\n", i)

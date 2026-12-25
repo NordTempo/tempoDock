@@ -15,6 +15,7 @@ import (
 // anything changes; reads and org-level settings that change no
 // environment by themselves stay open.
 func TestLockCoverage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	drain := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: newDrainReceiver(h).srv.URL + "/ingest"})

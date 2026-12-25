@@ -29,7 +29,7 @@ import (
 // not open) and returns it.
 func (h *harness) openAlert(key string, want bool) store.Alert {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		a, ok := h.c.alerting.Open(key)
 		if ok == want {
@@ -93,7 +93,7 @@ func newReceiver(h *harness) *receiver {
 // events waits for n deliveries and returns their events.
 func (k *receiver) events(t *testing.T, n int) []string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		k.mu.Lock()
 		got := len(k.got)
@@ -145,6 +145,7 @@ func (h *harness) addChannel(platform bool, req apitypes.CreateAlertChannelReque
 // A failed deploy's alert says the release before it keeps serving only
 // when one does, from the bus event and from reconcileAlerts alike.
 func TestDeployFailureSaysWhatServes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -175,6 +176,7 @@ func TestDeployFailureSaysWhatServes(t *testing.T) {
 // A failed deploy opens one alert however often the service fails again,
 // and the next deploy that goes live resolves it.
 func TestDeployFailureAlertDedupesAndResolves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -191,7 +193,7 @@ func TestDeployFailureAlertDedupesAndResolves(t *testing.T) {
 		t.Fatalf("target %+v, command %q, message %q", out.Target, out.Command, out.Message)
 	}
 	h.deploy(web, "app:3")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !strings.Contains(h.openAlert("deploy:service:1", true).Message, "Release 3") {
 		if time.Now().After(deadline) {
 			t.Fatal("the open alert should follow the newest failure")
@@ -218,6 +220,7 @@ func TestDeployFailureAlertDedupesAndResolves(t *testing.T) {
 // cutover publishes it last): it doesn't resolve the newer failure's
 // alert; a release that goes live after it does.
 func TestLateActiveEventKeepsDeployAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ev := func(number int64, status apitypes.ReleaseStatus) LiveEvent {
 		return newLiveEvent(apitypes.Event{
@@ -237,6 +240,7 @@ func TestLateActiveEventKeepsDeployAlert(t *testing.T) {
 // Alerts survive a restart; one whose condition cleared meanwhile (the
 // deploy alert's service now has a good release) is resolved on start.
 func TestAlertsReconcileOnStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.rt.FailPull(errors.New("manifest unknown"))
@@ -275,6 +279,7 @@ func diskUsage(pct int64) apitypes.ServerUsage {
 // once it drops clearly below the warning line. Channels hear about the
 // opening, the escalation and the resolution, each signed.
 func TestDiskAlertEscalatesAndResolves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	created := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelWebhook, URL: k.srv.URL + "/hook?token=abc"})
@@ -320,6 +325,7 @@ func TestDiskAlertEscalatesAndResolves(t *testing.T) {
 
 // An open alert follows its server's rename on the next sample.
 func TestAlertFollowsServerRename(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := unsampled
 	full := apitypes.ServerUsage{MemoryUsedBytes: 95 << 30, MemoryTotalBytes: 100 << 30}
@@ -338,6 +344,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // A delivery is signed when it is attempted, so a retry long after the
 // alert still passes a receiver's timestamp check.
 func TestWebhookSignedAtAttempt(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	created := h.channel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL})
@@ -429,6 +436,7 @@ func TestFinalAnswerMarksChannelBroken(t *testing.T) {
 // listener and registry) or cloud metadata: literal addresses are refused
 // when added, names when they resolve.
 func TestChannelsNeverReachTheServer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, u := range []string{
 		"http://127.0.0.1:7071/internal/caddy/ask", "http://localhost:5000/v2/", "http://[::1]/", "http://0.0.0.0/",
@@ -476,6 +484,7 @@ func TestChannelsNeverReachTheServer(t *testing.T) {
 // Restarts in quick succession are a crash loop; slow ones aren't. The
 // alert resolves once the service stays up for the window.
 func TestCrashLoopAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ev := func(restarts int) LiveEvent {
 		return newLiveEvent(apitypes.Event{
@@ -508,6 +517,7 @@ func TestCrashLoopAlert(t *testing.T) {
 // A server is reported offline only after server_offline_minutes, and
 // the alert resolves when it reconnects.
 func TestServerOfflineAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// Last seen before the daemon started: offline counts from the start.
 	seen := time.Now().Add(-time.Hour).UTC()
@@ -530,6 +540,7 @@ func TestServerOfflineAlert(t *testing.T) {
 // A server the control plane is updating isn't reported offline while
 // its update is within its limit; past the limit it is.
 func TestServerOfflineAlertWaitsForUpdate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	seen := time.Now().Add(-time.Hour).UTC()
 	srv, err := h.store.CreateServer(h.ctx, store.CreateServerParams{Name: "edge", LastSeenAt: &seen})
@@ -565,7 +576,7 @@ func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {
 		t.Fatalf("slack text = %q", text)
 	}
 	waitChannel := func(name string, ok func(apitypes.AlertChannel) bool) apitypes.AlertChannel {
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for {
 			chs, err := h.c.ListAlertChannels(h.ctx, testSystem, true)
 			if err != nil {
@@ -601,6 +612,7 @@ func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {
 // Channels only hear alerts at or above their severity, and an open alert
 // is sent again after the channel's renotify interval.
 func TestSeverityFilterAndReminders(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	one := 1
@@ -623,6 +635,7 @@ func TestSeverityFilterAndReminders(t *testing.T) {
 // A channel sends error alerts only once it opts in, and opting out stops
 // the reminders of those it was sent.
 func TestChannelsOptInToErrorAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	k := newReceiver(h)
 	one := 1
@@ -655,6 +668,7 @@ func TestChannelsOptInToErrorAlerts(t *testing.T) {
 // platform alerts and channels for operators. Channel secrets are sealed
 // in the DB and never come back.
 func TestAlertPermissionsAndSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for _, a := range []Actor{
 		{Kind: "token", OrgID: 1, Name: "ci", Scope: apitypes.ScopeDeploy},
@@ -710,6 +724,7 @@ func TestAlertPermissionsAndSecrets(t *testing.T) {
 // Fake hosts with a disk past prune_disk_percent get their dangling images
 // pruned (keeping the active release's) and their build cache trimmed.
 func TestFullDiskIsPruned(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -721,7 +736,7 @@ func TestFullDiskIsPruned(t *testing.T) {
 		h.rt.SetHostStats(node.HostStats{CPUs: 1, CPUBusy: i, CPUTotal: 10 * i, MemoryTotal: 1 << 30, MemoryAvailable: 1 << 29, Disks: disk})
 		h.statsTick(col, at.Add(time.Duration(i)*time.Minute))
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		ops := strings.Join(h.rt.Ops(), "\n")
 		if strings.Contains(ops, "prune images keep=sha256:") && strings.Contains(ops, "prune cache 2147483648") {
@@ -737,6 +752,7 @@ func TestFullDiskIsPruned(t *testing.T) {
 
 // Archiving a service resolves its open alerts at once.
 func TestArchiveServiceResolvesAlerts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.rt.FailPull(errors.New("manifest unknown"))
@@ -752,6 +768,7 @@ func TestArchiveServiceResolvesAlerts(t *testing.T) {
 // The registry's bucket (ADR 0084) opens a warning while degraded, turns
 // critical when pushes are refused, and resolves once healthy.
 func TestRegistryBucketAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "degraded", Bad: 9, Calls: 64, Waiting: 3, WaitingBytes: 412 << 20})
 	a := h.openAlert(registryupkeep.BucketAlertKey, true)
@@ -759,7 +776,7 @@ func TestRegistryBucketAlert(t *testing.T) {
 		t.Fatalf("degraded alert = %+v", a)
 	}
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "failing", Refusing: "spool", WaitingBytes: 20 << 30})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for a = h.openAlert(registryupkeep.BucketAlertKey, true); a.Severity != string(apitypes.SeverityCritical); a = h.openAlert(registryupkeep.BucketAlertKey, true) {
 		if time.Now().After(deadline) {
 			t.Fatalf("refusing alert = %+v", a)
@@ -777,6 +794,7 @@ func TestRegistryBucketAlert(t *testing.T) {
 // its own (the UI's "alerts only reach the Inbox" hint); the platform's
 // channels don't count.
 func TestVulnAlertSettingHasChannels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.AllowLoopbackAlertChannels(true)
 	has := func() bool {

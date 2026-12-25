@@ -77,6 +77,7 @@ func (c *outgoingClock) restart() {
 // site when it joins, outlasts a pause between crawls, and once an admin
 // resolved it stays away unless another site refuses too.
 func TestOutgoingRefusedAlert(t *testing.T) {
+	t.Parallel()
 	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour))
 	market := c.sends(web, called("www.market.example", 200, 60))
 	refused := func() (store.Alert, bool) { return c.alert(apitypes.AlertOutgoingRefused, web) }
@@ -128,6 +129,7 @@ func TestOutgoingRefusedAlert(t *testing.T) {
 // stays away, while one that resolved by itself comes back with the next
 // refusal.
 func TestOutgoingAlertAfterARestart(t *testing.T) {
+	t.Parallel()
 	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour))
 	market := c.sends(web, called("www.market.example", 200, 60))
 	refused := func() (store.Alert, bool) { return c.alert(apitypes.AlertOutgoingRefused, web) }
@@ -162,6 +164,7 @@ func TestOutgoingAlertAfterARestart(t *testing.T) {
 
 // A site whose joining couldn't be stored joins at the next look.
 func TestOutgoingAlertRetriesAJoin(t *testing.T) {
+	t.Parallel()
 	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour))
 	both := c.sends(web, called("www.market.example", 200, 60), called("api.shop.example", 100, 100))
 	c.tick(5*time.Minute, c.sends(web, called("www.market.example", 200, 60)))
@@ -183,6 +186,7 @@ func TestOutgoingAlertRetriesAJoin(t *testing.T) {
 // Calls far above the week before raise an alert, once there is a week to
 // compare with; a rise that lasts becomes usual.
 func TestOutgoingJumpAlert(t *testing.T) {
+	t.Parallel()
 	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour).Add(-4*24*time.Hour))
 	calls := func(n uint64) node.ReleaseOutgoing { return c.sends(web, called("api.shop.example", n, 0)) }
 	jump := func() (store.Alert, bool) { return c.alert(apitypes.AlertOutgoingJump, web) }
@@ -223,6 +227,7 @@ func TestOutgoingJumpAlert(t *testing.T) {
 // can't be read keeps no other's alert back, and what a server counted
 // while its link was down raises none.
 func TestOutgoingAlertOfAQuietService(t *testing.T) {
+	t.Parallel()
 	c, web := newOutgoingClock(t, time.Now().Truncate(time.Hour).Add(-3*24*time.Hour), "broken")
 	broken := ServiceRef{web.Project, web.Environment, "broken"}
 	sent := []node.ReleaseOutgoing{c.sends(broken, called("api.shop.example", 100, 100)), c.sends(web, called("api.shop.example", 50_000, 0))}

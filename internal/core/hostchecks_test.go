@@ -52,6 +52,7 @@ func (h *harness) localServer() store.Server {
 // A server checks its host once a day by itself, riding the statistics
 // tick; a tick in between asks nothing.
 func TestHostChecksDaily(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.localServer()
 	start := time.Now().Add(48 * time.Hour)
@@ -78,6 +79,7 @@ func TestHostChecksDaily(t *testing.T) {
 // resolves. Info findings and the app firewall (it has its own alert)
 // raise nothing. Org members never see it.
 func TestHostChecksAlert(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.localServer()
 	ssh := hostFinding("ssh_password", "", node.HostWarning, "SSH takes passwords")
@@ -176,6 +178,7 @@ func TestHostChecksAlert(t *testing.T) {
 // A check that fails keeps the results before it, says why, and leaves
 // the alert as it was.
 func TestHostChecksFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.localServer()
 	h.rt.SetHostChecks([]node.HostCheck{hostFinding("ssh_password", "", node.HostWarning, "SSH takes passwords")}, nil)
@@ -198,6 +201,7 @@ func TestHostChecksFailure(t *testing.T) {
 // Host checks are the platform's: an org admin can't read them, a
 // platform viewer reads but can't run or dismiss.
 func TestHostChecksPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.localServer()
 	admin := Actor{Kind: "user", OrgID: 1, Name: "admin", Scope: apitypes.ScopeAdmin}

@@ -115,6 +115,7 @@ func (h *sharedHarness) moves(load func()) {
 // A project's own Postgres moves into a shared one with its data, and back.
 // What fails on the way leaves the project where it was.
 func TestMoveADatabaseIntoASharedOneAndBack(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, _ := h.movable()
 
@@ -220,6 +221,7 @@ func TestMoveADatabaseIntoASharedOneAndBack(t *testing.T) {
 // Once a service runs on the new database, which has its writes from then
 // on, there is no way back: the ones that didn't start follow.
 func TestMoveADatabaseInPart(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, db := h.movable()
 	worker := ServiceRef{"shop", "production", "worker"}
@@ -283,6 +285,7 @@ func (h *sharedHarness) itsOwn(db ServiceRef) {
 
 // A move out that no service followed is undone.
 func TestMoveADatabaseOutThatFails(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, db := h.movable()
 	h.moves(nil)
@@ -311,6 +314,7 @@ func TestMoveADatabaseOutThatFails(t *testing.T) {
 // Until all of it is there, nothing starts with the database that data is
 // copied to: what it writes would be lost.
 func TestNothingUsesADatabaseStillCopiedTo(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, _ := h.movable()
 	early := func(name string) func() {
@@ -337,6 +341,7 @@ func TestNothingUsesADatabaseStillCopiedTo(t *testing.T) {
 // What a service wrote to the new database counts, though a deploy put it
 // back on the old one before the move ended.
 func TestMoveRemembersWhoWroteToTheNewDatabase(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, db := h.movable()
 	h.set(web.Env(), "", map[string]string{"DATABASE_URL": "${{db.DATABASE_URL}}"}, false)
@@ -410,6 +415,7 @@ func TestMoveRemembersWhoWroteToTheNewDatabase(t *testing.T) {
 
 // A move that Dock's end cut short is undone when it starts again.
 func TestMoveOutlivesDock(t *testing.T) {
+	t.Parallel()
 	for _, during := range []string{"the copy", "the switch"} {
 		t.Run(during, func(t *testing.T) {
 			h := newSharedHarness(t)
@@ -450,6 +456,7 @@ func TestMoveOutlivesDock(t *testing.T) {
 // A move whose database was archived before Dock could go back to it ends
 // too, and keeps both.
 func TestMoveOutlivesItsDatabase(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	_, db := h.movable()
 	h.moves(nil)
@@ -475,6 +482,7 @@ func TestMoveOutlivesItsDatabase(t *testing.T) {
 // What would keep using the old database stops a move, and what is wrong
 // with another project's database doesn't.
 func TestMoveADatabaseWhoseAddressIsWrittenOut(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, _ := h.movable()
 	h.moves(nil)
@@ -504,6 +512,7 @@ func TestMoveADatabaseWhoseAddressIsWrittenOut(t *testing.T) {
 
 // A project's own Postgres may have the shared one's name.
 func TestMoveADatabaseWithTheSharedOnesName(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	web, own := h.app("shop"), ServiceRef{"shop", "production", "main"}
 	if _, err := h.c.CreateService(h.ctx, testSystem, own.Env(), apitypes.CreateServiceRequest{Name: "main", Template: apitypes.TemplatePostgres}); err != nil {

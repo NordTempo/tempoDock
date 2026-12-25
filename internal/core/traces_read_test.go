@@ -61,6 +61,7 @@ func spool(t *testing.T, h *harness, spans ...analytics.Span) {
 }
 
 func TestReadingTraces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ref := ServiceRef{"shop", "production", "web"}
 	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{}); CodeOf(err) != apitypes.CodeNotFound && CodeOf(err) != apitypes.CodeConflict {
@@ -181,6 +182,7 @@ func TestReadingTraces(t *testing.T) {
 // A trace of big spans opens: the trace store answers a page at a time,
 // so 600 spans of 15 KB, 9 MB in all, never meet its 8 MB answer cap.
 func TestBigTracesOpen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := tracedService(t, h, "web")
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
@@ -206,6 +208,7 @@ func TestBigTracesOpen(t *testing.T) {
 // A failed release's diagnosis names its newest failed trace around the
 // failure, read when the diagnosis is: SDKs send spans seconds later.
 func TestDiagnosisNamesTheFailedTrace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := tracedService(t, h, "web")
 	ref := ServiceRef{"shop", "production", "web"}
@@ -248,6 +251,7 @@ func TestDiagnosisNamesTheFailedTrace(t *testing.T) {
 // the issue's fingerprint (the ingest computes it as the log follower
 // does), while tracing is on.
 func TestErrorIssuesNameTheirLatestTrace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := tracedService(t, h, "web")
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {

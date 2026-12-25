@@ -21,7 +21,7 @@ import (
 // finished and returns it.
 func (h *harness) waitControlPlaneBackup() apitypes.ControlPlaneBackupRun {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		set, err := h.c.GetBackupSettings(h.ctx, testSystem, false)
 		if err != nil {
@@ -50,6 +50,7 @@ func (h *harness) writeKey() {
 // streams into a restic job's stdin on its own server, the run is
 // recorded, a failure raises an alert and the next success resolves it.
 func TestControlPlaneBackup(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeKey()
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
@@ -134,6 +135,7 @@ func (h *harness) alertOpen(key string) bool {
 // An archive that can't be written stops the job before restic sees the
 // end of its input: the run fails with why, never with a snapshot.
 func TestControlPlaneBackupArchiveFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t) // no secrets key in the data dir
 	if _, err := h.c.RunControlPlaneBackup(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
@@ -147,6 +149,7 @@ func TestControlPlaneBackupArchiveFailure(t *testing.T) {
 // The control plane's backup is due daily at the install's hour, counted
 // from the local server's creation, and runs on the scheduler.
 func TestScheduledControlPlaneBackup(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeKey()
 	h.rt.OnJob(func(s node.JobSpec) (node.JobResult, error) {
@@ -186,6 +189,7 @@ func TestScheduledControlPlaneBackup(t *testing.T) {
 // this server registers as the local one. The run that took the backup
 // is dropped.
 func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.nodes = newFakeNodes()
 	h.restart()
@@ -229,6 +233,7 @@ func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
 // Restored on one of its own nodes: the node becomes the local server with
 // its environments and settings, and the old one waits to join again.
 func TestAfterRestoreOnANode(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"vps", true, false, 4})
 	old, err := p.store.GetServer(p.ctx, p.c.localID)
 	if err != nil {
@@ -272,6 +277,7 @@ func TestAfterRestoreOnANode(t *testing.T) {
 
 // Restored in the old server's place, the local server stays as it was.
 func TestAfterRestoreReplaces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	old, err := h.store.GetServer(h.ctx, h.c.localID)
 	if err != nil {
@@ -291,6 +297,7 @@ func TestAfterRestoreReplaces(t *testing.T) {
 // plane's backup, and a control plane restored from it fills its new,
 // empty store from it once the store runs.
 func TestControlPlaneBackupHasTheAnalyticsStore(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.writeKey()
 	h.rt.AppendSpool(pageview(1), pageview(2))

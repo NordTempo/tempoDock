@@ -10,6 +10,7 @@ import (
 )
 
 func TestListDatabasesShowsWhatTheCallerMaySee(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	db := h.templateDB("db", apitypes.TemplatePostgres)
@@ -65,6 +66,7 @@ func TestListDatabasesShowsWhatTheCallerMaySee(t *testing.T) {
 }
 
 func TestListDatabasesCountsSharedVariables(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

@@ -20,6 +20,7 @@ import (
 )
 
 func TestParseGitRepo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	gl := &store.GitConnection{Provider: "gitlab", HostUrl: "https://git.example.com"}
 	for name, tc := range map[string]struct {
@@ -113,6 +114,7 @@ func newFakeForge(t *testing.T) *fakeForge {
 // the webhook's secret checked (GitLab's sent as is, Gitea's signing),
 // the archive read with the token, statuses in the host's states.
 func TestGitHostPushesDeploy(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	h.c.AllowLoopbackGitHosts(true)
 	f := newFakeForge(t)
@@ -158,7 +160,7 @@ func TestGitHostPushesDeploy(t *testing.T) {
 		}
 		ctx := " dock/shop/production/" + string(tc.provider)
 		want := []string{"aaaaaaa " + tc.states[0] + ctx, "aaaaaaa " + tc.states[1] + ctx}
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		for deadline := time.Now().Add(waitLimit); ; time.Sleep(2 * time.Millisecond) {
 			f.mu.Lock()
 			got := slices.Clone(f.statuses)
 			f.mu.Unlock()
@@ -183,6 +185,7 @@ func TestGitHostPushesDeploy(t *testing.T) {
 // GitLab gives every webhook of one push the same UUID: each connection
 // still gets its delivery, and a retry to the same one is caught.
 func TestGitHostDeliveryPerConnection(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	h.c.AllowLoopbackGitHosts(true)
 	f := newFakeForge(t)
@@ -207,6 +210,7 @@ func TestGitHostDeliveryPerConnection(t *testing.T) {
 // Gitea lists only the first commits of a long push: a directory filter
 // lets an incomplete list through. A token never goes to an http host.
 func TestGiteaPushEdges(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	token := "gitea-token"
 	svc := h.service("web", apitypes.CreateServiceRequest{})

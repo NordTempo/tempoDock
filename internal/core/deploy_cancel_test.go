@@ -17,6 +17,7 @@ import (
 // treats it as a failure: no alert (live or reconciled), no diagnosis,
 // no last failed deploy.
 func TestCancelDeployKeepsTheServingRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -78,6 +79,7 @@ func TestCancelDeployKeepsTheServingRelease(t *testing.T) {
 // A cancel that comes once the cutover began is refused, and the release
 // goes live: traffic never moves halfway.
 func TestCancelRacingCutoverIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -100,6 +102,7 @@ func TestCancelRacingCutoverIsRefused(t *testing.T) {
 // Canceling needs the deploy permission; a read token is refused and the
 // deploy goes on.
 func TestCancelNeedsDeploy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	release := h.rt.HoldHealthChecks()
@@ -121,6 +124,7 @@ func TestCancelNeedsDeploy(t *testing.T) {
 // A deploy waiting for the platform registry (held by a migration) can
 // be canceled: the wait ends with it.
 func TestCancelWhileWaitingForTheRegistry(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.buildsProduction("homelab")

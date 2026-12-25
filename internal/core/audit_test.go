@@ -9,6 +9,7 @@ import (
 // A service's audit log has its releases, settings and domains, and no
 // other service's events.
 func TestAuditFilterByService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	worker := h.service("worker", apitypes.CreateServiceRequest{})

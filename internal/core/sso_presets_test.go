@@ -18,6 +18,7 @@ func (h *harness) addPreset(kind apitypes.SSOKind, w apitypes.SSOWhere) (apitype
 }
 
 func TestSSONamedProviders(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind  apitypes.SSOKind
 		path  string
@@ -60,6 +61,7 @@ func TestSSONamedProviders(t *testing.T) {
 }
 
 func TestSSOMicrosoftIsOneTenant(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	freshLimits(h)
 	idp := oidctest.NewAt(t, "/"+tenantID+"/v2.0")
@@ -97,6 +99,7 @@ func TestSSOMicrosoftIsOneTenant(t *testing.T) {
 }
 
 func TestSSONamedProviderFields(t *testing.T) {
+	t.Parallel()
 	h, _ := ssoHarness(t)
 	for what, req := range map[string]apitypes.CreateSSOProviderRequest{
 		"okta with a tenant":     {Name: "o", Kind: apitypes.SSOOkta, SSOWhere: apitypes.SSOWhere{Domain: "acme.okta.com", Tenant: "x.com"}},

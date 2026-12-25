@@ -12,6 +12,7 @@ import (
 // their marker files and the services that build them, and leaves out
 // dependencies and hidden directories.
 func TestGitHubPaths(t *testing.T) {
+	t.Parallel()
 	h, gh, _ := appHarness(t)
 	gh.mu.Lock()
 	gh.files["package.json"] = "{}"
@@ -66,6 +67,7 @@ func TestGitHubPaths(t *testing.T) {
 // its branch's head deploys; a branch or directory that isn't there fails
 // before anything is created, and so does connecting to one.
 func TestCreateServiceFromRepo(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t)
 	h.service("api", apitypes.CreateServiceRequest{Name: "api"})
 	env := EnvRef{"shop", "production"}

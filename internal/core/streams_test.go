@@ -15,6 +15,7 @@ import (
 // container, a replaced release's archive and a failed release's kept
 // lines), after Tail, and send nothing when no line matches.
 func TestServiceLogsFilter(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	write := func(ctr string) {
@@ -90,6 +91,7 @@ func TestServiceLogsFilter(t *testing.T) {
 // A log stream that fails partway returns its error after the lines it
 // got; one that ends returns none.
 func TestSendLogsReportsAFailedStream(t *testing.T) {
+	t.Parallel()
 	lost := errors.New("connection lost")
 	for _, failed := range []error{nil, lost} {
 		lines := make(chan node.LogLine, 2)
@@ -114,6 +116,7 @@ func TestSendLogsReportsAFailedStream(t *testing.T) {
 // Grep sees lines as masked for the actor, so it can't probe for a
 // secret value the actor may not reveal.
 func TestServiceLogsGrepAfterMasking(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := secretService(t, h)
 	if got, err := h.readLogs(readerActor, web, LogQuery{Grep: leakedKey}); err != nil || got != nil {
@@ -126,6 +129,7 @@ func TestServiceLogsGrepAfterMasking(t *testing.T) {
 
 // Grep is smart case: all lower case matches any case.
 func TestGrepMatch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		text, pat string
 		want      bool
@@ -147,6 +151,7 @@ func TestGrepMatch(t *testing.T) {
 // more: the next is refused, a closed one gives its place back, and
 // someone else's are their own.
 func TestEventStreamsAreBounded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	tok := h.token(testSystem, apitypes.CreateTokenRequest{Name: "watcher", Scope: apitypes.ScopeRead})
@@ -190,6 +195,7 @@ func TestEventStreamsAreBounded(t *testing.T) {
 // On the demo every visitor is the same user: streams are bounded per
 // session there, so one visitor's tabs leave room for the next visitor's.
 func TestDemoStreamsAreBoundedPerSession(t *testing.T) {
+	t.Parallel()
 	s := streamCounts{perSession: true}
 	visitor := Actor{UserID: 1, SessionID: 1}
 	for i := range maxActorStreams {

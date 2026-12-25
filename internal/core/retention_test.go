@@ -18,6 +18,7 @@ import (
 // window, and keeps every release a rollback can use (the newest
 // keep_releases and the active one, however old) and recent ones.
 func TestReleaseHistoryRetentionKeepsRollbackWindow(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	<-h.c.stats.firstTick // its retention pass is done
 	web := h.service("web", apitypes.CreateServiceRequest{})
@@ -87,6 +88,7 @@ func TestReleaseHistoryRetentionKeepsRollbackWindow(t *testing.T) {
 // Audit events go once older than audit_days or past audit_max_events,
 // oldest first, with their details.
 func TestAuditRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	<-h.c.stats.firstTick // its retention pass is done
 	add := func(at time.Time, detail bool) (event, detailID int64) {
@@ -133,6 +135,7 @@ func TestAuditRetention(t *testing.T) {
 
 // Resolved alerts are kept alert_days; open ones stay however old.
 func TestResolvedAlertRetention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	<-h.c.stats.firstTick // its retention pass is done
 	t0 := time.Now()

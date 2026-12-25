@@ -57,6 +57,7 @@ func (h *harness) componentStatuses(t *testing.T) []apitypes.ComponentStatus {
 // A draft shows nowhere outside Dock. Components a page keeps keep the
 // incidents that name them.
 func TestStatusIncidents(t *testing.T) {
+	t.Parallel()
 	h, _, page := incidentPage(t)
 	op, deg, part := apitypes.StatusOperational, apitypes.StatusDegraded, apitypes.StatusPartialOutage
 
@@ -181,6 +182,7 @@ func TestStatusIncidents(t *testing.T) {
 // is open, and the draft goes if the alert resolves first. A published
 // one stays.
 func TestStatusIncidentDrafts(t *testing.T) {
+	t.Parallel()
 	h, checks, _ := incidentPage(t)
 	var svc, project int64
 	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT s.id, e.project_id FROM services s JOIN environments e ON e.id = s.environment_id WHERE s.name = 'web'`).Scan(&svc, &project); err != nil {
@@ -252,6 +254,7 @@ func TestStatusIncidentDrafts(t *testing.T) {
 // project only for components built entirely from it; an actor asking
 // first not at all. Readers read.
 func TestStatusIncidentPermissions(t *testing.T) {
+	t.Parallel()
 	h, _, _ := incidentPage(t)
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
 		t.Fatal(err)

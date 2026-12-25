@@ -49,6 +49,7 @@ func (h *harness) waitPreviewEvent(env, want string) {
 // credentials, which the copied data needs. Staging's volume isn't
 // mounted, and its database keeps running.
 func TestPreviewSeedFromSnapshot(t *testing.T) {
+	t.Parallel()
 	h, appHook, restores := seedHarness(t)
 	base := ServiceRef{"shop", "staging", "db"}
 	h.snapshot(base)
@@ -98,6 +99,7 @@ func TestPreviewSeedFromSnapshot(t *testing.T) {
 // Without a snapshot, a seeded database starts empty and the preview says
 // so; nothing is restored.
 func TestPreviewSeedWithoutSnapshot(t *testing.T) {
+	t.Parallel()
 	h, appHook, restores := seedHarness(t)
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 8, sha: shaA, updated: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -115,6 +117,7 @@ func TestPreviewSeedWithoutSnapshot(t *testing.T) {
 // Seeding is a setting like the others: admin only, and only of a base
 // service with a volume.
 func TestPreviewSeedSettings(t *testing.T) {
+	t.Parallel()
 	h, _, _ := seedHarness(t)
 	set, err := h.c.GetPreviews(h.ctx, testSystem, "shop")
 	if err != nil || !slices.Equal(set.SeedFromSnapshot, []string{"db"}) {

@@ -37,6 +37,7 @@ func (h *harness) webCheck(chk apitypes.UptimeCheck) store.ListUptimeScheduleRow
 // checks' probes write no rows and never count as down. When it ends,
 // alerts still open are sent; its day is marked.
 func TestStatusMaintenance(t *testing.T) {
+	t.Parallel()
 	h, checks, page := incidentPage(t)
 	k := newReceiver(h)
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL})
@@ -161,6 +162,7 @@ func TestStatusMaintenance(t *testing.T) {
 
 // A window whose start has passed starts as it is scheduled.
 func TestStatusMaintenanceStartsNow(t *testing.T) {
+	t.Parallel()
 	h, _, _ := incidentPage(t)
 	w, err := h.c.ScheduleMaintenance(h.ctx, testSystem, "acme", apitypes.ScheduleMaintenanceRequest{Title: "Now",
 		Components: []string{"API"}, StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)})
@@ -180,6 +182,7 @@ func TestStatusMaintenanceStartsNow(t *testing.T) {
 // it gets environment_locked, which files an access request. Users and
 // windows over other components are unaffected.
 func TestStatusMaintenanceLocked(t *testing.T) {
+	t.Parallel()
 	h, _, _ := incidentPage(t)
 	if _, err := h.c.LockEnvironment(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.LockEnvironmentRequest{Reason: "live"}); err != nil {
 		t.Fatal(err)

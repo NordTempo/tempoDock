@@ -15,6 +15,7 @@ import (
 // once and nothing is kept; approving runs the import from the kept file,
 // which goes with the request.
 func TestHeldDumpImport(t *testing.T) {
+	t.Parallel()
 	h := newRequestHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.waitStatus(db, 1, apitypes.ReleaseActive)
@@ -47,6 +48,7 @@ func TestHeldDumpImport(t *testing.T) {
 // its AOF elsewhere is refused before it stops, so it keeps running on
 // its own data.
 func TestRedisImportRefusesMovedData(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	cache := h.service("cache", apitypes.CreateServiceRequest{Template: apitypes.TemplateRedis})
 	h.wait(cache, 1)

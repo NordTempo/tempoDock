@@ -39,6 +39,7 @@ func cloneSource(h *harness) {
 // settings and every live value; volumes are new and staged; nothing is
 // deployed; domains, staged changes, releases and backups stay behind.
 func TestCloneEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("prod-2")
 	cloneSource(h)
@@ -125,6 +126,7 @@ func TestCloneEnvironment(t *testing.T) {
 // values across kinds, and the result names them. Read and
 // environment-limited tokens can't clone. No value reaches the result.
 func TestCloneFollowsPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("preview-agent", "preview-system")
 	cloneSource(h)
@@ -211,6 +213,7 @@ func TestCloneFollowsPermissions(t *testing.T) {
 }
 
 func TestOnlyReferences(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[string]bool{
 		"${{postgres.DATABASE_URL}}":           true,
 		"${{ shared.A }}${{api.B}}":            true,
@@ -227,6 +230,7 @@ func TestOnlyReferences(t *testing.T) {
 // A clone into a new kind goes to an eligible server for that kind and
 // the project's next ones follow it; with no eligible server nothing is created.
 func TestClonePlacement(t *testing.T) {
+	t.Parallel()
 	p := newPool(t,
 		poolServer{"cp", true, false, 8},
 		poolServer{"vps2", true, false, 4},
@@ -283,6 +287,7 @@ func TestClonePlacement(t *testing.T) {
 // their clone, as when setting it by hand: for others the variable is
 // left out and the result names it.
 func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("staging-2")
 	h.enforce()
@@ -334,6 +339,7 @@ func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
 // digest, on the clone's own server, with the clone's variables, and each
 // release takes its service's staged volume live.
 func TestCloneDeploy(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.runsOn("prod-eu", p.c.localName())

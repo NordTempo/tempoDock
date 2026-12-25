@@ -16,6 +16,7 @@ import (
 // A guesser hammering one account from their address is refused, but the
 // account's owner still signs in from theirs.
 func TestLoginGuesserCantLockOutTheOwner(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.user("ada@example.com", apitypes.ScopeAdmin)
 	var err error
@@ -33,6 +34,7 @@ func TestLoginGuesserCantLockOutTheOwner(t *testing.T) {
 // An IPv6 site (a /48) is one client to the sign-in limits, whichever of
 // its /64s an attempt comes from; the next site is another.
 func TestLoginLimitCountsAnIPv6SiteAsOneClient(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	t0 := now()
 	admitted := 0
@@ -55,6 +57,7 @@ func TestLoginLimitCountsAnIPv6SiteAsOneClient(t *testing.T) {
 // others. Past that a sign-in is turned away at once, to try again, and
 // a waiter whose request ends leaves the line.
 func TestPasswordChecksWaitInABoundedLine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.user("ada@example.com", apitypes.ScopeAdmin)
 	for range cap(h.c.bcryptSem) { // every slot busy
@@ -107,6 +110,7 @@ func TestPasswordChecksWaitInABoundedLine(t *testing.T) {
 // passwords can't crowd out sign-ins: with every slot busy and the line
 // full, each path is turned away with rate_limited instead of hashing.
 func TestEveryPasswordHashTakesASlot(t *testing.T) {
+	t.Parallel()
 	// A change of one's own password checks the current one first, which
 	// waits for a slot whatever the hash does, so the source is read too:
 	// only hashAt hashes (dummyHash's is made once per process).

@@ -64,6 +64,7 @@ var goHelpers = map[string]bool{"goCaught": true, "goLoop": true, "goIn": true, 
 // errgroup's Go, an AfterFunc) therefore starts through caught.go's
 // helpers, or is listed in goAllowed with the reason it needs none.
 func TestEveryGoroutineRecovers(t *testing.T) {
+	t.Parallel()
 	fset, funcs := coreFuncs(t)
 	used := map[string]bool{}
 	helpers := 0
@@ -107,6 +108,7 @@ func TestEveryGoroutineRecovers(t *testing.T) {
 // d.Safely(what, func() {...}). Anything else recovers no panic, so it
 // fails here.
 func TestEveryFeatureGoroutineRecovers(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	checked := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -184,6 +186,7 @@ func fromDeps(e ast.Expr) bool {
 
 // The guard sees every form a goroutine starts in, and nothing else.
 func TestGoStartForms(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		"go f()":                            "go statement",
 		"c.wg.Go(f)":                        "Go call",
@@ -236,6 +239,7 @@ func (b *lockedBuffer) String() string {
 // A panic in a goroutine goCaught started ends that goroutine only: it is
 // logged once with its stack, and the goroutine's own defers still run.
 func TestGoCaughtRecovers(t *testing.T) {
+	t.Parallel()
 	var logged lockedBuffer
 	c := &Core{log: slog.New(slog.NewTextHandler(&logged, nil))}
 	c.wg.Add(1)
@@ -245,7 +249,7 @@ func TestGoCaughtRecovers(t *testing.T) {
 	})
 	c.wg.Wait()
 	// recovered runs after the goroutine's own defers.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for logged.String() == "" && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -259,6 +263,7 @@ func TestGoCaughtRecovers(t *testing.T) {
 // panic: the caller's wait returns, and where the worker has an error to
 // give, the panic is that error.
 func TestWaitedWorkersRecover(t *testing.T) {
+	t.Parallel()
 	c := &Core{log: slog.New(slog.DiscardHandler)}
 	boom := func() error { panic("a reply the worker can't read") }
 
@@ -291,6 +296,7 @@ func TestWaitedWorkersRecover(t *testing.T) {
 // The domain checker is one loop for every domain: a panic while checking
 // one must not end it. The next domain added is checked as usual.
 func TestDomainCheckerOutlivesAPanic(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	panicked, next := make(chan struct{}), make(chan struct{})

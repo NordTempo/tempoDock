@@ -193,7 +193,7 @@ func (p *pool) deploySource(ref ServiceRef) apitypes.Release {
 // waitOps waits until rt has seen an op starting with prefix.
 func waitOps(t *testing.T, rt *fake.Runtime, prefix string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.ContainsFunc(rt.Ops(), func(op string) bool { return strings.HasPrefix(op, prefix) }) {
 		if time.Now().After(deadline) {
 			t.Fatalf("no op %q in %v", prefix, rt.Ops())
@@ -210,6 +210,7 @@ func hasOp(ops []string, prefix string) bool {
 // runtime, and its routes go to that server's proxy only. While the
 // server is offline, deploys are refused before a release exists.
 func TestRemoteDeployAndOffline(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{Port: 3000})
 	if _, err := p.c.AddDomain(p.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "web.staging.test"}); err != nil {
@@ -247,6 +248,7 @@ func TestRemoteDeployAndOffline(t *testing.T) {
 // state and say which server is offline or revoked, and whether it is
 // offline for its update.
 func TestStatusOnOfflineServer(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	p.deploy(web, "app:1")
@@ -316,6 +318,7 @@ func TestStatusOnOfflineServer(t *testing.T) {
 // left: an offline server's containers stop when it reconnects, a revoked
 // one's are left running.
 func TestArchiveOnUnreachableServer(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	api := p.createService("staging", "api", apitypes.CreateServiceRequest{})
@@ -366,6 +369,7 @@ func TestArchiveOnUnreachableServer(t *testing.T) {
 // next registry prune keeps only the live services' images. A test
 // project can be removed for good.
 func TestArchiveReleasesImages(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	reg := &fakeRegistry{}
 	p.withRegistry(reg)
@@ -405,7 +409,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 	// The next prune keeps only api's image. The deploys' own background
 	// prune may still hold the registry; prune again until one runs
 	// (anything from now on keeps only api).
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(reg.Ops(), "prune keep="+apiRel.ImageDigest) {
 		if time.Now().After(deadline) {
 			t.Fatalf("registry ops: %v", reg.Ops())
@@ -419,6 +423,7 @@ func TestArchiveReleasesImages(t *testing.T) {
 // releases (none once archived), and a manual prune runs whenever asked,
 // for unlimited admins only, and records how it went.
 func TestRegistryInfoAndManualPrune(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	reg := &fakeRegistry{pruned: 3}
 	p.withRegistry(reg)
@@ -433,7 +438,7 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 	}
 	idle := func() {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for {
 			info, err := p.c.GetRegistry(p.ctx, testSystem)
 			if err != nil {
@@ -510,6 +515,7 @@ func TestRegistryInfoAndManualPrune(t *testing.T) {
 // are removed, statuses are read and routes applied again; afterwards its
 // container events reach service statuses.
 func TestReconnectReconcilesServer(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{Port: 3000})
 	r1 := p.deploy(web, "app:1")
@@ -535,7 +541,7 @@ func TestReconnectReconcilesServer(t *testing.T) {
 
 	_, id := p.activeContainer(web)
 	lab.Emit(node.ContainerEvent{ContainerID: id, Action: "die", ExitCode: 137})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for p.c.getStatus(ss.svc.ID).State != apitypes.ServiceCrashed {
 		if time.Now().After(deadline) {
 			t.Fatalf("status after a remote die event: %+v", p.c.getStatus(ss.svc.ID))
@@ -549,6 +555,7 @@ func TestReconnectReconcilesServer(t *testing.T) {
 // pulls it by digest with a pull token. Images out of the rollback window
 // are removed afterwards, and the registry pruned.
 func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	reg := &fakeRegistry{pruned: 1}
 	// A rollback window of one: the second deploy removes release 1's
@@ -586,7 +593,7 @@ func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 	waitOps(t, p.rt, "rmi 127.0.0.1:5000/"+repo+"@"+digest)
 	waitOps(t, lab, "rmi "+tag)
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !slices.Contains(reg.Ops(), "gc") {
 		if time.Now().After(deadline) {
 			t.Fatalf("registry ops: %v", reg.Ops())
@@ -597,6 +604,7 @@ func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 
 // Without an online builder, a source deploy is refused up front.
 func TestBuildNeedsOnlineBuilder(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.buildsProduction("homelab")
@@ -622,6 +630,7 @@ func (p *pool) buildsProduction(name string) {
 // production: the build gets the environment's secrets. Staging still
 // builds there.
 func TestProductionBuildsOnlyWhereAllowed(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	web := p.createService("production", "web", apitypes.CreateServiceRequest{})
@@ -640,6 +649,7 @@ func TestProductionBuildsOnlyWhereAllowed(t *testing.T) {
 // The control plane builds production's images only while no other
 // builder for production is online, even when it hosts them.
 func TestControlPlaneBuildsLast(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.cpBuilds(true) // cp builds too
@@ -665,6 +675,7 @@ func TestControlPlaneBuildsLast(t *testing.T) {
 // A revoked server gets no calls even while its link looks alive (a node
 // that finished hello just as it was revoked): deploys are refused.
 func TestRevokedServerGetsNoCalls(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	if _, err := p.c.RevokeServer(p.ctx, testSystem, "homelab"); err != nil {
@@ -686,6 +697,7 @@ func TestRevokedServerGetsNoCalls(t *testing.T) {
 
 // A node rotating its key can't claim a key another server already has.
 func TestRotationRejectsTakenKeys(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	key := func(b string) string { return "sha256:" + strings.Repeat(b, 32) }
 	servers := map[string]int64{}
@@ -736,6 +748,7 @@ func copyBetween(t *testing.T, c *Core, ctx context.Context, project, from, to s
 // CI image as it is) with production's own variables, never rebuilding,
 // and lists what it skipped.
 func TestCopyImages(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	for _, name := range []string{"web", "worker", "jobs", "cron"} {
@@ -787,6 +800,7 @@ func TestCopyImages(t *testing.T) {
 // Copied services deploy one at a time: when one fails, the ones after
 // it fail without starting.
 func TestCopyImagesStopsAtFirstFailure(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	for _, env := range []string{"staging", "production"} {
 		p.createService(env, "api", apitypes.CreateServiceRequest{})
@@ -818,6 +832,7 @@ func TestCopyImagesStopsAtFirstFailure(t *testing.T) {
 // started stops the copy there, like a failed release: it and the
 // services after it are skipped, and the started ones are audited.
 func TestCopyImagesStopsWhenAReleaseCantStart(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	for _, name := range []string{"api", "web", "worker"} {
 		p.createService("staging", name, apitypes.CreateServiceRequest{})
@@ -859,6 +874,7 @@ func TestCopyImagesStopsWhenAReleaseCantStart(t *testing.T) {
 // A rename changes only the name: environments follow by ID, and names
 // in use (by a server or a join token) are refused.
 func TestRenameServer(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	rename := func(from, to string) (apitypes.Server, error) {
 		return p.c.UpdateServer(p.ctx, testSystem, from, apitypes.UpdateServerRequest{Name: &to})
@@ -900,6 +916,7 @@ func TestRenameServer(t *testing.T) {
 // revoke drops its key and connection but keeps its environments, which
 // keep it from being removed.
 func TestServerLifecycle(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	added, err := p.c.AddServer(p.ctx, testSystem, apitypes.AddServerRequest{Name: "lab2", Builder: true})
 	if err != nil {
@@ -971,6 +988,7 @@ func TestServerLifecycle(t *testing.T) {
 // Domains of an environment on a tunnel server are https:// and point
 // at the tunnel; generated ones use that server's base domain.
 func TestDomainsFollowTheirServer(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	lab := p.ids["homelab"]
 	p.nodes.add(lab, p.rts[lab], remote.Hello{Ingress: remote.IngressCloudflareTunnel, TunnelHostname: "t1.cfargotunnel.com"})
@@ -997,6 +1015,7 @@ func TestDomainsFollowTheirServer(t *testing.T) {
 // A node whose Caddy has TLS disabled says so in hello; its domains are
 // http:// even though the control plane serves TLS.
 func TestPlainHTTPNode(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	lab := p.ids["homelab"]
 	p.nodes.add(lab, p.rts[lab], remote.Hello{Ingress: remote.IngressDirect, PublicIPs: []string{"192.0.2.7"}, PlainHTTP: true})
@@ -1012,6 +1031,7 @@ func TestPlainHTTPNode(t *testing.T) {
 // amendment): the control plane at start, a node once it connects as
 // one. A server that doesn't build never does.
 func TestWarmBuilders(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	waitOps(t, p.rt, "warm builder")
 	if hasOp(lab.Ops(), "warm builder") {
@@ -1023,6 +1043,7 @@ func TestWarmBuilders(t *testing.T) {
 
 // A node installs the control plane's own release; a dev build pins none.
 func TestNodeInstallCommandPinsRelease(t *testing.T) {
+	t.Parallel()
 	if got := nodeInstallCommand("tok", "", "v1.2.3"); !strings.Contains(got, " DOCK_VERSION=v1.2.3 bash -s -- --yes") {
 		t.Errorf("release: %s", got)
 	}
@@ -1035,6 +1056,7 @@ func TestNodeInstallCommandPinsRelease(t *testing.T) {
 // online or not: scans wait for the homelab rather than download a
 // vulnerability database to the control plane.
 func TestControlPlaneScansLast(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.cpBuilds(true)
@@ -1057,6 +1079,7 @@ func TestControlPlaneScansLast(t *testing.T) {
 // builds production and scans nothing, while homelab, which builds only
 // non-production, scans production's images too.
 func TestScansApartFromBuilds(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	p.cpBuilds(true)
@@ -1123,6 +1146,7 @@ func (p *pool) scannerNames() []string {
 // Without the registry images stay where they were built: the control
 // plane keeps scanning its own though homelab builds every kind too.
 func TestControlPlaneScansItsOwnWithoutRegistry(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	p.cpBuilds(true)
 	p.restart()

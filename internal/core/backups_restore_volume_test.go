@@ -14,6 +14,7 @@ import (
 // second restore of the same backup never takes the first one's, nor the
 // first one's when its own is gone.
 func TestInPlaceRestoreLinksItsSafetySnapshot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	const snap = "abab1212abab"
 	h.snapshotJobs(func(spec node.JobSpec) *node.JobResult {

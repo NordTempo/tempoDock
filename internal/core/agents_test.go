@@ -12,6 +12,7 @@ import (
 // not in staging; asking first turns a change into a request only the
 // person decides; the agent tightens its own setting but can't loosen it.
 func TestPersonalAgents(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -98,6 +99,7 @@ func TestPersonalAgents(t *testing.T) {
 // setting lowers either, and approving changesets stays the Approver
 // setting's.
 func TestPersonalAgentDataFollowsItsPerson(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

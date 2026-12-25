@@ -12,6 +12,7 @@ import (
 // platform's alert, naming the server and what to run; the start after
 // the firewall is applied resolves it.
 func TestFirewallAlertOnTheControlPlane(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	key := firewallAlertKey(h.c.localID)
 	if h.alertOpen(key) {
@@ -40,6 +41,7 @@ func TestFirewallAlertOnTheControlPlane(t *testing.T) {
 // Another server reports its firewall in hello: not applied raises its
 // alert, applied resolves it, and one that doesn't say raises nothing.
 func TestFirewallAlertOnAnotherServer(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, false, 8}, poolServer{"homelab", false, true, 32})
 	key := firewallAlertKey(p.ids["homelab"])
 	hello := func(applied *bool) {

@@ -55,6 +55,7 @@ func staysOpen(t *testing.T, what string, ended <-chan error) {
 // a revoked token, a member removed from the org. Other people's and
 // other tokens' streams stay open.
 func TestOpenStreamsEndWithAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	vi := h.cliUser("vi@example.com", apitypes.ScopeAdmin)
@@ -96,6 +97,7 @@ func TestOpenStreamsEndWithAccess(t *testing.T) {
 // token too, which a change to the org's groups or roles leaves alone:
 // its scope is its own.
 func TestSuspendingAnOrgEndsItsStreams(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	plain := h.followAs(Actor{Kind: "token", Name: "legacy", OrgID: 1, TokenID: 9001, Scope: apitypes.ScopeRead})
@@ -109,6 +111,7 @@ func TestSuspendingAnOrgEndsItsStreams(t *testing.T) {
 
 // An attached run and a tunnel end with their actor's access too.
 func TestRunsAndTunnelsEndWithAccess(t *testing.T) {
+	t.Parallel()
 	h, _, web, _ := connectFixture(t)
 	h.user("owner@x", apitypes.ScopeAdmin)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
@@ -167,6 +170,7 @@ func TestRunsAndTunnelsEndWithAccess(t *testing.T) {
 // A log follow takes one of its actor's places among live streams, as an
 // event stream does.
 func TestLogFollowsAreBounded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -190,6 +194,7 @@ func TestLogFollowsAreBounded(t *testing.T) {
 // ends when its actor's access does; and every write that ends a user's
 // sessions says so to what they hold open.
 func TestEveryStreamIsHeld(t *testing.T) {
+	t.Parallel()
 	_, funcs := coreFuncs(t)
 	calls := func(fd *ast.FuncDecl, name string) bool {
 		found := false

@@ -19,6 +19,7 @@ func jobsFile(jobs string) string {
 // when left out and removed with --prune; a dock.toml job is never
 // touched, and a file job of its name is refused.
 func TestApplyJobs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.setJob(web, "old", apitypes.SetJobRequest{Schedule: "@hourly", Command: "bin/old"})
@@ -113,6 +114,7 @@ func TestApplyJobs(t *testing.T) {
 // A new service's jobs wait for it to exist: a manual line when the file
 // is only staged, set with --deploy once the deploy created the service.
 func TestApplyJobsOfNewServices(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("db", apitypes.CreateServiceRequest{Image: "db:1"})
 	file := jobsFile("[[environments.services.jobs]]\nname = \"cleanup\"\nschedule = \"@daily\"\ncommand = \"bin/cleanup\"\n")
@@ -139,6 +141,7 @@ func TestApplyJobsOfNewServices(t *testing.T) {
 // A locked environment refuses a token's file that changes jobs, quoting
 // the job, and sets nothing.
 func TestApplyJobsLocked(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.LockEnvironment(h.ctx, testSystem, web.Env(), apitypes.LockEnvironmentRequest{Reason: "live"}); err != nil {

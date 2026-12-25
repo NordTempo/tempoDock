@@ -12,6 +12,7 @@ import (
 // its own, in the form the builder accepts, and not something its IDs
 // give away: another control plane's key makes another scope.
 func TestCacheScope(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	scope := h.c.cacheScope(1, 2)
 	if !regexp.MustCompile(`^p1_e2_[0-9a-f]{16}$`).MatchString(scope) {

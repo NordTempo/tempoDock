@@ -206,6 +206,7 @@ func (h *sharedHarness) network(ref ServiceRef) string {
 }
 
 func TestConnectProjectsToASharedDatabase(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	ledger, docs := h.app("ledger"), h.app("docs")
 
@@ -300,6 +301,7 @@ func TestConnectProjectsToASharedDatabase(t *testing.T) {
 // Another project's data takes a say over that project, and its trouble
 // doesn't keep others from connecting.
 func TestConnectBesideAnotherProjectsData(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	h.enforce()
 	ledger, docs := h.app("ledger"), h.app("docs")
@@ -325,6 +327,7 @@ func TestConnectBesideAnotherProjectsData(t *testing.T) {
 }
 
 func TestConnectToASharedDatabaseIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	h.app("ledger")
 	h.app("docs")
@@ -372,6 +375,7 @@ func TestConnectToASharedDatabaseIsRefused(t *testing.T) {
 // Connecting waits for a deploy, so the variable never stays behind;
 // disconnecting doesn't, and says what is left.
 func TestSharedDatabaseDuringADeploy(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	ledger, docs := h.app("ledger"), h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
@@ -396,6 +400,7 @@ func TestSharedDatabaseDuringADeploy(t *testing.T) {
 }
 
 func TestDisconnectFromASharedDatabase(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	ledger, docs := h.app("ledger"), h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
@@ -461,6 +466,7 @@ func TestDisconnectFromASharedDatabase(t *testing.T) {
 // the same name, and a preview's goes when it closes. Where that can't be,
 // the copy lacks the variables for it and says so.
 func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	engine := &shareEngine{plan: map[int64][]data.SharedDatabase{}}
 	h.opts.DataEngines = []data.Engine{engine}
@@ -530,7 +536,7 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 	pull("d2", prEvent{action: "closed"})
 	select {
 	case <-dropping:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the preview's data isn't deleted")
 	}
 	eventually(t, "the others to go on while the preview's data is deleted", func() bool {
@@ -562,6 +568,7 @@ func TestCopiesGetASharedDatabaseOfTheirOwn(t *testing.T) {
 // A project file carries a project's shared databases to a new one, which
 // gets databases and logins of its own there.
 func TestProjectFileConnectsSharedDatabases(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	ledger, docs := h.app("ledger"), h.app("docs")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
@@ -655,6 +662,7 @@ func TestProjectFileConnectsSharedDatabases(t *testing.T) {
 
 // Dock's own name for a second connection is longer than a service's may be.
 func TestProjectFileWithALongConnectionName(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	h.app("ledger")
 	h.connect(apitypes.ConnectDatabaseRequest{Project: "ledger"})
@@ -678,6 +686,7 @@ func TestProjectFileWithALongConnectionName(t *testing.T) {
 // A project file whose connections can't be made, or that would take a
 // project's data, makes nothing at all.
 func TestProjectFileThatCantConnectMakesNothing(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	h.define("dev")
 	releases := map[string]int64{}

@@ -92,6 +92,7 @@ func wantCode(t *testing.T, what string, err error, code apitypes.ErrorCode) {
 }
 
 func TestTOTPSecondFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	first := adaSession(t, h)
 	key, codes, spent := addTOTPStep(t, h, first)
@@ -135,6 +136,7 @@ func TestTOTPSecondFactor(t *testing.T) {
 }
 
 func TestRecoveryCodesWorkOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	_, codes := addTOTP(t, h, adaSession(t, h))
 
@@ -157,6 +159,7 @@ func TestRecoveryCodesWorkOnce(t *testing.T) {
 }
 
 func TestWrongSecondFactorsEndThePendingSignIn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	addTOTP(t, h, adaSession(t, h))
 	res, _ := h.c.Login(h.ctx, adaEmail, adaPasswd, testClient)
@@ -180,6 +183,7 @@ func age(t *testing.T, h *harness, s signedIn) signedIn {
 }
 
 func TestSensitiveActionsNeedARecentStepUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := age(t, h, adaSession(t, h))
 	create := func(s signedIn) error {
@@ -231,6 +235,7 @@ func TestSensitiveActionsNeedARecentStepUp(t *testing.T) {
 // A session from before the upgrade (no factor, never verified) keeps
 // working; only sensitive actions ask to confirm, and the password does.
 func TestSessionsFromBeforeTwoFactorKeepWorking(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	if err := h.store.VerifySession(h.ctx, store.VerifySessionParams{VerifiedAt: nil, ID: s.a.SessionID}); err != nil {
@@ -251,6 +256,7 @@ func TestSessionsFromBeforeTwoFactorKeepWorking(t *testing.T) {
 }
 
 func TestOrgRequiresTwoFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	_, err := h.c.SetOrgRequireTwoFactor(h.ctx, s.a, apitypes.RequireTwoFactorRequest{Require: true})
@@ -292,6 +298,7 @@ func TestOrgRequiresTwoFactor(t *testing.T) {
 }
 
 func TestOperatorsRequireTwoFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.CreateUser(h.ctx, testSystem, apitypes.CreateUserRequest{Email: adaEmail, Name: "Ada", Password: adaPasswd, Role: apitypes.ScopeAdmin, Operator: true}); err != nil {
 		t.Fatal(err)
@@ -319,6 +326,7 @@ func TestOperatorsRequireTwoFactor(t *testing.T) {
 }
 
 func TestCLILoginCarriesTheSecondFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	addTOTP(t, h, s)
@@ -348,6 +356,7 @@ func TestCLILoginCarriesTheSecondFactor(t *testing.T) {
 }
 
 func TestResetTwoFactor(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	addTOTP(t, h, s)
@@ -371,6 +380,7 @@ func TestResetTwoFactor(t *testing.T) {
 // Someone with the password guessing authenticator codes from their
 // address is stopped, and the owner still signs in from theirs.
 func TestCodeGuesserCantLockOutTheOwner(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	key, _ := addTOTP(t, h, adaSession(t, h))
 	freshLimits(h)
@@ -397,6 +407,7 @@ func TestCodeGuesserCantLockOutTheOwner(t *testing.T) {
 // Approving an access request or unlocking an environment lets tokens
 // change it: a stale session confirms first, and rejecting doesn't.
 func TestLockDecisionsNeedAStepUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	s := age(t, h, adaSession(t, h))
@@ -411,6 +422,7 @@ func TestLockDecisionsNeedAStepUp(t *testing.T) {
 // Codes from every sign-in count against one budget per user: a few in a
 // row slow the next try down, many lock codes until a password reset.
 func TestCodeGuessingHasAnOverallCap(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	key, _ := addTOTP(t, h, s)
@@ -450,6 +462,7 @@ func TestCodeGuessingHasAnOverallCap(t *testing.T) {
 
 // A stolen session cookie gets a few step-up tries, then the session ends.
 func TestFailedStepUpsEndTheSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	addTOTP(t, h, s)
@@ -468,6 +481,7 @@ func TestFailedStepUpsEndTheSession(t *testing.T) {
 // Starting an authenticator app setup again replaces the last one, so one
 // user can't fill the store everyone's setups share.
 func TestOneAppSetupPerUser(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	s := adaSession(t, h)
 	first, err := h.c.StartTOTP(h.ctx, s.a)

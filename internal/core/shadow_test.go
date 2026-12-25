@@ -12,6 +12,7 @@ import (
 // below doesn't. So Developers and Viewers are today's deploy and read
 // for every check in actionPerms, also those no test reaches.
 func TestPermissionsFitScopes(t *testing.T) {
+	t.Parallel()
 	below := map[apitypes.Scope]apitypes.Scope{apitypes.ScopeDeploy: apitypes.ScopeRead, apitypes.ScopeAdmin: apitypes.ScopeDeploy}
 	for key, perm := range actionPerms {
 		if !perms.OfScope(key.need).Has(perm) {

@@ -91,6 +91,7 @@ func (h *harness) waitData(env string) apitypes.PreviewDatabase {
 // into it on the preview's network, and the pull request's code builds
 // only after. The preview's Data panel masks the same columns.
 func TestPreviewMaskedCopy(t *testing.T) {
+	t.Parallel()
 	h, appHook, cj := copyHarness(t, apitypes.PreviewDataMasked)
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -159,6 +160,7 @@ func TestPreviewMaskedCopy(t *testing.T) {
 // A pull request from a fork starts empty unless the database gives
 // forks the data: nothing of staging is read.
 func TestPreviewCopyFork(t *testing.T) {
+	t.Parallel()
 	h, appHook, cj := copyHarness(t, apitypes.PreviewDataMasked)
 	h.servicePreviews(ServiceRef{"shop", "staging", "web"}, apitypes.SetServicePreviewsRequest{Build: true, AllowForks: true})
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 9, sha: shaA, updated: time.Now(), fork: true}); err != nil {
@@ -180,6 +182,7 @@ func TestPreviewCopyFork(t *testing.T) {
 // Whatever fails, the database starts empty and running: past the size
 // limit nothing is loaded; a load that fails partway is emptied again.
 func TestPreviewCopyFailsClosed(t *testing.T) {
+	t.Parallel()
 	t.Run("too big", func(t *testing.T) {
 		h, appHook, cj := copyHarness(t, apitypes.PreviewDataMasked)
 		cj.answer = func(spec node.JobSpec) *node.JobResult {
@@ -234,6 +237,7 @@ func TestPreviewCopyFailsClosed(t *testing.T) {
 // An unmasked copy, or any data for forks, is for whoever may read the
 // sensitive columns; copies are for template databases.
 func TestPreviewDataSettings(t *testing.T) {
+	t.Parallel()
 	h, _, _ := copyHarness(t, apitypes.PreviewDataMasked)
 	db := ServiceRef{"shop", "staging", "db"}
 	sp, err := h.c.GetServicePreviews(h.ctx, testSystem, db)
@@ -263,6 +267,7 @@ func TestPreviewDataSettings(t *testing.T) {
 // first, then restarts the preview's other services; the base is only
 // read.
 func TestRefreshPreviewData(t *testing.T) {
+	t.Parallel()
 	h, appHook, cj := copyHarness(t, apitypes.PreviewDataMasked)
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Now()}); err != nil {
 		t.Fatal(err)

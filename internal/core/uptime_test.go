@@ -32,6 +32,7 @@ func (h *harness) fastUptime() {
 }
 
 func TestAddUptimeCheckValidates(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	for _, tc := range []struct {
@@ -69,6 +70,7 @@ func TestAddUptimeCheckValidates(t *testing.T) {
 }
 
 func TestUpdateUptimeCheck(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", TimeoutSeconds: 30, IntervalSeconds: 60})
@@ -115,6 +117,7 @@ func TestUpdateUptimeCheck(t *testing.T) {
 }
 
 func TestUptimeChecksPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
@@ -184,7 +187,7 @@ func (h *harness) shopAudit() []apitypes.AuditEvent {
 // waitState waits for a check's state.
 func (h *harness) waitState(ref ServiceRef, id int64, want apitypes.UptimeState) apitypes.UptimeCheck {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for {
 		checks, err := h.c.ListUptimeChecks(h.ctx, testSystem, ref)
 		if err != nil {
@@ -202,6 +205,7 @@ func (h *harness) waitState(ref ServiceRef, id int64, want apitypes.UptimeState)
 }
 
 func TestUptimeDownOpensAnAlertAndRecoveryResolvesIt(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fastUptime()
 	web := h.uptimeService()
@@ -254,6 +258,7 @@ func TestUptimeDownOpensAnAlertAndRecoveryResolvesIt(t *testing.T) {
 }
 
 func TestUptimeSkipsADueCheckWhoseProbeRuns(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	// A minute's interval is 6 ms.
 	h.opts.UptimeSecond = 100 * time.Microsecond
@@ -265,7 +270,7 @@ func TestUptimeSkipsADueCheckWhoseProbeRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ten intervals pass while the first probe hangs.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(h.rt.Probed()) == 0 && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -276,6 +281,7 @@ func TestUptimeSkipsADueCheckWhoseProbeRuns(t *testing.T) {
 }
 
 func TestUptimeProbesFromAnotherServer(t *testing.T) {
+	t.Parallel()
 	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"edge", false, false, 8}, poolServer{"old", false, false, 8})
 	edge, old := p.ids["edge"], p.ids["old"]
 	p.nodes.add(edge, p.rts[edge], remote.Hello{Protocol: remote.Protocol})
@@ -297,7 +303,7 @@ func TestUptimeProbesFromAnotherServer(t *testing.T) {
 		if id, ok := p.ids[name]; ok && name != "cp" {
 			rt = p.rts[id]
 		}
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(waitLimit)
 		for len(rt.Probed()) < n {
 			if time.Now().After(deadline) {
 				t.Fatalf("%s probed %d times, want %d", name, len(rt.Probed()), n)
@@ -326,6 +332,7 @@ func TestUptimeProbesFromAnotherServer(t *testing.T) {
 // admin could point it at private addresses. Removing a domain drops its
 // checks.
 func TestUptimeNeedsAVerifiedDomain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.uptimeService()
 	token, err := h.c.CreateToken(h.ctx, testSystem, apitypes.CreateTokenRequest{Name: "admin", Scope: apitypes.ScopeAdmin, Project: "shop"})
@@ -358,7 +365,7 @@ func (h *harness) waitUptimeChecks(ref ServiceRef, n int) {
 	h.t.Helper()
 	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Service == ref.Service })
 	defer sub.close()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(waitLimit)
 	defer timeout.Stop()
 	for {
 		checks, err := h.c.ListUptimeChecks(h.ctx, testSystem, ref)
@@ -381,6 +388,7 @@ func (h *harness) waitUptimeChecks(ref ServiceRef, n int) {
 // private address, not again after a user removes one; they go with
 // their domain, and CheckDomains catches up the rest.
 func TestAutoUptimeChecks(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	h.dns.setIP("shop.example.com", "203.0.113.10")
@@ -450,6 +458,7 @@ func TestAutoUptimeChecks(t *testing.T) {
 // (ADR 0030), so it is up instead of answering the protection's 401. A check whose host
 // isn't a login domain of its own service never carries one.
 func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fastUptime()
 	web := h.uptimeService()
@@ -494,7 +503,7 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 	// of each URL from after.
 	from := len(h.rt.ProbeRequests())
 	seen := map[string]bool{}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for len(seen) < 3 {
 		if time.Now().After(deadline) {
 			t.Fatalf("probed only %v", seen)
@@ -529,7 +538,7 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	probeKey := h.c.probeKey(webSvc.svc.ID)
-	for deadline, ok := time.Now().Add(5*time.Second), false; !ok; {
+	for deadline, ok := time.Now().Add(waitLimit), false; !ok; {
 		if time.Now().After(deadline) {
 			t.Fatal("no probe with the password route's session")
 		}
@@ -562,6 +571,7 @@ func TestUptimeProbePassesItsServicesLogin(t *testing.T) {
 // session for whichever protection answers there, until the path or the
 // domain goes.
 func TestUptimeChecksOnPaths(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.fastUptime()
 	h.setPath(api, "/api")
@@ -602,7 +612,7 @@ func TestUptimeChecksOnPaths(t *testing.T) {
 			keys[u] = h.c.probeKey(ss.svc.ID)
 		}
 		from, seen := len(h.rt.ProbeRequests()), map[string]bool{}
-		for deadline := time.Now().Add(5 * time.Second); len(seen) < len(want); time.Sleep(5 * time.Millisecond) {
+		for deadline := time.Now().Add(waitLimit); len(seen) < len(want); time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("right sessions only for %v", seen)
 			}
@@ -651,6 +661,7 @@ func TestUptimeChecksOnPaths(t *testing.T) {
 // Archiving the domain's service takes its paths down with it: the checks
 // under them stop with its own instead of reporting a healthy service down.
 func TestUptimeChecksOnPathsOfAnArchivedDomain(t *testing.T) {
+	t.Parallel()
 	h, web, api := shopPaths(t)
 	h.fastUptime()
 	h.setPath(api, "/api")
@@ -659,7 +670,7 @@ func TestUptimeChecksOnPathsOfAnArchivedDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	probed := func() int { return len(h.rt.ProbeRequests()) }
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for probed() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("never probed")

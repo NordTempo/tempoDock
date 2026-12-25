@@ -51,6 +51,7 @@ func waitEmail(t *testing.T, sub *subscription, status apitypes.EmailState) apit
 // An invite's link is emailed to the person invited, and its row says
 // it was sent.
 func TestInviteIsEmailed(t *testing.T) {
+	t.Parallel()
 	h, srv, sub := emailHarness(t)
 	created, err := h.c.CreateInvite(h.ctx, testSystem, apitypes.CreateInviteRequest{Email: "kim@example.com", Role: apitypes.ScopeDeploy})
 	if err != nil {
@@ -88,6 +89,7 @@ func TestInviteIsEmailed(t *testing.T) {
 // Without email, or without a public address for the link, nothing is
 // queued and the invite says why.
 func TestInviteNotEmailed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	created, err := h.c.CreateInvite(h.ctx, testSystem, apitypes.CreateInviteRequest{Email: "kim@example.com", Role: apitypes.ScopeRead})
 	if err != nil || created.Mail.Status != apitypes.InviteMailNotSetUp {
@@ -104,6 +106,7 @@ func TestInviteNotEmailed(t *testing.T) {
 // leaves the mail queued for a retry, which a fix of the settings brings
 // forward.
 func TestEmailFailuresAndRetries(t *testing.T) {
+	t.Parallel()
 	h, srv, sub := emailHarness(t)
 	srv.Reject("gone@example.com", "550 5.1.1 no such user")
 	if _, err := h.c.CreateInvite(h.ctx, testSystem, apitypes.CreateInviteRequest{Email: "gone@example.com", Role: apitypes.ScopeRead}); err != nil {
@@ -137,6 +140,7 @@ func TestEmailFailuresAndRetries(t *testing.T) {
 // announces it: the announcement carries the mail's state by then, as
 // subscribers show the last one they get.
 func TestEmailSentBeforeItIsAnnounced(t *testing.T) {
+	t.Parallel()
 	h, srv, sub := emailHarness(t)
 	content, err := mail.TestMail(mail.Test{Site: "dock"})
 	if err != nil {
@@ -156,6 +160,7 @@ func TestEmailSentBeforeItIsAnnounced(t *testing.T) {
 
 // Mail still queued when Dock stops goes out after it starts again.
 func TestQueuedEmailSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	h, srv, sub := emailHarness(t)
 	srv.Down(true)
 	if _, err := h.c.CreateInvite(h.ctx, testSystem, apitypes.CreateInviteRequest{Email: "kim@example.com", Role: apitypes.ScopeRead}); err != nil {
@@ -180,6 +185,7 @@ func TestQueuedEmailSurvivesRestart(t *testing.T) {
 // Only operators read or set email; setting it needs a recent sign-in;
 // the password is never returned.
 func TestEmailSettingsAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	member := testSystem
 	member = member.withPlatform("")

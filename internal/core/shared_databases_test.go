@@ -25,6 +25,7 @@ func (h *harness) sharedDB(name, env string) ServiceRef {
 }
 
 func TestSharedDatabaseIsAProjectOfItsOwn(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	db := h.sharedDB("main", "")
@@ -104,6 +105,7 @@ func TestSharedDatabaseIsAProjectOfItsOwn(t *testing.T) {
 // A create that was cut short after its environment is finished by the
 // next one.
 func TestSharedDatabaseCreatedAgain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	p, err := h.c.store.CreateDatabaseProject(h.ctx, store.CreateDatabaseProjectParams{OrgID: testSystem.OrgID, Name: "main"})
 	if err != nil {
@@ -121,6 +123,7 @@ func TestSharedDatabaseCreatedAgain(t *testing.T) {
 // A backup or restore that misses some databases names them, and keeps what
 // has the others.
 func TestSharedDatabaseRestoredInPart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.sharedDB("main", "")
 	h.rt.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
@@ -149,6 +152,7 @@ func TestSharedDatabaseRestoredInPart(t *testing.T) {
 // One project's data comes back while the others go on: loaded beside what
 // there is, which stays, and is as it was when anything fails.
 func TestRestoreOneProjectsData(t *testing.T) {
+	t.Parallel()
 	h := newSharedHarness(t)
 	for _, project := range []string{"docs", "blog"} {
 		ref := h.app(project)
@@ -232,6 +236,7 @@ func TestRestoreOneProjectsData(t *testing.T) {
 }
 
 func TestSharedDatabaseBacksUpEveryDatabase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.sharedDB("main", "")
 	var script string
@@ -253,6 +258,7 @@ func TestSharedDatabaseBacksUpEveryDatabase(t *testing.T) {
 // A MySQL is shared as a Postgres is, and refuses what only one of those
 // can do.
 func TestSharedMySQL(t *testing.T) {
+	t.Parallel()
 	h := &sharedHarness{harness: newHarness(t)}
 	h.opts.DataEngines = DataEngines(demo.New())
 	h.restart()

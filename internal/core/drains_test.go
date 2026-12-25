@@ -98,6 +98,7 @@ func (h *harness) addDrain(req apitypes.AddLogDrainRequest) apitypes.LogDrain {
 // container when the drain is added and from a new release's container
 // when it starts. A restarted container: TestLogDrainFollowsQuickRestart.
 func TestLogDrainDeliversLabelledLines(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -173,6 +174,7 @@ func (h *harness) drained(project, env string) bool {
 // A container that starts again before its old log stream has ended
 // (the follower is still registered) is followed once that stream ends.
 func TestLogDrainFollowsQuickRestart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -233,6 +235,7 @@ func (h *harness) followed(id string) bool {
 // addresses are refused when added, names when they connect, for every
 // kind of drain.
 func TestLogDrainsNeverReachTheServer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	for _, req := range []apitypes.AddLogDrainRequest{
@@ -280,6 +283,7 @@ func TestLogDrainsNeverReachTheServer(t *testing.T) {
 // A drain that answers with an error shows its status, never its body:
 // that would let whoever adds a drain read what a server says.
 func TestLogDrainErrorHidesTheBody(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	h.c.AllowLoopbackLogDrains(true)
@@ -298,6 +302,7 @@ func TestLogDrainErrorHidesTheBody(t *testing.T) {
 // Readers see an environment's drains; changing or testing them takes an
 // admin, and a token for another environment sees nothing.
 func TestLogDrainPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	d := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainSyslog, URL: "udp://203.0.113.20"})
@@ -333,6 +338,7 @@ func TestLogDrainPermissions(t *testing.T) {
 // A tcp syslog drain sends RFC 5424 messages framed by octet counting:
 // APP-NAME the service, MSGID the stream, HOSTNAME the server.
 func TestSyslogDrainFraming(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -350,7 +356,7 @@ func TestSyslogDrainFraming(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(waitLimit))
 	r := bufio.NewReader(conn)
 	for _, text := range []string{"first", "second line"} {
 		n, err := r.ReadString(' ')
@@ -377,6 +383,7 @@ func TestSyslogDrainFraming(t *testing.T) {
 
 // A udp syslog drain sends a datagram per message.
 func TestSyslogDrainUDP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	h.c.AllowLoopbackLogDrains(true)
@@ -391,7 +398,7 @@ func TestSyslogDrainUDP(t *testing.T) {
 		t.Fatalf("test = %+v, %v", res, err)
 	}
 	buf := make([]byte, 2048)
-	_ = pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = pc.SetReadDeadline(time.Now().Add(waitLimit))
 	n, _, err := pc.ReadFrom(buf)
 	if err != nil {
 		t.Fatal(err)
@@ -404,6 +411,7 @@ func TestSyslogDrainUDP(t *testing.T) {
 
 // URLs are checked when a drain is added, and secrets never show.
 func TestLogDrainSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	for _, req := range []apitypes.AddLogDrainRequest{
@@ -498,13 +506,13 @@ func TestSyslogDrainRedials(t *testing.T) {
 	// a server restarting or dropping idle connections does.
 	accept := func(want string) {
 		t.Helper()
-		_ = ln.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = ln.SetDeadline(time.Now().Add(waitLimit))
 		conn, err := ln.Accept()
 		if err != nil {
 			t.Fatalf("waiting for %q: %v", want, err)
 		}
 		defer func() { _ = conn.Close() }()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(waitLimit))
 		if got := readSyslogFrame(t, bufio.NewReader(conn)); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
@@ -557,6 +565,7 @@ func newStuckReceiver(h *harness) *stuckReceiver {
 // and counts. Removing it ends its send in flight, and so does closing
 // the daemon, without waiting for logdrains.SendTimeout.
 func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
@@ -647,6 +656,7 @@ func TestLogDrainRecoversWhenTheSinkComesBack(t *testing.T) {
 // container start event starts, and the one a server resync starts. A
 // new release with a changed value is masked with its own values.
 func TestLogDrainMasksOnEveryPath(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.set(web.Env(), "web", map[string]string{"STRIPE_KEY": "sk_live_old"}, false)

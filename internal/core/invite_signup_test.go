@@ -12,6 +12,7 @@ import (
 // the account for its email from it, and is signed in as a member with
 // its role; the code then works no more.
 func TestInviteSignUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	admin := h.in(h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
 	invite := func(email string) string {
@@ -88,6 +89,7 @@ func TestInviteSignUp(t *testing.T) {
 // A user changes their own display name; tokens can't, and the name is
 // checked.
 func TestUpdateMe(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ada := h.in(h.member("ada@x", map[string]apitypes.Scope{"test": apitypes.ScopeRead}), "test")
 	me, err := h.c.UpdateMe(h.ctx, ada, apitypes.UpdateMeRequest{Name: "  Ada Lovelace  "})

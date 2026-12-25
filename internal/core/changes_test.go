@@ -25,6 +25,7 @@ func (h *harness) set(env EnvRef, service string, vars map[string]string, apply 
 // Changing a variable other services reference redeploys them too, however
 // indirectly, and the staged view lists them as affected.
 func TestApplyRedeploysDependents(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("postgres", apitypes.CreateServiceRequest{})
 	api := h.service("api", apitypes.CreateServiceRequest{})
@@ -67,6 +68,7 @@ func TestApplyRedeploysDependents(t *testing.T) {
 // again (with the reason), the live values are what the active release
 // runs with, and the next deploy doesn't ship them.
 func TestFailedReleaseRestagesItsChanges(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	env := web.Env()
@@ -131,6 +133,7 @@ func TestFailedReleaseRestagesItsChanges(t *testing.T) {
 
 // Discarding a selection drops exactly those changes, all or nothing.
 func TestDiscardSelectedChanges(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -178,6 +181,7 @@ func TestDiscardSelectedChanges(t *testing.T) {
 // Applying while the environment's server is offline is refused before
 // anything goes live: the changes stay staged and no release exists.
 func TestApplyOnOfflineServerKeepsChangesStaged(t *testing.T) {
+	t.Parallel()
 	p, _ := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	env := web.Env()
@@ -205,6 +209,7 @@ func TestApplyOnOfflineServerKeepsChangesStaged(t *testing.T) {
 // A service that is deploying when changes are applied gets no release
 // for them, so its own changes stay staged instead of going live unseen.
 func TestApplySkipsDeployingServiceKeepsItsChangesStaged(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	api := h.service("api", apitypes.CreateServiceRequest{})
@@ -240,6 +245,7 @@ func TestApplySkipsDeployingServiceKeepsItsChangesStaged(t *testing.T) {
 // A failed image or source deploy puts the image setting back, and the
 // staged settings it took with it are staged again.
 func TestFailedDeployRestoresSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -291,6 +297,7 @@ func TestFailedDeployRestoresSettings(t *testing.T) {
 // after a failed deploy (the image un-stages) and after a rollback (the
 // live setting still names the newer image).
 func TestApplyServedImageStartsNoRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1", Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "app:1")
@@ -344,6 +351,7 @@ func TestApplyServedImageStartsNoRelease(t *testing.T) {
 // the next unrelated apply doesn't bring the newer values back; shared
 // variables keep their values and the rollback says it ran older ones.
 func TestRollbackPutsVariablesBack(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"KEEP": "k"}}); err != nil {
@@ -396,6 +404,7 @@ func TestRollbackPutsVariablesBack(t *testing.T) {
 // A deploy that takes a service's staged variable live redeploys the
 // services referencing it, as an apply does, and its events name them.
 func TestDeployRedeploysReferencingServices(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	api := h.service("api", apitypes.CreateServiceRequest{Image: "app:1"})
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -428,6 +437,7 @@ func TestDeployRedeploysReferencingServices(t *testing.T) {
 // Staged changes name the services applying would redeploy: running ones,
 // not those that take the change with their first deploy.
 func TestChangesNameRedeploys(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.wait(web, h.deploy(web, "app:1").Number)
@@ -472,6 +482,7 @@ func TestChangesNameRedeploys(t *testing.T) {
 // Unsetting a variable that isn't there says so instead of staging
 // nothing; a shared one unset on a service names --shared.
 func TestUnsetUnknownVariable(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.SetVariables(h.ctx, testSystem, web.Env(), apitypes.SetVariablesRequest{Set: map[string]string{"LOG_LEVEL": "debug"}}); err != nil {
@@ -491,6 +502,7 @@ func TestUnsetUnknownVariable(t *testing.T) {
 
 // A broken reference refuses the apply and says how to fix or drop it.
 func TestBrokenReferenceSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.wait(web, h.deploy(web, "app:1").Number)
@@ -507,6 +519,7 @@ func TestBrokenReferenceSaysWhatToDo(t *testing.T) {
 // (all but the image), so the next unrelated apply doesn't deploy the
 // settings that were rolled away from.
 func TestRollbackPutsSettingsBack(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.wait(web, h.deploy(web, "app:1").Number)

@@ -175,6 +175,7 @@ func prBody(ev prEvent) []byte {
 // A preview's address has the paths its base's domains have, to the
 // preview's own services.
 func TestPreviewPaths(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	staging := func(name string) ServiceRef { return ServiceRef{"shop", "staging", name} }
 	if _, err := h.c.AddDomain(h.ctx, testSystem, staging("web"), apitypes.AddDomainRequest{Hostname: pathHost}); err != nil {
@@ -199,6 +200,7 @@ func TestPreviewPaths(t *testing.T) {
 // it changes; replays and stale events change nothing; closing archives
 // it and frees its volumes and hostname.
 func TestPreviewLifecycle(t *testing.T) {
+	t.Parallel()
 	h, gh, pc, appHook := previewHarness(t)
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	msg, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: t0})
@@ -312,6 +314,7 @@ func TestPreviewLifecycle(t *testing.T) {
 // Pull requests from forks, into another branch, or beyond the cap get
 // no preview; pushes to the head branch never deploy one.
 func TestPreviewRefusals(t *testing.T) {
+	t.Parallel()
 	h, gh, _, appHook := previewHarness(t)
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	if msg, _ := h.deliver(appHook, "f1", prEvent{action: "opened", number: 1, sha: shaA, updated: t0, fork: true}); !strings.Contains(msg, "comes from a fork") {
@@ -384,6 +387,7 @@ func TestPreviewRefusals(t *testing.T) {
 // Only admins of the environment set previews up, never in a preview;
 // deploy may close one, read may look.
 func TestPreviewPermissions(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 9, sha: shaA, updated: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -427,6 +431,7 @@ func TestPreviewPermissions(t *testing.T) {
 // webhook secret, and a pull request it signs must neither make, update
 // nor close a preview.
 func TestPreviewWebhookOnlyFromBase(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	h.define("dev")
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "shop"}); err != nil {
@@ -490,6 +495,7 @@ func TestPreviewWebhookOnlyFromBase(t *testing.T) {
 // A preview links to its pull request in the connected repository on
 // GitHub, whatever address the delivery or an older row has for it.
 func TestPreviewPullURL(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	if _, err := h.deliver(appHook, "d1", prEvent{action: "opened", number: 7, sha: shaA, updated: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)

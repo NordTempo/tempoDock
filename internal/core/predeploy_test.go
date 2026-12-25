@@ -29,6 +29,7 @@ func (h *harness) buildLog(ref ServiceRef, number int64) string {
 // The pre-deploy command runs with the new image, the service's variables
 // and its environment network, before the new container starts.
 func TestPreDeployRunsBeforeStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{PreDeployCommand: "migrate up", MemoryMB: 256})
 	h.setVars(web, map[string]string{"DATABASE_URL": "postgres://db/app"})
@@ -74,6 +75,7 @@ func TestPreDeployRunsBeforeStart(t *testing.T) {
 // stopped: the old release keeps serving, even for a stateful service,
 // and the output is in the build log and the release's events.
 func TestPreDeployFailureKeepsOldRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{})
 	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data", Apply: true}); err != nil {
@@ -115,6 +117,7 @@ func TestPreDeployFailureKeepsOldRelease(t *testing.T) {
 
 // dock.toml's pre-deploy command and timeout win over the service's.
 func TestPreDeployFromRepoFile(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{PreDeployCommand: "from settings"})
 	var buf bytes.Buffer
@@ -138,6 +141,7 @@ func TestPreDeployFromRepoFile(t *testing.T) {
 }
 
 func TestPreDeploySettingsValidation(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	for _, req := range []apitypes.UpdateServiceRequest{
@@ -173,6 +177,7 @@ func (h *harness) snapshotJobIndexes(script string) (snaps, cmds []int) {
 // environment is snapshotted before the command runs, the release noting
 // each; off, nothing is.
 func TestPreDeploySnapshotsStatefulServicesFirst(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	db := h.volumeService("db")
@@ -215,6 +220,7 @@ func TestPreDeploySnapshotsStatefulServicesFirst(t *testing.T) {
 // A failed snapshot fails the release before the command runs, naming
 // the setting that skips it; the previous release keeps serving.
 func TestPreDeploySnapshotFailureStopsTheRelease(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	h.volumeService("db")
@@ -242,6 +248,7 @@ func TestPreDeploySnapshotFailureStopsTheRelease(t *testing.T) {
 // A volume added to a running service exists only once the release that
 // mounts it starts: the pre-deploy snapshot of that release skips it.
 func TestPreDeploySnapshotSkipsANewVolume(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.snapshotJobs(nil)
 	web := h.service("web", apitypes.CreateServiceRequest{PreDeployCommand: "migrate up", PreDeploySnapshot: true})
@@ -267,6 +274,7 @@ func TestPreDeploySnapshotSkipsANewVolume(t *testing.T) {
 // reveal: a migration tool that prints the URL it couldn't reach shows
 // the mask, also to someone who may not read the logs.
 func TestPreDeployOutputInTheReleaseIsMasked(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})

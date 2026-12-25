@@ -13,6 +13,7 @@ import (
 // A secret cut in half by the end tail keeps isn't shown: what is left of it
 // can't be masked.
 func TestTailDropsACutLine(t *testing.T) {
+	t.Parallel()
 	var out tail
 	_, _ = out.Write([]byte("password hunter2hunter2\n" + strings.Repeat("x", 4078) + "\nrefused"))
 	if got := out.String(); strings.Contains(got, "hunter2") || !strings.HasSuffix(got, "\nrefused") {
@@ -24,6 +25,7 @@ func TestTailDropsACutLine(t *testing.T) {
 // repository's and database's secrets masked, for deploy access only and
 // for the service's newest runs.
 func TestBackupLog(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	fail := true
@@ -78,6 +80,7 @@ func TestBackupLog(t *testing.T) {
 // click (BackupRun.NotRestorable) and in the restore's error, naming both;
 // a local one restores however it was recorded.
 func TestBackupRestorableHere(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
@@ -112,6 +115,7 @@ func TestBackupRestorableHere(t *testing.T) {
 // A restore that succeeds prints nothing, so no log is kept: its log
 // says it succeeded instead of reading as a job that never ran.
 func TestBackupLogOfASilentRestoreSaysItSucceeded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "dddd4444dddd4444"

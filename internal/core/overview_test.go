@@ -14,6 +14,7 @@ import (
 // The overview reads a whole project in bulk. Each service must match the
 // per-service reads, and carry its active, in-flight and latest releases.
 func TestOverviewMatchesPerServiceReads(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
 	api := h.service("api", apitypes.CreateServiceRequest{Port: 3000})
@@ -33,7 +34,7 @@ func TestOverviewMatchesPerServiceReads(t *testing.T) {
 
 	// The domain checker moves the domain on from "added" in the
 	// background; let it settle so both reads below see the same status.
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		ds, err := h.c.ListDomains(h.ctx, testSystem, web)
 		if err != nil {
 			t.Fatal(err)
@@ -87,6 +88,7 @@ func TestOverviewMatchesPerServiceReads(t *testing.T) {
 // Audit reads filter by project through their own query, carry project and
 // environment names, and page backwards.
 func TestListAuditFiltersAndPages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{})
 	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
@@ -130,6 +132,7 @@ func TestListAuditFiltersAndPages(t *testing.T) {
 // The overview's last failed deploy outlives a rollback and clears once a
 // later deploy succeeds.
 func TestOverviewLastFailedDeploy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "app:1")

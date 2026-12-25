@@ -133,6 +133,7 @@ func (h *harness) waitArchived(id int64, vols []string) {
 // starts unlocked. A token the base's lock stops can't reach the base
 // through previews, though it may close the unlocked preview.
 func TestPreviewLockedBase(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.lock("staging")
 	before := h.envSnapshot("staging")
@@ -159,6 +160,7 @@ func TestPreviewLockedBase(t *testing.T) {
 // A preview locked for people too holds its next commit for approval as
 // an access request, like any push into a frozen environment.
 func TestPreviewLockedHoldsCommits(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.openPreview(appHook, 7)
 	h.previewLive("pr-7")
@@ -191,6 +193,7 @@ func TestPreviewLockedHoldsCommits(t *testing.T) {
 // addresses of its own, no unlisted literal or org reference. A token
 // limited to the base can't see or close it.
 func TestPreviewIsolation(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.set(EnvRef{"shop", "staging"}, "", map[string]string{"ORG": "${{org.PROD_DB}}"}, false)
 	h.set(EnvRef{"shop", "staging"}, "api", map[string]string{"KEY": "sk_live"}, true)
@@ -235,6 +238,7 @@ func TestPreviewIsolation(t *testing.T) {
 // more previews than the cap; closing one frees a slot. Two deliveries
 // of one pull request at once make one preview.
 func TestPreviewCapUnderConcurrency(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t) // at most 2
 	deliverAll := func(evs map[string]prEvent) []string {
 		var mu sync.Mutex
@@ -298,6 +302,7 @@ func projectID(t *testing.T, h *harness) int64 {
 // Closed during a deploy, a preview is archived once the deploy ends,
 // volumes and hostname freed.
 func TestPreviewCloseDuringDeploy(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	release := h.rt.HoldHealthChecks()
 	defer release()
@@ -325,6 +330,7 @@ func TestPreviewCloseDuringDeploy(t *testing.T) {
 // A restart finishes a closed preview's archive that waited for a deploy
 // the restart cut short.
 func TestPreviewArchiveResumesAfterRestart(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	release := h.rt.HoldHealthChecks()
 	defer release()
@@ -349,6 +355,7 @@ func TestPreviewArchiveResumesAfterRestart(t *testing.T) {
 // A restart while an archived preview's containers are still stopping
 // still removes its volumes: the new daemon finishes the teardown.
 func TestPreviewVolumesRemovedAfterRestartMidTeardown(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.openPreview(appHook, 7)
 	h.previewLive("pr-7")
@@ -372,6 +379,7 @@ func TestPreviewVolumesRemovedAfterRestartMidTeardown(t *testing.T) {
 // A project whose preview was closed archives: the closed preview's
 // archived environment and services are skipped, not looked up.
 func TestArchiveProjectAfterAClosedPreview(t *testing.T) {
+	t.Parallel()
 	h, _, _, appHook := previewHarness(t)
 	h.openPreview(appHook, 7)
 	h.previewLive("pr-7")

@@ -68,6 +68,7 @@ func statuses(runs []apitypes.CommandRun) []apitypes.RunStatus {
 // system, with the job's command in the active image; the scheduler sleeps
 // in between and a disabled job doesn't run.
 func TestJobSchedule(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -112,6 +113,7 @@ func (h *harness) scheduling() bool {
 // goroutine or timer; setting one starts it, disabling the last one ends
 // it again.
 func TestJobSchedulerIdle(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -137,6 +139,7 @@ func TestJobSchedulerIdle(t *testing.T) {
 // TestJobOverlap: a job still running when it comes due again is
 // skipped, and recorded so; with overlap allow both run.
 func TestJobOverlap(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -192,6 +195,7 @@ func TestJobOverlap(t *testing.T) {
 // TestJobRecovery: after downtime a job runs once for its latest missed
 // time, not once per missed time, and isn't repeated after a restart.
 func TestJobRecovery(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -216,6 +220,7 @@ func TestJobRecovery(t *testing.T) {
 // with read; a locked environment refuses tokens but keeps running the
 // schedule.
 func TestJobPermissions(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -259,6 +264,7 @@ func TestJobPermissions(t *testing.T) {
 // TestJobAlerts: a failing run raises job_failed, the next good one
 // resolves it; a service without an active release skips.
 func TestJobAlerts(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -312,6 +318,7 @@ func TestJobAlerts(t *testing.T) {
 // file jobs, which the API can't change or remove; the next file without
 // them removes them, and UI jobs are left alone.
 func TestRepoJobs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	deploy := func(toml string) {
@@ -354,6 +361,7 @@ func TestRepoJobs(t *testing.T) {
 // TestJobRunNowRace: run now and the schedule racing for a job with
 // overlap skip start one run between them, never two.
 func TestJobRunNowRace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
@@ -390,6 +398,7 @@ func TestJobRunNowRace(t *testing.T) {
 // TestJobRemovedWhileRunning: a run that fails after its job was removed
 // (a dock.toml without it) raises no alert naming the gone job.
 func TestJobRemovedWhileRunning(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")

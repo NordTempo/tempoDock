@@ -22,6 +22,7 @@ func init() { setupRetryDelay = 5 * time.Millisecond }
 // answer. One try dials the database at most twice (with TLS, then
 // without), so a third dial is a second try.
 func TestTemplateSetupIsRetriedAfterTheDeploy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

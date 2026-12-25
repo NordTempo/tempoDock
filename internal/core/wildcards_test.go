@@ -166,6 +166,7 @@ func (p *pool) wildcardOf(base string, done func(apitypes.Wildcard) bool) apityp
 // every server with that base domain gets it with its routes. It is kept
 // sealed across restarts, not issued again.
 func TestWildcardCertificate(t *testing.T) {
+	t.Parallel()
 	p, cf, connect := wildPool(t, "apps.test")
 	connect()
 	waitFor(t, func() bool { return len(p.rt.Certificates()) == 1 })
@@ -227,6 +228,7 @@ func TestWildcardCertificate(t *testing.T) {
 // names keep on-demand certificates meanwhile. A retry after the token is
 // fixed issues it and resolves the alert.
 func TestWildcardFallback(t *testing.T) {
+	t.Parallel()
 	p, cf, connect := wildPool(t, "apps.test")
 	w := p.wildcardOf("apps.test", func(apitypes.Wildcard) bool { return true })
 	if w.Status != apitypes.WildcardUnavailable || !strings.Contains(w.Reason, "isn't in a zone") {
@@ -268,6 +270,7 @@ func TestWildcardFallback(t *testing.T) {
 // TestWildcardExpires: a certificate whose renewals fail is served until
 // it expires, then routes go out without it, back to on demand.
 func TestWildcardExpires(t *testing.T) {
+	t.Parallel()
 	p, _, connect := wildPool(t, "apps.test")
 	p.ca.mu.Lock()
 	// Valid for 3 more seconds, so renewal is due at once; only the first
@@ -296,6 +299,7 @@ func TestWildcardExpires(t *testing.T) {
 // tunnel and plain-HTTP servers, and other base domains; what it covers
 // gets no on-demand certificate on the control plane.
 func TestServerCertificatesOnlyForTheirBase(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.c.setWildcard("other.test", []byte("C"), []byte("K"), now().Add(time.Hour))
 	if certs, err := h.c.serverCertificates(h.ctx, h.c.localID); err != nil || len(certs) != 0 {

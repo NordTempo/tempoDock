@@ -32,7 +32,7 @@ func (h *harness) waitScan(ref ServiceRef, want apitypes.ScanState) apitypes.Ima
 	h.t.Helper()
 	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventScan && e.ev.Service == ref.Service })
 	defer sub.close()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(waitLimit)
 	defer timeout.Stop()
 	for {
 		var got apitypes.ImageScan
@@ -57,6 +57,7 @@ var webFindings = []node.Finding{
 }
 
 func TestScanAfterDeploy(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -107,6 +108,7 @@ func TestScanAfterDeploy(t *testing.T) {
 }
 
 func TestScanOncePerImage(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("shared", webFindings[:1])
 	a := h.service("a", apitypes.CreateServiceRequest{})
@@ -138,6 +140,7 @@ func TestScanOncePerImage(t *testing.T) {
 // nothing; the scan runs again once it is quiet, without counting as a
 // failed attempt.
 func TestDeployPreemptsScan(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.SetScanFindings("web", webFindings)
 	release, started := h.rt.HoldScans()
@@ -145,7 +148,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 	h.deploy(ref, "web:1")
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("no scan started")
 	}
 
@@ -159,7 +162,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 	// proves the first was cancelled and requeued.
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the preempted scan never ran again")
 	}
 	release()
@@ -171,6 +174,7 @@ func TestDeployPreemptsScan(t *testing.T) {
 }
 
 func TestScanFailureRetriesLater(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	h.rt.FailScans(errors.New("syft: boom"))
 	ref := h.service("web", apitypes.CreateServiceRequest{})
@@ -184,7 +188,7 @@ func TestScanFailureRetriesLater(t *testing.T) {
 		if !strings.Contains(ev.Scan.Error, "boom") {
 			t.Fatalf("error = %q", ev.Scan.Error)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("the failure was never recorded")
 	}
 	d, err := h.c.ServiceVulnerabilities(h.ctx, testSystem, ref, 0)
@@ -198,6 +202,7 @@ func TestScanFailureRetriesLater(t *testing.T) {
 }
 
 func TestScanningOffAndPermissions(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	reader := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead}
 	admin := Actor{Kind: "token", OrgID: 1, Name: "admin", TokenID: 2, Scope: apitypes.ScopeAdmin}
@@ -236,6 +241,7 @@ func TestScanningOffAndPermissions(t *testing.T) {
 }
 
 func TestTrimScans(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(ref, "web:1")
@@ -262,6 +268,7 @@ func TestTrimScans(t *testing.T) {
 // The SBOM exports as stored or converted, gzipped, to readers only of
 // the service's org.
 func TestExportSBOM(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	ref := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(ref, "web:1")
@@ -300,6 +307,7 @@ func TestExportSBOM(t *testing.T) {
 // waits for an operator without using attempts, and is due again once
 // what a server scans changes.
 func TestScanParksForItsServer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	local, err := h.store.GetLocalServer(h.ctx)
 	if err != nil {

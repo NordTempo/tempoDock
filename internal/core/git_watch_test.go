@@ -8,6 +8,7 @@ import (
 )
 
 func TestSkipReason(t *testing.T) {
+	t.Parallel()
 	commit := func(files ...string) []pushCommit { return []pushCommit{{Modified: files}} }
 	for name, tc := range map[string]struct {
 		watch   []string
@@ -42,6 +43,7 @@ func TestSkipReason(t *testing.T) {
 }
 
 func TestValidWatch(t *testing.T) {
+	t.Parallel()
 	got, err := validWatch([]string{" apps/web/** ", "/packages/ui/", "", "apps/web/**", "!**/*.md"})
 	if err != nil || strings.Join(got, ",") != "apps/web/**,packages/ui/,!**/*.md" {
 		t.Fatalf("got %q, %v", got, err)
@@ -56,6 +58,7 @@ func TestValidWatch(t *testing.T) {
 // A push that changes nothing watched is listed for History and deploys
 // nothing; deploying its commit by hand deploys it and takes it off.
 func TestGitWatchSkipsAndManualDeploy(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	watch := []string{"apps/web/**", "!**/*.md"}
@@ -123,6 +126,7 @@ func BenchmarkSkipReason(b *testing.B) {
 // A project file carries the watch paths: its export plans nothing, and a
 // file without them says how to clear the live ones.
 func TestPlanWatchPaths(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	watch := []string{"apps/web/**", "!**/*.md"}
@@ -146,6 +150,7 @@ func TestPlanWatchPaths(t *testing.T) {
 // Settings says whether pushes reach Dock: a manual deploy or a push to
 // something else isn't one, and it starts over with another branch.
 func TestGitLastPush(t *testing.T) {
+	t.Parallel()
 	h, _ := gitHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	arrived := func() bool {

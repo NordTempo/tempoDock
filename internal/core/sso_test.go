@@ -86,6 +86,7 @@ func (h *harness) audited(action string) int {
 }
 
 func TestSSOSignsInAnExistingAccount(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	ada := h.cliUser(adaEmail, apitypes.ScopeDeploy)
 	if _, err := h.c.SetOperator(h.ctx, testSystem, ada.UserID, true); err != nil {
@@ -129,6 +130,7 @@ func TestSSOSignsInAnExistingAccount(t *testing.T) {
 // the invite code chose its password. The email's owner signing in
 // through a provider takes it over, and that person's ways in end.
 func TestSSOTakesOverAnUnprovenAccount(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	admin := h.in(h.member("ann@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
 	inv, err := h.c.CreateInvite(h.ctx, admin, apitypes.CreateInviteRequest{Email: "vic@example.com", Role: apitypes.ScopeAdmin})
@@ -175,6 +177,7 @@ func TestSSOTakesOverAnUnprovenAccount(t *testing.T) {
 }
 
 func TestSSONewAccounts(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 
 	// Invite only: nobody invited, no account, and the page says why.
@@ -227,6 +230,7 @@ func TestSSONewAccounts(t *testing.T) {
 }
 
 func TestSSORefusals(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	h.cliUser(adaEmail, apitypes.ScopeDeploy)
 
@@ -272,6 +276,7 @@ func TestSSORefusals(t *testing.T) {
 }
 
 func TestSSOGitHub(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	freshLimits(h)
 	gh := oidctest.NewGitHub(t)
@@ -309,6 +314,7 @@ func TestSSOGitHub(t *testing.T) {
 }
 
 func TestPasswordSignInOff(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	password := adaSession(t, h)
 	if _, err := h.c.SetOperator(h.ctx, testSystem, password.a.UserID, true); err != nil {
@@ -352,6 +358,7 @@ func TestPasswordSignInOff(t *testing.T) {
 }
 
 func TestSSOProvidersAreTheOperators(t *testing.T) {
+	t.Parallel()
 	h, _ := ssoHarness(t)
 	admin := h.cliUser(adaEmail, apitypes.ScopeAdmin) // an org admin, not an operator
 	if _, err := h.c.ListSSOProviders(h.ctx, admin); CodeOf(err) != apitypes.CodeForbidden {
@@ -377,6 +384,7 @@ func TestSSOProvidersAreTheOperators(t *testing.T) {
 }
 
 func TestSSOWithSecondFactor(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	key, _ := addTOTP(t, h, adaSession(t, h))
 
@@ -400,6 +408,7 @@ func TestSSOWithSecondFactor(t *testing.T) {
 // an ID token, from before the step-up started) confirms nothing and
 // leaves the session the person had.
 func TestSSOStepUpNeedsAFreshSignIn(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	h.cliUser(adaEmail, apitypes.ScopeDeploy)
 	signedInAt := func(at time.Time) func(map[string]any) {
@@ -478,6 +487,7 @@ func mustQuery(t *testing.T, raw string) url.Values {
 // (RP-initiated logout): Logout answers with its end-session URL, with
 // the ID token the session kept (sealed), through a second factor too.
 func TestSSOLogoutEndsTheProviderSession(t *testing.T) {
+	t.Parallel()
 	h, idp := ssoHarness(t)
 	password := adaSession(t, h)
 	// A password session has no provider to sign out of.
@@ -519,6 +529,7 @@ func TestSSOLogoutEndsTheProviderSession(t *testing.T) {
 // A client secret an org's provider sealed (bound to its org and old
 // name) opens as the platform provider's after the next start.
 func TestSSOSecretResealed(t *testing.T) {
+	t.Parallel()
 	h, _ := ssoHarness(t)
 	old := secrets.Column{Table: "sso_providers", Name: "client_secret", Key: []string{"org_id", "name"}}
 	sealed, err := h.c.box.Seal([]byte("old secret"), old.AAD("1", "corp"))

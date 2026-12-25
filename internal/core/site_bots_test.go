@@ -13,6 +13,7 @@ import (
 // at the proxy, from the traffic tick, and the page loads the ingest left
 // out, from the store.
 func TestSiteBots(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "nginx:1")

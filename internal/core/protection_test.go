@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
@@ -15,6 +14,7 @@ import (
 // once an approver approves; the admin, who approves there, changes it
 // directly; and only an approver loosens it.
 func TestProtectionForPeople(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
@@ -48,7 +48,7 @@ func TestProtectionForPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err = h.c.WaitRequest(h.ctx, admin, r.ID, 5*time.Second); err != nil || r.Status != apitypes.RequestDone || r.RequestedBy != dev.Name {
+	if r, err = h.c.WaitRequest(h.ctx, admin, r.ID, waitLimit); err != nil || r.Status != apitypes.RequestDone || r.RequestedBy != dev.Name {
 		t.Fatalf("approved: %+v, %v", r, err)
 	}
 

@@ -137,25 +137,28 @@ func TestHomeNameBecomesBaseDomain(t *testing.T) {
 // its organization is told, and connecting the zone again gets another.
 func TestHomeNameCertificateExpires(t *testing.T) {
 	h, _, connect := homeHarness(t)
-	h.ca.mu.Lock()
-	h.ca.backdate, h.ca.succeed = h.ca.lifetime-3*time.Second, 1
-	h.ca.mu.Unlock()
 	connect()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: homeHost}); err != nil {
 		t.Fatal(err)
 	}
-	h.until("the certificate", func() bool { return h.certified(homeHost) })
+	h.until("the certificate", func() bool {
+		events, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "certificate.issue", Limit: 1})
+		return err == nil && len(events) == 1 && h.certified(homeHost)
+	})
 	h.c.cf.mu.Lock()
 	zones := h.c.cf.zones
 	h.c.cf.zones = nil
 	h.c.cf.mu.Unlock()
+	ended := time.Now().UTC().Add(-time.Second)
+	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE domain_certificates SET not_before = ?, not_after = ?", ended.Add(-h.ca.lifetime), ended); err != nil {
+		t.Fatal(err)
+	}
 	h.until("its end", func() bool {
 		h.c.hostCerts.Pass(h.ctx, true)
 		return !h.certified(homeHost)
 	})
-	h.c.hostCerts.Pass(h.ctx, true)
 	rows, err := h.store.ListDomainCertificates(h.ctx)
 	if err != nil || len(rows) != 1 || rows[0].Chain == "" {
 		t.Fatalf("forgot it: %+v, %v", rows, err)
@@ -163,9 +166,6 @@ func TestHomeNameCertificateExpires(t *testing.T) {
 	if a := h.openAlert("domain-certificate:"+strconv.FormatInt(rows[0].DomainID, 10), true); !strings.Contains(a.Message, "so https fails there") {
 		t.Errorf("alert %+v", a)
 	}
-	h.ca.mu.Lock()
-	h.ca.backdate, h.ca.succeed = 0, -1
-	h.ca.mu.Unlock()
 	h.c.cf.mu.Lock()
 	h.c.cf.zones = zones
 	h.c.cf.mu.Unlock()

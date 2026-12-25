@@ -15,6 +15,7 @@ import (
 // The daily tag check is a step of its own: it runs when it is due
 // whether or not a builder's database is, and Check now asks at once.
 func TestTagCheck(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	tag := scans.ImageTag(dbtemplates.All[apitypes.TemplatePostgres].Image)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
@@ -61,6 +62,7 @@ func TestTagCheck(t *testing.T) {
 // The daily check is due a day after the last one that finished, across
 // restarts: a newer answer for one tag (Check now) doesn't count as one.
 func TestTagCheckAcrossRestart(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
 	h.waitStatus(db, 1, apitypes.ReleaseActive)
@@ -87,6 +89,7 @@ func TestTagCheckAcrossRestart(t *testing.T) {
 // With auto_update on, the daily check updates a service to its tag's
 // newer image, a snapshot first; a frozen environment waits.
 func TestAutoUpdate(t *testing.T) {
+	t.Parallel()
 	h := scanHarness(t)
 	tag := scans.ImageTag(dbtemplates.All[apitypes.TemplatePostgres].Image)
 	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})

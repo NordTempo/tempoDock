@@ -77,6 +77,7 @@ func propertySteps() int {
 // the deploy state machine, stops, snapshots and in-place restores of two
 // services on one server, with daemon restarts in between.
 func TestPropertyDeploysRestoresAndRestarts(t *testing.T) {
+	t.Parallel()
 	runProperty(t, func(t *testing.T, seed uint64) *world {
 		h := newHarness(t)
 		w := newWorld(h, seed, map[int64]*fake.Runtime{h.c.localID: h.rt})
@@ -98,6 +99,7 @@ func TestPropertyDeploysRestoresAndRestarts(t *testing.T) {
 // moves and server drains between two servers through the same steps,
 // with the database's data checked after each settles.
 func TestPropertyMovesAndDrains(t *testing.T) {
+	t.Parallel()
 	runProperty(t, func(t *testing.T, seed uint64) *world {
 		p, _, db, web, data := movePool(t)
 		rts := maps.Clone(p.rts)
@@ -437,7 +439,7 @@ func (w *world) restartStep(ref ServiceRef) string {
 // cancelStep cancels ref's deploy, which ends canceled (or finished
 // first) by the time CancelRelease returns.
 func (w *world) cancelStep(ref ServiceRef) string {
-	ctx, cancel := context.WithTimeout(w.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(w.ctx, waitLimit)
 	defer cancel()
 	rel, err := w.c.CancelRelease(ctx, testSystem, ref, 0)
 	if err == nil && !rel.Status.Done() {
@@ -618,7 +620,7 @@ func (w *world) settleStep() string {
 	// A remote server's reconnect procedure runs in the background, with
 	// nothing to wait on: what it puts right gets a few seconds.
 	var problem string
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(10 * time.Millisecond) {
 		if problem = w.unsettled(); problem == "" {
 			return "settled"
 		}

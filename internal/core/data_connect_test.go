@@ -88,6 +88,7 @@ func connectFixture(t *testing.T) (*harness, ServiceRef, ServiceRef, <-chan stru
 // visible; agents never get them on production; production needs the
 // environment's name.
 func TestConnectPermissions(t *testing.T) {
+	t.Parallel()
 	h, db, web, _ := connectFixture(t)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
@@ -134,6 +135,7 @@ func TestConnectPermissions(t *testing.T) {
 // TestConnectInfo: what a tunnel reaches, and the URL only on request,
 // audited.
 func TestConnectInfo(t *testing.T) {
+	t.Parallel()
 	h, db, web, _ := connectFixture(t)
 	info, err := h.c.ConnectInfo(h.ctx, testSystem, db, ConnectRequest{Confirm: "production"})
 	if err != nil || info.Port != 5432 || info.Engine != apitypes.EnginePostgres || info.User != "postgres" || info.Database != "app" || info.URL != "" || !info.Confirm {
@@ -173,6 +175,7 @@ func TestConnectInfo(t *testing.T) {
 // service's connection at once, and open and close are audited without
 // the traffic.
 func TestTunnelRoundTrip(t *testing.T) {
+	t.Parallel()
 	h, _, web, ended := connectFixture(t)
 	tun, err := h.c.OpenTunnel(h.ctx, testSystem, web, TunnelRequest{From: "100.64.0.2"})
 	if err != nil {
@@ -186,7 +189,7 @@ func TestTunnelRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	buf := make([]byte, len("early hello"))
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = client.SetReadDeadline(time.Now().Add(waitLimit))
 	if _, err := io.ReadFull(client, buf); err != nil || string(buf) != "early hello" {
 		t.Fatalf("echo: %q %v", buf, err)
 	}
@@ -195,7 +198,7 @@ func TestTunnelRoundTrip(t *testing.T) {
 	for _, ch := range []<-chan struct{}{ended, piped} {
 		select {
 		case <-ch:
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitLimit):
 			t.Fatal("closing the client didn't end the tunnel")
 		}
 	}
@@ -217,6 +220,7 @@ func TestTunnelRoundTrip(t *testing.T) {
 // aren't affected, and a closed tunnel frees its slot. Stopping the
 // daemon closes the rest and audits them.
 func TestTunnelLimit(t *testing.T) {
+	t.Parallel()
 	h, _, web, _ := connectFixture(t)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	var open []*Tunnel
@@ -251,10 +255,10 @@ func TestTunnelLimit(t *testing.T) {
 	h.c.Close()
 	select {
 	case <-piped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitLimit):
 		t.Fatal("stopping the daemon didn't end the tunnel")
 	}
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = client.SetReadDeadline(time.Now().Add(waitLimit))
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Error("client still open after shutdown")
 	}
@@ -271,6 +275,7 @@ func TestTunnelLimit(t *testing.T) {
 // someone who may reveal variables there, whatever their data access lets
 // them do; connecting without it stays as it was.
 func TestConnectURLOfAnAppIsAVariable(t *testing.T) {
+	t.Parallel()
 	h, _, web, _ := connectFixture(t)
 	const secret = "sk_live_51Hh-not-a-database-url"
 	h.setVars(web, map[string]string{"STRIPE_SECRET_KEY": secret})

@@ -34,6 +34,7 @@ func (h *harness) readLogs(a Actor, ref ServiceRef, q LogQuery) ([]string, error
 // A replaced release's container output is archived before the container
 // goes, and its logs read from there; following ends after the backlog.
 func TestReplacedReleaseLogsAreKept(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -71,6 +72,7 @@ func TestReplacedReleaseLogsAreKept(t *testing.T) {
 // Reading an archive is a read like any other: a token for another
 // environment can't.
 func TestArchivedLogsPermissions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -90,6 +92,7 @@ func TestArchivedLogsPermissions(t *testing.T) {
 // An archive that fails says so on the release, and the container is
 // removed all the same.
 func TestArchiveFailureDoesNotBlockRemoval(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -111,6 +114,7 @@ func TestArchiveFailureDoesNotBlockRemoval(t *testing.T) {
 // control plane as before; one that can archives them where they ran, and
 // they are read from there through the node link.
 func TestRemoteServerLogHistory(t *testing.T) {
+	t.Parallel()
 	p, lab := labPool(t)
 	p.nodes.add(p.ids["homelab"], lab, remote.Hello{Ingress: remote.IngressDirect}) // an old node
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
@@ -176,6 +180,7 @@ func TestRemoteServerLogHistory(t *testing.T) {
 // The retention pass holds each server's archives to [logs] limits and
 // drops those of services that no longer exist.
 func TestPruneLogs(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "app:1")
@@ -215,6 +220,7 @@ func (h *harness) releaseID(ref ServiceRef, number int64) int64 {
 // even after the variable changed: an actor who can't reveal them never
 // reads them back from the archive.
 func TestArchivedLogsMaskSecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := secretService(t, h)
 	set := map[string]string{"API_KEY": "rotated-key-42"}

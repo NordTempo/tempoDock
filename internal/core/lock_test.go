@@ -29,6 +29,7 @@ func (h *harness) freeze(env string) {
 // token, while a person in the UI and the daemon change it freely and
 // reads stay open to everyone.
 func TestLockStopsTokensOnly(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.lock("production")
@@ -56,6 +57,7 @@ func TestLockStopsTokensOnly(t *testing.T) {
 // TestLockOpenUntil: an opened lock lets tokens in until its time, then
 // holds again by itself.
 func TestLockOpenUntil(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.lock("production")
@@ -78,6 +80,7 @@ func TestLockOpenUntil(t *testing.T) {
 // TestLockedProjectCantBeArchivedByTokens: archiving a project changes
 // every environment, so one locked environment stops a token.
 func TestLockedProjectCantBeArchivedByTokens(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.lock("production")
@@ -91,6 +94,7 @@ func TestLockedProjectCantBeArchivedByTokens(t *testing.T) {
 // capped at propose, even an admin token's on non-production, so its
 // changes wait for an admin in the Data panel.
 func TestLockedDataProposes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
@@ -122,6 +126,7 @@ func TestLockedDataProposes(t *testing.T) {
 // TestNewProductionStartsLocked: with the org setting on, production
 // environments start locked and others don't.
 func TestNewProductionStartsLocked(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	if _, err := h.c.SetOrgLockSettings(h.ctx, testSystem, apitypes.OrgLockSettings{LockProduction: true}); err != nil {
 		t.Fatal(err)

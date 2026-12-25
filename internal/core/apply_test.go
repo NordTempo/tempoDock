@@ -39,6 +39,7 @@ func lines(chs []apitypes.PlanChange) []string {
 // Exporting a project and applying the file stages nothing: the export is
 // the live state, sorted, and the plan finds no difference.
 func TestApplyExportRoundTrip(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("dev")
 	cloneSource(h)
@@ -75,6 +76,7 @@ func TestApplyExportRoundTrip(t *testing.T) {
 // A new service whose domain or path is in the file gets its published
 // port with its first release, also when the file gives it no port.
 func TestApplyPublishesANewServiceWithADomain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	file := "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
 		"[[environments.services]]\nname = \"api\"\nimage = \"app:1\"\ndomains = [{ hostname = \"shop.example.com\", path = \"/api\" }]\n" +
@@ -112,6 +114,7 @@ func TestApplyPublishesANewServiceWithADomain(t *testing.T) {
 // so, and a file adds, changes, moves and prunes paths, after the domains
 // they are on.
 func TestApplyPaths(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	file := func(api, docs string) string {
 		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n" +
@@ -227,6 +230,7 @@ func TestApplyPaths(t *testing.T) {
 // A domain that goes to another service takes its paths along, to one
 // that sorts before it too, and staging the file again changes nothing.
 func TestApplyMovesADomainWithPaths(t *testing.T) {
+	t.Parallel()
 	file := func(app, web string) string {
 		svc := func(name, domains string) string {
 			return "[[environments.services]]\nname = \"" + name + "\"\nimage = \"app:1\"\nport = 3000\ndomains = [" + domains + "]\n"
@@ -264,6 +268,7 @@ func TestApplyMovesADomainWithPaths(t *testing.T) {
 // A file's login is on the service it creates before its domain has a
 // route, survives an export, and is only compared on a service that exists.
 func TestApplyAccess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	file := func(access string) string {
 		return "version = 1\nproject = \"shop\"\n[[environments]]\nname = \"production\"\n[[environments.services]]\nname = \"admin\"\nimage = \"admin:1\"\nport = 3000\n" +
@@ -341,6 +346,7 @@ func TestApplyAccess(t *testing.T) {
 // A service's pre-deploy command and timeout are in its export, and a file
 // that changes them stages the change.
 func TestApplyPreDeployCommand(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", PreDeployCommand: "./migrate up", PreDeployTimeoutSeconds: 90})
 	ex, file := h.exportTOML("shop")
@@ -371,6 +377,7 @@ func TestApplyPreDeployCommand(t *testing.T) {
 // says so in the plan, with the refusal adding the domain gives, and the
 // rest of the file applies; an operator's plan adds it.
 func TestApplyReservedHostname(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	alice := h.in(h.member("alice@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
@@ -406,6 +413,7 @@ project = "shop"
 // person, not as a change that would fail once applied; one the file
 // takes off its service (--prune) is free.
 func TestApplyTakenHostname(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
@@ -448,6 +456,7 @@ project = "shop"
 // templates, values, references, secrets and volumes over two
 // environments.
 func TestApplyRecreatesExportedProjects(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(12) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			h := newHarness(t)
@@ -610,6 +619,7 @@ func pick0(rnd *rand.Rand, xs ...int) int { return xs[rnd.IntN(len(xs))] }
 // until the environment's changes are applied, when the new image service
 // gets its first release.
 func TestApplyPlanStagesTheDiff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
 	h.service("old", apitypes.CreateServiceRequest{Image: "old:1"})
@@ -729,6 +739,7 @@ project = "shop"
 // can only be applied by an admin. Volumes and a template's own variables
 // are never removed.
 func TestApplyPruneSafety(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	h.service("old", apitypes.CreateServiceRequest{Image: "old:1"})
@@ -803,6 +814,7 @@ func TestApplyPruneSafety(t *testing.T) {
 // value sent with the file is staged and never shown back, and one set
 // on the staged service before applying counts as given.
 func TestApplySecrets(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	file := `version = 1
 [[environments]]
@@ -840,6 +852,7 @@ func TestApplySecrets(t *testing.T) {
 // A plan doesn't tell a token that can't reveal secrets whether a value it
 // sends matches the live one: right and wrong guesses both plan an update.
 func TestPlanHidesSecretEquality(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	h.set(EnvRef{"shop", "production"}, "web", map[string]string{"STRIPE_KEY": "sk_live_123"}, true)
@@ -876,6 +889,7 @@ func TestPlanHidesSecretEquality(t *testing.T) {
 // A token limited to one environment plans and applies only that one; a
 // file naming others is refused rather than partly applied.
 func TestApplyEnvironmentLimitedToken(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("dev")
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
@@ -913,6 +927,7 @@ func TestApplyEnvironmentLimitedToken(t *testing.T) {
 // Discarding a staged creation deletes the service with what is staged
 // on it; a deploy of a staged service applies its creation.
 func TestDiscardAndDeployStagedService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
 	file := `version = 1
@@ -955,6 +970,7 @@ func TestDiscardAndDeployStagedService(t *testing.T) {
 // Files are read strictly: unknown keys, a key both named and valued,
 // and depends_on outside the environment are errors that say where.
 func TestApplyRejectsBadFiles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	for file, want := range map[string]string{
 		"version = 1\n[[environments]]\nname = \"production\"\nprot = 1\n": "prot (line 4)",
@@ -973,6 +989,7 @@ func TestApplyRejectsBadFiles(t *testing.T) {
 // what the file would change there, and nothing is staged anywhere. Plans
 // are reads and stay allowed.
 func TestApplyLockedEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.define("dev")
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "web:1", Port: 3000})
@@ -1022,6 +1039,7 @@ func TestApplyLockedEnvironment(t *testing.T) {
 // without secrets and round-trip; a file that differs lists each for a
 // person to change, since they act at once or hold credentials.
 func TestApplyStoppedDrainsAndRegistry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "ghcr.io/acme/web:1"})
 	h.deploy(web, "ghcr.io/acme/web:1")

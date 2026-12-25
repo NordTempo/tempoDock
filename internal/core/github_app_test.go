@@ -311,6 +311,7 @@ func (h *harness) startInstall(a Actor, org string) (state, binding string, err 
 // The manifest flow registers the App and the install flow assigns its
 // installation; each link works once, and only operators start them.
 func TestGitHubAppSetup(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	gh.withApp(t)
 	member := Actor{Kind: "user", Name: "ada", UserID: 5, OrgID: 1, Scope: apitypes.ScopeAdmin}
@@ -444,6 +445,7 @@ func TestGitHubAppSetup(t *testing.T) {
 // and one push to the App deploys every service of the repository whose
 // branch and directory it touches.
 func TestGitAppConnectAndPush(t *testing.T) {
+	t.Parallel()
 	h, gh, appHook := appHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Name: "web"})
 	api := h.service("api", apitypes.CreateServiceRequest{Name: "api"})
@@ -526,6 +528,7 @@ func TestGitAppConnectAndPush(t *testing.T) {
 // An installation only serves the org it is assigned to: another org
 // can't connect its repositories, and unassigning it stops fetches.
 func TestGitAppStaysInItsOrg(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t)
 	other, err := createOrgTx(h.ctx, h.store.Queries, "other", "other")
 	if err != nil {
@@ -576,6 +579,7 @@ func TestGitAppStaysInItsOrg(t *testing.T) {
 // that one is assigned to their org, and deploy again. Another org's
 // installation doesn't take them.
 func TestGitAppAdoptsStaleConnections(t *testing.T) {
+	t.Parallel()
 	h, _, appHook := appHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Name: "web"})
 	if _, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"}); err != nil {
@@ -625,6 +629,7 @@ func TestGitAppAdoptsStaleConnections(t *testing.T) {
 // An installation event resent under a new delivery ID does nothing: a
 // captured "deleted" can't unassign a reassigned installation again.
 func TestGitAppInstallationReplay(t *testing.T) {
+	t.Parallel()
 	h, _, appHook := appHarness(t)
 	body := []byte(`{"action":"deleted","installation":{"id":7}}`)
 	deliver := func(id string) (string, error) {
@@ -644,10 +649,10 @@ func TestGitAppInstallationReplay(t *testing.T) {
 	}
 }
 
-// waitFor polls cond for up to 5 seconds.
+// waitFor polls cond for up to waitLimit.
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatal("timed out")
@@ -660,6 +665,7 @@ func waitFor(t *testing.T, cond func() bool) {
 // (ADR 0066): a redirect naming another installation, or a person who
 // can't see it, gets nothing, and a verify link works once.
 func TestGitHubInstallChecksTheInstaller(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t)
 	if err := h.c.UnassignGitHubInstallation(h.ctx, testSystem, fakeInstall); err != nil {
 		t.Fatal(err)
@@ -738,6 +744,7 @@ func TestGitHubInstallChecksTheInstaller(t *testing.T) {
 // only for operators' links until an operator gives it the client
 // secret, which Dock checks with GitHub first.
 func TestGitHubAppClientSecret(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t)
 	h.exec(`UPDATE github_apps SET client_id = '', client_secret = NULL`)
 	if err := h.c.UnassignGitHubInstallation(h.ctx, testSystem, fakeInstall); err != nil {
@@ -776,6 +783,7 @@ func TestGitHubAppClientSecret(t *testing.T) {
 // repositories can't give it to an org (ADR 0066): GitHub lists it to
 // them, but Dock would read the rest too. One who can access all can.
 func TestGitHubInstallNeedsEveryRepository(t *testing.T) {
+	t.Parallel()
 	h, gh, _ := appHarness(t)
 	if err := h.c.UnassignGitHubInstallation(h.ctx, testSystem, fakeInstall); err != nil {
 		t.Fatal(err)
@@ -817,6 +825,7 @@ func (h *harness) startAppInstall(a Actor, req apitypes.GitHubInstallRequest) (s
 // or check, one on another account counts for nothing, connecting
 // prefers it to the platform's App, and other orgs don't see it.
 func TestGitHubOrgApp(t *testing.T) {
+	t.Parallel()
 	h, gh, _ := appHarness(t) // the platform's App, installation 7 org test's
 	gh.withOrgApp(t)
 	admin := h.in(h.member("ann@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")
@@ -937,6 +946,7 @@ func TestGitHubOrgApp(t *testing.T) {
 // The App migration 0134 moved into github_apps carries values sealed for
 // the one-row table; the next start binds them to its row.
 func TestGitHubAppValuesBoundToTheirRow(t *testing.T) {
+	t.Parallel()
 	h, _, _ := appHarness(t)
 	app, err := h.store.GetGitHubApp(h.ctx, 1)
 	if err != nil {
@@ -981,6 +991,7 @@ func TestGitHubAppValuesBoundToTheirRow(t *testing.T) {
 // starts: a flow started with room left is refused if the owner filled up
 // meanwhile.
 func TestGitHubAppLimitIsCheckedWhenStored(t *testing.T) {
+	t.Parallel()
 	h, gh := gitHarness(t)
 	gh.withApp(t)
 	gh.withOrgApp(t)
@@ -1013,6 +1024,7 @@ func TestGitHubAppLimitIsCheckedWhenStored(t *testing.T) {
 // installations it has, of one App or several, with the installation
 // tokens cached or not.
 func TestGitHubReposReadsAFixedNumberOfQueries(t *testing.T) {
+	t.Parallel()
 	h, gh, _ := appHarness(t) // installation 7 of the platform's App, org test's
 	gh.withOrgApp(t)
 	admin := h.in(h.member("ann@x", map[string]apitypes.Scope{"test": apitypes.ScopeAdmin}), "test")

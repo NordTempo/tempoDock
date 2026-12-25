@@ -35,6 +35,7 @@ func operatorSession(t *testing.T, h *harness) signedIn {
 // platform token an operator made, an org token, a platform viewer or
 // the system. Each session is audited with how it was signed in.
 func TestHostShellWho(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.shellServer()
 	console := operatorSession(t, h)
@@ -81,6 +82,7 @@ func TestHostShellWho(t *testing.T) {
 // A server's shell is off until turned on, and turning it off ends the
 // shells open there.
 func TestHostShellSwitch(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	console := operatorSession(t, h)
 	if _, err := h.c.OpenHostShell(h.ctx, console.a, h.c.localName()); CodeOf(err) != apitypes.CodeConflict {
@@ -108,6 +110,7 @@ func TestHostShellSwitch(t *testing.T) {
 // A ticket opens one shell, on the server it was made for, as the person
 // who asked for it.
 func TestHostShellTicket(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.shellServer()
 	console := operatorSession(t, h)
@@ -125,6 +128,7 @@ func TestHostShellTicket(t *testing.T) {
 
 // Signing out ends the shells the browser session opened.
 func TestHostShellEndsWithSignOut(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	srv := h.shellServer()
 	console := operatorSession(t, h)

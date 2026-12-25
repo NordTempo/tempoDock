@@ -11,6 +11,7 @@ import (
 // A site without events waits and asks for a check; its first event
 // makes it active, with the event's time.
 func TestSiteTrackingState(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	site, svc, rel := countingSite(h)
 	var tr apitypes.SiteTracking

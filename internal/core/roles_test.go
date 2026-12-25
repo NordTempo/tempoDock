@@ -12,6 +12,7 @@ import (
 // its holders hold the new parts from their next request; in use, it
 // can't be removed.
 func TestCustomRoles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.enforce()
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
