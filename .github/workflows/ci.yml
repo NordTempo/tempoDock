@@ -46,6 +46,7 @@ jobs:
       site: ${{ steps.diff.outputs.site }}
       mobile: ${{ steps.diff.outputs.mobile }}
       dev: ${{ steps.diff.outputs.dev }}
+      store: ${{ steps.diff.outputs.store }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,7 +187,7 @@ jobs:
   # the release builds it, to check the Dockerfile.
   analytics:
     needs: changes
-    if: needs.changes.outputs.go == 'true'
+    if: needs.changes.outputs.store == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -239,9 +240,10 @@ jobs:
       # are enforced locally (make perf). Sizes, memory and allocs still fail.
       # A change to the UI alone checks only what the UI moves: the
       # binaries (which embed it) and the bundles, as built and as served.
-      - run: make perf-artifacts PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md $UI_ONLY"
+      # The analytics and trace stores are measured when they change.
+      - run: make perf-artifacts PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md $ONLY"
         env:
-          UI_ONLY: ${{ needs.changes.outputs.go != 'true' && '-checks binary,served-ui,ui' || '' }}
+          ONLY: ${{ needs.changes.outputs.go != 'true' && '-checks binary,served-ui,ui' || needs.changes.outputs.store != 'true' && '-skip bench,analytics,traces' || '' }}
       # The results as Markdown, for the job summary and perf-comment.
       - if: ${{ !cancelled() }}
         run: if [ -f "$RUNNER_TEMP/perf.md" ]; then cat "$RUNNER_TEMP/perf.md" >> "$GITHUB_STEP_SUMMARY"; fi
@@ -433,7 +435,7 @@ jobs:
   # tools, no flock, and only Go, Node and pnpm installed (golangci-lint
   # and sqlc come through go run). A trivial change to a Go package and to
   # the UI, badly formatted so the auto-fix runs too. Only when the local
-  # checks change (changes.sh's dev): the Makefile or scripts/.
+  # checks change (changes.sh's dev).
   macos:
     needs: changes
     if: needs.changes.outputs.dev == 'true'

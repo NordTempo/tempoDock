@@ -1,7 +1,7 @@
 #!/bin/sh
-# Writes go=, web=, site=, mobile= and dev=true|false to $GITHUB_OUTPUT: which
-# parts of the repo a change touches, so ci.yml runs only the jobs it can
-# affect. make check (scripts/check) reads go, web and site the same way.
+# Writes go=, web=, site=, mobile=, dev= and store=true|false to
+# $GITHUB_OUTPUT: which parts of the repo a change touches, so ci.yml runs
+# only the jobs it can affect. make check (scripts/check) reads go, web and site the same way.
 #
 #   go    Go code and everything else that builds, tests or ships Dock:
 #         lint, test, race, integration, analytics, perf-bench, the web
@@ -12,8 +12,13 @@
 #         render (docs/guide).
 #   mobile the phone app under mobile/, which type-checks against the
 #         UI's API client (web/src/api).
-#   dev   the local checks themselves: the Makefile and scripts/, which
-#         the macos job runs on a Mac (they count as go too).
+#   dev   the local checks themselves: the Makefile, scripts/check,
+#         scripts/dev and the scripts/ci shell scripts, which the macos
+#         job runs on a Mac (they count as go too). Go tests under
+#         scripts/ behave the same there.
+#   store what the analytics and trace stores' binary is built from and
+#         how it is measured: the analytics job, and perf-artifacts'
+#         analytics and traces checks (they count as go too).
 #
 # The API's contract sets go, web and mobile: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
@@ -40,7 +45,7 @@ set -eu
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 all() {
-	printf 'go=true\nweb=true\nsite=true\nmobile=true\ndev=true\n' >>"$out"
+	printf 'go=true\nweb=true\nsite=true\nmobile=true\ndev=true\nstore=true\n' >>"$out"
 	exit 0
 }
 
@@ -65,7 +70,12 @@ web=false
 site=false
 mobile=false
 dev=false
+store=false
 while IFS= read -r f; do
+	case "$f" in
+	scripts/perf/baseline.json) ;;
+	cmd/dock-analytics/* | internal/analytics/* | deploy/analytics/* | scripts/perf/* | go.mod | go.sum | Makefile) store=true ;;
+	esac
 	case "$f" in
 	.github/*) all ;;
 	# The scripts behind the one-line installs: Go tests run them
@@ -94,11 +104,16 @@ while IFS= read -r f; do
 		go=true
 		web=true
 		;;
-	Makefile | scripts/*)
+	*_test.go) go=true ;;
+	scripts/check/*)
 		go=true
 		dev=true
 		;;
 	*.go) go=true ;;
+	Makefile | scripts/dev/* | scripts/ci/*.sh)
+		go=true
+		dev=true
+		;;
 	# Embedded in the binaries (//go:embed): the in-app guide and the built
 	# UI's directory. The site builds its docs pages
 	# from the guide too (site/src/content.config.ts).
@@ -131,4 +146,4 @@ while IFS= read -r f; do
 done <<EOF2
 $files
 EOF2
-printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\n' "$go" "$web" "$site" "$mobile" "$dev" >>"$out"
+printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\nstore=%s\n' "$go" "$web" "$site" "$mobile" "$dev" "$store" >>"$out"
