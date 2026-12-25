@@ -117,11 +117,15 @@ GitHub's runners):
    `dock update apply`, while a hammer sends requests to an app on each
    server: one failed request fails the night;
 4. runs each scenario of `SUITE` in `nightly.sh` in its own process and
-   log, with a 45 minute cap each, no retries, then `fresh-install.sh`
+   log, with a 45 minute cap each, no retries (of the app templates: the
+   databases, those changed in the last two days or failed the last run,
+   and a seventh of the rest, so each at least once a week;
+   `--now templates/all` runs them all), then `fresh-install.sh`
    on bare servers of its own (slot `e2e-nightly-fresh`) and `recover.sh`
    on a control plane of its own (slot `e2e-nightly-recover`);
 5. removes the servers.
 
+A commit that passed the last run, over the same release, isn't run again.
 It holds `/tmp/dock-heavy.lock` from the build to the last scenario
 (waiting up to 90 minutes for it), skips the night when less than 8 GB of
 RAM is free, and caps the whole cycle at 4 hours. When less than 15 GB of
