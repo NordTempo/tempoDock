@@ -168,6 +168,8 @@ export type AuditFilter = {
 /** One line in a log view: container output or build output. */
 export type LogLine = {
   key: string;
+  /** Its place in the stream, from 0. */
+  n: number;
   /** Build output has no timestamps. */
   time: string | null;
   stream: "stdout" | "stderr" | "build";

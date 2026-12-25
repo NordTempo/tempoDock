@@ -506,6 +506,7 @@ function ContainerLogs({
   const stream = useLineStream<LogLine>(
     `/api/v1/servers/${encodeURIComponent(server)}/containers/${c.id}/logs?follow=${follow}&tail=200`,
     (line, n) => ({
+      n,
       key: `${c.id}:${n}`,
       time: line.time,
       stream: line.stream,

@@ -1,6 +1,7 @@
 import {
   Fragment,
   memo,
+  type ReactNode,
   useCallback,
   useEffectEvent,
   useMemo,
@@ -67,6 +68,13 @@ const VISIBLE = 500;
 
 const OPEN_CAP = 20;
 
+/** Lines per block: a block off screen costs no layout or paint. */
+const BLOCK = 50;
+
+/** A closed row's height in the table, and an unwrapped build line's, px. */
+const ROW_PX = 28.5;
+const BUILD_ROW_PX = 20.4;
+
 const timeKeys = new Set(["time", "ts", "timestamp", "@timestamp"]);
 
 const cols = (
@@ -113,6 +121,21 @@ function withLevel(row: Row, level: LogLevel): Row {
     carried.set(row, next);
   }
   return next;
+}
+
+/**
+ * Splits rows, oldest first, into blocks of BLOCK stream lines. A line
+ * keeps its block as others arrive and fall off, so its row never remounts.
+ */
+function blocksOf(rows: Row[]) {
+  const blocks: { id: number; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const id = Math.floor(row.line.n / BLOCK);
+    const last = blocks.at(-1);
+    if (last?.id === id) last.rows.push(row);
+    else blocks.push({ id, rows: [row] });
+  }
+  return blocks;
 }
 
 function matcher(query: string): (text: string) => boolean {
@@ -213,6 +236,8 @@ export function LogsPane({
     }
     return { shown: out.reverse(), counts };
   }, [stream.lines, filter.level, filter.query]);
+
+  const blocks = useMemo(() => blocksOf(shown), [shown]);
 
   const [mark, setMark] = useState<string | undefined>();
   if (useChanged(filter.follow))
@@ -486,8 +511,12 @@ export function LogsPane({
       )}
       {filter.build ? (
         <div className="mx-auto w-full max-w-page py-2.5 font-mono text-xs leading-[1.7] sm:px-4">
-          {shown.map((row) => (
-            <LogRow key={row.line.key} line={row.line} />
+          {blocks.map((block) => (
+            <LogBlock key={block.id} height={block.rows.length * BUILD_ROW_PX}>
+              {block.rows.map((row) => (
+                <LogRow key={row.line.key} line={row.line} />
+              ))}
+            </LogBlock>
           ))}
         </div>
       ) : (
@@ -497,19 +526,23 @@ export function LogsPane({
             aria-label={`r${release} logs`}
             className="mx-auto w-full max-w-page"
           >
-            <table className="table-fixed font-mono text-xs">
-              {cols}
-              <tbody>
-                {shown.map((row) => (
-                  <LogTableRow
-                    key={row.line.key}
-                    row={row}
-                    open={open.has(row.line.key)}
-                    onToggle={toggle}
-                  />
-                ))}
-              </tbody>
-            </table>
+            {blocks.map((block) => (
+              <LogBlock key={block.id} height={block.rows.length * ROW_PX}>
+                <table className="table-fixed font-mono text-xs">
+                  {cols}
+                  <tbody>
+                    {block.rows.map((row) => (
+                      <LogTableRow
+                        key={row.line.key}
+                        row={row}
+                        open={open.has(row.line.key)}
+                        onToggle={toggle}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </LogBlock>
+            ))}
           </div>
         )
       )}
@@ -540,6 +573,27 @@ export function LogsPane({
           <CopyButton text={cli} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A run of log lines the browser skips while it is off screen; Ctrl+F and
+ * selecting still reach them. `height` is its size until it first shows.
+ */
+function LogBlock({
+  height,
+  children,
+}: {
+  height: number;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="[content-visibility:auto]"
+      style={{ containIntrinsicBlockSize: `auto ${height}px` }}
+    >
+      {children}
     </div>
   );
 }
