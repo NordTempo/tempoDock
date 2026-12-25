@@ -128,7 +128,12 @@ DuckDB holds memory outside its `memory_limit` (freed operator memory,
 exact distinct counts), so the store runs one query at a time with a
 192 MB limit, counts filtered visitors with HyperLogLog, and gives memory
 back after a query that leaves it above 192 MB and a minute after its
-last request (`Store.Trim`).
+last request (`Store.Trim`). It returns freed memory in 4 MB steps
+(`allocator_bulk_deallocation_flush_threshold`), so one long query stays
+near the limit too. Sessions and Users pick a page by counts, which can
+spill to disk, before they read the rest about it, and Journeys reads
+its range in slices; `TestYearInLittleMemory` keeps a year of them
+within a small limit.
 
 ### The trace store
 

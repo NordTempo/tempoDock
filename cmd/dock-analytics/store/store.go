@@ -88,6 +88,8 @@ type Store struct {
 	rollMu   sync.Mutex
 	rolledTo time.Time
 
+	journeySlice int64
+
 	now func() time.Time
 }
 
@@ -108,9 +110,12 @@ func Open(ctx context.Context, path string, opts Options) (*Store, error) {
 		return nil, fmt.Errorf("open analytics database: %w", err)
 	}
 	db := sql.OpenDB(connector)
+	if _, err := db.ExecContext(ctx, "SET GLOBAL allocator_bulk_deallocation_flush_threshold = '4MB'"); err != nil {
+		return nil, errors.Join(err, db.Close(), connector.Close())
+	}
 	s := &Store{
 		path: path, db: db, connector: connector, memoryLimit: memoryLimit, sessions: newSessions(),
-		staleGen: map[siteDay]int{}, places: map[placeKey]struct{}{}, kick: make(chan struct{}, 1), now: time.Now,
+		staleGen: map[siteDay]int{}, places: map[placeKey]struct{}{}, kick: make(chan struct{}, 1), journeySlice: journeySlice, now: time.Now,
 	}
 	if err := s.migrate(ctx); err != nil {
 		_ = s.Close()

@@ -134,8 +134,8 @@ func filtered(p *params, q analytics.Query, from, to int64, onAnyKind bool) stri
 			b.WriteString(" AND session_id IN (SELECT session_id FROM events WHERE " + scope + " AND entry AND path" + cmp + ")")
 			continue
 		case analytics.DimExitPage:
-			fmt.Fprintf(&b, " AND session_id IN (SELECT session_id FROM events WHERE %s AND kind = %d GROUP BY session_id HAVING %s%s)",
-				scope, analytics.KindPageview, exitPage, cmp)
+			fmt.Fprintf(&b, " AND session_id IN (SELECT session_id FROM events WHERE %s AND kind = %d GROUP BY session_id HAVING arg_max(path%s, ts))",
+				scope, analytics.KindPageview, cmp)
 			continue
 		default:
 		}
