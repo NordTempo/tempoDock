@@ -567,6 +567,45 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     );
   },
 
+  async search(page) {
+    await open(page, "/acme/shop/production/web");
+    let held: string | undefined;
+    page.cdp.on("Fetch.requestPaused", (p) => {
+      held = String(p.requestId);
+    });
+    await page.cdp.send("Fetch.enable", {
+      patterns: [{ urlPattern: "*PaletteDialog*" }],
+    });
+    await evaluate(
+      page.cdp,
+      `[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Search")).click()`,
+    );
+    await until("the results are loading", async () => held !== undefined);
+    // Keys typed before the results are there: into the search, not
+    // shortcuts of the page ("d" deploys).
+    await page.cdp.send("Input.insertText", { text: "dns" });
+    // The page's own Ctrl+Enter listens on window, after document.
+    const kept = await evaluate<boolean>(
+      page.cdp,
+      `(() => {
+        let kept = false;
+        document.addEventListener("keydown", (e) => { kept = e.defaultPrevented; }, { once: true });
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+        return kept;
+      })()`,
+    );
+    if (!kept) throw new Error("Ctrl+Enter reaches the page, which applies");
+    await page.cdp.send("Fetch.continueRequest", { requestId: held });
+    await page.cdp.send("Fetch.disable");
+    await page.sees({ role: "option", name: /^Domains · web production/ });
+    await page.cdp.send("Input.insertText", { text: " web" });
+    await page.sees({ role: "option", name: /^Domains · web production/ });
+    await page.enter();
+    await until("the section is open", () =>
+      evaluate<boolean>(page.cdp, `location.hash === "#domains"`),
+    );
+  },
+
   async "switch-org"(page) {
     const shopProject: Target = { role: "link", name: /^shop\b/ };
     const emptyHome = "Create a project, then add services";
