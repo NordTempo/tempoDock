@@ -388,8 +388,8 @@ func (c *Core) newProjectEnvs(ctx context.Context, a Actor, names []string) ([]n
 
 func (c *Core) createProject(ctx context.Context, a Actor, name string, envs []newEnv) (apitypes.Project, error) {
 	var p store.Project
-	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
-		p, _, err = c.createProjectIn(ctx, q, a, name, envs)
+	err := c.placeTx(ctx, func(q *store.Queries, week *weekMemory) (err error) {
+		p, _, err = c.createProjectIn(ctx, q, week, a, name, envs)
 		return err
 	})
 	if err != nil {
@@ -400,8 +400,8 @@ func (c *Core) createProject(ctx context.Context, a Actor, name string, envs []n
 }
 
 // createProjectIn is createProject in q, for a caller that creates more
-// with it and then says so with auditProject.
-func (c *Core) createProjectIn(ctx context.Context, q *store.Queries, a Actor, name string, envs []newEnv) (store.Project, []store.Environment, error) {
+// with it (in placeTx) and then says so with auditProject.
+func (c *Core) createProjectIn(ctx context.Context, q *store.Queries, week *weekMemory, a Actor, name string, envs []newEnv) (store.Project, []store.Environment, error) {
 	if err := validProjectName(name); err != nil {
 		return store.Project{}, nil, err
 	}
@@ -417,7 +417,7 @@ func (c *Core) createProjectIn(ctx context.Context, q *store.Queries, a Actor, n
 		if slices.ContainsFunc(envs[:i], func(x newEnv) bool { return x.name == e.name }) {
 			return p, nil, invalid("environment %s is named twice", e.name)
 		}
-		if made[i], err = c.createEnv(ctx, q, p, e); err != nil {
+		if made[i], err = c.createEnv(ctx, q, week, p, e); err != nil {
 			return p, nil, err
 		}
 	}
@@ -432,11 +432,11 @@ func (c *Core) auditProject(ctx context.Context, a Actor, p store.Project, envs 
 	c.audit(ctx, a, "project.create", &p, nil, p.Name, "created project "+p.Name+" with "+plural(len(names), "environment")+" "+strings.Join(names, ", "))
 }
 
-// createEnv places and creates an environment; call it in a transaction
-// so the placement and the environment are recorded together. A
+// createEnv places and creates an environment; call it in placeTx, so the
+// placement and the environment are recorded together. A
 // production environment starts locked when its org says so (ADR 0044).
-func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project, n newEnv) (store.Environment, error) {
-	serverID, err := c.placeEnvironment(ctx, q, p, n)
+func (c *Core) createEnv(ctx context.Context, q *store.Queries, week *weekMemory, p store.Project, n newEnv) (store.Environment, error) {
+	serverID, err := c.placeEnvironment(ctx, q, week, p, n)
 	if err != nil {
 		return store.Environment{}, err
 	}
@@ -525,8 +525,8 @@ func (c *Core) CreateEnvironment(ctx context.Context, a Actor, project string, r
 		return apitypes.Environment{}, err
 	}
 	var e store.Environment
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err = c.createEnv(ctx, q, p, newEnv{name: req.Name, kind: kind, server: req.Server})
+	err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) error {
+		e, err = c.createEnv(ctx, q, week, p, newEnv{name: req.Name, kind: kind, server: req.Server})
 		return err
 	})
 	if store.IsUnique(err) {

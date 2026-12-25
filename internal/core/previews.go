@@ -547,8 +547,8 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	var conns []store.GitConnection
 	var connected []madeConnection
 	t := now()
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		e, err := c.createEnv(ctx, q, p, newEnv{name: name, kind: apitypes.KindNonProduction, preview: true})
+	err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) error {
+		e, err := c.createEnv(ctx, q, week, p, newEnv{name: name, kind: apitypes.KindNonProduction, preview: true})
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -708,5 +709,56 @@ func TestServersAreWeighedByUse(t *testing.T) {
 	}
 	if got := [2]float64{used("idle"), used("cp")}; got != [2]float64{2, 7} {
 		t.Errorf("after the move's ten minutes the two need %v GiB, want 2 and 7 still", got)
+	}
+}
+
+// With one server to pick, creating a project doesn't read the week it
+// would weigh several by.
+func TestOneServerIsNotWeighed(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", true, true, 8}, poolServer{"off", true, true, 8})
+	p.setOffline("off", true)
+	p.runsOn("production", "lab", "off")
+	before := p.c.week.began
+	p.project("shop")
+	if got := p.server("shop", "production"); got != "lab" || !p.c.week.began.Equal(before) {
+		t.Fatalf("placed on %s, weighed: %v; want lab without weighing", got, !p.c.week.began.Equal(before))
+	}
+	p.runsOn("production")
+	before = p.c.week.began
+	p.project("blog")
+	if p.c.week.began.Equal(before) {
+		t.Fatal("chose between two servers without weighing them")
+	}
+}
+
+// Creates that weigh servers at the same time hold up no other writer, and
+// still see each other: they spread evenly.
+func TestWeighingHoldsUpNoWriter(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"lab", true, true, 8})
+	p.c.week.mu.Lock() // as if a read of the week took this long
+	var g errgroup.Group
+	const n = 10
+	for i := range n {
+		g.Go(func() error {
+			_, err := p.c.CreateProject(p.ctx, testSystem, apitypes.CreateProjectRequest{Name: fmt.Sprintf("shop-%d", i)})
+			return err
+		})
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+	defer cancel()
+	err := p.store.Tx(ctx, func(q *store.Queries) error {
+		_, err := q.CreateProject(ctx, store.CreateProjectParams{OrgID: testSystem.OrgID, Name: "meanwhile"})
+		return err
+	})
+	p.c.week.mu.Unlock()
+	if err := errors.Join(err, g.Wait()); err != nil {
+		t.Fatal(err)
+	}
+	on := map[string]int{}
+	for i := range n {
+		on[p.server(fmt.Sprintf("shop-%d", i), "production")]++
+	}
+	if on["lab"] != n/2 {
+		t.Errorf("projects went to %v, want half on each", on)
 	}
 }

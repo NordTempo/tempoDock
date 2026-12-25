@@ -110,7 +110,7 @@ func TestSharedDatabaseCreatedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := h.c.store.Tx(h.ctx, func(q *store.Queries) error {
-		_, err := h.c.createEnv(h.ctx, q, p, newEnv{name: "production", kind: apitypes.KindProduction})
+		_, err := h.c.createEnv(h.ctx, q, nil, p, newEnv{name: "production", kind: apitypes.KindProduction})
 		return err
 	}); err != nil {
 		t.Fatal(err)

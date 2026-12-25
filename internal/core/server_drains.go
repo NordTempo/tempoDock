@@ -243,7 +243,7 @@ func (c *Core) projectsEnvironments(ctx context.Context, envs []envScope, went m
 	return out, nil
 }
 
-// envNeeds is the memory the services of envs need (weighServers), and
+// envNeeds is the memory the services of envs need (weekMemory.weigh), and
 // whether they have volumes.
 func (c *Core) envNeeds(ctx context.Context, envs []envScope, needs map[int64]int64) (need int64, stateful bool, err error) {
 	for _, es := range envs {

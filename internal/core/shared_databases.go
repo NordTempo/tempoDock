@@ -57,7 +57,7 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 		return apitypes.Service{}, err
 	}
 	var es envScope
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
+	err = c.placeTx(ctx, func(q *store.Queries, week *weekMemory) error {
 		p, err := q.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: a.OrgID, Name: req.Name})
 		switch {
 		case store.IsNotFound(err):
@@ -73,7 +73,7 @@ func (c *Core) CreateSharedDatabase(ctx context.Context, a Actor, req apitypes.C
 		e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: p.ID, Name: req.Environment})
 		switch {
 		case store.IsNotFound(err):
-			e, err = c.createEnv(ctx, q, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
+			e, err = c.createEnv(ctx, q, week, p, newEnv{name: req.Environment, kind: kind, server: req.Server})
 		case err == nil:
 			// One without its service is left from a create that was cut short.
 			_, held := q.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: e.ID, Name: p.Name})
@@ -387,7 +387,8 @@ func (c *Core) tryShared(ctx context.Context, a Actor, project string, p *store.
 		return nil
 	}
 	var made []madeConnection
-	err := c.store.Tx(ctx, func(q *store.Queries) (err error) {
+	err := c.placeTx(ctx, func(q *store.Queries, week *weekMemory) (err error) {
+		made = nil
 		in := store.Project{}
 		if p != nil {
 			in = *p
@@ -398,7 +399,7 @@ func (c *Core) tryShared(ctx context.Context, a Actor, project string, p *store.
 			isNew := p == nil
 			e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: in.ID, Name: fe.Name})
 			if store.IsNotFound(err) {
-				e, err = c.createEnv(ctx, q, in, newEnv{name: fe.Name, kind: fe.Kind})
+				e, err = c.createEnv(ctx, q, week, in, newEnv{name: fe.Name, kind: fe.Kind})
 				isNew = true
 			}
 			if err != nil {

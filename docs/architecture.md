@@ -216,9 +216,11 @@ public address; Caddy routes only that path to a loopback listener.
   project runs environments of the kind, or any, or else the one using the
   smallest share of its memory, then fewer projects. What it uses is the
   most it used in the past week, with services younger than that counted by
-  their limit (`weighServers`); one with less than a fifth of its memory
+  their limit (`weekMemory`); one with less than a fifth of its memory
   free is used only when they all are that full. None online: the
-  environment isn't created.
+  environment isn't created. The week is read only to choose between
+  several, and before the transaction that creates (`placeTx`), so no
+  writer waits for it.
 - A project can keep new environments of one name on a server despite the
   list (`project_environment_servers`): old pins, and what an update left
   in place. An operator or a move ends it.

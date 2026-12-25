@@ -243,6 +243,7 @@ type Core struct {
 	passwordCost int
 
 	stats *statsState
+	week  weekReader
 
 	alerts       *alertEngine
 	alerting     *alerts.Service
