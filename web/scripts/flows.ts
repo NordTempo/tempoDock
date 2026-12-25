@@ -729,7 +729,8 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       75_000,
     );
     const before = await state();
-    await open(page, "/acme/errors");
+    await open(page, "/acme/errors?project=blog");
+    await page.click(button(/new elsewhere$/));
     await page.click({ role: "link", name: new RegExp(`^${title}`) });
     await page.click(button(/^Done/));
     await page.click(menuitem(/^Expected/));

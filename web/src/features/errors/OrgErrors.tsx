@@ -255,10 +255,12 @@ function Row({ issue: i, unseen }: { issue: ErrorIssue; unseen: boolean }) {
         <Link
           to="/$org/errors/$id"
           params={{ org, id: String(i.id) }}
-          className={`line-clamp-2 wrap-anywhere text-fg no-underline hover:underline @min-[760px]:line-clamp-1 ${unseen ? "font-semibold" : ""}`}
+          className={`block min-h-[24px] text-fg no-underline hover:underline ${unseen ? "font-semibold" : ""}`}
           title={title}
         >
-          {title}
+          <span className="line-clamp-2 wrap-anywhere @min-[760px]:line-clamp-1">
+            {title}
+          </span>
           {unseen && <span className="sr-only"> (new to you)</span>}
         </Link>
         {i.spike && (
