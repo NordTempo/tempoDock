@@ -126,8 +126,7 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 	}
 
 	// The tick keeps each service's latest sample, which is served with the
-	// service. (Checked on the collector, because the harness's own
-	// collector may replace the shared cache at a minute boundary.)
+	// service.
 	u, ok := col.latest[svc]
 	if !ok || u.MemoryBytes != 110<<20 || u.MemoryLimitBytes != 256<<20 || u.CPUPercent != 50 {
 		t.Fatalf("latest usage = %+v, %v", u, ok)
