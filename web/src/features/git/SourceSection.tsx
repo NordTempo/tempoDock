@@ -56,8 +56,8 @@ type ConnectResult = Schemas["GitConnectResult"];
 
 /**
  * Settings' Source section (ADR 0018): where the service comes from, as
- * rows. Connected to GitHub, one "Deploys from" row (repository · branch
- * · path) whose editor changes each of them or disconnects; through
+ * rows. Connected to a repository, one "Deploys from" row (repository ·
+ * branch · path) that opens each of them, the webhook and its token; through
  * Dock's GitHub App (ADR 0031) they are picked from lists, through a
  * webhook they are typed. Then the image (only if one is set: the
  * repository is the source), the build, previews (ADR 0077) and commit
@@ -136,7 +136,7 @@ export function SourceSection({
   return (
     <div className="flex flex-col">
       {source.error && <ErrorText error={source.error} />}
-      <dl className="props">
+      <dl className="props rows">
         {known && !conn && image}
         {source.data && !conn && (
           <Row
@@ -167,33 +167,38 @@ export function SourceSection({
           <Row
             key="source"
             label="Deploys from"
-            canEdit={canEdit}
+            verb={canEdit ? "Edit" : "Show"}
+            canEdit
             value={
-              <span className="flex flex-col gap-0.5">
-                <span className="font-mono break-all">
-                  {repoText(conn)} <span className="text-faint">·</span>{" "}
-                  {conn.branch} <span className="text-faint">·</span>{" "}
-                  {conn.dir ? `${conn.dir}/` : "/"}
+              <>
+                <span className="font-mono">
+                  {[repoText(conn), conn.branch, conn.dir && `${conn.dir}/`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>{" "}
+                <span className="text-mut">
+                  ·{" "}
+                  {conn.last_push_at
+                    ? `last push ${ago(conn.last_push_at)}`
+                    : "no push yet"}
                 </span>
-                <span className="text-xs text-mut">
-                  {conn.watch?.length || conn.dir
-                    ? `pushes to ${conn.branch} that change what it watches deploy, `
-                    : `every push to ${conn.branch} deploys, `}
-                  {conn.mode === "app"
-                    ? "through the GitHub App"
-                    : "through a webhook"}
-                </span>
-              </span>
+              </>
             }
             edit={(close) => (
               <SourceEdit
                 conn={conn}
+                canEdit={canEdit}
                 pending={connect.isPending}
+                onClose={close}
                 onDisconnect={() => {
                   close();
                   setConfirming("disconnect");
                 }}
-                editors={{
+                onRotate={() => {
+                  close();
+                  setConfirming("rotate");
+                }}
+                editors={(done) => ({
                   repository: (
                     <RepoEdit
                       conn={conn}
@@ -201,10 +206,8 @@ export function SourceSection({
                       pending={connect.isPending}
                       error={connect.error}
                       connectCli={connectCli}
-                      onSave={(req) =>
-                        connect.mutate(req, { onSuccess: close })
-                      }
-                      onCancel={close}
+                      onSave={(req) => connect.mutate(req, { onSuccess: done })}
+                      onCancel={done}
                     />
                   ),
                   branch:
@@ -213,20 +216,20 @@ export function SourceSection({
                         repo={conn.repo}
                         current={conn.branch}
                         error={connect.error}
-                        onPick={(branch) => save({ branch }, close)}
-                        onCancel={close}
+                        onPick={(branch) => save({ branch }, done)}
+                        onCancel={done}
                         cli={(b) => connectCli(conn.repo, b, conn.dir ?? "")}
                       />
                     ) : (
                       <TextEdit
-                        label="Branch"
+                        label="Branch or tag"
                         initial={conn.branch}
                         placeholder="main"
                         error={connect.error}
                         pending={connect.isPending}
                         cli={(b) => connectCli(conn.repo, b, conn.dir ?? "")}
-                        onSave={(branch) => save({ branch }, close)}
-                        onCancel={close}
+                        onSave={(branch) => save({ branch }, done)}
+                        onCancel={done}
                       />
                     ),
                   path:
@@ -236,8 +239,8 @@ export function SourceSection({
                         branch={conn.branch}
                         current={conn.dir ?? ""}
                         error={connect.error}
-                        onPick={(dir) => save({ dir }, close)}
-                        onCancel={close}
+                        onPick={(dir) => save({ dir }, done)}
+                        onCancel={done}
                         cli={(d) => connectCli(conn.repo, conn.branch, d)}
                       />
                     ) : (
@@ -248,11 +251,20 @@ export function SourceSection({
                         error={connect.error}
                         pending={connect.isPending}
                         cli={(d) => connectCli(conn.repo, conn.branch, d)}
-                        onSave={(dir) => save({ dir }, close)}
-                        onCancel={close}
+                        onSave={(dir) => save({ dir }, done)}
+                        onCancel={done}
                       />
                     ),
-                }}
+                  token: (
+                    <TokenEdit
+                      conn={conn}
+                      pending={connect.isPending}
+                      error={connect.error}
+                      onSave={(token) => save({ token }, done)}
+                      onCancel={done}
+                    />
+                  ),
+                })}
               />
             )}
           />
@@ -265,21 +277,10 @@ export function SourceSection({
             canEdit={canEdit}
             value={
               conn.watch?.length ? (
-                <span className="flex flex-col font-mono">
-                  {conn.watch.map((w) => (
-                    <span key={w} className="break-all">
-                      {w}
-                    </span>
-                  ))}
-                </span>
+                <span className="font-mono">{conn.watch.join(", ")}</span>
               ) : (
-                <span>
-                  <span className="font-mono">
-                    {conn.dir ? `${conn.dir}/` : "/"}
-                  </span>{" "}
-                  <span className="text-mut">
-                    {conn.dir ? "the build directory" : "the whole repository"}
-                  </span>
+                <span className="text-mut">
+                  {conn.dir ? `${conn.dir}/` : "the whole repository"}
                 </span>
               )
             }
@@ -328,8 +329,8 @@ export function SourceSection({
                 conn.mode !== "app" && !conn.token_set ? (
                   <span className="flex flex-col">
                     <span className="text-mut">
-                      Needs a token with Commit statuses write: set it on the
-                      Webhook row.
+                      Needs a token with Commit statuses write: set it under
+                      Deploys from.
                     </span>
                     <EditFoot error={null} onCancel={close} />
                   </span>
@@ -357,43 +358,6 @@ export function SourceSection({
                 )
               }
             />
-            {conn.mode !== "app" && (
-              <Row
-                label="Webhook"
-                hint={`${providerName[conn.provider]} sends pushes here.`}
-                canEdit={canEdit}
-                value={
-                  <span className="flex flex-col gap-1">
-                    {conn.webhook_url ? (
-                      <span className="break-all font-mono">
-                        {conn.webhook_url}
-                      </span>
-                    ) : (
-                      <span className="text-warn">no public address yet</span>
-                    )}
-                    <span className="text-mut text-xs">
-                      token {conn.token_set ? "set" : "not set"}
-                    </span>
-                  </span>
-                }
-                after={
-                  conn.webhook_url && <CopyButton text={conn.webhook_url} />
-                }
-                edit={(close) => (
-                  <TokenEdit
-                    conn={conn}
-                    pending={connect.isPending}
-                    error={connect.error}
-                    onSave={(token) => save({ token }, close)}
-                    onRotate={() => {
-                      close();
-                      setConfirming("rotate");
-                    }}
-                    onCancel={close}
-                  />
-                )}
-              />
-            )}
             {source.data?.same_repo && source.data.same_repo.length > 0 && (
               <Row
                 label="Same repository"
@@ -445,7 +409,7 @@ export function SourceSection({
         <WebhookSetup result={created} onDone={() => setCreated(null)} />
       )}
       {source.data?.hooks_hint && (
-        <p className="text-warn text-xs">{source.data.hooks_hint}</p>
+        <p className="mt-2 text-warn text-xs">{source.data.hooks_hint}</p>
       )}
     </div>
   );
@@ -453,6 +417,7 @@ export function SourceSection({
 
 function Row({
   label,
+  verb = "Edit",
   hint,
   value,
   after,
@@ -460,6 +425,7 @@ function Row({
   canEdit,
 }: {
   label: string;
+  verb?: "Edit" | "Show";
   hint?: string;
   value: ReactNode;
   after?: ReactNode;
@@ -467,6 +433,7 @@ function Row({
   canEdit?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const opens = edit && canEdit;
   return (
     <>
       <dt>
@@ -482,10 +449,12 @@ function Row({
           <span className="flex items-start gap-3">
             <span className="min-w-0 flex-1">
               <OpenValue
-                label={`Edit ${label.toLowerCase()}`}
-                onOpen={edit && canEdit ? () => setOpen(true) : undefined}
+                label={`${verb} ${label.toLowerCase()}`}
+                onOpen={opens ? () => setOpen(true) : undefined}
               >
-                {value}
+                <span className={opens ? "block truncate" : "block"}>
+                  {value}
+                </span>
               </OpenValue>
             </span>
             {after}
@@ -875,14 +844,12 @@ function TokenEdit({
   pending,
   error,
   onSave,
-  onRotate,
   onCancel,
 }: {
   conn: GitConnection;
   pending: boolean;
   error: Error | null;
   onSave: (token: string) => void;
-  onRotate: () => void;
   onCancel: () => void;
 }) {
   const [token, setToken] = useState("");
@@ -913,12 +880,7 @@ function TokenEdit({
       <span className="mt-1 block text-mut text-xs">
         Stored encrypted, never shown again.
       </span>
-      <span className="mt-2 flex flex-wrap items-center gap-2">
-        <Button small onClick={onRotate}>
-          New webhook secret
-        </Button>
-        <span className="flex-1" />
-      </span>
+
       <EditFoot
         error={error}
         pending={pending}
@@ -961,57 +923,137 @@ function Siblings({
   );
 }
 
-type SourcePart = "repository" | "branch" | "path";
+type SourcePart = "repository" | "branch" | "path" | "token";
 
-const sourceParts: readonly (readonly [SourcePart, string, string])[] = [
-  ["repository", "Repository", "Where pushes come from."],
-  ["branch", "Branch", "Every push to it deploys."],
-  [
-    "path",
-    "Path",
-    "What is built; pushes that change nothing in it are skipped.",
-  ],
-];
-
+/**
+ * "Deploys from" opened: what the connection is made of, a line each,
+ * with a button that changes it in place for who `canEdit`. `editors`
+ * makes each line's editor; it calls `done` to close it.
+ */
 function SourceEdit({
   conn,
+  canEdit,
   pending,
   editors,
+  onClose,
   onDisconnect,
+  onRotate,
 }: {
   conn: GitConnection;
+  canEdit: boolean;
   pending: boolean;
-  editors: Record<SourcePart, ReactNode>;
+  editors: (done: () => void) => Record<SourcePart, ReactNode>;
+  onClose: () => void;
   onDisconnect: () => void;
+  onRotate: () => void;
 }) {
-  const [part, setPart] = useState<SourcePart>("branch");
-  const hint = sourceParts.find(([p]) => p === part)?.[2];
+  const [part, setPart] = useState<SourcePart>();
+  const change = (p: SourcePart, name: string) => ({
+    editor: part === p && editors(() => setPart(undefined))[p],
+    action: canEdit && (
+      <Button small aria-label={`Change ${name}`} onClick={() => setPart(p)}>
+        Change
+      </Button>
+    ),
+  });
+  const webhook = conn.mode === "webhook";
   return (
-    <span className="flex flex-col gap-2">
-      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-2">
-        <Choice
-          label="Change"
-          name="git-source-part"
-          value={part}
-          options={sourceParts.map(([p, label]) => [p, label] as const)}
-          onChange={setPart}
-        />
-        <span className="text-xs text-mut">{hint}</span>
-        <span key={part}>{editors[part]}</span>
-      </fieldset>
-      <span className="flex flex-wrap items-center gap-x-4 gap-y-2 border-soft border-t pt-2 text-xs text-mut">
-        <span>
+    <fieldset disabled={pending} data-editing className="min-w-0">
+      <SourceLine label="Repository" {...change("repository", "repository")}>
+        <a
+          href={repoURL(conn)}
+          target="_blank"
+          rel="noreferrer"
+          className="font-mono"
+        >
+          {repoText(conn)}
+        </a>
+      </SourceLine>
+      <SourceLine
+        label={webhook ? "Branch or tag" : "Branch"}
+        {...change("branch", "branch")}
+      >
+        <span className="font-mono">{conn.branch}</span>
+      </SourceLine>
+      <SourceLine label="Path" {...change("path", "path")}>
+        <span className="font-mono">{conn.dir ? `${conn.dir}/` : "/"}</span>
+      </SourceLine>
+      <SourceLine label="Last push">
+        {conn.last_push_at ? ago(conn.last_push_at) : `none to ${conn.branch}`}
+      </SourceLine>
+      {webhook && (
+        <>
+          <SourceLine
+            label="Webhook"
+            action={
+              <>
+                {conn.webhook_url && <CopyButton text={conn.webhook_url} />}
+                {canEdit && (
+                  <Button small onClick={onRotate}>
+                    New secret…
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {conn.webhook_url ? (
+              <span className="font-mono" title={conn.webhook_url}>
+                {conn.webhook_url}
+              </span>
+            ) : (
+              <span className="text-warn">no public address yet</span>
+            )}
+          </SourceLine>
+          <SourceLine label="Token" {...change("token", "token")}>
+            {conn.token_set ? "set" : "not set"}
+          </SourceLine>
+        </>
+      )}
+      <p className="mt-2 text-mut">
+        {webhook
+          ? "A push to a branch deploys it. A tag deploys when you press Deploy."
+          : "Pushes to the branch deploy it, through the GitHub App."}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button small onClick={onClose}>
+          Close
+        </Button>
+        {canEdit && (
+          <Button small danger onClick={onDisconnect}>
+            Disconnect…
+          </Button>
+        )}
+        <span className="text-mut text-xs">
           connected {ago(conn.created_at)} by {conn.created_by}
         </span>
-        <a href={repoURL(conn)} target="_blank" rel="noreferrer">
-          Open on {conn.provider === "github" ? "GitHub" : conn.host} ↗
-        </a>
-        <span className="flex-1" />
-        <Button small danger onClick={onDisconnect}>
-          Disconnect…
-        </Button>
-      </span>
-    </span>
+      </div>
+    </fieldset>
+  );
+}
+
+function SourceLine({
+  label,
+  action,
+  editor,
+  children,
+}: {
+  label: string;
+  action?: ReactNode;
+  editor?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid min-h-[34px] grid-cols-[84px_minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[110px_minmax(0,1fr)_auto]">
+      <span className="text-mut">{label}</span>
+      {editor ? (
+        <div className="col-span-2 py-1.5">{editor}</div>
+      ) : (
+        <>
+          <span className="min-w-0 truncate">{children}</span>
+          <span className="flex items-center gap-2">{action}</span>
+        </>
+      )}
+    </div>
   );
 }
 
