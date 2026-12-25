@@ -639,7 +639,7 @@ func (c *Core) RenameService(ctx context.Context, a Actor, ref ServiceRef, req a
 	case ss.svc.Staged == "create":
 		return out, invalid("service %s is staged, not created yet; apply the environment's changes (`dock apply`) first", ss)
 	}
-	if err := errors.Join(notArchived(ss.project), notShared(ss.project, "rename a service of"), c.notMovingData(ctx, ss.envScope)); err != nil {
+	if err := errors.Join(notArchived(ss.project), notShared(ss.project, "rename a service of")); err != nil {
 		return out, err
 	}
 
@@ -716,9 +716,16 @@ func (c *Core) RenameService(ctx context.Context, a Actor, ref ServiceRef, req a
 	return out, nil
 }
 
+func dataBusy(ss svcScope) error {
+	return conflict("a backup, snapshot or restore of %s is running, or the backups are moving; rename it once that finishes", ss)
+}
+
 // planRename is what renaming ss does. It changes nothing.
 func (c *Core) planRename(ctx context.Context, ss svcScope, to string) (serviceRename, error) {
 	var plan serviceRename
+	if c.claims.Busy(ss.svc.ID) {
+		return plan, dataBusy(ss)
+	}
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
 		if plan, err = c.renameTx(ctx, q, ss, to); err != nil {
@@ -807,6 +814,10 @@ func (c *Core) answerToOne(ctx context.Context, a Actor, ss svcScope, both store
 func (c *Core) renameNow(ctx context.Context, a Actor, ss *svcScope, to string, both store.Release) ([]queuedRelease, error) {
 	c.renameMu.Lock()
 	defer c.renameMu.Unlock()
+	if !c.claims.Claim(ss.svc.ID) {
+		return nil, dataBusy(*ss)
+	}
+	defer c.claims.Release(ss.svc.ID)
 	unlock := c.alerting.Exclusive()
 	var rels []queuedRelease
 	var renamed []store.Alert
@@ -889,7 +900,7 @@ func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to s
 	} else if err != nil {
 		return out, err
 	}
-	if err := errors.Join(notMovingIn(ctx, q, ss.envScope, "rename the service"), c.volumes.RestoreWriting(ss.public(), "rename")); err != nil {
+	if err := errors.Join(notMovingIn(ctx, q, ss.envScope, "rename the service"), notMovingData(ctx, q, ss.envScope), c.volumes.RestoreWriting(ss.public(), "rename")); err != nil {
 		return out, err
 	}
 	all, err := q.ListServices(ctx, ss.env.ID)

@@ -20,6 +20,8 @@ taken there.
 | Addresses typed by hand | In variables and commands: listed, not changed |
 | Rolling back past a rename | The old image, with today's name, variables and settings. The same for a service whose old release names an address that is gone. References it brings back name what the service is called now |
 | Deploys meanwhile | A rename waits for them, or is refused when one runs already: a deploy that fails puts back the references it had |
+| Backups, restores and imports meanwhile | The rename is refused while one has the service, since it reaches the database by name. One asked for before the rename doesn't start after it |
+| Directories linked to it | `dock link` stores the ID, so they follow it |
 | History | `service_places` has every name a service had, and when. Its activity follows it, and a later service with the old name doesn't get it |
 | Old page addresses | Lead to the new one until another service has the name |
 | Who | An admin, as for renaming an environment |

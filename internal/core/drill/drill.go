@@ -285,9 +285,9 @@ func (s *Service) drill(ctx context.Context, r *Run, set store.BackupSetting) (a
 	if rerr != nil {
 		return "", "", errors.Join(rerr, s.removeLeft(ctx, svc, name))
 	}
-	left, err := s.d.Store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: svc.Env.ID, Name: name})
+	left, err := s.restoredInto(ctx, svc, id, name)
 	if err != nil {
-		return "", "", fmt.Errorf("find the drill's service %s: %w", name, err)
+		return "", "", err
 	}
 	to := scope.Service{Project: svc.Project, Env: svc.Env, Svc: left}
 	detail, err := s.result(ctx, svc, to, restoreErr, r.Row.StartedAt)

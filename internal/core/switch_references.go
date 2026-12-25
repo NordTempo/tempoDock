@@ -644,8 +644,8 @@ func (c *Core) settleMove(ctx context.Context, m store.ListDatabaseMovesRow) err
 }
 
 // notMovingData refuses what a move of es's data is in the way of.
-func (c *Core) notMovingData(ctx context.Context, es envScope) error {
-	moves, err := c.store.ListDatabaseMoves(ctx)
+func notMovingData(ctx context.Context, q *store.Queries, es envScope) error {
+	moves, err := q.ListDatabaseMoves(ctx)
 	if err != nil {
 		return err
 	}
@@ -850,7 +850,7 @@ func (c *Core) streamData(ctx context.Context, from, to dataPlace, load func(ctx
 // canUseInstead checks that es's services can use to in place of from, and
 // that nothing else goes live with that.
 func (c *Core) canUseInstead(ctx context.Context, es envScope, from, to dataPlace) error {
-	if err := c.notMovingData(ctx, es); err != nil {
+	if err := notMovingData(ctx, c.store.Queries, es); err != nil {
 		return err
 	}
 	staged, err := c.pendingChanges(ctx, c.store.Queries, es, false)

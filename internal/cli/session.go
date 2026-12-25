@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -211,6 +212,11 @@ func (g *globals) open(f targetFlags, s scope) (*session, target, error) {
 		if sess.link != nil {
 			sess.api.ProjectID = sess.link.Project.ID
 		}
+		if f.service == "" && (f.environment == "" || sess.link != nil && f.environment == sess.link.Environment.Name) {
+			if err := sess.refreshLinkedService(g.ctx, s); err != nil {
+				return nil, target{}, err
+			}
+		}
 	}
 	t, err := f.resolve(sess.link, s)
 
@@ -249,6 +255,35 @@ func (s *session) refreshLinkedProject(ctx context.Context) error {
 	}
 	link := *s.link
 	link.Project.Name = p.Name
+	s.link = &link
+	return nil
+}
+
+// refreshLinkedService gives the linked service the name it has now. One that
+// is gone is an error where a command needs a service, and else none.
+func (s *session) refreshLinkedService(ctx context.Context, needs scope) error {
+	if s.link == nil || s.link.Service.ID == "" {
+		return nil
+	}
+	link := *s.link
+	t := target{link.Project.Name, link.Environment.Name, link.Service.Name}
+	svcs, err := get[[]apitypes.Service](ctx, s, t.envPath()+"/services")
+	if err != nil && (needs >= needService || output.ExitCodeOf(err) != output.ExitNotFound) {
+		return err
+	}
+	i := slices.IndexFunc(svcs, func(svc apitypes.Service) bool { return itoa(svc.ID) == link.Service.ID })
+	switch {
+	case i >= 0:
+		link.Service.Name = svcs[i].Name
+	case needs >= needService:
+		return &output.Error{
+			Exit:    output.ExitNotFound,
+			Message: fmt.Sprintf("the linked service %s is no longer in %s/%s", t.Service, t.Project, t.Environment),
+			Hint:    "Pass --service, or link this directory again with `dock link --service <name>`.",
+		}
+	default:
+		link.Service = clientconfig.Ref{}
+	}
 	s.link = &link
 	return nil
 }

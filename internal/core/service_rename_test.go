@@ -4,10 +4,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -378,6 +380,134 @@ func TestRenameServiceWaitsForDeploys(t *testing.T) {
 
 // Commands name services too: they keep the old name answered, and are
 // listed as something to change by hand.
+// A backup reaches its database by name for as long as it runs, so a rename
+// waits for it, and one that was asked for before a rename doesn't start.
+func TestRenameServiceBesideABackup(t *testing.T) {
+	t.Parallel()
+	h, db, _, _ := renameShop(t)
+	before, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, done := make(chan struct{}), make(chan struct{})
+	end := sync.OnceFunc(func() { close(done) })
+	defer end()
+	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+		close(running)
+		<-done
+		return node.JobResult{Output: resticOutput("aaaa1111aaaa", 10, "aaaa1111aaaa")}, nil
+	})
+	run, err := h.c.RunBackup(h.ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-running
+	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
+		return node.JobResult{Output: resticOutput("aaaa1111aaaa", 10, "aaaa1111aaaa")}, nil
+	})
+	for _, dry := range []bool{true, false} {
+		_, err := h.c.RenameService(h.ctx, testSystem, db, apitypes.RenameServiceRequest{Name: "orders-db", DryRun: dry})
+		wantCode(t, "a rename beside a backup", err, apitypes.CodeConflict)
+	}
+	end()
+	if got := h.waitRun(db, run.ID); got.Status != apitypes.BackupSucceeded {
+		t.Fatalf("backup: %+v", got)
+	}
+
+	renamed, _ := h.rename(db, "orders-db")
+	wantCode(t, "a job with the old name", h.c.claimWhere(h.ctx, before, 0, nil, "back it up"), apitypes.CodeConflict)
+	if h.c.claims.Busy(before.svc.ID) {
+		t.Error("the refused job keeps the service")
+	}
+	if got := h.runBackup(renamed); got.Status != apitypes.BackupSucceeded {
+		t.Errorf("backup after the rename: %+v", got)
+	}
+}
+
+// renamedAndReplaced renames ref to to, gives its old name to the service
+// again makes, and returns ref as it was looked up before that.
+func (h *harness) renamedAndReplaced(ref ServiceRef, to string, again func()) (stale svcScope, renamed ServiceRef) {
+	h.t.Helper()
+	stale, err := h.c.loadService(h.ctx, 1, ref)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	renamed, _ = h.rename(ref, to)
+	h.redeploy(renamed)
+	again()
+	return stale, renamed
+}
+
+// Recovery builds the image of the service it brings back, whatever that is
+// called by then, and nothing of the one that took its name.
+func TestRecoveryRebuildsARenamedService(t *testing.T) {
+	t.Parallel()
+	h, _ := gitHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	git := func() { h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main"}) }
+	git()
+	if _, err := h.c.GitDeploy(h.ctx, testSystem, web, apitypes.GitDeployRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	h.gitSettled(web)
+	h.wait(web, 1)
+	stale, renamed := h.renamedAndReplaced(web, "storefront", func() {
+		h.service("web", apitypes.CreateServiceRequest{})
+		git()
+	})
+	lost, err := h.store.GetActiveRelease(h.ctx, stale.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.c.rebuildLost(h.ctx, stale, lost, lost); !strings.Contains(got, "acme/shop") {
+		t.Fatalf("rebuild = %q", got)
+	}
+	h.gitSettled(renamed)
+	h.gitSettled(web)
+	if rels, err := h.c.ListReleases(h.ctx, testSystem, renamed, 1); err != nil || rels[0].Number != lost.Number+1 || rels[0].Commit == nil {
+		t.Errorf("the lost service's newest release = %+v, %v", rels, err)
+	}
+	if rels, err := h.c.ListReleases(h.ctx, testSystem, web, 1); err != nil || len(rels) != 0 {
+		t.Errorf("the one that took its name was built: %+v, %v", rels, err)
+	}
+}
+
+// Dock makes its logins in the database it set out to, not in the one that
+// took its name while it waited to try again.
+func TestDataAccessOfARenamedDatabase(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.opts.DataEngines = []data.Engine{drillEngine{}}
+	h.restart()
+	db := h.templateDB("db", apitypes.TemplatePostgres)
+	stale, _ := h.renamedAndReplaced(db, "orders-db", func() { h.templateDB("db", apitypes.TemplatePostgres) })
+	eventually(t, "the setup by their own deploys", func() bool {
+		var n int
+		err := h.store.DB.QueryRowContext(h.ctx, "SELECT count(*) FROM data_access").Scan(&n)
+		return err == nil && n == 2
+	})
+	if _, err := h.store.DB.ExecContext(h.ctx, "DELETE FROM data_access"); err != nil {
+		t.Fatal(err)
+	}
+	h.c.afterActive(h.ctx, stale)
+	var ids []int64
+	rows, err := h.store.DB.QueryContext(h.ctx, "SELECT service_id FROM data_access")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil || !slices.Equal(ids, []int64{stale.svc.ID}) {
+		t.Errorf("logins were made in %v, want only %d: %v", ids, stale.svc.ID, err)
+	}
+}
+
 func TestRenameServiceInACommand(t *testing.T) {
 	t.Parallel()
 	h, db, _, worker := renameShop(t)

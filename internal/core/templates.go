@@ -185,9 +185,12 @@ func (c *Core) afterActive(ctx context.Context, ss svcScope) {
 	if !needSetup && !wantStats {
 		return
 	}
-	ref := ServiceRef{ss.project.Name, ss.env.Name, ss.svc.Name}
 	sys := System.InOrg(ss.project.OrgID)
 	setup := func(ctx context.Context) error {
+		ss, err := c.scopeOf(ctx, ss.svc.ID)
+		if err != nil {
+			return err
+		}
 		if needSetup {
 			if err := c.ensureDataAccess(ctx, ss); err != nil {
 				return err
@@ -195,7 +198,7 @@ func (c *Core) afterActive(ctx context.Context, ss svcScope) {
 			needSetup = false
 		}
 		if wantStats {
-			_, err := c.EnableDataQueryStats(ctx, sys, ref)
+			_, err := c.EnableDataQueryStats(ctx, sys, refOf(ss.public()))
 			return err
 		}
 		return nil

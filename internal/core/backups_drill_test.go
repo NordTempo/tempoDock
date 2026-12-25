@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/core/restore"
+	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -163,6 +164,64 @@ func TestDrillRestoresQueriesAndRemovesTheCopy(t *testing.T) {
 	}
 	if _, err := h.c.DeleteProject(h.ctx, testSystem, "shop", apitypes.DeleteProjectRequest{Confirm: "shop"}); err != nil {
 		t.Fatalf("delete the project after a drill: %v", err)
+	}
+}
+
+// afterRestore runs then once a drill's restore ended, before the drill goes on.
+type afterRestore struct {
+	drillHost
+	then func()
+}
+
+func (h afterRestore) Restore(ctx context.Context, svc scope.Service, snapshot, name string) (int64, <-chan error, error) {
+	id, ended, err := h.drillHost.Restore(ctx, svc, snapshot, name)
+	if err != nil {
+		return id, ended, err
+	}
+	res := make(chan error, 1)
+	res <- <-ended
+	h.then()
+	return id, res, nil
+}
+
+// A drill deletes the service its own restore made, never one that has the
+// name by then.
+func TestDrillKeepsAServiceThatTookTheName(t *testing.T) {
+	t.Parallel()
+	h, db, _ := drillDB(t, 100)
+	name := db.Service + restore.DrillSuffix
+	var kept, taker ServiceRef
+	drills := drill.New(drill.Deps{
+		Store: h.c.store, Log: h.c.log, Alerts: h.c.alerting, Claims: h.c.claims, Started: now(), System: System.Name,
+		Host: afterRestore{drillHost{h.c}, func() {
+			kept, _ = h.rename(ServiceRef{db.Project, db.Environment, name}, "keep")
+			h.redeploy(kept)
+			taker = h.templateDB(name, apitypes.TemplatePostgres)
+		}},
+	})
+	set, err := h.c.backupSettings(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.Verify = true
+	if _, err := drills.Pass(h.ctx, set, true); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := h.c.loadService(h.ctx, 1, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := drills.Latest(h.ctx, ss.public()); err != nil || d.Status != apitypes.BackupFailed || !strings.Contains(d.Error, "renamed to keep") {
+		t.Errorf("drill = %+v, %v", d, err)
+	}
+	for _, ref := range []ServiceRef{kept, taker} {
+		left, err := h.c.loadService(h.ctx, 1, ref)
+		if err != nil || left.svc.ArchivedAt != nil {
+			t.Fatalf("%s is gone: %v", ref.Service, err)
+		}
+		if vol := left.public().DockerName(dbtemplates.Volume); !slices.Contains(h.rt.Volumes(), vol) {
+			t.Errorf("volume %s of %s is gone", vol, ref.Service)
+		}
 	}
 }
 
