@@ -36,10 +36,10 @@ import {
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
-import { SettingsSection } from "../../ui/sections";
 import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
 import { providers } from "../dns/data";
+import { LineBody } from "../settings/SettingsLine";
 import { AccessRow } from "./AccessLine";
 import { useAccess } from "./access";
 import { PathRow, PathsOfDomain } from "./PathRows";
@@ -92,9 +92,7 @@ export function DomainsPanel({
   );
 
   return (
-    <SettingsSection
-      id="domains"
-      title="Domains"
+    <LineBody
       actions={
         <AddDomain
           serviceRef={ref}
@@ -183,7 +181,7 @@ export function DomainsPanel({
           {headers}
         </dl>
       </div>
-    </SettingsSection>
+    </LineBody>
   );
 }
 

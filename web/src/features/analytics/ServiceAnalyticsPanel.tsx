@@ -5,7 +5,7 @@ import { queries, useCanDeploy } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Act, Confirm, CopyButton, ErrorText } from "../../ui/kit";
-import { SettingsSection } from "../../ui/sections";
+import { LineBody } from "../settings/SettingsLine";
 import { useCountVisits, useMoveSite, useStopCounting } from "./data";
 import { sitesQuery } from "./loaders";
 import { addsScript, scriptTag } from "./serviceSites";
@@ -35,9 +35,7 @@ export function ServiceAnalyticsPanel({
   const flags = `--org ${org} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`;
   const why = canDeploy ? undefined : "needs deploy";
   return (
-    <SettingsSection
-      id="analytics"
-      title="Analytics"
+    <LineBody
       actions={
         <>
           {site ? (
@@ -112,7 +110,7 @@ export function ServiceAnalyticsPanel({
             : `Visits to every domain of ${ref.service} would count, without cookies; redirects are left out.`}
         </p>
       )}
-    </SettingsSection>
+    </LineBody>
   );
 }
 

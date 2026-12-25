@@ -29,10 +29,10 @@ import {
   Panel,
   StateText,
 } from "../../ui/kit";
-import { SettingsSection } from "../../ui/sections";
 import { shellQuote } from "../../ui/shellQuote";
 import type { State } from "../../ui/status";
 import { Saved } from "../create/form";
+import { LineBody } from "../settings/SettingsLine";
 import { backupWhat, hourLabel } from "./backups";
 import { CheckedLine } from "./CheckedLine";
 import {
@@ -149,9 +149,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   });
 
   return (
-    <SettingsSection
-      id="backups"
-      title="Backups"
+    <LineBody
       actions={
         <>
           {takesDumps(backups.kind) && !shared && (
@@ -393,7 +391,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           onDone={close}
         />
       )}
-    </SettingsSection>
+    </LineBody>
   );
 }
 

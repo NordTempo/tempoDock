@@ -54,6 +54,10 @@ export const restorable = (runs: readonly BackupRun[]) =>
       !r.not_restorable,
   );
 
+/** The newest backup that restores something: an empty one doesn't count. */
+export const lastGoodRun = (runs: readonly BackupRun[]) =>
+  restorable(runs).find((r) => r.size_bytes > 0);
+
 /** A restore of a backup, listed among the points it restored from. */
 export const isRestoreRun = (p: RestorePoint) =>
   p.kind === "backup" && p.run.operation === "restore";

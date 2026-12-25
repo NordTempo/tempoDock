@@ -84,33 +84,27 @@ export function ImageUpdatesRow({
             {auto ? (
               <>
                 Automatic{" "}
-                <span className="text-mut">
-                  · deploys a newer {tag} after the daily check, snapshot first
-                </span>
+                <span className="text-mut">· after the daily check</span>
               </>
             ) : (
-              <>
-                Manual{" "}
-                <span className="text-mut">
-                  · Update shows when {tag} has a newer image
-                </span>
-              </>
+              <span className="text-mut">Manual</span>
             )}
             {base && (
-              <span className="block text-mut">
+              <span className="text-mut">
+                {" · "}
                 {!base.checked_at ? (
-                  "Not checked yet"
+                  "not checked yet"
                 ) : (
                   <>
                     {base.moved && base.latest ? (
                       <span className="text-warn">
-                        Newer image{" "}
+                        newer image{" "}
                         <span className="font-mono">
                           {base.latest.replace(/^sha256:/, "").slice(0, 7)}
                         </span>
                       </span>
                     ) : (
-                      "Up to date"
+                      "up to date"
                     )}
                     {` · checked ${ago(base.checked_at)}`}
                   </>

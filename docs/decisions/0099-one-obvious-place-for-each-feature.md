@@ -13,7 +13,9 @@ the save model's place stays) and [0062](0062-org-alerts-and-operators.md)
 Promote buttons) and [2026-12-17-no-project-menu](2026-12-17-no-project-menu.md)
 (no `···` on the project row) and
 [2026-12-23-projects-as-joined-cards](2026-12-23-projects-as-joined-cards.md)
-(the home as a pipeline per project).
+(the home as a pipeline per project). Amended by
+[2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md)
+(a service's Settings is a line per section).
 
 ## Context
 

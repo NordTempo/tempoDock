@@ -9,11 +9,11 @@ import {
 } from "../features/settings/settings";
 import { uncheckedDomains, uptimeChecks } from "../features/uptime/data";
 
-// A service's Settings tab (ADR 0059, ADR 0076, ADR 0099): one page with
-// the list of its sections (source, running, deploys, health and uptime,
-// domains, backups when stateful, archive). #domains or #backups opens at
-// that section. ?edit=port opens that setting's editor, for links that
-// point at a fix (a failed release).
+// A service's Settings tab: a line per section (source, running, deploys,
+// health and uptime, domains, analytics, backups when stateful, archive)
+// that opens in place. #domains or #backups opens that one. ?edit=port
+// opens that setting's editor, for links that point at a fix (a failed
+// release).
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/settings/",
 )({

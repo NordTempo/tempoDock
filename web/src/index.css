@@ -746,6 +746,27 @@
     }
   }
 
+  /* A service's settings: on a phone too, a row is its name and one line
+     of value beside it; an open editor takes the full width. */
+  @media (max-width: 639px) {
+    .props.rows {
+      grid-template-columns: 118px minmax(0, 1fr);
+    }
+    .props.rows > dt,
+    .props.rows > dd {
+      padding: 9px 0;
+      border-bottom: 1px solid var(--color-soft);
+    }
+    .props.rows > dt:has(+ dd :is(form, [data-editing])),
+    .props.rows > dd:has(form, [data-editing]) {
+      grid-column: 1 / -1;
+    }
+    .props.rows > dt:has(+ dd :is(form, [data-editing])) {
+      padding-bottom: 2px;
+      border-bottom: 0;
+    }
+  }
+
   /*
    * Status is a tinted chip wherever StateText shows it, so the state
    * reads before its word (the trial's clearest status, H1).

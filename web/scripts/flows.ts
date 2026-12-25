@@ -178,8 +178,39 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees("Applied.");
   },
 
-  async domain(page) {
+  async setting(page) {
     await open(page, "/acme/shop/staging/web/settings");
+    await page.click(button("Running"));
+    await page.click(button(/^Edit memory/));
+    await page.fill(field(/memory/i), "768");
+    await page.click(button("Save"));
+    await until("the memory limit waits for Apply", async () => {
+      const { data } = await api.GET(
+        "/api/v1/projects/{project}/environments/{environment}/changes",
+        {
+          params: { path: { project: "shop", environment: "staging" } },
+        },
+      );
+      return data?.settings?.some(
+        (c) => c.field === "memory_mb" && c.new === "768",
+      );
+    });
+    await page.click(button("Running"));
+    await page.sees("waits for Apply");
+
+    await open(page, "/acme/shop/staging/web/settings#domains");
+    const add = button(/^Add domain/);
+    await page.sees(add);
+    await page.click(button("Domains"));
+    await until("a closed section leaves the address", () =>
+      evaluate<boolean>(page.cdp, `location.hash === ""`),
+    );
+    await evaluate(page.cdp, `location.hash = "domains"`);
+    await page.sees(add);
+  },
+
+  async domain(page) {
+    await open(page, "/acme/shop/staging/web/settings#domains");
     await page.click(button(/^Add domain/));
     await page.fill(field("Hostname"), "flows.example.com");
     await page.click(button(/^Add flows.example.com/));
@@ -206,7 +237,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       if (!data) throw new Error(`the paths of ${service} can't be read`);
       return data.find((p) => p.path === "/flows");
     };
-    await open(page, "/acme/shop/production/web/settings");
+    await open(page, "/acme/shop/production/web/settings#domains");
     await page.click(button("Add path to shop.example.com"));
     await page.fill(field("Path"), "/Flows/*");
     await page.choose(
@@ -216,7 +247,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.click(button("Add path", "Add a path to shop.example.com"));
     await until("the path goes to api", async () => !!(await goes("api")));
 
-    await open(page, "/acme/shop/production/api/settings");
+    await open(page, "/acme/shop/production/api/settings#domains");
     await page.click(button("shop.example.com/flows actions"));
     await page.click(menuitem("Change /flows…"));
     await page.click({ role: "checkbox", name: /^Remove \/flows before/ });
@@ -232,7 +263,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.click(button("Remove shop.example.com/flows"));
     await until("the path is gone", async () => !(await goes("api")));
 
-    await open(page, "/acme/shop/production/worker/settings");
+    await open(page, "/acme/shop/production/worker/settings#domains");
     await page.click(button(/^Add domain or path/));
     await page.fill(field("Hostname"), "https://shop.example.com/flows/");
     await page.click(button(/^Add shop.example.com\/flows/));
@@ -241,7 +272,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       async () => !!(await goes("worker")),
     );
 
-    await open(page, "/acme/shop/production/web/settings");
+    await open(page, "/acme/shop/production/web/settings#domains");
     await page.click(button("shop.example.com/flows actions"));
     await page.click(menuitem("Change /flows…"));
     await page.choose(
@@ -255,7 +286,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       async () => !!(await goes("ghost", ghost)),
     );
 
-    await open(page, "/acme/blog/production/ghost/settings");
+    await open(page, "/acme/blog/production/ghost/settings#domains");
     await page.click(button("shop.example.com/flows actions"));
     await page.click(menuitem("Remove /flows…"));
     await page.click(button("Remove shop.example.com/flows"));

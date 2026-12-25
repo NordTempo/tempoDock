@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
-import type { ServiceRef } from "../../data/types";
+import type { Service, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago, clock, plural } from "../../ui/format";
 import { focusOnMount } from "../../ui/hooks";
@@ -553,6 +553,28 @@ function CheckDomains({
 }
 
 /**
+ * A service's health as Dock's own check has it: the word and its colour,
+ * and what it asks (`probe`), empty while it isn't checked.
+ */
+export function healthOf(service: Service) {
+  const { health } = service.status;
+  if (service.health_check_interval_seconds === -1)
+    return { word: "Not checked while it runs", tone: "text-mut", probe: "" };
+  const port = listenPort(service);
+  const probe = service.health_check_path
+    ? `GET :${port}${service.health_check_path}`
+    : `TCP :${port}`;
+  if (health === "healthy") return { word: "Healthy", tone: "text-ok", probe };
+  if (health === "unhealthy")
+    return { word: "Unhealthy", tone: "text-fail", probe };
+  return {
+    word: health === "starting" ? "Starting" : "Not running",
+    tone: "text-mut",
+    probe,
+  };
+}
+
+/**
  * Dock's own health check of the container on its server, as one line:
  * the view from inside, next to the checks from outside. From the
  * service's status, no prober of its own.
@@ -564,24 +586,12 @@ export function HealthOnServer({
 }) {
   const { service } = useService(ref);
   const { status } = service;
-  if (service.health_check_interval_seconds === -1)
-    return <span className="text-mut">Not checked while it runs</span>;
-  const [word, tone] =
-    status.health === "healthy"
-      ? ["Healthy", "text-ok"]
-      : status.health === "unhealthy"
-        ? ["Unhealthy", "text-fail"]
-        : status.health === "starting"
-          ? ["Starting", "text-mut"]
-          : ["Not running", "text-mut"];
+  const { word, tone, probe } = healthOf(service);
+  if (!probe) return <span className={tone}>{word}</span>;
   return (
     <span className="flex flex-wrap gap-x-3">
       <span className={tone}>{word}</span>
-      <span className="font-mono text-mut">
-        {service.health_check_path
-          ? `GET :${listenPort(service)}${service.health_check_path}`
-          : `TCP :${listenPort(service)}`}
-      </span>
+      <span className="font-mono text-mut">{probe}</span>
       <span className="text-mut">
         {status.health_restarts
           ? `restarted ${plural(status.health_restarts, "time")} for failing checks`

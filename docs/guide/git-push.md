@@ -149,7 +149,8 @@ printf %s "$GITHUB_TOKEN" | dock git connect acme/shop --mode webhook --token-st
 `connect` prints the webhook to add on GitHub (repository → Settings →
 Webhooks): its Payload URL, content type `application/json`, the secret
 (shown once; `--rotate-secret` makes a new one) and "Just the push event".
-The UI does the same under the service's **Settings → Source**.
+The UI does the same under the service's **Settings → Source**: open
+**Deploys from** for the webhook, the token and when the last push arrived.
 
 A token stays with the repository it was given for: changing the branch
 or the directory keeps it, and connecting the service to another
