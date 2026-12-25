@@ -16,8 +16,9 @@ cd "$(dirname "$0")/.."
 # with its package whatever -run says.
 tests() {
 	git ls-files -co --exclude-standard '*_test.go' ':!cmd/dock-analytics' ':!cmd/dock-caddy' ':!third_party' | while IFS= read -r file; do
-		grep -qE '^//go:build integration\b' "$file" || continue
-		sed -nE 's/^func (Test[A-Za-z0-9_]+)\(.*/\1/p' "$file" | grep -vx TestMain | sed "s|^|./$(dirname "$file") |"
+		constraint=$(grep -m1 '^//go:build ' "$file") || continue
+		[[ $constraint =~ (^|[^!A-Za-z0-9_])integration($|[^A-Za-z0-9_]) ]] || continue
+		sed -nE "/^func TestMain\(/d; s|^func (Test[A-Za-z0-9_]+)\(.*|./$(dirname "$file") \1|p" "$file"
 	done | LC_ALL=C sort -u
 }
 
@@ -30,7 +31,8 @@ if [ "${1:-}" = --list ]; then
 	printf '%s\n' "$all"
 	exit 0
 fi
-mapfile -t packages < <(cut -d' ' -f1 <<<"$all" | LC_ALL=C sort -u)
+packages=()
+while IFS= read -r package; do packages+=("$package"); done < <(cut -d' ' -f1 <<<"$all" | LC_ALL=C sort -u)
 names=$(cut -d' ' -f2 <<<"$all" | LC_ALL=C sort -u | paste -sd'|')
 echo "integration-tests: $(wc -l <<<"$all") tests in ${#packages[@]} packages"
 
