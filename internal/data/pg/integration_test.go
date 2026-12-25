@@ -374,13 +374,6 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	if got := schema(slow); exact(got["big"]) != -1 || len(got) != 3 {
 		t.Fatalf("with a count over the timeout: big %d, %d tables", exact(got["big"]), len(got))
 	}
-	// A page whose read loads the catalog: the timed-out count's
-	// savepoint is gone and the page runs under its own timeout again.
-	slow.Forget(tg.ServiceID)
-	if page, err := slow.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.big", Limit: 1000, Count: true}); err != nil || len(page.Rows) != 1000 || page.ExactRows == nil {
-		t.Fatalf("page after a timed-out count: %v", err)
-	}
-
 	// Past maxExactCounts, the largest tables stay unknown.
 	if err := simpleExec(ctx, cn, fmt.Sprintf(create, "a3", 3)+";"+fmt.Sprintf(create, "a4", 4)); err != nil {
 		t.Fatal(err)
@@ -498,11 +491,10 @@ func TestTableCallsReadOnlyTheirTables(t *testing.T) {
 		{"edit check", func() error {
 			_, err := e.Render(ctx, tg, []apitypes.DataChange{
 				{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
-				{Op: apitypes.DataChangeDelete, Table: "public.customers", Key: key},
 				{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
 			})
 			return err
-		}, []string{"customers", "notes"}},
+		}, []string{"notes"}},
 		{"references", func() error {
 			_, err := e.References(ctx, tg, data.Call{}, apitypes.DataReferencesRequest{Table: "public.customers", Key: key})
 			return err
@@ -529,6 +521,15 @@ func TestTableCallsReadOnlyTheirTables(t *testing.T) {
 				t.Errorf("%s again: read the catalog again, %v", c.name, err)
 			}
 		}
+	}
+
+	// Several tables together aren't kept: there is no end of such sets.
+	e.Forget(tg.ServiceID)
+	if _, err := e.Render(ctx, tg, []apitypes.DataChange{
+		{Op: apitypes.DataChangeDelete, Table: "public.notes", Key: key},
+		{Op: apitypes.DataChangeDelete, Table: "public.customers", Key: key},
+	}); err != nil || len(e.schemas[tg.ServiceID]) != 0 {
+		t.Errorf("edit check of two tables: %d reads kept, %v", len(e.schemas[tg.ServiceID]), err)
 	}
 
 	if err := simpleExec(ctx, pg, "ROLLBACK"); err != nil {

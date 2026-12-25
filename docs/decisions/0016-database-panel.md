@@ -116,7 +116,7 @@ New package `internal/data` (engine-neutral types) and `internal/data/pg`
 | Cancel | Client disconnect cancels the context; pgx cancels the query on the server. |
 | Table pages | Keyset pagination: `ORDER BY` the primary key (or a sort column plus the key), cursor = last key values, `LIMIT 100`. No `OFFSET`. Tables without a primary key page by `ctid` and are read-only. Row counts are `pg_class.reltuples` estimates; exact count on request, under the statement timeout. Never-analysed tables (`reltuples = -1`) get a `COUNT(*)` with the catalog, the smallest 4 at most, 200 ms each; still unknown after that. |
 | Filters | Structured (`column op value`) and compiled to parameterised SQL. Free-form filtering is the SQL editor. |
-| Introspection | One catalog query per panel open (schemas, tables, columns, keys, foreign keys, indexes, sizes), cached in memory 60 s. Feeds the table list, FK navigation, editor autocomplete and the schema view. A page, an edit check or a reference lookup without it reads the catalog of its own tables only, cached as long. |
+| Introspection | One catalog query per panel open (schemas, tables, columns, keys, foreign keys, indexes, sizes), cached in memory 60 s. Feeds the table list, FK navigation, editor autocomplete and the schema view. A page, an edit check or a reference lookup without it reads the catalog of its own tables only; one table's is cached as long. |
 
 Targets: daemon idle unchanged; panel in use adds ≤ 10 MB; first table page
 ≤ 100 ms on the local server for a warm table. Binary size impact measured

@@ -257,10 +257,11 @@ func (e *Engine) tables(ctx context.Context, t data.Target, cn *conn, referencin
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range names {
-		if _, err := cat.table(name); err != nil {
-			return cat, nil
-		}
+	if len(names) != 1 {
+		return cat, nil
+	}
+	if _, err := cat.table(names[0]); err != nil {
+		return cat, nil
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
