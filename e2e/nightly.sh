@@ -55,7 +55,8 @@ MAX_RUNTIME=${NIGHTLY_MAX_RUNTIME:-4h} # the whole cycle, teardown excluded
 LOCK_WAIT=${NIGHTLY_LOCK_WAIT:-5400}   # seconds to wait for /tmp/dock-heavy.lock
 SCENARIO_TIMEOUT=45m
 # SUITE is every scenario a night runs, in order: run.sh's, features.sh's,
-# release.sh's, then each app template (templates/*, listed at run time),
+# release.sh's, then app templates (templates/*, templates_tonight's; name
+# templates/all yourself for every one),
 # restore.sh (volume backups, in the slot's local repository),
 # pitr.sh (after the others: it moves the slot's backups into its S3 store),
 # checked.sh (failed restores, the repository check and a drill, in that store),
@@ -334,6 +335,28 @@ $keys" || return 1
 	$ok
 }
 
+# templates_tonight prints the templates to deploy: the databases, those
+# changed in the last two days, those whose last run failed, and the
+# seventh that passed longest ago, so seven nights cover them all.
+templates_tonight() {
+	local all names runs
+	all=$(dk template list --json) && names=$(jq -er '.[].name' <<<"$all") || return 1
+	mapfile -t runs < <(ls -tr "$HOME_DIR"/20*/results.tsv 2>/dev/null | grep -vF "$RUN_DIR/")
+	{
+		jq -r '.[] | select(.category == "databases") | .name' <<<"$all"
+		git log --since='2 days ago' --name-only --format= -- internal/apptemplates/catalog | sed -n 's|.*/\(.*\)\.toml$|\1|p'
+		# "failed" or the number of the run it last passed in, and its name.
+		awk -F'\t' '
+			FNR == 1 {run++}
+			FILENAME == "-" {print (failed[$1] ? "failed" : passed[$1] + 0) "\t" $1; next}
+			!sub(/^templates\//, "", $1) {next}
+			$2 == "pass" {passed[$1] = run; failed[$1] = 0}
+			$2 == "fail" || $2 == "timeout" {failed[$1] = 1}
+		' "${runs[@]}" - <<<"$names" | sort -n | awk -F'\t' -v seventh="$((($(wc -l <<<"$names") + 6) / 7))" '
+			$1 == "failed" || n++ < seventh {print $2}'
+	} | sort -u | grep -Fxf <(echo "$names")
+}
+
 # scenarios runs SUITE (or the ones given), each in its own process and
 # log, skipping the quarantined ones. It fails only when the disk is full.
 scenarios() {
@@ -341,7 +364,12 @@ scenarios() {
 	((${#list[@]})) || list=("${SUITE[@]}")
 	for s in "${list[@]}"; do
 		if [[ $s == templates/all ]]; then
-			mapfile -t t < <(dk template list --json | jq -r '.[].name')
+			if ((${#ONLY[@]})); then
+				mapfile -t t < <(dk template list --json | jq -r '.[].name')
+			else
+				mapfile -t t < <(templates_tonight)
+			fi
+			((${#t[@]})) || result templates/all 1 0 nightly.log
 			list+=("${t[@]/#/templates/}")
 		fi
 	done
@@ -380,6 +408,14 @@ journals() {
 	done
 }
 
+# tested COMMIT succeeds when the last full run passed it over the release
+# servers would install now: there is nothing new to find.
+tested() {
+	local latest
+	latest=$(gh release view -R "$REPO" --json tagName -q .tagName) &&
+		grep -v ' skipped: ' "$HOME_DIR/history.log" 2>/dev/null | tail -1 | grep -qF " pass ${1:0:9} over $latest: "
+}
+
 # skip REASON ends the night without a run: logged, not reported.
 skip() { say "skipped: $*"; history "skipped: $*"; exit 0; }
 
@@ -408,6 +444,7 @@ outer() {
 		git -C "$SRC" fetch -q origin main && git -C "$SRC" checkout -q --detach "$sha" && git -C "$SRC" clean -qfdx -e node_modules -e bin ||
 			skip "can't check out $sha"
 		CODE=$SRC
+		((${#ONLY[@]})) || ! tested "$sha" || skip "${sha:0:9} passed the last run; --here runs it again"
 		[[ -x $CODE/e2e/nightly.sh ]] || skip "main's newest green commit ${sha:0:9} predates e2e/nightly.sh"
 	fi
 	say "nightly run in $RUN_DIR (code $(git -C "$CODE" rev-parse --short HEAD))"
@@ -435,7 +472,8 @@ outer() {
 	took="$(((SECONDS - t0) / 60))m"
 
 	if [[ -z $failed && $rc == 0 ]]; then
-		history "pass ${commit:0:9} over $from: $total steps and scenarios in $took"
+		[[ -z ${ONLY[*]} ]] && ! $HERE && $REPORT || partial="(${ONLY[*]:-by hand}) "
+		history "pass ${partial:-}${commit:0:9} over $from: $total steps and scenarios in $took"
 		say "passed"
 		$REPORT && "$CODE/e2e/nightly-report.sh" pass "$RUN_DIR"
 		exit 0
