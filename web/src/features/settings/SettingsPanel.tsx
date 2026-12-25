@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import {
@@ -114,8 +114,15 @@ export function SettingsPanel({
   if (volumes.some((v) => v.pending)) waiting.add("running");
   const database = isDatabase(service);
   const countable = view.domains.length > 0 || !database;
+  // A row a link brought up stays, and what is typed in it.
+  const [named, setNamed] = useState<ReadonlySet<string>>(new Set());
+  const nameOf = (key: TextSettingKey) => `${service.id}:${key}`;
+  if (edit && !named.has(nameOf(edit)))
+    setNamed(new Set([...named, nameOf(edit)]));
   const shows = (key: TextSettingKey) =>
-    edit === key || !!change(key) || !isDefaultSetting(key, service[key]);
+    named.has(nameOf(key)) ||
+    !!change(key) ||
+    !isDefaultSetting(key, service[key]);
   const hash = useLocation({ select: (l) => l.hash });
   const linked = edit ? sectionOf(edit) : sectionOfHash(hash);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set([linked]));
@@ -124,15 +131,12 @@ export function SettingsPanel({
     setShown(linked);
     setOpen(new Set([...open, linked]));
   }
-  const leave = (hash: string) =>
-    navigate({
-      to: ".",
-      search: {},
-      hash,
-      replace: true,
-      resetScroll: false,
-      hashScrollIntoView: false,
-    });
+  const stay = {
+    to: ".",
+    replace: true,
+    resetScroll: false,
+    hashScrollIntoView: false,
+  } as const;
   // BackupsPanel brings one backup into view itself.
   useLinkedTarget(!edit && linked !== hash ? undefined : linked, (id) =>
     document.getElementById(id)?.scrollIntoView(),
@@ -154,7 +158,14 @@ export function SettingsPanel({
       changes={changes}
       service={service}
       open={!!edit && parts.some((p) => p.key === edit)}
-      onClose={() => leave(linked)}
+      onClose={() =>
+        // Another link may be open by the time a save ends.
+        navigate({
+          ...stay,
+          search: (now) => (parts.some((p) => p.key === now.edit) ? {} : now),
+          hash: true,
+        })
+      }
       extra={extra}
       suggest={suggest}
       flag={flag}
@@ -174,7 +185,8 @@ export function SettingsPanel({
           [{ key: "image" }],
           <ImageNote serviceRef={ref} />,
         )}
-        imageSet={service.image !== "" || !!change("image") || edit === "image"}
+        imageSet={service.image !== "" || !!change("image")}
+        imageShown={shows("image")}
         build={
           database &&
           !shows("dockerfile_path") &&
@@ -375,7 +387,8 @@ export function SettingsPanel({
               const next = new Set(open);
               if (!next.delete(id)) next.add(id);
               setOpen(next);
-              if (id === linked && !next.has(id)) leave("");
+              if (id === linked && !next.has(id))
+                navigate({ ...stay, search: {}, hash: "" });
             }}
           >
             <Fragment key={`${ref.project}/${ref.environment}/${ref.service}`}>
@@ -683,6 +696,10 @@ function SettingRow({
     setLinked(open);
     if (open && !draft) edit();
   }
+  const form = useRef<HTMLFormElement>(null);
+  useLinkedTarget(open ? label : undefined, () =>
+    form.current?.querySelector("input")?.focus(),
+  );
   const close = () => {
     setDraft(null);
     setOpened(null);
@@ -760,6 +777,7 @@ function SettingRow({
     <Item label={label}>
       {draft ? (
         <form
+          ref={form}
           aria-label={`Edit ${name}`}
           className="flex flex-col gap-2"
           onSubmit={(e) => {

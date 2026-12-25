@@ -213,6 +213,29 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       await page.click(button("Cancel"));
     }
 
+    // A draft survives the next search, and searching for it returns to it.
+    const find = async (query: string) => {
+      await page.click(button(/^Search/));
+      await page.fill(search, query);
+      await page.sees({ role: "option", name: new RegExp(`^${query}`, "i") });
+      await page.enter();
+    };
+    const typing = (value: string) =>
+      until(`"${value}" is being typed`, () =>
+        evaluate<boolean>(
+          page.cdp,
+          `document.activeElement?.matches("form input") && document.activeElement.value === ${JSON.stringify(value)}`,
+        ),
+      );
+    await open(page, "/acme/shop/production/db/settings");
+    await find("dockerfile");
+    await typing("");
+    await page.cdp.send("Input.insertText", { text: "db.Dockerfile" });
+    await find("health check");
+    await typing("");
+    await find("dockerfile");
+    await typing("db.Dockerfile");
+
     await open(page, "/acme/shop/staging/web/settings#domains");
     const add = button(/^Add domain/);
     await page.sees(add);
