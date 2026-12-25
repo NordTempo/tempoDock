@@ -26,9 +26,9 @@ export type StreamOptions = {
 //
 //   useEventStream<LogLine>(url, ["line"], (_, line) => append(line));
 //
-// The daemon ends every stream with an `end` event, or an `error` event that
-// carries a problem document. Finite streams close on `end`; the event bus
-// stream lets the browser reconnect (it only ends when the daemon stops). An
+// The daemon ends a stream with an `end` event, or an `error` event that
+// carries a problem document; one it drops as it stops has neither. Finite
+// streams close on `end`; the event bus stream lets the browser reconnect. An
 // HTTP error response (e.g. 401) closes the stream for good. A finite
 // stream with onRestart opens again after a lost connection, backing off
 // from 1 s to 30 s, and gives up after RETRIES tries in a row

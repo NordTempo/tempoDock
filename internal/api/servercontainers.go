@@ -64,9 +64,9 @@ func registerServerContainers(s *Server, a huma.API, tags []string) {
 		name: func(apitypes.LogLine) string { return "line" },
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServerContainerPath
-		Follow bool   `query:"follow" doc:"Keep streaming new lines"`
-		Tail   int    `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
-		Since  string `query:"since" doc:"RFC 3339 time or a duration like 10m"`
+		FollowQuery
+		Tail  int    `query:"tail" default:"100" minimum:"0" doc:"Last N lines of backlog; 0 for all"`
+		Since string `query:"since" doc:"RFC 3339 time or a duration like 10m"`
 	}) (core.Stream[apitypes.LogLine], error) {
 		q := core.LogQuery{Follow: in.Follow, Tail: in.Tail}
 		since, err := parseSince(in.Since)

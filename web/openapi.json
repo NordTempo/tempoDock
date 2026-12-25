@@ -40969,7 +40969,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "events",
         "parameters": [
           {
@@ -71723,7 +71723,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/logs": {
       "get": {
-        "description": "Output of the active release's container (or `release`), read from the runtime. An earlier release's container is gone; its output was kept on its server when the container was removed, and is read from there: `follow` ends after it. `logs_kept` on a release says it can be read.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "Output of the active release's container (or `release`), read from the runtime. An earlier release's container is gone; its output was kept on its server when the container was removed, and is read from there: `follow` ends after it. `logs_kept` on a release says it can be read.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "service-logs",
         "parameters": [
           {
@@ -74007,7 +74007,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/releases/{number}/build-log/stream": {
       "get": {
-        "description": "The build log so far, then new lines until the build phase ends.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "The build log so far, then new lines until the build phase ends.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "follow-build-log",
         "parameters": [
           {
@@ -76697,7 +76697,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/stats/live": {
       "get": {
-        "description": "A `sample` event every few seconds while the service has a running container; the first is the latest minute sample. Sampling stops when the last watcher disconnects.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "A `sample` event every few seconds while the service has a running container; the first is the latest minute sample. Sampling stops when the last watcher disconnects.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "service-stats-live",
         "parameters": [
           {
@@ -84703,7 +84703,7 @@
     },
     "/api/v1/projects/{project}/sites/{site}/live": {
       "get": {
-        "description": "Visitors of the last five minutes and the latest events, now and on every change. Costs nothing while nobody watches.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "Visitors of the last five minutes and the latest events, now and on every change. Costs nothing while nobody watches.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "site-live",
         "parameters": [
           {
@@ -90178,7 +90178,7 @@
     },
     "/api/v1/servers/{server}/containers/live": {
       "get": {
-        "description": "A `containers` event with the list (as list-server-containers answers) now and every 10 seconds while connected; a failed read ends the stream. Operators only.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "A `containers` event with the list (as list-server-containers answers) now and every 10 seconds while connected; a failed read ends the stream. Operators only.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "server-containers-live",
         "parameters": [
           {
@@ -90475,7 +90475,7 @@
     },
     "/api/v1/servers/{server}/containers/{container}/logs": {
       "get": {
-        "description": "Its output as Docker keeps it. Opening it is audited as server.container.logs. Only containers Dock doesn't manage, on a server whose root shell is on, by a person holding servers.shell (an operator in the console or with a platform login, never a token).\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "Its output as Docker keeps it. Opening it is audited as server.container.logs. Only containers Dock doesn't manage, on a server whose root shell is on, by a person holding servers.shell (an operator in the console or with a platform login, never a token).\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "server-container-logs",
         "parameters": [
           {
@@ -92952,7 +92952,7 @@
     },
     "/api/v1/servers/{server}/stats/live": {
       "get": {
-        "description": "A `sample` event every few seconds while connected; the first is the latest minute sample. Sampling stops when the last watcher disconnects. Operators only.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.",
+        "description": "A `sample` event every few seconds while connected; the first is the latest minute sample. Sampling stops when the last watcher disconnects. Operators only.\n\nServer-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.",
         "operationId": "server-stats-live",
         "parameters": [
           {

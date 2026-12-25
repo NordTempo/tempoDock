@@ -1927,7 +1927,7 @@ export interface paths {
          * Live events
          * @description Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["events"];
         put?: never;
@@ -5380,7 +5380,7 @@ export interface paths {
          * Service logs
          * @description Output of the active release's container (or `release`), read from the runtime. An earlier release's container is gone; its output was kept on its server when the container was removed, and is read from there: `follow` ends after it. `logs_kept` on a release says it can be read.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["service-logs"];
         put?: never;
@@ -5578,7 +5578,7 @@ export interface paths {
          * Follow a build log
          * @description The build log so far, then new lines until the build phase ends.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["follow-build-log"];
         put?: never;
@@ -5868,7 +5868,7 @@ export interface paths {
          * Live service statistics
          * @description A `sample` event every few seconds while the service has a running container; the first is the latest minute sample. Sampling stops when the last watcher disconnects.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["service-stats-live"];
         put?: never;
@@ -6678,7 +6678,7 @@ export interface paths {
          * Watch a site live
          * @description Visitors of the last five minutes and the latest events, now and on every change. Costs nothing while nobody watches.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["site-live"];
         put?: never;
@@ -7336,7 +7336,7 @@ export interface paths {
          * Every container on a server, live
          * @description A `containers` event with the list (as list-server-containers answers) now and every 10 seconds while connected; a failed read ends the stream. Operators only.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["server-containers-live"];
         put?: never;
@@ -7378,7 +7378,7 @@ export interface paths {
          * Logs of a container Dock doesn't manage
          * @description Its output as Docker keeps it. Opening it is audited as server.container.logs. Only containers Dock doesn't manage, on a server whose root shell is on, by a person holding servers.shell (an operator in the console or with a platform login, never a token).
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["server-container-logs"];
         put?: never;
@@ -7708,7 +7708,7 @@ export interface paths {
          * Live server statistics
          * @description A `sample` event every few seconds while connected; the first is the latest minute sample. Sampling stops when the last watcher disconnects. Operators only.
          *
-         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
+         *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
         get: operations["server-stats-live"];
         put?: never;
