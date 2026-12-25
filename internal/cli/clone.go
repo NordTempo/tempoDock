@@ -64,6 +64,7 @@ same server, otherwise by reference) and follows them unless --detach. Needs rea
 					return err
 				}
 				defer w.close()
+				w.late = true
 				rels := make([]apitypes.Release, len(res.Deploy.Copied))
 				for i, p := range res.Deploy.Copied {
 					rels[i] = p.Release
