@@ -61,6 +61,7 @@ import {
   readInstance,
   repo,
   tempRoot,
+  used,
 } from "./lib/daemon.ts";
 
 const usage = `node web/scripts/shots.ts [flags] [route ...]
@@ -268,6 +269,7 @@ async function dock(): Promise<Instance> {
     try {
       const seen = await locked(() => observe(devdDir(), log));
       if (decide(seen).action === "reuse" && seen.instance) {
+        used(devdDir());
         return seen.instance;
       }
     } catch (e) {
