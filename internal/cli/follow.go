@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,7 +19,14 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-const refetchEvery = 15 * time.Second
+const (
+	refetchEvery = 15 * time.Second
+	// finalReads is how often a finished deploy's releases are read before
+	// giving up on a server that doesn't answer.
+	finalReads = 3
+)
+
+var finalReadPause = time.Second
 
 type watcher struct {
 	g      *globals
@@ -89,16 +100,8 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 		return ""
 	}
 	refetch := func() {
-		for k, i := range open {
-			r, err := get[apitypes.Release](ctx, w.s, releasePath(rels[i]))
-			if err != nil {
-				continue
-			}
-			rels[i] = r
-			if r.Status.Done() {
-				delete(open, k)
-			}
-		}
+		w.reread(ctx, rels, slices.Collect(maps.Values(open)))
+		maps.DeleteFunc(open, func(_ releaseKey, i int) bool { return rels[i].Status.Done() })
 	}
 
 	tick := time.NewTicker(refetchEvery)
@@ -154,12 +157,51 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 			}
 		}
 	}
-	for i := range rels {
-		if r, err := get[apitypes.Release](ctx, w.s, releasePath(rels[i])); err == nil {
-			rels[i] = r
+	w.readFinal(ctx, rels)
+	return rels, nil
+}
+
+// readFinal reads every release once more, in place, for what the live
+// events leave out. One the server never answers for stays as it was.
+func (w *watcher) readFinal(ctx context.Context, rels []apitypes.Release) {
+	left := make([]int, len(rels))
+	for i := range left {
+		left[i] = i
+	}
+	for try := 1; ; try++ {
+		left = w.reread(ctx, rels, left)
+		if len(left) == 0 || try == finalReads {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(finalReadPause):
 		}
 	}
-	return rels, nil
+}
+
+// reread reads the releases at which again, in place, and returns those
+// the server gave no answer for: it couldn't be reached, or failed.
+func (w *watcher) reread(ctx context.Context, rels []apitypes.Release, which []int) []int {
+	unanswered := make([]bool, len(rels))
+	slots := make(chan struct{}, apiclient.MaxParallel)
+	var reads sync.WaitGroup
+	for _, i := range which {
+		slots <- struct{}{}
+		reads.Go(func() {
+			defer func() { <-slots }()
+			r, err := get[apitypes.Release](ctx, w.s, releasePath(rels[i]))
+			if err == nil {
+				rels[i] = r
+				return
+			}
+			p, refused := errors.AsType[*apiclient.Problem](err)
+			unanswered[i] = !refused || p.Status >= http.StatusInternalServerError
+		})
+	}
+	reads.Wait()
+	return slices.DeleteFunc(which, func(i int) bool { return !unanswered[i] })
 }
 
 func interrupted(err error, rels []apitypes.Release) error {

@@ -41,9 +41,9 @@ type testServer struct {
 // sys is the system actor in the test org, the first one created.
 var sys = core.System.InOrg(1)
 
-// Commands that wait for a backup or snapshot check every few
-// milliseconds in tests, not every 2 s.
-func init() { backupPoll = 5 * time.Millisecond }
+// Commands that wait for a backup, a snapshot or a server that stopped
+// answering check every few milliseconds in tests, not every second or two.
+func init() { backupPoll, finalReadPause = 5*time.Millisecond, 5*time.Millisecond }
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()

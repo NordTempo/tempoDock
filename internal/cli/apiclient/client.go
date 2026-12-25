@@ -26,6 +26,11 @@ import (
 // UserAgent identifies the CLI and its version to the server.
 var UserAgent = "dock-cli/" + version.Version
 
+// MaxParallel is how many requests a command may have in flight at once.
+// The client keeps that many connections open, so a server without HTTP/2
+// isn't dialed again for each request.
+const MaxParallel = 16
+
 // Client talks to one server with one token.
 type Client struct {
 	// Org, when set, is sent as the `org` parameter of every request: the
@@ -59,6 +64,7 @@ func New(server, token string) (*Client, error) {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 
+	tr.MaxIdleConnsPerHost = MaxParallel
 	tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 
 	noRedirects := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
