@@ -30,6 +30,9 @@ type Event struct {
 	// Sample is the event's lines as written, at most MaxLines and
 	// MaxSample bytes.
 	Sample string
+	// Expected says the error is one Dock knows to happen now and then
+	// without the app failing: it is worth showing only when it spikes.
+	Expected bool
 }
 
 type mode uint8
@@ -41,7 +44,10 @@ const (
 	modeGo
 	modePython
 	modeNpm
+	modePage
 )
+
+const pyTraceback = "Traceback (most recent call last):"
 
 // Assembler turns one container's lines into events. Feed it every line
 // in order with Line; Flush when the stream ends, or when an open event
@@ -71,13 +77,21 @@ type Assembler struct {
 
 	quoted bool
 
+	page page
+
 	prev string
+
+	started int
 }
 
 type pyFrame struct{ norm, raw string }
 
 // Open reports whether an event is being assembled.
 func (a *Assembler) Open() bool { return a.mode != modeNone }
+
+// Started counts the events begun so far: after a Line, it says whether
+// that line began one, also when the event before it was no error.
+func (a *Assembler) Started() int { return a.started }
 
 // Line feeds the next line. It returns the event this line ended, if
 // any: an event ends at the first line that doesn't continue it.
@@ -110,7 +124,12 @@ func (a *Assembler) Flush() (Event, bool) {
 
 func (a *Assembler) start(s string) {
 	switch {
-	case strings.HasPrefix(s, "Traceback (most recent call last):"):
+	case pageStart(s) >= 0 && !raises(s):
+		a.startPage(s)
+	case isTag(s) && a.startPage(a.prev):
+		a.add(a.prev)
+		a.page.line(s)
+	case strings.HasPrefix(s, pyTraceback):
 		a.mode = modePython
 	case strings.HasPrefix(s, "panic: ") || strings.HasPrefix(s, "fatal error: "):
 		a.mode, a.head = modeGo, s
@@ -128,7 +147,23 @@ func (a *Assembler) start(s string) {
 		return
 	}
 	a.prev = ""
+	a.started++
 	a.add(s)
+}
+
+func raises(s string) bool {
+	return looksLikeException(s) || strings.HasPrefix(s, "panic: ") || strings.HasPrefix(s, "fatal error: ") || isNpm(s)
+}
+
+// startPage starts an HTML page if s, the text before it included, does.
+func (a *Assembler) startPage(s string) bool {
+	at := pageStart(s)
+	if at < 0 {
+		return false
+	}
+	a.mode, a.head = modePage, strings.TrimRight(s[:at], " \t:")
+	a.page.line(s)
+	return true
 }
 
 func (a *Assembler) add(s string) {
@@ -147,6 +182,10 @@ func (a *Assembler) add(s string) {
 }
 
 func (a *Assembler) continues(s string) bool {
+	if a.lines == 1 && a.mode != modePage && isTag(s) && a.startPage(a.head) {
+		a.page.line(s)
+		return true
+	}
 	switch a.mode {
 	case modePython:
 		return a.pythonLine(s)
@@ -157,6 +196,16 @@ func (a *Assembler) continues(s string) bool {
 			return false
 		}
 		a.npmLine(s)
+		return true
+	case modePage:
+		if a.lines == 1 && a.page.failed && isAtFrame(s) {
+			a.mode, a.head = modeStack, string(a.sample)
+			break
+		}
+		if !a.page.continues(s, a.lines) {
+			return false
+		}
+		a.page.line(s)
 		return true
 	default:
 	}
@@ -180,7 +229,7 @@ func (a *Assembler) continues(s string) bool {
 		return true
 	case s != "" && isSpace(s[0]):
 		return true
-	case a.mode == modeLine && a.lines == 1 && looksLikeException(s):
+	case a.mode == modeLine && a.lines == 1 && looksLikeException(s) && knownFate(s) == fateError:
 
 		a.head = s
 		return true
@@ -190,7 +239,7 @@ func (a *Assembler) continues(s string) bool {
 
 func (a *Assembler) pythonLine(s string) bool {
 	switch {
-	case strings.HasPrefix(s, "Traceback (most recent call last):"):
+	case strings.HasPrefix(s, pyTraceback):
 		a.pyDone, a.pyFrames = false, a.pyFrames[:0]
 		return true
 	case strings.HasPrefix(s, "During handling of the above exception") || strings.HasPrefix(s, "The above exception was the direct cause"):
@@ -337,7 +386,7 @@ func (a *Assembler) frame(f string) {
 }
 
 func (a *Assembler) finish() (ev Event, ok bool) {
-	if a.stopped {
+	if a.stopped || a.mode == modePage && !a.page.failed {
 		a.reset()
 		return Event{}, false
 	}
@@ -362,15 +411,18 @@ func (a *Assembler) finish() (ev Event, ok bool) {
 			}
 			a.frames = append(a.frames, v.norm)
 		}
-	default:
-		if looksLikeException(a.head) {
-			typ, msg = splitException(a.head)
-		} else {
-			msg, stack = lineMessage(a.head)
-			if t, m := splitException(msg); t != "" && looksLikeException(msg) {
-				typ, msg = t, m
-			}
+	case modePage:
+		typ, msg, _ = headMessage(a.head)
+		switch {
+		case msg == "" && a.page.title == "":
+			msg = "HTML page"
+		case msg == "":
+			msg = a.page.title
+		case a.page.title != "":
+			msg += ": " + a.page.title
 		}
+	default:
+		typ, msg, stack = headMessage(a.head)
 	}
 	if len(a.frames) == 0 && stack != "" {
 		a.stackFrames(stack)
@@ -382,11 +434,17 @@ func (a *Assembler) finish() (ev Event, ok bool) {
 	case msg != "":
 		title = typ + ": " + msg
 	}
+	known := knownFate(title)
+	if known == fateNone {
+		a.reset()
+		return Event{}, false
+	}
 	ev = Event{
 		Fingerprint: Fingerprint(typ, msg, a.frames),
 		Title:       oneLine(title, maxTitle),
 		Culprit:     oneLine(a.culprit, maxTitle),
 		Sample:      string(a.sample),
+		Expected:    known == fateExpected,
 	}
 	if stack != "" && len(ev.Sample)+len(stack)+1 <= MaxSample {
 		ev.Sample += "\n" + stack
@@ -395,10 +453,23 @@ func (a *Assembler) finish() (ev Event, ok bool) {
 	return ev, true
 }
 
+func headMessage(head string) (typ, msg, stack string) {
+	if looksLikeException(head) {
+		typ, msg = splitException(head)
+		return typ, msg, ""
+	}
+	msg, stack = lineMessage(head)
+	if t, m := splitException(msg); t != "" && looksLikeException(msg) {
+		typ, msg = t, m
+	}
+	return typ, msg, stack
+}
+
 func (a *Assembler) reset() {
 	a.mode, a.head, a.lines = modeNone, "", 0
 	a.frames, a.culprit, a.goFunc, a.goroutines, a.cause = a.frames[:0], "", "", 0, false
 	a.pyDone, a.pyFrames, a.stopped, a.quoted = false, a.pyFrames[:0], false, false
+	a.page = page{}
 
 	a.sample = nil
 }

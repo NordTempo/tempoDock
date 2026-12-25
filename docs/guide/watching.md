@@ -107,7 +107,10 @@ errors from three places into issues:
 | Traffic | A minute in which at least 5 requests, and 5% of them, answered 5xx |
 
 Errors that differ only in numbers, IDs or line numbers are one issue,
-so an issue survives a deploy. An issue is **new** for its first day,
+so an issue survives a deploy. Another missing column or table is
+another issue. An HTML page an app wrote to its log, like the error page
+of a site it called, is one error if any of its lines reads as one, named
+by the page's title. An issue is **new** for its first day,
 **spiking** while its last hour has at least 20 errors and 10 times its
 usual rate, **regressed** when it comes back after being resolved, and
 **resolved** by a person or by itself after 7 days without an error.
@@ -138,8 +141,18 @@ and the rest hide it until a time, for 100 more errors or for good. The
 notice's **Undo**, or **Reopen** on the issue's page, brings it back.
 Fixed and hidden issues fold at the foot of the page.
 
+Some log lines read as errors and are none. Dock knows a short, built-in
+list of them, and the lines themselves stay in the service's **Logs**
+(`dock logs -n 0 --grep "Server Action"`, or `"Server Reference"`):
+
+| Line | What Dock does |
+|---|---|
+| Next.js: `The Server Reference ID did not match the expected format`, with an ID no build makes, like `"x"` | Left out. A bot probed the site, and Next.js refused the request |
+| Next.js: `Failed to find Server Action`, or that line with an old Next.js version's ID | Ignored until it spikes, by Dock. It is a tab that was open before a deploy, or a bot. Many in an hour bring it back with the spike's alert. It is under **Fixed and hidden**, and **Reopen** shows it like any other |
+| Postgres: starting up, shutting down, not yet accepting connections, closing connections on command | Left out |
+
 A deploy that fails opens issues for the errors its app logged, like a
-live release. Two things are left out: lines about Dock's own health
+live release. Two more things are left out: lines about Dock's own health
 check getting a 404, and what the app wrote while Dock stopped it.
 `dock diagnose` shows the failed deploy's output with the likely cause;
 in the UI the service's Overview says it under its status, with the

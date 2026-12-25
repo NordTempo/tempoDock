@@ -41,6 +41,9 @@ type Error struct {
 	// Server, when set, is where the errors were seen: they are dropped
 	// unless the service runs there.
 	Server int64
+	// Expected, when set, hides the issue from the start: it opens when it
+	// spikes, as one a person ignored until then.
+	Expected bool
 }
 
 // FrontendIgnored says whether the issue of Dock Analytics' browser

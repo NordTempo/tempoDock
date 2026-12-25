@@ -162,7 +162,7 @@ decided.
 | [2026-12-13-no-promote](2026-12-13-no-promote.md) | No promote | accepted |
 | [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
 | [2026-12-15-git-hosts](2026-12-15-git-hosts.md) | Deploy on push from GitLab, Gitea and Forgejo | accepted |
-| [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted |
+| [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted; amended by [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) |
 | [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) | Backups to SFTP and WebDAV | accepted |
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
 | [2026-12-16-clickhouse-and-libsql](2026-12-16-clickhouse-and-libsql.md) | ClickHouse and libSQL as database templates | accepted |
@@ -185,7 +185,7 @@ decided.
 | [2026-12-18-a-refused-pitr-turn-changes-nothing](2026-12-18-a-refused-pitr-turn-changes-nothing.md) | A refused point-in-time restore turn changes nothing | accepted |
 | [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) | The Errors page shows what changed | accepted; superseded in part by [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md); amended by [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md), [2026-12-22-the-project-follows-you](2026-12-22-the-project-follows-you.md) |
 | [2026-12-18-no-environment-menu](2026-12-18-no-environment-menu.md) | No environment menu | accepted; superseded in part by [2026-12-22-the-project-page-is-a-map](2026-12-22-the-project-page-is-a-map.md) |
-| [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted |
+| [2026-12-18-quieting-errors](2026-12-18-quieting-errors.md) | Quieting errors | accepted; amended by [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) |
 | [2026-12-21-apply-says-how-far-it-reaches](2026-12-21-apply-says-how-far-it-reaches.md) | Apply says how far it reaches | accepted |
 | [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) | A path bar inside projects | accepted; superseded in part by [2026-12-23-monitor-is-back-and-no-more-menu](2026-12-23-monitor-is-back-and-no-more-menu.md), [2026-12-23-the-project-page-lists-its-environments](2026-12-23-the-project-page-lists-its-environments.md) |
 | [2026-12-22-one-monitor-tab](2026-12-22-one-monitor-tab.md) | One Monitor tab | accepted; superseded in part by [2026-12-22-a-path-bar-inside-projects](2026-12-22-a-path-bar-inside-projects.md) |
@@ -211,6 +211,7 @@ decided.
 | [2026-12-25-a-certificate-for-a-home-name](2026-12-25-a-certificate-for-a-home-name.md) | A home name gets its own certificate through DNS | accepted |
 | [2026-12-25-an-old-address-is-said](2026-12-25-an-old-address-is-said.md) | An old address is said, and a redeploy settles it | accepted |
 | [2026-12-25-errors-now-and-stopped](2026-12-25-errors-now-and-stopped.md) | Errors: happening now, and stopped | accepted |
+| [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) | Known noise is not an error | accepted |
 | [2026-12-25-names-on-your-own-network](2026-12-25-names-on-your-own-network.md) | A name at a private address is for that network | accepted |
 | [2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md) | A service's Settings is a line per section | accepted |
 

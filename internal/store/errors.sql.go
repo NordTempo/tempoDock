@@ -47,7 +47,7 @@ func (q *Queries) AutoResolveErrorIssues(ctx context.Context, arg AutoResolveErr
 }
 
 const countReleaseNewErrors = `-- name: CountReleaseNewErrors :one
-SELECT count(*) FROM error_issues WHERE service_id = +? AND first_release = +?
+SELECT count(*) FROM error_issues WHERE service_id = +? AND first_release = +? AND ignored_by != 'Dock'
 `
 
 type CountReleaseNewErrorsParams struct {
@@ -55,7 +55,8 @@ type CountReleaseNewErrorsParams struct {
 	FirstRelease int64
 }
 
-// The issues first seen in a release of a service.
+// The issues first seen in a release of a service, without those Dock
+// itself ignores (errorissues' byDock).
 func (q *Queries) CountReleaseNewErrors(ctx context.Context, arg CountReleaseNewErrorsParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countReleaseNewErrors, arg.ServiceID, arg.FirstRelease)
 	var count int64
@@ -316,7 +317,7 @@ const ignoreErrorIssue = `-- name: IgnoreErrorIssue :execrows
 UPDATE error_issues SET ignored_at = ?1, ignored_by = ?2,
                         ignored_until = ?3, ignored_until_count = ?4,
                         ignored_until_spike = ?5,
-                        resolved_by = CASE WHEN resolved_at IS NULL THEN ?2 ELSE resolved_by END,
+                        resolved_by = CASE WHEN resolved_at IS NULL OR resolved_by = '' THEN ?2 ELSE resolved_by END,
                         resolved_at = coalesce(resolved_at, ?1)
 WHERE id = +?6 AND (ignored_at IS NULL OR ignored_until IS NOT ?3
                               OR ignored_until_count != ?4 OR ignored_until_spike != ?5)

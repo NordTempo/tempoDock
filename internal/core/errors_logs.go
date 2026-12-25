@@ -33,15 +33,13 @@ type errorFollower struct {
 
 func (f *errorFollower) line(c *Core, l node.LogLine) {
 	f.mu.Lock()
-	wasOpen := f.asm.Open()
+	began := f.asm.Started()
 	ev, done := f.asm.Line(l.Text)
 	at := f.started
-	if f.asm.Open() {
-		if done || !wasOpen {
-			f.started = l.Time
-		}
-		f.touched = l.Time
+	if f.asm.Started() != began {
+		f.started = l.Time
 	}
+	f.touched = l.Time
 	f.mu.Unlock()
 	if done {
 		c.sinkLogError(f.src, ev, at)
@@ -95,7 +93,7 @@ func (c *Core) sinkLogError(src *logSource, ev errparse.Event, at time.Time) {
 	}
 	c.errorIssues.Add(src.serviceID, ev.Fingerprint, errorissues.Error{
 		Source: apitypes.ErrorFromLogs, Title: title, Culprit: culprit, Sample: sample,
-		Count: 1, First: at, Last: at, Release: src.Release,
+		Count: 1, First: at, Last: at, Release: src.Release, Expected: ev.Expected,
 	})
 }
 

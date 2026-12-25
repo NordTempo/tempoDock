@@ -164,6 +164,106 @@ func TestSpike(t *testing.T) {
 	}
 }
 
+// An expected error's issue is hidden from its first error, without an
+// alert. It opens when many come at once, on its first day too, and as
+// any other issue once a person resolved it or stopped ignoring it; quiet
+// for a week and seen again, it is hidden again.
+func TestExpectedErrors(t *testing.T) {
+	noon := time.Now().Truncate(time.Hour).Add(-30 * 24 * time.Hour)
+	tick := func(f *fixture, at time.Time, n int64) store.ErrorIssue {
+		t.Helper()
+		f.s.Add(f.web, "action", Error{Source: apitypes.ErrorFromLogs, Title: "Error: Failed to find Server Action.", Count: n, First: at, Last: at, Release: 1, Expected: true})
+		f.s.Tick(f.ctx, at)
+		i, err := f.st.GetErrorIssueByFingerprint(f.ctx, store.GetErrorIssueByFingerprintParams{ServiceID: f.web, Fingerprint: "action"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	alertKinds := func(f *fixture) []string {
+		var out []string
+		for _, a := range f.s.d.Alerts.Find(func(store.Alert) bool { return true }) {
+			out = append(out, a.Kind)
+		}
+		return out
+	}
+	hidden := func(f *fixture, i store.ErrorIssue, when string) {
+		t.Helper()
+		if i.IgnoredAt == nil || !i.IgnoredUntilSpike || i.IgnoredBy != byDock || i.ResolvedAt == nil || len(alertKinds(f)) != 0 {
+			t.Fatalf("%s: issue %+v, alerts %v; want it hidden until it spikes", when, i, alertKinds(f))
+		}
+	}
+
+	f := newFixture(t)
+	hidden(f, tick(f, noon, 3), "first seen")
+	if n, err := f.s.NewInRelease(f.ctx, f.web, 1); err != nil || n != 0 {
+		t.Fatalf("new in the release while hidden: %d, %v", n, err)
+	}
+	hidden(f, tick(f, noon.Add(time.Minute), 3), "seen again")
+	if i := tick(f, noon.Add(2*time.Minute), 30); i.IgnoredAt != nil || i.ResolvedAt != nil || !slices.Equal(alertKinds(f), []string{string(apitypes.AlertErrorSpike)}) {
+		t.Fatalf("many at once: issue %+v, alerts %v; want it open with a spike alert", i, alertKinds(f))
+	}
+
+	f = newFixture(t)
+	if i := tick(f, noon, 30); i.IgnoredAt != nil || i.ResolvedAt != nil {
+		t.Fatalf("many in the first minute: %+v, want it open", i)
+	}
+	for m := time.Minute; m <= 65*time.Minute; m += time.Minute {
+		tick(f, noon.Add(m), 30)
+		if !slices.Equal(alertKinds(f), []string{string(apitypes.AlertErrorSpike)}) {
+			t.Fatalf("%s into the spike: alerts %v, want the spike's", m, alertKinds(f))
+		}
+	}
+	f.s.Tick(f.ctx, noon.Add(4*time.Hour))
+	if kinds := alertKinds(f); len(kinds) != 0 {
+		t.Fatalf("after the spike: alerts %v", kinds)
+	}
+	if n, err := f.s.NewInRelease(f.ctx, f.web, 1); err != nil || n != 1 {
+		t.Fatalf("new in the release once it is open: %d, %v", n, err)
+	}
+	later := noon.Add(8 * 24 * time.Hour)
+	if _, _, err := f.s.Retain(f.ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Tick(f.ctx, later)
+	again := tick(f, later.Add(time.Minute), 1)
+	hidden(f, again, "after a quiet week")
+	if _, err := f.st.UnignoreErrorIssue(f.ctx, again.ID); err != nil {
+		t.Fatal(err)
+	}
+	if i := tick(f, later.Add(2*time.Minute), 1); i.IgnoredAt != nil || i.RegressedAt == nil {
+		t.Fatalf("a person stopped ignoring it after a quiet week: %+v, want it back as any other", i)
+	}
+
+	// With as many alerts open as a service may have it still opens.
+	f = newFixture(t)
+	for n := range alertsPerService {
+		f.s.d.Alerts.Raise(f.ctx, alerts.Signal{Severity: apitypes.SeverityWarning, Kind: apitypes.AlertNewError, Title: "another", Key: alertKey + strconv.FormatInt(f.web, 10) + ":new:" + strconv.Itoa(900+n), ServiceID: f.web}, noon)
+	}
+	if i := tick(f, noon, 30); i.IgnoredAt != nil || i.ResolvedAt != nil || len(alertKinds(f)) != alertsPerService {
+		t.Fatalf("many at once with the alerts full: %+v, alerts %v", i, alertKinds(f))
+	}
+
+	for name, change := range map[string]func(id int64) error{
+		"stopped ignoring": func(id int64) error { _, err := f.st.UnignoreErrorIssue(f.ctx, id); return err },
+		"resolved": func(id int64) error {
+			if err := f.st.ReopenErrorIssue(f.ctx, id); err != nil {
+				return err
+			}
+			_, err := f.st.ResolveErrorIssue(f.ctx, store.ResolveErrorIssueParams{ResolvedAt: &noon, ResolvedBy: "ada", ID: id})
+			return err
+		},
+	} {
+		f = newFixture(t)
+		if err := change(tick(f, noon, 3).ID); err != nil {
+			t.Fatal(err)
+		}
+		if i := tick(f, noon.Add(time.Minute), 1); i.IgnoredAt != nil || i.RegressedAt == nil {
+			t.Errorf("%s by a person: %+v, want it back as any other", name, i)
+		}
+	}
+}
+
 // A flood of distinct errors is bounded: the sink keeps 50 fingerprints
 // per service, a tick opens 10 issues per service, and a service has at
 // most three error alerts open.

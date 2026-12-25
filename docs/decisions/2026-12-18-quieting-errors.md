@@ -1,6 +1,6 @@
 # Quieting errors
 
-Status: accepted (Saile's pick, mock B, with existing channels switched off too). Amends [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) (what it left out: ignoring for a while, an expected state, a spike's alert, muting one issue)
+Status: accepted (Saile's pick, mock B, with existing channels switched off too). Amends [2026-12-18-errors-page-shows-what-changed](2026-12-18-errors-page-shows-what-changed.md) (what it left out: ignoring for a while, an expected state, a spike's alert, muting one issue); amended by [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) (Dock ignores an issue itself)
 
 ## Context
 
