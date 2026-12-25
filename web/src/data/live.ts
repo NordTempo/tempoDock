@@ -190,6 +190,16 @@ function applyRelease(
   });
 }
 
+/** Rereads which variables have an old address, for a project that has any. */
+function rereadAddresses(queryClient: QueryClient, project: string) {
+  const queryKey = keys.overview(project);
+  const overview = queryClient.getQueryData<ProjectOverview>(queryKey);
+  if (
+    overview?.environments.some((e) => e.services.some((s) => s.address_uses))
+  )
+    queryClient.invalidateQueries({ queryKey });
+}
+
 /**
  * Applies one event to the query cache. Frequent, small events (releases,
  * progress lines, status, domains) patch it in place; the rest invalidate
@@ -210,6 +220,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         (old) => old && { ...release, events: old.events, scan: old.scan },
       );
       applyRelease(queryClient, ref, release);
+      if (!inFlight(release.status)) rereadAddresses(queryClient, ref.project);
       applyQueueRelease(queryClient, ref, release);
       if (
         release.status === "building" ||
@@ -276,6 +287,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         const rest = s.domains.filter((d) => d.hostname !== domain.hostname);
         return { ...s, domains: removed ? rest : [...rest, domain] };
       });
+      rereadAddresses(queryClient, ref.project);
       invalidatePreviews(queryClient, ref);
       return;
     }

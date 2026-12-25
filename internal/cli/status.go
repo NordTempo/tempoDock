@@ -229,6 +229,7 @@ func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {
 		"release", active,
 		"deploying", summary(so.Deploying),
 		"domains", strings.Join(domains, ", "),
+		"address", staleWords(target{svc.Project, svc.Environment, svc.Name}, so.AddressUses),
 		"uptime", uptimeSummary(so.Uptime),
 		"pending", pending,
 	)

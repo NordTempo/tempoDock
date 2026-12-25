@@ -168,4 +168,6 @@ can deploy, under their project's name.
   Hostnames of the service that redirect to it stay, and the command
   warns about each: remove them too, or they send visitors to a
   hostname that no longer serves.
-- The service receives `DOCK_PUBLIC_DOMAIN` on its next release.
+- The service receives `DOCK_PUBLIC_DOMAIN` on its next release. Until then
+  Dock says which variables have [the old address](variables.md#when-the-domain-changes),
+  and `dock redeploy` gives them the new one without a build.

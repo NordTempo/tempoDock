@@ -1,18 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useState } from "react";
-import { api, body } from "../../api/client";
-import {
-  useAction,
-  useGenerateDomain,
-  useRemoveDomain,
-} from "../../data/mutations";
+import { useGenerateDomain, useRemoveDomain } from "../../data/mutations";
 import { domainNeedsAttention } from "../../data/problems";
 import {
   findService,
   listenPort,
   queries,
-  servicePath,
   useEnvironment,
   useService,
 } from "../../data/queries";
@@ -25,23 +19,23 @@ import {
   Act,
   Button,
   Confirm,
-  CopyButton,
   ErrorText,
   Long,
   MoreItem,
   MoreMenu,
   MoreSeparator,
   Panel,
-  Scroll,
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
-import { providers } from "../dns/data";
 import { LineBody } from "../settings/SettingsLine";
 import { AccessRow } from "./AccessLine";
 import { useAccess } from "./access";
+import { DomainChecklist, dnsTitle, useCheckDomain } from "./DomainChecklist";
+import { oldAddresses } from "./domainChecks";
+import { OldAddressWords } from "./OldAddress";
 import { PathRow, PathsOfDomain } from "./PathRows";
 import { pathsTo, takenDown } from "./paths";
 
@@ -64,13 +58,21 @@ function addedNotice(d: Domain, service: string) {
   return `Added ${d.hostname}: create ${record ? `${record.type} ${record.value}` : "its DNS record"} at your DNS provider`;
 }
 
+const needsDeploy = {
+  tone: "warn",
+  glyph: "▲",
+  label: "needs a deploy",
+} as const;
+
 /**
  * Settings' Domains section: one table of the service's domains, each with
  * the paths of it that go to other services, and the paths of others'
  * domains that come here; then who can open them. A domain still waiting
- * for DNS, verification or its certificate opens its records and "Check
- * again" under its row. A domain added here is marked in the list; its
- * notice waits for Dock's first DNS check, so it says what the row says.
+ * for DNS, verification or its certificate, or for an app to be deployed
+ * again with it, opens its checklist under its row. What runs with an old
+ * address while no domain is left is said under the table. A domain added
+ * here is marked in the list; its notice waits for Dock's first DNS check,
+ * so it says what the row says.
  */
 export function DomainsPanel({
   serviceRef: ref,
@@ -87,8 +89,13 @@ export function DomainsPanel({
   const port = listenPort(service);
   const [added, setAdded] = useState<string | null>(null);
   const client = useQueryClient();
+  const old = oldAddresses(services, ref.service);
   const waiting = domains.filter(
-    (d) => domainNeedsAttention(d) || d.verification || d.status === "added",
+    (d) =>
+      domainNeedsAttention(d) ||
+      d.verification ||
+      d.status === "added" ||
+      old.some((o) => o.address === d.hostname),
   );
 
   return (
@@ -176,6 +183,16 @@ export function DomainsPanel({
             </table>
           </Panel>
         )}
+        {old
+          .filter((o) => !o.address)
+          .map((o) => (
+            <p key={o.service}>
+              <span aria-hidden className="text-warn">
+                ▲
+              </span>{" "}
+              {o.service} <OldAddressWords start="still" old={o} />
+            </p>
+          ))}
         <dl className="props">
           <AccessRow serviceRef={ref} />
           {headers}
@@ -228,208 +245,6 @@ function AddDomain({
         </Suspense>
       )}
     </>
-  );
-}
-
-const dnsTitle = (dns: NonNullable<Domain["dns"]>) =>
-  dns.provider === "cloudflare" ? "Cloudflare" : providers[dns.provider].title;
-
-function routedWords(dns: NonNullable<Domain["dns"]>) {
-  if (dns.provider !== "cloudflare") {
-    const at = dnsTitle(dns);
-    switch (dns.status) {
-      case "pending":
-      case "external":
-        return `Dock is adding its A/AAAA records at ${at}.`;
-      case "ready":
-        return `Dock pointed it at the server's addresses at ${at}.`;
-      case "error":
-        return `Dock couldn't change its records at ${at}: ${dns.reason ?? "an operator can retry in Console › DNS"}`;
-      case "deleting":
-        return `Dock is removing its records at ${at}.`;
-    }
-  }
-  switch (dns.status) {
-    case "pending":
-      return "Dock is setting up its route through the server's Cloudflare tunnel.";
-    case "ready":
-      return "Dock routed it through the server's Cloudflare tunnel.";
-    case "external":
-      return "Its CNAME, made outside Dock, already points at the server's tunnel.";
-    case "error":
-      return `Dock couldn't route it through the server's tunnel: ${dns.reason ?? "an operator can retry in Console › DNS"}`;
-    case "deleting":
-      return "Dock is removing its route.";
-  }
-}
-
-const useCheckDomain = () =>
-  useAction(
-    ({ ref, hostname }: { ref: ServiceRef; hostname: string }) =>
-      body(
-        api.POST(
-          "/api/v1/projects/{project}/environments/{environment}/services/{service}/domains/{hostname}/check",
-          { params: { path: { ...servicePath(ref), hostname } } },
-        ),
-      ),
-    () => [],
-  );
-
-function DnsSteps({
-  serviceRef: ref,
-  domain,
-}: {
-  serviceRef: ServiceRef;
-  domain: Domain;
-}) {
-  const check = useCheckDomain();
-  const proof = domain.verification;
-  const records = [...(proof ? [proof] : []), ...(domain.dns_records ?? [])];
-  const resolved = domain.resolved_ips ?? [];
-  const error = domain.status === "error";
-  const steps = [
-    ...(proof ? ["Verify"] : []),
-    "Waiting for DNS",
-    "Issuing certificate",
-    "Active",
-  ];
-  const step = proof
-    ? 1
-    : domain.status === "waiting_for_dns" || domain.status === "added"
-      ? 1
-      : domain.status === "issuing_certificate"
-        ? 2
-        : 3;
-  return (
-    <section
-      aria-label={`What ${domain.hostname} still needs`}
-      className="flex flex-col gap-3 py-1.5"
-    >
-      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
-        <ol
-          aria-label="Progress"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs"
-        >
-          {steps.map((label, i) => (
-            <li key={label} className="flex items-center gap-2">
-              {i > 0 && (
-                <span aria-hidden className="text-faint">
-                  →
-                </span>
-              )}
-              <span
-                aria-current={i + 1 === step ? "step" : undefined}
-                className={
-                  i + 1 === step
-                    ? error
-                      ? "text-fail"
-                      : "text-warn"
-                    : i + 1 < step
-                      ? "text-mut"
-                      : "text-faint"
-                }
-              >
-                {label}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <span className="ml-auto flex items-center gap-2.5">
-          {domain.checked_at && (
-            <span className="text-mut">Checked {ago(domain.checked_at)}</span>
-          )}
-          <Act
-            small
-            cli={`dock domain check ${shellArg(domain.hostname)} -s ${ref.service} -e ${ref.environment}`}
-            disabled={check.isPending}
-            onClick={() => check.mutate({ ref, hostname: domain.hostname })}
-          >
-            Check again
-          </Act>
-        </span>
-      </div>
-      <ErrorText error={check.error} />
-      {domain.dns ? (
-        <p className={domain.dns.status === "error" ? "text-fail" : ""}>
-          {routedWords(domain.dns)}{" "}
-          <span className="text-mut">Zone {domain.dns.zone}.</span>
-          {error && domain.status_reason && (
-            <span className="block text-fail">{domain.status_reason}</span>
-          )}
-        </p>
-      ) : error ? (
-        <p className="text-fail">
-          {domain.status_reason ?? "The certificate could not be issued."}
-        </p>
-      ) : proof ? (
-        <p>
-          Create the TXT record to prove you control this hostname
-          {records.length > 2
-            ? ", and one of the others to point it here"
-            : records.length > 1
-              ? ", and the other to point it here"
-              : ""}
-          . Dock routes it once it finds the TXT record.
-          {domain.status_reason && (
-            <span className="block text-mut">{domain.status_reason}</span>
-          )}
-        </p>
-      ) : (
-        <p>
-          Create {records.length > 1 ? "one of these records" : "this record"}{" "}
-          at your DNS provider. Nothing else is needed; the certificate is
-          issued automatically once it resolves.
-        </p>
-      )}
-      {records.length > 0 && !domain.dns && (
-        <Scroll>
-          <table className="font-mono">
-            <thead>
-              <tr>
-                <th>Type</th>
-                <th>
-                  Name<span className="@min-[780px]:hidden"> and value</span>
-                </th>
-                <th className="@max-[780px]:hidden">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((r) => (
-                <tr key={`${r.type} ${r.value}`}>
-                  <td>{r.type}</td>
-                  <td className="@max-[780px]:w-full @max-[780px]:wrap-anywhere @max-[780px]:whitespace-normal">
-                    {r.name} <CopyButton text={r.name} />
-                    <span className="mt-1.5 block @min-[780px]:hidden">
-                      {r.value} <CopyButton text={r.value} />
-                    </span>
-                  </td>
-                  <td className="w-full @max-[780px]:hidden">
-                    {r.value} <CopyButton text={r.value} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Scroll>
-      )}
-      {domain.checked_at && (
-        <div className="flex flex-wrap gap-x-6 gap-y-1">
-          <span className="text-mut">Resolves now to</span>
-          <span className="font-mono">
-            {resolved.length ? (
-              <>
-                <span className="text-fail">✕</span> {resolved.join(", ")}
-              </>
-            ) : (
-              <span className="text-mut">nothing yet</span>
-            )}
-          </span>
-          {!error && domain.status_reason && (
-            <span className="text-mut">{domain.status_reason}</span>
-          )}
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -518,6 +333,14 @@ function DomainRow({
   access: DomainPath["access"] | undefined;
 }) {
   const remove = useRemoveDomain();
+  const { domains } = useService(ref);
+  const { services } = useEnvironment(ref);
+  const users = services
+    .flatMap((s) => s.address_uses ?? [])
+    .filter((u) => u.of === ref.service && u.address === d.hostname);
+  const last = !domains.some(
+    (x) => x.hostname !== d.hostname && !x.redirect_to,
+  );
   const check = useCheckDomain();
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -564,7 +387,11 @@ function DomainRow({
           </span>
         </td>
         <td>
-          <StateText state={domainState(d)} />
+          <StateText
+            state={
+              waiting && d.status === "active" ? needsDeploy : domainState(d)
+            }
+          />
         </td>
         <td
           className={`w-full whitespace-normal @max-[780px]:hidden ${tone}`}
@@ -648,6 +475,17 @@ function DomainRow({
                 </>
               )}
               . You can add it again later.
+              {users.length > 0 && (
+                <span className="mt-2 block">
+                  <b>{[...new Set(users.map((u) => u.service))].join(", ")}</b>{" "}
+                  {new Set(users.map((u) => u.service)).size > 1
+                    ? "keep"
+                    : "keeps"}{" "}
+                  it in {[...new Set(users.map((u) => u.variable))].join(", ")}{" "}
+                  until a redeploy
+                  {last && ", which fails while no domain is left"}.
+                </span>
+              )}
             </Confirm>
           )}
         </td>
@@ -655,7 +493,7 @@ function DomainRow({
       {waiting && (
         <tr>
           <td colSpan={4} className="whitespace-normal">
-            <DnsSteps serviceRef={ref} domain={d} />
+            <DomainChecklist serviceRef={ref} domain={d} />
           </td>
         </tr>
       )}

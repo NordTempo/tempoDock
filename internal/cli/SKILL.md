@@ -32,6 +32,7 @@ dock status                                 # its state, releases and domains
 dock releases                               # newest first; the serving one is "active"
 dock rollback                               # to the last good release, or: dock rollback 12
 dock restart
+dock redeploy                               # same image, current variables and domains: after a domain change, when status says "still <old address>"
 dock service stop -y                        # and: dock service start
 dock service archive -y                     # what "delete a service" means here; admins only
 dock release cancel                         # a deploy still running

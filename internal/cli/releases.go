@@ -463,6 +463,34 @@ func newRestartCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
+func newRedeployCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var detach bool
+	cmd := &cobra.Command{
+		Use:   "redeploy",
+		Short: "Deploy a service's running image again with its current variables and domains",
+		Long: `Start a release of the image that runs now, with the service's variables,
+settings and domains as they are now. Nothing is built, and staged changes
+stay staged. Use it when a service still runs with an old address after a
+domain change (` + "`dock status`" + ` says so). ` + "`dock restart`" + ` copies the running
+release instead, with the values it has.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			s, t, err := g.open(f, needService)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			return g.startAndFollow(ctx, s, t, detach, func() (apitypes.Release, error) {
+				return send[apitypes.Release](ctx, s, http.MethodPost, t.servicePath()+"/redeploy", nil)
+			})
+		},
+	}
+	f.add(cmd, needService)
+	addDetachFlag(cmd, &detach)
+	return cmd
+}
+
 func preDeployOf(c apitypes.ReleaseConfig) string {
 	if c.PreDeployCommand != "" && c.PreDeploySnapshot {
 		return c.PreDeployCommand + " (snapshots first)"

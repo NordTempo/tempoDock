@@ -78,6 +78,7 @@ export type ServiceRef = EnvRef & { service: string };
 
 /** A path of a domain that goes to a service of its own. */
 export type DomainPath = Schemas["DomainPath"];
+export type AddressUse = Schemas["AddressUse"];
 
 /** A service with its live state, as on the project overview. */
 export type ServiceView = Omit<Schemas["ServiceOverview"], "domains"> & {

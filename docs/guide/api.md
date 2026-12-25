@@ -49,12 +49,12 @@ is in the spec.
     /log-drains, /log-drains/{id}[/test]
     /services/{service}
       /releases, /releases/source, /releases/{number}[/rollback|/build-log]
-      /restart, /start, /stop, /archive, /logs, /volumes, /runs, /jobs
+      /restart, /redeploy, /start, /stop, /archive, /logs, /volumes, /runs, /jobs
       /domains, /domains/generate, /domains/{hostname}[/check]
 /api/v1/tokens, /users, /audit, /servers, /requests, /alerts, /events
 ```
 
-Deploy, rollback and restart return `202` with the queued release right away.
+Deploy, rollback, restart and redeploy return `202` with the queued release right away.
 Follow `/events` or poll `GET .../releases/{number}` until `status` is
 `active` or `failed`.
 

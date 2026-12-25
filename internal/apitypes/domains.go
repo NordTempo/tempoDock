@@ -156,6 +156,25 @@ type DomainChange struct {
 	Release *Release `json:"release,omitempty"`
 }
 
+// AddressUse is a variable that gets a service's address
+// (DOCK_PUBLIC_DOMAIN), directly or through other variables. A release
+// keeps the address it was made with, so after a domain change the
+// variable is stale until its service is redeployed.
+type AddressUse struct {
+	// Service runs with the variable, and Of is the service whose address
+	// it gets. Often they are the same.
+	Service  string `json:"service"`
+	Variable string `json:"variable" example:"BETTER_AUTH_URL"`
+	Of       string `json:"of"`
+	// Address is what the next deploy gets. Empty when Of has no domain
+	// left: that deploy fails until it has one, or the variable changes.
+	Address string `json:"address,omitempty" example:"shop.example.com"`
+	// Stale says Service still runs with another address than that, which
+	// is Running where Dock knows it.
+	Stale   bool   `json:"stale"`
+	Running string `json:"running,omitempty" example:"shop-boards-k7m2q9x.apps.example.com"`
+}
+
 // AccessMode is who can open a service's domains (ADR 0030).
 type AccessMode string
 

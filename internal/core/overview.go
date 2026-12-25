@@ -2,11 +2,15 @@ package core
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -133,7 +137,11 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		srv := servers[e.ServerID]
 		ing := c.ingressOf(srv)
 		link := c.linkOfServer(a, srv)
-		pending, _, _, err := c.stagedChanges(ctx, c.store.Queries, es, false)
+		pending, _, vars, err := c.stagedChanges(ctx, c.store.Queries, es, false)
+		if err != nil {
+			return out, err
+		}
+		uses, err := c.addressUses(svcsByEnv[e.ID], vars, domains, releases)
 		if err != nil {
 			return out, err
 		}
@@ -188,11 +196,66 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			}
 			so.Paths = pathsFrom(a, paths, s.ID, ing)
 			so.Uptime = uptimes[s.ID]
+			so.AddressUses = uses[s.ID]
 			eo.Services = append(eo.Services, so)
 		}
 		out.Environments = append(out.Environments, eo)
 	}
 	return out, nil
+}
+
+// addressUses lists, by service ID, the variables of an environment's
+// services that get a service's address (publicdomain.Uses). Databases
+// from a template are left out: they use none.
+func (c *Core) addressUses(svcs []store.Service, vars []store.Variable, domains []store.Domain, releases map[int64]releaseHeads) (map[int64][]apitypes.AddressUse, error) {
+	shared, own := map[string]string{}, map[int64]map[string]string{}
+	used := false
+	for _, v := range vars {
+		value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+		if err != nil {
+			return nil, err
+		}
+		if value == nil {
+			continue
+		}
+		used = used || strings.Contains(*value, "."+publicdomain.Key)
+		if v.ServiceID == nil {
+			shared[v.Key] = *value
+			continue
+		}
+		if own[*v.ServiceID] == nil {
+			own[*v.ServiceID] = map[string]string{}
+		}
+		own[*v.ServiceID][v.Key] = *value
+	}
+	if !used {
+		return nil, nil
+	}
+	public := publicdomain.Pick(domains)
+	services := map[string]publicdomain.Service{}
+	for _, s := range svcs {
+		if _, database := dbtemplates.Of(s); database || s.ArchivedAt != nil {
+			continue
+		}
+		rh := releases[s.ID]
+		ps := publicdomain.Service{Address: public[s.ID], Variables: maps.Clone(shared), Settled: s.StoppedAt == nil && rh.deploying == nil}
+		maps.Copy(ps.Variables, own[s.ID])
+		if rh.active != nil {
+			ps.Running = func() (map[string]string, error) {
+				cfg, err := c.openConfig(*rh.active)
+				return cfg.Env, err
+			}
+		}
+		services[s.Name] = ps
+	}
+	uses, err := publicdomain.Uses(services, shared)
+	out := map[int64][]apitypes.AddressUse{}
+	for _, s := range svcs {
+		if s.ArchivedAt == nil {
+			out[s.ID] = uses[s.Name]
+		}
+	}
+	return out, err
 }
 
 type releaseHeads struct {

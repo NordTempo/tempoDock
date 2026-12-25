@@ -115,6 +115,13 @@ func registerReleases(s *Server, a huma.API) {
 		return reply(s.core.Restart(ctx, actor, in.ref()))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "redeploy", Method: http.MethodPost, Path: servicePathT + "/redeploy",
+		Summary: "Redeploy a service", Description: "Creates a new release of the active one's image with the service's current variables, settings and domains, so a changed address reaches the app without a build. Staged changes stay staged. Scope: deploy.",
+		Tags: tags, DefaultStatus: http.StatusAccepted,
+	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.Release], error) {
+		return reply(s.core.Redeploy(ctx, actor, in.ref()))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "get-build-log", Method: http.MethodGet, Path: releasePathT + "/build-log",
 		Summary: "Build log", Description: "Build (or image pull) output as plain text. Follow it live with `/build-log/stream`.",
 		Tags: tags,
