@@ -82,7 +82,6 @@ SQL`); err != nil {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			out, err := inPostgres(ctx, `set -eu
-rm -f `+gaveUpFile+`
 restic() {
   [ "$1" = backup ] || return 0
   while [ "$1" != -- ]; do shift; done

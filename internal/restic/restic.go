@@ -208,6 +208,12 @@ printf "password: '%s'\n" "$(printf '%s' "$` + MongoPassword + `" | sed "s/'/''/
 AT="--host=$DOCK_DB_HOST --port=$DOCK_DB_PORT --authenticationDatabase=admin --config=/tmp/dock-mongo.yaml"
 `
 
+// mongoAsk reads a line of what a MongoDB tells who speaks HTTP to it:
+// mongosh takes seconds and much of a job's memory to start.
+const mongoAsk = `bash -c 'exec 3<>"/dev/tcp/$DOCK_DB_HOST/$DOCK_DB_PORT"; printf "GET / HTTP/1.0\r\n\r\n" >&3; read -r _ <&3'`
+
+const libSQLAsk = `perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new("$ENV{DOCK_DB_HOST}:$ENV{DOCK_DB_PORT}") or exit 1; print $s "GET /health HTTP/1.0\r\n\r\n"; <$s>'`
+
 const mongoReady = `i=0
 until mongosh --quiet --host "$DOCK_DB_HOST" --port "$DOCK_DB_PORT" --eval 'db.runCommand({ping: 1}).ok' >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the new database didn't accept connections in 2 minutes" >&2; exit 1; }
@@ -243,21 +249,51 @@ const (
 	pgLocksFile = "/tmp/dock-locks"
 )
 
-// gaveUpFile holds something once a backup's lock watch has ended its
-// session, and gaveUp, which follows the start of a watch, then says why
-// the backup failed.
-const (
-	gaveUpFile = "/tmp/dock-gave-up"
+// lockedOut is why a backup's lock watch ended its session.
+const lockedOut = `dock: gave up on the backup, which waited for a lock for 30 minutes: another session in the database holds it. Look in dock db sessions for one that is idle in a transaction or has long been idle, end it and back up again`
 
-	gaveUp = `WATCH=$!
-trap 'if [ $? != 0 ] && [ -s ` + gaveUpFile + ` ]; then
-  echo "dock: gave up on the backup, which waited for a lock for 30 minutes: another session in the database holds it. Look in dock db sessions for one that is idle in a transaction or has long been idle, end it and back up again" >&2
-fi
-kill "$WATCH" 2>/dev/null || true' EXIT
+// watched starts a backup's watch on its database server, before the
+// script first talks to it. ask is a command that gets any answer from the
+// server, an error too. Once the server has left every ask unanswered for
+// 10 minutes, the watch kills what the script runs with $DB in front, so
+// the backup fails and says why instead of waiting for good; a server that
+// is only slow still answers. Killing the dump rather than the job lets
+// restic take its lock off the repository.
+//
+// $DB goes before every command that talks to the server, and unwatched
+// after the last one. $WHY is a file for the reason a watch stopped the
+// backup, $WATCH another watch to end with it and $CLEAN a directory to
+// remove as the script exits.
+func watched(ask string) string {
+	return `WD="$(mktemp -d)"
+WHY="$WD/why" DB="sh $WD/db" WATCH= CLEAN=
+: > "$WHY"
+printf '[ ! -s %s/why ] || exit 1\necho $$ > %s/pid\nexec "$@"\n' "$WD" "$WD" > "$WD/db"
+(
+  answered="$(date +%s)" limit=600
+  while sleep 30; do
+    code=0
+    timeout -s KILL 30 ` + ask + ` || code=$?
+    case $code in 124|137) ;; *) answered="$(date +%s)"; continue ;; esac
+    [ "$(($(date +%s) - answered))" -ge "$limit" ] && pid="$(cat "$WD/pid")" && kill -0 "$pid" || continue
+    echo "dock: gave up on the backup: the database server hasn't answered for 10 minutes. It may be frozen or out of resources; look at it, restart it if it stays that way, and back up again" > "$WHY"
+    kill -KILL "$pid" || true
+  done
+) </dev/null >/dev/null 2>&1 &
+ANSWERS=$!
+trap '[ $? = 0 ] || cat "$WHY" >&2
+kill $ANSWERS $WATCH 2>/dev/null || true
+rm -rf "$WD" $CLEAN' EXIT
 `
-)
+}
 
-const pgRoles = `pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > ` + pgRolesFile + `
+// unwatched ends what watched started.
+const unwatched = `kill $ANSWERS $WATCH 2>/dev/null || true
+ANSWERS= WATCH=
+: > "$WHY"
+`
+
+const pgRoles = `$DB pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > ` + pgRolesFile + `
 `
 
 const pgStream = `printf "` + PostgresMagic + ` %012d\n" "$(wc -c < ` + pgRolesFile + `)" && cat ` + pgRolesFile + ` && exec pg_dump -Fc`
@@ -279,11 +315,12 @@ const pgLockWatch = `export PGAPPNAME=dock-backup
     if [ "${waiting:-0}" = 0 ]; then since=; continue; fi
     since="${since:-$(date +%s)}"
     [ "$(($(date +%s) - since))" -ge "$limit" ] || continue
-    echo yes > ` + gaveUpFile + `
+    echo "` + lockedOut + `" > "$WHY"
     echo "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'dock-backup' AND wait_event_type = 'Lock';"
   done
 ) | PGAPPNAME=dock-lock-watch psql -XAtq >> ` + pgLocksFile + ` &
-` + gaveUp
+WATCH=$!
+`
 
 const pgUnpack = `{
   dd bs=1 count=21 of=` + pgHeadFile + ` 2>/dev/null
@@ -335,20 +372,20 @@ const oddName = `-*|*[!A-Za-z0-9_-]*)
 // shownName is $db as one word, for the lines Named reads.
 const shownName = `$(printf %s "$db" | sed 's/[^A-Za-z0-9_.-]/?/g; s/^-/?/')`
 
-const pgAllDump = `D=` + pgAllDir + `
-trap 'rm -rf "$D"' EXIT
+var pgAllDump = watched(pgAsk) + `D=` + pgAllDir + `
+CLEAN="$D"
 rm -rf "$D" && mkdir -p "$D"
-pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
-psql -XAtq -c "SELECT rolname FROM pg_roles WHERE rolname ~ '^[A-Za-z0-9_-]+\$' ORDER BY 1" > "$D/` + pgAllNames + `"
-psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) AND datconnlimit <> -2 AND datname NOT LIKE $$%` + data.RestoringSuffix + `$$ ORDER BY 1' > "$D/` + pgAllOwners + `"
+$DB pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > "$D/` + pgAllRoles + `"
+$DB psql -XAtq -c "SELECT rolname FROM pg_roles WHERE rolname ~ '^[A-Za-z0-9_-]+\$' ORDER BY 1" > "$D/` + pgAllNames + `"
+$DB psql -XAtq -F '|' -c 'SELECT datname, pg_get_userbyid(datdba) FROM pg_database WHERE datname NOT IN ($$template0$$, $$template1$$) AND datconnlimit <> -2 AND datname NOT LIKE $$%` + data.RestoringSuffix + `$$ ORDER BY 1' > "$D/` + pgAllOwners + `"
 dumped=0 failed=
 while IFS='|' read -r db owner; do
   case "$db" in
   ` + oddName + `
   esac
-  size="$(psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
+  size="$($DB psql -XAtq -c "SELECT pg_database_size('$db')" </dev/null)" || size=0
   limit=$((` + pgAllSeconds + ` + size / 1048576)) began="$(date +%s)"
-  if PGOPTIONS='` + PostgresOptions + `' timeout "$limit" pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
+  if PGOPTIONS='` + PostgresOptions + `' timeout "$limit" $DB pg_dump -Fc --lock-wait-timeout=5min -f "$D/$db.dump" -d "$db" </dev/null; then
     dumped=$((dumped + 1))
   else
     [ "$(($(date +%s) - began))" -lt "$limit" ] || echo "dock: gave up on \"$db\", which was still being dumped after ${limit}s: a transaction in it may hold a lock" >&2
@@ -358,7 +395,8 @@ while IFS='|' read -r db owner; do
 done < "$D/` + pgAllOwners + `"
 echo "` + NotBackedUp + `${failed:- -}" >&2
 [ "$dumped" -gt 0 ]
-cd "$D"
+[ ! -s "$WHY" ]
+` + unwatched + `cd "$D"
 `
 
 // NotRestored starts the line that ends a shared database's restore: the
@@ -529,15 +567,25 @@ AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
 // this job's, known by its address, whose statement has waited for a lock
 // for 30 minutes. The server says what a statement waits for and when it
 // began, and a dump gets its locks before a row is read, so how long the
-// rows take doesn't count. It prints what it ends. Its own connection may
+// rows take doesn't count. It prints why it ends one. Its own connection may
 // idle between rounds, whatever the server's wait_timeout.
 const mysqlLockWatch = `(
   limit=1800
   while sleep 10; do
-    echo "SET @stop = COALESCE((SELECT CONCAT('KILL ', MIN(ID)) FROM information_schema.PROCESSLIST WHERE LOCATE(CONCAT(SUBSTRING_INDEX(USER(), '@', -1), ':'), HOST) = 1 AND STATE LIKE 'Waiting for%' AND TIME >= $limit), 'DO 0'); SELECT @stop FROM DUAL WHERE @stop <> 'DO 0'; PREPARE stop FROM @stop; EXECUTE stop;"
+    echo "SET @stop = COALESCE((SELECT CONCAT('KILL ', MIN(ID)) FROM information_schema.PROCESSLIST WHERE LOCATE(CONCAT(SUBSTRING_INDEX(USER(), '@', -1), ':'), HOST) = 1 AND STATE LIKE 'Waiting for%' AND TIME >= $limit), 'DO 0'); SELECT '` + lockedOut + `' FROM DUAL WHERE @stop <> 'DO 0'; PREPARE stop FROM @stop; EXECUTE stop;"
   done
-) 2>/dev/null | $CLIENT $AT -N --unbuffered --force --init-command='SET SESSION wait_timeout = 3600' > ` + gaveUpFile + ` &
-` + gaveUp
+) 2>/dev/null | $CLIENT $AT -N --unbuffered --force --init-command='SET SESSION wait_timeout = 3600' >> "$WHY" &
+WATCH=$!
+`
+
+// mysqlWatched is watched for MySQL and MariaDB, after mysqlTools: from
+// then on their client and dump tool run with $DB.
+func mysqlWatched(more string) string {
+	return watched("$CLIENT $AT -e 'SELECT 1'") + more + `CLIENT="$DB $CLIENT" DUMP="$DB $DUMP"
+`
+}
+
+const pgAsk = `psql -XAtqc 'SELECT 1'`
 
 const mysqlNames = `set -f
 IFS='
@@ -562,8 +610,8 @@ const (
 
 const mysqlOwn = `^(information_schema|performance_schema|mysql|sys)$`
 
-const mysqlAllDump = mysqlTools + `D=` + mysqlAllDir + `
-trap 'rm -rf "$D"' EXIT
+var mysqlAllDump = mysqlTools + mysqlWatched("") + `D=` + mysqlAllDir + `
+CLEAN="$D"
 rm -rf "$D" && mkdir -p "$D"
 $CLIENT $AT -N -e "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA" > "$D/all"
 dumped=0 failed=
@@ -586,7 +634,8 @@ done < "$D/all"
 rm "$D/all"
 echo "` + NotBackedUp + `${failed:- -}" >&2
 [ "$dumped" -gt 0 ]
-cd "$D"
+[ ! -s "$WHY" ]
+` + unwatched + `cd "$D"
 `
 
 // mysqlAllLoad loads each dump as a login that may do nothing outside its
@@ -892,41 +941,41 @@ func BackupScript(kind apitypes.BackupKind) (string, error) {
 	switch kind {
 	case apitypes.BackupPostgres:
 
-		run = pgLockWatch + pgRoles + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(PostgresFile, "/") + ` --stdin-from-command -- sh -c '` + pgStream + `' sh
-rm -f ` + pgRolesFile + `
+		run = watched(pgAsk) + pgLockWatch + pgRoles + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(PostgresFile, "/") + ` --stdin-from-command -- $DB sh -c '` + pgStream + `' sh
+` + unwatched + `rm -f ` + pgRolesFile + `
 `
 	case apitypes.BackupRedis:
 
-		run = `redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" --rdb /tmp/dock.rdb >/dev/null
-$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(RedisFile, "/") + ` --stdin-from-command -- cat /tmp/dock.rdb
+		run = watched(`redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" ping`) + `$DB redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" --rdb /tmp/dock.rdb >/dev/null
+` + unwatched + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(RedisFile, "/") + ` --stdin-from-command -- cat /tmp/dock.rdb
 rm -f /tmp/dock.rdb
 `
 	case apitypes.BackupMySQL:
 
-		run = mysqlTools + mysqlLockWatch + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '` + mysqlOwn + `')"
+		run = mysqlTools + mysqlWatched(mysqlLockWatch) + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '` + mysqlOwn + `')"
 [ -n "$DBS" ] || { echo "dock: the server has no databases to back up" >&2; exit 1; }
 ` + mysqlNames + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MySQLFile, "/") + ` --stdin-from-command -- $DUMP $AT --single-transaction --routines --triggers --events --databases "$@"
-`
+` + unwatched
 	case apitypes.BackupMongoDB:
 
-		run = mongoAuth + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MongoFile, "/") + ` --stdin-from-command -- mongodump $AT --username="$DOCK_DB_USER" --archive --quiet
-rm -f /tmp/dock-mongo.yaml
+		run = mongoAuth + watched(mongoAsk) + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MongoFile, "/") + ` --stdin-from-command -- $DB mongodump $AT --username="$DOCK_DB_USER" --archive --quiet
+` + unwatched + `rm -f /tmp/dock-mongo.yaml
 `
 	case apitypes.BackupClickHouse:
 		// The server's own BACKUP into its volume, then its files into
 		// restic: a table's parts are immutable, so unchanged ones cost
 		// nothing in the next snapshot. Each table is read at one moment.
-		run = `B=` + ClickHouseBackups + `
+		run = watched(`clickhouse-client --query 'SELECT 1'`) + `B=` + ClickHouseBackups + `
 rm -rf "$B/dock"
-trap 'rm -rf "$B/dock"' EXIT
-` + clickHouseClient + ` "BACKUP ` + clickHouseAll + ` TO File('dock/')" >/dev/null
-cd "$B/dock"
+CLEAN="$B/dock"
+$DB ` + clickHouseClient + ` "BACKUP ` + clickHouseAll + ` TO File('dock/')" >/dev/null
+` + unwatched + `cd "$B/dock"
 $R backup ` + backupFlags + ` .
 cd / && rm -rf "$B/dock"
 `
 	case apitypes.BackupLibSQL:
-		run = libSQLScripts + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(LibSQLFile, "/") + ` --stdin-from-command -- perl /tmp/dock-libsql-dump.pl
-`
+		run = libSQLScripts + watched(libSQLAsk) + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(LibSQLFile, "/") + ` --stdin-from-command -- $DB perl /tmp/dock-libsql-dump.pl
+` + unwatched
 	case apitypes.BackupVolume:
 		run = `cd ` + VolumesPath + `
 $R backup ` + backupFlags + ` .

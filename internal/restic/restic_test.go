@@ -18,7 +18,7 @@ import (
 func TestBackupScript(t *testing.T) {
 	for kind, want := range map[apitypes.BackupKind][]string{
 		apitypes.BackupPostgres: {`pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > /tmp/dock-roles.sql`, "--stdin-filename postgres.dump",
-			`--stdin-from-command -- sh -c 'printf "DOCKPG1 %012d\n" "$(wc -c < /tmp/dock-roles.sql)" && cat /tmp/dock-roles.sql && exec pg_dump -Fc' sh`},
+			`--stdin-from-command -- $DB sh -c 'printf "DOCKPG1 %012d\n" "$(wc -c < /tmp/dock-roles.sql)" && cat /tmp/dock-roles.sql && exec pg_dump -Fc' sh`},
 		apitypes.BackupRedis:  {`redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" --rdb /tmp/dock.rdb`, "--stdin-filename redis.rdb", "-- cat /tmp/dock.rdb"},
 		apitypes.BackupVolume: {"cd /volumes", "backup --json"},
 		apitypes.BackupMySQL: {`CLIENT="$(command -v mariadb || command -v mysql)"`, "grep -Ev '^(information_schema|performance_schema|mysql|sys)$'",

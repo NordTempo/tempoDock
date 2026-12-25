@@ -43,7 +43,7 @@ func TestMySQLBackupPassesDatabaseNamesWhole(t *testing.T) {
 	}
 	hostile := "x --result-file=" + config
 	names := func(list ...string) {
-		stub("mysql", "printf '%s\\n' information_schema "+`"`+strings.Join(list, `" "`)+`"`+" mysql\n")
+		stub("mysql", `case "$*" in *"SHOW DATABASES") printf '%s\n' information_schema "`+strings.Join(list, `" "`)+`" mysql ;; esac`+"\n")
 	}
 	names("app", hostile, "with space")
 	// mysqldump: record the arguments, and honour --result-file as the
