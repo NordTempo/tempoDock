@@ -14,7 +14,7 @@ SELECT EXISTS (SELECT 1 FROM domain_paths WHERE service_id = +?);
 -- those that lead to its services, with who can open them: the path's
 -- service's access, or the domain's service's when that has none.
 -- name: ListProjectDomainPaths :many
-SELECT domains.hostname, domains.status AS domain_status, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
+SELECT domains.hostname, domains.status AS domain_status, domains.private AS domain_private, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
        owners.environment_id AS domain_environment_id, homes.name AS domain_environment_name, homes.project_id AS domain_project_id, home_projects.name AS domain_project_name,
        domain_paths.path, domain_paths.strip_prefix, domain_paths.created_at,
        services.id AS service_id, services.name AS service_name, services.environment_id, environments.name AS environment_name, environments.project_id, projects.name AS project_name, projects.org_id,

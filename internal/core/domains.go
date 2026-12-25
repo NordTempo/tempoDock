@@ -572,7 +572,11 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 			out.DNSRecords = append(out.DNSRecords, apitypes.DNSRecord{Type: "CNAME", Name: d.Hostname, Value: ing.tunnel})
 		}
 	} else {
-		for _, ip := range ing.publicIPs {
+		ips := ing.publicIPs
+		if d.Private {
+			ips = reachableIPs(ing)
+		}
+		for _, ip := range ips {
 			out.DNSRecords = append(out.DNSRecords, apitypes.DNSRecord{Type: ipRecordType(ip), Name: d.Hostname, Value: ip})
 		}
 	}
@@ -665,7 +669,8 @@ func (c *Core) checkDomains() {
 			if v := d.VerifiedAt != nil; v != b.verified {
 				b.verified, b.delay, b.next = v, domainCheckMin, time.Time{}
 			}
-			if routed[d.Hostname] {
+			working := d.Status == string(apitypes.DomainActive)
+			if routed[d.Hostname] && !working {
 				b.burst, b.delay, b.next = time.Now().Add(domainBurstFor), domainBurstEvery, time.Time{}
 			}
 			if !time.Now().Before(b.next) {
@@ -680,9 +685,16 @@ func (c *Core) checkDomains() {
 		fanOut(c.ctx, len(groups), domainServerTimeout, func(ctx context.Context, i int) {
 			for _, ch := range groups[i] {
 
-				c.safely("checking a domain", func() { c.checkDomain(ctx, ch.d, &ch.b.dnsOK) })
+				working := ch.d.Status == string(apitypes.DomainActive)
+				c.safely("checking a domain", func() {
+					if !working || c.opened(ctx, ch.d) {
+						c.checkDomain(ctx, ch.d, &ch.b.dnsOK)
+					}
+				})
 				ch.b.next = time.Now().Add(ch.b.delay)
 				switch {
+				case working:
+					ch.b.next = time.Now().Add(domainCheckMax)
 				case time.Now().Before(ch.b.burst):
 				case ch.b.delay < domainCheckMin:
 					ch.b.delay = domainCheckMin
@@ -744,6 +756,18 @@ func (c *Core) holdDomainCheck(ctx context.Context, id int64) (release func(), o
 			return nil, false
 		}
 	}
+}
+
+// opened reports whether a domain that worked on its server's network
+// only now reaches it from everywhere. Anything else, a failed lookup
+// too, leaves a working domain as it is.
+func (c *Core) opened(ctx context.Context, d store.Domain) bool {
+	ss, err := c.scopeOf(ctx, d.ServiceID)
+	if err != nil {
+		return false
+	}
+	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), "")
+	return err == nil && check.DNSOK && !check.Private
 }
 
 type domainCheck struct {
@@ -851,8 +875,10 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		status, reason = apitypes.DomainActive, ""
 	case check.Error != "":
 		status, reason = apitypes.DomainError, check.Error
+	case private && c.underWildcard(ing, d.Hostname):
+		status, reason = apitypes.DomainIssuingCertificate, ""
 	case private:
-		status, reason = apitypes.DomainError, c.privateReason(d.Hostname, ing)
+		status, reason = apitypes.DomainError, c.privateReason(d.Hostname, ing, true)
 	case dnsOK.IsZero() || time.Since(*dnsOK) < certPatience:
 		if dnsOK.IsZero() {
 			*dnsOK = time.Now()
@@ -869,32 +895,25 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	c.saveDomainStatus(ctx, ss, ing, d, status, reason, private, route)
 }
 
-// privateReason says why a name at a private address has no certificate,
-// and the shortest way to one on its server.
-func (c *Core) privateReason(host string, ing serverIngress) string {
-	const why = "No certificate, so https fails: Let's Encrypt can't reach a private address. "
-	_, parent, _ := strings.Cut(host, ".")
-	if ing.baseDomain == "" && c.wildcardZoned(parent) {
-		return why + fmt.Sprintf("A platform operator can make %s the server's base domain, which gets it one (`dock server update <server> --base-domain %s`), or upload one (`dock certificate add`)", parent, parent)
-	}
-	return why + "Upload one that names it (`dock certificate add`)"
-}
-
 func rightAddresses(localIP string, ing serverIngress) string {
 	var ways []string
 	if localIP != "" {
 		ways = append(ways, localIP+" for your network")
 	}
-	if public := slices.DeleteFunc(slices.Clone(ing.publicIPs), func(s string) bool {
-		ip, err := netip.ParseAddr(s)
-		return err != nil || !httpkit.IsPublicAddr(ip)
-	}); len(public) > 0 {
+	if public := reachableIPs(ing); len(public) > 0 {
 		ways = append(ways, strings.Join(public, " and ")+" for everyone")
 	}
 	if len(ways) == 0 {
 		return ""
 	}
 	return "; point it at " + strings.Join(ways, ", or at ")
+}
+
+func reachableIPs(ing serverIngress) []string {
+	return slices.DeleteFunc(slices.Clone(ing.publicIPs), func(s string) bool {
+		ip, err := netip.ParseAddr(s)
+		return err != nil || !httpkit.IsPublicAddr(ip)
+	})
 }
 
 func probeName(host string) string {

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/httpkit"
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	homeVisitTimeout = 3 * time.Second
+	homeVisitTimeout = 5 * time.Second
 	homeCertTimeout  = 3 * time.Second
 	worldTimeout     = 6 * time.Second
+	homeVisits       = 4
 )
 
 func onlyPrivate(ips []string) bool {
@@ -30,31 +32,42 @@ func onlyPrivate(ips []string) bool {
 
 // checkPrivate checks a hostname that resolves to private addresses only.
 // Where this server answers at one, it works for the people on that
-// network: DNS is right, and dc.Private says so unless the rest of the
-// world is told this server's public address. A certificate authority
-// can't reach a private address, so only a certificate that is there
-// already counts, and the check never waits for one to be issued.
+// network: DNS is right, and dc.Private says so unless the zone gives the
+// rest of the world a public address. A proxy on that network may hold
+// the certificate, so an https visit that ends at this server counts. A
+// certificate authority can't reach a name without a public address:
+// there only a certificate Dock loaded counts, and none is asked for.
 func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.DomainCheck) (node.DomainCheck, error) {
-	here := dc.DNSOK || slices.ContainsFunc(dc.ResolvedIPs, func(ip string) bool { return p.answersAt(ctx, hostname, ip) })
+	var world worldView
+	var wg sync.WaitGroup
+	wg.Go(func() { world = p.worldSees(ctx, hostname) })
+	secure, plain := p.homeVisit(ctx, hostname, dc.ResolvedIPs)
+	wg.Wait()
 	if ctx.Err() != nil {
 		return dc, ctx.Err()
 	}
-	if !here {
-		dc.DNSOK, dc.Private, dc.LocalIP = false, true, localAddr(ctx)
+	dc.Private = world != seesPublic
+	switch {
+	case secure != nil:
+		return p.proxied(secure, hostname, dc), nil
+	case !plain && !dc.DNSOK && dc.Private:
+		dc.LocalIP = localAddr(ctx)
 		dc.Error = fmt.Sprintf("%s points at %s, a private address where this server doesn't answer", hostname, strings.Join(dc.ResolvedIPs, ", "))
 		return dc, nil
-	}
-	world := p.worldSees(ctx, hostname)
-	if ctx.Err() != nil {
-		return dc, ctx.Err()
-	}
-	dc.DNSOK, dc.Private = true, world != seesServer
-	s := p.hosts.Load()
-	covered := s != nil && slices.ContainsFunc(s.covered, func(n string) bool { return covers(n, hostname) })
-	if p.opts.DisableTLS || world == seesNoServer && !covered {
+	case !plain && !dc.DNSOK:
+		dc.Error = p.wrongAddress(hostname, dc)
 		return dc, nil
 	}
-	cctx, cancel := context.WithTimeout(ctx, homeCertTimeout)
+	dc.DNSOK = true
+	s := p.hosts.Load()
+	covered := s != nil && slices.ContainsFunc(s.covered, func(n string) bool { return covers(n, hostname) })
+	if p.opts.DisableTLS || world == seesPrivate && !covered {
+		return dc, nil
+	}
+	cctx, cancel := ctx, context.CancelFunc(func() {})
+	if dc.Private {
+		cctx, cancel = context.WithTimeout(ctx, homeCertTimeout)
+	}
 	defer cancel()
 	switch err := p.checkCertificate(cctx, hostname); {
 	case ctx.Err() != nil:
@@ -67,56 +80,107 @@ func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.Domai
 	return dc, nil
 }
 
-func (p *Proxy) answersAt(ctx context.Context, hostname, ip string) bool {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil || httpkit.IsInternalAddr(addr) || p.opts.ServerMarker == "" {
-		return false
+// homeVisit visits hostname at its private addresses, all at once, and
+// returns the https answer that came from this server, if any, and
+// whether a plain one did. An address of this server itself gets no https
+// visit: Caddy would ask a certificate authority there.
+func (p *Proxy) homeVisit(ctx context.Context, hostname string, ips []string) (secure *http.Response, plain bool) {
+	if p.opts.ServerMarker == "" {
+		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeVisitTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+hostname+"/", nil)
-	if err != nil {
-		return false
+	own := p.ownAddrs()
+	answers := make(chan *http.Response)
+	var wg sync.WaitGroup
+	visit := func(scheme string, addr netip.Addr) {
+		wg.Go(func() {
+			resp, err := p.visit(ctx, scheme, hostname, []netip.Addr{addr})
+			if err != nil {
+				return
+			}
+			_ = resp.Body.Close()
+			if resp.Header.Get(MarkerHeader) == p.opts.ServerMarker {
+				answers <- resp
+			}
+		})
 	}
-	req.Header.Set("User-Agent", "dock-domain-check")
-	client := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return p.dialPublic(ctx, network, net.JoinHostPort(ip, "80"))
-			},
-			DisableKeepAlives: true,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	for _, ip := range ips[:min(len(ips), homeVisits)] {
+		addr, err := netip.ParseAddr(ip)
+		if err != nil || httpkit.IsInternalAddr(addr) {
+			continue
+		}
+		visit("http", addr)
+		if !slices.Contains(own, addr.Unmap()) {
+			visit("https", addr)
+		}
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
+	go func() { wg.Wait(); close(answers) }()
+	for resp := range answers {
+		if resp.Request.URL.Scheme == "https" {
+			secure = resp
+		} else {
+			plain = true
+		}
 	}
-	_ = resp.Body.Close()
-	return resp.Header.Get(MarkerHeader) == p.opts.ServerMarker
+	return secure, plain
+}
+
+func (p *Proxy) ownAddrs() []netip.Addr {
+	var own []netip.Addr
+	for _, s := range p.opts.PublicIPs {
+		if a, err := netip.ParseAddr(s); err == nil {
+			own = append(own, a.Unmap())
+		}
+	}
+	addrs, _ := p.interfaceAddrs()
+	for _, a := range addrs {
+		if ip, err := netip.ParsePrefix(a.String()); err == nil {
+			own = append(own, ip.Addr().Unmap())
+		}
+	}
+	return own
 }
 
 type worldView int
 
 const (
 	seesUnknown worldView = iota
-	seesServer
-	seesNoServer
+	seesPublic
+	seesPrivate
 )
 
+// worldSees asks hostname's zone what it tells the rest of the world. A
+// name server on a private address is this network's own and can't say.
 func (p *Proxy) worldSees(ctx context.Context, hostname string) worldView {
 	ctx, cancel := context.WithTimeout(ctx, worldTimeout)
 	defer cancel()
-	addrs, err := p.edgeAddrs(ctx, hostname, "")
-	switch {
-	case errors.Is(err, errNoAuthority) || ctx.Err() != nil:
-		return seesUnknown
-	case slices.ContainsFunc(addrs, func(a netip.Addr) bool {
-		return httpkit.IsPublicAddr(a) && slices.Contains(p.opts.PublicIPs, a.String())
-	}):
-		return seesServer
+	zone := ""
+	if nss, err := p.lookupNS(ctx, hostname); err == nil && len(nss) > 0 {
+		zone = hostname
 	}
-	return seesNoServer
+	nss, err := p.zoneServers(ctx, hostname, zone)
+	if err != nil {
+		return seesUnknown
+	}
+	for _, ns := range nss {
+		at, err := p.lookupIP(ctx, ns)
+		if err != nil || !slices.ContainsFunc(at, func(a net.IPAddr) bool {
+			ip, ok := netip.AddrFromSlice(a.IP)
+			return ok && httpkit.IsPublicAddr(ip)
+		}) {
+			continue
+		}
+		addrs, err := p.lookupAt(ctx, ns, hostname)
+		var dnsErr *net.DNSError
+		switch {
+		case err == nil && slices.ContainsFunc(addrs, httpkit.IsPublicAddr):
+			return seesPublic
+		case err == nil, errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+			return seesPrivate
+		}
+	}
+	return seesUnknown
 }
 
 // localAddr is this server's private address on its own network, the one

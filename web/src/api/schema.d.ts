@@ -10919,6 +10919,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             domain_environment?: string;
+            domain_private?: boolean;
             domain_project?: string;
             domain_service: string;
             /** @enum {string} */

@@ -99,7 +99,7 @@ address itself whether this server answers there.
 $ dock domain add app.home.example.com
 Added app.home.example.com → web (production)
 Point DNS:  A  app.home.example.com  →  203.0.113.10
-! No certificate, so https fails: Let's Encrypt can't reach a private address. Upload one that names it (`dock certificate add`)
+! No certificate, so https fails: Let's Encrypt can't reach a private address. A platform operator can connect the DNS provider that holds home.example.com (`dock dns add --platform`) and make home.example.com the server's base domain (`dock server update <server> --base-domain home.example.com`), and Dock gets one for every name under it. Or upload one that names it (`dock certificate add`)
 It points at 192.168.1.20, this server on your network. Only people there can open it.
 For everyone, point it at 203.0.113.10 instead.
 ```
@@ -110,14 +110,17 @@ For everyone, point it at 203.0.113.10 instead.
   operator make its parent the server's base domain, which gets
   `*.home.example.com` a certificate through a connected DNS zone (see
   [Generated domains](generated-domains.md)). Until then it is an `error`
-  with that reason, but raises no alert.
+  with that reason, but raises no alert. A proxy on your network that holds
+  the certificate and passes visits on to this server counts too.
 - **Another machine's private address** keeps the domain in
   `waiting_for_dns`. The reason names this server's address on the network
   and its public one.
 - **It gets no uptime check**, as no probe could reach it.
-- **When the zone's own name servers say this server's public address**, and
-  only your network's DNS says the private one, the domain is public, and
-  gets its certificate as any other.
+- **When the zone's own name servers give a public address** (this server's,
+  or that of a proxy like Cloudflare), and only your network's DNS says the
+  private one, the domain is public, and gets its certificate as any other.
+- **Dock looks again every few minutes**, also once it works, so a record
+  that opens it to everyone is noticed.
 
 The API says `private`, and `local_ip` for a name at another machine.
 

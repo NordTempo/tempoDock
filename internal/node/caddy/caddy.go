@@ -247,6 +247,8 @@ type Proxy struct {
 	rootCAs    *x509.CertPool
 	dialPublic func(ctx context.Context, network, addr string) (net.Conn, error)
 
+	interfaceAddrs func() ([]net.Addr, error)
+
 	lookupNS func(ctx context.Context, name string) ([]*net.NS, error)
 	lookupAt func(ctx context.Context, ns, host string) ([]netip.Addr, error)
 }
@@ -273,10 +275,11 @@ func New(opts Options) (*Proxy, error) {
 
 			Timeout: time.Minute,
 		},
-		lookupIP:   net.DefaultResolver.LookupIPAddr,
-		dialPublic: d.DialContext,
-		lookupNS:   net.DefaultResolver.LookupNS,
-		lookupAt:   lookupAt,
+		lookupIP:       net.DefaultResolver.LookupIPAddr,
+		dialPublic:     d.DialContext,
+		interfaceAddrs: net.InterfaceAddrs,
+		lookupNS:       net.DefaultResolver.LookupNS,
+		lookupAt:       lookupAt,
 	}, nil
 }
 

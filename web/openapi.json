@@ -8671,6 +8671,9 @@
           "domain_environment": {
             "type": "string"
           },
+          "domain_private": {
+            "type": "boolean"
+          },
           "domain_project": {
             "type": "string"
           },

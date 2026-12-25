@@ -54,8 +54,59 @@ func TestPrivateDomain(t *testing.T) {
 	if d = check(home); !d.HomeOnly() || d.Status != apitypes.DomainActive {
 		t.Errorf("with a certificate: %+v", d)
 	}
-	if d = check(node.DomainCheck{ResolvedIPs: []string{"203.0.113.10"}, DNSOK: true, CertificateOK: true}); d.Private {
+
+	// In the background a failed lookup leaves it working, and a new
+	// record that opens it to everyone is noticed.
+	row, err := h.c.store.GetDomainByHostname(h.ctx, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := h.c.store.ListPendingDomains(h.ctx); err != nil || len(rows) != 1 || rows[0].ID != row.ID {
+		t.Fatalf("keeps checking %+v, %v", rows, err)
+	}
+	open := node.DomainCheck{ResolvedIPs: []string{"203.0.113.10"}, DNSOK: true, CertificateOK: true}
+	for _, tc := range []struct {
+		check  node.DomainCheck
+		opened bool
+	}{{home, false}, {node.DomainCheck{Error: "no such name"}, false}, {open, true}} {
+		answer = tc.check
+		if got := h.c.opened(h.ctx, row); got != tc.opened {
+			t.Errorf("opened after %+v = %v", tc.check, got)
+		}
+	}
+	if d = check(open); d.Private || d.Status != apitypes.DomainActive {
 		t.Errorf("a public address stays private: %+v", d)
+	}
+}
+
+// What a private name without a certificate is told depends on who else
+// can get it one: the base domain's wildcard, a platform operator, or an
+// upload alone.
+func TestPrivateReason(t *testing.T) {
+	h := newHarness(t)
+	const upload = "pload one that names it"
+	for name, tc := range map[string]struct {
+		host, base string
+		upload     bool
+		has        []string
+		hasNot     string
+	}{
+		"no base domain":          {host: "app.home.example.com", upload: true, has: []string{"connect the DNS provider that holds home.example.com", "--base-domain home.example.com", "Or u" + upload}},
+		"under the base domain":   {host: "app.apps.test", base: "apps.test", upload: true, has: []string{"holds apps.test", "Or u" + upload}, hasNot: "--base-domain"},
+		"outside the base":        {host: "app.home.example.com", base: "apps.test", upload: true, has: []string{"U" + upload}, hasNot: "operator"},
+		"a zone's own name":       {host: "example.com", upload: true, has: []string{"U" + upload}, hasNot: "operator"},
+		"Dock's own":              {host: "dock.home.example.com", base: "apps.test", has: []string{"--base-domain home.example.com"}, hasNot: upload},
+		"Dock's own, on a zone's": {host: "example.com", has: []string{"--base-domain example.com"}, hasNot: upload},
+	} {
+		got := h.c.privateReason(tc.host, serverIngress{baseDomain: tc.base}, tc.upload)
+		for _, want := range tc.has {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: %q lacks %q", name, got, want)
+			}
+		}
+		if tc.hasNot != "" && strings.Contains(got, tc.hasNot) {
+			t.Errorf("%s: %q says %q", name, got, tc.hasNot)
+		}
 	}
 }
 

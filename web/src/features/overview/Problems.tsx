@@ -267,10 +267,7 @@ function ProblemRow({ problem: p, more }: { problem: Trouble; more: number }) {
           }
         >
           {p.domain.private ? (
-            <>
-              {label}
-              {p.domain.status_reason && `: ${p.domain.status_reason}`}.
-            </>
+            `${label}.`
           ) : !error && record ? (
             <>
               waits for DNS: it needs{" "}

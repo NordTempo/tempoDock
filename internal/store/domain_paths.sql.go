@@ -49,7 +49,7 @@ func (q *Queries) GetPathOfHostname(ctx context.Context, arg GetPathOfHostnamePa
 }
 
 const listProjectDomainPaths = `-- name: ListProjectDomainPaths :many
-SELECT domains.hostname, domains.status AS domain_status, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
+SELECT domains.hostname, domains.status AS domain_status, domains.private AS domain_private, domains.service_id AS domain_service_id, owners.name AS domain_service_name,
        owners.environment_id AS domain_environment_id, homes.name AS domain_environment_name, homes.project_id AS domain_project_id, home_projects.name AS domain_project_name,
        domain_paths.path, domain_paths.strip_prefix, domain_paths.created_at,
        services.id AS service_id, services.name AS service_name, services.environment_id, environments.name AS environment_name, environments.project_id, projects.name AS project_name, projects.org_id,
@@ -73,6 +73,7 @@ ORDER BY domains.id, domain_paths.path
 type ListProjectDomainPathsRow struct {
 	Hostname              string
 	DomainStatus          string
+	DomainPrivate         bool
 	DomainServiceID       int64
 	DomainServiceName     string
 	DomainEnvironmentID   int64
@@ -108,6 +109,7 @@ func (q *Queries) ListProjectDomainPaths(ctx context.Context, projectID int64) (
 		if err := rows.Scan(
 			&i.Hostname,
 			&i.DomainStatus,
+			&i.DomainPrivate,
 			&i.DomainServiceID,
 			&i.DomainServiceName,
 			&i.DomainEnvironmentID,

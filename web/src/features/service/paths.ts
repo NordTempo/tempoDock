@@ -117,7 +117,10 @@ export function pathState(
   to: ServiceView | undefined,
 ): State {
   if (path.domain_status !== "active")
-    return domainState({ status: path.domain_status });
+    return domainState({
+      status: path.domain_status,
+      private: path.domain_private,
+    });
   if (to) return serviceState(to);
   return path.running
     ? { tone: "ok", glyph: "●", label: "running" }

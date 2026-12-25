@@ -37,7 +37,7 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, hostname, addrs)
+	resp, err := p.visit(reqCtx, "https", hostname, addrs)
 	if err != nil {
 		if ctx.Err() != nil {
 			return dc, ctx.Err()
@@ -90,8 +90,8 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	return dc, nil
 }
 
-func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+hostname+"/", nil)
+func (p *Proxy) visit(ctx context.Context, scheme, hostname string, addrs []netip.Addr) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+"://"+hostname+"/", nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not a valid hostname: %w", hostname, err)
 	}

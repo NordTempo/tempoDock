@@ -106,6 +106,8 @@ type DomainPath struct {
 	// DomainService is the service the domain belongs to.
 	DomainService string       `json:"domain_service"`
 	DomainStatus  DomainStatus `json:"domain_status" enum:"added,waiting_for_dns,issuing_certificate,active,error"`
+	// DomainPrivate is the domain's Private.
+	DomainPrivate bool `json:"domain_private,omitempty"`
 	// Access is who can open the path: as its service says, or as the
 	// domain's does when that one has no protection.
 	Access    AccessMode `json:"access" enum:"public,password,login"`

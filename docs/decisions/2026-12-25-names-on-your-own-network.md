@@ -15,16 +15,21 @@ named what was missing.
 | Topic | Decision |
 |---|---|
 | How Dock knows | DNS already tells: the name resolves to private addresses only. No "internal" setting to find or to get wrong |
-| Is it this server | The node asks that address over plain HTTP and looks for its own `Dock-Server` header. Someone who typed another machine's address is told so, with both right ones |
-| Split DNS | When the zone's own name servers give this server's public address, the name is public, whatever the local resolver says |
+| Is it this server | The node asks that address over plain HTTP and looks for its own `Dock-Server` header. An https visit that ends at this server counts too, for a proxy on the network that holds the certificate; the server's own addresses get none, as Caddy would ask Let's Encrypt there. Someone who typed another machine's address is told so, with both right ones |
+| Split DNS | When the zone's own name servers give any public address, this server's or a proxy's, the name is public, whatever the local resolver says. A name server on a private address can't say what the rest of the world sees |
 | Certificate | Only one that is there already counts. Once the zone says the address is private, the check starts no handshake that would ask Let's Encrypt: a failed try counts against the same limit a DNS challenge needs |
 | Status | `error` with the reason, so older clients read it too, and `private` beside it. No alert, no uptime check, and `dock domain add` ends at once with exit 0 |
 | Proof | Unchanged. The name is routed, and gets a certificate, only once the organization has proved it. A private address proves nothing |
 
 ## Consequences
 
-- The node sends a `GET /` on port 80 to a private address someone put in
+- The node sends a `GET /` on ports 80 and 443 to a private address someone put in
   DNS, once the name is proved. Only whether it is this server is told, and
   link-local, metadata and loopback addresses are never asked.
+- A name that had a Let's Encrypt certificate and then lost its public
+  address is said to have none while the old one lasts. Dock can't look
+  without a handshake that would ask for another.
+- An active private domain is checked every five minutes, and only a check
+  that finds it open to everyone changes it.
 - A domain that was active before the update says it is private after its
   next check (`dock domain check`).

@@ -77,7 +77,7 @@ its paths.`,
 						dns = r.Type + " " + r.Name + " → " + r.Value
 					case d.DNS != nil:
 						dns = dnsWords(d.DNS)
-					case d.Status != apitypes.DomainActive && len(d.DNSRecords) > 0:
+					case d.Status != apitypes.DomainActive && !d.Private && len(d.DNSRecords) > 0:
 						r := d.DNSRecords[0]
 						dns = r.Type + " " + r.Name + " → " + r.Value
 					}
