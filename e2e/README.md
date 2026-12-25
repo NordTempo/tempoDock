@@ -32,7 +32,8 @@ and the CLI always runs with `DOCK_URL`, never a context from your config.
 `e2e/affected.sh` maps the files a change touches to the scenarios that
 exercise them (`e2e/affected.txt`), runs those on a slot of its own built
 from this checkout, and prints a table for the pull request. `--list`
-only names them, and so does `make check`. When a new part of Dock can
+only names them, and so does `make check`. Started under a heavy lock, it
+gives the lock back once its servers are up. When a new part of Dock can
 only be proven on real servers, add its line to `e2e/affected.txt`.
 
 ## Servers: e2e/vm
