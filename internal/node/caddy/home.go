@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -41,7 +40,7 @@ func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.Domai
 	var world worldView
 	var wg sync.WaitGroup
 	wg.Go(func() { world = p.worldSees(ctx, hostname) })
-	secure, plain := p.homeVisit(ctx, hostname, dc.ResolvedIPs)
+	secure, plain := p.homeVisit(ctx, hostname, dc)
 	wg.Wait()
 	if ctx.Err() != nil {
 		return dc, ctx.Err()
@@ -49,7 +48,8 @@ func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.Domai
 	dc.Private = world != seesPublic
 	switch {
 	case secure != nil:
-		return p.proxied(secure, hostname, dc), nil
+		secure.Private = dc.Private
+		return *secure, nil
 	case !plain && !dc.DNSOK && dc.Private:
 		dc.LocalIP = localAddr(ctx)
 		dc.Error = fmt.Sprintf("%s points at %s, a private address where this server doesn't answer", hostname, strings.Join(dc.ResolvedIPs, ", "))
@@ -80,18 +80,18 @@ func (p *Proxy) checkPrivate(ctx context.Context, hostname string, dc node.Domai
 	return dc, nil
 }
 
-// homeVisit visits hostname at its private addresses, all at once, and
-// returns the https answer that came from this server, if any, and
-// whether a plain one did. An address of this server itself gets no https
+// homeVisit visits hostname at its private addresses, all at once. It
+// returns what an https answer from this server makes of dc, nil without
+// one, and whether a plain answer came from it. An address of this server itself gets no https
 // visit: Caddy would ask a certificate authority there.
-func (p *Proxy) homeVisit(ctx context.Context, hostname string, ips []string) (secure *http.Response, plain bool) {
+func (p *Proxy) homeVisit(ctx context.Context, hostname string, dc node.DomainCheck) (secure *node.DomainCheck, plain bool) {
 	if p.opts.ServerMarker == "" {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeVisitTimeout)
 	defer cancel()
 	own := p.ownAddrs()
-	answers := make(chan *http.Response)
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	visit := func(scheme string, addr netip.Addr) {
 		wg.Go(func() {
@@ -100,12 +100,20 @@ func (p *Proxy) homeVisit(ctx context.Context, hostname string, ips []string) (s
 				return
 			}
 			_ = resp.Body.Close()
-			if resp.Header.Get(MarkerHeader) == p.opts.ServerMarker {
-				answers <- resp
+			if resp.Header.Get(MarkerHeader) != p.opts.ServerMarker {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if scheme == "https" {
+				seen := p.proxied(resp, hostname, dc)
+				secure = &seen
+			} else {
+				plain = true
 			}
 		})
 	}
-	for _, ip := range ips[:min(len(ips), homeVisits)] {
+	for _, ip := range dc.ResolvedIPs[:min(len(dc.ResolvedIPs), homeVisits)] {
 		addr, err := netip.ParseAddr(ip)
 		if err != nil || httpkit.IsInternalAddr(addr) {
 			continue
@@ -115,14 +123,7 @@ func (p *Proxy) homeVisit(ctx context.Context, hostname string, ips []string) (s
 			visit("https", addr)
 		}
 	}
-	go func() { wg.Wait(); close(answers) }()
-	for resp := range answers {
-		if resp.Request.URL.Scheme == "https" {
-			secure = resp
-		} else {
-			plain = true
-		}
-	}
+	wg.Wait()
 	return secure, plain
 }
 
