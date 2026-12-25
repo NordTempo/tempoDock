@@ -1,5 +1,5 @@
 import type { Server } from "../../data/types";
-import { plural, since, size, until } from "../../ui/format.ts";
+import { ago, plural, size, until } from "../../ui/format.ts";
 import { type Tone, versionBehind } from "../../ui/status.ts";
 
 type Note = { tone: Tone; says: string; next?: string };
@@ -37,10 +37,10 @@ export function serverNotes(
     notes.push({
       tone: "fail",
       says: s.last_seen_at
-        ? `Offline, last seen ${since(s.last_seen_at)} ago.`
+        ? `Offline, last seen ${ago(s.last_seen_at)}.`
         : "Offline, never connected.",
       next: s.environments
-        ? `Its ${plural(s.environments, "environment")} keep running but can't be deployed.`
+        ? `Its ${plural(s.environments, "environment")} ${s.environments === 1 ? "keeps" : "keep"} running but can't be deployed.`
         : s.local
           ? undefined
           : "Nothing is placed here; it is safe to remove.",
@@ -78,9 +78,10 @@ export const needsLook = (notes: readonly Note[]) =>
 
 function joinStep(s: Server) {
   if (!s.join_expires_at) return "Waiting for it to connect.";
-  return Date.parse(s.join_expires_at) > Date.now()
-    ? `The token expires in ${until(s.join_expires_at)}.`
-    : "The token expired. Remove it and add it again.";
+  if (Date.parse(s.join_expires_at) <= Date.now())
+    return "The token expired. Remove it and add it again.";
+  const left = until(s.join_expires_at);
+  return `The token expires ${left === "now" ? left : `in ${left}`}.`;
 }
 
 /**
@@ -111,7 +112,7 @@ export function environmentsHere(s: Server): {
 
 function placementNote(s: Server) {
   if (s.status === "revoked")
-    return s.revoked_at ? `revoked ${since(s.revoked_at)} ago` : "revoked";
+    return s.revoked_at ? `revoked ${ago(s.revoked_at)}` : "revoked";
   if (s.status === "joining") return undefined;
   if (!s.all_orgs && !s.orgs?.length) return "closed to every organization";
   return s.org_environments?.length && !s.org_environments.some((e) => e.listed)

@@ -18,7 +18,6 @@ export function NoServerLeft({ lines }: { lines: readonly string[] }) {
 export function NoneYet({ server }: { server: Server }) {
   const { data: orgs = [] } = useQuery(consoleOrgsQuery());
   const mine = useOrgs();
-  if (server.id === 0) return null;
   const may = orgs.filter(
     (o) => server.all_orgs || server.orgs?.includes(o.slug),
   );

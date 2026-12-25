@@ -50,6 +50,14 @@ test("a server says what is wrong with it, and only then moves up", () => {
     "Nearly out of memory. Services may be killed. Move something off it, or add a server.",
     "Runs dock v0.84.1. Upgrade it to match the rest.",
   ]);
+  const usage = {
+    memory_total_bytes: 16 * 2 ** 30,
+    memory_used_bytes: 15.5 * 2 ** 30,
+  };
+  assert.deepEqual(says({ usage: usage as Server["usage"] }, true), [
+    true,
+    "512M of memory left. Services may be killed. Move something off it, or add a server.",
+  ]);
   assert.deepEqual(says({ status: "incompatible", version: "v0.79.2" }), [
     true,
     "Dock v0.79.2 is too old to deploy to. Upgrade it there.",
@@ -58,9 +66,20 @@ test("a server says what is wrong with it, and only then moves up", () => {
     true,
     "Offline, last seen 2h ago. Its 3 environments keep running but can't be deployed.",
   ]);
+  assert.deepEqual(
+    says({ status: "offline", last_seen_at: at(0), environments: 1 }),
+    [
+      true,
+      "Offline, last seen just now. Its 1 environment keeps running but can't be deployed.",
+    ],
+  );
   assert.deepEqual(says({ status: "offline", environments: 0 }), [
     true,
     "Offline, never connected. Nothing is placed here; it is safe to remove.",
+  ]);
+  assert.deepEqual(says({ status: "joining", join_expires_at: at(3000) }), [
+    true,
+    "Joining. The token expires now.",
   ]);
   assert.deepEqual(says({ status: "joining", join_expires_at: at(-hour) }), [
     true,
