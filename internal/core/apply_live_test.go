@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -45,11 +44,8 @@ func TestApplyAfterSkippedServiceUsesItsLiveValues(t *testing.T) {
 	h.deploy(busy, "app:1")
 	h.deploy(web, "app:1")
 
-	gate := make(chan struct{})
-	h.rt.FailHealthCheck(func(node.ContainerSpec) error {
-		<-gate
-		return nil
-	})
+	release := h.rt.HoldHealthChecks()
+	defer release()
 	rel, err := h.c.DeployImage(h.ctx, testSystem, busy, apitypes.DeployImageRequest{Image: "app:2"})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +58,7 @@ func TestApplyAfterSkippedServiceUsesItsLiveValues(t *testing.T) {
 	}
 
 	applied, err := h.c.ApplyChanges(h.ctx, testSystem, env)
-	close(gate)
+	release()
 	if err != nil || len(applied.Skipped) != 1 || len(applied.Releases) != 1 {
 		t.Fatalf("applied = %+v, %v", applied, err)
 	}
