@@ -8,7 +8,8 @@ pull request as two jobs (`make perf-artifacts` and `make perf-bench`,
 with `-soft-timing`) and posts the results as a comment on it (the
 `perf-comment` job), updated on each push. A change to the UI alone
 (`scripts/ci/changes.sh`) runs only the binary and UI checks, and no
-benchmarks. On shared runners timing
+benchmarks, and the analytics and trace stores are measured only when
+what they are built from changes. On shared runners timing
 budgets only warn, while sizes, memory and allocations still fail, so a
 **warn** row in that comment is a regression to fix, or to explain in the
 PR, before merging: a benchmark's time warns there only when it is
