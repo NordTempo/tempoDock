@@ -124,6 +124,15 @@ export function SettingsPanel({
     setShown(linked);
     setOpen(new Set([...open, linked]));
   }
+  const leave = (hash: string) =>
+    navigate({
+      to: ".",
+      search: {},
+      hash,
+      replace: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
   // BackupsPanel brings one backup into view itself.
   useLinkedTarget(!edit && linked !== hash ? undefined : linked, (id) =>
     document.getElementById(id)?.scrollIntoView(),
@@ -145,6 +154,7 @@ export function SettingsPanel({
       changes={changes}
       service={service}
       open={!!edit && parts.some((p) => p.key === edit)}
+      onClose={() => leave(linked)}
       extra={extra}
       suggest={suggest}
       flag={flag}
@@ -365,14 +375,7 @@ export function SettingsPanel({
               const next = new Set(open);
               if (!next.delete(id)) next.add(id);
               setOpen(next);
-              if (id === linked && !next.has(id))
-                navigate({
-                  to: ".",
-                  search: {},
-                  hash: "",
-                  replace: true,
-                  resetScroll: false,
-                });
+              if (id === linked && !next.has(id)) leave("");
             }}
           >
             <Fragment key={`${ref.project}/${ref.environment}/${ref.service}`}>
@@ -628,6 +631,7 @@ function SettingRow({
   changes,
   service,
   open,
+  onClose,
   extra,
   suggest,
   flag,
@@ -638,7 +642,9 @@ function SettingRow({
   parts: Part[];
   changes: KeyedChange[];
   service: Service;
+  /** Linked to (?edit=port): shows its editor. `onClose` ends the link. */
   open: boolean;
+  onClose: () => void;
   extra?: ReactNode;
   suggest?: Suggestion;
   flag?: Flag;
@@ -665,11 +671,23 @@ function SettingRow({
   const [opened, setOpened] = useState(() =>
     open ? { text: start(), flag: flagStart() } : null,
   );
+  const [error, setError] = useState<Error | null>(null);
+  const edit = () => {
+    setError(null);
+    setDraft(start());
+    setFlagOn(flagStart());
+    setOpened({ text: start(), flag: flagStart() });
+  };
+  const [linked, setLinked] = useState(open);
+  if (open !== linked) {
+    setLinked(open);
+    if (open && !draft) edit();
+  }
   const close = () => {
     setDraft(null);
     setOpened(null);
+    if (open) onClose();
   };
-  const [error, setError] = useState<Error | null>(null);
   const [only, ...more] = parts;
   const visible = label.toLowerCase();
   const own = only && more.length === 0 ? settingLabel[only.key] : visible;
@@ -823,17 +841,7 @@ function SettingRow({
         </form>
       ) : (
         <span className="flex flex-col gap-1">
-          <OpenValue
-            label={`Edit ${name}`}
-            onOpen={() => {
-              setError(null);
-              const text = start();
-              const on = flagStart();
-              setFlagOn(on);
-              setDraft(text);
-              setOpened({ text, flag: on });
-            }}
-          >
+          <OpenValue label={`Edit ${name}`} onOpen={edit}>
             <span
               className={`font-mono ${saved.length > 0 ? "flex flex-wrap items-baseline gap-x-3 gap-y-1 break-all" : "block truncate"}`}
             >

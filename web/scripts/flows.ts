@@ -198,6 +198,21 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.click(button("Running"));
     await page.sees("waits for Apply");
 
+    const search: Target = { role: "combobox", name: /search/i };
+    for (const query of ["start command", "health check"]) {
+      await page.click(button(/^Search/));
+      await page.fill(search, query);
+      await page.enter();
+      await page.sees(field(new RegExp(query, "i")));
+      await until(`the ${query} can be typed at once`, () =>
+        evaluate<boolean>(
+          page.cdp,
+          `!!document.activeElement?.matches('form[aria-label^="Edit" i] input')`,
+        ),
+      );
+      await page.click(button("Cancel"));
+    }
+
     await open(page, "/acme/shop/staging/web/settings#domains");
     const add = button(/^Add domain/);
     await page.sees(add);
@@ -573,6 +588,8 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     page.cdp.on("Fetch.requestPaused", (p) => {
       held = String(p.requestId);
     });
+    // Another flow's search may have left the results in the cache.
+    await page.cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
     await page.cdp.send("Fetch.enable", {
       patterns: [{ urlPattern: "*PaletteDialog*" }],
     });
@@ -597,6 +614,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     if (!kept) throw new Error("Ctrl+Enter reaches the page, which applies");
     await page.cdp.send("Fetch.continueRequest", { requestId: held });
     await page.cdp.send("Fetch.disable");
+    await page.cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
     await page.sees({ role: "option", name: /^Domains · web production/ });
     await page.cdp.send("Input.insertText", { text: " web" });
     await page.sees({ role: "option", name: /^Domains · web production/ });
