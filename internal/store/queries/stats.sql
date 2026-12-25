@@ -56,9 +56,22 @@ DELETE FROM service_stats WHERE res = +? AND at < +?;
 SELECT at, cpu, memory, disk, load1 FROM server_stats
 WHERE res = +? AND at >= +? AND server_id = +? ORDER BY at;
 
+-- ListServiceStats is a service's points since at, oldest first. A time's
+-- rows hold every service's, so it steps from one point to the next, res
+-- seconds on, and reads only the service's own row. Where the service has
+-- none it steps to the next time any service has.
 -- name: ListServiceStats :many
-SELECT at, cpu, memory, io_read, io_write FROM service_stats
-WHERE res = +? AND at >= +? AND service_id = +? ORDER BY at;
+WITH RECURSIVE steps AS (
+  SELECT min(f.at) AS next, 0 AS at, 0 AS cpu, 0 AS memory, 0 AS io_read, 0 AS io_write FROM service_stats AS f WHERE f.res = +sqlc.arg(res) AND f.at >= +sqlc.arg(at)
+  UNION ALL
+  SELECT CASE WHEN s.at IS NULL
+      THEN (SELECT min(n.at) FROM service_stats AS n WHERE n.res = +sqlc.arg(res) AND n.at > steps.next)
+      ELSE s.at + s.res END,
+    s.at, s.cpu, s.memory, s.io_read, s.io_write
+  FROM steps LEFT JOIN service_stats AS s ON s.res = +sqlc.arg(res) AND s.at = steps.next AND s.service_id = +sqlc.arg(service_id)
+  WHERE steps.next IS NOT NULL
+)
+SELECT at, cpu, memory, io_read, io_write FROM steps WHERE at > 0 ORDER BY at;
 
 -- ListServerMemory is what each server used at every point since a time:
 -- the 10-minute ones and, for what they don't cover yet, the 1-minute ones

@@ -104,8 +104,10 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 		})
 		h.statsTick(col, at)
 	}
+	// A tick is never right on the minute; its point is, or the chart, which
+	// steps from minute to minute, would miss it.
 	for i := range 11 {
-		tick(i, base.Add(time.Duration(i)*time.Minute))
+		tick(i, base.Add(time.Duration(i)*time.Minute+7*time.Second))
 	}
 
 	points, err := h.store.ListServiceStats(h.ctx, store.ListServiceStatsParams{Res: statsMinute, At: base.Unix(), ServiceID: svc})
