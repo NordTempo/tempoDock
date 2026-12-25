@@ -819,6 +819,9 @@ func (c *Core) setMoveService(ctx context.Context, es envScope, m store.Environm
 }
 
 func (c *Core) movePrepare(ctx context.Context, parts []movePart) error {
+	if err := c.clearSource(ctx, parts); err != nil {
+		return err
+	}
 	for i := range parts {
 		if err := parts[i].named(parts, c.preparePart(ctx, parts[i])); err != nil {
 			return err
@@ -831,9 +834,6 @@ func (c *Core) preparePart(ctx context.Context, p movePart) error {
 	es, m, svcs := p.es, p.m, p.svcs
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
-		return err
-	}
-	if err := c.clearSource(ctx, p, src); err != nil {
 		return err
 	}
 	to, err := c.store.GetServer(ctx, m.ToServerID)

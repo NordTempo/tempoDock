@@ -15,6 +15,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -540,23 +541,92 @@ func (c *Core) pruneGeneratedDomains(ctx context.Context, es envScope, svc store
 // A move's fence (ADR 0063): nothing of what moves runs on its source once
 // the last copy begins.
 
-// clearSource leaves only the active releases of what p moves running on
-// its source: a release that was replaced finishes its requests first, and
+// clearSource leaves only the active releases of what parts move running on
+// their source: a release that was replaced finishes its requests first, and
 // one that failed or was stopped but still runs is stopped. It fails when
-// something keeps running, before the move stopped anything.
-func (c *Core) clearSource(ctx context.Context, p movePart, src node.Runtime) error {
-	if err := c.awaitReplaced(ctx, p.svcs); err != nil {
+// something keeps running, before the move stopped anything; what Dock
+// can't stop makes it fail before it stops leftovers either.
+func (c *Core) clearSource(ctx context.Context, parts []movePart) error {
+	src, _, err := c.moveRuntimes(parts[0].m)
+	if err != nil {
 		return err
 	}
-	if c.nothingElseRuns(ctx, p, src, true) == nil {
-		return nil
+	if err := c.awaitReplaced(ctx, servicesOf(parts)); err != nil {
+		return err
 	}
+	left := make([][]node.HostContainer, len(parts))
+	for i, p := range parts {
+		if left[i], err = c.leftOnSource(ctx, p, src, activeRuns); err != nil {
+			return p.named(parts, err)
+		}
+	}
+	ended, err := c.endedReleases(ctx, slices.Concat(left...))
+	if err != nil {
+		return err
+	}
+	for i, p := range parts {
+		unowned := slices.DeleteFunc(slices.Clone(left[i]), func(ct node.HostContainer) bool {
+			service, ok := ended[ct.Labels.Release]
+			return ok && service == ct.Labels.Service
+		})
+		if err := stillRuns(p, unowned); err != nil {
+			return p.named(parts, err)
+		}
+	}
+	for i, p := range parts {
+		if len(left[i]) == 0 {
+			continue
+		}
+		if err := c.stopLeftovers(ctx, p, src, left[i]); err != nil {
+			return p.named(parts, err)
+		}
+		if err := c.nothingElseRuns(ctx, p, src, activeRuns); err != nil {
+			return p.named(parts, err)
+		}
+	}
+	return nil
+}
+
+// endedReleases maps the releases of ctrs that stopLeftovers can stop to
+// their services, as labels name both: those that ended, and a stopped
+// service's active one.
+func (c *Core) endedReleases(ctx context.Context, ctrs []node.HostContainer) (map[string]string, error) {
+	if len(ctrs) == 0 {
+		return nil, nil
+	}
+	var ids []int64
+	for _, ct := range ctrs {
+		if id, err := strconv.ParseInt(ct.Labels.Release, 10, 64); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	rels, err := c.store.ListReleasesByIDs(ctx, uniq(ids))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, rel := range rels {
+		switch apitypes.ReleaseStatus(rel.Status) {
+		case apitypes.ReleaseActive, apitypes.ReleaseFailed, apitypes.ReleaseSuperseded:
+			out[strconv.FormatInt(rel.ID, 10)] = strconv.FormatInt(rel.ServiceID, 10)
+		}
+	}
+	return out, nil
+}
+
+// stopLeftovers stops left, what runs of p's environment on its source next
+// to the active releases of its running services.
+func (c *Core) stopLeftovers(ctx context.Context, p movePart, src node.Runtime, left []node.HostContainer) error {
 	// Archived ones too: they don't move, but may still be stopping.
 	all, err := c.store.ListServices(ctx, p.es.env.ID)
 	if err != nil {
 		return err
 	}
 	for _, svc := range all {
+		id := strconv.FormatInt(svc.ID, 10)
+		if !slices.ContainsFunc(left, func(ct node.HostContainer) bool { return ct.Labels.Service == id }) {
+			continue
+		}
 		var active int64
 		if i := slices.IndexFunc(p.svcs, func(s movingService) bool { return s.ss.svc.ID == svc.ID && s.rel != nil }); i >= 0 {
 			active = p.svcs[i].rel.ID
@@ -571,7 +641,7 @@ func (c *Core) clearSource(ctx context.Context, p movePart, src node.Runtime) er
 			}
 		}
 	}
-	return c.nothingElseRuns(ctx, p, src, true)
+	return nil
 }
 
 // awaitReplaced waits, at most moveRunsWait, until the deploys that put
@@ -579,16 +649,17 @@ func (c *Core) clearSource(ctx context.Context, p movePart, src node.Runtime) er
 func (c *Core) awaitReplaced(ctx context.Context, svcs []movingService) error {
 	timeout := time.After(moveRunsWait)
 	ids := serviceIDs(svcs)
-	for _, id := range c.deploys.going() {
-		rel, err := c.store.GetRelease(ctx, id)
-		if store.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
+	going := c.deploys.going()
+	if len(going) == 0 {
+		return nil
+	}
+	rels, err := c.store.ListReleasesByIDs(ctx, going)
+	if err != nil {
+		return err
+	}
+	for _, rel := range rels {
 		live := rel.Status == string(apitypes.ReleaseActive) || rel.Status == string(apitypes.ReleaseSuperseded)
-		run := c.deploys.get(id)
+		run := c.deploys.get(rel.ID)
 		if !live || run == nil || !slices.Contains(ids, rel.ServiceID) {
 			continue
 		}
@@ -603,30 +674,79 @@ func (c *Core) awaitReplaced(ctx context.Context, svcs []movingService) error {
 	return nil
 }
 
-// nothingElseRuns fails when a container of p's environment runs, or may
-// start again by itself, on its source. With serving, those of its
-// services' active releases may.
-func (c *Core) nothingElseRuns(ctx context.Context, p movePart, src node.Runtime, serving bool) error {
-	ctrs, err := src.List(ctx)
+// mayRun is what of a moving environment may run on its source: while it
+// serves, its active releases and commands; once no command runs, its
+// active releases; once it stopped, nothing.
+type mayRun int
+
+const (
+	nothingRuns mayRun = iota
+	activeServes
+	activeRuns
+)
+
+// nothingElseRuns fails when a container of p's environment that may not
+// run on its source does, or may start again by itself.
+func (c *Core) nothingElseRuns(ctx context.Context, p movePart, src node.Runtime, may mayRun) error {
+	left, err := c.leftOnSource(ctx, p, src, may)
 	if err != nil {
-		return c.nodeErr(p.m.FromServerID, err)
+		return err
+	}
+	return stillRuns(p, left)
+}
+
+// leftOnSource lists the containers nothingElseRuns fails for: services'
+// and, unless commands may run, those of a release's commands.
+func (c *Core) leftOnSource(ctx context.Context, p movePart, src node.Runtime, may mayRun) ([]node.HostContainer, error) {
+	ctrs, err := c.sourceContainers(ctx, p.m.FromServerID, src)
+	if err != nil {
+		return nil, c.nodeErr(p.m.FromServerID, err)
 	}
 	active := map[string]bool{}
 	for _, s := range p.svcs {
-		if serving && s.runs() {
+		if may != nothingRuns && s.runs() {
 			active[strconv.FormatInt(s.rel.ID, 10)] = true
 		}
 	}
 	want := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.es.project.ID, 10), Environment: strconv.FormatInt(p.es.env.ID, 10)}
-	var names []string
-	for _, ct := range ctrs {
-		ended := ct.State == node.StateExited || ct.State == node.StateCreated || ct.State == node.StateDead
-		if !ended && ct.Labels.Matches(want) && !active[ct.Labels.Release] {
-			names = append(names, ct.Name)
+	return slices.DeleteFunc(ctrs, func(ct node.HostContainer) bool {
+		switch node.ContainerState(ct.State) {
+		case node.StateExited, node.StateCreated, node.StateDead:
+			return true
 		}
+		if !ct.Managed || !ct.Labels.Matches(want) {
+			return true
+		}
+		if ct.Role == node.RoleJob {
+			return may == activeRuns || ct.Labels.Release == ""
+		}
+		return ct.Role != "" || active[ct.Labels.Release]
+	}), nil
+}
+
+// sourceContainers lists the containers on a server. One whose dock can't
+// list them all (AllContainersProtocol) lists only the services'.
+func (c *Core) sourceContainers(ctx context.Context, serverID int64, src node.Runtime) ([]node.HostContainer, error) {
+	if serverID == c.localID || c.nodes.State(serverID).Hello.Protocol >= remote.AllContainersProtocol {
+		return src.AllContainers(ctx)
 	}
-	if len(names) == 0 {
+	ctrs, err := src.List(ctx)
+	out := make([]node.HostContainer, len(ctrs))
+	for i, ct := range ctrs {
+		out[i] = node.HostContainer{ID: ct.ID, Name: ct.Name, State: string(ct.State), Managed: true, Labels: ct.Labels}
+	}
+	return out, err
+}
+
+// stillRuns is the error for what runs of p on its source but shouldn't,
+// nil for none.
+func stillRuns(p movePart, left []node.HostContainer) error {
+	if len(left) == 0 {
 		return nil
+	}
+	names := make([]string, len(left))
+	for i, ct := range left {
+		names[i] = ct.Name
 	}
 	list := strings.Join(names, " ")
 	return fmt.Errorf("%s still runs on the server %s moves from, and what it writes during the last copy would be lost; remove it there with `docker rm -f %s`, then move again", list, p.es, list)
@@ -654,8 +774,9 @@ var moveDrain = time.Second
 // source once the requests sent before that finished (moveDrain),
 // stateless ones first so no request is in flight when the databases
 // stop. A service that got no fresh port has its own port listened on
-// once it stopped (holdPort). It fails when anything of the environments
-// still runs there after that.
+// once it stopped (holdPort). It fails when a command's container outlived
+// it, before the hold, or anything of the environments still runs there
+// after the stop.
 func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 	src, _, err := c.moveRuntimes(parts[0].m)
 	if err != nil {
@@ -673,6 +794,12 @@ func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+
+	if err := c.atOnce(ctx, parts, "checking that no command of a moving environment runs", func(ctx context.Context, p *movePart) error {
+		return c.nothingElseRuns(ctx, *p, src, activeServes)
+	}); err != nil {
+		return err
 	}
 
 	fresh := false
@@ -698,6 +825,6 @@ func (c *Core) moveStop(ctx context.Context, parts []movePart) error {
 		return err
 	}
 	return c.atOnce(ctx, parts, "checking that a moving environment stopped", func(ctx context.Context, p *movePart) error {
-		return c.nothingElseRuns(ctx, *p, src, false)
+		return c.nothingElseRuns(ctx, *p, src, nothingRuns)
 	})
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 )
 
 // What a move finds running on its source next to the active releases ends
@@ -103,29 +105,67 @@ func TestNothingRunsOnTheSourceDuringTheLastCopy(t *testing.T) {
 	}
 }
 
-// Nothing stops for a move that can't stop everything: a container no
-// release of Dock's owns stays, and the move says how to remove it.
+// Nothing stops for a move that can't stop everything, in none of the
+// environments that move together: a container no release of Dock's owns
+// stays, and the move says how to remove it. A server whose dock lists
+// only services' containers is checked too.
 func TestMoveRefusesWhatItCantStop(t *testing.T) {
+	for _, protocol := range []int{remote.AllContainersProtocol - 1, remote.Protocol} {
+		t.Run(strconv.Itoa(protocol), func(t *testing.T) {
+			s := newSharedPool(t)
+			s.nodes.add(s.ids["homelab"], s.lab, remote.Hello{Protocol: protocol, Ingress: remote.IngressDirect})
+			eventually(t, "the deploys to finish", func() bool { return len(s.c.deploys.going()) == 0 })
+			start := func(name string, ref ServiceRef, release int64) {
+				if _, err := s.lab.Start(s.ctx, node.ContainerSpec{Name: name, Labels: s.labelsOf(ref, release)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start("replaced_web", s.web, s.wait(s.web, 1).ID)
+			start("replaced_docs", s.docs, s.wait(s.docs, 1).ID)
+			start("restored_docs", s.docs, 4711)
+			before := s.lab.Running()
+
+			s.moveTogether("cp")
+			s.ended(apitypes.MoveFailed)
+			m := s.waitMove(s.docs.Env())
+			if m.Step != apitypes.MovePrepare || m.DowntimeFrom != nil || !strings.Contains(m.Error, "`docker rm -f restored_docs`") {
+				t.Errorf("move = %+v", m)
+			}
+			if after := s.lab.Running(); !slices.Equal(before, after) {
+				t.Errorf("homelab runs %v after the move, want %v", after, before)
+			}
+		})
+	}
+}
+
+// A command's container that outlived the command (its removal failed) may
+// still write: the move fails before it holds a request.
+func TestMoveRefusesACommandThatOutlivedItsRun(t *testing.T) {
 	p, lab, db, _, data := movePool(t)
-	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	unowned, err := lab.Start(p.ctx, node.ContainerSpec{Name: "restored_db", Labels: p.c.labels(ss, 4711)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	lab.AddOtherContainers(node.HostContainer{
+		ID: "outlived", Name: "db_run7", State: "running", Managed: true, Role: node.RoleJob, Labels: p.labelsOf(db, p.wait(db, 1).ID),
+	})
 	staging := EnvRef{"shop", "staging"}
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
 		t.Fatal(err)
 	}
-	if m := p.waitMove(staging); m.Status != apitypes.MoveFailed || m.Step != apitypes.MovePrepare || m.DowntimeFrom != nil || !strings.Contains(m.Error, "docker rm -f restored_db") {
+	if m := p.waitMove(staging); m.Status != apitypes.MoveFailed || m.Step != apitypes.MoveStop || m.DowntimeFrom != nil || !strings.Contains(m.Error, "`docker rm -f db_run7`") {
 		t.Errorf("move = %+v", m)
 	}
-	assertStayed(t, p, lab, db, data)
-	if _, err := lab.Inspect(p.ctx, unowned.ID); err != nil {
-		t.Errorf("the container Dock doesn't own: %v", err)
+	if slices.ContainsFunc(lab.Ops(), func(op string) bool { return strings.HasPrefix(op, "stop ") }) {
+		t.Errorf("the move stopped something: %v", lab.Ops())
 	}
+	assertStayed(t, p, lab, db, data)
+}
+
+// labelsOf are the labels of a container of ref's release.
+func (p *pool) labelsOf(ref ServiceRef, release int64) node.Labels {
+	p.t.Helper()
+	ss, err := p.c.serviceFor(p.ctx, testSystem, ref, apitypes.ScopeRead, "testing")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return p.c.labels(ss, release)
 }
 
 // A command that looked its service up before a move ended runs where the
