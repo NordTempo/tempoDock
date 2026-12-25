@@ -54,6 +54,13 @@ test("errors fail a route, 4xx only warns, noise is dropped", () => {
   );
   assert.equal(
     classify(
+      { kind: "misfit", at: 1440, deploys: true, what: "a table is too wide" },
+      origin,
+    )?.text,
+    "layout at 1440px with Deploys open: a table is too wide",
+  );
+  assert.equal(
+    classify(
       { kind: "pending", method: "GET", url: `${origin}/api/v1/slow` },
       origin,
     )?.text,

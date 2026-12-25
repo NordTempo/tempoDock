@@ -590,18 +590,18 @@ export function AuditTable({
     );
   }
   return (
-    <Panel>
+    <Panel className="@container">
       <table>
         <thead>
           <tr>
             <th className="w-[104px]">Time</th>
             <th>
-              <span className="max-sm:hidden">Actor</span>
-              <span className="sm:hidden">Event</span>
+              <span className="@max-[860px]:hidden">Actor</span>
+              <span className="@min-[860px]:hidden">Event</span>
             </th>
-            <th className="max-sm:hidden">Action</th>
-            <th className="max-sm:hidden">Target</th>
-            <th className="max-sm:hidden">Detail</th>
+            <th className="@max-[860px]:hidden">Action</th>
+            <th className="@max-[860px]:hidden">Target</th>
+            <th className="@max-[860px]:hidden">Detail</th>
           </tr>
         </thead>
         <tbody>
@@ -638,27 +638,27 @@ export function AuditTable({
                       {clockSec(e.created_at)}
                     </button>
                   </td>
-                  <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-                    <Long className="max-w-[clamp(160px,17vw,240px)]">
+                  <td className="@max-[860px]:w-full @max-[860px]:wrap-anywhere @max-[860px]:whitespace-normal">
+                    <Long className="max-w-[clamp(160px,21cqw,240px)] @max-[860px]:w-auto @max-[860px]:max-w-none">
                       <Actor name={e.actor} kind={e.actor_kind} />
                     </Long>
-                    <span className="block sm:hidden">
+                    <span className="block @min-[860px]:hidden">
                       <ActionText action={e.action} past />{" "}
                       <span className="font-mono">{e.target}</span>
                     </span>
-                    <span className="block text-xs text-mut sm:hidden">
+                    <span className="block text-xs text-mut @min-[860px]:hidden">
                       {shortDigests(e.summary)} <AuditLogLink event={e} />
                     </span>
                   </td>
-                  <td className="max-sm:hidden">
+                  <td className="@max-[860px]:hidden">
                     <ActionText action={e.action} />
                   </td>
-                  <td className="font-mono max-sm:hidden">
-                    <Long className="max-w-[clamp(160px,26vw,380px)]">
+                  <td className="font-mono @max-[860px]:hidden">
+                    <Long className="max-w-[clamp(160px,32.3cqw,380px)]">
                       {e.target}
                     </Long>
                   </td>
-                  <td className="whitespace-normal wrap-anywhere text-mut max-sm:hidden">
+                  <td className="whitespace-normal wrap-anywhere text-mut @max-[860px]:hidden">
                     <span title={e.summary}>{shortDigests(e.summary)}</span>{" "}
                     <AuditLogLink event={e} />
                   </td>

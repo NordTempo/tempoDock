@@ -102,7 +102,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
       search: { org: slug },
       replace: true,
     });
-    // Below 1400px the details are under the table.
+    // On a narrow page the details are under the table.
     document
       .getElementById("org-details")
       ?.scrollIntoView({ block: "nearest" });
@@ -135,89 +135,93 @@ export function OrgsPage({ selected }: { selected?: string }) {
         />
       )}
       <Page>
-        <div className="grid gap-x-8 gap-y-6 min-[1400px]:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 overflow-x-auto border-t border-line">
-            <table>
-              <thead>
-                <tr>
-                  <th className="w-full">Organization</th>
-                  <th className="text-right max-sm:hidden">Services</th>
-                  <th className="text-right">CPU</th>
-                  <th className="text-right">Memory</th>
-                  <th className="text-right max-sm:hidden">Volumes</th>
-                  <th className="text-right max-sm:hidden">Bandwidth 30d</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {orgs.map((o) => {
-                  const up = growth(o);
-                  return (
-                    <tr
-                      key={o.slug}
-                      data-selected={o.slug === current?.slug}
-                      onClick={() => pick(o.slug)}
-                      className="cursor-pointer hover:bg-hover data-[selected=true]:bg-sel [&>td]:align-top"
-                    >
-                      <td className="py-2 wrap-anywhere whitespace-normal">
-                        <Link
-                          to="/console/orgs"
-                          search={{ org: o.slug }}
-                          replace
-                          className="font-semibold text-fg no-underline"
-                        >
-                          {o.slug}
-                        </Link>{" "}
-                        {o.status !== "active" && (
-                          <StateText state={statusState[o.status]} />
-                        )}
-                        <span className="block text-xs text-mut">
-                          {plural(o.members, "member")}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right tabular-nums max-sm:hidden">
-                        {o.services}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
-                        <Bar
-                          share={o.usage.cpu_percent / maxCPU}
-                          hot={up !== null && up >= FAST}
-                        />
-                        {cores(o.usage.cpu_percent)}
-                        {up !== null && up >= FAST && (
-                          <span className="ml-1 text-xs text-warn max-md:block">
-                            +{up}%
+        <div className="@container">
+          <div className="grid gap-x-8 gap-y-6 @min-[1100px]:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="@container min-w-0 overflow-x-auto border-t border-line">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="w-full">Organization</th>
+                    <th className="text-right @max-[480px]:hidden">Services</th>
+                    <th className="text-right">CPU</th>
+                    <th className="text-right">Memory</th>
+                    <th className="text-right @max-[480px]:hidden">Volumes</th>
+                    <th className="text-right @max-[480px]:hidden">
+                      Bandwidth 30d
+                    </th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {orgs.map((o) => {
+                    const up = growth(o);
+                    return (
+                      <tr
+                        key={o.slug}
+                        data-selected={o.slug === current?.slug}
+                        onClick={() => pick(o.slug)}
+                        className="cursor-pointer hover:bg-hover data-[selected=true]:bg-sel [&>td]:align-top"
+                      >
+                        <td className="py-2 wrap-anywhere whitespace-normal">
+                          <Link
+                            to="/console/orgs"
+                            search={{ org: o.slug }}
+                            replace
+                            className="font-semibold text-fg no-underline"
+                          >
+                            {o.slug}
+                          </Link>{" "}
+                          {o.status !== "active" && (
+                            <StateText state={statusState[o.status]} />
+                          )}
+                          <span className="block text-xs text-mut">
+                            {plural(o.members, "member")}
                           </span>
-                        )}
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
-                        <Bar share={o.usage.memory_bytes / maxMem} />
-                        {size(o.usage.memory_bytes)}
-                      </td>
-                      <td className="py-2 text-right tabular-nums max-sm:hidden">
-                        {o.usage.volume_read_at
-                          ? size(o.usage.volume_bytes)
-                          : "·"}
-                      </td>
-                      <td className="py-2 text-right tabular-nums max-sm:hidden">
-                        {size(o.usage.bandwidth_bytes)}
-                      </td>
-                      <td className="w-6 py-2 text-faint" aria-hidden>
-                        ›
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td className="py-2 text-right tabular-nums @max-[480px]:hidden">
+                          {o.services}
+                        </td>
+                        <td className="py-2 text-right tabular-nums">
+                          <Bar
+                            share={o.usage.cpu_percent / maxCPU}
+                            hot={up !== null && up >= FAST}
+                          />
+                          {cores(o.usage.cpu_percent)}
+                          {up !== null && up >= FAST && (
+                            <span className="ml-1 text-xs text-warn @max-[640px]:block">
+                              +{up}%
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 text-right tabular-nums">
+                          <Bar share={o.usage.memory_bytes / maxMem} />
+                          {size(o.usage.memory_bytes)}
+                        </td>
+                        <td className="py-2 text-right tabular-nums @max-[480px]:hidden">
+                          {o.usage.volume_read_at
+                            ? size(o.usage.volume_bytes)
+                            : "·"}
+                        </td>
+                        <td className="py-2 text-right tabular-nums @max-[480px]:hidden">
+                          {size(o.usage.bandwidth_bytes)}
+                        </td>
+                        <td className="w-6 py-2 text-faint" aria-hidden>
+                          ›
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {current && (
+              <Detail
+                key={current.slug}
+                org={current}
+                initial={current.slug === created ? "members" : undefined}
+              />
+            )}
           </div>
-          {current && (
-            <Detail
-              key={current.slug}
-              org={current}
-              initial={current.slug === created ? "members" : undefined}
-            />
-          )}
         </div>
       </Page>
     </>
@@ -226,7 +230,7 @@ export function OrgsPage({ selected }: { selected?: string }) {
 
 function Bar({ share, hot }: { share: number; hot?: boolean }) {
   return (
-    <span className="mr-2 inline-block h-1 w-14 max-md:hidden overflow-hidden rounded-full bg-chip align-middle">
+    <span className="mr-2 inline-block h-1 w-14 @max-[640px]:hidden overflow-hidden rounded-full bg-chip align-middle">
       <span
         className={`block h-full rounded-full ${hot ? "bg-warn" : "bg-sec"}`}
         style={{ width: `${Math.max(2, Math.min(100, 100 * share))}%` }}

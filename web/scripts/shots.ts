@@ -69,7 +69,8 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
                     console errors, exceptions, failed or 5xx requests
                     and accessibility problems, and for a page or table
                     too wide or table text squeezed (at desktop, 110%
-                    zoom and phone width); warn lines for 4xx, an
+                    zoom and phone width, and in the console
+                    beside the Deploys panel); warn lines for 4xx, an
                     outline of the main region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
@@ -218,6 +219,8 @@ const viewports = everyViewport.filter((v) =>
 const measured = (flags.only ? viewports : everyViewport).flatMap((v) =>
   v.mobile ? [v] : [v, { ...v, width: Math.round(v.width / 1.1) }],
 );
+/** The console opens its Deploys panel at any time, so its pages fit beside it too. */
+const besideDeploys = (route: string) => /^\/console(\/|$)/.test(route);
 if (viewports.length === 0) fail("--only is desktop or phone");
 
 if (!flags.check) {
@@ -347,7 +350,7 @@ async function checkRoute(page: Page, route: string) {
       page.cdp,
       '!!document.querySelector("[data-not-found]")',
     );
-    const misfit = await layout(page);
+    const misfit = await layout(page, besideDeploys(route));
     const events: PageEvent[] = [
       ...page.events,
       ...(missing ? [{ kind: "notFound" as const }] : []),
@@ -373,22 +376,35 @@ async function checkRoute(page: Page, route: string) {
 /**
  * What doesn't fit on the page now open, at each measured width. It gets
  * two frames to lay out again after a resize, and a second look before
- * something counts. Leaves the page at the last width.
+ * something counts. With `beside`, desktop widths are measured once more
+ * with the room the Deploys panel takes. Leaves the page at the last width.
  */
-async function layout(page: Page): Promise<PageEvent[]> {
+async function layout(page: Page, beside: boolean): Promise<PageEvent[]> {
   const measure = () =>
     evaluate<string[]>(
       page.cdp,
       `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(${misfits})`,
     );
   const events: PageEvent[] = [];
-  for (const v of measured) {
+  const states = measured.flatMap((v) =>
+    beside && !v.mobile
+      ? [
+          { v, deploys: false },
+          { v, deploys: true },
+        ]
+      : [{ v, deploys: false }],
+  );
+  for (const { v, deploys } of states) {
     await page.size(v);
+    await evaluate(
+      page.cdp,
+      `document.documentElement.classList.toggle("queue-open", ${deploys})`,
+    );
     await sleep(100);
     if ((await measure()).length === 0) continue;
     await sleep(500);
     for (const what of await measure())
-      events.push({ kind: "misfit", at: v.width, what });
+      events.push({ kind: "misfit", at: v.width, deploys, what });
   }
   return events;
 }

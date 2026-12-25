@@ -12,7 +12,8 @@ Each route as text: an outline of its main region, `FAIL:` lines for
 console errors, exceptions, failed or 5xx requests, accessibility
 problems (unnamed controls, names that leave out what a control shows)
 and layout problems (a page or table too wide for its place, squeezed
-table text; at desktop, 110% zoom and phone width),
+table text; at desktop, 110% zoom and phone width, and in the console
+beside the Deploys panel),
 `warn:` for 4xx, `ok:` when clean; exit 1 on any FAIL. Routes
 come from `docs/feature-map.md`; `--all` takes every page there, as
 CI's web job does, and the org's pages once more in the seed's org of

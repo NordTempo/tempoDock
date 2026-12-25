@@ -94,17 +94,17 @@ function Builders() {
             Builds run where the app runs, because there's no registry.
           </p>
         )}
-        <Panel>
+        <Panel className="@container">
           <table>
             <thead>
               <tr>
                 <th>Builder</th>
                 <th>BuildKit</th>
-                <th className="max-sm:hidden">Builds</th>
-                <th className="max-md:hidden">Parallel</th>
-                <th className="max-lg:hidden">Caps</th>
-                <th className="max-lg:hidden">Scans</th>
-                <th className="max-sm:hidden">Now</th>
+                <th className="@max-[520px]:hidden">Builds</th>
+                <th className="@max-[600px]:hidden">Parallel</th>
+                <th className="@max-[820px]:hidden">Caps</th>
+                <th className="@max-[820px]:hidden">Scans</th>
+                <th className="@max-[520px]:hidden">Now</th>
                 <th aria-hidden />
               </tr>
             </thead>
@@ -160,7 +160,7 @@ function Row({
   return (
     <Fragment>
       <tr className="row-link">
-        <td className="py-2.5 max-sm:w-full max-sm:whitespace-normal">
+        <td className="py-2.5 @max-[520px]:w-full @max-[520px]:whitespace-normal">
           <Link
             to="/console/builders/$server"
             params={{ server: b.server }}
@@ -171,28 +171,28 @@ function Row({
           {b.local && (
             <div className="text-xs text-mut">control plane, builds last</div>
           )}
-          <div className="text-xs text-mut sm:hidden">
+          <div className="text-xs text-mut @min-[520px]:hidden">
             {kindsOf(b)}, {running.length} of {b.parallel} building
           </div>
         </td>
         <td className="py-2.5">
           <StateText state={buildkitState(b, running.length)} />
         </td>
-        <td className="py-2.5 max-sm:hidden">
+        <td className="py-2.5 @max-[520px]:hidden">
           {kindsOf(b)}
           {only && <span className="text-mut"> · {only}</span>}
         </td>
-        <td className="py-2.5 max-md:hidden">
+        <td className="py-2.5 @max-[600px]:hidden">
           {running.length} of {b.parallel}
         </td>
-        <td className="py-2.5 text-mut max-lg:hidden">
+        <td className="py-2.5 text-mut @max-[820px]:hidden">
           {capsOf(b)}
           {b.pending && <div className="text-xs">newer caps when idle</div>}
         </td>
-        <td className="py-2.5 max-lg:hidden">
+        <td className="py-2.5 @max-[820px]:hidden">
           {scans.length === 2 ? "all" : scans.join("") || "none"}
         </td>
-        <td className="py-2.5 max-sm:hidden">
+        <td className="py-2.5 @max-[520px]:hidden">
           {running.length || waiting.length ? (
             <>
               {running.length > 0 && `${running.length} building`}
