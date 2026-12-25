@@ -254,7 +254,7 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await api.POST(`${base}/releases`, { params: { path }, body: {} });
     const live = async () => (await releases(path))[0];
     await until("app is live", async () => (await live())?.status === "active");
-    await open(page, "/acme/flows-address/production/app/settings");
+    await open(page, "/acme/flows-address/production/app/settings#domains");
     await page.click(button("flows-old.example.com actions"));
     await page.click(menuitem("Remove flows-old.example.com…"));
     await page.sees("which fails while no domain is left");

@@ -14,6 +14,7 @@ import { sitesQuery } from "../analytics/loaders";
 import { hourLabel } from "../backups/backups";
 import { lastGoodRun } from "../backups/points";
 import { repoText, useGitSource } from "../git/api";
+import { oldAddresses } from "../service/domainChecks";
 import { pathsTo } from "../service/paths";
 import { limitText } from "../service/Usage";
 import { uptimeChecks } from "../uptime/data";
@@ -124,7 +125,8 @@ function Domains({ serviceRef: ref }: Props) {
     ...pathsTo(services, ref.service).map((p) => p.hostname + p.path),
   ];
   const broken = domains.filter(domainNeedsAttention).length;
-  if (all.length === 0) return none("none");
+  const old = oldAddresses(services, ref.service).length;
+  if (all.length === 0 && old === 0) return none("none");
   return (
     <Parts
       of={{
@@ -133,7 +135,12 @@ function Domains({ serviceRef: ref }: Props) {
             {broken === 1 ? "1 needs a fix" : `${broken} need a fix`}
           </span>
         ),
-        names: mono(all.slice(0, 2).join(", ")),
+        old: old > 0 && (
+          <span className="text-warn">
+            {old === 1 ? "1 app has" : `${old} apps have`} an old address
+          </span>
+        ),
+        names: all.length > 0 && mono(all.slice(0, 2).join(", ")),
         more: all.length > 2 && `${all.length - 2} more`,
       }}
     />
