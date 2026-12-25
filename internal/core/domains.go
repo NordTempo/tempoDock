@@ -661,15 +661,18 @@ func (c *Core) checkDomains() {
 		byServer := map[int64][]check{}
 		for _, d := range pending {
 			seen[d.ID] = true
+			working := d.Status == string(apitypes.DomainActive)
 			b := state[d.ID]
 			if b == nil {
 				b = &backoff{delay: domainCheckMin}
+				if working {
+					b.next = time.Now().Add(domainCheckMax)
+				}
 				state[d.ID] = b
 			}
 			if v := d.VerifiedAt != nil; v != b.verified {
 				b.verified, b.delay, b.next = v, domainCheckMin, time.Time{}
 			}
-			working := d.Status == string(apitypes.DomainActive)
 			if routed[d.Hostname] && !working {
 				b.burst, b.delay, b.next = time.Now().Add(domainBurstFor), domainBurstEvery, time.Time{}
 			}
@@ -687,7 +690,7 @@ func (c *Core) checkDomains() {
 
 				working := ch.d.Status == string(apitypes.DomainActive)
 				c.safely("checking a domain", func() {
-					if !working || c.opened(ctx, ch.d) {
+					if !working || c.changedAtHome(ctx, ch.d) {
 						c.checkDomain(ctx, ch.d, &ch.b.dnsOK)
 					}
 				})
@@ -758,16 +761,16 @@ func (c *Core) holdDomainCheck(ctx context.Context, id int64) (release func(), o
 	}
 }
 
-// opened reports whether a domain that worked on its server's network
-// only now reaches it from everywhere. Anything else, a failed lookup
-// too, leaves a working domain as it is.
-func (c *Core) opened(ctx context.Context, d store.Domain) bool {
+// changedAtHome reports whether a domain that worked on its server's
+// network only now reaches it from everywhere, or lost the certificate it
+// had. Anything else, a failed lookup too, leaves it as it is.
+func (c *Core) changedAtHome(ctx context.Context, d store.Domain) bool {
 	ss, err := c.scopeOf(ctx, d.ServiceID)
 	if err != nil {
 		return false
 	}
 	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), "")
-	return err == nil && check.DNSOK && !check.Private
+	return err == nil && check.DNSOK && (!check.Private || !check.CertificateOK)
 }
 
 type domainCheck struct {

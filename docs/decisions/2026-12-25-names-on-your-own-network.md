@@ -30,6 +30,6 @@ named what was missing.
   address is said to have none while the old one lasts. Dock can't look
   without a handshake that would ask for another.
 - An active private domain is checked every five minutes, and only a check
-  that finds it open to everyone changes it.
+  that finds it open to everyone or without its certificate changes it.
 - A domain that was active before the update says it is private after its
   next check (`dock domain check`).

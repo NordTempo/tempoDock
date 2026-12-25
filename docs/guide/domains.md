@@ -120,7 +120,7 @@ For everyone, point it at 203.0.113.10 instead.
   or that of a proxy like Cloudflare), and only your network's DNS says the
   private one, the domain is public, and gets its certificate as any other.
 - **Dock looks again every few minutes**, also once it works, so a record
-  that opens it to everyone is noticed.
+  that opens it to everyone, or a certificate that ended, is noticed.
 
 The API says `private`, and `local_ip` for a name at another machine.
 

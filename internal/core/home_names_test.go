@@ -56,7 +56,7 @@ func TestPrivateDomain(t *testing.T) {
 	}
 
 	// In the background a failed lookup leaves it working, and a new
-	// record that opens it to everyone is noticed.
+	// record that opens it to everyone or a lost certificate is noticed.
 	row, err := h.c.store.GetDomainByHostname(h.ctx, host)
 	if err != nil {
 		t.Fatal(err)
@@ -64,14 +64,16 @@ func TestPrivateDomain(t *testing.T) {
 	if rows, err := h.c.store.ListPendingDomains(h.ctx); err != nil || len(rows) != 1 || rows[0].ID != row.ID {
 		t.Fatalf("keeps checking %+v, %v", rows, err)
 	}
+	bare := home
+	bare.CertificateOK = false
 	open := node.DomainCheck{ResolvedIPs: []string{"203.0.113.10"}, DNSOK: true, CertificateOK: true}
 	for _, tc := range []struct {
-		check  node.DomainCheck
-		opened bool
-	}{{home, false}, {node.DomainCheck{Error: "no such name"}, false}, {open, true}} {
+		check   node.DomainCheck
+		changed bool
+	}{{home, false}, {node.DomainCheck{Error: "no such name"}, false}, {bare, true}, {open, true}} {
 		answer = tc.check
-		if got := h.c.opened(h.ctx, row); got != tc.opened {
-			t.Errorf("opened after %+v = %v", tc.check, got)
+		if got := h.c.changedAtHome(h.ctx, row); got != tc.changed {
+			t.Errorf("changed after %+v = %v", tc.check, got)
 		}
 	}
 	if d = check(open); d.Private || d.Status != apitypes.DomainActive {
