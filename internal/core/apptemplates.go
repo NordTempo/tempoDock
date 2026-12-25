@@ -140,7 +140,8 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	var es envScope
 	var envs []newEnv // of the project to create; none for one that exists
 	var err error
-	if req.NewProject != nil {
+	switch {
+	case req.NewProject != nil:
 		names := req.NewProject.Environments
 		if !slices.Contains(names, ref.Environment) {
 			names = append([]string{ref.Environment}, names...)
@@ -150,14 +151,13 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		}
 		i := slices.Index(names, ref.Environment)
 		es = envScope{store.Project{OrgID: a.OrgID, Name: ref.Project}, store.Environment{Name: ref.Environment, Kind: string(envs[i].kind)}}
-	} else {
-		need := apitypes.ScopeDeploy
-		if req.Plan {
-			need = apitypes.ScopeRead
-		}
-		if es, err = c.envFor(ctx, a, ref, need, action); err != nil {
-			return out, err
-		}
+	case req.Plan:
+		es, err = c.envFor(ctx, a, ref, apitypes.ScopeRead, action)
+	default:
+		es, err = c.envFor(ctx, a, ref, apitypes.ScopeDeploy, action)
+	}
+	if err != nil {
+		return out, err
 	}
 	if err := notArchived(es.project); err != nil {
 		return out, err
