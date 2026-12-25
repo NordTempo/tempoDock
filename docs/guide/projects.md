@@ -55,7 +55,7 @@ online. It can't be undone.
 
 ## Rename a service
 
-On the service's page, open `···` and choose **Rename…**, or run:
+On the service's page, open `···` and choose **Rename or move…**, or run:
 
 ```sh
 dock service rename db orders-db -p club -e production --dry-run
@@ -93,6 +93,9 @@ services are named after those it copies, and can't be.
 
 ## Move services to another project
 
+On the project's page, open the environment's `···` and choose **Move
+services…**, or run:
+
 ```sh
 dock service move web db mailer -p tickets -e production --to club/production --dry-run
 dock service move web db mailer -p tickets -e production --to club/production \
@@ -101,8 +104,8 @@ dock service move web db mailer -p tickets -e production --to club/production \
 
 This needs an admin of the project they leave who can deploy in the one they
 go to. Both environments have to be in one organization, on one server and of
-one kind: production moves to production. `--dry-run` says what the move does
-first.
+one kind: production moves to production. The dialog and `--dry-run` say what
+the move does first.
 
 A service with a volume, like a database, stops for a few seconds, and the
 services that use it wait along: their requests are held, not refused. The
@@ -110,8 +113,8 @@ others don't stop. If one doesn't start in the new project, all of them are
 back as they were.
 
 Dock removes the old containers last. If it can't, the services already run in
-the new project, but deploys in both environments wait. `dock service move --status`
-says why, and Dock tries again until it can.
+the new project, but deploys in both environments wait. The project's page and
+`dock service move --status` say why, and Dock tries again until it can.
 
 | Moves along | Stays |
 |---|---|

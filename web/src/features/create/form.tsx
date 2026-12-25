@@ -256,6 +256,7 @@ export function Footer({
   error,
   cli,
   alt,
+  caution,
   className = "mt-4",
   onClose,
 }: {
@@ -273,6 +274,8 @@ export function Footer({
   cli: readonly string[];
   /** A second way to submit, before the named one ("Create, don't deploy"). */
   alt?: ReactNode;
+  /** Something breaks: the submit button isn't the bright one. */
+  caution?: boolean;
   /** The space above it, as DialogFoot's. */
   className?: string;
   onClose: () => void;
@@ -294,7 +297,7 @@ export function Footer({
         {alt}
         <button
           type="submit"
-          className="btn pri"
+          className={`btn ${caution ? "" : "pri"}`}
           disabled={pending || disabled}
         >
           {submit} <kbd>↵</kbd>

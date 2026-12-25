@@ -50,11 +50,14 @@ const nameLook =
 export function ServiceRow({
   service: line,
   links,
+  fact: moving,
   roomy,
   watch,
 }: {
   service: ServiceLine;
   links: readonly ServiceLink[];
+  /** What to say in place of factOf, like how far it is in a move. */
+  fact?: string;
   roomy: boolean;
   watch: boolean;
 }) {
@@ -63,7 +66,7 @@ export function ServiceRow({
   const ref = serviceRef(view.service);
   const uses = links.filter((l) => l.from === ref.service);
   const at = deployedAt(view);
-  const fact = factOf(line);
+  const fact = moving || factOf(line);
   const live = view.domains.some(
     (d) => d.hostname === fact && d.status === "active",
   );
@@ -112,7 +115,7 @@ export function ServiceRow({
         ) : (
           fact
         )}
-        {watch && (
+        {watch && !moving && (
           <>
             {" "}
             <kbd title="Watch the deploy">W</kbd>

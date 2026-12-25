@@ -15,6 +15,17 @@ export type CreateRequest =
   /** A project to a shared database: one of the two is known. */
   | { kind: "connect"; database: string; environment: string }
   | { kind: "connect"; to: EnvRef }
+  /** Services to another project, all of them without `services`. */
+  | {
+      kind: "move";
+      env: EnvRef;
+      services?: readonly string[];
+      to?: string;
+      /** The environment in `to`, picked at first. */
+      environment?: string;
+      /** What they are called there, by the names they have now. */
+      names?: Readonly<Record<string, string>>;
+    }
   | {
       kind: "service";
       env: EnvRef;

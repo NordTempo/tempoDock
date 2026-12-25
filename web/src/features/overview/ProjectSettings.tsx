@@ -111,16 +111,17 @@ export function Export({
   );
 }
 
-/** The confirmation that archives the whole project; home once it's done. */
-function ArchiveConfirm({
+/** The confirmation that archives the whole project. */
+export function ArchiveConfirm({
   project,
+  onArchived,
   onClose,
 }: {
   project: string;
+  onArchived: () => void;
   onClose: () => void;
 }) {
   const archive = useArchiveProject();
-  const navigate = useNavigate();
   return (
     <Confirm
       danger
@@ -128,9 +129,7 @@ function ArchiveConfirm({
       cli={`dock project archive ${project}`}
       pending={archive.isPending}
       error={archive.error}
-      onConfirm={() =>
-        archive.mutate(project, { onSuccess: () => navigate({ to: "/" }) })
-      }
+      onConfirm={() => archive.mutate(project, { onSuccess: onArchived })}
       onCancel={() => {
         archive.reset();
         onClose();
@@ -145,6 +144,7 @@ function ArchiveConfirm({
 /** Admin only, behind a confirm: archive the whole project. */
 export function ArchiveProject({ project }: { project: string }) {
   const isAdmin = useIsAdmin();
+  const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   if (!isAdmin) {
     return <p className="text-mut">Only an admin can archive {project}.</p>;
@@ -160,6 +160,7 @@ export function ArchiveProject({ project }: { project: string }) {
       {confirming && (
         <ArchiveConfirm
           project={project}
+          onArchived={() => navigate({ to: "/" })}
           onClose={() => setConfirming(false)}
         />
       )}
