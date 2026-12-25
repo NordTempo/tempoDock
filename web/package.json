@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.d.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm typecheck && pnpm lint && pnpm check:unit && pnpm check:api && pnpm check:recorder && pnpm check:featuremap",
@@ -58,6 +58,7 @@
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3",
+    "typescript-native": "npm:typescript@7.1.2",
     "vite": "8.3.7"
   }
 }

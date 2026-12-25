@@ -4,10 +4,16 @@
 // and 3.6 s under -race (modernc's SQLite is Go, so the race detector
 // instruments all of it), which made it most of the race jobs' time; a
 // copy takes about a millisecond. Only tests import it.
+//
+// A test binary that links this package opens every SQLite database with
+// synchronous=OFF: SQLite then never waits for the disk (fsync), which
+// only matters when the machine loses power, not to a test. Under -bench
+// databases open as the daemon opens them, so benchmarks measure the disk.
 package storetest
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,8 +21,20 @@ import (
 	"testing"
 	"time"
 
+	"modernc.org/sqlite"
+
 	"github.com/NordTempo/tempoDock/internal/store"
 )
+
+func init() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		if bench := flag.Lookup("test.bench"); bench != nil && bench.Value.String() != "" {
+			return nil
+		}
+		_, err := conn.ExecContext(context.Background(), "PRAGMA synchronous = OFF", nil)
+		return err
+	})
+}
 
 // Open opens the database at path (which must not exist yet) with every
 // migration applied, the test org (ID 1, slug "test", with environments

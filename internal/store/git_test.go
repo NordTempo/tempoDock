@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,10 +8,7 @@ import (
 
 // Every push-to-deploy query reads through an index.
 func TestGitQueryPlans(t *testing.T) {
-	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "g.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openMigrated(t, filepath.Join(t.TempDir(), "g.db"))
 	t.Cleanup(func() { _ = s.Close() })
 	now := time.Now()
 	checkPlans(t, s, []planCase{
@@ -39,10 +35,7 @@ func TestGitQueryPlans(t *testing.T) {
 
 // Every GitHub App query reads through an index.
 func TestGitHubQueryPlans(t *testing.T) {
-	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "g.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openMigrated(t, filepath.Join(t.TempDir(), "g.db"))
 	t.Cleanup(func() { _ = s.Close() })
 	checkPlans(t, s, []planCase{
 		{"GetGitHubApp", getGitHubApp, []any{1}},

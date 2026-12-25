@@ -96,7 +96,7 @@ test:
 ## jobs); core takes about 5 minutes under -race on a busy runner, so the
 ## timeout is past go test's 10 minute default. SHARD=i/n runs one of n
 ## shards of the tests, split by name (scripts/race-shard.sh), as CI does
-## with n=2
+## with n=4
 RACE_PKGS := ./internal/core/... ./internal/api/... ./internal/mcp/...
 test-race:
 ifdef SHARD
@@ -114,9 +114,10 @@ PROPERTY_RUNS ?= 50
 test-property:
 	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),-race) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
 
-## test-integration: tests against a real Docker Engine (and Caddy, BuildKit)
+## test-integration: tests against a real Docker Engine (and Caddy,
+## BuildKit), only those: make test runs the unit tests
 test-integration: probe
-	go test -tags integration -count=1 -timeout 15m ./...
+	scripts/integration-tests.sh
 
 ## check: is my change good? Formats, regenerates, lints and tests what
 ## the change touches against origin/main, printing ok/FAIL per step
