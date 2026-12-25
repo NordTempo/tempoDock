@@ -29,7 +29,7 @@ import {
 } from "../features/servers/inventory";
 import { LinkSection } from "../features/servers/LinkSection";
 import { MemoryBreakdown } from "../features/servers/MemoryBreakdown";
-import { RunsHere } from "../features/servers/RunsHere";
+import { NoneYet } from "../features/servers/RunsHere";
 import { environmentLabel, runsOnServer } from "../features/servers/runs";
 import {
   ServerActions,
@@ -673,7 +673,8 @@ const peak = (points: Point[]) => Math.max(1, ...points.map((p) => p.v)) * 1.2;
 /** What organizations run here, and what is still here of theirs. */
 function ServerEnvironments({ server }: { server: Server }) {
   const environments = server.org_environments ?? [];
-  if (environments.length === 0) return <RunsHere server={server} />;
+  if (environments.length === 0)
+    return server.id === 0 ? null : <NoneYet server={server} />;
   return (
     <Panel>
       <table>
