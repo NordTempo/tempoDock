@@ -13841,7 +13841,7 @@
             "type": "boolean"
           },
           "generates_domains": {
-            "description": "Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now",
+            "description": "Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now; unset while no server takes it",
             "type": "boolean"
           },
           "kind": {
@@ -13875,8 +13875,7 @@
           "name",
           "kind",
           "any_server",
-          "projects",
-          "generates_domains"
+          "projects"
         ],
         "type": "object"
       },
@@ -56968,7 +56967,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/app-templates/{template}": {
       "post": {
-        "description": "Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-\u003cpart\u003e. Other staged changes in the environment stay staged. With `plan`, only says what it would create. Scope: deploy, or read with `plan`.",
+        "description": "Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-\u003cpart\u003e. Other staged changes in the environment stay staged. With `plan`, only says what it would create. With `new_project`, creates the project too, or neither. Scope: deploy, or read with `plan`; with `new_project`, what creating a project needs.",
         "operationId": "use-app-template",
         "parameters": [
           {

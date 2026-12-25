@@ -508,7 +508,7 @@ func TestNoGeneratedDomainSaidBefore(t *testing.T) {
 		if e.Servers != nil {
 			t.Fatalf("a member sees servers: %+v", e)
 		}
-		said[e.Name] = e.GeneratesDomains
+		said[e.Name] = e.GeneratesDomains != nil && *e.GeneratesDomains
 	}
 	if !said["production"] || said["staging"] {
 		t.Fatalf("generates domains = %v; want production only", said)
@@ -530,6 +530,17 @@ func TestNoGeneratedDomainSaidBefore(t *testing.T) {
 	for _, e := range made {
 		if e.GeneratesDomains != said[e.Name] || e.Server != "" {
 			t.Errorf("%s = %+v; want generates domains %v and no server", e.Name, e, said[e.Name])
+		}
+	}
+
+	// While no server takes it, its base domain isn't what is missing.
+	p.setOffline("homelab", true)
+	if envs, err = p.c.ListOrgEnvironments(p.ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range envs {
+		if e.Name == "staging" && e.GeneratesDomains != nil {
+			t.Errorf("staging, offline: generates domains = %v; want unset", *e.GeneratesDomains)
 		}
 	}
 }

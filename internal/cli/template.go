@@ -319,6 +319,12 @@ edit and apply with ` + "`dock apply`" + `.`,
 			if !g.io.JSON {
 				printPlan(g, res.Plan)
 			}
+			if !detach && newProject {
+				if w, err = g.watch(cmd.Context(), s, t); err != nil {
+					return err
+				}
+				defer w.close()
+			}
 			if w != nil && len(res.Releases) > 0 {
 				rels, err := w.follow(cmd.Context(), res.Releases)
 				if err != nil {

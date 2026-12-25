@@ -211,7 +211,7 @@ export function FromTemplate({
     return v.required(!val && !i.optional, `Enter ${i.label.toLowerCase()}.`);
   };
   const need = [
-    missing ?? false,
+    (creating.isPending ? false : missing) ?? false,
     ...(t?.inputs ?? [])
       .filter((i) => !i.optional && !value(i.key, i.default).trim())
       .map((i) => i.label.toLowerCase()),

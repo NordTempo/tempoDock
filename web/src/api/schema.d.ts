@@ -3921,7 +3921,7 @@ export interface paths {
         put?: never;
         /**
          * Use an app template
-         * @description Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-<part>. Other staged changes in the environment stay staged. With `plan`, only says what it would create. Scope: deploy, or read with `plan`.
+         * @description Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-<part>. Other staged changes in the environment stay staged. With `plan`, only says what it would create. With `new_project`, creates the project too, or neither. Scope: deploy, or read with `plan`; with `new_project`, what creating a project needs.
          */
         post: operations["use-app-template"];
         delete?: never;
@@ -12433,8 +12433,8 @@ export interface components {
         OrgEnvironment: {
             /** @description It runs on any server the organization may use */
             any_server: boolean;
-            /** @description Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now */
-            generates_domains: boolean;
+            /** @description Whether Dock can generate hostnames for a new project's environment of this name, on the server it would go to now; unset while no server takes it */
+            generates_domains?: boolean;
             /**
              * @description The kind a new one gets
              * @enum {string}

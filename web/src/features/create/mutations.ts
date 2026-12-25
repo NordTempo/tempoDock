@@ -22,10 +22,14 @@ export function useCreateOrg() {
 /**
  * Puts a project just created in the project list, once its overview is
  * loaded, so the sidebar tree and the page it navigates to don't wait on
- * it. For a mutationFn, with newProjectTouches as what it touches.
+ * it. For a mutationFn, with newProjectTouches as what it touches: they
+ * list the project if its overview can't be loaded now.
  */
 export async function listNewProject(queryClient: QueryClient, name: string) {
-  const { project } = await queryClient.fetchQuery(queries.overview(name));
+  const overview = queries.overview(name);
+  await queryClient.prefetchQuery(overview);
+  const project = queryClient.getQueryData(overview.queryKey)?.project;
+  if (!project) return;
   queryClient.setQueryData<Project[]>(
     keys.projects,
     (old) => old && [...old.filter((p) => p.id !== project.id), project],

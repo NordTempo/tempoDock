@@ -34,7 +34,7 @@ func registerAppTemplates(s *Server, a huma.API) {
 		OperationID: "use-app-template", Method: http.MethodPost, Path: envPathT + "/app-templates/{template}",
 		Summary: "Use an app template", Tags: tags,
 		Description: "Creates the template's services in the environment and deploys them: the main one named `name` (default the template's name), the others NAME-<part>. " +
-			"Other staged changes in the environment stay staged. With `plan`, only says what it would create. Scope: deploy, or read with `plan`.",
+			"Other staged changes in the environment stay staged. With `plan`, only says what it would create. With `new_project`, creates the project too, or neither. Scope: deploy, or read with `plan`; with `new_project`, what creating a project needs.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath
 		Template string `path:"template" doc:"Template name"`

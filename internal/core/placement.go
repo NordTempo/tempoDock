@@ -3,7 +3,6 @@ package core
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -321,14 +320,20 @@ func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.P
 		}
 		return kept.ServerID, nil
 	}
-	l, ok := pickNear(envs, e.kind, withRoom(open, 0))
-	if !ok {
-		l, ok = pickServer(open)
-	}
+	l, ok := pickNew(envs, e.kind, open)
 	if !ok {
 		return 0, noServerError(on, open)
 	}
 	return l.server.ID, nil
+}
+
+// pickNew picks the server of open that a new environment goes to in a
+// project that has envs: with room if one has it.
+func pickNew(envs []store.Environment, kind apitypes.EnvironmentKind, open []serverLoad) (serverLoad, bool) {
+	if l, ok := pickNear(envs, kind, withRoom(open, 0)); ok {
+		return l, true
+	}
+	return pickServer(open)
 }
 
 // definedEnvironment returns the org's environment of that name, refusing
@@ -494,42 +499,41 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 	for i, r := range rows {
 		out[i] = apitypes.OrgEnvironment{Name: r.Name, Kind: kindIn(used, r.Name), AnyServer: r.AnyServer, Projects: len(projects[r.Name])}
 	}
-	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
 	loads, err := c.orgServerLoads(ctx, c.store.Queries, a.OrgID)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		if out[i].GeneratesDomains, err = c.newGeneratesDomains(ctx, a.OrgID, out[i], loads); err != nil {
-			return nil, err
-		}
+	if err := c.setGeneratesDomains(ctx, rows, out, loads); err != nil {
+		return nil, err
 	}
+	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
 	if a.mayListOrgServers() != nil {
 		return out, nil
 	}
 	return out, c.addEnvironmentServers(ctx, a.OrgID, out, loads)
 }
 
-// newGeneratesDomains reports whether a new project's environment e would
-// get generated hostnames: it asks placeEnvironment where e would go now,
-// unless every one of loads, the org's servers, gives the same answer.
-func (c *Core) newGeneratesDomains(ctx context.Context, orgID int64, e apitypes.OrgEnvironment, loads []serverLoad) (bool, error) {
+// setGeneratesDomains says of each of envs, the org's environments of
+// rows, whether a new project's would get generated hostnames: by the
+// server pickNew gives it, and unset while none takes it. It weighs loads
+// only when the servers' answers differ.
+func (c *Core) setGeneratesDomains(ctx context.Context, rows []store.OrgEnvironment, envs []apitypes.OrgEnvironment, loads []serverLoad) error {
 	generates := func(l serverLoad) bool { return c.ingressOf(l.server).baseDomain != "" }
-	if !slices.ContainsFunc(loads, generates) {
-		return false, nil
+	if slices.ContainsFunc(loads, generates) && slices.ContainsFunc(loads, func(l serverLoad) bool { return !generates(l) }) {
+		if _, err := weighServers(ctx, c.store.Queries, loads, int64(c.cfg.Defaults.MemoryMB)); err != nil {
+			return err
+		}
 	}
-	if !slices.ContainsFunc(loads, func(l serverLoad) bool { return !generates(l) }) {
-		return true, nil
+	for i, r := range rows {
+		on, err := runsOnServers(ctx, c.store.Queries, r)
+		if err != nil {
+			return err
+		}
+		if l, ok := pickNew(nil, envs[i].Kind, on.among(loads)); ok {
+			envs[i].GeneratesDomains = new(generates(l))
+		}
 	}
-	id, err := c.placeEnvironment(ctx, c.store.Queries, store.Project{OrgID: orgID}, newEnv{name: e.Name, kind: e.Kind, preview: e.Name == previewsName})
-	if _, refused := errors.AsType[*Error](err); refused {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	srv, err := c.store.GetServer(ctx, id)
-	return c.ingressOf(srv).baseDomain != "", err
+	return nil
 }
 
 func (a Actor) mayListOrgServers() error {

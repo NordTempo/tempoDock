@@ -29,9 +29,9 @@ const starts = [
 
 /**
  * New project, in its own dialog: `dock project create` with a name and
- * the organization's environments it starts with; the same and then
- * `dock template use` in the first of them, or `dock import compose` from
- * a docker-compose.yml into it. Opens the new project (a template: its
+ * the organization's environments it starts with, `dock template use
+ * --new-project` in the first of them, or `dock import compose` from a
+ * docker-compose.yml into it. Opens the new project (a template: its
  * main service).
  */
 export function NewProject({ onClose }: { onClose: () => void }) {
@@ -53,37 +53,42 @@ export function NewProject({ onClose }: { onClose: () => void }) {
   const generates =
     useOrgEnvironments().find((e) => e.name === target)?.generates_domains ??
     true;
-  const fields = (creating: boolean) => (
-    <Fields>
-      <Field label="Name" error={creating ? undefined : nameError}>
-        <input
-          ref={autofocus}
-          value={name}
+  const fields = (creating: boolean) => {
+    const error = creating ? undefined : nameError;
+    return (
+      <Fields>
+        <Field label="Name" error={error}>
+          <input
+            ref={autofocus}
+            value={name}
+            disabled={creating || !!create.data}
+            onChange={(e) => setName(toName(e.target.value))}
+            placeholder="my-app"
+            spellCheck={false}
+            autoComplete="off"
+            aria-invalid={!!error}
+            className={`${input} ${invalid(error)}`}
+          />
+        </Field>
+        <EnvironmentTicks
+          value={envs}
           disabled={creating || !!create.data}
-          onChange={(e) => setName(toName(e.target.value))}
-          placeholder="my-app"
-          spellCheck={false}
-          autoComplete="off"
-          aria-invalid={!!nameError}
-          className={`${input} ${invalid(nameError)}`}
+          onChange={setEnvs}
         />
-      </Field>
-      <EnvironmentTicks
-        value={envs}
-        disabled={creating || !!create.data}
-        onChange={setEnvs}
-      />
-      <Group label="Start">
-        <Choice
-          label="Start"
-          name="project-start"
-          value={start}
-          options={starts}
-          onChange={setStart}
-        />
-      </Group>
-    </Fields>
-  );
+        <fieldset disabled={creating} className="contents">
+          <Group label="Start">
+            <Choice
+              label="Start"
+              name="project-start"
+              value={start}
+              options={starts}
+              onChange={setStart}
+            />
+          </Group>
+        </fieldset>
+      </Fields>
+    );
+  };
   if (start === "template") {
     return (
       <Dialog
