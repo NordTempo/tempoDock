@@ -335,22 +335,26 @@ $keys" || return 1
 	$ok
 }
 
-# last_results prints the previous run's results.tsv, if there was one.
-last_results() { ls -d "$HOME_DIR"/20*/results.tsv 2>/dev/null | grep -vF "$RUN_DIR/" | tail -1; }
-
 # templates_tonight prints the templates to deploy: the databases, those
-# changed in the last two days, those that failed the previous run, and a
-# seventh of the rest, so each one runs at least once a week.
+# changed in the last two days, those whose last run failed, and the
+# seventh that passed longest ago, so seven nights cover them all.
 templates_tonight() {
-	local all last
-	all=$(dk template list --json) && [[ -n $all ]] || return 1
-	last=$(last_results)
+	local all names runs
+	all=$(dk template list --json) && names=$(jq -er '.[].name' <<<"$all") || return 1
+	mapfile -t runs < <(ls -tr "$HOME_DIR"/20*/results.tsv 2>/dev/null | grep -vF "$RUN_DIR/")
 	{
 		jq -r '.[] | select(.category == "databases") | .name' <<<"$all"
-		jq -r '.[].name' <<<"$all" | sort | awk -v night="$(($(date +%s) / 86400 % 7))" 'NR % 7 == night'
 		git log --since='2 days ago' --name-only --format= -- internal/apptemplates/catalog | sed -n 's|.*/\(.*\)\.toml$|\1|p'
-		[[ -z $last ]] || awk -F'\t' '$1 ~ /^templates\// && $2 ~ /^(fail|timeout)$/ {sub(/^templates\//, "", $1); print $1}' "$last"
-	} | sort -u | grep -Fxf <(jq -r '.[].name' <<<"$all")
+		# "failed" or the number of the run it last passed in, and its name.
+		awk -F'\t' '
+			FNR == 1 {run++}
+			FILENAME == "-" {print (failed[$1] ? "failed" : passed[$1] + 0) "\t" $1; next}
+			!sub(/^templates\//, "", $1) {next}
+			$2 == "pass" {passed[$1] = run; failed[$1] = 0}
+			$2 == "fail" || $2 == "timeout" {failed[$1] = 1}
+		' "${runs[@]}" - <<<"$names" | sort -n | awk -F'\t' -v seventh="$((($(wc -l <<<"$names") + 6) / 7))" '
+			$1 == "failed" || n++ < seventh {print $2}'
+	} | sort -u | grep -Fxf <(echo "$names")
 }
 
 # scenarios runs SUITE (or the ones given), each in its own process and
@@ -468,7 +472,8 @@ outer() {
 	took="$(((SECONDS - t0) / 60))m"
 
 	if [[ -z $failed && $rc == 0 ]]; then
-		history "pass ${ONLY[*]:+(${ONLY[*]}) }${commit:0:9} over $from: $total steps and scenarios in $took"
+		[[ -z ${ONLY[*]} ]] && ! $HERE && $REPORT || partial="(${ONLY[*]:-by hand}) "
+		history "pass ${partial:-}${commit:0:9} over $from: $total steps and scenarios in $took"
 		say "passed"
 		$REPORT && "$CODE/e2e/nightly-report.sh" pass "$RUN_DIR"
 		exit 0
