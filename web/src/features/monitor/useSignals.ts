@@ -128,15 +128,17 @@ export function timeSignal(
 
 /**
  * A service's signals over a range that ends now, on one time axis: for
- * one with a domain what its requests did (how many, how many failed,
- * how long they took) and CPU, for any other CPU and memory; with when
- * each release went live. Live once its numbers are here; `error` says why
- * they aren't, and `retry` asks again. Not `enabled`, it asks for nothing.
+ * one with a domain its requests, how many failed and CPU, with how long
+ * they took (`extra` "time") or its memory ("memory"); for any other CPU
+ * and memory; with when each release went live. Live once its numbers are
+ * here; `error` says why they aren't, and `retry` asks again. Not
+ * `enabled`, it asks for nothing.
  */
 export function useSignals(
   ref: ServiceRef,
   range: MonitorRange,
   enabled: boolean,
+  extra: "time" | "memory",
 ): { signals?: Signals; error: Error | null; retry: () => void } {
   const { service, domains } = useService(ref);
   const releases = useReleaseHistory(ref);
@@ -190,30 +192,24 @@ export function useSignals(
         return v === undefined ? undefined : { value: pct(v), of: cores };
       },
     };
-    if (!requests || !recent) {
-      const memory = series((p) => p.memory_bytes);
-      const values = parts.map((s) => mean(memory, s));
-      const top = Math.max(MiB, highest(values) * 1.1);
-      return {
-        ...base,
-        signals: [
-          cpuSignal,
-          {
-            key: "memory" as const,
-            label: "Memory",
-            values,
-            top,
-            topText: size(top),
-            over: (s: Span) => {
-              const v = mean(memory, s);
-              return v === undefined
-                ? undefined
-                : { value: size(v), of: limit ? `of ${size(limit)}` : "" };
-            },
-          },
-        ],
-      };
-    }
+    const memory = series((p) => p.memory_bytes);
+    const memoryValues = parts.map((s) => mean(memory, s));
+    const memoryTop = Math.max(MiB, highest(memoryValues) * 1.1);
+    const memorySignal: Signal = {
+      key: "memory",
+      label: "Memory",
+      values: memoryValues,
+      top: memoryTop,
+      topText: size(memoryTop),
+      over: (s) => {
+        const v = mean(memory, s);
+        return v === undefined
+          ? undefined
+          : { value: size(v), of: limit ? `of ${size(limit)}` : "" };
+      },
+    };
+    if (!requests || !recent)
+      return { ...base, signals: [cpuSignal, memorySignal] };
 
     const { points, latency_bounds_ms } = requests;
     const bounds = latency_bounds_ms ?? [];
@@ -243,8 +239,9 @@ export function useSignals(
                 };
           },
         },
-        timeSignal(parts, over, bounds),
-        cpuSignal,
+        ...(extra === "time"
+          ? [timeSignal(parts, over, bounds), cpuSignal]
+          : [cpuSignal, memorySignal]),
       ],
     };
   }, [
@@ -259,6 +256,7 @@ export function useSignals(
     share,
     limit,
     cores,
+    extra,
   ]);
   const failed = [traffic, lastDay, stats].filter((q) => q.error && !q.data);
   return {
