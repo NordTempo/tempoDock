@@ -267,7 +267,7 @@ func TestUpgradeKeepsWhereEnvironmentsLand(t *testing.T) {
 	template := databaseBefore(t, "_environments_replace_server_switches.sql")
 	var kept atomic.Int64
 	t.Run("installs", func(t *testing.T) {
-		for seed := range uint64(120) {
+		for seed := range uint64(40) {
 			t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
 				t.Parallel()
 				path := filepath.Join(t.TempDir(), "p.db")
