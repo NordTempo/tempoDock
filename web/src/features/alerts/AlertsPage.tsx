@@ -270,9 +270,9 @@ function Channels() {
         Channels
       </SectionHead>
       {channels.length > 0 ? (
-        <Panel>
+        <Panel className="@container">
           <table>
-            <thead className="max-sm:hidden">
+            <thead className="@max-[560px]:hidden">
               <tr>
                 <th>Channel</th>
                 <th>Sends</th>
@@ -313,7 +313,7 @@ function ChannelRow({ channel: ch }: { channel: AlertChannel }) {
   const [confirming, setConfirming] = useState(false);
   const result = test.data;
   return (
-    <tr className="max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:border-b max-sm:border-line max-sm:py-2.5 max-sm:*:border-0 max-sm:*:p-0">
+    <tr className="@max-[560px]:flex @max-[560px]:flex-col @max-[560px]:gap-1 @max-[560px]:border-b @max-[560px]:border-line @max-[560px]:py-2.5 @max-[560px]:*:border-0 @max-[560px]:*:p-0">
       <td className="py-2 align-top whitespace-normal">
         <div className="font-mono">{ch.name}</div>
         <div className="text-xs break-all text-mut">

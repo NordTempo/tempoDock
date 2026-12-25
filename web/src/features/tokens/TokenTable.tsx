@@ -31,16 +31,16 @@ export function TokenTable({
 }) {
   if (tokens.length === 0) return <p className="text-mut">No tokens yet.</p>;
   return (
-    <Panel>
+    <Panel className="@container">
       <table>
         <thead>
           <tr>
             <th>Name</th>
             <th>Scope</th>
-            <th className="max-sm:hidden">Limited to</th>
-            {!mine && <th className="max-md:hidden">Created by</th>}
-            <th className="max-sm:hidden">Last used</th>
-            <th className="max-sm:hidden">Expires</th>
+            <th className="@max-[720px]:hidden">Limited to</th>
+            {!mine && <th className="@max-[900px]:hidden">Created by</th>}
+            <th className="@max-[720px]:hidden">Last used</th>
+            <th className="@max-[720px]:hidden">Expires</th>
             <th />
           </tr>
         </thead>
@@ -111,8 +111,8 @@ function TokenRow({
   return (
     <>
       <tr className={`*:align-middle ${dead ? "text-faint" : ""}`}>
-        <td className="py-2 max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
-          <Long className="max-w-[clamp(160px,13vw,280px)]">
+        <td className="py-2 @max-[720px]:w-full @max-[720px]:wrap-anywhere @max-[720px]:whitespace-normal">
+          <Long className="@max-[720px]:w-auto @max-[720px]:max-w-none max-w-[clamp(160px,20cqw,280px)]">
             <Link
               to={operator ? "/console/audit" : "/$org/activity"}
               params={{ org }}
@@ -126,14 +126,14 @@ function TokenRow({
               <span className="text-mut"> via dock login</span>
             )}
           </Long>
-          <span className="block text-2xs text-mut sm:hidden">
+          <span className="block text-2xs text-mut @min-[720px]:hidden">
             {limit ?? "all projects"} · used {used}
             {token.revoked_at || expired
               ? ` · ${expires}`
               : token.expires_at && ` · ends ${expires}`}
           </span>
           {!mine && (
-            <span className="block text-2xs text-mut md:hidden">
+            <span className="block text-2xs text-mut @min-[900px]:hidden">
               by {token.created_by}
               {token.origin === "cli_login" && " via dock login"}
             </span>
@@ -158,14 +158,14 @@ function TokenRow({
             </span>
           )}
         </td>
-        <td className="py-2 font-mono max-sm:hidden">
-          <Long className="max-w-[clamp(144px,10vw,240px)]">
+        <td className="py-2 font-mono @max-[720px]:hidden">
+          <Long className="@max-[720px]:w-auto @max-[720px]:max-w-none max-w-[clamp(144px,15cqw,240px)]">
             {limit ?? <span className="font-sans text-mut">all projects</span>}
           </Long>
         </td>
         {!mine && (
-          <td className="py-2 max-md:hidden">
-            <Long className="max-w-[clamp(160px,13vw,240px)]">
+          <td className="py-2 @max-[900px]:hidden">
+            <Long className="@max-[720px]:w-auto @max-[720px]:max-w-none max-w-[clamp(160px,20cqw,240px)]">
               <Actor
                 name={token.created_by}
                 kind={actorKind(token.created_by)}
@@ -177,16 +177,16 @@ function TokenRow({
           </td>
         )}
         <td
-          className={`py-2 max-sm:hidden ${token.last_used_at ? "" : "text-mut"}`}
+          className={`py-2 @max-[720px]:hidden ${token.last_used_at ? "" : "text-mut"}`}
         >
           {used}
         </td>
         <td
-          className={`py-2 max-sm:hidden ${token.expires_at || token.revoked_at ? "" : "text-mut"}`}
+          className={`py-2 @max-[720px]:hidden ${token.expires_at || token.revoked_at ? "" : "text-mut"}`}
         >
           {expires}
         </td>
-        <td className="py-1.5 text-right sm:w-full">
+        <td className="py-1.5 text-right @min-[720px]:w-full">
           {(manage || !token.revoked_at) && (
             <MoreMenu label={`More for ${token.name}`}>
               {(close) => (

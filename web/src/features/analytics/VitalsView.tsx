@@ -123,7 +123,7 @@ export function VitalsView({
   const series = (data.series ?? []).map((p) => ({ t: p.t, v: p.p75 }));
   const top = Math.max(t?.poor ?? 0, ...series.map((p) => p.v)) * 1.15;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex flex-col gap-4">
       {skipped.length > 0 && (
         <p className="text-xs text-mut">
           Page loads' vitals don't record{" "}
@@ -238,7 +238,7 @@ export function VitalsView({
         empty="No page loads measured in this range."
         roomy
       />
-      <div className="grid gap-x-6 gap-y-6 lg:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-6 @min-[780px]:grid-cols-2">
         <Breakdown
           data={data}
           metric={metric}

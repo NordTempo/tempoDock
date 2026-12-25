@@ -70,13 +70,13 @@ function Environments() {
         }
       />
       <Page>
-        <Panel>
+        <Panel className="@container">
           <table>
             <thead>
               <tr>
                 <th>Environment</th>
                 <th>Runs on</th>
-                <th className="text-right max-sm:hidden">Projects</th>
+                <th className="text-right @max-[560px]:hidden">Projects</th>
                 <th />
               </tr>
             </thead>
@@ -105,7 +105,7 @@ function EnvironmentRow({ env }: { env: Environment }) {
         {env.name === previews ? (
           "PR previews"
         ) : (
-          <Long className="max-w-80">
+          <Long className="@max-[560px]:w-auto @max-[560px]:max-w-none max-w-80">
             <span className="font-mono font-medium">{env.name}</span>
           </Long>
         )}
@@ -113,10 +113,10 @@ function EnvironmentRow({ env }: { env: Environment }) {
       <td className="py-1.5 whitespace-normal">
         <RunsOnMenu env={env} />
       </td>
-      <td className="py-2 text-right tabular-nums max-sm:hidden">
+      <td className="py-2 text-right tabular-nums @max-[560px]:hidden">
         {env.projects}
       </td>
-      <td className="py-1.5 text-right sm:w-full">
+      <td className="py-1.5 text-right @min-[560px]:w-full">
         {!fixed.includes(env.name) && <Remove env={env} />}
       </td>
     </tr>

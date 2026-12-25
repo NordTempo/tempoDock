@@ -58,15 +58,15 @@ export function EventsView({
     );
   const picked = events.find((e) => e.name === event) ?? events[0];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container/tab flex flex-col gap-3">
       {notice}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <Panel>
+      <div className="grid gap-4 @min-[640px]/tab:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <Panel className="@container">
           <table className="tabular-nums">
             <thead>
               <tr>
                 <th>Event</th>
-                <th className="w-32 max-sm:hidden">Over time</th>
+                <th className="w-32 @max-[380px]:hidden">Over time</th>
                 <th className="w-20 text-right">Count</th>
                 <th className="w-20 text-right">Change</th>
               </tr>
@@ -134,7 +134,7 @@ function EventRow({
           {e.name}
         </button>
       </td>
-      <td className="max-sm:hidden">
+      <td className="@max-[380px]:hidden">
         <Spark values={values} className="block h-5 w-28" />
       </td>
       <td className="text-right">{count(e.count)}</td>

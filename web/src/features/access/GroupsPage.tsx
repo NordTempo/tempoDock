@@ -62,52 +62,54 @@ export function GroupsPage({
       />
       <Page>
         <ShadowNote />
-        <div className="flex flex-col gap-8 lg:flex-row">
-          <section
-            aria-label="Groups"
-            className="min-w-0 lg:w-[300px] lg:shrink-0"
-          >
-            <Panel>
-              <table>
-                <thead>
-                  <tr>
-                    <th className="pl-2.5!">Group</th>
-                    <th className="pr-2.5! text-right">People</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groups.map((g) => (
-                    <tr
-                      key={g.id}
-                      className={`cursor-pointer ${g.id === current?.id ? "bg-sel [&>td]:bg-sel" : ""}`}
-                      onClick={() => onSelect(g.name)}
-                    >
-                      <td className="py-2 pl-2.5! wrap-anywhere whitespace-normal">
-                        <button
-                          type="button"
-                          aria-current={g.id === current?.id}
-                          className="text-left aria-[current=true]:font-medium"
-                          onClick={() => onSelect(g.name)}
-                        >
-                          {g.name}
-                        </button>
-                      </td>
-                      <td className="py-2 pr-2.5! text-right text-mut tabular-nums">
-                        {(g.members ?? []).length}
-                      </td>
+        <div className="@container">
+          <div className="flex flex-col gap-8 @min-[600px]:flex-row">
+            <section
+              aria-label="Groups"
+              className="min-w-0 @min-[600px]:w-[300px] @min-[600px]:shrink-0"
+            >
+              <Panel>
+                <table>
+                  <thead>
+                    <tr>
+                      <th className="pl-2.5!">Group</th>
+                      <th className="pr-2.5! text-right">People</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Panel>
-          </section>
-          {current && (
-            <GroupEditor
-              key={current.id}
-              group={current}
-              onRenamed={onSelect}
-            />
-          )}
+                  </thead>
+                  <tbody>
+                    {groups.map((g) => (
+                      <tr
+                        key={g.id}
+                        className={`cursor-pointer ${g.id === current?.id ? "bg-sel [&>td]:bg-sel" : ""}`}
+                        onClick={() => onSelect(g.name)}
+                      >
+                        <td className="py-2 pl-2.5! wrap-anywhere whitespace-normal">
+                          <button
+                            type="button"
+                            aria-current={g.id === current?.id}
+                            className="text-left aria-[current=true]:font-medium"
+                            onClick={() => onSelect(g.name)}
+                          >
+                            {g.name}
+                          </button>
+                        </td>
+                        <td className="py-2 pr-2.5! text-right text-mut tabular-nums">
+                          {(g.members ?? []).length}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            </section>
+            {current && (
+              <GroupEditor
+                key={current.id}
+                group={current}
+                onRenamed={onSelect}
+              />
+            )}
+          </div>
         </div>
         {adding && (
           <NameDialog

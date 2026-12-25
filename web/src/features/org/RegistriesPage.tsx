@@ -63,13 +63,13 @@ function Registries() {
             No registry logins. Deploys pull every image anonymously.
           </p>
         ) : (
-          <Panel>
+          <Panel className="@container">
             <table>
               <thead>
                 <tr>
                   <th>Host</th>
                   <th>Username</th>
-                  <th className="max-sm:hidden">Updated</th>
+                  <th className="@max-[520px]:hidden">Updated</th>
                   <th />
                 </tr>
               </thead>
@@ -116,18 +116,22 @@ function CredentialRow({
   return (
     <tr>
       <td className="py-2 font-mono">
-        <Long className="max-w-[clamp(160px,20vw,380px)]">{host}</Long>
-        <span className="block font-sans text-2xs text-mut sm:hidden">
+        <Long className="@max-[520px]:w-auto @max-[520px]:max-w-none max-w-[clamp(160px,31cqw,380px)]">
+          {host}
+        </Long>
+        <span className="block font-sans text-2xs text-mut @min-[520px]:hidden">
           updated {ago(updated)}
         </span>
       </td>
       <td className="py-2 font-mono">
-        <Long className="max-w-[clamp(160px,18vw,320px)]">{username}</Long>
+        <Long className="@max-[520px]:w-auto @max-[520px]:max-w-none max-w-[clamp(160px,28cqw,320px)]">
+          {username}
+        </Long>
       </td>
-      <td className="py-2 text-faint max-sm:hidden" title={by}>
+      <td className="py-2 text-faint @max-[520px]:hidden" title={by}>
         {ago(updated)}
       </td>
-      <td className="w-full py-1.5 text-right whitespace-nowrap">
+      <td className="py-1.5 text-right whitespace-nowrap @min-[520px]:w-full">
         <span className="inline-flex gap-2">
           <Button small onClick={onReplace}>
             Replace

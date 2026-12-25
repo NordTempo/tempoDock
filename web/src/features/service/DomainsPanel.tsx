@@ -140,13 +140,13 @@ export function DomainsPanel({
             .
           </p>
         ) : (
-          <Panel>
+          <Panel className="@container">
             <table>
               <thead>
                 <tr>
                   <th>Hostname</th>
                   <th>Status</th>
-                  <th className="max-sm:hidden">Goes to</th>
+                  <th className="@max-[780px]:hidden">Goes to</th>
                   <th>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -390,22 +390,22 @@ function DnsSteps({
               <tr>
                 <th>Type</th>
                 <th>
-                  Name<span className="sm:hidden"> and value</span>
+                  Name<span className="@min-[780px]:hidden"> and value</span>
                 </th>
-                <th className="max-sm:hidden">Value</th>
+                <th className="@max-[780px]:hidden">Value</th>
               </tr>
             </thead>
             <tbody>
               {records.map((r) => (
                 <tr key={`${r.type} ${r.value}`}>
                   <td>{r.type}</td>
-                  <td className="max-sm:w-full max-sm:wrap-anywhere max-sm:whitespace-normal">
+                  <td className="@max-[780px]:w-full @max-[780px]:wrap-anywhere @max-[780px]:whitespace-normal">
                     {r.name} <CopyButton text={r.name} />
-                    <span className="mt-1.5 block sm:hidden">
+                    <span className="mt-1.5 block @min-[780px]:hidden">
                       {r.value} <CopyButton text={r.value} />
                     </span>
                   </td>
-                  <td className="w-full max-sm:hidden">
+                  <td className="w-full @max-[780px]:hidden">
                     {r.value} <CopyButton text={r.value} />
                   </td>
                 </tr>
@@ -541,8 +541,8 @@ function DomainRow({
       <tr
         className={`${fresh ? "[&>td]:bg-sel" : ""} ${waiting ? "[&>td]:border-b-transparent" : ""}`}
       >
-        <td className="font-mono max-sm:w-full max-sm:break-all max-sm:whitespace-normal">
-          <Long className="max-w-[clamp(160px,28vw,480px)]">
+        <td className="font-mono @max-[780px]:w-full @max-[780px]:break-all @max-[780px]:whitespace-normal">
+          <Long className="@max-[780px]:w-auto @max-[780px]:max-w-none max-w-[clamp(160px,47cqw,480px)]">
             {d.status === "active" && !isWildcard(d.hostname) ? (
               <a
                 href={d.url}
@@ -560,7 +560,7 @@ function DomainRow({
             )}
           </Long>
           <span
-            className={`block font-sans text-xs break-normal sm:hidden ${tone}`}
+            className={`block font-sans text-xs break-normal @min-[780px]:hidden ${tone}`}
           >
             {goes}
           </span>
@@ -569,7 +569,7 @@ function DomainRow({
           <StateText state={domainState(d)} />
         </td>
         <td
-          className={`w-full whitespace-normal max-sm:hidden ${tone}`}
+          className={`w-full whitespace-normal @max-[780px]:hidden ${tone}`}
           title={lastCheck(d)}
         >
           {goes}
@@ -578,7 +578,7 @@ function DomainRow({
           {hasPaths && !adding && (
             <Button
               small
-              className="mr-1.5 max-sm:hidden!"
+              className="mr-1.5 @max-[780px]:hidden!"
               aria-label={`Add path to ${d.hostname}`}
               onClick={() => setAdding(true)}
             >

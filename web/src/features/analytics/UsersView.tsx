@@ -45,22 +45,22 @@ export function UsersView({
   const users = data.users ?? [];
   const picked = users.find((u) => u.id === user) ?? users[0];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container/tab flex flex-col gap-3">
       {data.daily && (
         <NeedsRemember project={project} site={site}>
           Visitors are a new hash every day, so this shows today only.
         </NeedsRemember>
       )}
       {data.notice && <p className="text-xs text-mut">{data.notice}</p>}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Panel className="overflow-x-auto">
+      <div className="grid gap-4 @min-[640px]/tab:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Panel className="@container">
           <table className="tabular-nums">
             <thead>
               <tr>
                 <th>Visitor</th>
-                <th className="max-sm:hidden">Where</th>
+                <th className="@max-[520px]:hidden">Where</th>
                 <th className="w-20 text-right">Sessions</th>
-                <th className="w-20 text-right max-sm:hidden">Views</th>
+                <th className="w-20 text-right @max-[520px]:hidden">Views</th>
                 <th className="w-24 text-right">Last seen</th>
               </tr>
             </thead>
@@ -83,11 +83,11 @@ export function UsersView({
                         {nameOf(u.id)}
                       </button>
                     </td>
-                    <td className="max-w-0 truncate max-sm:hidden">
+                    <td className="max-w-0 truncate @max-[520px]:hidden">
                       {where(u)}
                     </td>
                     <td className="text-right">{count(u.sessions)}</td>
-                    <td className="text-right max-sm:hidden">
+                    <td className="text-right @max-[520px]:hidden">
                       {count(u.pageviews)}
                     </td>
                     <td className="text-right text-mut">
@@ -95,7 +95,7 @@ export function UsersView({
                     </td>
                   </tr>
                   {u.id === user && (
-                    <tr className="lg:hidden">
+                    <tr className="@min-[640px]/tab:hidden">
                       <td colSpan={5} className="whitespace-normal">
                         <Profile
                           project={project}
@@ -120,7 +120,7 @@ export function UsersView({
           </table>
         </Panel>
         {picked && (
-          <div className="max-lg:hidden">
+          <div className="@max-[640px]/tab:hidden">
             <Profile
               project={project}
               site={site}
