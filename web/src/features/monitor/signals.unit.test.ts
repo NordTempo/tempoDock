@@ -90,6 +90,17 @@ test("a release's own hour counts for neither side, its minutes do", () => {
   assert.equal(rate(coarse.over([ago(50), ago(20)])), 100, "within one hour");
 });
 
+test("where the minutes start, the hour with the same start doesn't count", () => {
+  const start = ago(60);
+  const { over } = trafficSeries(
+    [point(start, 60)],
+    [point(start, 7)],
+    start,
+    now,
+  );
+  assert.equal(over([start, now]).requests, 7);
+});
+
 /** One request the first of these minutes ago, two the second, and so on. */
 const at = (minutes: number[]) => minutes.map((m, i) => point(ago(m), i + 1));
 
