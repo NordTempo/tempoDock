@@ -46,9 +46,11 @@ type testEnv struct {
 	prefix string
 }
 
+// newEnv is a runtime whose networks are in 10.214.0.0/16, apart from
+// those of internal/core's tests (networkPool), which run beside these.
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	r, err := New(netip.MustParsePrefix("10.213.0.0/16"))
+	r, err := New(netip.MustParsePrefix("10.214.0.0/16"))
 	if err != nil {
 		t.Fatal(err)
 	}
