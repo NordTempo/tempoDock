@@ -3,12 +3,12 @@ package data
 import (
 	"cmp"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Insight hints (ADR 0069) every engine derives the same way: connection
@@ -49,7 +49,7 @@ func (h *Hints) Sorted() []apitypes.DataHint {
 		return 1
 	}
 	out := append([]apitypes.DataHint{}, h.list...)
-	slices.SortStableFunc(out, func(a, b apitypes.DataHint) int {
+	sorted.StableBy(out, func(a, b apitypes.DataHint) int {
 		return cmp.Or(cmp.Compare(rank(a.Level), rank(b.Level)), cmp.Compare(order[a.View], order[b.View]))
 	})
 	return out

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 var mappedKeys = []string{
@@ -451,7 +452,7 @@ func (c *converter) mounts(s *svc) {
 		s.mounts = append(s.mounts, v.name)
 		s.out.Volumes = append(s.out.Volumes, apitypes.VolumeExport{Name: name, MountPath: v.target})
 	}
-	slices.SortFunc(s.out.Volumes, func(a, b apitypes.VolumeExport) int { return strings.Compare(a.Name, b.Name) })
+	sorted.By(s.out.Volumes, func(a, b apitypes.VolumeExport) int { return strings.Compare(a.Name, b.Name) })
 }
 
 func (c *converter) bindMount(s *svc, source, target string, readOnly bool) {

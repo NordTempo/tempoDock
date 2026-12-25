@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -114,7 +115,7 @@ func jumpTo(host string, requests, usual int64) site {
 }
 
 func mostFirst(sites []site) []site {
-	slices.SortFunc(sites, func(a, b site) int {
+	sorted.By(sites, func(a, b site) int {
 		return cmp.Or(cmp.Compare(b.amount, a.amount), cmp.Compare(a.host, b.host))
 	})
 	return sites

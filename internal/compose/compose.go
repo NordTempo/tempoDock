@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v2"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Input is a Compose file and the files it reads.
@@ -323,9 +324,9 @@ func (c *converter) result() Result {
 		}
 		env.Services = append(env.Services, s.out)
 	}
-	slices.SortFunc(env.Services, func(a, b apitypes.ServiceExport) int { return cmp.Compare(a.Name, b.Name) })
+	sorted.By(env.Services, func(a, b apitypes.ServiceExport) int { return cmp.Compare(a.Name, b.Name) })
 	r.File = apitypes.ProjectExport{Version: apitypes.ExportVersion, Project: c.project, Environments: []apitypes.EnvironmentExport{env}}
-	slices.SortFunc(r.Secrets, func(a, b Secret) int {
+	sorted.By(r.Secrets, func(a, b Secret) int {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Key, b.Key))
 	})
 	for _, s := range c.services {
@@ -333,10 +334,10 @@ func (c *converter) result() Result {
 			r.Builds = append(r.Builds, *s.build)
 		}
 	}
-	slices.SortFunc(r.Builds, func(a, b Build) int { return cmp.Compare(a.Service, b.Service) })
+	sorted.By(r.Builds, func(a, b Build) int { return cmp.Compare(a.Service, b.Service) })
 	r.Warnings = c.warnings
 	r.MissingFiles = slices.Sorted(slices.Values(c.missing))
-	slices.SortStableFunc(r.Warnings, func(a, b Warning) int {
+	sorted.StableBy(r.Warnings, func(a, b Warning) int {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Key, b.Key))
 	})
 	return r

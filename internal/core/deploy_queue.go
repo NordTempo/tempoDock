@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -44,7 +45,7 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	if err != nil {
 		return apitypes.DeployQueue{}, err
 	}
-	slices.SortFunc(rows, func(x, y store.ListDeployQueueRow) int { return cmp.Compare(x.ID, y.ID) })
+	sorted.By(rows, func(x, y store.ListDeployQueueRow) int { return cmp.Compare(x.ID, y.ID) })
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
 		return apitypes.DeployQueue{}, err
@@ -83,7 +84,7 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 			order = append(order, s)
 		}
 	}
-	slices.SortFunc(order, func(x, y store.Server) int { return cmp.Compare(x.ID, y.ID) })
+	sorted.By(order, func(x, y store.Server) int { return cmp.Compare(x.ID, y.ID) })
 	out := apitypes.DeployQueue{Builders: []apitypes.QueueBuilder{}, Deploying: []apitypes.QueueItem{}}
 	for i, s := range order {
 		b := apitypes.QueueBuilder{Label: "Builder " + strconv.Itoa(i+1), Builds: buildKinds(s), Parallel: c.builders.Parallel(s),
@@ -116,13 +117,13 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	}
 	for i := range out.Builders {
 		b := &out.Builders[i]
-		slices.SortStableFunc(b.Running, func(x, y apitypes.QueueItem) int { return x.Since.Compare(y.Since) })
+		sorted.StableBy(b.Running, func(x, y apitypes.QueueItem) int { return x.Since.Compare(y.Since) })
 		if len(b.Running) > 0 {
 			b.Building = &b.Running[0]
 		}
 	}
 	for id, line := range lines {
-		slices.SortFunc(line, func(x, y waiter) int { return cmp.Compare(x.pos, y.pos) })
+		sorted.By(line, func(x, y waiter) int { return cmp.Compare(x.pos, y.pos) })
 		for _, w := range line {
 			byID[id].Waiting = append(byID[id].Waiting, w.it)
 		}

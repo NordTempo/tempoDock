@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +23,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -176,7 +176,7 @@ func (s *Service) Pass(ctx context.Context, kicked bool) time.Time {
 	}
 	s.prune(ctx, rows)
 	s.mu.Lock()
-	slices.SortStableFunc(rows, func(a, b Domain) int { return s.turns[a.OrgID].Compare(s.turns[b.OrgID]) })
+	sorted.StableBy(rows, func(a, b Domain) int { return s.turns[a.OrgID].Compare(s.turns[b.OrgID]) })
 	s.mu.Unlock()
 	var next time.Time
 	ordered := false

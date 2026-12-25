@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/oneline"
 	"github.com/NordTempo/tempoDock/internal/core/repohost"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -332,7 +333,7 @@ func (c *Core) appStatus(ctx context.Context, app store.GithubApp, org string, a
 			})
 		}
 	}
-	slices.SortFunc(out.Installations, func(x, y apitypes.GitHubInstallation) int { return cmp.Compare(x.ID, y.ID) })
+	sorted.By(out.Installations, func(x, y apitypes.GitHubInstallation) int { return cmp.Compare(x.ID, y.ID) })
 	return out
 }
 
@@ -646,7 +647,7 @@ func (c *Core) StartGitHubInstall(ctx context.Context, a Actor, req apitypes.Git
 
 func (c *Core) orgApps(ctx context.Context, org int64) ([]store.GithubApp, error) {
 	apps, err := c.store.ListOrgGitHubApps(ctx, &org)
-	slices.SortFunc(apps, func(x, y store.GithubApp) int {
+	sorted.By(apps, func(x, y store.GithubApp) int {
 		return cmp.Or(cmp.Compare(appOrg(y), appOrg(x)), cmp.Compare(x.ID, y.ID))
 	})
 	return apps, err
@@ -948,7 +949,7 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 	for i, r := range out.Repos {
 		out.Repos[i].UsedBy = usedBy(used, repohost.Repo{ID: r.ID, FullName: r.FullName}, nil)
 	}
-	slices.SortFunc(out.Repos, func(x, y apitypes.GitHubRepo) int {
+	sorted.By(out.Repos, func(x, y apitypes.GitHubRepo) int {
 		switch {
 		case x.PushedAt != nil && y.PushedAt != nil && !x.PushedAt.Equal(*y.PushedAt):
 			return y.PushedAt.Compare(*x.PushedAt)

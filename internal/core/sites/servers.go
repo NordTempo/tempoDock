@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -68,7 +69,7 @@ func (s *Service) Servers(ctx context.Context, site Site, q StatsQuery, operator
 		}
 		out.Servers = append(out.Servers, ss)
 	}
-	slices.SortFunc(out.Servers, func(x, y apitypes.SiteServer) int {
+	sorted.By(out.Servers, func(x, y apitypes.SiteServer) int {
 		return cmp.Or(cmp.Compare(y.Visitors, x.Visitors), cmp.Compare(x.ID, y.ID))
 	})
 	return out, nil

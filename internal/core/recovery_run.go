@@ -13,6 +13,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/restore"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -152,7 +153,7 @@ func (c *Core) recoveryServices(ctx context.Context) ([]svcScope, error) {
 		}
 		all = append(all, entry{ss, rank})
 	}
-	slices.SortStableFunc(all, func(x, y entry) int {
+	sorted.StableBy(all, func(x, y entry) int {
 		return cmp.Or(cmp.Compare(x.ss.env.ID, y.ss.env.ID), cmp.Compare(x.rank, y.rank), cmp.Compare(x.ss.svc.ID, y.ss.svc.ID))
 	})
 	out := make([]svcScope, len(all))

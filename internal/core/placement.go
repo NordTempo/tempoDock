@@ -22,6 +22,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -603,7 +604,7 @@ func (c *Core) ListOrgEnvironments(ctx context.Context, a Actor) ([]apitypes.Org
 	if err := c.setGeneratesDomains(ctx, rows, out, loads); err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
+	sorted.StableBy(out, func(x, y apitypes.OrgEnvironment) int { return environmentOrder(x.Name) - environmentOrder(y.Name) })
 	if a.mayListOrgServers() != nil {
 		return out, nil
 	}

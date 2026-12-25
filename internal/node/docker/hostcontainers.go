@@ -14,6 +14,7 @@ import (
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // AllContainers implements node.Host: every container on the
@@ -65,7 +66,7 @@ func hostPorts(ps []container.PortSummary) []node.HostPort {
 			out = append(out, hp)
 		}
 	}
-	slices.SortFunc(out, func(a, b node.HostPort) int {
+	sorted.By(out, func(a, b node.HostPort) int {
 		return cmp.Or(cmp.Compare(a.Public, b.Public), cmp.Compare(a.Proto, b.Proto), cmp.Compare(a.IP, b.IP))
 	})
 	return out

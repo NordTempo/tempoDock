@@ -22,7 +22,6 @@ import (
 	"math"
 	"net"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 const (
@@ -351,19 +351,19 @@ func (c *Counter) DrainTraffic(context.Context) ([]node.HostTraffic, error) {
 		for k, p := range h.paths {
 			t.Paths = append(t.Paths, node.PathCount{Method: k.method, Path: k.path, Requests: p.n, Errors: p.errors, Latency: p.latency})
 		}
-		slices.SortFunc(t.Paths, func(a, b node.PathCount) int {
+		sorted.By(t.Paths, func(a, b node.PathCount) int {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method))
 		})
 		t.Paths = t.Paths[:min(len(t.Paths), DrainPaths)]
 		for id, n := range h.bots {
 			t.Bots = append(t.Bots, node.BotCount{ID: id, Requests: n[0], Bytes: n[1], Refused: n[2], Slowed: n[3]})
 		}
-		slices.SortFunc(t.Bots, func(a, b node.BotCount) int {
+		sorted.By(t.Bots, func(a, b node.BotCount) int {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.ID, b.ID))
 		})
 		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b node.HostTraffic) int {
+	sorted.By(out, func(a, b node.HostTraffic) int {
 		return cmp.Or(strings.Compare(a.Host, b.Host), strings.Compare(a.Key, b.Key))
 	})
 	return out, nil

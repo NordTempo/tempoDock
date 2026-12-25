@@ -3,11 +3,11 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/s3"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Store states (Status.State).
@@ -183,7 +183,7 @@ func (g *Gateway) statusLocked(now time.Time) Status {
 			st.Stuck = append(st.Stuck, StuckBlob{Key: k, Since: t})
 		}
 	}
-	slices.SortFunc(st.Stuck, func(a, b StuckBlob) int { return a.Since.Compare(b.Since) })
+	sorted.By(st.Stuck, func(a, b StuckBlob) int { return a.Since.Compare(b.Since) })
 	if st.State != h.state {
 		h.state, h.since = st.State, now
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -275,7 +276,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	add(apitypes.DiskOther, "rest of the filesystem", "logs, the system, files Dock doesn't own", out.UsedBytes-known, 0)
 
 	order := []apitypes.DiskGroup{apitypes.DiskApps, apitypes.DiskImages, apitypes.DiskReclaimable, apitypes.DiskBuild, apitypes.DiskDock, apitypes.DiskOther}
-	slices.SortStableFunc(out.Parts, func(a, b apitypes.DiskPart) int {
+	sorted.StableBy(out.Parts, func(a, b apitypes.DiskPart) int {
 		return cmp.Or(cmp.Compare(slices.Index(order, a.Group), slices.Index(order, b.Group)), cmp.Compare(b.Bytes, a.Bytes))
 	})
 	if out.Parts == nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/registry"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -275,7 +276,7 @@ func (s *Service) Request(ctx context.Context, srv store.Server) (node.PruneImag
 			continue
 		}
 
-		slices.SortFunc(rels, func(a, b store.ListServerReleaseImagesRow) int { return int(b.Number - a.Number) })
+		sorted.By(rels, func(a, b store.ListServerReleaseImagesRow) int { return int(b.Number - a.Number) })
 		var active int64 = -1
 		for _, r := range rels {
 			if apitypes.ReleaseStatus(r.Status) == apitypes.ReleaseActive {

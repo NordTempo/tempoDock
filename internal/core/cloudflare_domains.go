@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -47,7 +48,7 @@ func (c *Core) usableZones(org int64) []apitypes.CloudflareZone {
 			out = append(out, apitypes.CloudflareZone{Name: z.Name, Connection: c.cf.conns[z.ConnectionID], Platform: z.org == 0})
 		}
 	}
-	slices.SortFunc(out, func(a, b apitypes.CloudflareZone) int { return cmp.Compare(a.Name, b.Name) })
+	sorted.By(out, func(a, b apitypes.CloudflareZone) int { return cmp.Compare(a.Name, b.Name) })
 	return out
 }
 

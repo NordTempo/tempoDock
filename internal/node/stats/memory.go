@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // maxSystemParts is how many MemorySystem parts are reported by name; the
@@ -116,7 +116,7 @@ func (r *Reader) memoryParts(ctx context.Context, used uint64, k kernelMemory) [
 	if used > attributed {
 		parts = append(parts, node.MemoryPart{Group: node.MemoryKernel, Name: "reserves and other", Bytes: used - attributed})
 	}
-	slices.SortStableFunc(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	sorted.StableBy(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	return parts
 }
 
@@ -213,7 +213,7 @@ func add(parts []node.MemoryPart, p node.MemoryPart) []node.MemoryPart {
 // foldSystem keeps the maxSystemParts biggest MemorySystem parts and sums
 // the rest into "everything else".
 func foldSystem(parts []node.MemoryPart) []node.MemoryPart {
-	slices.SortStableFunc(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	sorted.StableBy(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	var rest uint64
 	n, kept := 0, 0
 	for _, p := range parts {

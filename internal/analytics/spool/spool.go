@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Defaults: segments of 16 MB, at most 256 MB in all.
@@ -124,7 +126,7 @@ func Open(dir string, opts Options) (*Spool, error) {
 		}
 		s.segs = append(s.segs, segment{seq: uint32(seq), size: info.Size(), lines: -1})
 	}
-	slices.SortFunc(s.segs, func(a, b segment) int { return int(a.seq) - int(b.seq) })
+	sorted.By(s.segs, func(a, b segment) int { return int(a.seq) - int(b.seq) })
 	if b, err := os.ReadFile(filepath.Join(dir, "acked")); err == nil {
 		s.acked, _ = strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
 	}

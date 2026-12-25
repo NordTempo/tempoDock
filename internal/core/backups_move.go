@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/backupmove"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/restic"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -209,7 +210,7 @@ func (c *Core) backupRepositories(ctx context.Context, current string) ([]apityp
 	for _, r := range sums {
 		out = append(out, *r)
 	}
-	slices.SortFunc(out, func(a, b apitypes.BackupRepository) int {
+	sorted.By(out, func(a, b apitypes.BackupRepository) int {
 		return cmp.Or(cmp.Compare(a.Repository, b.Repository), cmp.Compare(a.Server, b.Server))
 	})
 	return out, nil

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/sorted"
+
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -106,7 +108,7 @@ func (r *Runtime) ArchiveLogs(_ context.Context, id string, limits node.LogLimit
 func (r *Runtime) enforceLocked(service string, limits node.LogLimits, now time.Time) node.PruneResult {
 	var out node.PruneResult
 	rels := r.archives[service]
-	ids := slices.SortedFunc(maps.Keys(rels), func(a, b string) int { return cmp.Compare(rels[b].at.UnixNano(), rels[a].at.UnixNano()) })
+	ids := sorted.CopyBy(slices.Collect(maps.Keys(rels)), func(a, b string) int { return cmp.Compare(rels[b].at.UnixNano(), rels[a].at.UnixNano()) })
 	var total int64
 	for _, id := range ids {
 		a := rels[id]

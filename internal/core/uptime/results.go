@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -54,8 +55,8 @@ func (s *Service) results(ctx context.Context, rows []store.UptimeCheck, envServ
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(incidents, func(x, y store.ListUptimeIncidentsRow) int { return int(y.ID - x.ID) })
-	slices.SortFunc(h.events, func(x, y store.UptimeEvent) int { return y.StartedAt.Compare(x.StartedAt) })
+	sorted.By(incidents, func(x, y store.ListUptimeIncidentsRow) int { return int(y.ID - x.ID) })
+	sorted.By(h.events, func(x, y store.UptimeEvent) int { return y.StartedAt.Compare(x.StartedAt) })
 	label := s.d.Host.ServerLabel
 	out := make([]apitypes.UptimeCheck, 0, len(rows))
 	for _, r := range rows {

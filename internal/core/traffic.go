@@ -15,6 +15,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/node/traffic"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -262,7 +263,7 @@ func (c *Core) publishTraffic(tr *trafficState, points map[int64]apitypes.Traffi
 		for i, id := range ids {
 			up.Services[i] = apitypes.ServiceTrafficPoint{Service: tr.services[id].host.ServiceName, Point: points[id]}
 		}
-		slices.SortFunc(up.Services, func(a, b apitypes.ServiceTrafficPoint) int { return strings.Compare(a.Service, b.Service) })
+		sorted.By(up.Services, func(a, b apitypes.ServiceTrafficPoint) int { return strings.Compare(a.Service, b.Service) })
 		c.bus.publish(busEvent{orgID: h.OrgID, projectID: h.ProjectID, envID: h.EnvironmentID, ev: apitypes.Event{
 			Type: apitypes.EventTraffic, Time: now.UTC(), Project: h.ProjectName, Environment: h.EnvironmentName, Traffic: up,
 		}})
@@ -558,6 +559,6 @@ func (c *Core) ProjectsTraffic(ctx context.Context, a Actor) (apitypes.ProjectsT
 			out.Projects = append(out.Projects, apitypes.ProjectTraffic{Project: p.Name, Requests: h})
 		}
 	}
-	slices.SortFunc(out.Projects, func(x, y apitypes.ProjectTraffic) int { return strings.Compare(x.Project, y.Project) })
+	sorted.By(out.Projects, func(x, y apitypes.ProjectTraffic) int { return strings.Compare(x.Project, y.Project) })
 	return out, nil
 }

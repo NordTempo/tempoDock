@@ -31,6 +31,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -135,7 +136,7 @@ func toZones(rows []store.ListDNSZonesRow) []Zone {
 	for i, r := range rows {
 		zones[i] = Zone{DnsZone: r.DnsZone, Org: r.OrgID, Shared: r.Shared, Connection: r.ConnectionName, Provider: dnsprovider.Kind(r.Provider)}
 	}
-	slices.SortStableFunc(zones, func(a, b Zone) int { return cmp.Compare(len(b.Name), len(a.Name)) })
+	sorted.StableBy(zones, func(a, b Zone) int { return cmp.Compare(len(b.Name), len(a.Name)) })
 	return zones
 }
 

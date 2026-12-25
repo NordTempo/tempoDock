@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 var manifestTypes = strings.Join([]string{
@@ -214,7 +216,7 @@ func (c *Client) manifests(ctx context.Context, link TagLink, skipped *[]error) 
 			out = append(out, *m)
 		}
 	}
-	slices.SortFunc(out, func(a, b Manifest) int {
+	sorted.By(out, func(a, b Manifest) int {
 		return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Digest, b.Digest))
 	})
 	return out, nil

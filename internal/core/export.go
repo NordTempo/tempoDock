@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/shareddb"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -175,19 +176,19 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 				ee.SharedDatabases = append(ee.SharedDatabases, sharedDatabaseExport(d.DatabaseConnection, d.ServerProject, d.Data))
 			}
 		}
-		slices.SortFunc(ee.SharedDatabases, func(x, y apitypes.SharedDatabaseExport) int { return cmp.Compare(x.Name, y.Name) })
+		sorted.By(ee.SharedDatabases, func(x, y apitypes.SharedDatabaseExport) int { return cmp.Compare(x.Name, y.Name) })
 		for _, se := range byEnv[e.ID] {
 
 			slices.Sort(se.Variables)
-			slices.SortFunc(se.Volumes, func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) })
-			slices.SortFunc(se.Domains, func(x, y apitypes.DomainExport) int { return cmp.Compare(x.Hostname+x.Path, y.Hostname+y.Path) })
+			sorted.By(se.Volumes, func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) })
+			sorted.By(se.Domains, func(x, y apitypes.DomainExport) int { return cmp.Compare(x.Hostname+x.Path, y.Hostname+y.Path) })
 			ee.Services = append(ee.Services, *se)
 		}
 		slices.Sort(ee.SharedVariables)
-		slices.SortFunc(ee.Services, func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) })
+		sorted.By(ee.Services, func(x, y apitypes.ServiceExport) int { return cmp.Compare(x.Name, y.Name) })
 		out.Environments = append(out.Environments, ee)
 	}
-	slices.SortFunc(out.Environments, func(x, y apitypes.EnvironmentExport) int { return cmp.Compare(x.Name, y.Name) })
+	sorted.By(out.Environments, func(x, y apitypes.EnvironmentExport) int { return cmp.Compare(x.Name, y.Name) })
 
 	creds, err := c.store.ListRegistryCredentials(ctx, p.OrgID)
 	if err != nil {

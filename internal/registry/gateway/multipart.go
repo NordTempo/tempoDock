@@ -10,10 +10,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // mpUpload is a multipart upload in the spool.
@@ -265,7 +266,7 @@ func (g *Gateway) listUploads(w http.ResponseWriter, prefix string) error {
 		}
 	}
 	g.mu.Unlock()
-	slices.SortFunc(out.Uploads, func(a, b upload) int { return strings.Compare(a.Key+a.UploadID, b.Key+b.UploadID) })
+	sorted.By(out.Uploads, func(a, b upload) int { return strings.Compare(a.Key+a.UploadID, b.Key+b.UploadID) })
 	return writeXML(w, out)
 }
 
@@ -294,7 +295,7 @@ func (g *Gateway) listParts(w http.ResponseWriter, key, id string) error {
 		out.Parts = append(out.Parts, part{n, p.mod.UTC().Format(time.RFC3339Nano), p.etag, p.size})
 	}
 	g.mu.Unlock()
-	slices.SortFunc(out.Parts, func(a, b part) int { return a.PartNumber - b.PartNumber })
+	sorted.By(out.Parts, func(a, b part) int { return a.PartNumber - b.PartNumber })
 	return writeXML(w, out)
 }
 

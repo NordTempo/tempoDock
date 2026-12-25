@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/repohost"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -46,7 +47,7 @@ func (c *Core) GitHubBranches(ctx context.Context, a Actor, repo string) (apityp
 		return apitypes.GitHubBranches{}, err
 	}
 	out := apitypes.GitHubBranches{Repo: r.FullName, DefaultBranch: r.DefaultBranch, Branches: []string{}, Truncated: len(names) >= repohost.MaxBranches}
-	slices.SortFunc(names, func(x, y string) int {
+	sorted.By(names, func(x, y string) int {
 		switch {
 		case x == r.DefaultBranch:
 			return -1
@@ -121,7 +122,7 @@ func (c *Core) GitHubPaths(ctx context.Context, a Actor, repo, branch string) (a
 		}
 	}) {
 		found := markers[d]
-		slices.SortFunc(found, func(x, y string) int { return slices.Index(appMarkers, x) - slices.Index(appMarkers, y) })
+		sorted.By(found, func(x, y string) int { return slices.Index(appMarkers, x) - slices.Index(appMarkers, y) })
 		out.Roots = append(out.Roots, apitypes.GitHubPath{Path: d, Markers: found, UsedBy: usedBy(used, r, &d)})
 	}
 	for _, d := range slices.Sorted(func(yield func(string) bool) {

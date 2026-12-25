@@ -26,13 +26,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Dir is where a data dir keeps its log archives.
@@ -237,7 +237,7 @@ func enforce(dir string, limits node.LogLimits, now time.Time) (node.PruneResult
 		}
 	}
 
-	slices.SortFunc(files, newestFirst)
+	sorted.By(files, newestFirst)
 	var total int64
 	var errs []error
 	for _, f := range files {
@@ -344,7 +344,7 @@ func enforceTotal(root string, limit int64) (node.PruneResult, error) {
 			files = append(files, archiveFile{name: filepath.Join(d.Name(), e.Name()), release: rel, size: info.Size(), mtime: info.ModTime()})
 		}
 	}
-	slices.SortFunc(files, newestFirst)
+	sorted.By(files, newestFirst)
 	var total int64
 	var errs []error
 	for _, f := range files {

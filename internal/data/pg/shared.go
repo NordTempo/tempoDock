@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/NordTempo/tempoDock/internal/data"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // sharedMark is the comment on the logins Share made, by which it finds
@@ -61,7 +62,7 @@ func (e *Engine) Share(ctx context.Context, t data.Target, owner data.Credential
 	fail("", "close the server's own databases: ", closeToOthers(ctx, pg, plan))
 	// What nobody uses comes last: a restore can leave much to do there.
 	plan = slices.Clone(plan)
-	slices.SortStableFunc(plan, func(a, b data.SharedDatabase) int { return cmp.Compare(min(len(b.Logins), 1), min(len(a.Logins), 1)) })
+	sorted.StableBy(plan, func(a, b data.SharedDatabase) int { return cmp.Compare(min(len(b.Logins), 1), min(len(a.Logins), 1)) })
 	var ready []string
 	for _, d := range plan {
 		e.bound(ctx, pg)

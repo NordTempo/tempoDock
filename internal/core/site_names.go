@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -18,7 +19,7 @@ func newSiteName(ctx context.Context, q *store.Queries, ss svcScope) (string, er
 		return "", err
 	}
 	doms = slices.DeleteFunc(doms, func(d store.Domain) bool { return d.Generated || d.RedirectTo != "" })
-	slices.SortStableFunc(doms, func(a, b store.Domain) int {
+	sorted.StableBy(doms, func(a, b store.Domain) int {
 		switch {
 		case (a.VerifiedAt != nil) == (b.VerifiedAt != nil):
 			return 0

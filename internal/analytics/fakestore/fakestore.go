@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Store is the fake. The zero value is not usable; use New.
@@ -674,7 +675,7 @@ func (s *Store) errorGroups(q analytics.Query) []analytics.ErrorGroup {
 		out[i].Sessions = out[i].Visitors
 	}
 	out = slices.DeleteFunc(out, func(g analytics.ErrorGroup) bool { return g.Count == 0 })
-	slices.SortStableFunc(out, func(a, b analytics.ErrorGroup) int { return int(b.Count - a.Count) })
+	sorted.StableBy(out, func(a, b analytics.ErrorGroup) int { return int(b.Count - a.Count) })
 	return out
 }
 
@@ -716,11 +717,10 @@ func (s *Store) vitalsOf(q analytics.VitalsQuery) analytics.VitalsResult {
 		if len(rows) == 0 {
 			continue
 		}
-		slices.SortFunc(rows, func(a, b analytics.VitalsRow) int { return int(b.Loads - a.Loads) })
+		sorted.By(rows, func(a, b analytics.VitalsRow) int { return int(b.Loads - a.Loads) })
 		out.Breakdowns[d] = rows
 	}
-	metric := cmp.Or(q.Metric, analytics.VitalLCP)
-	width := int64(86_400_000)
+	metric, width := cmp.Or(q.Metric, analytics.VitalLCP), int64(86_400_000)
 	if q.Bucket == analytics.BucketHour {
 		width = 3_600_000
 	}
@@ -733,7 +733,7 @@ func (s *Store) vitalsOf(q analytics.VitalsQuery) analytics.VitalsResult {
 	for t, vs := range byBucket {
 		out.Series = append(out.Series, analytics.VitalPoint{T: t, P75: p75(vs), Samples: int64(len(vs))})
 	}
-	slices.SortFunc(out.Series, func(a, b analytics.VitalPoint) int { return int(a.T - b.T) })
+	sorted.By(out.Series, func(a, b analytics.VitalPoint) int { return int(a.T - b.T) })
 	return out
 }
 
@@ -818,7 +818,7 @@ func sessionsOf(events []analytics.Event, q analytics.Query) (n int64, bounce fl
 	}
 	var bounced, total int64
 	for _, es := range byVisitor {
-		slices.SortFunc(es, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
+		sorted.By(es, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
 		start, views := es[0].Time, 0
 		end := func(last int64) {
 			n++
@@ -879,7 +879,7 @@ func (s *Store) series(q analytics.SeriesQuery) []analytics.Point {
 	for t, b := range buckets {
 		out = append(out, analytics.Point{T: t, Visitors: int64(len(b.visitors)), Pageviews: b.pageviews})
 	}
-	slices.SortFunc(out, func(a, b analytics.Point) int { return int(a.T - b.T) })
+	sorted.By(out, func(a, b analytics.Point) int { return int(a.T - b.T) })
 	return out
 }
 
@@ -908,7 +908,7 @@ func (s *Store) breakdown(q analytics.BreakdownQuery) []analytics.Row {
 	for v, r := range rows {
 		out = append(out, analytics.Row{Value: v, Visitors: int64(len(r.visitors)), Count: r.count})
 	}
-	slices.SortFunc(out, func(a, b analytics.Row) int {
+	sorted.By(out, func(a, b analytics.Row) int {
 		if a.Visitors != b.Visitors {
 			return int(b.Visitors - a.Visitors)
 		}
@@ -942,7 +942,7 @@ func (s *Store) places(q analytics.PlacesQuery) []analytics.Place {
 	for k, p := range at {
 		out = append(out, analytics.Place{Country: k.country, Region: k.region, City: k.city, Lat: p.lat, Lon: p.lon, Visitors: int64(len(p.visitors))})
 	}
-	slices.SortFunc(out, func(a, b analytics.Place) int {
+	sorted.By(out, func(a, b analytics.Place) int {
 		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), strings.Compare(a.City, b.City))
 	})
 	return out[:min(len(out), analytics.MaxPlaces)]
@@ -991,10 +991,10 @@ func (s *Store) servers(q analytics.ServersQuery) analytics.ServersResult {
 	for k, t := range servers {
 		out.Servers = append(out.Servers, analytics.ServerLoad{Server: k.server, Visitors: int64(len(t.visitors)), FirstByte: median(t.waits)})
 	}
-	slices.SortFunc(out.Routes, func(a, b analytics.Route) int {
+	sorted.By(out.Routes, func(a, b analytics.Route) int {
 		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), strings.Compare(a.City, b.City), cmp.Compare(a.Server, b.Server))
 	})
-	slices.SortFunc(out.Servers, func(a, b analytics.ServerLoad) int { return cmp.Compare(b.Visitors, a.Visitors) })
+	sorted.By(out.Servers, func(a, b analytics.ServerLoad) int { return cmp.Compare(b.Visitors, a.Visitors) })
 	out.Routes = out.Routes[:min(len(out.Routes), analytics.MaxRoutes)]
 	return out
 }
@@ -1116,7 +1116,7 @@ func (s *Store) groupSeries(q analytics.ErrorsQuery, group string) []analytics.C
 	for t, c := range counts {
 		out = append(out, analytics.CountPoint{T: t, Count: c})
 	}
-	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
+	sorted.By(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
 	return out
 }
 
@@ -1140,7 +1140,7 @@ func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, in
 	for t, c := range counts {
 		out = append(out, analytics.CountPoint{T: t, Count: c})
 	}
-	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
+	sorted.By(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
 	return out, int64(len(visitors))
 }
 
@@ -1163,13 +1163,13 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 		r.Hits = n
 		res.Rows = append(res.Rows, r)
 	}
-	slices.SortFunc(res.Rows, func(a, b analytics.BotRow) int {
+	sorted.By(res.Rows, func(a, b analytics.BotRow) int {
 		return cmp.Or(cmp.Compare(b.Hits, a.Hits), strings.Compare(a.Bot, b.Bot), cmp.Compare(a.Reason, b.Reason))
 	})
 	for d, n := range days {
 		res.Days = append(res.Days, analytics.BotDay{Day: d, Hits: n})
 	}
-	slices.SortFunc(res.Days, func(a, b analytics.BotDay) int { return cmp.Compare(a.Day, b.Day) })
+	sorted.By(res.Days, func(a, b analytics.BotDay) int { return cmp.Compare(a.Day, b.Day) })
 	return res
 }
 
@@ -1183,7 +1183,7 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 	var out [][]analytics.Event
 	mine := map[uint64][]int{}
 	for v, es := range byVisitor {
-		slices.SortFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
+		sorted.By(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
 		start := 0
 		for i := range es {
 			if i > 0 && es[i].Time-es[i-1].Time > sessionGap {
@@ -1214,7 +1214,7 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 		}
 	}
 	for _, es := range out {
-		slices.SortStableFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
+		sorted.StableBy(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
 	}
 	return out
 }
@@ -1293,7 +1293,7 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 			out.Sessions = append(out.Sessions, x)
 		}
 	}
-	slices.SortFunc(out.Sessions, func(a, b analytics.Session) int {
+	sorted.By(out.Sessions, func(a, b analytics.Session) int {
 		return cmp.Or(cmp.Compare(b.Start, a.Start), strings.Compare(b.ID, a.ID))
 	})
 	if len(out.Sessions) > limit {
@@ -1351,7 +1351,7 @@ func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
 	for _, j := range count {
 		out = append(out, *j)
 	}
-	slices.SortFunc(out, func(a, b analytics.Journey) int {
+	sorted.By(out, func(a, b analytics.Journey) int {
 		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), slices.Compare(a.Pages, b.Pages))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
@@ -1395,7 +1395,7 @@ func (sr *series) of(key string, byVisitor bool) []analytics.CountPoint {
 		}
 		out = append(out, analytics.CountPoint{T: b, Count: n})
 	}
-	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return cmp.Compare(a.T, b.T) })
+	sorted.By(out, func(a, b analytics.CountPoint) int { return cmp.Compare(a.T, b.T) })
 	return out
 }
 
@@ -1457,7 +1457,7 @@ func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
 		x.Series = sr.of(path, true)
 		out = append(out, *x)
 	}
-	slices.SortFunc(out, func(a, b analytics.PageStats) int {
+	sorted.By(out, func(a, b analytics.PageStats) int {
 		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), cmp.Compare(b.Views, a.Views), strings.Compare(a.Path, b.Path))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
@@ -1488,7 +1488,7 @@ func (s *Store) customEvents(q analytics.EventsQuery) []analytics.EventStats {
 		x.Series = sr.of(name, false)
 		out = append(out, *x)
 	}
-	slices.SortFunc(out, func(a, b analytics.EventStats) int {
+	sorted.By(out, func(a, b analytics.EventStats) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Name, b.Name))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
@@ -1521,7 +1521,7 @@ func (s *Store) eventProps(q analytics.EventPropsQuery) []analytics.EventProp {
 	for x, n := range count {
 		out = append(out, analytics.EventProp{Key: x.k, Value: x.v, Count: n, Visitors: int64(len(visitors[x]))})
 	}
-	slices.SortFunc(out, func(a, b analytics.EventProp) int {
+	sorted.By(out, func(a, b analytics.EventProp) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Key, b.Key), strings.Compare(a.Value, b.Value))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
@@ -1568,7 +1568,7 @@ func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 		u.Sessions = int64(len(visits[id]))
 		out = append(out, *u)
 	}
-	slices.SortFunc(out, func(a, b analytics.User) int {
+	sorted.By(out, func(a, b analytics.User) int {
 		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(b.LastSeen, a.LastSeen), strings.Compare(a.ID, b.ID))
 	})
 	limit := q.Limit

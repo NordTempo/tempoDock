@@ -11,12 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Recv lists root as a manifest on manifest, then applies the operations
@@ -124,7 +125,7 @@ func (a *applier) finish() error {
 	for d := range a.dirTimes {
 		dirs = append(dirs, d)
 	}
-	slices.SortFunc(dirs, func(x, y string) int {
+	sorted.By(dirs, func(x, y string) int {
 		return strings.Count(y, "/") - strings.Count(x, "/") + boolInt(x == "") - boolInt(y == "")
 	})
 	for _, d := range dirs {

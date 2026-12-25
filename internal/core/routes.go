@@ -11,6 +11,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -75,7 +76,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 		rows = append(rows, store.ListRoutableDomainsRow(f))
 	}
 
-	slices.SortStableFunc(rows, func(a, b store.ListRoutableDomainsRow) int { return cmp.Compare(a.ServiceID, b.ServiceID) })
+	sorted.StableBy(rows, func(a, b store.ListRoutableDomainsRow) int { return cmp.Compare(a.ServiceID, b.ServiceID) })
 	viaTunnel, err := c.tunnelOnlyHosts(ctx, serverID)
 	if err != nil {
 		return err

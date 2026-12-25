@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -186,7 +187,7 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 	if err != nil {
 		return nil, nil, err
 	}
-	slices.SortFunc(servers, func(a, b store.Server) int { return cmp.Compare(a.ID, b.ID) })
+	sorted.By(servers, func(a, b store.Server) int { return cmp.Compare(a.ID, b.ID) })
 	var protected map[string]store.ListProtectedDomainsRow
 	var paths hostPaths
 	if len(rows) > 0 {

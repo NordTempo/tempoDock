@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -82,7 +83,7 @@ func (s *Service) List(ctx context.Context, q ListQuery) (apitypes.ErrorList, er
 		return apitypes.ErrorList{}, err
 	}
 	out := apitypes.ErrorList{Issues: issues, Truncated: truncated}
-	slices.SortStableFunc(out.Issues, func(x, y apitypes.ErrorIssue) int {
+	sorted.StableBy(out.Issues, func(x, y apitypes.ErrorIssue) int {
 		return cmp.Or(cmp.Compare(stateRank(x.State), stateRank(y.State)), y.LastSeen.Compare(x.LastSeen))
 	})
 
@@ -182,7 +183,7 @@ func (s *Service) facets(ctx context.Context, q ListQuery, t time.Time) ([]apity
 			})
 		}
 	}
-	slices.SortFunc(out, func(x, y apitypes.ErrorFacet) int {
+	sorted.By(out, func(x, y apitypes.ErrorFacet) int {
 		return cmp.Or(cmp.Compare(x.Project, y.Project), cmp.Compare(x.Environment, y.Environment), cmp.Compare(x.Service, y.Service))
 	})
 	return out, nil

@@ -3,9 +3,9 @@ package alerts
 import (
 	"encoding/json"
 	"math"
-	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -58,7 +58,7 @@ func Page(limit int, beforeID int64, sees func(store.Alert) bool, read func(befo
 
 // Sort orders alerts worst and newest first.
 func Sort(as []apitypes.Alert) {
-	slices.SortFunc(as, func(x, y apitypes.Alert) int {
+	sorted.By(as, func(x, y apitypes.Alert) int {
 		if d := SeverityRank(y.Severity) - SeverityRank(x.Severity); d != 0 {
 			return d
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // Reference matches a ${{scope.KEY}} reference in a value: the scope (a
@@ -47,7 +48,7 @@ func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
 		slices.Sort(ks)
 		out = append(out, apitypes.ServiceLink{From: p.from, To: p.to, Variables: ks})
 	}
-	slices.SortFunc(out, func(a, b apitypes.ServiceLink) int {
+	sorted.By(out, func(a, b apitypes.ServiceLink) int {
 		return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
 	})
 	return out

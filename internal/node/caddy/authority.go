@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 // authLookupTimeout bounds one question to one name server.
@@ -118,7 +119,7 @@ func publicAddrs(hostname string, addrs []netip.Addr) ([]netip.Addr, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s resolves to no public address (%v)", hostname, addrs)
 	}
-	slices.SortStableFunc(out, func(a, b netip.Addr) int {
+	sorted.StableBy(out, func(a, b netip.Addr) int {
 		switch {
 		case a.Is4() == b.Is4():
 			return 0

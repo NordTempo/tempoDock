@@ -12,6 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/scans"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -220,7 +221,7 @@ func (s *Service) raise(ctx context.Context, key string, scan int64, u store.Lis
 // release.
 func Signal(scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alerts.Signal {
 	svc := u.Project + "/" + u.Environment + "/" + u.Service
-	slices.SortStableFunc(found, func(x, y store.ListScanFindingsAtLeastRow) int {
+	sorted.StableBy(found, func(x, y store.ListScanFindingsAtLeastRow) int {
 		if x.Severity != y.Severity {
 			return int(y.Severity - x.Severity)
 		}

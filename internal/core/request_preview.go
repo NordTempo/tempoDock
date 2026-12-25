@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -142,7 +143,7 @@ func (c *Core) variablesPreview(ctx context.Context, envID int64, req apitypes.S
 	for _, k := range req.Unset {
 		add(k, nil)
 	}
-	slices.SortFunc(out, func(a, b apitypes.VariableChange) int { return strings.Compare(a.Key, b.Key) })
+	sorted.By(out, func(a, b apitypes.VariableChange) int { return strings.Compare(a.Key, b.Key) })
 	return out, nil
 }
 

@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -208,7 +208,7 @@ func (s *Service) outages(ctx context.Context, site store.Site, from, to int64, 
 		}
 		out = append(out, o)
 	}
-	slices.SortFunc(out, func(a, b apitypes.SiteOutage) int { return a.From.Compare(b.From) })
+	sorted.By(out, func(a, b apitypes.SiteOutage) int { return a.From.Compare(b.From) })
 	return out
 }
 

@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/moby/moby/api/types/network"
@@ -20,6 +19,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/docker"
 	"github.com/NordTempo/tempoDock/internal/node/firewall"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 func newFirewallCmd() *cobra.Command {
@@ -143,7 +143,7 @@ func firewallSpec(ctx context.Context, cfg config.Config) (firewall.Spec, error)
 		}
 		spec.Internal = append(spec.Internal, subnets...)
 	}
-	slices.SortFunc(nets.Items, func(a, b network.Summary) int { return strings.Compare(a.Name, b.Name) })
+	sorted.By(nets.Items, func(a, b network.Summary) int { return strings.Compare(a.Name, b.Name) })
 	for _, n := range nets.Items {
 		bridge := n.Options[docker.BridgeNameOption]
 		if bridge == "" {

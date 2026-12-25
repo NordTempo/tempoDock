@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/sorted"
 )
 
 type outgoing struct {
@@ -292,18 +292,18 @@ func (in *Ingest) DrainOutgoing(context.Context) ([]node.ReleaseOutgoing, error)
 			for p, n := range h.paths {
 				h.Paths = append(h.Paths, node.OutgoingPath{Method: p.method, Path: p.path, Requests: n[0], Refused: n[1]})
 			}
-			slices.SortFunc(h.Answers, func(a, b node.OutgoingAnswer) int { return cmp.Compare(a.Status, b.Status) })
-			slices.SortFunc(h.Paths, func(a, b node.OutgoingPath) int {
+			sorted.By(h.Answers, func(a, b node.OutgoingAnswer) int { return cmp.Compare(a.Status, b.Status) })
+			sorted.By(h.Paths, func(a, b node.OutgoingPath) int {
 				return cmp.Or(cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
 			})
 			r.Hosts = append(r.Hosts, h.OutgoingHost)
 		}
-		slices.SortFunc(r.Hosts, func(a, b node.OutgoingHost) int {
+		sorted.By(r.Hosts, func(a, b node.OutgoingHost) int {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Host, b.Host))
 		})
 		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b node.ReleaseOutgoing) int {
+	sorted.By(out, func(a, b node.ReleaseOutgoing) int {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Release, b.Release))
 	})
 	return out, nil
