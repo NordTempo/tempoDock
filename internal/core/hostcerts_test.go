@@ -74,6 +74,10 @@ func TestHomeNameCertificate(t *testing.T) {
 	if n := h.ca.obtained(); n != 0 {
 		t.Fatalf("%d orders without a zone", n)
 	}
+	// Adding it again below then differs from the domain it was.
+	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE domains SET created_at = ?", time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 
 	connect()
 	h.until("the certificate", func() bool { return h.domainOf(web, homeHost).Status == apitypes.DomainActive })
@@ -98,7 +102,6 @@ func TestHomeNameCertificate(t *testing.T) {
 	if rows, err := h.store.ListDomainCertificates(h.ctx); err != nil || len(rows) != 0 {
 		t.Errorf("kept %+v, %v", rows, err)
 	}
-	time.Sleep(time.Second) // created_at counts seconds
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: homeHost}); err != nil {
 		t.Fatal(err)
 	}
