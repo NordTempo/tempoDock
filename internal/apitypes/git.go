@@ -102,6 +102,9 @@ type GitConnection struct {
 	// e.g. "push abc1234: queued" or "push to refs/heads/dev: ignored".
 	LastEvent   string     `json:"last_event,omitempty"`
 	LastEventAt *time.Time `json:"last_event_at,omitempty"`
+	// LastPushAt is when a push to Branch last arrived. Absent while none
+	// has: no webhook is set up, or Branch is a tag, which gets no pushes.
+	LastPushAt *time.Time `json:"last_push_at,omitempty" doc:"When a push to the branch last arrived; absent while none has, and always for a tag"`
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 }

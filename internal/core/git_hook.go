@@ -343,6 +343,10 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, ignored)
 		return ignored, nil
 	}
+	arrived := now()
+	if err := c.store.SetGitLastPush(ctx, store.SetGitLastPushParams{LastPushAt: &arrived, ID: conn.ID}); err != nil {
+		return "", err
+	}
 	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
 		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", repohost.ShortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)

@@ -189,7 +189,7 @@ func (c *Core) hooksHint() string {
 func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection {
 	out := apitypes.GitConnection{
 		Mode: apitypes.GitModeWebhook, Provider: apitypes.GitProvider(conn.Provider), Host: cmp.Or(conn.HostUrl, "https://github.com"), Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, Watch: watchList(conn.Watch), TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
-		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt,
+		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt, LastPushAt: conn.LastPushAt,
 		CreatedBy: conn.CreatedBy, CreatedAt: conn.CreatedAt,
 	}
 	if conn.InstallationID != 0 {
@@ -325,7 +325,8 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
 		}
 		if err == nil && (moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch) {
-			err = c.store.ClearGitSkips(ctx, old.ID)
+			conn.LastPushAt = nil
+			err = errors.Join(c.store.ClearGitSkips(ctx, old.ID), c.store.SetGitLastPush(ctx, store.SetGitLastPushParams{ID: old.ID}))
 		}
 	} else {
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{

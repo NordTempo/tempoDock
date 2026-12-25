@@ -120,7 +120,7 @@ func (q *Queries) ClearGitSkips(ctx context.Context, connectionID int64) error {
 const createGitConnection = `-- name: CreateGitConnection :one
 INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url, watch)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at
 `
 
 type CreateGitConnectionParams struct {
@@ -183,6 +183,7 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
 }
@@ -212,7 +213,7 @@ func (q *Queries) DeleteGitSkip(ctx context.Context, arg DeleteGitSkipParams) er
 }
 
 const getAppGitConnections = `-- name: GetAppGitConnections :many
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch FROM git_connections
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at FROM git_connections
 WHERE repo_id = +? AND installation_id = +?
   AND NOT EXISTS (SELECT 1 FROM services JOIN previews ON previews.environment_id = services.environment_id
                   WHERE services.id = git_connections.service_id)
@@ -260,6 +261,7 @@ func (q *Queries) GetAppGitConnections(ctx context.Context, arg GetAppGitConnect
 			&i.Provider,
 			&i.HostUrl,
 			&i.Watch,
+			&i.LastPushAt,
 		); err != nil {
 			return nil, err
 		}
@@ -275,7 +277,7 @@ func (q *Queries) GetAppGitConnections(ctx context.Context, arg GetAppGitConnect
 }
 
 const getGitConnectionByHook = `-- name: GetGitConnectionByHook :one
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch FROM git_connections WHERE hook_id = +?
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at FROM git_connections WHERE hook_id = +?
 `
 
 func (q *Queries) GetGitConnectionByHook(ctx context.Context, hookID string) (GitConnection, error) {
@@ -306,12 +308,13 @@ func (q *Queries) GetGitConnectionByHook(ctx context.Context, hookID string) (Gi
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
 }
 
 const getGitConnectionByService = `-- name: GetGitConnectionByService :one
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch FROM git_connections WHERE service_id = +?
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at FROM git_connections WHERE service_id = +?
 `
 
 func (q *Queries) GetGitConnectionByService(ctx context.Context, serviceID int64) (GitConnection, error) {
@@ -342,6 +345,7 @@ func (q *Queries) GetGitConnectionByService(ctx context.Context, serviceID int64
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
 }
@@ -486,7 +490,7 @@ func (q *Queries) PruneGitSkips(ctx context.Context, connectionID int64) error {
 
 const setGitLastEvent = `-- name: SetGitLastEvent :one
 UPDATE git_connections SET last_event = ?, last_event_at = ? WHERE id = +?
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at
 `
 
 type SetGitLastEventParams struct {
@@ -523,8 +527,25 @@ func (q *Queries) SetGitLastEvent(ctx context.Context, arg SetGitLastEventParams
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
+}
+
+const setGitLastPush = `-- name: SetGitLastPush :exec
+UPDATE git_connections SET last_push_at = ? WHERE id = +?
+`
+
+type SetGitLastPushParams struct {
+	LastPushAt *time.Time
+	ID         int64
+}
+
+// When a push to the connection's branch last arrived; NULL forgets it,
+// for a connection that deploys something else now.
+func (q *Queries) SetGitLastPush(ctx context.Context, arg SetGitLastPushParams) error {
+	_, err := q.db.ExecContext(ctx, setGitLastPush, arg.LastPushAt, arg.ID)
+	return err
 }
 
 const setGitPending = `-- name: SetGitPending :exec
@@ -559,7 +580,7 @@ func (q *Queries) SetGitPending(ctx context.Context, arg SetGitPendingParams) er
 
 const setGitWatch = `-- name: SetGitWatch :one
 UPDATE git_connections SET watch = ? WHERE id = +?
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at
 `
 
 type SetGitWatchParams struct {
@@ -595,6 +616,7 @@ func (q *Queries) SetGitWatch(ctx context.Context, arg SetGitWatchParams) (GitCo
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
 }
@@ -624,7 +646,7 @@ const updateGitConnection = `-- name: UpdateGitConnection :one
 UPDATE git_connections
 SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?, watch = ?
 WHERE id = +?
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at
 `
 
 type UpdateGitConnectionParams struct {
@@ -688,6 +710,7 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		&i.Provider,
 		&i.HostUrl,
 		&i.Watch,
+		&i.LastPushAt,
 	)
 	return i, err
 }

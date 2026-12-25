@@ -62,6 +62,11 @@ UPDATE git_connections
 SET pending_sha = '', pending_message = '', pending_author = '', pending_by = '', pending_force = 0, pending_approved = 0
 WHERE id = +sqlc.arg(id) AND pending_sha = CAST(sqlc.arg(pending_sha) AS TEXT);
 
+-- name: SetGitLastPush :exec
+-- When a push to the connection's branch last arrived; NULL forgets it,
+-- for a connection that deploys something else now.
+UPDATE git_connections SET last_push_at = ? WHERE id = +?;
+
 -- name: SetGitLastEvent :one
 UPDATE git_connections SET last_event = ?, last_event_at = ? WHERE id = +?
 RETURNING *;
