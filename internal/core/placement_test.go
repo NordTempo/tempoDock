@@ -1,10 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -744,6 +746,10 @@ func TestWeighingHoldsUpNoWriter(t *testing.T) {
 			return err
 		})
 	}
+	stacks := make([]byte, 1<<20)
+	eventually(t, "a create to read the week", func() bool {
+		return bytes.Contains(stacks[:runtime.Stack(stacks, true)], []byte("(*weekReader).read("))
+	})
 	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
 	defer cancel()
 	err := p.store.Tx(ctx, func(q *store.Queries) error {
