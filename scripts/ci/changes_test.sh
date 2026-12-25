@@ -50,6 +50,7 @@ scripts/ci/numbering.sh go=true web=false site=false mobile=false dev=true store
 scripts/ci/checks/layout_test.go go=true web=false site=false mobile=false dev=false store=false
 scripts/perf/baseline.json go=true web=false site=false mobile=false dev=false store=false
 scripts/perf/traces.go go=true web=false site=false mobile=false dev=false store=true
+.golangci.yml go=true web=false site=false mobile=false dev=false store=true
 cmd/dock-analytics/main.go go=true web=false site=false mobile=false dev=false store=true
 EOF2
 
@@ -69,7 +70,10 @@ done
 # Every package of this module the store's module links must count as the
 # store.
 links=$(grep -rhoE 'github.com/NordTempo/tempoDock/internal/[a-z/]+' --include='*.go' cmd/dock-analytics | sort -u)
-for p in $(go list -deps $links | sed -n 's|^github.com/NordTempo/tempoDock/||p'); do
+deps=$(go list -deps $links)
+deps=$(echo "$deps" | sed -n 's|^github.com/NordTempo/tempoDock/||p')
+[ -n "$deps" ] || { echo "changes_test.sh: found no package the analytics store links" >&2; exit 1; }
+for p in $deps; do
 	case $(classify "$p/any.go") in
 	*store=true*) ;;
 	*)

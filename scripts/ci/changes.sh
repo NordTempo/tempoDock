@@ -16,8 +16,8 @@
 #         scripts/dev and the scripts/ci shell scripts, which the macos
 #         job runs on a Mac (they count as go too). Go tests under
 #         scripts/ behave the same there.
-#   store what the analytics and trace stores' binary is built from and
-#         how it is measured: the analytics job, and perf-artifacts'
+#   store what the analytics and trace stores' binary is built from, and
+#         how it is linted and measured: the analytics job, and perf-artifacts'
 #         analytics and traces checks (they count as go too).
 #
 # The API's contract sets go, web and mobile: its Go types and handlers, the OpenAPI
@@ -74,7 +74,7 @@ store=false
 while IFS= read -r f; do
 	case "$f" in
 	scripts/perf/baseline.json) ;;
-	cmd/dock-analytics/* | internal/analytics/* | deploy/analytics/* | scripts/perf/* | go.mod | go.sum | Makefile) store=true ;;
+	cmd/dock-analytics/* | internal/analytics/* | deploy/analytics/* | scripts/perf/* | go.mod | go.sum | Makefile | .golangci.yml) store=true ;;
 	esac
 	case "$f" in
 	.github/*) all ;;
