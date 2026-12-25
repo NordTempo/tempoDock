@@ -1,9 +1,19 @@
 import { useEffect, useEffectEvent } from "react";
 import { withOrg } from "./client";
+import type { Follow, Relayed } from "./stream.worker";
+import StreamWorker from "./stream.worker?sharedworker";
 
 export type StreamOptions = {
   /** Close for good on the server's `end` event (logs, build logs). */
   finite?: boolean;
+  /**
+   * Over plain HTTP, tabs following the same URL share one connection
+   * (SharedSource). For a stream every tab keeps open; its URL names the
+   * signed-in user, so nobody joins another's.
+   */
+  shared?: boolean;
+  /** Raise it to open the stream again; its `ready` counts as a reconnect. */
+  attempt?: number;
   /** The server is subscribed; true after a connection was lost. */
   onReady?: (reconnected: boolean) => void;
   /** The browser reconnected after a drop; events may have been missed. */
@@ -39,6 +49,8 @@ export function useEventStream<T>(
   onEvent: (name: string, data: T) => void,
   {
     finite = false,
+    shared = false,
+    attempt = 0,
     onReady,
     onReconnect,
     onDrop,
@@ -61,13 +73,24 @@ export function useEventStream<T>(
 
   useEffect(() => {
     if (!url) return;
-    let source: EventSource;
+    let source: EventSource | SharedSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = 0;
     let opened = false;
-    let wasReady = false;
+    let wasReady = attempt > 0;
     const connect = () => {
-      source = new EventSource(withOrg(url), { withCredentials: true });
+      source =
+        shared && sharing
+          ? new SharedSource(withOrg(url), events.split(","))
+          : new EventSource(withOrg(url), { withCredentials: true });
+      // From a SharedSource only: events may have been missed.
+      const gap = ({ type }: Event) => {
+        wasReady = true;
+        dropped();
+        if (type !== "down") connect();
+      };
+      for (const type of ["down", "lost", "unshared"])
+        source.addEventListener(type, gap);
       source.addEventListener("ready", () => {
         tries = 0;
         ready(wasReady);
@@ -78,9 +101,9 @@ export function useEventStream<T>(
         opened = true;
       });
       for (const name of events.split(",")) {
-        source.addEventListener(name, (event: MessageEvent<string>) =>
-          dispatch(name, event.data),
-        );
+        source.addEventListener(name, (event: Event) => {
+          if (event instanceof MessageEvent) dispatch(name, event.data);
+        });
       }
       source.addEventListener("end", () => {
         if (!finite) return;
@@ -113,10 +136,91 @@ export function useEventStream<T>(
       clearTimeout(timer);
       source.close();
     };
-  }, [url, events, finite, retries]);
+  }, [url, events, finite, retries, shared, attempt]);
 }
 
 const RETRIES = 6;
+
+let sharing =
+  typeof SharedWorker !== "undefined" && location.protocol === "http:";
+
+/**
+ * How long a tab waits for the worker's first answer. On a slow link many
+ * tabs opened at once load before the worker's script does; one that gives
+ * up takes a connection the script needs.
+ */
+const JOIN_TIMEOUT = 30_000;
+
+/** Silence after which a stream that pings (every 25 s) is taken for dead. */
+const SILENCE = 60_000;
+
+/**
+ * An EventSource whose connection every tab with the same `url` shares: a
+ * browser opens only six to a plain-HTTP address, and each tab holding one
+ * left none to load the seventh. A shared worker holds the stream
+ * (stream.worker.ts), so hidden tabs stay live, and it needs no HTTPS.
+ *
+ * It has three events of its own. `down`: the stream it joined is
+ * reconnecting. `lost`: nothing came for SILENCE, because the connection
+ * or the tab whose process ran the worker died; open another, which starts
+ * the stream again. `unshared`: the worker didn't load, use an
+ * EventSource. Chrome tells only one of the tabs waiting for a worker
+ * that it failed, so that one tells the others.
+ */
+class SharedSource extends EventTarget {
+  readyState: number = EventSource.CONNECTING;
+  readonly #worker: SharedWorker;
+  readonly #waiting: BroadcastChannel;
+  #timer: ReturnType<typeof setTimeout>;
+
+  constructor(url: string, names: readonly string[]) {
+    super();
+    const over = (type: "lost" | "unshared") => {
+      this.close();
+      this.dispatchEvent(new Event(type));
+    };
+    const failed = () => {
+      sharing = false;
+      over("unshared");
+    };
+    this.#timer = setTimeout(failed, JOIN_TIMEOUT);
+    this.#waiting = new BroadcastChannel(url);
+    this.#waiting.onmessage = failed;
+    this.#worker = new StreamWorker({ name: url });
+    this.#worker.onerror = () => {
+      this.#waiting.postMessage("failed");
+      failed();
+    };
+    this.#worker.port.onmessage = ({ data: event }: MessageEvent<Relayed>) => {
+      clearTimeout(this.#timer);
+      this.#waiting.close();
+      this.#worker.onerror = null;
+      if (event.type === "lost") return over("lost");
+      if (event.type === "ping") this.#worker.port.postMessage("pong");
+      if (event.pings) this.#timer = setTimeout(over, SILENCE, "lost");
+      this.readyState = event.readyState;
+      this.dispatchEvent(
+        event.data === undefined
+          ? new Event(event.type)
+          : new MessageEvent(event.type, { data: event.data }),
+      );
+    };
+    this.#worker.port.postMessage({
+      url,
+      names,
+      silence: SILENCE,
+    } satisfies Follow);
+  }
+
+  close() {
+    clearTimeout(this.#timer);
+    this.#waiting.close();
+    this.#worker.onerror = null;
+    this.readyState = EventSource.CLOSED;
+    this.#worker.port.postMessage("close");
+    this.#worker.port.close();
+  }
+}
 
 function problemDetail(raw: unknown) {
   try {

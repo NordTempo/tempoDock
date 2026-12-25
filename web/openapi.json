@@ -41168,6 +41168,26 @@
               "description": "Whether to send build_log events",
               "type": "boolean"
             }
+          },
+          {
+            "description": "Send heartbeats as ping events, with one right after ready, for clients that can't see comment lines",
+            "explode": false,
+            "in": "query",
+            "name": "ping",
+            "schema": {
+              "description": "Send heartbeats as ping events, with one right after ready, for clients that can't see comment lines",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Refuse the stream unless the caller has this name: a browser's cookie can become another person's between two connections",
+            "explode": false,
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "description": "Refuse the stream unless the caller has this name: a browser's cookie can become another person's between two connections",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -41193,6 +41213,7 @@
                           "usage",
                           "traffic",
                           "project_renamed",
+                          "ping",
                           "ready",
                           "end",
                           "error"

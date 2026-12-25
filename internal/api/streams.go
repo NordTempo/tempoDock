@@ -87,7 +87,11 @@ func sse[I, T any](s *Server, a huma.API, op huma.Operation, events []string, f 
 			if f, ok := any(in).(interface{ follows() bool }); s.opts.Stopping != nil && (!ok || f.follows()) {
 				stopping = s.opts.Stopping
 			}
-			w := &sseWriter{hctx: hctx, stopping: stopping}
+			w := &sseWriter{hctx: hctx, stopping: stopping, beat: ": ping\n\n"}
+			if p, ok := any(in).(interface{ pings() bool }); ok && p.pings() {
+				w.beat = "event: ping\ndata: {}\n\n"
+				w.hello = w.beat
+			}
 			body := hctx.BodyWriter()
 			defer context.AfterFunc(stopping, func() {
 				cancel()
@@ -156,6 +160,8 @@ type sseWriter struct {
 	w        io.Writer // nil until the stream starts
 	rc       *http.ResponseController
 	buf      []byte
+	// beat is the heartbeat; hello follows the ready event.
+	beat, hello string
 }
 
 func (w *sseWriter) started() bool {
@@ -180,7 +186,7 @@ func (w *sseWriter) startLocked() error {
 	if rw, ok := w.w.(http.ResponseWriter); ok {
 		w.rc = http.NewResponseController(rw)
 	}
-	return w.sendLocked([]byte("event: ready\ndata: {}\n\n"))
+	return w.sendLocked([]byte("event: ready\ndata: {}\n\n" + w.hello))
 }
 
 // write starts the stream if needed and writes events with one flush.
@@ -258,7 +264,7 @@ func (w *sseWriter) heartbeats(ctx context.Context) {
 		case <-t.C:
 			w.mu.Lock()
 			if w.w != nil {
-				_ = w.sendLocked([]byte(": ping\n\n"))
+				_ = w.sendLocked([]byte(w.beat))
 			}
 			w.mu.Unlock()
 		}
@@ -282,12 +288,23 @@ type FollowQuery struct {
 
 func (q FollowQuery) follows() bool { return q.Follow }
 
+type eventsInput struct {
+	Project     string `query:"project"`
+	Environment string `query:"environment" doc:"Requires project"`
+	Service     string `query:"service" doc:"Requires environment"`
+	BuildLog    bool   `query:"build_log" default:"true" doc:"Whether to send build_log events"`
+	Ping        bool   `query:"ping" doc:"Send heartbeats as ping events, with one right after ready, for clients that can't see comment lines"`
+	User        string `query:"user" doc:"Refuse the stream unless the caller has this name: a browser's cookie can become another person's between two connections"`
+}
+
+func (in *eventsInput) pings() bool { return in.Ping }
+
 func registerStreams(s *Server, a huma.API) {
 	eventNames := []string{
 		string(apitypes.EventRelease), string(apitypes.EventReleaseEvent), string(apitypes.EventBuildLog),
 		string(apitypes.EventServiceStatus), string(apitypes.EventDomain), string(apitypes.EventAudit),
 		string(apitypes.EventDrift), string(apitypes.EventLagged), string(apitypes.EventUsage),
-		string(apitypes.EventTraffic), string(apitypes.EventProjectRenamed),
+		string(apitypes.EventTraffic), string(apitypes.EventProjectRenamed), "ping",
 	}
 	sse(s, a, huma.Operation{
 		OperationID: "events", Method: http.MethodGet, Path: Prefix + "/events",
@@ -298,12 +315,10 @@ func registerStreams(s *Server, a huma.API) {
 		name: func(e core.LiveEvent) string { return string(e.Type) }, id: eventID,
 
 		data: core.LiveEvent.JSON, schema: reflect.TypeFor[apitypes.Event](),
-	}, func(ctx context.Context, actor core.Actor, in *struct {
-		Project     string `query:"project"`
-		Environment string `query:"environment" doc:"Requires project"`
-		Service     string `query:"service" doc:"Requires environment"`
-		BuildLog    bool   `query:"build_log" default:"true" doc:"Whether to send build_log events"`
-	}) (core.Stream[core.LiveEvent], error) {
+	}, func(ctx context.Context, actor core.Actor, in *eventsInput) (core.Stream[core.LiveEvent], error) {
+		if in.User != "" && in.User != actor.Me().Name {
+			return nil, huma.Error409Conflict("this browser is signed in as " + actor.Me().Name + " now, not " + in.User)
+		}
 		return s.core.Events(ctx, actor, core.EventFilter{Project: in.Project, Environment: in.Environment, Service: in.Service, NoBuildLog: !in.BuildLog})
 	})
 

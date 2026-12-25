@@ -37,6 +37,6 @@ export const liveStatus = () => status;
 
 export const useLiveStatus = () => useSyncExternalStore(subscribe, liveStatus);
 
-/** The reconnect counter, for the stream's URL. */
+/** The reconnect counter, for useEventStream's `attempt`. */
 export const useLiveAttempt = () =>
   useSyncExternalStore(subscribe, () => attempt);

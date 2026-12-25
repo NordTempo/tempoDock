@@ -40,6 +40,36 @@ const menuitem = (name: string | RegExp): Target => ({
 const shop = { project: "shop", environment: "production" };
 
 /**
+ * Runs in the page before its scripts: `workers` are the shared workers it
+ * asked for, which say only what the flow makes them; `silence()` ends the
+ * minute a tab waits for a word; orgReads counts one read; /me is whoever sessionStorage's `me` says.
+ */
+const playWorker = `() => {
+  sessionStorage.setItem("loads", Number(sessionStorage.getItem("loads")) + 1);
+  window.workers = [];
+  window.orgReads = 0;
+  window.SharedWorker = class {
+    port = { postMessage() {}, close() {} };
+    constructor(url, { name }) {
+      this.name = name;
+      workers.push(this);
+    }
+  };
+  const { setTimeout, fetch } = window;
+  window.setTimeout = (f, ms, ...args) => {
+    if (ms === 60_000) window.silence = () => f(...args);
+    return setTimeout(f, ms, ...args);
+  };
+  window.fetch = async (...args) => {
+    const res = await fetch(...args);
+    if (res.url.endsWith("/api/v1/orgs")) orgReads++;
+    const name = sessionStorage.getItem("me");
+    if (!name || !res.url.endsWith("/api/v1/me")) return res;
+    return Response.json({ ...(await res.json()), name });
+  };
+}`;
+
+/**
  * The flows, by name. Each keeps to a service or list of its own, so any
  * of them runs alone or in any order. Add one for a new thing people do:
  * act through page, wait for the API to say it happened, and for the
@@ -744,6 +774,99 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       const [now] = await releases(path);
       return now?.source === "rollback" && now.status === "active";
     });
+  },
+
+  // Plain HTTP: a browser opens six connections, so tabs share the stream.
+  async "many-tabs"(page) {
+    await open(page, "/acme");
+    await evaluate(page.cdp, "window.tabs = []");
+    // Chrome opens one tab per user gesture.
+    for (let i = 0; i < 8; i++)
+      await page.cdp.send("Runtime.evaluate", {
+        expression: `tabs.push(open("/acme"))`,
+        userGesture: true,
+      });
+    const show = (text: string) =>
+      evaluate<boolean>(
+        page.cdp,
+        `tabs.every((t) => t?.document.querySelector("#main")?.innerText.includes(${JSON.stringify(text)}))`,
+      );
+    try {
+      await until("eight more tabs load", () => show("shop"));
+      await api.POST("/api/v1/projects", { body: { name: "flows-tabs" } });
+      await until("each hears of a change", () => show("flows-tabs"));
+    } finally {
+      await evaluate(page.cdp, "tabs.forEach((t) => t?.close())");
+      await page.cdp.send("Page.bringToFront");
+    }
+  },
+
+  // The tab's side of the shared stream, against a worker this flow plays.
+  async "shared-stream"(page) {
+    const { identifier } = await page.cdp.send<{ identifier: string }>(
+      "Page.addScriptToEvaluateOnNewDocument",
+      { source: `(${playWorker})()` },
+    );
+    const workers = () => evaluate<number>(page.cdp, "workers.length");
+    const joins = async (act: () => Promise<unknown>) => {
+      const before = await workers();
+      await act();
+      await until(
+        "the tab joins again",
+        async () => (await workers()) > before,
+      );
+    };
+    const say = (type: string, more = {}) => {
+      const event = { type, readyState: 1, pings: true, ...more };
+      return evaluate(
+        page.cdp,
+        `workers.at(-1).port.onmessage({ data: ${JSON.stringify(event)} })`,
+      );
+    };
+    // Only a reread asks for the organizations again.
+    const rereads = async (after: () => Promise<unknown>) => {
+      const before = await evaluate<number>(page.cdp, "orgReads");
+      await after();
+      await say("ready");
+      await until("the tab rereads", () =>
+        evaluate<boolean>(page.cdp, `orgReads > ${before}`),
+      );
+    };
+    try {
+      await open(page, "/acme");
+      await until("the tab joins", async () => (await workers()) > 0);
+      // The worker fails: the tab follows a stream of its own.
+      await evaluate(page.cdp, "workers.at(-1).onerror()");
+      await api.POST("/api/v1/projects", { body: { name: "flows-alone" } });
+      await page.sees({ role: "link", name: "flows-alone" });
+
+      await open(page, "/acme");
+      await until("the tab joins", async () => (await workers()) > 0);
+      await rereads(() => say("down"));
+      await rereads(() => joins(() => say("lost")));
+      await rereads(async () => {
+        await say("ping");
+        await joins(() => evaluate(page.cdp, "silence()"));
+      });
+      await evaluate(page.cdp, `sessionStorage.setItem("me", "bob")`);
+      await say("error", { readyState: 2 });
+      await until("a refused tab loads again as who is signed in now", () =>
+        evaluate<boolean>(
+          page.cdp,
+          `sessionStorage.getItem("loads") === "3" && workers.at(-1)?.name.includes("user=bob")`,
+        ),
+      );
+      await sleep(500);
+      if (
+        !(await evaluate(page.cdp, `sessionStorage.getItem("loads") === "3"`))
+      )
+        throw new Error("the refused tab loaded more than once");
+    } finally {
+      await page.cdp.send("Page.removeScriptToEvaluateOnNewDocument", {
+        identifier,
+      });
+      await evaluate(page.cdp, "sessionStorage.clear()");
+    }
   },
 
   async "switch-org"(page) {

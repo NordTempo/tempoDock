@@ -142,3 +142,35 @@ func TestEventStreamBuildLog(t *testing.T) {
 		}
 	}
 }
+
+// With ping=true heartbeats are events, the first right after ready; other
+// clients (an older CLI prints events it doesn't know) get none. A stream
+// opened for someone else than the caller is refused.
+func TestEventStreamPingAndUser(t *testing.T) {
+	f := newFixture(t)
+	open := func(query string) (int, string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", f.srv.URL+"/api/v1/events"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+f.tokens["deploy"])
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b := make([]byte, 256)
+		n, _ := res.Body.Read(b)
+		return res.StatusCode, string(b[:n])
+	}
+	const ready = "event: ready\ndata: {}\n\n"
+	if code, got := open("?ping=true"); code != http.StatusOK || got != ready+"event: ping\ndata: {}\n\n" {
+		t.Errorf("ping=true: %d %q", code, got)
+	}
+	if code, got := open(""); code != http.StatusOK || got != ready {
+		t.Errorf("without ping: %d %q", code, got)
+	}
+	if code, got := open("?user=ada@example.com"); code != http.StatusConflict {
+		t.Errorf("another user: %d %q", code, got)
+	}
+}

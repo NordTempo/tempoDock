@@ -279,6 +279,8 @@ export class Page {
       if (p.name === "load") this.#loaded.set(String(p.loaderId), Date.now());
     });
     cdp.on("Network.requestWillBeSent", (p) => {
+      // Workers' own scripts: Chrome never tells the page they finished.
+      if (p.loaderId === "") return;
       const req = p.request as { method: string; url: string };
       const r = {
         method: req.method,
