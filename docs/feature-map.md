@@ -164,7 +164,7 @@ Sections of the Settings pages, by anchor; the palette finds them by these words
 
 | Section | Route | Words | CLI |
 | --- | --- | --- | --- |
-| Source | `/$org/$project/$environment/$service/settings#source` | image, repository, github, gitlab, gitea, forgejo, build, dockerfile, previews, pull requests | `dock service previews on -s web`, `dock env previews set staging --max 5 --sleep-after 1h` |
+| Source | `/$org/$project/$environment/$service/settings#source` | image, repository, github, gitlab, gitea, forgejo, build, dockerfile, previews, pull requests, watch paths, commit statuses | `dock service previews on -s web`, `dock env previews set staging --max 5 --sleep-after 1h` |
 | Running | `/$org/$project/$environment/$service/settings#running` | port, start command, limits, cpu, memory, volumes, server |  |
 | Deploys | `/$org/$project/$environment/$service/settings#deploys` | downtime, before it goes live, migrations, release command |  |
 | Health and uptime | `/$org/$project/$environment/$service/settings#health` | health check, uptime, checks while running, restarts | `dock uptime add https://shop.example.com/health -s {service} -e {env}` |

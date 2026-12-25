@@ -27,6 +27,7 @@ import { openQueue } from "../features/queue/open";
 import { rollbackTarget } from "../features/service/releases";
 import { shellPlace, tabsFor } from "../features/service/tabs";
 import { serviceSettingSections } from "../features/settings/sections";
+import type { TextSettingKey } from "../features/settings/settings";
 import { serviceState, type Tone } from "../ui/status";
 import { openConfirm } from "./confirmHost";
 import { useCurrentContext, useOrg } from "./location";
@@ -36,7 +37,8 @@ export type Command = {
   id: string;
   /**
    * Actions change something; Settings are the sections of a Settings
-   * page, found by what they hold ("domain", "backup"); Go to opens a page.
+   * page and the open service's single settings, found by what they hold
+   * ("domain", "backup"); Go to opens a page.
    */
   group: "Actions" | "Settings" | "Go to";
   /** Plain text, matched against the query. */
@@ -346,10 +348,11 @@ export function useCommands({
           });
         }
         if (!inProject) continue;
-        const settings = (hash: string) => () =>
+        const settings = (hash: string, edit?: TextSettingKey) => () =>
           navigate({
             to: "/$org/$project/$environment/$service/settings",
             params: { org, ...params },
+            search: { edit },
             hash,
           });
         for (const section of serviceSettingSections) {
@@ -364,6 +367,24 @@ export function useCommands({
             weight: weight - 1,
             run: settings(section.id),
           });
+          if (!isHere || !("settings" in section)) continue;
+          for (const s of section.settings) {
+            add({
+              id: `setting:${id}:${section.id}:${s.label}`,
+              group: "Settings",
+              label: `${s.label} · ${service} ${where}`,
+              strong: service,
+              keywords: `settings ${"words" in s ? s.words.join(" ") : ""}`,
+              cli: "",
+              // Just under the sections, unless its name is what was typed.
+              weight: weight - 1.1,
+              // Not awaited: the palette has to close before the editor
+              // opens, or it keeps the focus.
+              run: () => {
+                settings(section.id, "edit" in s ? s.edit : undefined)();
+              },
+            });
+          }
         }
         if (mayDeploy) {
           add({

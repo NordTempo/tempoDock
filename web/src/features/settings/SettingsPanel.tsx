@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import {
@@ -81,10 +81,11 @@ const sectionOfHash = (hash: string) =>
  * A service's Settings tab: a line per section (serviceSettingSections)
  * that says what it is set to and opens in place. Links (settings#domains)
  * and search open theirs; closing that line takes it out of the address,
- * so the same link opens it again. In it, one setting per row: a label and the
- * value, dimmed while it is the default; the value opens its editor. Edits are staged
- * like variables and go live together with Apply in the header. `edit`
- * opens one setting's editor (a link that points at a fix, ?edit=port).
+ * so the same link opens it again. In it, one setting per row: a label
+ * and the value, dimmed while it is the default; the value opens its
+ * editor. Edits are staged like variables and go live together with Apply
+ * in the header. `edit` opens one setting's editor (a link that points at
+ * a fix, ?edit=port).
  */
 export function SettingsPanel({
   serviceRef: ref,
@@ -114,8 +115,15 @@ export function SettingsPanel({
   if (volumes.some((v) => v.pending)) waiting.add("running");
   const database = isDatabase(service);
   const countable = view.domains.length > 0 || !database;
+  // A row a link brought up stays, and what is typed in it.
+  const [named, setNamed] = useState<ReadonlySet<string>>(new Set());
+  const nameOf = (key: TextSettingKey) => `${service.id}:${key}`;
+  if (edit && !named.has(nameOf(edit)))
+    setNamed(new Set([...named, nameOf(edit)]));
   const shows = (key: TextSettingKey) =>
-    edit === key || !!change(key) || !isDefaultSetting(key, service[key]);
+    named.has(nameOf(key)) ||
+    !!change(key) ||
+    !isDefaultSetting(key, service[key]);
   const hash = useLocation({ select: (l) => l.hash });
   const linked = edit ? sectionOf(edit) : sectionOfHash(hash);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set([linked]));
@@ -124,10 +132,18 @@ export function SettingsPanel({
     setShown(linked);
     setOpen(new Set([...open, linked]));
   }
+  const stay = {
+    to: ".",
+    replace: true,
+    resetScroll: false,
+    hashScrollIntoView: false,
+  } as const;
   // BackupsPanel brings one backup into view itself.
   useLinkedTarget(!edit && linked !== hash ? undefined : linked, (id) =>
     document.getElementById(id)?.scrollIntoView(),
   );
+  // Taken out of the address once open, so the same link works again.
+  useLinkedTarget(edit, () => navigate({ ...stay, search: {}, hash: true }));
   const row = (
     label: string,
     hint: string,
@@ -164,7 +180,8 @@ export function SettingsPanel({
           [{ key: "image" }],
           <ImageNote serviceRef={ref} />,
         )}
-        imageSet={service.image !== "" || !!change("image") || edit === "image"}
+        imageSet={service.image !== "" || !!change("image")}
+        imageShown={shows("image")}
         build={
           database &&
           !shows("dockerfile_path") &&
@@ -366,13 +383,7 @@ export function SettingsPanel({
               if (!next.delete(id)) next.add(id);
               setOpen(next);
               if (id === linked && !next.has(id))
-                navigate({
-                  to: ".",
-                  search: {},
-                  hash: "",
-                  replace: true,
-                  resetScroll: false,
-                });
+                navigate({ ...stay, hash: "" });
             }}
           >
             <Fragment key={`${ref.project}/${ref.environment}/${ref.service}`}>
@@ -638,6 +649,7 @@ function SettingRow({
   parts: Part[];
   changes: KeyedChange[];
   service: Service;
+  /** Linked to (?edit=port): shows its editor, focused. */
   open: boolean;
   extra?: ReactNode;
   suggest?: Suggestion;
@@ -665,11 +677,26 @@ function SettingRow({
   const [opened, setOpened] = useState(() =>
     open ? { text: start(), flag: flagStart() } : null,
   );
+  const [error, setError] = useState<Error | null>(null);
+  const edit = () => {
+    setError(null);
+    setDraft(start());
+    setFlagOn(flagStart());
+    setOpened({ text: start(), flag: flagStart() });
+  };
+  const [linked, setLinked] = useState(open);
+  if (open !== linked) {
+    setLinked(open);
+    if (open && !draft) edit();
+  }
+  const form = useRef<HTMLFormElement>(null);
+  useLinkedTarget(open ? label : undefined, () =>
+    form.current?.querySelector("input")?.focus(),
+  );
   const close = () => {
     setDraft(null);
     setOpened(null);
   };
-  const [error, setError] = useState<Error | null>(null);
   const [only, ...more] = parts;
   const visible = label.toLowerCase();
   const own = only && more.length === 0 ? settingLabel[only.key] : visible;
@@ -742,6 +769,7 @@ function SettingRow({
     <Item label={label}>
       {draft ? (
         <form
+          ref={form}
           aria-label={`Edit ${name}`}
           className="flex flex-col gap-2"
           onSubmit={(e) => {
@@ -823,17 +851,7 @@ function SettingRow({
         </form>
       ) : (
         <span className="flex flex-col gap-1">
-          <OpenValue
-            label={`Edit ${name}`}
-            onOpen={() => {
-              setError(null);
-              const text = start();
-              const on = flagStart();
-              setFlagOn(on);
-              setDraft(text);
-              setOpened({ text, flag: on });
-            }}
-          >
+          <OpenValue label={`Edit ${name}`} onOpen={edit}>
             <span
               className={`font-mono ${saved.length > 0 ? "flex flex-wrap items-baseline gap-x-3 gap-y-1 break-all" : "block truncate"}`}
             >
