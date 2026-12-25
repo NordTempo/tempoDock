@@ -167,6 +167,7 @@ function applyRelease(
   queryClient: QueryClient,
   ref: ServiceRef,
   release: Release,
+  rollbackTo: number | undefined,
 ) {
   const overview = queryClient.getQueryData<ProjectOverview>(
     keys.overview(ref.project),
@@ -193,6 +194,7 @@ function applyRelease(
       deploying: role(s.deploying, inFlight(status)),
       latest_release:
         (s.latest_release?.number ?? 0) > number ? s.latest_release : summary,
+      rollback_to: rollbackTo,
     };
   });
 }
@@ -232,7 +234,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         ),
       );
       patchLive(queryClient, keys.overview(ref.project), () =>
-        applyRelease(queryClient, ref, release),
+        applyRelease(queryClient, ref, release, event.rollback_to),
       );
       // A failed deploy puts the service's image back, which only a read says.
       if (release.status === "failed")

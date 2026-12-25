@@ -54,6 +54,14 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	if err != nil {
 		return out, err
 	}
+	serviceIDs := make([]int64, len(svcs))
+	for i, s := range svcs {
+		serviceIDs[i] = s.ID
+	}
+	rollbackTo, err := c.rollbackTargets(ctx, serviceIDs...)
+	if err != nil {
+		return out, err
+	}
 	// The live images' scans (ADR 0074), for the overview's strip.
 	scanRows, err := c.store.ListProjectImageScans(ctx, p.ID)
 	if err != nil {
@@ -177,6 +185,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			if rh.lastFailed != nil {
 				so.LastFailedDeploy = withDiag(rh.lastFailed)
 			}
+			so.RollbackTo = rollbackTo[s.ID]
 			so.Service = c.serviceOf(ss, link, pending, active, stateful[s.ID])
 			if sc, ok := scanOf[s.ID]; ok && rh.active != nil {
 				scan := vulns.ToImageScan(sc, c.imageName(rh.active.ImageRef, apitypes.ImageUse{Project: p.Name, Service: s.Name, Release: rh.active.Number}))
@@ -277,6 +286,18 @@ func (c *Core) namesAddress(v store.Variable) bool {
 	c.addressVars[v.ID] = seen
 	c.addressVarsMu.Unlock()
 	return seen.names
+}
+
+func (c *Core) rollbackTargets(ctx context.Context, serviceIDs ...int64) (map[int64]int64, error) {
+	rows, err := c.store.ListRollbackTargets(ctx, serviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]int64, len(rows))
+	for _, r := range rows {
+		out[r.ServiceID] = r.Number
+	}
+	return out, nil
 }
 
 type releaseHeads struct {

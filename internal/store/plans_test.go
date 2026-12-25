@@ -18,6 +18,7 @@ func TestQueryPlansUseIndexes(t *testing.T) {
 		{"PruneResolvedAlerts", pruneResolvedAlerts, []any{now}},
 		{"PruneGitDeliveries", pruneGitDeliveries, []any{now}},
 		{"ListProjectReleaseHeads", listProjectReleaseHeads, []any{1}},
+		{"ListRollbackTargets", strings.Replace(listRollbackTargets, "/*SLICE:ids*/?", "?", 1), []any{1}},
 		{"DeleteRemovedVolume", deleteRemovedVolume, []any{1}},
 		{"GetLatestReadySnapshot", getLatestReadySnapshot, []any{1, 1}},
 		{"ListServerReleaseImages", listServerReleaseImages, []any{1}},

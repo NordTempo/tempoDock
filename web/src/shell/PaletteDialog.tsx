@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { useSeesPlatform } from "../data/queries";
 import { openHelp } from "../features/help/open";
+import { useMountEffect } from "../ui/hooks";
 import { ErrorText } from "../ui/kit";
 import { toneText } from "../ui/status";
 import {
@@ -67,7 +68,7 @@ export default function PaletteDialog({
   onQuery: (query: string) => void;
   onClose: () => void;
 }) {
-  const commands = useCommands({ withHistory: true });
+  const commands = useCommands();
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,6 +99,14 @@ export default function PaletteDialog({
   }, [commands, query, help, operator]);
   const selected = rows[Math.min(index, rows.length - 1)];
 
+  const closed = useRef(false);
+  useMountEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  });
+
   async function run(command: Command | undefined) {
     if (!command || busy) return;
     if (asks(command) && armed !== command.id) {
@@ -108,6 +117,8 @@ export default function PaletteDialog({
     setError(null);
     try {
       rememberCommand(command.id);
+      await command.load?.();
+      if (closed.current) return;
       await command.run();
       onClose();
     } catch (e) {

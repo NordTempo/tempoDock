@@ -1278,7 +1278,10 @@ type ServiceOverview struct {
 	// release and clears once a later deploy of a new image or config
 	// succeeds. It may be LatestRelease itself.
 	LastFailedDeploy *ReleaseSummary `json:"last_failed_deploy,omitempty"`
-	Domains          []Domain        `json:"domains"`
+	// RollbackTo is the release a one-click rollback goes back to: the
+	// newest one replaced, unless the active release is a copy of it.
+	RollbackTo int64    `json:"rollback_to,omitempty" doc:"The release a one-click rollback goes back to: the newest replaced one the active release isn't a copy of"`
+	Domains    []Domain `json:"domains"`
 	// Paths are of other projects' domains, and go to this service. Those
 	// of the environment's domains are in Domains, on the domain.
 	Paths []DomainPath `json:"paths,omitempty"`
@@ -1400,7 +1403,8 @@ const (
 	EventServerLink EventType = "server_link"
 )
 
-// Event is a live update. Exactly one payload field is set, matching Type.
+// Event is a live update. Exactly one payload field is set, matching Type;
+// a release's also has RollbackTo, its service's as on the overview.
 type Event struct {
 	Type           EventType           `json:"type" enum:"release,release_event,build_log,service_status,domain,audit,drift,lagged,usage,traffic,server,alert,update,project_renamed,disk,analytics,environment_lock,access_request,run,uptime,job,environment_move,server_drain,cloudflare_redirect,sleep,scan,email,git,deploy_queue,server_link"`
 	Time           time.Time           `json:"time"`
@@ -1409,6 +1413,7 @@ type Event struct {
 	Environment    string              `json:"environment,omitempty"`
 	Service        string              `json:"service,omitempty"`
 	Release        *Release            `json:"release,omitempty"`
+	RollbackTo     int64               `json:"rollback_to,omitempty" doc:"With a release: what a one-click rollback of its service goes back to now"`
 	ReleaseEvent   *ReleaseEvent       `json:"release_event,omitempty"`
 	BuildLog       *BuildLogLine       `json:"build_log,omitempty"`
 	ServiceStatus  *ServiceStatus      `json:"service_status,omitempty"`

@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -962,6 +963,61 @@ func (q *Queries) ListRetiredPortHolders(ctx context.Context, serverID int64) ([
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRollbackTargets = `-- name: ListRollbackTargets :many
+SELECT r.service_id, r.number FROM services s
+LEFT JOIN releases a ON a.service_id = s.id AND a.status = 'active'
+JOIN releases r ON r.id = (
+    SELECT o.id FROM releases o
+    WHERE o.service_id = s.id AND o.status = 'superseded'
+      AND o.number > (SELECT max(l.number) FROM releases l WHERE l.service_id = s.id) - 20
+      AND NOT (o.number = coalesce(a.from_release, 0) AND o.image_id = a.image_id)
+    ORDER BY o.number DESC LIMIT 1
+)
+WHERE s.id IN (/*SLICE:ids*/?)
+`
+
+type ListRollbackTargetsRow struct {
+	ServiceID int64
+	Number    int64
+}
+
+// The release a one-click rollback of each service goes back to: the
+// newest superseded one the active release isn't already a copy of, among
+// the 20 releases the UI lists (rollbackTarget there). A service with none
+// has no row.
+func (q *Queries) ListRollbackTargets(ctx context.Context, ids []int64) ([]ListRollbackTargetsRow, error) {
+	query := listRollbackTargets
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRollbackTargetsRow
+	for rows.Next() {
+		var i ListRollbackTargetsRow
+		if err := rows.Scan(&i.ServiceID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
