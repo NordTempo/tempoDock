@@ -267,9 +267,12 @@ async function dock(): Promise<Instance> {
   }
   if (!flags["no-seed"] && devdRecorded()) {
     try {
-      const seen = await locked(() => observe(devdDir(), log));
+      const seen = await locked(async (dir) => {
+        const seen = await observe(dir, log);
+        if (decide(seen).action === "reuse") used(dir);
+        return seen;
+      });
       if (decide(seen).action === "reuse" && seen.instance) {
-        used(devdDir());
         return seen.instance;
       }
     } catch (e) {

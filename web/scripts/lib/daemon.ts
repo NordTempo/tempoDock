@@ -32,7 +32,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -333,8 +333,11 @@ export async function ensure(log: (s: string) => void) {
  * (devdDir), never the state file's.
  */
 export async function stop(dir: string, inst: Instance) {
+  const booted = Date.now() - uptime() * 1000;
   const ours = inst.procs.filter(
-    (p) => owns(p) || ((defunct(p.pid) || !running(p.pid)) && running(-p.pid)),
+    (p) =>
+      Date.parse(inst.started) > booted &&
+      (owns(p) || ((defunct(p.pid) || !running(p.pid)) && running(-p.pid))),
   );
   const live = (p: Proc) => running(-p.pid);
   for (const p of ours) signal(p.pid, "SIGTERM");
@@ -380,7 +383,8 @@ async function sweep(log: (s: string) => void) {
       const uid = process.getuid?.();
       const st = lstatSync(dir);
       if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) continue;
-      if (existsSync(join(dir, "lock")) || !expired(dir)) continue;
+      const holder = Number(readOr(join(dir, "lock", "pid"), "0"));
+      if ((holder && running(holder)) || !expired(dir)) continue;
       await locked(async () => {
         if (!expired(dir)) return;
         const i = readInstance(dir);

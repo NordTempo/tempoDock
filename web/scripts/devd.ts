@@ -40,8 +40,9 @@ and Vite serving web/src. No Docker.
   status  whether it runs; exit 1 when it doesn't
   down    stop what devd started and remove its data
 
-One no command used for six hours, or whose worktree is gone, is stopped
-by the next up in any worktree.
+One that no up, env, status or shots used for six hours, or whose
+worktree is gone, is stopped by the next up in any worktree. The dock
+CLI and an open browser don't count.
 
 node web/scripts/shots.ts --check <route> uses it too.`;
 
@@ -87,6 +88,7 @@ try {
         console.log(`devd: ${seen.instance.api} needs replacing: ${d.why}`);
         process.exit(1);
       }
+      used(devdDir());
       console.log(
         `devd: up ${seen.instance.api}, ui ${seen.instance.ui}, since ${seen.instance.started}`,
       );
