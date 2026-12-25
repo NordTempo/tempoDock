@@ -34,7 +34,7 @@ import { applyUpdateEvent, updateKey } from "../features/update/data";
 import { applyUptimeEvent } from "../features/uptime/data";
 import { useOrg } from "../shell/location";
 import { useMountEffect } from "../ui/hooks";
-import { refetchedOnSettle } from "./action";
+import { refetchedOnSettle, refetchSoon } from "./action";
 import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
 import { type Backlog, LOG_CAP, logsPath, serviceUrl } from "./logsPath";
@@ -43,6 +43,7 @@ import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
+import { patchLive } from "./soon";
 import type {
   Environment,
   LiveEvent,
@@ -170,12 +171,16 @@ function applyRelease(
     keys.overview(ref.project),
   );
   if (!overview) return;
-  if (!findService(overview, ref)) {
-    queryClient.invalidateQueries({ queryKey: keys.overview(ref.project) });
+  const cached = findService(overview, ref);
+  if (!cached) {
+    refetchSoon(queryClient, keys.overview(ref.project));
     return;
   }
   const summary = summarize(release);
   const { number, status } = release;
+  // Whether this deploy clears the last failed one, only a read says.
+  if (status === "active" && cached.last_failed_deploy)
+    refetchSoon(queryClient, keys.overview(ref.project));
   const role = (r: ReleaseSummary | undefined, has: boolean) =>
     has ? summary : r?.number === number ? undefined : r;
   patchService(queryClient, ref, (s) => {
@@ -198,7 +203,7 @@ function rereadAddresses(queryClient: QueryClient, project: string) {
   if (
     overview?.environments.some((e) => e.services.some((s) => s.address_uses))
   )
-    queryClient.invalidateQueries({ queryKey });
+    refetchSoon(queryClient, queryKey);
 }
 
 /**
@@ -212,15 +217,25 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
     case "release": {
       const release = event.release;
       if (!ref || !release) return;
-      queryClient.setQueriesData<Release[]>(
-        { queryKey: keys.releases(ref) },
-        (list) => upsertRelease(list, release),
+      const list = keys.releases(ref);
+      patchLive(queryClient, list, () =>
+        queryClient.setQueriesData<Release[]>({ queryKey: list }, (old) =>
+          upsertRelease(old, release),
+        ),
       );
-      queryClient.setQueryData<Release>(
-        keys.release(ref, release.number),
-        (old) => old && { ...release, events: old.events, scan: old.scan },
+      const detail = keys.release(ref, release.number);
+      patchLive(queryClient, detail, () =>
+        queryClient.setQueryData<Release>(
+          detail,
+          (old) => old && { ...release, events: old.events, scan: old.scan },
+        ),
       );
-      applyRelease(queryClient, ref, release);
+      patchLive(queryClient, keys.overview(ref.project), () =>
+        applyRelease(queryClient, ref, release),
+      );
+      // A failed deploy puts the service's image back, which only a read says.
+      if (release.status === "failed")
+        refetchSoon(queryClient, keys.overview(ref.project));
       if (!inFlight(release.status)) rereadAddresses(queryClient, ref.project);
       applyQueueRelease(queryClient, ref, release);
       if (
@@ -228,19 +243,23 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         release.status === "active" ||
         release.status === "failed"
       )
-        queryClient.invalidateQueries({ queryKey: keys.git(ref) });
+        refetchSoon(queryClient, keys.git(ref));
       // A deploy takes the service's staged variables live.
       if (release.status === "active")
-        queryClient.invalidateQueries({ queryKey: keys.serviceLinks(ref) });
+        refetchSoon(queryClient, keys.serviceLinks(ref));
       invalidatePreviews(queryClient, ref);
       return;
     }
     case "release_event": {
       const line = event.release_event;
       if (!ref || !line) return;
-      queryClient.setQueryData<Release>(
-        keys.release(ref, line.release),
-        (old) => old && { ...old, events: [...(old.events ?? []), line] },
+      const detail = keys.release(ref, line.release);
+      patchLive(queryClient, detail, () =>
+        queryClient.setQueryData<Release>(detail, (old) =>
+          !old || old.events?.some((e) => e.seq === line.seq)
+            ? old
+            : { ...old, events: [...(old.events ?? []), line] },
+        ),
       );
       return;
     }
@@ -248,17 +267,19 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
       const status = event.service_status;
       if (!ref || !status) return;
       // A service stopped on purpose (ADR 0050) reports "stopped" until a
-      patchService(queryClient, ref, (s) => ({
-        ...s,
-        service: {
-          ...s.service,
-          status,
-          ...(status.state !== "stopped" && {
-            stopped_at: undefined,
-            stopped_by: undefined,
-          }),
-        },
-      }));
+      patchLive(queryClient, keys.overview(ref.project), () =>
+        patchService(queryClient, ref, (s) => ({
+          ...s,
+          service: {
+            ...s.service,
+            status,
+            ...(status.state !== "stopped" && {
+              stopped_at: undefined,
+              stopped_by: undefined,
+            }),
+          },
+        })),
+      );
       queryClient.setQueryData<OrgDatabase[]>(databasesKey, (list) =>
         list?.map((d) =>
           d.project === ref.project &&
@@ -687,8 +708,7 @@ function invalidatePreviews(queryClient: QueryClient, ref: ServiceRef) {
     ?.environments.some(
       (e) => e.environment.name === ref.environment && e.environment.preview,
     );
-  if (preview)
-    queryClient.invalidateQueries({ queryKey: keys.previews(ref.project) });
+  if (preview) refetchSoon(queryClient, keys.previews(ref.project));
 }
 
 const statusPagesKey = ["status-pages"];
@@ -723,11 +743,7 @@ function invalidateForAudit(
   queryClient: QueryClient,
   audit: components["schemas"]["AuditEvent"] | undefined,
 ) {
-  const invalidate = (queryKey: readonly unknown[]) =>
-    queryClient.invalidateQueries({
-      queryKey,
-      predicate: (q) => !refetchedOnSettle(q.queryKey),
-    });
+  const invalidate = (queryKey: QueryKey) => refetchSoon(queryClient, queryKey);
   invalidate(["audit"]);
   if (!audit || auditedReads.has(audit.action)) return;
   if (audit.action === "project.rename") return;

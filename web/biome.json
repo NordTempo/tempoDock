@@ -90,6 +90,7 @@
         "src/ui/clock.ts",
         "src/ui/notice.tsx",
         "src/ui/download.ts",
+        "src/data/soon.ts",
         "src/api/events.ts",
         "src/recorder/**",
         "**/*.test.ts",
