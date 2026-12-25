@@ -76,6 +76,18 @@ func (q *Queries) GetACMEAccount(ctx context.Context, directory string) ([]byte,
 	return key, err
 }
 
+const getWildcardCertificateError = `-- name: GetWildcardCertificateError :one
+SELECT error FROM wildcard_certificates WHERE base_domain = +?
+`
+
+// Why the last attempt failed; ” after one that didn't.
+func (q *Queries) GetWildcardCertificateError(ctx context.Context, baseDomain string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getWildcardCertificateError, baseDomain)
+	var error string
+	err := row.Scan(&error)
+	return error, err
+}
+
 const listWildcardCertificates = `-- name: ListWildcardCertificates :many
 SELECT base_domain, chain, "key", not_before, not_after, error, attempts, retry_at, updated_at FROM wildcard_certificates ORDER BY base_domain
 `

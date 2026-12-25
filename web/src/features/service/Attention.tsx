@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { domainNeedsAttention } from "../../data/problems";
 import type { Domain, ServiceRef, ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { homeOnly } from "../../ui/status";
 import { movedTag, UpdateImage } from "../images/UpdateImage";
 import { VulnRow } from "../images/VulnRow";
 import { FailingRelease, useFailingRelease } from "../monitor/FailingRelease";
@@ -142,7 +141,7 @@ function domainProblem(d: Domain) {
       <span className="text-warn">Cloudflare: {d.dns.reason ?? "error"}</span>
     );
   }
-  if (homeOnly(d)) {
+  if (d.private && d.status === "error") {
     return (
       <>
         needs a certificate

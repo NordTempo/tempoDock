@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,7 @@ func TestObtainFromPebble(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	req := acmedns.Request{Directory: p.directory, AccountKey: key, Email: "ops@example.com", Domain: "apps.example.com", DNS: dns, HTTPClient: p.client}
+	req := acmedns.Request{Directory: p.directory, AccountKey: key, Email: "ops@example.com", Names: acmedns.Names("apps.example.com"), DNS: dns, HTTPClient: p.client}
 	cert, err := acmedns.Obtain(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -81,9 +82,16 @@ func TestObtainFromPebble(t *testing.T) {
 		t.Errorf("records left behind: %v", dns.present)
 	}
 
-	// The same account orders again (a renewal): registering finds it.
-	if _, err := acmedns.Obtain(ctx, req); err != nil {
-		t.Fatalf("renewal: %v", err)
+	// The same account orders again, for one name: registering finds it,
+	// and the certificate covers nothing else.
+	req.Names = []string{"app.home.example.com"}
+	one, err := acmedns.Obtain(ctx, req)
+	if err != nil {
+		t.Fatalf("one name: %v", err)
+	}
+	b, _ := pem.Decode(one.ChainPEM)
+	if leaf, err = x509.ParseCertificate(b.Bytes); err != nil || !slices.Equal(leaf.DNSNames, req.Names) {
+		t.Errorf("a certificate for %v, want %v (%v)", leaf.DNSNames, req.Names, err)
 	}
 }
 
@@ -98,7 +106,7 @@ func TestObtainCleansUpWhenRefused(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	_, err = acmedns.Obtain(ctx, acmedns.Request{Directory: p.directory, AccountKey: key, Domain: "apps.example.com", DNS: dns, HTTPClient: p.client})
+	_, err = acmedns.Obtain(ctx, acmedns.Request{Directory: p.directory, AccountKey: key, Names: acmedns.Names("apps.example.com"), DNS: dns, HTTPClient: p.client})
 	if err == nil || !strings.Contains(err.Error(), "didn't accept the TXT record") {
 		t.Fatalf("err = %v, want the CA's refusal", err)
 	}

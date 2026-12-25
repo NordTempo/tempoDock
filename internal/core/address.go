@@ -182,7 +182,7 @@ func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (a
 	case check.Error != "":
 		return apitypes.DomainError, check.Error, check
 	case check.Private && !c.underWildcard(ing, host):
-		return apitypes.DomainError, c.privateReason(host, ing, false), check
+		return apitypes.DomainError, c.privateReason(host, ing), check
 	default:
 		return apitypes.DomainIssuingCertificate, "DNS is right and Caddy is getting a certificate. If this lasts more than a few minutes, check that ports 80 and 443 reach this server.", check
 	}

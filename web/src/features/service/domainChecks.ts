@@ -40,7 +40,7 @@ export function domainChecks(d: Domain): {
   function certificate(): Check {
     if (d.certificate || d.status === "active") return "done";
     if (dns !== "done") return "later";
-    if (homeOnly(d)) return "todo";
+    if (failed && d.private) return "todo";
     return failed ? "failed" : "running";
   }
 }

@@ -46,7 +46,7 @@ function addedNotice(d: Domain, service: string) {
   if (d.status === "active")
     return `Added ${d.hostname}: it serves ${service} now${d.private ? ", on your network" : ""}`;
   if (homeOnly(d))
-    return `Added ${d.hostname}: only your network can open it, and it needs a certificate`;
+    return `Added ${d.hostname}: only your network can open it, and ${d.status === "error" ? "it needs a certificate" : "Dock is getting its certificate"}`;
   if (d.dns)
     return d.dns.provider === "cloudflare"
       ? `Added ${d.hostname}: Dock is routing it through Cloudflare`

@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/certificates"
+	"github.com/NordTempo/tempoDock/internal/core/hostcerts"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -42,35 +44,102 @@ func (c *Core) takesUploads(serverID int64) bool {
 	return serverID == c.localID || c.nodes != nil && c.nodes.State(serverID).Hello.Protocol >= remote.UploadedCertProtocol
 }
 
-// privateReason says why a name at a private address has no certificate,
-// and the ways to one on its server. An upload serves apps' domains, not
-// Dock's own address.
-func (c *Core) privateReason(host string, ing serverIngress, upload bool) string {
-	const why = "No certificate, so https fails: Let's Encrypt can't reach a private address. "
-	const uploads = "pload one that names it (`dock certificate add`)"
+// privateReason says why Dock's own name at a private address has no
+// certificate, and how it gets one: over the server's base domain, as an
+// upload serves apps' domains only.
+func (c *Core) privateReason(host string, ing serverIngress) string {
 	_, parent, _ := strings.Cut(host, ".")
-	apex := !strings.Contains(parent, ".")
-	if apex {
+	if !strings.Contains(parent, ".") {
 		parent = host
 	}
 	connect := "connect the DNS provider that holds %s (`dock dns add --platform`)"
-	var way string
-	switch covered := wildcardCovers(ing.baseDomain, host); {
-	case covered:
+	way := fmt.Sprintf("make %s the server's base domain (`dock server update <server> --base-domain %s`)", parent, parent)
+	switch {
+	case wildcardCovers(ing.baseDomain, host):
 		way = fmt.Sprintf(connect, ing.baseDomain)
-	case upload && (ing.baseDomain != "" || apex):
-		return why + "U" + uploads
-	default:
-		way = fmt.Sprintf("make %s the server's base domain (`dock server update <server> --base-domain %s`)", parent, parent)
-		if !c.wildcardZoned(parent) {
-			way = fmt.Sprintf(connect, parent) + " and " + way
+	case !c.wildcardZoned(parent):
+		way = fmt.Sprintf(connect, parent) + " and " + way
+	}
+	return "No certificate, so https fails: Let's Encrypt can't reach a private address. A platform operator can " + way + ", and Dock gets one for every name under it"
+}
+
+type hostCertsHost struct{ c *Core }
+
+var _ hostcerts.Host = hostCertsHost{}
+
+func (h hostCertsHost) Needs(ctx context.Context, d hostcerts.Domain) (bool, error) {
+	srv, err := h.c.store.GetServer(ctx, d.ServerID)
+	if err != nil {
+		return false, err
+	}
+	ing := h.c.installedIngress(srv)
+	return ing.mode == apitypes.IngressDirect && !ing.plainHTTP &&
+		!h.c.certs.Covers(d.OrgID, d.Hostname) && !h.c.underWildcard(ing, d.Hostname), nil
+}
+
+func (h hostCertsHost) Zoned(org int64, host string) bool {
+	cf, dz := h.c.certZone(org, strings.TrimPrefix(host, "*."))
+	return cf != nil || dz != nil
+}
+
+func (h hostCertsHost) Order(ctx context.Context, org int64, names []string, attempts int64) (acmedns.Certificate, *hostcerts.Failure) {
+	return h.c.orderCertificate(ctx, org, names, attempts)
+}
+
+func (h hostCertsHost) Serve(ctx context.Context, d hostcerts.Domain) {
+	ss, err := h.c.scopeOf(ctx, d.ServiceID)
+	if err != nil {
+		h.c.log.Error("apply routes with a domain's certificate", "domain", d.Hostname, "err", err)
+		return
+	}
+	h.c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, d.ServiceID)
+	h.c.routeReady(d.Hostname)
+}
+
+func (h hostCertsHost) Check(ctx context.Context, d hostcerts.Domain) {
+	row, err := h.c.store.GetServiceDomain(ctx, store.GetServiceDomainParams{Hostname: d.Hostname, ServiceID: d.ServiceID})
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, domainServerTimeout)
+	defer cancel()
+	h.c.checkDomain(ctx, row, new(time.Time))
+}
+
+func (h hostCertsHost) Audit(ctx context.Context, d hostcerts.Domain, action, summary string) {
+	ss, err := h.c.scopeOf(ctx, d.ServiceID)
+	if err != nil {
+		return
+	}
+	h.c.audit(ctx, System.InOrg(d.OrgID), action, &ss.project, &ss.env, ss.String(), summary)
+}
+
+const platformZoneBroken = "the platform's DNS connection that holds its zone isn't working, and a platform operator has to fix it"
+
+// privateCertificate says where the certificate of a domain at a private
+// address is, one no certificate authority can visit: on its way over a
+// connected DNS zone, or what is in the way.
+func (c *Core) privateCertificate(ctx context.Context, org int64, d store.Domain, ing serverIngress) (apitypes.DomainStatus, string) {
+	const why = "No certificate, so https fails: "
+	var failed string
+	var err error
+	switch {
+	case c.underWildcard(ing, d.Hostname):
+		if failed, err = c.store.GetWildcardCertificateError(ctx, ing.baseDomain); failed != "" {
+			failed = platformZoneBroken
 		}
+	case hostCertsHost{c}.Zoned(org, d.Hostname):
+		failed, err = c.store.GetDomainCertificateError(ctx, d.ID)
+	default:
+		return apitypes.DomainError, why + "Let's Encrypt can't reach a private address. Connect its DNS provider (`dock dns add`, or `dock cloudflare add`) and Dock gets one, or upload one that names it (`dock certificate add`)"
 	}
-	out := why + "A platform operator can " + way + ", and Dock gets one for every name under it"
-	if upload {
-		out += ". Or u" + uploads
+	switch {
+	case err != nil && !store.IsNotFound(err):
+		return apitypes.DomainError, "could not check: " + err.Error()
+	case failed != "":
+		return apitypes.DomainError, why + failed
 	}
-	return out
+	return apitypes.DomainIssuingCertificate, ""
 }
 
 // underWildcard reports whether host gets its certificate from the

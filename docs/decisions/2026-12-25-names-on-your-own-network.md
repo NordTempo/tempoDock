@@ -1,6 +1,8 @@
 # A name at a private address is for that network
 
-Status: accepted (decided by the owner, 2026-12-25)
+Status: accepted (decided by the owner, 2026-12-25). Dock gets the
+certificate itself since
+[the decision after it](2026-12-25-a-certificate-for-a-home-name.md).
 
 ## Context
 

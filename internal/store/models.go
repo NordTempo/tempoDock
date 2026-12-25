@@ -516,6 +516,18 @@ type Domain struct {
 	Private      bool
 }
 
+type DomainCertificate struct {
+	DomainID  int64
+	Chain     string
+	Key       []byte
+	NotBefore *time.Time
+	NotAfter  *time.Time
+	Error     string
+	Attempts  int64
+	RetryAt   *time.Time
+	UpdatedAt time.Time
+}
+
 type DomainPath struct {
 	ID          int64
 	DomainID    int64

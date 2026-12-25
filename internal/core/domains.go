@@ -477,6 +477,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	}
 	c.kickCloudflare()
 	c.dnsConns.Kick()
+	c.hostCerts.Remove(ctx, d.ID, host)
 	c.applyRoutesOf(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
 	c.uptime.DropHost(ctx, ss.svc.ID, host)
@@ -529,8 +530,8 @@ func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, err
 	if ss.svc.ArchivedAt != nil || ss.env.ServerID != c.localID {
 		return false, nil
 	}
-	if _, own := c.certs.Served(c.localID, ss.project.OrgID, host); own {
-		return false, nil // Caddy serves the org's uploaded certificate (ADR 0112)
+	if _, own := c.certs.Served(c.localID, ss.project.OrgID, host); own || c.hostCerts.Has(ss.project.OrgID, host) {
+		return false, nil // Caddy serves the org's uploaded certificate (ADR 0112), or the domain's own
 	}
 	// Served to the Cloudflare tunnel only: Cloudflare's edge has its
 	// certificate (ADR 0036).
@@ -899,10 +900,8 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		status, reason = apitypes.DomainActive, ""
 	case check.Error != "":
 		status, reason = apitypes.DomainError, check.Error
-	case private && c.underWildcard(ing, d.Hostname):
-		status, reason = apitypes.DomainIssuingCertificate, ""
 	case private:
-		status, reason = apitypes.DomainError, c.privateReason(d.Hostname, ing, true)
+		status, reason = c.privateCertificate(ctx, ss.project.OrgID, d, ing)
 	case dnsOK.IsZero() || time.Since(*dnsOK) < certPatience:
 		if dnsOK.IsZero() {
 			*dnsOK = time.Now()
@@ -968,6 +967,9 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 			}
 		}
 		d.Status, d.StatusReason, d.Private = string(status), reason, private
+		if private && status == apitypes.DomainIssuingCertificate {
+			c.wakeWildcards()
+		}
 	}
 
 	siblings, _ := c.store.ListDomainsByService(ctx, d.ServiceID)
