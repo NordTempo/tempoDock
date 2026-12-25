@@ -11,7 +11,7 @@ import (
 )
 
 const createDomain = `-- name: CreateDomain :one
-INSERT INTO domains (hostname, service_id, generated, redirect_to, verify_token, verified_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at
+INSERT INTO domains (hostname, service_id, generated, redirect_to, verify_token, verified_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked
 `
 
 type CreateDomainParams struct {
@@ -46,6 +46,7 @@ func (q *Queries) CreateDomain(ctx context.Context, arg CreateDomainParams) (Dom
 		&i.CreatedAt,
 		&i.VerifyToken,
 		&i.VerifiedAt,
+		&i.Worked,
 	)
 	return i, err
 }
@@ -60,7 +61,7 @@ func (q *Queries) DeleteDomain(ctx context.Context, id int64) error {
 }
 
 const getDomainByHostname = `-- name: GetDomainByHostname :one
-SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at FROM domains WHERE hostname = +? AND verified_at IS NOT NULL
+SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked FROM domains WHERE hostname = +? AND verified_at IS NOT NULL
 `
 
 // GetDomainByHostname returns the domain that holds a hostname: its
@@ -79,12 +80,13 @@ func (q *Queries) GetDomainByHostname(ctx context.Context, hostname string) (Dom
 		&i.CreatedAt,
 		&i.VerifyToken,
 		&i.VerifiedAt,
+		&i.Worked,
 	)
 	return i, err
 }
 
 const getServiceDomain = `-- name: GetServiceDomain :one
-SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at FROM domains WHERE hostname = +? AND service_id = +?
+SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked FROM domains WHERE hostname = +? AND service_id = +?
 `
 
 type GetServiceDomainParams struct {
@@ -108,6 +110,7 @@ func (q *Queries) GetServiceDomain(ctx context.Context, arg GetServiceDomainPara
 		&i.CreatedAt,
 		&i.VerifyToken,
 		&i.VerifiedAt,
+		&i.Worked,
 	)
 	return i, err
 }
@@ -126,7 +129,7 @@ func (q *Queries) HostnameExists(ctx context.Context, hostname string) (bool, er
 }
 
 const listDomainsByService = `-- name: ListDomainsByService :many
-SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at FROM domains WHERE service_id = +? ORDER BY id
+SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked FROM domains WHERE service_id = +? ORDER BY id
 `
 
 func (q *Queries) ListDomainsByService(ctx context.Context, serviceID int64) ([]Domain, error) {
@@ -149,6 +152,7 @@ func (q *Queries) ListDomainsByService(ctx context.Context, serviceID int64) ([]
 			&i.CreatedAt,
 			&i.VerifyToken,
 			&i.VerifiedAt,
+			&i.Worked,
 		); err != nil {
 			return nil, err
 		}
@@ -164,7 +168,7 @@ func (q *Queries) ListDomainsByService(ctx context.Context, serviceID int64) ([]
 }
 
 const listEnvironmentDomains = `-- name: ListEnvironmentDomains :many
-SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at FROM domains
+SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at, domains.worked FROM domains
 JOIN services ON services.id = domains.service_id
 WHERE services.environment_id = +?
 `
@@ -190,6 +194,7 @@ func (q *Queries) ListEnvironmentDomains(ctx context.Context, environmentID int6
 			&i.CreatedAt,
 			&i.VerifyToken,
 			&i.VerifiedAt,
+			&i.Worked,
 		); err != nil {
 			return nil, err
 		}
@@ -252,7 +257,7 @@ func (q *Queries) ListHostnameClaims(ctx context.Context, hostname string) ([]Li
 }
 
 const listPendingDomains = `-- name: ListPendingDomains :many
-SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at FROM domains WHERE status != 'active' ORDER BY id
+SELECT id, hostname, service_id, "generated", redirect_to, status, status_reason, created_at, verify_token, verified_at, worked FROM domains WHERE status != 'active' ORDER BY id
 `
 
 func (q *Queries) ListPendingDomains(ctx context.Context) ([]Domain, error) {
@@ -275,6 +280,7 @@ func (q *Queries) ListPendingDomains(ctx context.Context) ([]Domain, error) {
 			&i.CreatedAt,
 			&i.VerifyToken,
 			&i.VerifiedAt,
+			&i.Worked,
 		); err != nil {
 			return nil, err
 		}
@@ -290,7 +296,7 @@ func (q *Queries) ListPendingDomains(ctx context.Context) ([]Domain, error) {
 }
 
 const listProjectDomains = `-- name: ListProjectDomains :many
-SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at FROM domains
+SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at, domains.worked FROM domains
 JOIN services ON services.id = domains.service_id
 JOIN environments ON environments.id = services.environment_id
 WHERE environments.project_id = +?
@@ -318,6 +324,7 @@ func (q *Queries) ListProjectDomains(ctx context.Context, projectID int64) ([]Do
 			&i.CreatedAt,
 			&i.VerifyToken,
 			&i.VerifiedAt,
+			&i.Worked,
 		); err != nil {
 			return nil, err
 		}
@@ -426,7 +433,8 @@ func (q *Queries) ListRoutableDomains(ctx context.Context, serverID int64) ([]Li
 }
 
 const updateDomainStatus = `-- name: UpdateDomainStatus :exec
-UPDATE domains SET status = ?, status_reason = ? WHERE id = +?
+UPDATE domains SET status = ?1, status_reason = ?2,
+  worked = worked OR ?1 = 'active' WHERE id = +?3
 `
 
 type UpdateDomainStatusParams struct {

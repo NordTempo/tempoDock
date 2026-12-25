@@ -6,16 +6,18 @@ import { movedTag, UpdateImage } from "../images/UpdateImage";
 import { VulnRow } from "../images/VulnRow";
 import { FailingRelease, useFailingRelease } from "../monitor/FailingRelease";
 import { AttentionRow as Row } from "./AttentionRow";
+import { oldAddresses } from "./domainChecks";
+import { OldAddressWords, Redeploy } from "./OldAddress";
 
 /**
  * What needs a look on a service, said once (ADR 0076): under the
  * Overview's status, one list instead of stacked bands. A row each for
  * a release that made requests fail, critical or high vulnerabilities in
  * the live image, a template database whose image tag has a newer image
- * (with vulnerabilities, Update sits in their row), a down uptime check
- * and a domain that needs attention, each with its way to act (a failed
- * deploy has its own block above, FailedDeploy). Elsewhere these are a
- * dot, a chip or a count.
+ * (with vulnerabilities, Update sits in their row), a down uptime check,
+ * an old address it still runs with and a domain that needs attention,
+ * each with its way to act (a failed deploy has its own block above,
+ * FailedDeploy). Elsewhere these are a dot, a chip or a count.
  * Nothing renders while nothing needs a look.
  */
 export function NeedsAttention({
@@ -32,9 +34,17 @@ export function NeedsAttention({
   const moved = movedTag(scan, view);
   const update = !vulnerable && view.service.template ? moved : undefined;
   const down = view.uptime?.state === "down";
+  const old = oldAddresses([view], ref.service, true);
   const domains = view.domains.filter(domainNeedsAttention);
   const failing = useFailingRelease(ref);
-  if (!failing && !vulnerable && !update && !down && !domains.length)
+  if (
+    !failing &&
+    !vulnerable &&
+    !update &&
+    !down &&
+    !old.length &&
+    !domains.length
+  )
     return null;
   return (
     <section
@@ -70,6 +80,28 @@ export function NeedsAttention({
           <span className="text-fail">An uptime check is down</span>
         </Row>
       )}
+      {old.map((o) => (
+        <Row
+          key={o.of}
+          tone="warn"
+          action={
+            o.address ? (
+              <Redeploy serviceRef={ref} stateful={!!view.service.stateful} />
+            ) : (
+              <Link
+                to="/$org/$project/$environment/$service/settings"
+                params={{ org, ...ref, service: o.of }}
+                hash="domains"
+                className="btn sm"
+              >
+                Add a domain
+              </Link>
+            )
+          }
+        >
+          {ref.service} <OldAddressWords start="still" old={o} />
+        </Row>
+      ))}
       {domains[0] && (
         <Row
           tone="warn"

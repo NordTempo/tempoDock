@@ -113,7 +113,10 @@ type serviceView struct {
 	Deploying      *releaseSummary     `json:"deploying,omitempty"`
 	Latest         *releaseSummary     `json:"latest_release,omitempty"`
 	Domains        []string            `json:"domains,omitempty"`
-	Archived       bool                `json:"archived,omitempty"`
+	// StaleAddress are the variables that run with an old address of a
+	// service until redeploy with current.
+	StaleAddress []apitypes.AddressUse `json:"stale_address,omitempty"`
+	Archived     bool                  `json:"archived,omitempty"`
 
 	PreDeployCommand string `json:"pre_deploy_command,omitempty"`
 
@@ -148,6 +151,11 @@ func viewOverview(o apitypes.ProjectOverview) overviewView {
 			}
 			for _, d := range s.Domains {
 				sv.Domains = append(sv.Domains, domainLine(d))
+			}
+			for _, u := range s.AddressUses {
+				if u.Stale {
+					sv.StaleAddress = append(sv.StaleAddress, u)
+				}
 			}
 			ev.Services = append(ev.Services, sv)
 		}

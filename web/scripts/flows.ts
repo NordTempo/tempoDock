@@ -228,6 +228,52 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
     await page.sees({ role: "link", name: /^flows.example.com/ });
   },
 
+  async "old-address"(page) {
+    const env = { project: "flows-address", environment: "production" };
+    const path = { ...env, service: "app" };
+    const base =
+      "/api/v1/projects/{project}/environments/{environment}/services/{service}";
+    await api.POST("/api/v1/projects", { body: { name: env.project } });
+    await api.POST(
+      "/api/v1/projects/{project}/environments/{environment}/services",
+      { params: { path: env }, body: { name: "app", image: "app:1" } },
+    );
+    const domain = (hostname: string) =>
+      api.POST(`${base}/domains`, { params: { path }, body: { hostname } });
+    await domain("flows-old.example.com");
+    await api.PATCH(
+      "/api/v1/projects/{project}/environments/{environment}/variables",
+      {
+        params: { path: env },
+        body: {
+          service: "app",
+          set: { AUTH_URL: `https://\${{app.DOCK_PUBLIC_DOMAIN}}` },
+        },
+      },
+    );
+    await api.POST(`${base}/releases`, { params: { path }, body: {} });
+    const live = async () => (await releases(path))[0];
+    await until("app is live", async () => (await live())?.status === "active");
+    await open(page, "/acme/flows-address/production/app/settings#domains");
+    await page.click(button("flows-old.example.com actions"));
+    await page.click(menuitem("Remove flows-old.example.com…"));
+    await page.sees("which fails while no domain is left");
+    await page.click(button("Remove flows-old.example.com"));
+    await page.sees("app has no domain left");
+    await domain("flows-new.example.com");
+    await page.sees("needs a deploy");
+    await page.click(button("Redeploy app"));
+    await until("the same image runs with the new address", async () => {
+      const release = await live();
+      return (
+        release?.number === 2 &&
+        release.status === "active" &&
+        release.image_ref === "app:1"
+      );
+    });
+    await page.sees({ role: "link", name: /^flows-new.example.com/ });
+  },
+
   async path(page) {
     const goes = async (service: string, env = shop) => {
       const { data } = await api.GET(

@@ -53,6 +53,23 @@ export const useRestartService = () =>
   );
 
 /**
+ * Deploys the running image again with the service's current variables
+ * and domains, without a build.
+ */
+export const useRedeploy = () =>
+  useAction(
+    (ref: ServiceRef) =>
+      body(
+        api.POST(
+          "/api/v1/projects/{project}/environments/{environment}/services/{service}/redeploy",
+          { params: { path: servicePath(ref) } },
+        ),
+      ),
+    serviceWide,
+    (ref, r) => [`Redeploying ${ref.service} as r${r.number}`, "info"],
+  );
+
+/**
  * Cancels a release that is deploying (ADR 0086). The answer comes once
  * it is canceled; the release's own event patches the page.
  */

@@ -759,6 +759,49 @@
         ],
         "type": "object"
       },
+      "AddressUse": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "examples": [
+              "shop.example.com"
+            ],
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "of": {
+            "type": "string"
+          },
+          "running": {
+            "examples": [
+              "shop-boards-k7m2q9x.apps.example.com"
+            ],
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "variable": {
+            "examples": [
+              "BETTER_AUTH_URL"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "variable",
+          "of",
+          "current",
+          "stale"
+        ],
+        "type": "object"
+      },
       "AgentAccess": {
         "additionalProperties": false,
         "properties": {
@@ -19244,6 +19287,15 @@
         "properties": {
           "active_release": {
             "$ref": "#/components/schemas/ReleaseSummary"
+          },
+          "address_uses": {
+            "items": {
+              "$ref": "#/components/schemas/AddressUse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "backup": {
             "$ref": "#/components/schemas/BackupRun"
@@ -72926,6 +72978,167 @@
         "summary": "Set what a service does in previews",
         "tags": [
           "previews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/redeploy": {
+      "post": {
+        "description": "Creates a new release of the active one's image with the service's current variables, settings and domains, so a changed address reaches the app without a build. Staged changes stay staged. Scope: deploy.",
+        "operationId": "redeploy",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected project identity for linked clients",
+            "in": "header",
+            "name": "Dock-Project-ID",
+            "schema": {
+              "description": "Expected project identity for linked clients",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Environment name",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "description": "Environment name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Service name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "description": "Service name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Release"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Redeploy a service",
+        "tags": [
+          "releases"
         ]
       }
     },

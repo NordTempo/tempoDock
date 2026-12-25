@@ -273,7 +273,15 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			return err
 		}
 	}
-	return g.io.Print(dc, func() error {
+	stale := g.staleUses(ctx, s, t)
+	out := struct {
+		apitypes.DomainChange
+		// NeedsRedeploy are the variables that still have the service's
+		// old address in a running release.
+		NeedsRedeploy []apitypes.AddressUse `json:"needs_redeploy,omitempty"`
+	}{dc, stale}
+	return g.io.Print(out, func() error {
+		defer g.warnStale(t, stale)
 		switch dc.Domain.Status {
 		case apitypes.DomainActive:
 			_, err := fmt.Fprintf(g.io.Out, "%s is live.\n", dc.Domain.URL)
@@ -444,18 +452,23 @@ domain's own.`,
 			if err := del(cmd.Context(), s, t.servicePath()+"/domains/"+url.PathEscape(host)); err != nil {
 				return err
 			}
+			stale := g.staleUses(cmd.Context(), s, t)
 			v := struct {
 				Hostname string `json:"hostname"`
 				Removed  bool   `json:"removed"`
 				// RedirectsLeft are the service's hostnames that still
 				// redirect to the removed one.
 				RedirectsLeft []string `json:"redirects_left,omitempty"`
-			}{host, true, left}
+				// NeedsRedeploy are the variables that still have the
+				// service's old address in a running release.
+				NeedsRedeploy []apitypes.AddressUse `json:"needs_redeploy,omitempty"`
+			}{host, true, left, stale}
 			return g.io.Print(v, func() error {
 				g.io.Successf("Removed %s from %s", host, t)
 				for _, from := range left {
 					g.io.Warnf("%s still redirects to %s, which no longer serves. Remove it too: `dock domain remove %s %s`", from, host, from, t.flags())
 				}
+				g.warnStale(t, stale)
 				return nil
 			})
 		},

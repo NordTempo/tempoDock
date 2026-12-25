@@ -107,7 +107,7 @@ The `source` field of a release says what created it.
 |---|---|
 | `upload` | Source deploy, or a git push (`commit` set) |
 | `image` | Image deploy (which also sets the service's `image` setting), or applying a change to that setting |
-| `config` | Applying staged changes, or adding a domain to a service whose port wasn't published yet |
+| `config` | Applying staged changes, `dock redeploy`, or adding a domain to a service whose port wasn't published yet |
 | `rollback` | `dock rollback` (`from_release` is the copied release) |
 | `restart` | `dock restart`, or `dock service start` |
 | `promote` | `dock environment clone --deploy`, a preview, or a restore into a copy: the image of another environment's active release |
