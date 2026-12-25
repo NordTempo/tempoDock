@@ -66,14 +66,17 @@ async function follow(
   let tries = 0;
   while (!signal.aborted) {
     try {
-      const response = await fetch(`${account.server}/api/v1/events`, {
-        headers: {
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${account.token}`,
-          "Dock-Org": account.org,
+      const response = await fetch(
+        `${account.server}/api/v1/events?build_log=false`,
+        {
+          headers: {
+            Accept: "text/event-stream",
+            Authorization: `Bearer ${account.token}`,
+            "Dock-Org": account.org,
+          },
+          signal,
         },
-        signal,
-      });
+      );
       if (response.status === 401 || response.status === 403) return;
       if (!response.ok || !response.body)
         throw new Error(`events: ${response.status}`);

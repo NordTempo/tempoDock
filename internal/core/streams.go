@@ -33,9 +33,11 @@ import (
 type Stream[T any] = datapanel.Stream[T]
 
 // EventFilter narrows the event stream. Environment needs Project, and
-// Service needs Environment.
+// Service needs Environment. NoBuildLog leaves out build log lines, by far
+// the most events there are: set it unless you print them.
 type EventFilter struct {
 	Project, Environment, Service string
+	NoBuildLog                    bool
 }
 
 var eventPerms = map[apitypes.EventType]perms.Perm{
@@ -54,7 +56,7 @@ func (c *Core) Events(ctx context.Context, a Actor, f EventFilter) (Stream[LiveE
 	var pid, eid, sid int64
 	switch {
 	case f.Service != "":
-		ss, err := c.serviceFor(ctx, a, ServiceRef(f), apitypes.ScopeRead, "following events")
+		ss, err := c.serviceFor(ctx, a, ServiceRef{f.Project, f.Environment, f.Service}, apitypes.ScopeRead, "following events")
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +76,9 @@ func (c *Core) Events(ctx context.Context, a Actor, f EventFilter) (Stream[LiveE
 	}
 	serverStats := a.readsServerStats()
 	match := func(e busEvent) bool {
-
+		if f.NoBuildLog && e.ev.Type == apitypes.EventBuildLog {
+			return false
+		}
 		envID := e.envID
 		if e.ev.Type == apitypes.EventProjectRenamed {
 			envID = a.EnvironmentID

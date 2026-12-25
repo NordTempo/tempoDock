@@ -515,6 +515,9 @@ directory of the path before it. A `context.WithTimeout` or a
   it (`core.LiveEvent.JSON`). Never marshal per subscriber.
 - **Batch.** Send what is queued behind an event in one write with one
   flush (`subscription.drain`, `sseWriter.write`).
+- **Send what is shown.** Build log lines outnumber every other event, so
+  the web and phone apps follow `/events?build_log=false`, and a build's
+  page follows that build's own stream (`core.EventFilter.NoBuildLog`).
 - **Bounded and non-blocking.** Publishing never blocks: a slow subscriber
   misses events and gets `lagged`, then refetches. Every SSE write has a
   deadline, so a client that stops reading can't hold a stream.

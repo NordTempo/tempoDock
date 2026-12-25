@@ -161,7 +161,7 @@ func (h *handler) waitSnapshots(ctx context.Context, c *call, ref core.ServiceRe
 	if wait > 0 {
 		wctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
-		stream, err := h.core.Events(wctx, c.Actor, core.EventFilter{Project: ref.Project, Environment: ref.Environment})
+		stream, err := h.core.Events(wctx, c.Actor, core.EventFilter{Project: ref.Project, Environment: ref.Environment, NoBuildLog: true})
 		if err != nil {
 			return apitypes.ServiceSnapshots{}, err
 		}

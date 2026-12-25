@@ -24,8 +24,13 @@ type watcher struct {
 	cancel context.CancelFunc
 }
 
+// watch follows t's live events. Without a project (a server's drain) no
+// release is followed, so build output is left out.
 func (g *globals) watch(ctx context.Context, s *session, t target) (*watcher, error) {
 	q := url.Values{"project": {t.Project}}
+	if t.Project == "" {
+		q.Set("build_log", "false")
+	}
 	if t.Environment != "" {
 		q.Set("environment", t.Environment)
 	}

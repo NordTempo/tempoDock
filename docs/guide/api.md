@@ -100,7 +100,8 @@ A failed release is not an HTTP error: the release has `status: "failed"`,
 
 `GET /api/v1/events` is Server-Sent Events of everything the caller may see.
 Narrow it with `?project=`, `&environment=` (needs project) and `&service=`
-(needs environment).
+(needs environment). Pass `build_log=false` unless you show build output:
+a build can print thousands of lines, and each is an event.
 
 ```
 event: release

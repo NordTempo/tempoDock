@@ -1059,10 +1059,10 @@ export function useLiveUpdates() {
 }
 
 const streamQuery = (org: string | undefined, attempt: number) => {
-  const q = new URLSearchParams();
+  const q = new URLSearchParams({ build_log: "false" });
   if (org) q.set("org", org);
   if (attempt) q.set("n", String(attempt));
-  return q.size ? `?${q}` : "";
+  return `?${q}`;
 };
 
 /** Lines kept per log view; older ones fall off. */

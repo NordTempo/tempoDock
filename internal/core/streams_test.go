@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -208,5 +209,46 @@ func TestDemoStreamsAreBoundedPerSession(t *testing.T) {
 	}
 	if _, err := s.open(Actor{UserID: 1, SessionID: 2}); err != nil {
 		t.Fatalf("the next visitor's stream: %v", err)
+	}
+}
+
+// A stream without build log lines gets every other event during a build
+// too long for its buffer; one with them falls behind and is told so.
+func TestEventsWithoutBuildLogDontLag(t *testing.T) {
+	h := newHarness(t)
+	build := func() {
+		for i := range 2 * subscriptionBuffer {
+			h.c.bus.publish(busEvent{orgID: 1, projectID: 1, envID: 1, serviceID: 1, ev: apitypes.Event{
+				Type: apitypes.EventBuildLog, BuildLog: &apitypes.BuildLogLine{ReleaseNumber: 1, Seq: i, Text: "compiling"},
+			}})
+		}
+		h.c.bus.publish(busEvent{orgID: 1, projectID: 1, envID: 1, serviceID: 1, ev: apitypes.Event{
+			Type: apitypes.EventRelease, Release: &apitypes.Release{Number: 1, Status: apitypes.ReleaseActive},
+		}})
+	}
+	for _, tc := range []struct {
+		filter EventFilter
+		want   map[apitypes.EventType]int
+	}{
+		{EventFilter{}, map[apitypes.EventType]int{apitypes.EventLagged: 1, apitypes.EventBuildLog: subscriptionBuffer}},
+		{EventFilter{NoBuildLog: true}, map[apitypes.EventType]int{apitypes.EventRelease: 1}},
+	} {
+		stream, err := h.c.Events(h.ctx, testSystem, tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[apitypes.EventType]int{}
+		sent := errors.New("sent")
+		// ready runs once the stream is subscribed and before it reads, so
+		// the whole build is queued by the first send.
+		err = stream(h.ctx, build, func(evs ...LiveEvent) error {
+			for _, ev := range evs {
+				got[ev.Type]++
+			}
+			return sent
+		})
+		if !errors.Is(err, sent) || !maps.Equal(got, tc.want) {
+			t.Errorf("%+v: got %v, %v; want %v", tc.filter, got, err, tc.want)
+		}
 	}
 }

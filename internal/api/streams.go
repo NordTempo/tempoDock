@@ -293,7 +293,7 @@ func registerStreams(s *Server, a huma.API) {
 		OperationID: "events", Method: http.MethodGet, Path: Prefix + "/events",
 		Summary: "Live events", Tags: []string{"events"},
 		Description: "Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). " +
-			"The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.",
+			"The `event:` name equals the payload's `type`. A client that doesn't show build output should pass `build_log=false`: a build can print thousands of lines. After a `lagged` event the client missed events and should refetch.",
 	}, eventNames, sseFormat[core.LiveEvent]{
 		name: func(e core.LiveEvent) string { return string(e.Type) }, id: eventID,
 
@@ -302,8 +302,9 @@ func registerStreams(s *Server, a huma.API) {
 		Project     string `query:"project"`
 		Environment string `query:"environment" doc:"Requires project"`
 		Service     string `query:"service" doc:"Requires environment"`
+		BuildLog    bool   `query:"build_log" default:"true" doc:"Whether to send build_log events"`
 	}) (core.Stream[core.LiveEvent], error) {
-		return s.core.Events(ctx, actor, core.EventFilter{Project: in.Project, Environment: in.Environment, Service: in.Service})
+		return s.core.Events(ctx, actor, core.EventFilter{Project: in.Project, Environment: in.Environment, Service: in.Service, NoBuildLog: !in.BuildLog})
 	})
 
 	sse(s, a, huma.Operation{

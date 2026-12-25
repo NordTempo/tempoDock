@@ -103,7 +103,7 @@ func (h *handler) waitReleases(ctx context.Context, c *call, rels []apitypes.Rel
 func (h *handler) follow(ctx context.Context, c *call, env core.EnvRef, pending map[releaseKey]bool, wait time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	stream, err := h.core.Events(ctx, c.Actor, core.EventFilter{Project: env.Project, Environment: env.Environment})
+	stream, err := h.core.Events(ctx, c.Actor, core.EventFilter{Project: env.Project, Environment: env.Environment, NoBuildLog: true})
 	if err != nil {
 		return err
 	}
