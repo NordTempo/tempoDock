@@ -141,7 +141,7 @@ export function addressUsers(
       !d.hostname.startsWith("*.") &&
       !!now &&
       now.hostname !== d.hostname &&
-      (now.generated || now.status !== "active")
+      (now.generated || now.hostname.startsWith("*."))
     );
   };
   const names = (of: AddressUse[]) => [...new Set(of.map((u) => u.service))];

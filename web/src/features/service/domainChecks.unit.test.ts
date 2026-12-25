@@ -121,4 +121,13 @@ test("a domain of your own takes over from a generated one", () => {
     next: ["new"],
     later: [],
   });
+  const kept = domain({ hostname: "first.example.com", status: "error" });
+  assert.deepEqual(
+    addressUsers(
+      [service("app", [use({ address: kept.hostname })], [kept, own])],
+      { service: "app" },
+      own,
+    ).later,
+    [],
+  );
 });

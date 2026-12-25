@@ -45,6 +45,8 @@ func TestOldAddressIsSaidUntilRedeploy(t *testing.T) {
 	says(run("domain", "add", "new.example.com", "-d"),
 		"web still runs with old.example.com in AUTH_URL", "Give it new.example.com, without a build: `dock redeploy -p shop -e production -s web`")
 	says(run("status"), "still old.example.com in AUTH_URL (`dock redeploy -p shop -e production -s web`)")
+	_, all, _ := exec(t, "status", "-a", "-p", "shop", "-e", "production")
+	says(all, "web: still old.example.com in AUTH_URL")
 	run("redeploy")
 	if out := run("status"); strings.Contains(out, "AUTH_URL") {
 		t.Errorf("still stale after a redeploy:\n%s", out)

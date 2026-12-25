@@ -193,7 +193,15 @@ func printEnvironment(g *globals, env apitypes.EnvironmentOverview) error {
 		}
 		t.Row(so.Service.Name, serviceState(so.Service), release, deploying, domain, dash(uptimeSummary(so.Uptime)), strconv.Itoa(so.Service.PendingChanges))
 	}
-	return t.Flush()
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	for _, so := range env.Services {
+		if old := staleWords(target{e.Project, e.Name, so.Service.Name}, so.AddressUses); old != "" {
+			_, _ = fmt.Fprintf(g.io.Out, "%s: %s\n", so.Service.Name, old)
+		}
+	}
+	return nil
 }
 
 func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {

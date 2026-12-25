@@ -338,7 +338,11 @@ function DomainRow({
   const { services } = useEnvironment(ref);
   const users = services
     .flatMap((s) => s.address_uses ?? [])
-    .filter((u) => u.of === ref.service && u.address === d.hostname);
+    .filter(
+      (u) =>
+        u.of === ref.service &&
+        (u.current ? u.address : u.running) === d.hostname,
+    );
   const last = !domains.some(
     (x) => x.hostname !== d.hostname && !x.redirect_to,
   );

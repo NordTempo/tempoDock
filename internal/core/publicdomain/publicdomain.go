@@ -93,27 +93,37 @@ func Uses(services map[string]Service, shared map[string]string) map[string][]ap
 	return out
 }
 
-const anyHostname = `((?:[a-z0-9_*-]+\.)+[a-z0-9-]+)`
+const (
+	anyHostname = `((?:[a-z0-9_*-]+\.)+[a-z0-9-]+)`
+
+	addressMark = "\x00a"
+	anyMark     = "\x00*"
+)
 
 func (r reader) hostname(scope, key, of, value, address string) string {
-	match := func(host string) []string {
-		text, _ := r.pattern(scope, key, of, host, map[string]bool{})
-		re, err := regexp.Compile("(?s)^" + text + "$")
-		if err != nil {
-			return nil
+	for _, known := range []bool{true, false} {
+		text, _ := r.pattern(scope, key, of, known, map[string]bool{})
+		text = strings.ReplaceAll(text, anyMark+addressMark, `(?:.*[^a-z0-9_*.-])?`+addressMark)
+		text = strings.ReplaceAll(text, addressMark+anyMark, addressMark+`(?:[^a-z0-9_*.-].*)?`)
+		text = strings.ReplaceAll(text, anyMark, ".*")
+		match := func(host string) []string {
+			re, err := regexp.Compile("(?s)^" + strings.ReplaceAll(text, addressMark, host) + "$")
+			if err != nil {
+				return nil
+			}
+			return re.FindStringSubmatch(value)
 		}
-		return re.FindStringSubmatch(value)
-	}
-	if address != "" && match(regexp.QuoteMeta(address)) != nil {
-		return address
-	}
-	if m := match(anyHostname); m != nil {
-		return m[1]
+		if address != "" && match(regexp.QuoteMeta(address)) != nil {
+			return address
+		}
+		if m := match(anyHostname); m != nil {
+			return m[1]
+		}
 	}
 	return ""
 }
 
-func (r reader) pattern(scope, key, of, host string, read map[string]bool) (text string, has bool) {
+func (r reader) pattern(scope, key, of string, known bool, read map[string]bool) (text string, has bool) {
 	read[scope+"."+key] = true
 	value := r.value(scope, key)
 	var b strings.Builder
@@ -123,17 +133,18 @@ func (r reader) pattern(scope, key, of, host string, read map[string]bool) (text
 		end = m[1]
 		switch from, k := value[m[2]:m[3]], value[m[4]:m[5]]; {
 		case k == Key && from == of:
-			b.WriteString(host)
+			b.WriteString(addressMark)
 			has = true
 			continue
 		case k != Key && !read[from+"."+k]:
-			if inner, ok := r.pattern(from, k, of, host, read); ok {
+			inner, ok := r.pattern(from, k, of, known, read)
+			if ok || known && r.has(from, k) {
 				b.WriteString(inner)
-				has = true
+				has = has || ok
 				continue
 			}
 		}
-		b.WriteString(".*")
+		b.WriteString(anyMark)
 	}
 	b.WriteString(regexp.QuoteMeta(value[end:]))
 	return b.String(), has
@@ -149,6 +160,15 @@ func (r reader) value(scope, key string) string {
 		return r.shared[key]
 	}
 	return r.services[scope].Variables[key]
+}
+
+func (r reader) has(scope, key string) bool {
+	vars := r.shared
+	if scope != links.Shared {
+		vars = r.services[scope].Variables
+	}
+	_, ok := vars[key]
+	return ok
 }
 
 func (r reader) addresses(scope, key string, read map[string]bool) []string {

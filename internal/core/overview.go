@@ -259,6 +259,8 @@ type addressVar struct {
 	names  bool
 }
 
+const maxAddressVars = 10_000
+
 func (c *Core) namesAddress(v store.Variable) bool {
 	c.addressVarsMu.Lock()
 	seen, ok := c.addressVars[v.ID]
@@ -269,6 +271,9 @@ func (c *Core) namesAddress(v store.Variable) bool {
 	value, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
 	seen = addressVar{string(v.Value), err == nil && value != nil && strings.Contains(*value, "."+publicdomain.Key)}
 	c.addressVarsMu.Lock()
+	if len(c.addressVars) >= maxAddressVars {
+		clear(c.addressVars)
+	}
 	c.addressVars[v.ID] = seen
 	c.addressVarsMu.Unlock()
 	return seen.names

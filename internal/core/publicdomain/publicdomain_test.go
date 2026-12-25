@@ -56,6 +56,9 @@ func TestUses(t *testing.T) {
 		{"www left behind", plain, "https://www.example.com", "example.com", "example.com", false, true, ""},
 		{"a name before it", "https://api.${{app.DOCK_PUBLIC_DOMAIN}}/v1", "https://api.example.com/v1", "example.com", "example.com", true, false, ""},
 		{"through a shared one", "${{shared.URL}}/x?k=${{app.SECRET}}", "https://old.example.com/x?k=s3cret", "example.com", "old.example.com", false, true, "old.example.com"},
+		{"a scheme of its own", "${{app.SCHEME}}${{app.DOCK_PUBLIC_DOMAIN}}", "https://old.example.com", "example.com", "old.example.com", false, true, "old.example.com"},
+		{"a name of its own", "${{app.SUB}}${{app.DOCK_PUBLIC_DOMAIN}}", "www.example.com", "example.com", "example.com", true, false, ""},
+		{"a changed scheme", "${{app.SCHEME}}${{app.DOCK_PUBLIC_DOMAIN}}", "http://old.example.com", "example.com", "old.example.com", false, true, "old.example.com"},
 		{"no domain left", plain, "https://old.example.com", "", "old.example.com", false, true, "old.example.com"},
 		{"never an address", plain, "http://localhost:3000", "app.example.com", "app.example.com", false, false, ""},
 		{"a secret", "${{app.DOCK_PUBLIC_DOMAIN}}", "s3cret", "app.example.com", "app.example.com", false, false, ""},
@@ -63,7 +66,7 @@ func TestUses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			shared := map[string]string{"URL": plain}
 			got := Uses(map[string]Service{
-				"app": {Address: tc.address, Variables: map[string]string{"SECRET": "s3cret"}, Running: func() map[string]string { return map[string]string{Key: tc.had} }},
+				"app": {Address: tc.address, Variables: map[string]string{"SECRET": "s3cret", "SCHEME": "https://", "SUB": "www."}, Running: func() map[string]string { return map[string]string{Key: tc.had} }},
 				"web": {Variables: map[string]string{"APP_URL": tc.variable}, Running: func() map[string]string { return map[string]string{"APP_URL": tc.value} }},
 			}, shared)["web"]
 			want := apitypes.AddressUse{Service: "web", Variable: "APP_URL", Of: "app", Address: tc.address, Current: tc.current, Stale: tc.stale, Running: tc.running}
