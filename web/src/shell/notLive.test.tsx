@@ -172,6 +172,10 @@ function checkLayout(bar: HTMLElement, where: string) {
 async function run(bar: () => HTMLElement | null, where: string) {
   await until(`${where}'s bar`, () => !!bar());
   await until(`${where}'s live stream`, () => stream().readyState === 1);
+  check(
+    stream().url.includes("build_log=false"),
+    "the shell must not ask for every build's output",
+  );
   scrollTo(0, 600);
 
   // A blip: back before the delay, nothing shows.

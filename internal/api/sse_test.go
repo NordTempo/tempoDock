@@ -94,3 +94,51 @@ func TestStreamErrorBeforeReadyIsProblem(t *testing.T) {
 		t.Fatalf("logs of a removed container: %d %s", resp.StatusCode, body)
 	}
 }
+
+// /events carries build log lines unless told not to, so older clients
+// keep them, and ignores a parameter it doesn't know, so a newer client
+// can follow an older daemon.
+func TestEventStreamBuildLog(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	want := map[string]bool{"": true, "?build_log=true": true, "?from_a_newer_client=1": true, "?build_log=false": false}
+	streams := map[string]*bufio.Scanner{}
+	for query := range want {
+		req, _ := http.NewRequestWithContext(ctx, "GET", f.srv.URL+"/api/v1/events"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+f.tokens["deploy"])
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		sc := bufio.NewScanner(resp.Body)
+		if !sc.Scan() || sc.Text() != "event: ready" {
+			t.Fatalf("%q: status %d, first line %q", query, resp.StatusCode, sc.Text())
+		}
+		streams[query] = sc
+	}
+	if resp, body := f.do("deploy", "POST", shopProd+"/services/web/releases", apitypes.DeployImageRequest{}); resp.StatusCode != 202 {
+		t.Fatalf("deploy: %d %s", resp.StatusCode, body)
+	}
+	for query, sc := range streams {
+		lines, live := 0, false
+		for !live && sc.Scan() {
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var ev apitypes.Event
+			if err := json.Unmarshal([]byte(data), &ev); err != nil {
+				t.Fatal(err)
+			}
+			if ev.Type == apitypes.EventBuildLog {
+				lines++
+			}
+			live = ev.Release != nil && ev.Release.Status == apitypes.ReleaseActive
+		}
+		if !live || (lines > 0) != want[query] {
+			t.Errorf("%q: %d build log lines, live %v; want lines %v", query, lines, live, want[query])
+		}
+	}
+}

@@ -1925,7 +1925,7 @@ export interface paths {
         };
         /**
          * Live events
-         * @description Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.
+         * @description Release progress, build logs, service status, domain status, audit events and each minute's resource usage and traffic the caller may see (server usage and platform events: operators only). The `event:` name equals the payload's `type`. A client that doesn't show build output should pass `build_log=false`: a build can print thousands of lines. After a `lagged` event the client missed events and should refetch.
          *
          *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. A stream that stops without either was cut off, by a restart for one: connect again. Comment lines are heartbeats.
          */
@@ -27196,6 +27196,8 @@ export interface operations {
                 environment?: string;
                 /** @description Requires environment */
                 service?: string;
+                /** @description Whether to send build_log events */
+                build_log?: boolean;
             };
             header?: never;
             path?: never;

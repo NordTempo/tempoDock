@@ -128,7 +128,7 @@ func TestRenameProjectDuringDeployment(t *testing.T) {
 	p, _ := h.c.GetProject(h.ctx, testSystem, "shop")
 	e, _ := h.c.GetEnvironment(h.ctx, testSystem, web.Env())
 	reader := Actor{Kind: "token", OrgID: 1, Scope: apitypes.ScopeRead, ProjectID: p.ID, EnvironmentID: e.ID}
-	stream, err := h.c.Events(h.ctx, reader, EventFilter(web))
+	stream, err := h.c.Events(h.ctx, reader, EventFilter{Project: web.Project, Environment: web.Environment, Service: web.Service})
 	if err != nil {
 		t.Fatal(err)
 	}
