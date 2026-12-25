@@ -274,6 +274,9 @@ func TestPreviewLifecycle(t *testing.T) {
 	if r := h.wait(web, rels[0].Number); r.Commit == nil || r.Commit.SHA != shaB {
 		t.Fatalf("web release %+v", r)
 	}
+	if src, err := h.c.GitStatus(h.ctx, testSystem, web); err != nil || src.Connection.LastPushAt == nil || !src.Connection.LastPushAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("the preview's last push: %+v, %v", src.Connection, err)
+	}
 	waitFor(t, func() bool { return strings.Contains(pc.only(t), "`bbbbbbb`") })
 
 	// Closing archives it: hidden, routes and hostname gone, volumes removed.

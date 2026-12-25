@@ -317,16 +317,17 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	}
 	var conn store.GitConnection
 	if exists {
+		retargeted := moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch
 		conn, err = c.store.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{
 			Repo: repo, Branch: branch, Dir: dir, Token: t.token, PostStatus: t.status, HookID: t.hookID, Secret: t.secret,
 			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, Watch: watch, ID: old.ID,
+			NewSource: retargeted || old.HookID != t.hookID || wasApp != (t.installationID != 0),
 		})
 		if err == nil && moved && old.PendingSha != "" {
 			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
 		}
-		if err == nil && (moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch) {
-			conn.LastPushAt = nil
-			err = errors.Join(c.store.ClearGitSkips(ctx, old.ID), c.store.SetGitLastPush(ctx, store.SetGitLastPushParams{ID: old.ID}))
+		if err == nil && retargeted {
+			err = c.store.ClearGitSkips(ctx, old.ID)
 		}
 	} else {
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{

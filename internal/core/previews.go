@@ -695,6 +695,9 @@ func (c *Core) previewConnection(ctx context.Context, q *store.Queries, base sto
 	if err != nil {
 		return conn, err
 	}
+	if err := q.SetGitLastPush(ctx, store.SetGitLastPushParams{LastPushAt: &head.updated, ID: conn.ID, Repo: conn.Repo, Branch: conn.Branch}); err != nil {
+		return conn, err
+	}
 	err = q.SetGitPending(ctx, store.SetGitPendingParams{
 		PendingSha: head.sha, PendingMessage: head.title, PendingAuthor: head.author, PendingBy: by, ID: conn.ID,
 	})
@@ -770,6 +773,7 @@ func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store
 		}); err != nil {
 			return "", err
 		}
+		c.gitPushed(ctx, conn, head.updated)
 		c.gitEvent(conn.ID, fmt.Sprintf("pull request #%d %s: queued", pv.Number, repohost.ShortSHA(head.sha)))
 		c.kickGit(conn.ServiceID, true)
 	}

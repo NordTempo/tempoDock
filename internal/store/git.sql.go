@@ -533,18 +533,25 @@ func (q *Queries) SetGitLastEvent(ctx context.Context, arg SetGitLastEventParams
 }
 
 const setGitLastPush = `-- name: SetGitLastPush :exec
-UPDATE git_connections SET last_push_at = ? WHERE id = +?
+UPDATE git_connections SET last_push_at = ? WHERE id = +? AND repo = ? AND branch = ?
 `
 
 type SetGitLastPushParams struct {
 	LastPushAt *time.Time
 	ID         int64
+	Repo       string
+	Branch     string
 }
 
-// When a push to the connection's branch last arrived; NULL forgets it,
-// for a connection that deploys something else now.
+// When a push to repo's branch last arrived, unless the connection
+// deploys something else by now.
 func (q *Queries) SetGitLastPush(ctx context.Context, arg SetGitLastPushParams) error {
-	_, err := q.db.ExecContext(ctx, setGitLastPush, arg.LastPushAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, setGitLastPush,
+		arg.LastPushAt,
+		arg.ID,
+		arg.Repo,
+		arg.Branch,
+	)
 	return err
 }
 
@@ -644,8 +651,20 @@ func (q *Queries) SetReleaseCommit(ctx context.Context, arg SetReleaseCommitPara
 
 const updateGitConnection = `-- name: UpdateGitConnection :one
 UPDATE git_connections
-SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?, watch = ?
-WHERE id = +?
+SET repo = ?1,
+    branch = ?2,
+    dir = ?3,
+    token = ?4,
+    post_status = ?5,
+    hook_id = ?6,
+    secret = ?7,
+    installation_id = ?8,
+    repo_id = ?9,
+    provider = ?10,
+    host_url = ?11,
+    watch = ?12,
+    last_push_at = CASE WHEN CAST(?13 AS BOOLEAN) THEN NULL ELSE last_push_at END
+WHERE id = +?14
 RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at
 `
 
@@ -662,12 +681,15 @@ type UpdateGitConnectionParams struct {
 	Provider       string
 	HostUrl        string
 	Watch          string
+	NewSource      bool
 	ID             int64
 }
 
 // Changes what a connection deploys. hook_id and secret change only when
 // the secret is rotated (the caller passes the old ones otherwise);
 // installation_id and repo_id are 0 for a webhook connection.
+// new_source forgets the last push: it was to something else, or came
+// another way.
 func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnectionParams) (GitConnection, error) {
 	row := q.db.QueryRowContext(ctx, updateGitConnection,
 		arg.Repo,
@@ -682,6 +704,7 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		arg.Provider,
 		arg.HostUrl,
 		arg.Watch,
+		arg.NewSource,
 		arg.ID,
 	)
 	var i GitConnection

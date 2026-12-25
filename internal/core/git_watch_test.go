@@ -177,6 +177,16 @@ func TestGitLastPush(t *testing.T) {
 	if !arrived() {
 		t.Fatal("a push to the branch isn't recorded")
 	}
+	if _, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main", Dir: "apps/web"}); err != nil {
+		t.Fatal(err)
+	}
+	if !arrived() {
+		t.Fatal("another directory forgets the last push")
+	}
+	rotated, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main", RotateSecret: true})
+	if err != nil || rotated.Connection.LastPushAt != nil {
+		t.Fatalf("kept with a new webhook: %+v, %v", rotated.Connection, err)
+	}
 	res, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "dev"})
 	if err != nil || res.Connection.LastPushAt != nil || arrived() {
 		t.Fatalf("kept across branches: %+v, %v", res.Connection, err)
