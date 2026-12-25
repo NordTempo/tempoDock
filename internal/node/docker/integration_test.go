@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -612,6 +613,46 @@ func TestReleaseContainers(t *testing.T) {
 	slices.Sort(wantIDs)
 	if err != nil || !slices.Equal(ids, wantIDs) {
 		t.Fatalf("ReleaseContainers = %v, %v; want %v", ids, err, wantIDs)
+	}
+}
+
+// ServiceContainers returns just what List has of a service, or of one of
+// its releases: stopped containers and ones from before the control plane
+// label too, never another control plane's or service's.
+func TestServiceContainers(t *testing.T) {
+	e := newEnv(t)
+	ctx := ctxTimeout(t, time.Minute)
+	svc := strconv.FormatInt(time.Now().UnixNano(), 10) // unique on a shared Docker host
+	service := node.Labels{ControlPlane: "a", Project: "p", Environment: "e", Service: svc}
+	release := service
+	release.Release = "1"
+	start := func(name string, change func(*node.Labels)) node.Container {
+		l := release
+		change(&l)
+		return e.start(node.ContainerSpec{Name: e.name(name), Image: shellImage, Cmd: "sleep 300", Labels: l})
+	}
+	mine := start("mine", func(*node.Labels) {})
+	start("legacy", func(l *node.Labels) { l.ControlPlane = "" })
+	start("next", func(l *node.Labels) { l.Release = "2" })
+	start("foreign", func(l *node.Labels) { l.ControlPlane = "b" })
+	start("other", func(l *node.Labels) { l.Service += "0" })
+	start("moved", func(l *node.Labels) { l.Environment = "e2" })
+	if err := e.Stop(ctx, mine.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	all, err := e.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		want node.Labels
+		n    int
+	}{{service, 3}, {release, 2}} {
+		listed := slices.DeleteFunc(slices.Clone(all), func(c node.Container) bool { return !c.Labels.Matches(tc.want) })
+		got, err := e.ServiceContainers(ctx, tc.want)
+		if err != nil || len(got) != tc.n || !reflect.DeepEqual(got, listed) {
+			t.Errorf("ServiceContainers(%+v) = %+v, %v; List has %+v", tc.want, got, err, listed)
+		}
 	}
 }
 

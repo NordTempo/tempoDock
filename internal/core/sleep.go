@@ -582,7 +582,7 @@ func (c *Core) startGone(ctx context.Context, rt node.Runtime, ss svcScope, rel 
 	if err := c.volumes.RestoreWriting(ss.public(), "start it"); err != nil {
 		return rel, false, err
 	}
-	ctrs, err := rt.List(ctx)
+	ctrs, err := rt.ServiceContainers(ctx, c.labels(ss, active.ID))
 	if err == nil {
 		err = c.startActive(ctx, ss, active, ctrs)
 	}

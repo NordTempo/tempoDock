@@ -557,7 +557,7 @@ func (c *Core) ensureRunning(ctx context.Context, ss svcScope, active store.Rele
 		return nil
 	}
 	rt := c.runtime(ss.env.ServerID)
-	ctrs, err := rt.List(ctx)
+	ctrs, err := rt.ServiceContainers(ctx, c.labels(ss, active.ID))
 	if err != nil {
 		c.log.Warn("list containers", "err", err)
 		return err
@@ -571,7 +571,7 @@ func (c *Core) ensureRunning(ctx context.Context, ss svcScope, active store.Rele
 
 func (c *Core) startActive(ctx context.Context, ss svcScope, active store.Release, ctrs []node.Container) error {
 	var stopped []node.Container
-	for _, ct := range c.ofRelease(ctrs, ss, active.ID) {
+	for _, ct := range ctrs {
 		if ct.State != node.StateRunning && ct.State != node.StateRestarting {
 			stopped = append(stopped, ct)
 			continue

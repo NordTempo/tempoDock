@@ -2,10 +2,12 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,6 +76,46 @@ func TestRecoveryNeverSharesAVolume(t *testing.T) {
 	h.rt.FailStop(nil)
 	h.restart()
 	h.waitRunning(h.ctr(db, 1))
+}
+
+// Recovery looks up each interrupted service's containers by themselves:
+// how often it lists the whole server doesn't grow with their number.
+func TestRecoveryLooksUpServicesByLabel(t *testing.T) {
+	h := newHarness(t)
+	const services = 12
+	var refs []ServiceRef
+	for i := range services {
+		ref := h.service(fmt.Sprintf("web%d", i), apitypes.CreateServiceRequest{})
+		h.deploy(ref, "app:1")
+		refs = append(refs, ref)
+	}
+	for _, ref := range refs {
+		if err := h.store.AddEnsureRunning(h.ctx, h.serviceID(ref)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt := &listCounter{Runtime: h.rt}
+	h.opts.Runtime = rt
+	h.restart()
+	if n := rt.lists.Load(); n >= services {
+		t.Errorf("recovery listed the server %d times for %d interrupted services", n, services)
+	}
+	if left, err := h.store.ListEnsureRunning(h.ctx, h.c.localID); err != nil || len(left) != 0 {
+		t.Errorf("left to start: %v, %v", left, err)
+	}
+	if got := len(h.rt.Running()); got != services {
+		t.Errorf("%d containers run, want %d", got, services)
+	}
+}
+
+type listCounter struct {
+	*fake.Runtime
+	lists atomic.Int64
+}
+
+func (r *listCounter) List(ctx context.Context) ([]node.Container, error) {
+	r.lists.Add(1)
+	return r.Runtime.List(ctx)
 }
 
 // A push deploy cut short by a crash gets a failure commit status instead

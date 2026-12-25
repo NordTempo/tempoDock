@@ -188,6 +188,9 @@ type (
 		ReleaseID int64       `json:"release_id"`
 		Labels    *wireLabels `json:"labels,omitempty"`
 	}
+	serviceContainersRequest struct {
+		Labels wireLabels `json:"labels"`
+	}
 	idsResult struct {
 		IDs capped[string] `json:"ids"`
 	}
