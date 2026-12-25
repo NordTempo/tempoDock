@@ -35,6 +35,18 @@ func TestRequestHeadersAndJSON(t *testing.T) {
 	}
 }
 
+// Requests in parallel need a kept connection each: by default Go keeps
+// two per host and dials the rest again.
+func TestKeepsParallelConnections(t *testing.T) {
+	c, err := New("https://dock.example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := c.http.Transport.(*http.Transport).MaxIdleConnsPerHost; n != MaxParallel {
+		t.Fatalf("keeps %d connections, want %d", n, MaxParallel)
+	}
+}
+
 func TestErrorMapping(t *testing.T) {
 	tests := []struct {
 		name        string

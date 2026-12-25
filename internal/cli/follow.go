@@ -182,7 +182,8 @@ func (w *watcher) readFinal(ctx context.Context, rels []apitypes.Release) {
 }
 
 // reread reads the releases at which again, in place, and returns those
-// the server gave no answer for: it couldn't be reached, or failed.
+// the server gave no answer for: it couldn't be reached, failed, or had
+// too many requests.
 func (w *watcher) reread(ctx context.Context, rels []apitypes.Release, which []int) []int {
 	unanswered := make([]bool, len(rels))
 	slots := make(chan struct{}, apiclient.MaxParallel)
@@ -197,7 +198,7 @@ func (w *watcher) reread(ctx context.Context, rels []apitypes.Release, which []i
 				return
 			}
 			p, refused := errors.AsType[*apiclient.Problem](err)
-			unanswered[i] = !refused || p.Status >= http.StatusInternalServerError
+			unanswered[i] = !refused || p.Status >= http.StatusInternalServerError || p.Status == http.StatusTooManyRequests
 		})
 	}
 	reads.Wait()

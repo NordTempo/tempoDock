@@ -24,10 +24,10 @@ import (
 
 // The final reads of a big deploy go out MaxParallel at a time over as
 // many kept connections, and land in the releases' order. A read the
-// server dropped is made again; a refused one isn't, and leaves the
-// release as it was.
+// server dropped or put off is made again; a refused one isn't, and
+// leaves the release as it was.
 func TestReadFinal(t *testing.T) {
-	const n, dropped, refused = 200, 3, 5
+	const n, dropped, refused, limited = 200, 3, 5, 7
 	var inFlight, peak, conns atomic.Int64
 	full := make(chan struct{})
 	filled := sync.OnceFunc(func() { close(full) })
@@ -43,6 +43,7 @@ func TestReadFinal(t *testing.T) {
 		select {
 		case <-full:
 		case <-time.After(5 * time.Second):
+			filled()
 		}
 		number, _ := strconv.ParseInt(path.Base(r.URL.Path), 10, 64)
 		try := tries[number].Add(1)
@@ -51,6 +52,9 @@ func TestReadFinal(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		case number == refused:
 			w.WriteHeader(http.StatusForbidden)
+			return
+		case number == limited && try == 1:
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(apitypes.Release{Number: number, Status: apitypes.ReleaseActive, Events: []apitypes.ReleaseEvent{{Message: "live"}}})
@@ -88,8 +92,8 @@ func TestReadFinal(t *testing.T) {
 	if c := conns.Load(); c > 2*apiclient.MaxParallel {
 		t.Errorf("%d connections for %d reads: they aren't kept", c, n)
 	}
-	if d, r := tries[dropped].Load(), tries[refused].Load(); d < 2 || r != 1 {
-		t.Errorf("the dropped read was made %d times and the refused one %d, want 2 and 1", d, r)
+	if d, l, r := tries[dropped].Load(), tries[limited].Load(), tries[refused].Load(); d < 2 || l != 2 || r != 1 {
+		t.Errorf("the dropped read was made %d times, the one put off %d and the refused one %d, want 2, 2 and 1", d, l, r)
 	}
 }
 
