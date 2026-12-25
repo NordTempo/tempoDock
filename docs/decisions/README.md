@@ -208,6 +208,9 @@ decided.
 | [2026-12-24-moves-follow-the-environments](2026-12-24-moves-follow-the-environments.md) | Moves and drains follow the organization's environments | accepted; superseded in part by [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) |
 | [2026-12-24-servers-have-no-kinds](2026-12-24-servers-have-no-kinds.md) | Servers have no kinds, only the organizations' lists | accepted |
 | [2026-12-24-servers-picked-by-use](2026-12-24-servers-picked-by-use.md) | Servers are picked by the memory they use | accepted |
+| [2026-12-25-a-certificate-for-a-home-name](2026-12-25-a-certificate-for-a-home-name.md) | A home name gets its own certificate through DNS | accepted |
+| [2026-12-25-an-old-address-is-said](2026-12-25-an-old-address-is-said.md) | An old address is said, and a redeploy settles it | accepted |
+| [2026-12-25-names-on-your-own-network](2026-12-25-names-on-your-own-network.md) | A name at a private address is for that network | accepted |
 | [2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md) | A service's Settings is a line per section | accepted |
 
 ## Template

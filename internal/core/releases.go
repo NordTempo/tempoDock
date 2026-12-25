@@ -22,6 +22,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/perms"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/scope"
 	"github.com/NordTempo/tempoDock/internal/core/volumelocks"
@@ -147,7 +148,7 @@ type envVars struct {
 }
 
 func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []store.Service, vars []store.Variable) (envVars, error) {
-	ev := envVars{es: es, svcs: svcs, vars: vars, public: map[int64]string{}}
+	ev := envVars{es: es, svcs: svcs, vars: vars}
 	var err error
 	if ev.svcs == nil {
 		if ev.svcs, err = q.ListServices(ctx, es.env.ID); err != nil {
@@ -169,12 +170,7 @@ func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []stor
 	if err != nil {
 		return ev, err
 	}
-	first := map[int64]int64{}
-	for _, d := range domains {
-		if id, ok := first[d.ServiceID]; d.RedirectTo == "" && (!ok || d.ID < id) {
-			first[d.ServiceID], ev.public[d.ServiceID] = d.ID, d.Hostname
-		}
-	}
+	ev.public = publicdomain.Pick(domains)
 	return ev, nil
 }
 
@@ -1025,6 +1021,25 @@ func (c *Core) Restart(ctx context.Context, a Actor, ref ServiceRef) (apitypes.R
 		return apitypes.Release{}, err
 	}
 	c.audit(ctx, a, "release.restart", &ss.project, &ss.env, ss.String(), fmt.Sprintf("release %d restarts release %d", rel.Number, active.Number))
+	return c.toRelease(ctx, ss, rel, false)
+}
+
+// Redeploy creates a release of the active one's image with the
+// service's current variables, settings and domains, without a build.
+// Staged changes stay staged.
+func (c *Core) Redeploy(ctx context.Context, a Actor, ref ServiceRef) (apitypes.Release, error) {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "redeploying")
+	if err != nil {
+		return apitypes.Release{}, err
+	}
+	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig})
+	if errors.Is(err, errNoActiveRelease) {
+		return apitypes.Release{}, invalid("service %s has no active release to redeploy; deploy it first", ss)
+	}
+	if err != nil {
+		return apitypes.Release{}, err
+	}
+	c.audit(ctx, a, "release.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("release %d redeploys the same image with the current variables", rel.Number))
 	return c.toRelease(ctx, ss, rel, false)
 }
 

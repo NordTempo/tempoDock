@@ -88,6 +88,44 @@ dock domain list --wide     # plus URL, last check and what it resolved to
 dock domain list --json     # everything, machine-readable
 ```
 
+## A name on your own network
+
+A hostname whose DNS names only private addresses (`192.168.x.x`,
+`10.x.x.x`, a tailnet's `100.64.x.x`) works for the people on that network
+and nobody else. There is no setting for it: the check sees it and asks the
+address itself whether this server answers there.
+
+```
+$ dock domain add app.home.example.com
+Added app.home.example.com → web (production)
+Point DNS:  A  app.home.example.com  →  203.0.113.10
+Waiting for DNS... ok. Issuing certificate... ok.
+https://app.home.example.com is live on your network.
+It points at 192.168.1.20, this server on your network. Only people there can open it.
+For everyone, point it at 203.0.113.10 instead.
+```
+
+- **Dock gets its certificate through DNS.** A certificate authority can't
+  visit a private address, so Dock proves the name with a TXT record in the
+  connected DNS zone that holds it, the organization's or the platform's
+  (see [TLS certificates](tls.md#names-on-your-own-network)). Without such
+  a zone, connect its DNS provider (`dock dns add`, or `dock cloudflare
+  add`), or upload a certificate that names it (`dock certificate add`).
+  Until it has one it is an `error` with the reason, but raises no alert. A proxy on
+  your network that holds the certificate and passes visits on to this
+  server counts too.
+- **Another machine's private address** keeps the domain in
+  `waiting_for_dns`. The reason names this server's address on the network
+  and its public one.
+- **It gets no uptime check**, as no probe could reach it.
+- **When the zone's own name servers give a public address** (this server's,
+  or that of a proxy like Cloudflare), and only your network's DNS says the
+  private one, the domain is public, and gets its certificate as any other.
+- **Dock looks again every few minutes**, also once it works, so a record
+  that opens it to everyone, or a certificate that ended, is noticed.
+
+The API says `private`, and `local_ip` for a name at another machine.
+
 ## Paths
 
 `shop.example.com/api` can go to another service than the rest of
@@ -168,4 +206,6 @@ can deploy, under their project's name.
   Hostnames of the service that redirect to it stay, and the command
   warns about each: remove them too, or they send visitors to a
   hostname that no longer serves.
-- The service receives `DOCK_PUBLIC_DOMAIN` on its next release.
+- The service receives `DOCK_PUBLIC_DOMAIN` on its next release. Until then
+  Dock says which variables have [the old address](variables.md#when-the-domain-changes),
+  and `dock redeploy` gives them the new one without a build.

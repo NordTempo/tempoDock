@@ -86,13 +86,23 @@ func (p *Proxy) zoneServers(ctx context.Context, hostname, zone string) ([]strin
 // lookupAt asks the name server ns for host's addresses, as a rooted
 // name so the resolver's search domains aren't tried.
 func lookupAt(ctx context.Context, ns, host string) ([]netip.Addr, error) {
-	var d net.Dialer
-	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return d.DialContext(ctx, network, net.JoinHostPort(ns, "53"))
-	}}
 	ctx, cancel := context.WithTimeout(ctx, authLookupTimeout)
 	defer cancel()
-	return r.LookupNetIP(ctx, "ip", host+".")
+	return resolverAt(ns).LookupNetIP(ctx, "ip", host+".")
+}
+
+func cnameAt(ctx context.Context, ns, host string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, authLookupTimeout)
+	defer cancel()
+	name, err := resolverAt(ns).LookupCNAME(ctx, host+".")
+	return strings.TrimSuffix(name, "."), err
+}
+
+func resolverAt(ns string) *net.Resolver {
+	var d net.Dialer
+	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return d.DialContext(ctx, network, net.JoinHostPort(ns, "53"))
+	}}
 }
 
 // publicAddrs keeps the public unicast addresses of addrs, IPv4 first: a

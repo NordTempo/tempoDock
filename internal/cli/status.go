@@ -193,7 +193,15 @@ func printEnvironment(g *globals, env apitypes.EnvironmentOverview) error {
 		}
 		t.Row(so.Service.Name, serviceState(so.Service), release, deploying, domain, dash(uptimeSummary(so.Uptime)), strconv.Itoa(so.Service.PendingChanges))
 	}
-	return t.Flush()
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	for _, so := range env.Services {
+		if old := staleWords(target{e.Project, e.Name, so.Service.Name}, so.AddressUses); old != "" {
+			_, _ = fmt.Fprintf(g.io.Out, "%s: %s\n", so.Service.Name, old)
+		}
+	}
+	return nil
 }
 
 func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {
@@ -209,7 +217,7 @@ func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {
 	}
 	domains := make([]string, 0, len(so.Domains))
 	for _, d := range so.Domains {
-		s := d.Hostname + " (" + strings.ReplaceAll(string(d.Status), "_", " ") + ")"
+		s := d.Hostname + " (" + domainWords(d) + ")"
 		if d.RedirectTo != "" {
 			s += " → " + d.RedirectTo
 		}
@@ -229,6 +237,7 @@ func printServiceStatus(g *globals, so apitypes.ServiceOverview) error {
 		"release", active,
 		"deploying", summary(so.Deploying),
 		"domains", strings.Join(domains, ", "),
+		"address", staleWords(target{svc.Project, svc.Environment, svc.Name}, so.AddressUses),
 		"uptime", uptimeSummary(so.Uptime),
 		"pending", pending,
 	)

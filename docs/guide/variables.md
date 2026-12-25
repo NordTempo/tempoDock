@@ -97,10 +97,25 @@ Set by the platform on every release. They win over your variables, and the
 | `DOCK_ENVIRONMENT` | Environment name |
 | `DOCK_SERVICE` | Service name |
 | `DOCK_PRIVATE_DOMAIN` | Hostname on the private network (the service name) |
-| `DOCK_PUBLIC_DOMAIN` | First non-redirect domain, if the service has one |
+| `DOCK_PUBLIC_DOMAIN` | The service's domain, if it has one: the first of your own that has worked, else the first added. A wildcard only when there is no other, and never one that redirects |
 
-`DOCK_PUBLIC_DOMAIN` is resolved when the release is created; a domain added
-later shows up on the next release.
+### When the domain changes
+
+`DOCK_PUBLIC_DOMAIN` is set when a release is created, so a running app keeps
+the address it started with. When you add, swap or remove a domain and a
+variable uses it (`BETTER_AUTH_URL=https://${{app.DOCK_PUBLIC_DOMAIN}}`, also
+through a shared variable or from another service), Dock says which services
+still run with the old address: on the domain, on each service's Overview, in
+`dock status` and after `dock domain add` and `remove`.
+
+`dock redeploy`, or **Redeploy** beside the notice, starts the image that runs
+now with the current values, without a build. Staged changes stay staged.
+`dock restart` copies the running release, so it keeps the old address.
+
+Dock sees variables, not code: an app that reads `DOCK_PUBLIC_DOMAIN` itself
+gets no notice, and needs the redeploy too. With no domain left, a variable
+that references it has no value, and the next deploy fails until the service
+has one again.
 
 ### OpenTelemetry
 

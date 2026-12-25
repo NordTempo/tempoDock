@@ -5463,6 +5463,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/redeploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeploy a service
+         * @description Creates a new release of the active one's image with the service's current variables, settings and domains, so a changed address reaches the app without a build. Staged changes stay staged. Scope: deploy.
+         */
+        post: operations["redeploy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/releases": {
         parameters: {
             query?: never;
@@ -8619,6 +8639,18 @@ export interface components {
             url?: string;
             wildcards: components["schemas"]["Wildcard"][] | null;
         };
+        AddressUse: {
+            /** @example shop.example.com */
+            address?: string;
+            current: boolean;
+            of: string;
+            /** @example shop-boards-k7m2q9x.apps.example.com */
+            running?: string;
+            service: string;
+            stale: boolean;
+            /** @example BETTER_AUTH_URL */
+            variable: string;
+        };
         AgentAccess: {
             grants: components["schemas"]["Grant"][] | null;
             groups: string[] | null;
@@ -10837,7 +10869,9 @@ export interface components {
             environment: string;
             generated: boolean;
             hostname: string;
+            local_ip?: string;
             paths?: components["schemas"]["DomainPath"][] | null;
+            private?: boolean;
             project: string;
             redirect_to?: string;
             resolved_ips?: string[] | null;
@@ -10885,6 +10919,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             domain_environment?: string;
+            domain_private?: boolean;
             domain_project?: string;
             domain_service: string;
             /** @enum {string} */
@@ -14122,6 +14157,7 @@ export interface components {
         };
         ServiceOverview: {
             active_release?: components["schemas"]["ReleaseSummary"];
+            address_uses?: components["schemas"]["AddressUse"][] | null;
             backup?: components["schemas"]["BackupRun"];
             deploying?: components["schemas"]["ReleaseSummary"];
             domains: components["schemas"]["Domain"][] | null;
@@ -48907,6 +48943,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServicePreviews"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    redeploy: {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+                /** @description Service name */
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
                 };
             };
             /** @description Bad Request */

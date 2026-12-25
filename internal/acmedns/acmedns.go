@@ -1,7 +1,7 @@
-// Package acmedns obtains a wildcard certificate for a domain over ACME
-// (RFC 8555) with DNS-01 challenges (ADR 0090): one certificate for
-// *.<domain> and <domain>, the base of Dock's generated hostnames, so
-// those hostnames never appear in certificate-transparency logs.
+// Package acmedns obtains certificates over ACME (RFC 8555) with DNS-01
+// challenges: one for *.<domain> and <domain>, the base of Dock's
+// generated hostnames, so those never appear in certificate-transparency
+// logs (ADR 0090), or one for a single name the CA can't visit.
 //
 // It is a thin layer over golang.org/x/crypto/acme: the caller brings the
 // account key, the CA's directory and a DNS that publishes TXT records.
@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/acme"
@@ -53,9 +54,9 @@ type Request struct {
 	AccountKey crypto.Signer
 	// Email is the account's contact, optional.
 	Email string
-	// Domain is the base domain: the certificate covers *.<Domain> and
-	// <Domain>.
-	Domain string
+	// Names are what the certificate covers: one hostname, or Names of a
+	// base domain. They share one ChallengeName.
+	Names []string
 	// DNS publishes the challenge records.
 	DNS DNS
 	// HTTPClient talks to the CA; nil is http.DefaultClient.
@@ -76,9 +77,11 @@ type Certificate struct {
 // order they are requested.
 func Names(domain string) []string { return []string{"*." + domain, domain} }
 
-// ChallengeName is where DNS-01 looks for domain's TXT records: both
-// names of the certificate are checked there.
-func ChallengeName(domain string) string { return "_acme-challenge." + domain }
+// ChallengeName is where DNS-01 looks for the TXT records of name, and of
+// the wildcard *.name.
+func ChallengeName(name string) string {
+	return "_acme-challenge." + strings.TrimPrefix(name, "*.")
+}
 
 // NewAccountKey makes an account key: ECDSA P-256, PKCS #8 PEM.
 func NewAccountKey() (crypto.Signer, []byte, error) {
@@ -103,7 +106,7 @@ func ParseKey(keyPEM []byte) (crypto.Signer, error) {
 }
 
 // Obtain registers the account if it is new, orders a certificate for
-// Names(r.Domain), answers its DNS-01 challenges through r.DNS and returns
+// r.Names, answers its DNS-01 challenges through r.DNS and returns
 // the issued chain with a fresh key. It takes as long as the CA and DNS
 // take: bound it with ctx.
 //
@@ -123,7 +126,7 @@ func Obtain(ctx context.Context, r Request) (Certificate, error) {
 		return Certificate{}, fmt.Errorf("register an ACME account: %w", err)
 	}
 
-	names := Names(r.Domain)
+	names := r.Names
 	order, err := cl.AuthorizeOrder(ctx, acme.DomainIDs(names...))
 	if err != nil {
 		return Certificate{}, fmt.Errorf("order a certificate for %s: %w", names[0], err)
@@ -176,7 +179,7 @@ func answer(ctx context.Context, cl *acme.Client, r Request, urls []string) (err
 		return nil
 	}
 
-	name := ChallengeName(r.Domain)
+	name := ChallengeName(r.Names[0])
 	defer func() {
 
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

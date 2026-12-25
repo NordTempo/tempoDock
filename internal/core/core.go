@@ -43,6 +43,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core/drill"
 	"github.com/NordTempo/tempoDock/internal/core/email"
 	"github.com/NordTempo/tempoDock/internal/core/errorissues"
+	"github.com/NordTempo/tempoDock/internal/core/hostcerts"
 	"github.com/NordTempo/tempoDock/internal/core/images"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/core/logdrains"
@@ -204,6 +205,9 @@ type Core struct {
 
 	domainKick chan struct{}
 
+	addressVarsMu sync.Mutex
+	addressVars   map[int64]addressVar
+
 	checksMu sync.Mutex
 	checks   map[int64]domainCheck
 
@@ -352,7 +356,8 @@ type Core struct {
 
 	wild wildState
 
-	certs *certificates.Service
+	certs     *certificates.Service
+	hostCerts *hostcerts.Service
 
 	obtain   func(context.Context, acmedns.Request) (acmedns.Certificate, error)
 	waitTXT  func(ctx context.Context, zone, name string, values []string) error
@@ -423,6 +428,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		servers:         map[int64]*serverState{},
 		domainKick:      make(chan struct{}, 1),
 		checks:          map[int64]domainCheck{},
+		addressVars:     map[int64]addressVar{},
 		checking:        map[int64]chan struct{}{},
 		composeSyncing:  map[int64]chan struct{}{},
 		composeWorkers:  map[int64]*bool{},
@@ -515,7 +521,10 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		src = update.NewSource(o.Config.Updates.Source, o.Config.Updates.TokenFile)
 	}
 	c.certs = certificates.New(certificates.Deps{
-		Store: c.store, Log: c.log, Host: certsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedCertificateKey, Retry: wildcardRetryMin,
+		Store: c.store, Log: c.log, Host: certsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedCertificateKey, Retry: hostcerts.RetryMin,
+	})
+	c.hostCerts = hostcerts.New(hostcerts.Deps{
+		Store: c.store, Log: c.log, Host: hostCertsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedDomainCertKey,
 	})
 	c.updates = updates.New(updates.Deps{
 		Store: c.store, Log: c.log, Host: updatesHost{c}, Alerts: c.alerting, DataDir: c.cfg.DataDir,
@@ -613,6 +622,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		return nil, err
 	}
 	if err := c.certs.Load(ctx); err != nil {
+		return nil, err
+	}
+	if err := c.hostCerts.Load(ctx); err != nil {
 		return nil, err
 	}
 

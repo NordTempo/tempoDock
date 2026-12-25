@@ -250,7 +250,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			return
 		}
 		switch {
-		case ev.Message == "removed" || d.Status == apitypes.DomainActive:
+		case ev.Message == "removed" || d.Status == apitypes.DomainActive || d.Private:
 			c.alerting.Resolve(ctx, "domain:"+d.Hostname, now)
 		case d.Status == apitypes.DomainError:
 			s := domainError(ev.Project, ev.Environment, ev.Service, d.Hostname, d.StatusReason)
@@ -623,7 +623,7 @@ func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, d := range pending {
-		if d.Status != string(apitypes.DomainError) {
+		if d.Status != string(apitypes.DomainError) || d.Private {
 			continue
 		}
 		ss, err := c.scopeOf(ctx, d.ServiceID)

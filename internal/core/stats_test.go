@@ -14,6 +14,13 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
+// statsTick is the daemon's tick at a time of the test's, after its first.
+func (h *harness) statsTick(col *collector, at time.Time) {
+	h.t.Helper()
+	<-h.c.stats.firstTick
+	h.c.statsTick(h.ctx, col, at)
+}
+
 func TestSamplerRates(t *testing.T) {
 	t.Parallel()
 	s := newSampler()
@@ -95,7 +102,7 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 		h.rt.SetContainerStats(node.ContainerStats{
 			ID: ctr, Time: at, CPUUsec: 30e6 * n, Memory: (100 + n) << 20, MemoryLimit: 256 << 20, IORead: 6000 * n,
 		})
-		h.c.statsTick(h.ctx, col, at)
+		h.statsTick(col, at)
 	}
 	for i := range 11 {
 		tick(i, base.Add(time.Duration(i)*time.Minute))
@@ -121,8 +128,7 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 	}
 
 	// The tick keeps each service's latest sample, which is served with the
-	// service. (Checked on the collector, because the harness's own
-	// collector may replace the shared cache at a minute boundary.)
+	// service.
 	u, ok := col.latest[svc]
 	if !ok || u.MemoryBytes != 110<<20 || u.MemoryLimitBytes != 256<<20 || u.CPUPercent != 50 {
 		t.Fatalf("latest usage = %+v, %v", u, ok)
@@ -191,7 +197,7 @@ func TestStatsTickPublishesUsage(t *testing.T) {
 		n := uint64(i + 1)
 		h.rt.SetHostStats(node.HostStats{CPUs: 4, CPUBusy: 50 * n, CPUTotal: 100 * n, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30})
 		h.rt.SetContainerStats(node.ContainerStats{ID: ctr, Time: at, CPUUsec: 30e6 * n, Memory: 64 << 20})
-		h.c.statsTick(h.ctx, col, at)
+		h.statsTick(col, at)
 	}
 	// Every stream sees this, so what came before it has been delivered.
 	h.c.bus.publish(busEvent{orgID: 1, projectID: 99, ev: apitypes.Event{Type: apitypes.EventDrift, Message: "end"}})
@@ -394,7 +400,7 @@ func TestMemoryPartsNameApps(t *testing.T) {
 	for i := range 2 { // the first sample has no CPU use and isn't kept
 		n := uint64(i)
 		h.rt.SetHostStats(node.HostStats{CPUs: 4, CPUBusy: 50 * n, CPUTotal: 100 * n, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, MemoryParts: parts})
-		h.c.statsTick(h.ctx, col, base.Add(time.Duration(i)*time.Minute))
+		h.statsTick(col, base.Add(time.Duration(i)*time.Minute))
 	}
 	u, ok := h.c.stats.serverUsage(h.c.localID)
 	want := []apitypes.MemoryPart{
@@ -446,7 +452,7 @@ func TestMemoryPartsWithTheSameNames(t *testing.T) {
 	col := newCollector()
 	expect := func(want ...string) {
 		t.Helper()
-		h.c.statsTick(h.ctx, col, time.Now())
+		h.statsTick(col, time.Now())
 		var got []string
 		ids := map[string]bool{}
 		for _, p := range h.c.memoryParts(parts) {

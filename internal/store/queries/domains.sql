@@ -37,11 +37,15 @@ UPDATE domains SET verified_at = ? WHERE id = +? AND verified_at IS NULL;
 -- name: ListDomainsByService :many
 SELECT * FROM domains WHERE service_id = +? ORDER BY id;
 
+-- ListPendingDomains returns the domains Dock keeps checking: those that
+-- don't work yet, and those that work on their server's network only,
+-- which a new record can open to everyone and come last.
 -- name: ListPendingDomains :many
-SELECT * FROM domains WHERE status != 'active' ORDER BY id;
+SELECT * FROM domains WHERE status != 'active' OR private ORDER BY status = 'active', id;
 
 -- name: UpdateDomainStatus :exec
-UPDATE domains SET status = ?, status_reason = ? WHERE id = +?;
+UPDATE domains SET status = sqlc.arg(status), status_reason = sqlc.arg(status_reason), private = sqlc.arg(private),
+  worked = worked OR sqlc.arg(status) = 'active' WHERE id = +sqlc.arg(id);
 
 -- name: DeleteDomain :exec
 DELETE FROM domains WHERE id = +?;

@@ -17,8 +17,8 @@ Dock adds a check by itself:
 `GET https://<domain>/` every minute, expecting 200, marked `auto`, when a
 domain that serves the service (not a redirect) is verified, or at the
 service's first live release for domains verified before it. A domain
-whose DNS names only private or tailnet addresses gets none, since no
-probe could reach it, and neither does a pull request preview's domain:
+whose DNS names only private or tailnet addresses gets none, also with
+**Check N more domains**, since no probe could reach it, and neither does a pull request preview's domain:
 add one by hand if you want it, and it goes when the preview closes.
 Removing the domain removes its check; you can
 remove an auto check like any other (Dock doesn't add it again) or replace

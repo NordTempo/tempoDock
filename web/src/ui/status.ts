@@ -213,8 +213,18 @@ const domainStates: Record<Domain["status"], State> = {
   error: { tone: "fail", glyph: "✕", label: "error" },
 };
 
-export const domainState = (d: Pick<Domain, "status">) =>
-  domainStates[d.status];
+/** Whether only people on the server's own network can open the domain. */
+export const homeOnly = (d: Pick<Domain, "status" | "private">) =>
+  !!d.private && d.status !== "waiting_for_dns" && d.status !== "added";
+
+/** A domain's status in a word or two. */
+export function domainState(d: Pick<Domain, "status" | "private">): State {
+  if (d.private && d.status === "error")
+    return { tone: "warn", glyph: "▲", label: "needs a certificate" };
+  if (d.private && d.status === "waiting_for_dns")
+    return { tone: "warn", glyph: "▲", label: "wrong address" };
+  return domainStates[d.status];
+}
 
 /** "sha256:4be1c0ffee…" as "4be1c0f". */
 export const shortId = (id: string) => id.replace(/^sha256:/, "").slice(0, 7);

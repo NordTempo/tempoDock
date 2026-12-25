@@ -15,6 +15,7 @@ import (
 
 func (h *harness) outgoingTick(col *collector, at time.Time, releases ...node.ReleaseOutgoing) {
 	h.t.Helper()
+	<-h.c.stats.firstTick
 	srv, err := h.store.GetServer(h.ctx, h.c.localID)
 	if err != nil {
 		h.t.Fatal(err)
@@ -229,6 +230,7 @@ func TestOutgoingHostsAnHour(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
 	h.deploy(web, "app:1")
 	base := time.Now().UTC().Truncate(time.Hour).Add(-50 * time.Minute)
+	<-h.c.stats.firstTick
 	for tick := range 3 {
 		sent := h.sender(web)
 		for i := range 150 {

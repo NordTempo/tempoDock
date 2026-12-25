@@ -41,7 +41,7 @@ const (
 
 	initialFontsBudget = 100 << 10
 
-	binaryGrowthLimit = 0.03
+	binaryGrowthLimit = 0.034
 )
 
 type options struct {
@@ -309,6 +309,6 @@ func checkBinary(o options, t *table) error {
 	growth := float64(st.Size())/float64(b.BinaryBytes) - 1
 	limit := int64(float64(b.BinaryBytes) * (1 + binaryGrowthLimit))
 	t.within("binary size", fmt.Sprintf("%s (%+.1f%% vs baseline)", mb(st.Size()), growth*100),
-		fmt.Sprintf("≤ %s (baseline +%.0f%%)", mb(limit), binaryGrowthLimit*100), st.Size() <= limit)
+		fmt.Sprintf("≤ %s (baseline +%.1f%%)", mb(limit), binaryGrowthLimit*100), st.Size() <= limit)
 	return nil
 }

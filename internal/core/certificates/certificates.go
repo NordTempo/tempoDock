@@ -257,6 +257,14 @@ func (s *Service) SetSent(serverID int64, sent map[string]int64) {
 	s.sent[serverID] = sent
 }
 
+// Covers reports whether org has a certificate in force for host.
+func (s *Service) Covers(org int64, host string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := bestCert(s.byOrg[org], host, now(), false)
+	return ok
+}
+
 // Served is the uploaded certificate a server serves host with, for org's
 // domain; false when it serves none.
 func (s *Service) Served(serverID, org int64, host string) (apitypes.DomainCertificate, bool) {

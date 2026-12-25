@@ -1282,6 +1282,10 @@ type ServiceOverview struct {
 	// Paths are of other projects' domains, and go to this service. Those
 	// of the environment's domains are in Domains, on the domain.
 	Paths []DomainPath `json:"paths,omitempty"`
+	// AddressUses are the service's variables that get its own or another
+	// service's DOCK_PUBLIC_DOMAIN, by name. Those marked stale need a
+	// redeploy.
+	AddressUses []AddressUse `json:"address_uses,omitempty"`
 	// Backup is the latest backup run of a stateful service, if any.
 	Backup *BackupRun `json:"backup,omitempty"`
 	// Uptime sums up the service's uptime checks, if it has any.

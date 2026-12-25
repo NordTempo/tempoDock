@@ -428,7 +428,7 @@ func (q *Queries) ListEnvironmentVolumes(ctx context.Context, environmentID int6
 }
 
 const listEnvironmentsDomains = `-- name: ListEnvironmentsDomains :many
-SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at FROM domains
+SELECT domains.id, domains.hostname, domains.service_id, domains."generated", domains.redirect_to, domains.status, domains.status_reason, domains.created_at, domains.verify_token, domains.verified_at, domains.worked, domains.private FROM domains
 JOIN services ON services.id = domains.service_id
 WHERE services.environment_id IN (/*SLICE:ids*/?)
 `
@@ -464,6 +464,8 @@ func (q *Queries) ListEnvironmentsDomains(ctx context.Context, ids []int64) ([]D
 			&i.CreatedAt,
 			&i.VerifyToken,
 			&i.VerifiedAt,
+			&i.Worked,
+			&i.Private,
 		); err != nil {
 			return nil, err
 		}

@@ -589,10 +589,11 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 		})
 
 	mcpkit.AddTool(s, "redeploy", "Redeploy (restart)",
-		"Restart a service: a new release copying the active one, health checked. Staged changes are not included.",
+		"Restart a service: a new release copying the active one, health checked. With current, the same image gets the variables and domains as they are now, for a service in stale_address. Staged changes are not included.",
 		mcpkit.Mutating, func(ctx context.Context, c *call, in struct {
 			ServiceInput
 			WaitInput
+			Current bool `json:"current,omitempty" doc:"Use the current variables, settings and domains instead of the active release's."`
 		}) (mcpkit.Reply, error) {
 			ref, err := serviceOf(c, in.ServiceInput)
 			if err != nil {
@@ -602,7 +603,11 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}
-			rel, err := h.core.Restart(ctx, c.Actor, ref)
+			start := h.core.Restart
+			if in.Current {
+				start = h.core.Redeploy
+			}
+			rel, err := start(ctx, c.Actor, ref)
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}

@@ -1,12 +1,8 @@
 /** What needs a look, after the name of the tab or view it is on. */
 export const Warning = ({ word, says }: { word: string; says: string }) => (
-  <span
-    className="ml-1.5 text-xs text-warn"
-    role="img"
-    aria-label={`, ${says}`}
-    title={says}
-  >
+  <span className="ml-1.5 text-xs text-warn" title={says}>
     ▲ {word}
+    <span className="sr-only">, {says}</span>
   </span>
 );
 

@@ -6726,6 +6726,30 @@
     "dock queue --json"
    ]
   },
+  "redeploy": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
   "registry": {
    "args": [
     0

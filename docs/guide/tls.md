@@ -50,6 +50,29 @@ instead:
 Remote servers get the certificate with their routes; one older than
 protocol 31 keeps a certificate per hostname until it is upgraded.
 
+## Names on your own network
+
+A certificate authority can't visit a name at a private address
+(`192.168.1.20`), so Dock gets such a domain its own certificate over DNS-01
+too:
+
+- Once the organization has proved the name, Dock adds a TXT record at
+  `_acme-challenge.<hostname>` in the connected zone that holds it, and
+  deletes it after. The organization's own zones and the platform's count,
+  also a platform zone that isn't shared; never another organization's. The
+  longest zone name wins.
+- There is nothing to turn on: it starts when the domain is proved, or when
+  a zone that holds it is connected.
+- It is renewed as a wildcard is. When renewing fails three times, or the
+  credentials lack the permission, the organization gets a
+  `certificate_failed` alert.
+- It goes with the domain: remove the domain and the certificate is deleted.
+- A certificate you uploaded, or the base domain's wildcard, comes first:
+  Dock gets none for a name one of them covers.
+- The name is published in certificate-transparency logs, as every public
+  certificate's is. The private address isn't. A wildcard keeps the names
+  out: make their parent the server's base domain.
+
 ## Your own certificates
 
 For names Let's Encrypt can't cover, upload a certificate: a Cloudflare

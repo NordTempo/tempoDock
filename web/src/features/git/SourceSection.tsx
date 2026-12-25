@@ -70,12 +70,17 @@ export function SourceSection({
   serviceRef: ref,
   image,
   imageSet,
+  imageShown,
   build,
 }: {
   serviceRef: ServiceRef;
-  /** The Image row, and whether an image is set (or staged). */
+  /**
+   * The Image row, whether an image is set (or staged), and whether the
+   * row shows beside a repository.
+   */
   image: ReactNode;
   imageSet: boolean;
+  imageShown: boolean;
   /** The Build row. */
   build: ReactNode;
 }) {
@@ -298,7 +303,7 @@ export function SourceSection({
             )}
           />
         )}
-        {conn && imageSet && image}
+        {conn && imageShown && image}
         {build}
         {source.data && (
           <PreviewsRow

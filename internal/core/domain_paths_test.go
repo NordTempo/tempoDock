@@ -425,7 +425,7 @@ func TestPathToAnotherProject(t *testing.T) {
 	}
 	blog := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventDomain && e.ev.Project == "blog" })
 	defer blog.close()
-	h.c.saveDomainStatus(h.ctx, owner, serverIngress{}, d, apitypes.DomainWaitingForDNS, "", nil)
+	h.c.saveDomainStatus(h.ctx, owner, serverIngress{}, d, apitypes.DomainWaitingForDNS, "", false, nil)
 	select {
 	case e := <-blog.ch:
 		if got := e.Domain; e.Service != "site" || got.Status != "" || len(got.Paths) != 1 || got.Paths[0].DomainStatus != apitypes.DomainWaitingForDNS || got.Paths[0].DomainProject != "" {

@@ -19,6 +19,10 @@ VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (base_domain) DO UPDATE SET
     error = excluded.error, attempts = excluded.attempts, retry_at = excluded.retry_at, updated_at = excluded.updated_at;
 
+-- name: GetWildcardCertificateError :one
+-- Why the last attempt failed; '' after one that didn't.
+SELECT error FROM wildcard_certificates WHERE base_domain = +?;
+
 -- name: DeleteWildcardCertificate :exec
 -- A base domain no direct server uses any more.
 DELETE FROM wildcard_certificates WHERE base_domain = +?;

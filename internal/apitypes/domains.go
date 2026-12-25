@@ -45,7 +45,14 @@ type Domain struct {
 	// checked again.
 	CheckedAt   *time.Time `json:"checked_at,omitempty"`
 	ResolvedIPs []string   `json:"resolved_ips,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	// Private says the hostname resolves to private addresses only. Where
+	// the server answers at one (any status but waiting_for_dns), it works
+	// on that network and nowhere else.
+	Private bool `json:"private,omitempty"`
+	// LocalIP is the server's address on its own network, for a private
+	// hostname that names another one.
+	LocalIP   string    `json:"local_ip,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// Verified says the service's org holds the hostname (ADR 0042): it
 	// proved control with Verification, or needed no proof (generated,
 	// under the server's base domain, from Cloudflare, or added by an
@@ -65,6 +72,12 @@ type Domain struct {
 	// under a path that does). Only in a service's domain list, a
 	// project's overview and domain events.
 	Paths []DomainPath `json:"paths,omitempty"`
+}
+
+// HomeOnly says the domain reaches its server from the server's own
+// network and from nowhere else.
+func (d Domain) HomeOnly() bool {
+	return d.Private && (d.Status == DomainActive || d.Status == DomainIssuingCertificate || d.Status == DomainError)
 }
 
 // DomainPath is a path of a domain that goes to another service, with
@@ -93,6 +106,8 @@ type DomainPath struct {
 	// DomainService is the service the domain belongs to.
 	DomainService string       `json:"domain_service"`
 	DomainStatus  DomainStatus `json:"domain_status" enum:"added,waiting_for_dns,issuing_certificate,active,error"`
+	// DomainPrivate is the domain's Private.
+	DomainPrivate bool `json:"domain_private,omitempty"`
 	// Access is who can open the path: as its service says, or as the
 	// domain's does when that one has no protection.
 	Access    AccessMode `json:"access" enum:"public,password,login"`
@@ -154,6 +169,27 @@ type AddDomainRequest struct {
 type DomainChange struct {
 	Domain  Domain   `json:"domain"`
 	Release *Release `json:"release,omitempty"`
+}
+
+// AddressUse is a variable that gets a service's address
+// (DOCK_PUBLIC_DOMAIN), directly or through other variables. A release
+// keeps the address it was made with, so after a domain change the
+// variable is stale until its service is redeployed.
+type AddressUse struct {
+	// Service runs with the variable, and Of is the service whose address
+	// it gets. Often they are the same.
+	Service  string `json:"service"`
+	Variable string `json:"variable" example:"BETTER_AUTH_URL"`
+	Of       string `json:"of"`
+	// Address is what the next deploy gets. Empty when Of has no domain
+	// left: that deploy fails until it has one, or the variable changes.
+	Address string `json:"address,omitempty" example:"shop.example.com"`
+	// Current says Service runs with that address, and Stale that it still
+	// runs with another, which is Running where Dock knows it. Neither while
+	// it doesn't run or deploys, or when Dock can't tell.
+	Current bool   `json:"current"`
+	Stale   bool   `json:"stale"`
+	Running string `json:"running,omitempty" example:"shop-boards-k7m2q9x.apps.example.com"`
 }
 
 // AccessMode is who can open a service's domains (ADR 0030).

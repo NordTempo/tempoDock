@@ -512,6 +512,20 @@ type Domain struct {
 	CreatedAt    time.Time
 	VerifyToken  string
 	VerifiedAt   *time.Time
+	Worked       bool
+	Private      bool
+}
+
+type DomainCertificate struct {
+	DomainID  int64
+	Chain     string
+	Key       []byte
+	NotBefore *time.Time
+	NotAfter  *time.Time
+	Error     string
+	Attempts  int64
+	RetryAt   *time.Time
+	UpdatedAt time.Time
 }
 
 type DomainPath struct {

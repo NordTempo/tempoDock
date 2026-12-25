@@ -17,6 +17,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/dnsconn"
+	"github.com/NordTempo/tempoDock/internal/core/hostcerts"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -39,16 +41,12 @@ import (
 const (
 	wildcardTimeout = 10 * time.Minute
 
-	wildcardRetryMin = 5 * time.Minute
-	wildcardRetryMax = 6 * time.Hour
-
-	wildcardAlertAfter = 3
-
 	dnsEditPerm = "Zone › DNS › Edit"
 )
 
 type wildState struct {
 	kick chan struct{}
+	due  chan struct{}
 
 	mu sync.Mutex
 
@@ -61,12 +59,22 @@ type wildCert struct {
 }
 
 func newWildState() wildState {
-	return wildState{kick: make(chan struct{}, 1), certs: map[string]wildCert{}}
+	return wildState{kick: make(chan struct{}, 1), due: make(chan struct{}, 1), certs: map[string]wildCert{}}
 }
 
 func (c *Core) kickWildcards() {
 	select {
 	case c.wild.kick <- struct{}{}:
+	default:
+	}
+}
+
+// wakeWildcards has the certificate worker look for what is due now. A
+// failure that waits for a change goes on waiting: kickWildcards says
+// there was one.
+func (c *Core) wakeWildcards() {
+	select {
+	case c.wild.due <- struct{}{}:
 	default:
 	}
 }
@@ -147,9 +155,12 @@ func (c *Core) localWildcardCovers(ctx context.Context, host string) (bool, erro
 	if err != nil || len(certs) == 0 {
 		return false, err
 	}
-	base := certs[0].Names[len(certs[0].Names)-1]
+	return wildcardCovers(certs[0].Names[len(certs[0].Names)-1], host), nil
+}
+
+func wildcardCovers(base, host string) bool {
 	label, rest, _ := strings.Cut(host, ".")
-	return host == base || label != "" && rest == base, nil
+	return base != "" && (host == base || label != "" && rest == base)
 }
 
 func wildcardBase(ing serverIngress) (string, bool) {
@@ -171,15 +182,15 @@ func (c *Core) wildcardBases(ctx context.Context) (map[string][]store.Server, er
 }
 
 // runWildcards is the certificate worker. It runs from Start until Close,
-// for the wildcards and the orgs' uploaded certificates (certs.Pass,
-// ADR 0112).
+// for the wildcards, the orgs' uploaded certificates (certs.Pass, ADR
+// 0112) and those of single domains (hostCerts.Pass).
 //
 // Its timer exists while a certificate is issued or uploaded, or an
-// attempt failed: it fires at the earliest wildcard renewal (a
+// attempt failed: it fires at the earliest renewal (a
 // third of the certificate's lifetime before it ends: 30 days for Let's
 // Encrypt's 90), retry or expiry, or an upload's next expiry stage (30
 // and 7 days before it ends, and the end), weeks apart once certificates
-// are issued. Without a wildcard to get or an upload there is none.
+// are issued. Without a certificate to get or an upload there is none.
 func (c *Core) runWildcards() {
 	defer c.wg.Done()
 	kicked := true
@@ -188,14 +199,20 @@ func (c *Core) runWildcards() {
 
 		next, err := caught(c.log, "a pass over the wildcard certificates", func() (time.Time, error) { return c.wildcardPass(c.ctx, kicked), nil })
 		if err != nil {
-			next = now().Add(wildcardRetryMin)
+			next = now().Add(hostcerts.RetryMin)
 		}
 		own, err := caught(c.log, "a pass over the uploaded certificates", func() (time.Time, error) { return c.certs.Pass(c.ctx), nil })
 		if err != nil {
-			own = now().Add(wildcardRetryMin)
+			own = now().Add(hostcerts.RetryMin)
 		}
-		if !own.IsZero() && (next.IsZero() || own.Before(next)) {
-			next = own
+		host, err := caught(c.log, "a pass over the domains' certificates", func() (time.Time, error) { return c.hostCerts.Pass(c.ctx, kicked), nil })
+		if err != nil {
+			host = now().Add(hostcerts.RetryMin)
+		}
+		for _, t := range []time.Time{own, host} {
+			if !t.IsZero() && (next.IsZero() || t.Before(next)) {
+				next = t
+			}
 		}
 		if timer != nil {
 			timer.Stop()
@@ -210,6 +227,8 @@ func (c *Core) runWildcards() {
 			return
 		case <-c.wild.kick:
 			kicked = true
+		case <-c.wild.due:
+			kicked = false
 		case <-wake:
 			kicked = false
 		}
@@ -222,14 +241,14 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 		if ctx.Err() == nil {
 			c.log.Error("wildcard certificates", "err", err)
 		}
-		return now().Add(wildcardRetryMin)
+		return now().Add(hostcerts.RetryMin)
 	}
 	rows, err := c.store.ListWildcardCertificates(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.log.Error("wildcard certificates", "err", err)
 		}
-		return now().Add(wildcardRetryMin)
+		return now().Add(hostcerts.RetryMin)
 	}
 	byBase := map[string]store.WildcardCertificate{}
 	for _, r := range rows {
@@ -266,46 +285,16 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 
 			c.applyServers(ctx, bases[base])
 		}
-		if wildcardDue(r, kicked, now()) {
+		if wildcardAttempt(r).Due(kicked, now()) {
 			r = c.issueWildcard(ctx, r, bases[base])
 		}
-		soonest(wildcardNext(r, now()))
+		soonest(wildcardAttempt(r).Next(now()))
 	}
 	return next
 }
 
-func renewAt(notBefore, notAfter time.Time) time.Time {
-	return notAfter.Add(-notAfter.Sub(notBefore) / 3)
-}
-
-func wildcardDue(r store.WildcardCertificate, kicked bool, at time.Time) bool {
-	switch {
-	case r.RetryAt != nil:
-		return !at.Before(*r.RetryAt)
-	case r.Error != "":
-		return kicked
-	case r.NotAfter == nil:
-		return true
-	default:
-		return !at.Before(renewAt(*r.NotBefore, *r.NotAfter))
-	}
-}
-
-func wildcardNext(r store.WildcardCertificate, at time.Time) time.Time {
-	var next time.Time
-	if r.RetryAt != nil {
-		next = *r.RetryAt
-	}
-	if r.NotAfter != nil && at.Before(*r.NotAfter) {
-		t := *r.NotAfter
-		if r.Error == "" {
-			t = renewAt(*r.NotBefore, *r.NotAfter)
-		}
-		if next.IsZero() || t.Before(next) {
-			next = t
-		}
-	}
-	return next
+func wildcardAttempt(r store.WildcardCertificate) hostcerts.Attempt {
+	return hostcerts.Attempt{NotBefore: r.NotBefore, NotAfter: r.NotAfter, Error: r.Error, RetryAt: r.RetryAt}
 }
 
 // wildcardZoned reports whether a zone of the platform's connections,
@@ -316,72 +305,115 @@ func (c *Core) wildcardZoned(base string) bool {
 	return cf || other
 }
 
-func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, servers []store.Server) store.WildcardCertificate {
-	base := r.BaseDomain
+// certZone is the connected zone the certificate of org's domain host is
+// obtained through: the longest name wins, org's own on a tie. The
+// platform's may be used without sharing it, as the org has proved host
+// and only its challenge record is written. For org 0, a base domain, it
+// is the platform's.
+func (c *Core) certZone(org int64, host string) (*store.CloudflareZone, *dnsconn.Zone) {
+	name := func(cf *store.CloudflareZone, dz *dnsconn.Zone) string {
+		switch {
+		case cf != nil:
+			return cf.Name
+		case dz != nil:
+			return dz.Name
+		}
+		return ""
+	}
+	cf, dz := c.managedZone(org, host)
+	if org == 0 {
+		return cf, dz
+	}
+	if pcf, pdz := c.managedZone(0, host); len(name(pcf, pdz)) > len(name(cf, dz)) {
+		return pcf, pdz
+	}
+	return cf, dz
+}
+
+// orderCertificate gets a certificate for names, which share one
+// challenge name, through the connected zone that holds them (certZone).
+// attempts is how many failed before, for the provider's own backoff.
+func (c *Core) orderCertificate(ctx context.Context, org int64, names []string, attempts int64) (acmedns.Certificate, *hostcerts.Failure) {
+	host := strings.TrimPrefix(names[0], "*.")
+	fail := func(waiting bool, reason string) (acmedns.Certificate, *hostcerts.Failure) {
+		return acmedns.Certificate{}, &hostcerts.Failure{Reason: reason, Waiting: waiting}
+	}
+	broken := func(owner *int64, reason string) (acmedns.Certificate, *hostcerts.Failure) {
+		if org != 0 && owner == nil {
+			c.log.Warn("a platform DNS connection can't get a domain's certificate", "domain", host, "err", reason)
+			reason = platformZoneBroken
+		}
+		return fail(true, reason)
+	}
 	var dns acmedns.DNS
-	var failure func(error) store.WildcardCertificate
-	switch cfz, dz := c.managedZone(0, base); {
+	var failure func(error) (acmedns.Certificate, *hostcerts.Failure)
+	switch cfz, dz := c.certZone(org, host); {
 	case cfz != nil:
 		c.cf.mu.Lock()
 		pause := c.cf.pauseUntil
 		c.cf.mu.Unlock()
 		if now().Before(pause) {
-			r.RetryAt = &pause
-			return r
+			return acmedns.Certificate{}, &hostcerts.Failure{Paused: &pause}
 		}
 		cc, err := c.conn(ctx, map[int64]*cfConn{}, cfz.ConnectionID)
 		if err != nil {
-			return c.wildcardFailed(ctx, r, false, "read the Cloudflare connection: "+err.Error())
+			return fail(false, "read the Cloudflare connection: "+err.Error())
 		}
 		if cc.row.Status == string(apitypes.CloudflareInvalid) {
-			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
+			return broken(cc.row.OrgID, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
 		}
 		dns = &cfDNS{c: c, cc: cc, zone: *cfz}
-		failure = func(err error) store.WildcardCertificate {
+		failure = func(err error) (acmedns.Certificate, *hostcerts.Failure) {
 			if _, isCF := cloudflare.AsError(err); !isCF {
-				return c.wildcardFailed(ctx, r, false, err.Error())
+				return fail(false, err.Error())
 			}
-			out, ferr := c.failed(ctx, cc, r.Attempts, err, dnsEditPerm)
+			out, ferr := c.failed(ctx, cc, attempts, err, dnsEditPerm)
 			if ferr != nil && !errors.Is(ferr, errRateLimited) {
-				return c.wildcardFailed(ctx, r, false, err.Error())
+				return fail(false, err.Error())
 			}
-			return c.wildcardFailed(ctx, r, out.retryAt == nil, "Cloudflare: "+out.reason)
+			if out.retryAt == nil {
+				return broken(cc.row.OrgID, "Cloudflare: "+out.reason)
+			}
+			return fail(false, "Cloudflare: "+out.reason)
 		}
 	case dz != nil:
 		dc, err := c.dnsConns.Conn(ctx, dz.ConnectionID)
 		if err != nil {
-			return c.wildcardFailed(ctx, r, false, "read the DNS connection: "+err.Error())
+			return fail(false, "read the DNS connection: "+err.Error())
 		}
 		if dc.Row.Status == string(apitypes.CloudflareInvalid) {
-			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.Row.Name, dc.Row.StatusReason))
+			return broken(dc.Row.OrgID, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.Row.Name, dc.Row.StatusReason))
 		}
 		dns = &providerDNS{c: c, p: dc.Provider, zone: dz.Ref()}
-		failure = func(err error) store.WildcardCertificate {
+		failure = func(err error) (acmedns.Certificate, *hostcerts.Failure) {
 			if _, isDNS := dnsprovider.AsError(err); !isDNS {
-				return c.wildcardFailed(ctx, r, false, err.Error())
+				return fail(false, err.Error())
 			}
-			out, ferr := c.dnsConns.Failed(ctx, dc, r.Attempts, err)
+			out, ferr := c.dnsConns.Failed(ctx, dc, attempts, err)
 			if ferr != nil {
-				return c.wildcardFailed(ctx, r, false, err.Error())
+				return fail(false, err.Error())
 			}
-			return c.wildcardFailed(ctx, r, out.RetryAt == nil, dz.Provider.Title()+": "+out.Reason)
+			if out.RetryAt == nil {
+				return broken(dc.Row.OrgID, dz.Provider.Title()+": "+out.Reason)
+			}
+			return fail(false, dz.Provider.Title()+": "+out.Reason)
 		}
 	default:
-		return c.wildcardFailed(ctx, r, true, fmt.Sprintf("%s isn't in a zone of the platform's DNS connections, so its certificate can't be renewed; add the zone, or its names go back to a certificate each when it expires", base))
+		return fail(true, host+" isn't in a zone of a DNS connection it may use, so its certificate can't be renewed; add the zone")
 	}
 	key, err := c.acmeAccount(ctx)
 	if err != nil {
-		return c.wildcardFailed(ctx, r, false, err.Error())
+		return fail(false, err.Error())
 	}
 
 	ictx, cancel := context.WithTimeout(ctx, wildcardTimeout)
 	defer cancel()
-	err = dns.CleanUp(ictx, acmedns.ChallengeName(base))
+	err = dns.CleanUp(ictx, acmedns.ChallengeName(host))
 	var cert acmedns.Certificate
 	if err == nil {
 		cert, err = c.obtain(ictx, acmedns.Request{
 			Directory: c.cfg.Caddy.ACMEDirectory, AccountKey: key, Email: c.cfg.Caddy.ACMEEmail,
-			Domain: base, DNS: dns, HTTPClient: c.acmeHTTP,
+			Names: names, DNS: dns, HTTPClient: c.acmeHTTP,
 		})
 	}
 	if err == nil {
@@ -390,10 +422,23 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 		}
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return r
-		}
 		return failure(err)
+	}
+	return cert, nil
+}
+
+func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, servers []store.Server) store.WildcardCertificate {
+	base := r.BaseDomain
+	cert, fail := c.orderCertificate(ctx, 0, acmedns.Names(base), r.Attempts)
+	switch {
+	case fail == nil:
+	case ctx.Err() != nil:
+		return r
+	case fail.Paused != nil:
+		r.RetryAt = fail.Paused
+		return r
+	default:
+		return c.wildcardFailed(ctx, r, fail.Waiting, fail.Reason)
 	}
 
 	sealed, err := c.box.Seal(cert.KeyPEM, sealedWildcardKey.AAD(base))
@@ -426,7 +471,7 @@ func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, 
 	r.Error = reason
 	r.RetryAt = nil
 	if !waiting {
-		at := now().Add(wildcardBackoff(r.Attempts))
+		at := now().Add(hostcerts.Backoff(r.Attempts))
 		r.RetryAt = &at
 	}
 	r.UpdatedAt = now()
@@ -436,7 +481,7 @@ func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, 
 		c.log.Error("record a wildcard certificate's failure", "base_domain", r.BaseDomain, "err", err)
 	}
 	c.log.Warn("wildcard certificate failed", "base_domain", r.BaseDomain, "attempts", r.Attempts, "err", reason)
-	if waiting || r.Attempts >= wildcardAlertAfter {
+	if waiting || r.Attempts >= hostcerts.AlertAfter {
 		title := "Certificate for *." + r.BaseDomain + " can't be issued"
 		msg := reason + ". Until it is, every generated hostname under it gets a certificate of its own, published in certificate-transparency logs."
 		if r.NotAfter != nil {
@@ -449,10 +494,6 @@ func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, 
 		})
 	}
 	return r
-}
-
-func wildcardBackoff(attempts int64) time.Duration {
-	return min(wildcardRetryMin<<min(max(attempts-1, 0), 10), wildcardRetryMax)
 }
 
 func (c *Core) forgetWildcard(ctx context.Context, base string) {
@@ -598,7 +639,7 @@ func (c *Core) wildcards(ctx context.Context) ([]apitypes.Wildcard, error) {
 		switch {
 		case valid:
 			w.Status, w.NotAfter, w.Reason = apitypes.WildcardActive, r.NotAfter, r.Error
-			at := renewAt(*r.NotBefore, *r.NotAfter)
+			at := hostcerts.RenewAt(*r.NotBefore, *r.NotAfter)
 			w.RenewAt = &at
 		case !zoned:
 			w.Status = apitypes.WildcardUnavailable

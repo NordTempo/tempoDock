@@ -65,6 +65,13 @@ test("a path says its domain's trouble before its service's state", () => {
     pathState(path("/api", "api", { domain_status: "error" }), stopped).label,
     "error",
   );
+  assert.equal(
+    pathState(
+      path("/api", "api", { domain_status: "error", domain_private: true }),
+      stopped,
+    ).label,
+    "needs a certificate",
+  );
 });
 
 test("protection is named only where it differs", () => {

@@ -29,6 +29,7 @@ var valueReaders = map[string]string{
 	"Core.variablesUsing":    "reads which variables reference a connection to a shared database; returns their keys",
 	"Core.byAddress":         "reads which values name a database's address; returns the names of services and variables",
 	"Core.findLinks":         "reads which services' names, domains and references are in values; returns the names of services and variables",
+	"Core.addressUses":       "reads which variables hold a service's address; returns their names and hostnames Dock gave the service, never a value",
 	"Core.dbUsers":           "reads which services reference a database; returns their names",
 	"Core.ownValues":         "carries a database's own credentials and variables to its restored copy in the same environment, sealed again; returns them to restore code only",
 	"Core.clonedValue":       "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",

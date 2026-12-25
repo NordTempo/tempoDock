@@ -734,7 +734,7 @@ func TestFullDiskIsPruned(t *testing.T) {
 	at := time.Now().Add(time.Hour)
 	for i := uint64(1); i <= 2; i++ {
 		h.rt.SetHostStats(node.HostStats{CPUs: 1, CPUBusy: i, CPUTotal: 10 * i, MemoryTotal: 1 << 30, MemoryAvailable: 1 << 29, Disks: disk})
-		h.c.statsTick(h.ctx, col, at.Add(time.Duration(i)*time.Minute))
+		h.statsTick(col, at.Add(time.Duration(i)*time.Minute))
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
