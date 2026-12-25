@@ -10,7 +10,7 @@ import (
 
 // PurgeServiceCounts empties every table of deleted services, over several
 // batches, and touches no row of one that exists, archived or not. Cut
-// short it leaves whole rows, and the next run finishes.
+// short, or with a table that fails, it says so and the next run finishes.
 func TestPurgeServiceCounts(t *testing.T) {
 	ctx := t.Context()
 	st := openTest(t)
@@ -26,13 +26,14 @@ func TestPurgeServiceCounts(t *testing.T) {
 	}
 	const each = purgeBatch + 1
 	for _, c := range serviceCounts {
-		// Every column a number; the primary key's differ by row.
+		// Every column a number; the primary key's differ by row. Deleted
+		// service 1 takes two batches, 3 and the ones kept have a row.
 		var cols, values string
 		if err := st.DB.QueryRowContext(ctx, `SELECT group_concat(name, ', '), group_concat(CASE name WHEN 'service_id' THEN 's.value' ELSE 'n.value' END, ', ')
 			FROM pragma_table_info(?)`, c.table).Scan(&cols, &values); err != nil {
 			t.Fatal(err)
 		}
-		q := fmt.Sprintf(`INSERT OR IGNORE INTO %s (%s) SELECT %s FROM json_each('[1,2,3,4,5]') s, generate n`, c.table, cols, values)
+		q := fmt.Sprintf(`INSERT OR IGNORE INTO %s (%s) SELECT %s FROM json_each('[1,2,3,4]') s, generate n WHERE s.value = 1 OR n.value = 1`, c.table, cols, values)
 		q = `WITH RECURSIVE generate (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM generate WHERE value < ?) ` + q
 		if _, err := st.DB.ExecContext(ctx, q, each); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -49,13 +50,34 @@ func TestPurgeServiceCounts(t *testing.T) {
 		return gone, kept
 	}
 	gone, kept := left()
-	if gone < 3*each || kept < 2*each {
+	if gone < 6*each || kept != 2*len(serviceCounts) {
 		t.Fatalf("seeded %d and %d rows", gone, kept)
 	}
+	// Stopped once its first batch is in.
 	stopped, stop := context.WithCancel(ctx)
-	stop()
-	if _, err := st.PurgeServiceCounts(stopped); !errors.Is(err, context.Canceled) {
-		t.Errorf("a stopped purge = %v", err)
+	go func() {
+		defer stop()
+		for n := each; n == each; {
+			if err := st.DB.QueryRowContext(ctx, `SELECT count(*) FROM traffic_stats WHERE service_id = 1`).Scan(&n); err != nil {
+				return
+			}
+		}
+	}()
+	_, err := st.PurgeServiceCounts(stopped)
+	was := gone
+	if gone, _ = left(); !errors.Is(err, context.Canceled) || gone == 0 || gone > was-purgeBatch {
+		t.Errorf("a stopped purge = %v; %d of %d rows left", err, gone, was)
+	}
+
+	if _, err := st.DB.ExecContext(ctx, `CREATE TRIGGER broken BEFORE DELETE ON traffic_paths BEGIN SELECT raise(ABORT, 'broken'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.PurgeServiceCounts(ctx)
+	if gone, _ = left(); err == nil || !strings.Contains(err.Error(), "purge traffic_paths") || gone != each+1 {
+		t.Errorf("a purge with a broken table = %v; %d rows left, want only that table's %d", err, gone, each+1)
+	}
+	if _, err := st.DB.ExecContext(ctx, `DROP TRIGGER broken`); err != nil {
+		t.Fatal(err)
 	}
 	n, err := st.PurgeServiceCounts(ctx)
 	if g, k := left(); err != nil || n != int64(gone) || g != 0 || k != kept {

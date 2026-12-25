@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -25,35 +26,50 @@ var serviceCounts = []struct{ table, key string }{
 
 // PurgeServiceCounts deletes the traffic and outgoing request counts
 // (serviceCounts) of services that no longer exist, and returns how many
-// rows went. Run it after DeleteProject and DeleteEnvironments, and now
-// and then for what a crash or a late count left: it finds the services
-// by their missing rows, and IDs are never reused. It deletes in short
-// transactions and rests as long as each took, so other writes get their
-// turn.
+// rows went (without the batch it was in, if ctx ended it). Run it after
+// DeleteProject and DeleteEnvironments, and now and then for what a crash
+// or a late count left: it finds the services by their missing rows, and
+// IDs are never reused. It deletes in short transactions and rests as long
+// as each took, so other writes get their turn. A table that fails doesn't
+// keep the others from being purged.
 func (s *Store) PurgeServiceCounts(ctx context.Context) (int64, error) {
 	var total int64
+	var failed []error
 	for _, c := range serviceCounts {
-		gone, err := s.goneServices(ctx, c.table)
-		if err != nil {
-			return total, fmt.Errorf("list deleted services in %s: %w", c.table, err)
+		n, err := s.purgeTable(ctx, c.table, c.key)
+		total += n
+		if ctx.Err() != nil {
+			return total, ctx.Err()
 		}
-		purge := purgeStatement(c.table, c.key)
-		for _, id := range gone {
-			for n := int64(purgeBatch); n == purgeBatch; {
-				start := time.Now()
-				res, err := s.DB.ExecContext(ctx, purge, id, purgeBatch)
-				if err != nil {
-					return total, fmt.Errorf("purge %s: %w", c.table, err)
-				}
-				if n, err = res.RowsAffected(); err != nil {
-					return total, err
-				}
-				total += n
-				select {
-				case <-ctx.Done():
-					return total, ctx.Err()
-				case <-time.After(time.Since(start)):
-				}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("purge %s: %w", c.table, err))
+		}
+	}
+	return total, errors.Join(failed...)
+}
+
+func (s *Store) purgeTable(ctx context.Context, table, key string) (int64, error) {
+	gone, err := s.goneServices(ctx, table)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	purge := purgeStatement(table, key)
+	for _, id := range gone {
+		for n := int64(purgeBatch); n == purgeBatch; {
+			start := time.Now()
+			res, err := s.DB.ExecContext(ctx, purge, id, purgeBatch)
+			if err != nil {
+				return total, err
+			}
+			if n, err = res.RowsAffected(); err != nil {
+				return total, err
+			}
+			total += n
+			select {
+			case <-ctx.Done():
+				return total, ctx.Err()
+			case <-time.After(time.Since(start)):
 			}
 		}
 	}
@@ -61,7 +77,7 @@ func (s *Store) PurgeServiceCounts(ctx context.Context) (int64, error) {
 }
 
 func purgeStatement(table, key string) string {
-	return "DELETE FROM " + table + " WHERE (" + key + ") IN (SELECT " + key + " FROM " + table + " WHERE service_id = ? LIMIT ?)"
+	return "DELETE FROM " + table + " WHERE (" + key + ") IN (SELECT " + key + " FROM " + table + " WHERE service_id = +? LIMIT +?)"
 }
 
 // goneServices lists the service IDs in one of serviceCounts' tables that
