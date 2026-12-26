@@ -249,8 +249,15 @@ func (c *Core) liveVars(q *store.Queries, es envScope) *liveVars {
 // changed makes the next use read the environment again.
 func (l *liveVars) changed() { l.svcs, l.r = nil, nil }
 
+// recheckLive compares variables that liveVars kept with the stored ones.
+// Only this package's tests set it: they fail where changed was forgotten.
+var recheckLive func(context.Context, *liveVars) error
+
 func (l *liveVars) load(ctx context.Context) error {
 	if l.r != nil {
+		if recheckLive != nil {
+			return recheckLive(ctx, l)
+		}
 		return nil
 	}
 	ev, err := loadEnvVars(ctx, l.q, l.es, nil, nil)
