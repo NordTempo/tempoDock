@@ -44,7 +44,7 @@ import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
-import { patchLive, readAfterGap } from "./soon";
+import { oneAtATime, patchLive, readAfterGap } from "./soon";
 import type {
   Environment,
   LiveEvent,
@@ -1029,22 +1029,7 @@ export function useLiveUpdates() {
     }
   });
   const gap = useRef({ running: false, again: false });
-  const recover = async () => {
-    const g = gap.current;
-    if (g.running) {
-      g.again = true;
-      return;
-    }
-    g.running = true;
-    try {
-      do {
-        g.again = false;
-        await recoverOnce();
-      } while (g.again);
-    } finally {
-      g.running = false;
-    }
-  };
+  const recover = () => oneAtATime(gap.current, () => recoverOnce());
   const attempt = useLiveAttempt();
   useEventStream<LiveEvent>(
     `/api/v1/events${streamQuery(org, user)}`,

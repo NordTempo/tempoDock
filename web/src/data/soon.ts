@@ -67,6 +67,32 @@ export async function readAnew(
   );
 }
 
+/**
+ * Runs `run`, or once more after the run that `state` says is under way,
+ * however many calls come meanwhile and also when that run fails. The
+ * first call ends with the last run, and fails if that one did.
+ */
+export async function oneAtATime(
+  state: { running: boolean; again: boolean },
+  run: () => Promise<unknown>,
+) {
+  if (state.running) {
+    state.again = true;
+    return;
+  }
+  state.running = true;
+  try {
+    do {
+      state.again = false;
+      await run().catch((error) => {
+        if (!state.again) throw error;
+      });
+    } while (state.again);
+  } finally {
+    state.running = false;
+  }
+}
+
 let gaps = 0;
 
 /**

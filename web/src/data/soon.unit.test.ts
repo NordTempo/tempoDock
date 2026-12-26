@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { patchLive, readAfterGap, readAnew, soon } from "./soon.ts";
+import { oneAtATime, patchLive, readAfterGap, readAnew, soon } from "./soon.ts";
 
 test("the first call reads at once, a burst after it once more", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -141,4 +141,19 @@ test("after a gap, a first load that fails isn't read again", async () => {
   assert.equal(reads, 1);
   stop();
   client.clear();
+});
+
+test("a call during a run that fails gets its run, the last failure is thrown", async () => {
+  const state = { running: false, again: false };
+  const ends: (() => void)[] = [];
+  const run = () => new Promise<void>((_, fail) => ends.push(fail));
+  const first = oneAtATime(state, run);
+  await oneAtATime(state, run);
+  await oneAtATime(state, run);
+  ends[0]?.();
+  await setImmediate();
+  assert.equal(ends.length, 2);
+  ends[1]?.();
+  await assert.rejects(first);
+  assert.deepEqual(state, { running: false, again: false });
 });
