@@ -140,8 +140,8 @@ func (h *harness) deployHealthy(ref ServiceRef) svcScope {
 	return ss
 }
 
-// untilLive waits until the deploy of release number is through: h.deploy
-// returns once it serves, before the deploy has read its container's health.
+// untilLive waits until release number's deploy has taken over its
+// container's health: h.deploy returns once it serves, which is before that.
 func (h *harness) untilLive(ref ServiceRef, number int64) {
 	h.t.Helper()
 	live := fmt.Sprintf("Release %d is live", number)
@@ -163,6 +163,7 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "nginx:1")
+	h.untilLive(web, 1)
 	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
 	if err != nil {
 		t.Fatal(err)
