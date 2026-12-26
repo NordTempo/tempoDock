@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 )
 
 // The integration tests run the scripts as core runs them: a base and a
@@ -17,10 +20,12 @@ import (
 // `go test -tags integration ./internal/dbcopy`.
 
 const (
-	pgImage    = "postgres:17-alpine"
 	mysqlImage = "mysql:8.4.13"
 	redisImage = "redis:8-alpine"
 )
+
+// pgImage is the pinned image a Postgres template's copy jobs run in.
+var pgImage = dbtemplates.All[apitypes.TemplatePostgres].Image
 
 // lab is one test's network, scratch volume and containers, removed at
 // its end.
@@ -134,10 +139,10 @@ CREATE MATERIALIZED VIEW emails AS SELECT email FROM users;
 // users.born (a NOT NULL date) and events.ip on the partitioned parent.
 var pgMarks = []Column{{"public", "users", "email"}, {"public", "users", "phone"}, {"public", "users", "born"}, {"public", "events", "ip"}}
 
-func pgLab(t *testing.T) *lab {
+func pgLab(t *testing.T, image string) *lab {
 	l := newLab(t)
-	l.start("base", pgImage, []string{"POSTGRES_PASSWORD=base-pw", "POSTGRES_DB=app"})
-	l.start("preview", pgImage, []string{"POSTGRES_PASSWORD=preview-pw", "POSTGRES_DB=app"})
+	l.start("base", image, []string{"POSTGRES_PASSWORD=base-pw", "POSTGRES_DB=app"})
+	l.start("preview", image, []string{"POSTGRES_PASSWORD=preview-pw", "POSTGRES_DB=app"})
 	l.waitFor("base", pgReady)
 	l.waitFor("preview", pgReady)
 	l.docker("exec", l.prefix+"-base", "psql", "-U", "postgres", "-d", "app", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", pgSeed)
@@ -146,10 +151,10 @@ func pgLab(t *testing.T) *lab {
 
 // pgCopy dumps the base (masking marks) and loads the preview, failing
 // the test on a job error.
-func (l *lab) pgCopy(marks []Column) Stats {
+func (l *lab) pgCopy(image string, marks []Column) Stats {
 	l.t.Helper()
 	dump, _ := DumpScript(Postgres)
-	out, code := l.job(pgImage, dump, DumpEnv(Postgres, Source{Host: "base", Port: 5432, User: "postgres", Password: "base-pw", Database: "app", Masked: marks, MaxBytes: 1 << 30}))
+	out, code := l.job(image, dump, DumpEnv(Postgres, Source{Host: "base", Port: 5432, User: "postgres", Password: "base-pw", Database: "app", Masked: marks, MaxBytes: 1 << 30}))
 	if code != 0 {
 		l.t.Fatalf("dump exit %d:\n%s", code, out)
 	}
@@ -158,15 +163,29 @@ func (l *lab) pgCopy(marks []Column) Stats {
 		l.t.Fatalf("%v\n%s", err, out)
 	}
 	load, _ := LoadScript(Postgres)
-	if out, code := l.job(pgImage, load, LoadEnv(Postgres, Target{Host: "preview", Port: 5432, User: "postgres", Password: "preview-pw", Database: "app"})); code != 0 {
+	if out, code := l.job(image, load, LoadEnv(Postgres, Target{Host: "preview", Port: 5432, User: "postgres", Password: "preview-pw", Database: "app"})); code != 0 {
 		l.t.Fatalf("load exit %d:\n%s", code, out)
 	}
 	return stats
 }
 
+// TestPostgresCopy copies in the image of every Postgres template: each
+// one's pg_dump and pg_restore must have zstd.
 func TestPostgresCopy(t *testing.T) {
-	l := pgLab(t)
-	stats := l.pgCopy(nil)
+	for name, template := range dbtemplates.All {
+		if template.Backup != apitypes.BackupPostgres {
+			continue
+		}
+		t.Run(string(name), func(t *testing.T) {
+			t.Parallel()
+			testPostgresCopy(t, template.Image)
+		})
+	}
+}
+
+func testPostgresCopy(t *testing.T, image string) {
+	l := pgLab(t, image)
+	stats := l.pgCopy(image, nil)
 	if stats.Tables != 0 || stats.Columns != 0 || stats.Bytes == 0 {
 		t.Errorf("stats = %+v, want a size and nothing masked", stats)
 	}
@@ -186,11 +205,14 @@ func TestPostgresCopy(t *testing.T) {
 	if got := l.sql("preview", psqlBase, "SELECT nextval('users_id_seq')"); got != "3" {
 		t.Errorf("users_id_seq next = %s, want 3", got)
 	}
+	if out, code := l.job(image, `ls "$D/db"/*.dat.zst`, map[string]string{"D": Path}); code != 0 {
+		t.Errorf("the dump isn't compressed with zstd: %s", out)
+	}
 }
 
 func TestPostgresMaskedCopy(t *testing.T) {
-	l := pgLab(t)
-	stats := l.pgCopy(pgMarks)
+	l := pgLab(t, pgImage)
+	stats := l.pgCopy(pgImage, pgMarks)
 	// users (3 columns) and the partition events_2026 (ip).
 	if stats.Tables != 2 || stats.Columns != 4 {
 		t.Errorf("stats = %+v, want 2 tables and 4 columns masked", stats)
@@ -237,7 +259,7 @@ func TestPostgresMaskedCopy(t *testing.T) {
 }
 
 func TestPostgresMaskedCopyFailsClosed(t *testing.T) {
-	l := pgLab(t)
+	l := pgLab(t, pgImage)
 	// A NOT NULL column of a type with no stand-in value is read as NULL,
 	// so the load refuses it rather than copy the value.
 	l.sql("base", psqlBase, "CREATE TABLE points (p point NOT NULL); INSERT INTO points VALUES ('(1,2)')")
@@ -255,7 +277,7 @@ func TestPostgresMaskedCopyFailsClosed(t *testing.T) {
 }
 
 func TestPostgresTooBig(t *testing.T) {
-	l := pgLab(t)
+	l := pgLab(t, pgImage)
 	dump, _ := DumpScript(Postgres)
 	out, code := l.job(pgImage, dump, DumpEnv(Postgres, Source{Host: "base", Port: 5432, User: "postgres", Password: "base-pw", Database: "app", MaxBytes: 1 << 20}))
 	if code != ExitTooBig || !strings.Contains(out, "past the 1 MB") {

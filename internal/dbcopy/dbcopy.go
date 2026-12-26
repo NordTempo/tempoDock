@@ -249,7 +249,7 @@ while read -r n filter out load; do
   printf '%s' "$load" | base64 -d >"$D/masked/$tables.sql"
   in_snap "$(printf '%s' "$out" | base64 -d)" | psql -X -q -v ON_ERROR_STOP=1 >"$D/masked/$tables.copy"
 done </tmp/plan
-pg_dump --snapshot="$snap" -Fd -f "$D/db" --filter=/tmp/filter --exclude-extension=pg_stat_statements
+pg_dump --snapshot="$snap" -Fd --compress=zstd:1 -f "$D/db" --filter=/tmp/filter --exclude-extension=pg_stat_statements
 printf '%s\n' 'COMMIT;' >&3
 exec 3>&-
 wait "$hold"
