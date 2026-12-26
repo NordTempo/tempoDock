@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -100,10 +101,7 @@ func TestDeployKeepsAHealthChangeItDidNotRead(t *testing.T) {
 		h.rt.SetHealth(h.ctrID(web, 1), then, "")
 		return h, func() {
 			letGo()
-			h.until("the deploy to end", func() bool {
-				rel, err := h.c.GetRelease(h.ctx, testSystem, web, 1)
-				return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 1 is live" })
-			})
+			h.untilLive(web, 1)
 		}
 	}
 	t.Run("healthy", func(t *testing.T) {
@@ -132,14 +130,25 @@ func TestDeployKeepsAHealthChangeItDidNotRead(t *testing.T) {
 func (h *harness) deployHealthy(ref ServiceRef) svcScope {
 	h.t.Helper()
 	h.deploy(ref, "nginx:1")
+	h.untilLive(ref, 1)
 	ss, err := h.c.loadService(h.ctx, 1, ref)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	h.until("the deploy to follow its health", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthStarting })
 	h.rt.SetHealth(h.ctrID(ref, 1), node.HealthHealthy, "")
 	h.until("healthy", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
 	return ss
+}
+
+// untilLive waits until release number's deploy has taken over its
+// container's health: h.deploy returns once it serves, which is before that.
+func (h *harness) untilLive(ref ServiceRef, number int64) {
+	h.t.Helper()
+	live := fmt.Sprintf("Release %d is live", number)
+	h.until(live, func() bool {
+		rel, err := h.c.GetRelease(h.ctx, testSystem, ref, number)
+		return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == live })
+	})
 }
 
 // healthOf is a service's current health status.
@@ -154,6 +163,7 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
 	h.deploy(web, "nginx:1")
+	h.untilLive(web, 1)
 	ss, err := h.c.serviceFor(h.ctx, testSystem, web, apitypes.ScopeRead, "testing")
 	if err != nil {
 		t.Fatal(err)
@@ -386,10 +396,7 @@ func TestDeployResolvesOnlyTheOldReleasesHealthAlert(t *testing.T) {
 	h.rt.SetHealth(h.ctrID(web, 2), node.HealthUnhealthy, "the new release")
 	h.until("the new release's restart", func() bool { return h.restarts(h.ctr(web, 2)) == 1 })
 	goOn()
-	h.until("release 2 to be live", func() bool {
-		rel, err := h.c.GetRelease(h.ctx, testSystem, web, 2)
-		return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 2 is live" })
-	})
+	h.untilLive(web, 2)
 	if h.c.raiseUnhealthy(h.ctx, ss, old, alerts.Signal{Key: key, Message: "late"}, nil, now()) {
 		t.Error("the replaced container raised an alert")
 	}
