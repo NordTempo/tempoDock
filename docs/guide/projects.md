@@ -133,6 +133,8 @@ the new project, but deploys in both environments wait. The project's page and
 - **An address typed by hand** (`DB_HOST=db`) that the move would change stops
   it. Dock names the variable: make it a reference first, like
   `DB_HOST=${{db.DOCK_PRIVATE_DOMAIN}}`.
+- **Old names** stay behind. In the new project a service answers only to the
+  name it has there.
 - **A Compose or project file** in the old project makes them again there the
   next time it is applied. Take them out of it. One in the new project that
   removes what it doesn't have needs them in it first.
