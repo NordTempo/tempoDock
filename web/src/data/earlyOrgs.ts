@@ -1,30 +1,28 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { api, currentOrg, list, noPrompt, orgMoves } from "../api/client";
-import { keys } from "./queries";
+import { api, currentOrg, list, noPrompt } from "../api/client";
+import { keys, meAsks } from "./queries";
 
 /**
  * Asks for the caller's organizations beside a full load's first /me,
- * outside the query cache. Call `keep` only once /me has returned a
- * session: it caches the answer, waiting 2 s more for it at most. With no
- * usable answer (it failed or is late, `left` aborted, or the organization
- * changed meanwhile) nothing is cached, and the page asks as usual.
+ * outside the query cache; call it once that /me is on its way. Call `keep`
+ * only once /me has returned a session: it waits for the answer and caches
+ * it. With no usable answer (it failed, `left` aborted, or /me was asked
+ * again or the organization changed meanwhile) nothing is cached, and the
+ * page asks as usual.
  */
 export function askOrgsEarly(queryClient: QueryClient, left: AbortSignal) {
-  const moves = orgMoves();
+  const org = currentOrg();
+  const asks = meAsks();
   const cached = (key: readonly string[]) =>
     queryClient.getQueryData(key) !== undefined;
-  if (!currentOrg() || cached(keys.session) || cached(keys.orgs))
-    return undefined;
-  const request = new AbortController();
-  const stop = () => request.abort();
-  left.addEventListener("abort", stop);
+  if (!org || cached(keys.session) || cached(keys.orgs)) return undefined;
   const answer = list(
-    api.GET("/api/v1/orgs", { signal: request.signal, middleware: [noPrompt] }),
+    api.GET("/api/v1/orgs", { signal: left, middleware: [noPrompt] }),
   ).catch(() => undefined);
   return async function keep() {
-    AbortSignal.timeout(2_000).addEventListener("abort", stop);
     const orgs = await answer;
-    if (!orgs || request.signal.aborted || orgMoves() !== moves) return;
+    if (!orgs || left.aborted || meAsks() !== asks || currentOrg() !== org)
+      return;
     if (!cached(keys.orgs)) queryClient.setQueryData(keys.orgs, orgs);
   };
 }

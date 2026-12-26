@@ -209,18 +209,28 @@ function toChanges(c: components["schemas"]["PendingChanges"]): PendingChanges {
   };
 }
 
+let asks = 0;
+
+/** How often currentMe has asked /me: a new number after each. */
+export const meAsks = () => asks;
+
+function askMe() {
+  asks++;
+  return body(api.GET("/api/v1/me"));
+}
+
 /**
  * The caller in the organization the UI acts in. A remembered one they
  * no longer belong to is forgotten; a user with several and none chosen
  * acts in their first.
  */
 export async function currentMe() {
-  const me = await body(api.GET("/api/v1/me")).catch((error: unknown) => {
+  const me = await askMe().catch((error: unknown) => {
     if (!(error instanceof ApiError && error.status === 404 && currentOrg())) {
       throw error;
     }
     setOrg(undefined);
-    return body(api.GET("/api/v1/me"));
+    return askMe();
   });
   if (me.org) {
     if (me.kind === "user") setOrg(me.org);
@@ -230,7 +240,7 @@ export async function currentMe() {
   const [first] = await list(api.GET("/api/v1/orgs"));
   if (!first) return me;
   setOrg(first.slug);
-  return body(api.GET("/api/v1/me"));
+  return askMe();
 }
 
 /**

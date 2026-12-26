@@ -966,7 +966,11 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       ]) {
         await load(async () => {
           await until("both are asked", async () => asked.length === 2);
-          for (const path of order) await answer(path);
+          for (const path of order) {
+            await answer(path);
+            // A slow early answer is waited for, not asked for again.
+            await sleep(1_000);
+          }
         });
         await page.click(shown);
         await page.sees({ role: "link", name: "Activity", in: "Project" });
@@ -977,26 +981,35 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       for (const [what, first] of [
         ["failed", { status: 500 }],
         ["refused", out],
-        ["late", undefined],
       ] as const) {
         await load(async () => {
-          if (first) await answer("orgs", first);
+          await answer("orgs", first);
           await answer("me");
-          await until("orgs is asked again", async () => asked.length === 3);
-          await answer("orgs", undefined, "last");
+          await answer("orgs");
         });
         await page.sees(shown);
         expect(`a load whose early answer ${what}`, "me", "orgs", "orgs");
       }
 
-      // The server no longer knows the remembered organization, so /me is
-      // asked again, perhaps as someone else: the early answer is too old.
-      await load(async () => {
-        await answer("orgs", orgs("ghost"));
-        await answer("me", { status: 404 });
-        for (const path of ["me", "orgs", "me", "orgs"]) await answer(path);
-      });
-      await page.sees(shown);
+      // /me is asked again, perhaps as someone else, when the remembered
+      // organization is gone or needs a second factor: the early answer,
+      // from before that, is too old, also when acme is picked again.
+      const factor = {
+        status: 200,
+        body: { kind: "user", name: "ada", two_factor_required: true },
+      };
+      for (const [what, first, ...rest] of [
+        ["gone", { status: 404 }, "me", "orgs", "me", "orgs"],
+        ["needs a second factor", factor, "orgs", "me", "orgs"],
+      ] as const) {
+        await load(async () => {
+          await answer("orgs", orgs("ghost"));
+          await answer("me", first);
+          for (const path of rest) await answer(path);
+        });
+        await page.sees(shown);
+        expect(`an organization that ${what}`, "me", "orgs", ...rest);
+      }
       page.events = [];
 
       const trips = loginTrips(page);
@@ -1014,25 +1027,23 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
         trips.length = 0;
       };
       for (const early of [out, orgs("ghost")]) {
-        const what = `signed out, orgs ${early.status}`;
+        const what = `signed out after orgs ${early.status}`;
         await load(async () => {
           await answer("orgs", early);
           await answer("me", out);
         });
-        await signedOut(`${what} first`, "me", "orgs");
-        await load(async () => {
-          await until("both are asked", async () => asked.length === 2);
-          await answer("me", out);
-          await page.sees(field("Email"));
-          await answer("orgs", early);
-        });
-        await signedOut(`${what} last`, "me", "orgs");
+        await signedOut(what, "me", "orgs");
       }
+      await load(async () => {
+        await until("both are asked", async () => asked.length === 2);
+        await answer("me", out);
+        await until("orgs is given up", async () => gaveUpOrgs(page));
+      });
+      await signedOut("signed out before orgs answers", "me", "orgs");
       await load(async () => {
         await answer("orgs", out);
         await answer("me");
-        await until("orgs is asked again", async () => asked.length === 3);
-        await answer("orgs", out, "last");
+        await answer("orgs", out);
       });
       await signedOut("the session ends after me", "me", "orgs", "orgs");
 
@@ -1071,24 +1082,26 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       await page.click(button(/^Organization: /));
       await page.sees(menuitem(new RegExp(theirs)));
 
-      // The session ends and Bob signs in; the early answer, Ada's, comes
-      // before that or after.
+      // The session ends and Bob signs in. Ada's early answer was in by
+      // then, or the way to the login page gives up the request for it.
       const ada = {
         status: 200,
         body: [{ slug: "acme", name: theirs, role: "admin" }],
       };
       for (const early of [true, false]) {
-        await guarded(page, async ({ asked, answer }) => {
+        await guarded(page, async ({ asked, answer, fresh }) => {
           const loaded = open(page, "/acme");
+          await until("both are asked", async () => asked.length === 2);
           if (early) await answer("orgs", ada);
           await answer("me", { status: 401 });
           await loaded;
+          if (!early && !gaveUpOrgs(page))
+            throw new Error("ada's request goes on at the login page");
+          fresh();
           await page.fill(field("Email"), bob.email);
           await page.fill(field("Password"), bob.password);
           await page.enter();
           await answer("me");
-          await until("bob's are asked", async () => asked.length === 4);
-          if (!early) await answer("orgs", ada);
           await answer("orgs");
         });
         await page.sees({ role: "link", name: /^shop\b/ });
@@ -1233,10 +1246,10 @@ type Guarded = {
   /** Forgets what an earlier load asked for. */
   fresh: () => void;
   /**
-   * Answers a waiting call for path, once there is one, as played or
-   * else as the server does. One the page gave up on is skipped.
+   * Answers the oldest waiting call for path, once there is one, as
+   * played or else as the server does.
    */
-  answer: (path: string, as?: Played, which?: "last") => Promise<void>;
+  answer: (path: string, as?: Played) => Promise<void>;
 };
 
 /** Holds the page's calls to /me and /orgs while act runs, which answers them. */
@@ -1281,11 +1294,8 @@ async function guarded(page: Page, act: (g: Guarded) => Promise<void>) {
         asked.length = 0;
         held.length = 0;
       },
-      answer: async (path, as, which) => {
-        const at = () =>
-          which
-            ? held.findLastIndex((h) => h.path === path)
-            : held.findIndex((h) => h.path === path);
+      answer: async (path, as) => {
+        const at = () => held.findIndex((h) => h.path === path);
         await until(`${path} is asked`, async () => at() >= 0);
         for (const h of held.splice(at(), 1)) await send(h, as);
       },
@@ -1296,6 +1306,12 @@ async function guarded(page: Page, act: (g: Guarded) => Promise<void>) {
     await page.cdp.send("Fetch.disable");
   }
 }
+
+/** Whether the page cancelled a call to /orgs since its last open. */
+const gaveUpOrgs = (page: Page) =>
+  page.events.some(
+    (e) => e.kind === "failed" && e.canceled && e.url.endsWith("/api/v1/orgs"),
+  );
 
 /** The page's moves to the login page from now on. */
 function loginTrips(page: Page) {

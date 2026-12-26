@@ -18,11 +18,6 @@ let org = localStorage.getItem(orgKey) ?? undefined;
 /** The organization the UI acts in. */
 export const currentOrg = () => org;
 
-let moves = 0;
-
-/** How often setOrg changed the organization: a new number after each. */
-export const orgMoves = () => moves;
-
 // (ADR 0062): its calls go without one. The session's own call (/me)
 let inConsole = false;
 
@@ -36,7 +31,6 @@ export const isInConsole = () => inConsole;
 
 /** Acts in the organization named by slug from now on (unset: none). */
 export function setOrg(slug: string | undefined) {
-  if (slug !== org) moves++;
   org = slug;
   if (slug) localStorage.setItem(orgKey, slug);
   else localStorage.removeItem(orgKey);
