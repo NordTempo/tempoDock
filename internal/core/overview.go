@@ -106,8 +106,11 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	}
 
 	svcsByEnv := map[int64][]store.Service{}
-	for _, s := range svcs {
-		svcsByEnv[s.EnvironmentID] = append(svcsByEnv[s.EnvironmentID], s)
+	for i, start := 1, 0; i <= len(svcs); i++ {
+		if i == len(svcs) || svcs[i].EnvironmentID != svcs[start].EnvironmentID {
+			svcsByEnv[svcs[start].EnvironmentID] = svcs[start:i:i]
+			start = i
+		}
 	}
 	previous := map[int64][]string{}
 	for _, pl := range places {
@@ -119,12 +122,12 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			previous[pl.ServiceID] = append(previous[pl.ServiceID], pl.Name)
 		}
 	}
-	releases := releaseHeadsByService(heads)
-	stateful := map[int64]bool{}
+	releases := releaseHeadsByService(heads, len(svcs))
+	stateful := make(map[int64]bool, len(vols))
 	for _, v := range vols {
 		stateful[v.ServiceID] = stateful[v.ServiceID] || !v.Pending
 	}
-	domainsBySvc := map[int64][]store.Domain{}
+	domainsBySvc := make(map[int64][]store.Domain, len(domains))
 	for _, d := range domains {
 		domainsBySvc[d.ServiceID] = append(domainsBySvc[d.ServiceID], d)
 	}
@@ -319,8 +322,8 @@ type releaseHeads struct {
 	active, deploying, latest, lastFailed *store.Release
 }
 
-func releaseHeadsByService(rows []store.Release) map[int64]releaseHeads {
-	out := map[int64]releaseHeads{}
+func releaseHeadsByService(rows []store.Release, services int) map[int64]releaseHeads {
+	out := make(map[int64]releaseHeads, services)
 	for i := range rows {
 		r := &rows[i]
 		h := out[r.ServiceID]
