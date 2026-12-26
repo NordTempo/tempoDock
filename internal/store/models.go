@@ -600,21 +600,22 @@ type Environment struct {
 }
 
 type EnvironmentMove struct {
-	ID            int64
-	EnvironmentID int64
-	FromServerID  int64
-	ToServerID    int64
-	Status        string
-	Step          string
-	DowntimeFrom  *time.Time
-	DowntimeTo    *time.Time
-	MaxHoldS      int64
-	DrainID       *int64
-	Error         string
-	Notes         string
-	CreatedBy     string
-	StartedAt     time.Time
-	FinishedAt    *time.Time
+	ID              int64
+	EnvironmentID   int64
+	FromServerID    int64
+	ToServerID      int64
+	Status          string
+	Step            string
+	DowntimeFrom    *time.Time
+	DowntimeTo      *time.Time
+	MaxHoldS        int64
+	DrainID         *int64
+	Error           string
+	Notes           string
+	CreatedBy       string
+	StartedAt       time.Time
+	FinishedAt      *time.Time
+	ToEnvironmentID *int64
 }
 
 type EnvironmentMoveService struct {

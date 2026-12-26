@@ -353,7 +353,7 @@ type archivedService struct {
 
 func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedService, bool, error) {
 	svc, err := q.GetService(ctx, ss.svc.ID)
-	if err != nil {
+	if err := cmp.Or(err, stillIn(ss, svc)); err != nil {
 		return archivedService{svcScope: ss}, false, err
 	}
 	ss.svc = svc
@@ -1013,6 +1013,15 @@ func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to s
 		}
 	}
 	return out, nil
+}
+
+// stillIn refuses a change to ss when svc, the service as it is now, went to
+// another project after ss was looked up.
+func stillIn(ss svcScope, svc store.Service) error {
+	if svc.EnvironmentID != ss.env.ID {
+		return conflict("%s moved to another project meanwhile; do it there", ss)
+	}
+	return nil
 }
 
 // inPlace fails when a service went to another project since es was looked up

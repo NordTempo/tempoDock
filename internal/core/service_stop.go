@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -36,8 +37,8 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return apitypes.Service{}, deployInProgress(ss, r)
 	}
-	if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
-		return apitypes.Service{}, moving(ss)
+	if m, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+		return apitypes.Service{}, moving(m, ss.envScope, "stop it")
 	} else if !store.IsNotFound(err) {
 		return apitypes.Service{}, err
 	}
@@ -58,8 +59,8 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 			return deployInProgress(ss, r)
 		}
 
-		if _, err := q.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
-			return moving(ss)
+		if m, err := q.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+			return moving(m, ss.envScope, "stop it")
 		} else if !store.IsNotFound(err) {
 			return err
 		}
@@ -70,7 +71,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		}
 		ss.env = env
 		svc, err := q.GetService(ctx, ss.svc.ID)
-		if err != nil {
+		if err := cmp.Or(err, stillIn(ss, svc)); err != nil {
 			return err
 		}
 		if svc.ArchivedAt != nil {
@@ -156,8 +157,4 @@ func (c *Core) forgetContainer(ctx context.Context, releaseID int64) {
 	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: "", ID: releaseID}); err != nil {
 		c.log.Error("forget the stopped release's container", "release", releaseID, "err", err)
 	}
-}
-
-func moving(ss svcScope) error {
-	return conflict("%s is moving to another server; stop it once the move ends (`dock env move %s --status`)", ss.envScope, ss.env.Name)
 }

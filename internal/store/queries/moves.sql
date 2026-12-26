@@ -10,11 +10,13 @@ INSERT INTO environment_move_services (move_id, service_id, release_id, stateful
 SELECT * FROM environment_moves WHERE id = +?;
 
 -- name: GetLatestEnvironmentMove :one
-SELECT * FROM environment_moves WHERE environment_id = +? ORDER BY id DESC LIMIT 1;
+SELECT * FROM environment_moves WHERE environment_id = +? AND to_environment_id IS NULL ORDER BY id DESC LIMIT 1;
 
 -- name: GetOpenEnvironmentMove :one
--- The move of an environment that hasn't finished, if any.
-SELECT * FROM environment_moves WHERE environment_id = +? AND status IN ('running', 'rolling_back');
+-- The move of an environment that hasn't finished, if any, one of services
+-- out of it or into it too.
+SELECT * FROM environment_moves
+WHERE (environment_id = +sqlc.arg(environment_id) OR to_environment_id = +sqlc.arg(environment_id)) AND status IN ('running', 'rolling_back');
 
 -- name: ListOpenEnvironmentMoves :many
 SELECT * FROM environment_moves WHERE status IN ('running', 'rolling_back') ORDER BY id;

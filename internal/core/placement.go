@@ -1140,7 +1140,9 @@ func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Se
 			return nil, nil, nil, invalid("server %s runs a dock too old to move environments without downtime; update the platform first (`dock update apply`)", s.srv.Name)
 		}
 	}
-	if _, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
+	if m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil && m.ToEnvironmentID != nil {
+		return nil, nil, nil, busy("services move out of %s or into it; move it once that ends", es)
+	} else if err == nil {
 		return nil, nil, nil, busy("%s is moving already; follow it with `dock env move %s --status`", es, es.env.Name)
 	} else if !store.IsNotFound(err) {
 		return nil, nil, nil, err

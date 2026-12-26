@@ -491,6 +491,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	if err != nil {
 		return ss, rel, err
 	}
+	if err := stillIn(ss, svc); err != nil {
+		return ss, rel, err
+	}
 	if svc.ArchivedAt != nil {
 		return ss, rel, invalid("service %s is archived", ss)
 	}

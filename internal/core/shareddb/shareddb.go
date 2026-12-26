@@ -510,8 +510,12 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 		} else if at.ServerID != e.Env.ServerID {
 			return c, "", refuse(apitypes.CodeConflict, "%s moved to another server meanwhile; connect again", e)
 		}
-		if _, err := q.GetOpenEnvironmentMove(ctx, e.Env.ID); err == nil {
-			return c, "", refuse(apitypes.CodeConflict, "%s is moving to another server; connect once the move ends", e)
+		if m, err := q.GetOpenEnvironmentMove(ctx, e.Env.ID); err == nil {
+			what := "is moving to another server"
+			if m.ToEnvironmentID != nil {
+				what = "has services that move out of it or into it"
+			}
+			return c, "", refuse(apitypes.CodeConflict, "%s %s; connect once the move ends", e, what)
 		} else if !store.IsNotFound(err) {
 			return c, "", err
 		}

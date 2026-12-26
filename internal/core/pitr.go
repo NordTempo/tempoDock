@@ -71,8 +71,8 @@ func (c *Core) pitrMayTurn(ctx context.Context, ss svcScope) error {
 	} else if !store.IsNotFound(err) {
 		return err
 	}
-	if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
-		return conflict("%s's environment is moving to another server; turn point-in-time restore on or off once the move finishes", ss)
+	if m, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+		return moving(m, ss.envScope, "turn point-in-time restore on or off")
 	} else if !store.IsNotFound(err) {
 		return err
 	}

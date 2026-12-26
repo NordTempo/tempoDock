@@ -433,8 +433,8 @@ func (c *Core) leftToDeploy(ctx context.Context, ss svcScope) bool {
 	if err != nil || !slices.Contains(ids, ss.svc.ID) {
 		return false
 	}
-	_, err = c.store.GetOpenEnvironmentMove(ctx, ss.env.ID)
-	return store.IsNotFound(err)
+	_, moves, err := c.moveOf(ctx, ss)
+	return err == nil && !moves
 }
 
 func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
@@ -446,10 +446,7 @@ func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
-
-		return nil
-	} else if !store.IsNotFound(err) {
+	if _, moves, err := c.moveOf(ctx, ss); err != nil || moves {
 		return err
 	}
 	if c.volumes.RestoreWriting(ss.public(), "start it") != nil {

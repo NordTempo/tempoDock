@@ -356,15 +356,24 @@ func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
 
 // notMovingIn is notMoving inside q's transaction.
 func notMovingIn(ctx context.Context, q *store.Queries, es envScope, what string) error {
-	_, err := q.GetOpenEnvironmentMove(ctx, es.env.ID)
+	m, err := q.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
 	case err == nil:
-		return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)
+		return moving(m, es, what)
 	case store.IsNotFound(err):
 		return nil
 	default:
 		return err
 	}
+}
+
+// moving refuses what in es while m runs. A drain waits for a move of
+// services, which ends in seconds.
+func moving(m store.EnvironmentMove, es envScope, what string) error {
+	if m.ToEnvironmentID != nil {
+		return busy("services move out of %s or into it; %s once that ends", es, what)
+	}
+	return conflict("%s is moving to another server; %s once the move ends (`dock env move %s --status`)", es, what, es.env.Name)
 }
 
 // notSwitching refuses what in q's transaction while a move may still start
@@ -691,8 +700,8 @@ func (c *Core) RenameEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		if err := stillNamed(ctx, q, es); err != nil {
 			return err
 		}
-		if _, err := q.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
-			return conflict("%s is moving to another server; rename it once the move ends (`dock env move %s --status`)", es, es.env.Name)
+		if m, err := q.GetOpenEnvironmentMove(ctx, es.env.ID); err == nil {
+			return moving(m, es, "rename it")
 		} else if !store.IsNotFound(err) {
 			return err
 		}
