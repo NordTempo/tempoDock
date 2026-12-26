@@ -325,15 +325,22 @@ func (c *Core) healthDone(serviceID int64, containerID string, restarted bool, n
 	}
 }
 
+// adoptHealth sets ss's health to what containerID reports. It reads again
+// when the status changed since the read, so an event's news stays.
 func (c *Core) adoptHealth(ctx context.Context, ss svcScope, containerID string) {
-	ct, err := c.runtime(ss.env.ServerID).Inspect(ctx, containerID)
-	if err != nil || ct.Health == "" {
-		return
+	for {
+		since := c.statusClock()
+		ct, err := c.runtime(ss.env.ServerID).Inspect(ctx, containerID)
+		if err != nil || ct.Health == "" {
+			return
+		}
+		restarts := c.onHealth(ss, containerID, ct.Health, time.Now())
+		if c.changeStatusSince(ss, since, func(s *apitypes.ServiceStatus) {
+			s.Health, s.HealthRestarts = apitypes.HealthState(ct.Health), restarts
+		}) {
+			return
+		}
 	}
-	restarts := c.onHealth(ss, containerID, ct.Health, time.Now())
-	c.changeStatus(ss, func(s *apitypes.ServiceStatus) {
-		s.Health, s.HealthRestarts = apitypes.HealthState(ct.Health), restarts
-	})
 }
 
 func healthAlertKey(serviceID int64) string {

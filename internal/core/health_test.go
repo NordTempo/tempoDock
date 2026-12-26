@@ -69,6 +69,42 @@ func (h *harness) healthSettled() {
 	})
 }
 
+// A container that turns healthy while its deploy reads its health stays
+// healthy: Docker tells of a change once.
+func TestDeployKeepsAHealthChangeItDidNotRead(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	read, goOn := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(goOn) })
+	t.Cleanup(resume)
+	var once sync.Once
+	h.opts.Runtime = inspectRuntime{h.rt, func(ctx context.Context, id string) (node.Container, error) {
+		ct, err := h.rt.Inspect(ctx, id)
+		if rel, relErr := h.opts.Store.GetActiveRelease(ctx, 1); relErr == nil && rel.ContainerID == id {
+			once.Do(func() { close(read); <-goOn })
+		}
+		return ct, err
+	}}
+	h.restart()
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000, HealthCheckPath: "/healthz"})
+	h.deploy(web, "nginx:1")
+	select {
+	case <-read:
+	case <-time.After(waitLimit):
+		t.Fatal("the deploy never read its container's health")
+	}
+	h.rt.SetHealth(h.ctrID(web, 1), node.HealthHealthy, "")
+	h.until("the healthy event", func() bool { return h.healthOf(1).Health == apitypes.HealthHealthy })
+	resume()
+	h.until("the deploy to end", func() bool {
+		rel, err := h.c.GetRelease(h.ctx, testSystem, web, 1)
+		return err == nil && slices.ContainsFunc(rel.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == "Release 1 is live" })
+	})
+	if got := h.healthOf(1).Health; got != apitypes.HealthHealthy {
+		t.Errorf("health after the deploy = %q, want healthy", got)
+	}
+}
+
 // deployHealthy deploys ref and has its container report healthy, once the
 // deploy, which ends by taking over the container's health, is through.
 func (h *harness) deployHealthy(ref ServiceRef) svcScope {
