@@ -19,14 +19,15 @@ go test "$@" -c -o "$dir/core.test" ./internal/core
 (cd internal/core && "$dir/core.test" -test.list .) | grep -E '^(Test|Example|Fuzz)' >"$dir/tests"
 echo "race-tests: internal/core's $(wc -l <"$dir/tests" | tr -d ' ') tests in $processes processes"
 
+go list ./internal/core/... ./internal/api/... ./internal/mcp/... | grep -v '/internal/core$' >"$dir/packages"
 others=()
-while IFS= read -r package; do others+=("$package"); done < <(go list ./internal/core/... ./internal/api/... ./internal/mcp/... | grep -v '/internal/core$')
+while IFS= read -r package; do others+=("$package"); done <"$dir/packages"
 go test "$@" -timeout 30m "${others[@]}" >"$dir/others.out" 2>&1 &
 pids=($!)
 outputs=("$dir/others.out")
 for ((i = 0; i < processes; i++)); do
 	names=$(awk -v n=$processes -v i=$i 'NR % n == i' "$dir/tests" | paste -sd'|' -)
-	(cd internal/core && "$dir/core.test" -test.parallel 2 -test.timeout 30m -test.run "^($names)\$") >"$dir/core$i.out" 2>&1 &
+	(cd internal/core && "$dir/core.test" -test.paniconexit0 -test.parallel 2 -test.timeout 30m -test.run "^($names)\$") >"$dir/core$i.out" 2>&1 &
 	pids+=($!)
 	outputs+=("$dir/core$i.out")
 done
