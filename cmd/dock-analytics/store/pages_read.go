@@ -16,6 +16,7 @@ const pageNextUnit = 100
 
 const daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days
 WHERE NOT stale AND day >= (SELECT min(ts)::DATE FROM events)
+  AND (site_id, day) IN (SELECT (site_id, day) FROM rollups WHERE dim = 'page')
 EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '` + string(dimPageNext) + `'
 ORDER BY day, site_id`
 
