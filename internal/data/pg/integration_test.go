@@ -285,10 +285,11 @@ func TestSchema(t *testing.T) {
 	}
 }
 
-// TestSchemaCountsUnanalysed: never-analysed tables get an exact count,
-// smallest first, at most maxExactCounts per catalog read and only when
-// it finishes within the count timeout. It uses its own database so the
-// shared one stays analysed.
+// TestSchemaCountsUnanalysed: never-analysed tables show Postgres' live
+// row counter, read with the catalog. Without that counter they get an
+// exact count, smallest first, at most maxExactCounts per catalog read
+// and only when it finishes within the count timeout. It uses its own
+// database so the shared one stays analysed.
 //
 // Nothing here depends on how fast the database is: counts that must
 // finish get a generous timeout, and the one that must time out waits on
@@ -309,6 +310,7 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	}
 	tg := target(40)
 	tg.Database = "counts"
+	trips, _ := countTrips(&tg)
 	// Grants are per database; the owner's tables created after setup are
 	// readable through default privileges.
 	if _, err := newEngine(t).Setup(ctx, tg, owner, tg.Reader, tg.Writer); err != nil {
@@ -319,45 +321,67 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cn.Close(ctx) }()
-	// No autovacuum, so reltuples stays -1.
-	const create = "CREATE TABLE %s (id int) WITH (autovacuum_enabled = off); INSERT INTO %[1]s SELECT generate_series(1, %d)"
-	if err := simpleExec(ctx, cn, fmt.Sprintf(create, "a1", 1)+";"+fmt.Sprintf(create, "a2", 2)+";"+fmt.Sprintf(create, "big", 300_000)); err != nil {
-		t.Fatal(err)
+	// run flushes the counters, which a session otherwise does within 10 s.
+	run := func(sql string) {
+		t.Helper()
+		if err := simpleExec(ctx, cn, sql+"; SELECT pg_stat_force_next_flush()"); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// No autovacuum, so reltuples stays -1.
+	const create = "CREATE TABLE %s (id int) WITH (autovacuum_enabled = off); INSERT INTO %[1]s SELECT generate_series(1, %d);"
+	const loseCounters = "SELECT pg_stat_reset_single_table_counters(oid) FROM pg_class WHERE relnamespace = 'public'::regnamespace"
+	run(fmt.Sprintf(create, "none", 0) + fmt.Sprintf(create, "a1", 1) + fmt.Sprintf(create, "a50", 50) + fmt.Sprintf(create, "big", 300_000) +
+		fmt.Sprintf(create, "hidden", 7) + "ALTER TABLE hidden ENABLE ROW LEVEL SECURITY; CREATE MATERIALIZED VIEW mv WITH (autovacuum_enabled = off) AS SELECT * FROM a50")
 
-	schema := func(e *Engine) map[string]apitypes.DataTable {
+	schema := func(e *Engine) (rows map[string]string, n int64) {
 		t.Helper()
 		e.Forget(tg.ServiceID)
+		used, err := e.acquire(ctx, tg, data.RoleReader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.release(used)
+		before := trips.Load()
 		s, err := e.Schema(ctx, tg, data.Call{Actor: "test"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := map[string]apitypes.DataTable{}
+		rows = map[string]string{}
 		for _, tb := range s.Tables {
-			if tb.EstimatedRows != -1 {
-				t.Fatalf("%s was analysed: %d", tb.Name, tb.EstimatedRows)
+			switch {
+			case tb.ExactRows != nil:
+				rows[tb.Name] = fmt.Sprint(*tb.ExactRows)
+			case tb.EstimatedRows < 0:
+				rows[tb.Name] = "?"
+			default:
+				rows[tb.Name] = fmt.Sprintf("~%d", tb.EstimatedRows)
 			}
-			out[tb.Name] = tb
 		}
-		return out
-	}
-	exact := func(tb apitypes.DataTable) int64 {
-		if tb.ExactRows == nil {
-			return -1
-		}
-		return *tb.ExactRows
+		return rows, trips.Load() - before
 	}
 
-	// Counting big's 300,000 rows within the production timeout depends on
-	// the machine; that it is counted at all is what's tested here.
+	// The counter is the table's, whatever row-level security hides from
+	// the reader. BEGIN, the catalog and ROLLBACK are the only trips.
 	e := newEngine(t)
 	e.countTimeout = 10 * time.Second
-	got := schema(e)
-	if exact(got["a1"]) != 1 || exact(got["a2"]) != 2 || exact(got["big"]) != 300_000 {
-		t.Fatalf("counts: a1 %d, a2 %d, big %d", exact(got["a1"]), exact(got["a2"]), exact(got["big"]))
+	want := map[string]string{"none": "~0", "a1": "~1", "a50": "~50", "big": "~300000", "hidden": "~7", "mv": "~50"}
+	if got, n := schema(e); !maps.Equal(got, want) || n != 3 {
+		t.Fatalf("never analysed: %v in %d trips, want %v in 3", got, n, want)
+	}
+
+	// Without counters the rows are counted, as the reader sees them. A
+	// counter that starts again from nothing is less than a row a page.
+	// Counting big within the production timeout depends on the machine;
+	// that it is counted at all is what's tested here.
+	run("DROP TABLE hidden; DROP MATERIALIZED VIEW mv; " + loseCounters)
+	run("INSERT INTO big VALUES (0)")
+	want = map[string]string{"none": "~0", "a1": "1", "a50": "50", "big": "300001"}
+	if got, _ := schema(e); !maps.Equal(got, want) {
+		t.Fatalf("counters lost: %v, want %v", got, want)
 	}
 	// The read that counted still works: a page right after it.
-	if page, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.a2"}); err != nil || len(page.Rows) != 2 {
+	if page, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.a50"}); err != nil || len(page.Rows) != 50 {
 		t.Fatalf("page after counting: %+v %v", page, err)
 	}
 
@@ -367,20 +391,16 @@ func TestSchemaCountsUnanalysed(t *testing.T) {
 	// machine. That timeout also bounds the ROLLBACK TO SAVEPOINT that
 	// ends the count: a 1 ms one failed that statement, and the read,
 	// whenever the backend stalled for a millisecond.
-	if err := simpleExec(ctx, cn, "ALTER TABLE big ENABLE ROW LEVEL SECURITY; CREATE POLICY slow ON big USING ((SELECT true FROM pg_sleep(0.5)))"); err != nil {
-		t.Fatal(err)
-	}
-	slow := newEngine(t)
-	if got := schema(slow); exact(got["big"]) != -1 || len(got) != 3 {
-		t.Fatalf("with a count over the timeout: big %d, %d tables", exact(got["big"]), len(got))
+	run("ALTER TABLE big ENABLE ROW LEVEL SECURITY; CREATE POLICY slow ON big USING ((SELECT true FROM pg_sleep(0.5)))")
+	if got, _ := schema(newEngine(t)); got["big"] != "?" || len(got) != 4 {
+		t.Fatalf("with a count over the timeout: %v", got)
 	}
 	// Past maxExactCounts, the largest tables stay unknown.
-	if err := simpleExec(ctx, cn, fmt.Sprintf(create, "a3", 3)+";"+fmt.Sprintf(create, "a4", 4)); err != nil {
-		t.Fatal(err)
-	}
-	got = schema(e)
-	if exact(got["big"]) != -1 || exact(got["a4"]) != 4 || exact(got["a1"]) != 1 {
-		t.Fatalf("over the cap: a1 %d, a4 %d, big %d", exact(got["a1"]), exact(got["a4"]), exact(got["big"]))
+	run(fmt.Sprintf(create, "a3", 3) + fmt.Sprintf(create, "a4", 4))
+	run(loseCounters)
+	want = map[string]string{"none": "~0", "a1": "1", "a3": "3", "a4": "4", "a50": "50", "big": "?"}
+	if got, _ := schema(e); !maps.Equal(got, want) {
+		t.Fatalf("over the cap: %v, want %v", got, want)
 	}
 
 	// Analysed tables keep their estimate and get no count.

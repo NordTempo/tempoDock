@@ -25,7 +25,10 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
   SELECT n.nspname AS schema, c.relname AS name,
     CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table' WHEN 'v' THEN 'view'
       WHEN 'm' THEN 'materialized_view' ELSE 'foreign_table' END AS kind,
-    CASE WHEN c.relkind IN ('r', 'm') THEN c.reltuples::int8 ELSE -1 END AS estimated_rows,
+    CASE WHEN c.relkind NOT IN ('r', 'm') THEN -1 WHEN c.reltuples >= 0 THEN c.reltuples::int8
+      WHEN pg_relation_size(c.oid) = 0 THEN 0
+      WHEN pg_stat_get_live_tuples(c.oid) >= pg_relation_size(c.oid) / current_setting('block_size')::int
+        THEN pg_stat_get_live_tuples(c.oid) ELSE -1 END AS estimated_rows,
     coalesce(pg_total_relation_size(c.oid), 0) AS size_bytes,
     coalesce((SELECT d.description FROM pg_description d
       WHERE d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0), '') AS comment,
@@ -215,7 +218,7 @@ func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn) (*catalog
 	if cat != nil {
 		return cat, nil
 	}
-	cat, err := readCatalog(ctx, cn.Conn, catalogSQL)
+	cat, err := readCatalog(ctx, cn.Conn, catalogSQL, pgx.QueryExecModeExec)
 	if err != nil {
 		return nil, err
 	}

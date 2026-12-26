@@ -86,8 +86,8 @@ dock db saved run open-orders
   shows as text; plain numbers stay numbers.
 - Pages are keyset pages (100 rows, at most 1 000), never `OFFSET`; the
   cursor for the next one is printed on stderr. Row counts are estimates
-  (`~N`); tables never analysed are counted exactly when small, else `?`.
-  `--count` counts exactly.
+  (`~N`); without one, small tables are counted exactly and others show
+  `?`. `--count` counts exactly.
 - The table list is cached for a minute. A table you name that it lacks
   (one a migration just made) is looked up again at once, and a restore
   into the service drops the cache.
