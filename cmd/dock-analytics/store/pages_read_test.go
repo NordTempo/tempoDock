@@ -157,6 +157,67 @@ func TestPagesFromRollups(t *testing.T) {
 	}
 }
 
+// TestPagesLeaveOutPartDays loses page views of days before they get their
+// page_next rows: such a day, and those before it, stay out of the pages
+// and of their series, whatever days were rebuilt since.
+func TestPagesLeaveOutPartDays(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	change := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two visits of / then /next on each of six days.
+	var events []analytics.Event
+	for d := range 6 {
+		for v := range 2 {
+			off := time.Duration(24*d+1+12*v) * time.Hour
+			events = append(events, at(uint64(10*d+v+1), off, "/"), at(uint64(10*d+v+1), off+time.Minute, "/next"))
+		}
+	}
+	write(t, s, "a", 1, events...)
+	rollUp := func() {
+		t.Helper()
+		if err := s.BuildRollups(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rollUp()
+	pages := func(when string, days int64) {
+		t.Helper()
+		got, err := s.Pages(ctx, analytics.PagesQuery{Site: 1, From: day0.UnixMilli(), To: day0.AddDate(0, 0, 6).UnixMilli(), Bucket: analytics.BucketDay})
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%s: %+v (%v), want / and /next", when, got, err)
+		}
+		if x := got[0]; x.Path != "/" || x.Views != 2*days || x.Visitors != 2*days || x.TimeOnPage != 60_000 || int64(len(x.Series)) != days {
+			t.Errorf("%s: %+v, want %d days with 2 views of a minute", when, x, days)
+		}
+	}
+	pages("rolled up", 6)
+
+	// An older version's rollups; half of the second day is pruned.
+	change("DELETE FROM rollups WHERE dim = 'page_next'")
+	change("DELETE FROM events WHERE ts < $1", day0.Add(36*time.Hour))
+	s.filled.Store(false)
+	rollUp()
+	pages("half a day pruned", 4)
+
+	// The first day is rebuilt from a late event, before the part day.
+	write(t, s, "late", 1, at(99, time.Hour, "/"))
+	rollUp()
+	pages("an earlier day rebuilt", 4)
+
+	// Pruned after the days to fill were listed.
+	change("DELETE FROM rollups WHERE dim = 'page_next' AND day = $1", day0.AddDate(0, 0, 2))
+	change("DELETE FROM events WHERE ts < $1", day0.Add(60*time.Hour))
+	if err := s.fillDay(ctx, dimPageNext, []siteDay{{1, day0.AddDate(0, 0, 2)}}); err != nil {
+		t.Fatal(err)
+	}
+	pages("pruned while filling", 3)
+}
+
 // TestEvents counts custom events and reads one event's properties,
 // keys with dots and quotes too.
 func TestEvents(t *testing.T) {

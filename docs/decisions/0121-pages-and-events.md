@@ -40,8 +40,9 @@ views. At most 200 pages; the UI asks for 100.
 Days rolled up before `page_next` existed get it on the store's next
 start, from their raw events, a day per transaction beside the ingest
 (5 s for a year of 17M events); until then pages are read raw. A day is
-filled only while all its page views are still there; earlier ones, which
-retention took, stay out of the pages, as before. An older store drops
+filled only while all its page views are still there. One that lost some
+to retention or the size limit first stays out of the pages, with the
+days before it. An older store drops
 the rows of a day it rebuilds, so an upgrade after a downgrade finds and
 fills that day again. Rollups outlive raw events, so the control plane
 asks for no more than the site's event retention.

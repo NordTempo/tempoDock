@@ -1060,7 +1060,7 @@ type SiteEvents struct {
 type SiteEvent struct {
 	Name     string `json:"name"`
 	Count    int64  `json:"count"`
-	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	Visitors int64  `json:"visitors" doc:"An estimate, typically 10% off"`
 	// Previous is its count in the range of the same length just before.
 	Previous int64        `json:"previous"`
 	Series   []CountPoint `json:"series" doc:"Count per bucket"`

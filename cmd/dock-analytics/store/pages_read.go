@@ -14,12 +14,15 @@ const dimPageNext analytics.Dimension = "page_next"
 
 const pageNextUnit = 100
 
-const daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP
-FROM (SELECT site_id, day, sum(n) AS n FROM rollups WHERE dim = 'page' GROUP BY ALL)
-JOIN (SELECT site_id, ts::DATE AS day, count(*) AS n FROM events WHERE kind = 1 GROUP BY ALL) USING (site_id, day, n)
+var daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP FROM (` + wholeDays("", "") + `)
 WHERE (site_id, day) NOT IN (SELECT (site_id, day) FROM rollups WHERE dim = '` + string(dimPageNext) + `')
   AND (site_id, day) IN (SELECT (site_id, day) FROM rollup_days WHERE NOT stale)
 ORDER BY day, site_id`
+
+func wholeDays(andRollups, andEvents string) string {
+	return `SELECT site_id, day FROM (SELECT site_id, day, sum(n) AS n FROM rollups WHERE dim = 'page'` + andRollups + ` GROUP BY ALL)
+JOIN (SELECT site_id, ts::DATE AS day, count(*) AS n FROM events WHERE kind = 1` + andEvents + ` GROUP BY ALL) USING (site_id, day, n)`
+}
 
 func nextViews(cond string) string {
 	return "SELECT *, lead(ts) OVER (PARTITION BY session_id ORDER BY ts) AS nx FROM events WHERE " + cond
@@ -33,11 +36,12 @@ func (s *Store) pagesPlan(ctx context.Context, q analytics.Query) (span, error) 
 	if err != nil || !sp.rolled() {
 		return sp, err
 	}
-	var first sql.NullTime
-	err = s.db.QueryRowContext(ctx, `SELECT min(day)::TIMESTAMP FROM rollups WHERE site_id = $1 AND day >= $2 AND day < $3 AND dim = '`+string(dimPageNext)+`'`,
-		uint32(q.Site), sp.from, sp.to).Scan(&first)
-	if sp.from = sp.to; first.Valid {
-		sp.from = first.Time.UTC()
+	days := `SELECT day FROM rollups WHERE site_id = $1 AND day >= $2 AND day < $3 AND dim = `
+	var without sql.NullTime
+	err = s.db.QueryRowContext(ctx, `SELECT max(day)::TIMESTAMP FROM (`+days+`'page' EXCEPT `+days+`'`+string(dimPageNext)+`')`,
+		uint32(q.Site), sp.from, sp.to).Scan(&without)
+	if without.Valid {
+		sp.from = without.Time.UTC().Add(day)
 	}
 	return sp, err
 }
@@ -47,9 +51,9 @@ func (s *Store) pagesPlan(ctx context.Context, q analytics.Query) (span, error) 
 // Without filters the rolled-up days in the range are added up, as the
 // dashboard's are: each day's page, entry_page and exit_page rows, and its
 // page_next rows, which hold a page's bounces as their visitors and its
-// time to the next views, in units of 100 ms, as their count. Days before
-// the first with page_next rows had lost raw page views before they could
-// get them (daysWithoutPageNext) and are left out. The most visited pages
+// time to the next views, in units of 100 ms, as their count. A day with
+// page views but no page_next rows had lost raw page views before it could
+// get them (wholeDays): it and the days before it are left out. The most visited pages
 // are picked first, so a site with very many paths reads the rest only
 // for those.
 //
@@ -140,7 +144,7 @@ GROUP BY path, visitors, views ORDER BY 2 DESC, 3 DESC, path`, p...)
 	if q.Bucket != analytics.BucketDay {
 		return out, s.keyedSeries(ctx, where, q.Query, width, "path", distinct(q.Query, "visitor_id"), "kind = "+pv, index, add)
 	}
-	return out, s.pageDays(ctx, q.Query, index, add)
+	return out, s.pageDays(ctx, q.Query, sp, index, add)
 }
 
 func (s *Store) pageLCP(ctx context.Context, q analytics.Query, index map[string]int, out []analytics.PageStats) error {
@@ -172,11 +176,7 @@ AND path IN (`+strings.Join(in, ", ")+`) GROUP BY path`, p...)
 	return rows.Err()
 }
 
-func (s *Store) pageDays(ctx context.Context, q analytics.Query, index map[string]int, add func(int, analytics.CountPoint)) error {
-	sp, err := s.plan(ctx, q)
-	if err != nil {
-		return err
-	}
+func (s *Store) pageDays(ctx context.Context, q analytics.Query, sp span, index map[string]int, add func(int, analytics.CountPoint)) error {
 	var p params
 	in := make([]string, 0, len(index))
 	for k := range index {

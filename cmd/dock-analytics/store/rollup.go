@@ -273,15 +273,10 @@ func (s *Store) fillEarlierDays(ctx context.Context) error {
 		filled := 0
 		for i := 0; i < len(days); {
 			j := i
-			var p params
-			var ids []string
-			for ; j < len(days) && days[j].day.Equal(days[i].day); j++ {
-				ids = append(ids, p.add(uint32(days[j].site)))
+			for j < len(days) && days[j].day.Equal(days[i].day) {
+				j++
 			}
-			dayP := p.add(days[i].day)
-			lo, hi := p.add(days[i].day), p.add(days[i].day.Add(day))
-			scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
-			if err := s.fillDay(ctx, rollupSQL(f.dim, dayP, scope), p); err != nil {
+			if err := s.fillDay(ctx, f.dim, days[i:j]); err != nil {
 				return fmt.Errorf("add each %s to the rollup of %s: %w", f.dim, days[i].day.Format(time.DateOnly), err)
 			}
 			if filled++; filled%fillTrimDays == 0 {
@@ -295,7 +290,20 @@ func (s *Store) fillEarlierDays(ctx context.Context) error {
 	return nil
 }
 
-func (s *Store) fillDay(ctx context.Context, sel string, p params) error {
+func (s *Store) fillDay(ctx context.Context, dim analytics.Dimension, sites []siteDay) error {
+	d := sites[0].day
+	var p params
+	ids := make([]string, len(sites))
+	for i, x := range sites {
+		ids[i] = p.add(uint32(x.site))
+	}
+	date, lo, hi := "DATE '"+d.Format(time.DateOnly)+"'", p.add(d), p.add(d.Add(day))
+	scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
+	sel := rollupSQL(dim, date, scope)
+	if dim == dimPageNext {
+		sel = "SELECT * FROM (" + sel + ") AS f (day, site_id, dim, value, visitors, n)\nWHERE site_id IN (SELECT site_id FROM (" +
+			wholeDays(" AND day = "+date, " AND "+scope) + "))"
+	}
 	s.sizing.Lock()
 	defer s.sizing.Unlock()
 	s.gate.RLock()

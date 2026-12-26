@@ -699,8 +699,7 @@ func newAnalyticsPagesCmd(g *globals) *cobra.Command {
 views, the mean time to the next page, the share of sessions that began
 there and saw nothing else (bounce), the share of views that ended a
 session (exit), and the 75th percentile of the largest contentful
-paint. Reads raw events, so no further back than the site's event
-retention.`,
+paint. Reaches no further back than the site's event retention.`,
 		Example: `  dock analytics pages shop.example.com --range 30d`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
