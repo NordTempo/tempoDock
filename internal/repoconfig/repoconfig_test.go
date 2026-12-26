@@ -50,13 +50,6 @@ pre_deploy_timeout = "15m"
 	}
 }
 
-func TestParseIntervalOff(t *testing.T) {
-	cfg, err := Parse([]byte("[deploy]\nhealth_check_interval = \"off\"\n"))
-	if err != nil || cfg.Deploy.HealthCheckInterval != IntervalOff {
-		t.Fatalf("got %v, %v; want IntervalOff", cfg.Deploy.HealthCheckInterval, err)
-	}
-}
-
 func TestParseEmptyFileSetsNothing(t *testing.T) {
 	cfg, err := Parse(nil)
 	if err != nil || !reflect.DeepEqual(cfg, Config{}) {

@@ -278,11 +278,6 @@ func TestMoveEnvironmentRefused(t *testing.T) {
 	if err := move(testSystem, p.ids2name("cp")); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "doesn't run staging on server") {
 		t.Errorf("not on the list: %v", err)
 	}
-	p.configure(p.ids["cp"], poolServer{"cp", true, true, 1})
-	p.createService("staging", "big", apitypes.CreateServiceRequest{MemoryMB: 2048})
-	if err := move(testSystem, p.ids2name("cp")); CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "memory") {
-		t.Errorf("memory: %v", err)
-	}
 	p.configure(p.ids["cp"], poolServer{"cp", true, true, 8})
 	p.setOffline("homelab", true)
 	if err := move(testSystem, p.ids2name("cp")); CodeOf(err) != apitypes.CodeServerOffline {

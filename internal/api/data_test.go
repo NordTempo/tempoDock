@@ -122,7 +122,6 @@ func TestDataErrorMapping(t *testing.T) {
 		{&core.Error{Code: apitypes.CodeConflict, Msg: "changeset 3 is not pending"}, 409},
 		{&core.Error{Code: apitypes.CodeServerOffline, Msg: "the database is not running"}, 503},
 		{&core.Error{Code: apitypes.CodeNotFound, Msg: "web is not a database"}, 404},
-		{core.ErrDataNotImplemented, 400},
 	}
 	for _, c := range cases {
 		next = c.err

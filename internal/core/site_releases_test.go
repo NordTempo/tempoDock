@@ -202,8 +202,8 @@ func TestSiteMissed(t *testing.T) {
 	}
 }
 
-// TestSiteStatsCompare compares a day's overview with the day before,
-// the same day a year before, or nothing.
+// TestSiteStatsCompare compares a day's overview with the day before, or
+// nothing. A year before is TestSiteStatsCompareYear's.
 func TestSiteStatsCompare(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -224,7 +224,6 @@ func TestSiteStatsCompare(t *testing.T) {
 	}
 	views(t0, 3)
 	views(t0.AddDate(0, 0, -1), 2)
-	views(t0.AddDate(-1, 0, 0), 1)
 	read := func(compare string) apitypes.SiteStats {
 		t.Helper()
 		got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h", Compare: compare})
@@ -234,9 +233,6 @@ func TestSiteStatsCompare(t *testing.T) {
 		return got
 	}
 	eventually(t, "the store to have the visits", func() bool { return read("").Previous.Pageviews == 2 && read("").Overview.Pageviews == 3 })
-	if got := read("year"); got.Previous.Pageviews != 1 {
-		t.Errorf("a year before: %d page views, want 1", got.Previous.Pageviews)
-	}
 	if got := read("none"); got.Previous != (apitypes.AnalyticsOverview{}) || got.Overview.Pageviews != 3 {
 		t.Errorf("no comparison: previous %+v, overview %+v", got.Previous, got.Overview)
 	}

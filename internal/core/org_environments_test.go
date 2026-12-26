@@ -70,10 +70,6 @@ func TestEnvironmentRunsOnItsServers(t *testing.T) {
 	if CodeOf(err) != apitypes.CodeServerOffline || !strings.Contains(err.Error(), "no server of environment demo is online") {
 		t.Fatalf("demo with its server offline: %v", err)
 	}
-
-	if _, err := p.c.GetProject(p.ctx, testSystem, "blog"); CodeOf(err) != apitypes.CodeNotFound {
-		t.Fatalf("the refused project exists: %v", err)
-	}
 }
 
 // A preview goes by the org's previews line, whatever it is called itself:

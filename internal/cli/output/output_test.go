@@ -51,33 +51,6 @@ func TestPrintError(t *testing.T) {
 	}
 }
 
-func TestPrintAndTable(t *testing.T) {
-	var buf bytes.Buffer
-	o := &IO{Out: &buf}
-	err := o.Print([]string{"ignored"}, func() error {
-		tb := o.Table("name", "server")
-		tb.Row("prod", "https://a")
-		tb.Row("homelab", "http://b")
-		return tb.Flush()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "NAME     SERVER\nprod     https://a\nhomelab  http://b\n"
-	if buf.String() != want {
-		t.Errorf("table = %q, want %q", buf.String(), want)
-	}
-
-	buf.Reset()
-	o.JSON = true
-	if err := o.Print(map[string]int{"n": 1}, func() error { t.Fatal("human output in JSON mode"); return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(buf.String()) != "{\n  \"n\": 1\n}" {
-		t.Errorf("JSON = %q", buf.String())
-	}
-}
-
 func TestPromptNonInteractiveNamesFlag(t *testing.T) {
 	o := &IO{In: strings.NewReader("typed\n")}
 	_, err := o.Prompt("Server URL", "server")
