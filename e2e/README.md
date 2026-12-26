@@ -116,7 +116,9 @@ GitHub's runners):
    latest published release;
 3. points the control plane's `[updates] source` at the build and runs
    `dock update apply`, while a hammer sends requests to an app on each
-   server: one failed request fails the night;
+   server: one failed request fails the night. A node is offline for the
+   first update, so it keeps the release until a second one, and a Postgres
+   database moves to it and back in between, and to it again after;
 4. runs each scenario of `SUITE` in `nightly.sh` in its own process and
    log, with a 45 minute cap each, no retries (of the app templates: the
    databases, those changed in the last two days, those whose last run

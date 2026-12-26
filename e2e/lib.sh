@@ -155,6 +155,19 @@ wait_for() {
 	return 1
 }
 
+# newest_active P S: the newest release of S is active.
+newest_active() { [[ $(api GET "$(svc_path "$1" "$2")/releases" | jq -r 'max_by(.number).status') == active ]]; }
+
+# env_server P prints the server P's environment runs on.
+env_server() { api GET "/projects/$1/environments" | jq -r --arg e "$ENV_NAME" '.[] | select(.name == $e) | .server'; }
+
+# server_is NAME STATUS: dock server list says NAME is STATUS.
+server_is() { [[ $(api GET /servers | jq -r --arg n "$1" '.[] | select(.name == $n) | .status') == "$2" ]]; }
+
+# psql_in P S SQL runs SQL in service S's own database through dock run,
+# printing unaligned tuples.
+psql_in() { dk run "$2" -p "$1" -e "$ENV_NAME" -- "psql \"\$DATABASE_URL\" -tAc \"$3\"" 2>/dev/null; }
+
 # body_has HOST PATH WANT: the body via the proxy contains WANT.
 body_has() { http_get "$1" "$2" 2>/dev/null | grep -q -- "$3"; }
 

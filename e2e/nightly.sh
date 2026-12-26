@@ -12,7 +12,9 @@
 #      plane and two nodes) and installs the latest published release on
 #      them, as a user would;
 #   3. updates them to that build with `dock update apply` while a hammer
-#      sends requests to an app on each server: zero may fail;
+#      sends requests to an app on each server: zero may fail. One node is
+#      updated later than the others, and a database moves between the two
+#      releases meanwhile;
 #   4. runs the e2e scenarios (SUITE below), each on its own, without retries,
 #      then e2e/fresh-install.sh on bare servers of its own and e2e/recover.sh
 #      (a lost server, ADR 0098) on a control plane of its own;
@@ -288,9 +290,12 @@ set_updates() {
 
 # update_with_soak VERSION deploys go-lab on each server, points the control
 # plane's release source at the build and updates the platform with
-# `dock update apply` while a hammer per app checks no request fails.
+# `dock update apply` while a hammer per app checks no request fails. The
+# last node is offline for the first update, which leaves it on the old
+# release: a database moves there and back, and there again once a second
+# update took it.
 update_with_soak() {
-	local v=$1 i p srv hp pids=() hosts=() procs=() ok=true
+	local v=$1 old=$E2E_SLOT-node$NODES i p srv hp pids=() hosts=() procs=() ok=true
 	# use_proxy_of sets E2E_PROXY, which the env file exports: keep the
 	# scenarios' default (the control plane) out of its reach.
 	local E2E_PROXY=$E2E_PROXY
@@ -331,8 +336,16 @@ $keys" || return 1
 		pids+=($!) procs+=("$srv")
 	done
 	sleep 2
+	docker exec "$old" systemctl stop dock-node
+	wait_for 60 server_is "$old" offline || { echo "$old doesn't read offline"; ok=false; }
 	dk update --refresh
 	dk update apply "$v" || ok=false
+	docker exec "$old" systemctl start dock-node
+	wait_for 120 server_is "$old" online || { echo "$old isn't back"; ok=false; }
+	moves_between_releases "$old" "$v" || ok=false
+	dk update apply "$v" || ok=false
+	move_db "$old" 7 || ok=false
+	dk project archive mixed --yes || ok=false
 	sleep 5
 	for i in "${!pids[@]}"; do
 		kill -INT "${pids[$i]}"; wait "${pids[$i]}"
@@ -345,6 +358,30 @@ $keys" || return 1
 		{ echo "not every server runs $v"; ok=false; }
 	$ok
 }
+
+# moves_between_releases OLD VERSION moves a Postgres database with five
+# rows from the control plane's server, which runs VERSION, to OLD, which
+# doesn't yet, and back.
+moves_between_releases() {
+	dk update --json | jq -e --arg s "$1" --arg v "$2" '.version == $v and any(.servers[]; .name == $s and .version != $v)' >/dev/null ||
+		{ echo "$1 doesn't run an older release than the control plane"; return 1; }
+	dk project create mixed && dk service create db -p mixed -e "$ENV_NAME" --template postgres &&
+		wait_for 180 newest_active mixed db || { echo "mixed/db isn't active"; return 1; }
+	[[ $(env_server mixed) == "$E2E_SLOT-cp" ]] || dk env move "$ENV_NAME" -p mixed --to "$E2E_SLOT-cp" --yes || return 1
+	wait_for 60 psql_in mixed db "create table t as select generate_series(1, 5) as n" || { echo "mixed/db takes no rows"; return 1; }
+	move_db "$1" 5 && move_db "$E2E_SLOT-cp" 6
+}
+
+# move_db SERVER ROWS moves the project mixed to SERVER, where its database
+# has ROWS rows, and adds one.
+move_db() {
+	dk env move "$ENV_NAME" -p mixed --to "$1" --yes || return 1
+	[[ $(env_server mixed) == "$1" ]] || { echo "mixed isn't on $1"; return 1; }
+	wait_for 60 db_has "$2" || { echo "mixed/db on $1 has $(psql_in mixed db "select count(*) from t") rows, want $2"; return 1; }
+	psql_in mixed db "insert into t values (0)"
+}
+
+db_has() { [[ $(psql_in mixed db "select count(*) from t") == "$1" ]]; }
 
 # templates_tonight prints the templates to deploy: the databases, those
 # changed in the last two days, those whose last run failed, and the
