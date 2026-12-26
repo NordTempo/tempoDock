@@ -335,6 +335,54 @@ func (q *Queries) GetOpenEnvironmentMove(ctx context.Context, environmentID int6
 	return i, err
 }
 
+const listCurrentMoves = `-- name: ListCurrentMoves :many
+SELECT id, environment_id, from_server_id, to_server_id, status, step, downtime_from, downtime_to, max_hold_s, drain_id, error, notes, created_by, started_at, finished_at, to_environment_id FROM environment_moves
+WHERE finished_at IS NULL OR to_environment_id IS NOT NULL AND finished_at > ?1
+ORDER BY id
+`
+
+// The moves that run, and those of services that ended after a time, the
+// latest last.
+func (q *Queries) ListCurrentMoves(ctx context.Context, since *time.Time) ([]EnvironmentMove, error) {
+	rows, err := q.db.QueryContext(ctx, listCurrentMoves, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EnvironmentMove
+	for rows.Next() {
+		var i EnvironmentMove
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.FromServerID,
+			&i.ToServerID,
+			&i.Status,
+			&i.Step,
+			&i.DowntimeFrom,
+			&i.DowntimeTo,
+			&i.MaxHoldS,
+			&i.DrainID,
+			&i.Error,
+			&i.Notes,
+			&i.CreatedBy,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.ToEnvironmentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEnvironmentMoveServices = `-- name: ListEnvironmentMoveServices :many
 SELECT move_id, service_id, release_id, stateful, host_port, container_id, status, copied_bytes, passes, last_pass_ms, error, name, new_name, new_release_id, beside FROM environment_move_services WHERE move_id = +? ORDER BY stateful DESC, service_id
 `

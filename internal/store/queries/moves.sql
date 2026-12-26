@@ -28,6 +28,13 @@ SELECT * FROM environment_moves
 WHERE to_environment_id IS NOT NULL AND (environment_id = +sqlc.arg(environment_id) OR to_environment_id = +sqlc.arg(environment_id))
 ORDER BY id DESC LIMIT 1;
 
+-- name: ListCurrentMoves :many
+-- The moves that run, and those of services that ended after a time, the
+-- latest last.
+SELECT * FROM environment_moves
+WHERE finished_at IS NULL OR to_environment_id IS NOT NULL AND finished_at > sqlc.arg(since)
+ORDER BY id;
+
 -- name: SetServiceEnvironment :exec
 UPDATE services SET environment_id = ?, name = ? WHERE id = +?;
 

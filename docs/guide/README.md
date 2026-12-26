@@ -30,7 +30,7 @@ reasons behind it, see the [docs index](../../README.md#docs).
 | [Templates](templates.md) | Apps (Umami, n8n, Forgejo, ...) and databases in one step: their services, secrets and a domain |
 | [Config as code and Compose](config-as-code.md) | `dock export`, `dock apply FILE`, moving in from Docker Compose |
 | [Locked environments](locks.md) | Locks, and the access requests agents send |
-| [Archive, rename, delete](projects.md) | Archive a service, delete an archived project, rename a service or a project |
+| [Archive, rename, move, delete](projects.md) | Archive a service, move services to another project, delete an archived project, rename a service or a project |
 
 ## Domains
 
