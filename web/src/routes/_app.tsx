@@ -1,19 +1,29 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { setInConsole } from "../api/client";
+import { askOrgsEarly } from "../data/earlyOrgs";
 import { queries } from "../data/queries";
 import { Shell, ShellPending } from "../shell/Shell";
 
 // Pathless layout for everything behind login: sidebar, palette, live updates.
 export const Route = createFileRoute("/_app")({
-  beforeLoad: async ({ context, location, preload }) => {
+  beforeLoad: async ({
+    context: { queryClient },
+    location,
+    preload,
+    matches,
+    abortController,
+  }) => {
     if (!preload)
       setInConsole(
         location.pathname === "/console" ||
           location.pathname.startsWith("/console/"),
       );
-    const session = await context.queryClient.ensureQueryData(
-      queries.session(),
-    );
+    const me = queryClient.ensureQueryData(queries.session());
+    const early =
+      !preload && matches.some((m) => m.routeId === "/_app/$org")
+        ? askOrgsEarly(queryClient, abortController.signal)
+        : undefined;
+    const session = await me;
     if (!session) {
       throw redirect({ to: "/login", search: { redirect: location.href } });
     }
@@ -24,6 +34,7 @@ export const Route = createFileRoute("/_app")({
       }
       if (location.pathname !== "/account") throw redirect({ to: "/account" });
     }
+    await early?.();
   },
   // The sidebar lists the projects and the org switcher the caller's
   // organizations. Every project's services (the sidebar tree, the

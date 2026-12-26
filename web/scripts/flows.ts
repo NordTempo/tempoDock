@@ -937,6 +937,206 @@ const flows: Record<string, (page: Page) => Promise<void>> = {
       throw new Error(`a chart loaded twice: ${charts.join(" ")}`);
   },
 
+  // A full load asks for the caller's organizations beside who they are.
+  // The flow plays both answers, in either order.
+  async "first-load"(page) {
+    const shown: Target = { role: "link", name: /^shop\b/ };
+    const orgs = (slug: string) => ({
+      status: 200,
+      body: [{ slug, name: slug, role: "admin", require_two_factor: false }],
+    });
+    const out = { status: 401 };
+    // Only a browser that remembers an organization asks early.
+    await open(page, "/acme");
+    await guarded(page, async ({ asked, answer, fresh }) => {
+      const load = async (act: () => Promise<void>) => {
+        fresh();
+        const loaded = open(page, "/acme");
+        await act();
+        await loaded;
+      };
+      const expect = (what: string, ...paths: string[]) => {
+        if (asked.join(" ") !== paths.join(" "))
+          throw new Error(`${what} asked for ${asked.join(" ")}`);
+      };
+
+      for (const order of [
+        ["me", "orgs"],
+        ["orgs", "me"],
+      ]) {
+        await load(async () => {
+          await until("both are asked", async () => asked.length === 2);
+          for (const path of order) {
+            await answer(path);
+            // A slow early answer is waited for, not asked for again.
+            await sleep(1_000);
+          }
+        });
+        await page.click(shown);
+        await page.sees({ role: "link", name: "Activity", in: "Project" });
+        await page.settled();
+        expect("a load and a click", "me", "orgs");
+      }
+
+      for (const [what, first] of [
+        ["failed", { status: 500 }],
+        ["refused", out],
+      ] as const) {
+        await load(async () => {
+          await answer("orgs", first);
+          await answer("me");
+          await answer("orgs");
+        });
+        await page.sees(shown);
+        expect(`a load whose early answer ${what}`, "me", "orgs", "orgs");
+      }
+
+      // /me is asked again, perhaps as someone else, when the remembered
+      // organization is gone or needs a second factor: the early answer,
+      // from before that, is too old, also when acme is picked again.
+      const factor = {
+        status: 200,
+        body: { kind: "user", name: "ada", two_factor_required: true },
+      };
+      for (const [what, first, ...rest] of [
+        ["gone", { status: 404 }, "me", "orgs", "me", "orgs"],
+        ["needs a second factor", factor, "orgs", "me", "orgs"],
+      ] as const) {
+        await load(async () => {
+          await answer("orgs", orgs("ghost"));
+          await answer("me", first);
+          for (const path of rest) await answer(path);
+        });
+        await page.sees(shown);
+        expect(`an organization that ${what}`, "me", "orgs", ...rest);
+      }
+      page.events = [];
+
+      const trips = loginTrips(page);
+      const signedOut = async (what: string, ...paths: string[]) => {
+        await page.sees(field("Email"));
+        await page.settled();
+        if (trips.length !== 1)
+          throw new Error(`${what}: ${trips.length} trips to the login page`);
+        expect(what, ...paths);
+        const said = await evaluate<string>(
+          page.cdp,
+          `[...document.querySelectorAll("[role=alert]")].map((e) => e.innerText.trim()).join("")`,
+        );
+        if (said) throw new Error(`${what}: the login page says ${said}`);
+        trips.length = 0;
+      };
+      for (const early of [out, orgs("ghost")]) {
+        const what = `signed out after orgs ${early.status}`;
+        await load(async () => {
+          await answer("orgs", early);
+          await answer("me", out);
+        });
+        await signedOut(what, "me", "orgs");
+      }
+      await load(async () => {
+        await until("both are asked", async () => asked.length === 2);
+        await answer("me", out);
+        await until("orgs is given up", async () => gaveUpOrgs(page));
+      });
+      await signedOut("signed out before orgs answers", "me", "orgs");
+      await load(async () => {
+        await answer("orgs", out);
+        await answer("me");
+        await answer("orgs", out);
+      });
+      await signedOut("the session ends after me", "me", "orgs", "orgs");
+
+      await evaluate(page.cdp, `localStorage.setItem("dock.org", "acme")`);
+      fresh();
+      const loaded = open(page, "/console/servers");
+      await answer("me");
+      await loaded;
+      expect("the console", "me");
+    });
+  },
+
+  // Two people in one browser, with the server's own answers.
+  async "first-load-people"(page) {
+    const bob = { email: "bob@acme.example", password: "flows-password-bob" };
+    const theirs = "Side projects";
+    // Only a signed-in person may add another.
+    const post = (path: string, body = {}) =>
+      evaluate<{ id?: number }>(
+        page.cdp,
+        `fetch("/api/v1${path}", { method: "POST", headers: { "Content-Type": "application/json", "Dock-Org": "acme" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.json())`,
+      );
+    await open(page, "/acme");
+    const { id } = await post("/users", {
+      ...bob,
+      name: "Bob",
+      role: "deploy",
+    });
+    if (!id) throw new Error("couldn't add bob");
+    const names = () =>
+      evaluate<boolean>(
+        page.cdp,
+        `document.body.innerText.includes(${JSON.stringify(theirs)})`,
+      );
+    try {
+      await page.click(button(/^Organization: /));
+      await page.sees(menuitem(new RegExp(theirs)));
+
+      // The session ends and Bob signs in. Ada's early answer was in by
+      // then, or the way to the login page gives up the request for it.
+      const ada = {
+        status: 200,
+        body: [{ slug: "acme", name: theirs, role: "admin" }],
+      };
+      for (const early of [true, false]) {
+        await guarded(page, async ({ asked, answer, fresh }) => {
+          const loaded = open(page, "/acme");
+          await until("both are asked", async () => asked.length === 2);
+          if (early) await answer("orgs", ada);
+          await answer("me", { status: 401 });
+          await loaded;
+          if (!early && !gaveUpOrgs(page))
+            throw new Error("ada's request goes on at the login page");
+          fresh();
+          await page.fill(field("Email"), bob.email);
+          await page.fill(field("Password"), bob.password);
+          await page.enter();
+          await answer("me");
+          await answer("orgs");
+        });
+        await page.sees({ role: "link", name: /^shop\b/ });
+        await page.click(button(/^Organization: /));
+        await page.sees(menuitem(/acme/i));
+        if (await names()) throw new Error("bob sees ada's organizations");
+      }
+      await open(page, "/acme");
+      await page.click(button(/^Organization: /));
+      await page.sees(menuitem(/acme/i));
+      if (await names()) throw new Error("bob sees ada's organizations");
+
+      const { response } = await api.DELETE("/api/v1/org/members/{id}", {
+        params: { path: { id } },
+      });
+      if (!response.ok) throw new Error("couldn't remove bob");
+      await open(page, "/acme");
+      await page.sees("You're not in an organization yet");
+
+      await evaluate(
+        page.cdp,
+        `fetch("/api/v1/auth/logout", { method: "POST" })`,
+      );
+      await evaluate(page.cdp, `localStorage.setItem("dock.org", "acme")`);
+      const trips = loginTrips(page);
+      await open(page, "/acme");
+      await page.sees(field("Email"));
+      if (trips.length !== 1)
+        throw new Error(`${trips.length} trips to the login page`);
+    } finally {
+      await page.signIn(base, dock.email, dock.password);
+      await open(page, "/acme");
+    }
+  },
+
   async "error-done"(page) {
     const title = "ReferenceError: Stripe is not defined";
     const state = async () => {
@@ -1036,6 +1236,90 @@ async function until(
     await sleep(100);
   }
   throw new Error(`not so after ${ms / 1000}s: ${what}`);
+}
+
+type Played = { status: number; body?: unknown };
+
+type Guarded = {
+  /** What the page asked for, in order: me or orgs. */
+  asked: string[];
+  /** Forgets what an earlier load asked for. */
+  fresh: () => void;
+  /**
+   * Answers the oldest waiting call for path, once there is one, as
+   * played or else as the server does.
+   */
+  answer: (path: string, as?: Played) => Promise<void>;
+};
+
+/** Holds the page's calls to /me and /orgs while act runs, which answers them. */
+async function guarded(page: Page, act: (g: Guarded) => Promise<void>) {
+  let on = true;
+  const asked: string[] = [];
+  const held: { path: string; requestId: string }[] = [];
+  page.cdp.on("Fetch.requestPaused", (p) => {
+    if (!on) return;
+    const { url } = p.request as { url: string };
+    const path = new URL(url).pathname.replace("/api/v1/", "");
+    asked.push(path);
+    held.push({ path, requestId: String(p.requestId) });
+  });
+  const send = ({ requestId }: { requestId: string }, as?: Played) =>
+    (as
+      ? page.cdp.send("Fetch.fulfillRequest", {
+          requestId,
+          responseCode: as.status,
+          responseHeaders: [
+            { name: "Content-Type", value: "application/json" },
+          ],
+          body: Buffer.from(
+            JSON.stringify(
+              as.body ?? {
+                status: as.status,
+                code: "played",
+                detail: "Played",
+              },
+            ),
+          ).toString("base64"),
+        })
+      : page.cdp.send("Fetch.continueRequest", { requestId })
+    ).catch(() => {});
+  await page.cdp.send("Fetch.enable", {
+    patterns: ["me", "orgs"].map((p) => ({ urlPattern: `*/api/v1/${p}` })),
+  });
+  try {
+    await act({
+      asked,
+      fresh: () => {
+        asked.length = 0;
+        held.length = 0;
+      },
+      answer: async (path, as) => {
+        const at = () => held.findIndex((h) => h.path === path);
+        await until(`${path} is asked`, async () => at() >= 0);
+        for (const h of held.splice(at(), 1)) await send(h, as);
+      },
+    });
+  } finally {
+    on = false;
+    for (const h of held) await send(h);
+    await page.cdp.send("Fetch.disable");
+  }
+}
+
+/** Whether the page cancelled a call to /orgs since its last open. */
+const gaveUpOrgs = (page: Page) =>
+  page.events.some(
+    (e) => e.kind === "failed" && e.canceled && e.url.endsWith("/api/v1/orgs"),
+  );
+
+/** The page's moves to the login page from now on. */
+function loginTrips(page: Page) {
+  const trips: string[] = [];
+  page.cdp.on("Page.navigatedWithinDocument", (p) => {
+    if (new URL(String(p.url)).pathname === "/login") trips.push(String(p.url));
+  });
+  return trips;
 }
 
 const page = await Page.launch();
