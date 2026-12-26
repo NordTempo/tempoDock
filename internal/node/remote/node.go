@@ -674,7 +674,11 @@ func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv fun
 				out.fail(wireError(err))
 				return
 			}
-			if err := out.send(frame{Item: raw}); err != nil {
+			write := out.send
+			if len(ch) > 0 {
+				write = out.queue
+			}
+			if err := write(frame{Item: raw}); err != nil {
 				return
 			}
 		}
@@ -705,6 +709,16 @@ func newResponder(w http.ResponseWriter) *responder {
 }
 
 func (o *responder) send(f frame) error {
+	if err := o.queue(f); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.rc.Flush()
+}
+
+// queue writes f without flushing it: a send must follow.
+func (o *responder) queue(f frame) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.started {
@@ -713,11 +727,9 @@ func (o *responder) send(f frame) error {
 		o.started = true
 	}
 	if f.Log != "" || f.Item != nil || f.End {
-		if err := o.enc.Encode(f); err != nil {
-			return err
-		}
+		return o.enc.Encode(f)
 	}
-	return o.rc.Flush()
+	return nil
 }
 
 // Write implements io.Writer for progress logs, in frames of at most

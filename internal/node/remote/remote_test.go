@@ -1171,7 +1171,8 @@ func (r *testRuntime) Logs(ctx context.Context, id string, opts node.LogOptions)
 	if _, err := r.Inspect(ctx, id); err != nil {
 		return nil, err
 	}
-	out := make(chan node.LogLine)
+	// Buffered, as the real runtimes' are.
+	out := make(chan node.LogLine, 256)
 	go func() {
 		defer close(out)
 		defer signal(r.logsEnded, struct{}{})
