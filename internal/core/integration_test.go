@@ -165,6 +165,25 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// Archive everything (stops and removes containers), then stop.
+		ps, _ := c.ListProjects(ctx, testSystem, false)
+		for _, p := range ps {
+			_, _ = c.ArchiveProject(ctx, testSystem, p.Name)
+		}
+		deadline := time.Now().Add(time.Minute)
+		for time.Now().Before(deadline) {
+			ctrs, _ := rt.List(ctx)
+			mine := 0
+			for _, ct := range ctrs {
+				if r, _ := c.store.GetRelease(ctx, parseID(ct.Labels.Release)); r.ID != 0 {
+					mine++
+				}
+			}
+			if mine == 0 {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 		c.Close()
 		removeInstall(t, c.install)
 		_ = st.Close()
@@ -233,6 +252,12 @@ func removeResource(t *testing.T, what string, remove func() error) {
 			return
 		}
 	}
+}
+
+func parseID(s string) int64 {
+	var n int64
+	_, _ = fmt.Sscan(s, &n)
+	return n
 }
 
 func waitRelease(t *testing.T, c *Core, ref ServiceRef, number int64) apitypes.Release {
