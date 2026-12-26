@@ -165,25 +165,7 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		// Archive everything (stops and removes containers), then stop.
-		ps, _ := c.ListProjects(ctx, testSystem, false)
-		for _, p := range ps {
-			_, _ = c.ArchiveProject(ctx, testSystem, p.Name)
-		}
-		deadline := time.Now().Add(time.Minute)
-		for time.Now().Before(deadline) {
-			ctrs, _ := rt.List(ctx)
-			mine := 0
-			for _, ct := range ctrs {
-				if r, _ := c.store.GetRelease(ctx, parseID(ct.Labels.Release)); r.ID != 0 {
-					mine++
-				}
-			}
-			if mine == 0 {
-				break
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
+		waitDeploys(c)
 		c.Close()
 		removeInstall(t, c.install)
 		_ = st.Close()
@@ -192,9 +174,25 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 	return c
 }
 
+// waitDeploys waits up to 15 seconds for c's deploys to end. Docker finishes
+// creating a container whose caller was cancelled, so a deploy cut off by
+// Close can leave one that appears after removeInstall is done.
+func waitDeploys(c *Core) {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		c.deploys.mu.Lock()
+		running := len(c.deploys.runs)
+		c.deploys.mu.Unlock()
+		if running == 0 {
+			return
+		}
+	}
+}
+
 // removeInstall removes every container, network and volume labelled with
 // install, a test harness's own install ID, and fails the test when one
-// stays behind.
+// stays behind. A container can still appear after the first list (see
+// waitDeploys), so each try at a network or volume removes the containers
+// there are by then.
 func removeInstall(t *testing.T, install string) {
 	t.Helper()
 	cli, err := client.New(client.FromEnv)
@@ -205,22 +203,26 @@ func removeInstall(t *testing.T, install string) {
 	defer func() { _ = cli.Close() }()
 	ctx := context.Background()
 	mine := client.Filters{}.Add("label", node.LabelControlPlane+"="+install)
-	ctrs, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: mine})
-	if err != nil {
-		t.Errorf("list containers of install %s: %v", install, err)
+	removeContainers := func() {
+		ctrs, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: mine})
+		if err != nil {
+			t.Errorf("list containers of install %s: %v", install, err)
+		}
+		for _, ct := range ctrs.Items {
+			removeResource(t, "container "+ct.ID, func() error {
+				_, err := cli.ContainerRemove(ctx, ct.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+				return err
+			})
+		}
 	}
-	for _, ct := range ctrs.Items {
-		removeResource(t, "container "+ct.ID, func() error {
-			_, err := cli.ContainerRemove(ctx, ct.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
-			return err
-		})
-	}
+	removeContainers()
 	nets, err := cli.NetworkList(ctx, client.NetworkListOptions{Filters: mine})
 	if err != nil {
 		t.Errorf("list networks of install %s: %v", install, err)
 	}
 	for _, n := range nets.Items {
 		removeResource(t, "network "+n.Name, func() error {
+			removeContainers()
 			_, err := cli.NetworkRemove(ctx, n.ID, client.NetworkRemoveOptions{})
 			return err
 		})
@@ -231,6 +233,7 @@ func removeInstall(t *testing.T, install string) {
 	}
 	for _, v := range vols.Items {
 		removeResource(t, "volume "+v.Name, func() error {
+			removeContainers()
 			_, err := cli.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{Force: true})
 			return err
 		})
@@ -252,12 +255,6 @@ func removeResource(t *testing.T, what string, remove func() error) {
 			return
 		}
 	}
-}
-
-func parseID(s string) int64 {
-	var n int64
-	_, _ = fmt.Sscan(s, &n)
-	return n
 }
 
 func waitRelease(t *testing.T, c *Core, ref ServiceRef, number int64) apitypes.Release {

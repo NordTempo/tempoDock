@@ -45,7 +45,7 @@ func TestIntegrationMongoDB(t *testing.T) {
 	// The Data panel is set up once it runs (afterActive) and reads the
 	// collections through Dock's own users.
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(500 * time.Millisecond) {
-		s, err := c.DataSchema(ctx, testSystem, db, "")
+		s, err := c.DataSchema(ctx, testSystem, db, "other.things")
 		if err == nil && drill.UserTables(s) == 2 {
 			break
 		}
