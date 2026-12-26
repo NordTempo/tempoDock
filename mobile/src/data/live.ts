@@ -21,22 +21,22 @@ const gather = 1000;
 const justLeft = 10_000;
 
 /**
- * Follows each account's live event stream until the app goes to the
- * background, refetching that account's queries when something changes: at
- * most once a second, one refetch at a time, with one more after it for the
- * events it missed. Reconnects with backoff, or at once when the app is
- * active again, and refetches a second after every connect since events may
- * have been missed. The first connect after a return refetches at once,
- * unless the account is being fetched already or the app was left less than
- * ten seconds ago, so quick switches don't each refetch.
+ * Follows each account's live event stream while the app is in front,
+ * refetching that account's queries when something changes: at most once
+ * a second, one refetch at a time, with one more after it for the events
+ * it missed. Reconnects with backoff, and refetches a second after every
+ * reconnect since events may have been missed. The first connect after a
+ * return refetches at once, unless the account is being fetched already or
+ * the app was left less than ten seconds ago, so quick switches don't each
+ * refetch.
  */
 export function useLive(accounts: readonly Account[]) {
   const client = useQueryClient();
   useEffect(() => {
     let stop: (() => void) | undefined;
     let left = 0;
-    const idle = new Set<() => void>();
     const start = () => {
+      stop?.();
       const stops = accounts.map((account) => {
         const mine = { predicate: (q: Query) => q.queryKey[1] === account.key };
         const refetch = coalesce(() => client.invalidateQueries(mine));
@@ -50,7 +50,7 @@ export function useLive(accounts: readonly Account[]) {
           refetch(now ? 0 : gather);
         };
         const abort = new AbortController();
-        void follow(account, connected, refetch, idle, abort.signal);
+        void follow(account, connected, refetch, abort.signal);
         return () => {
           refetch.cancel();
           abort.abort();
@@ -63,13 +63,10 @@ export function useLive(accounts: readonly Account[]) {
     };
     if (AppState.currentState === "active") start();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        if (stop) for (const retry of idle) retry();
-        else start();
-      }
-      if (state === "background") {
+      if (state === "active") start();
+      else if (stop) {
         left = Date.now();
-        stop?.();
+        stop();
       }
     });
     return () => {
@@ -83,12 +80,10 @@ async function follow(
   account: Account,
   connected: () => void,
   changed: () => void,
-  idle: Set<() => void>,
   signal: AbortSignal,
 ) {
   let tries = 0;
   while (!signal.aborted) {
-    let refused = false;
     try {
       const response = await fetch(
         `${account.server}/api/v1/events?build_log=false`,
@@ -101,7 +96,7 @@ async function follow(
           signal,
         },
       );
-      refused = response.status === 401 || response.status === 403;
+      if (response.status === 401 || response.status === 403) return;
       if (!response.ok || !response.body)
         throw new Error(`events: ${response.status}`);
       connected();
@@ -124,30 +119,19 @@ async function follow(
       if (signal.aborted) return;
     }
     tries++;
-    const backoff = Math.min(30_000, 1000 * 2 ** tries);
-    if (await retried(refused ? undefined : backoff, idle, signal)) tries = 0;
+    await wait(Math.min(30_000, 1000 * 2 ** tries), signal);
   }
 }
 
-// Waits `ms`, or without it for good, until aborted or called from `idle`:
-// whether it was called.
-function retried(
-  ms: number | undefined,
-  idle: Set<() => void>,
-  signal: AbortSignal,
-) {
-  return new Promise<boolean>((resolve) => {
-    const end = (called: boolean) => {
+function wait(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
       clearTimeout(timer);
-      idle.delete(retry);
-      signal.removeEventListener("abort", stop);
-      resolve(called);
+      signal.removeEventListener("abort", done);
+      resolve();
     };
-    const retry = () => end(true);
-    const stop = () => end(false);
-    const timer = ms === undefined ? undefined : setTimeout(stop, ms);
-    idle.add(retry);
-    signal.addEventListener("abort", stop);
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
   });
 }
 

@@ -45,7 +45,7 @@ async function pass(ms: number) {
     await new Promise((done) => setImmediate(done));
     const { open } = phone;
     assert.equal(new Set(open).size, open.length, "two streams to a server");
-    if (AppState.currentState === "background") assert.deepEqual(open, []);
+    if (AppState.currentState !== "active") assert.deepEqual(open, []);
   }
 }
 
@@ -215,34 +215,34 @@ test("nothing is refetched once the app left or the hook stopped", async () => {
   assert.equal(seen?.requests, 0);
 });
 
-test("a peek at Notification Center keeps the stream", async () => {
+test("passing through inactive on the way back still refetches at once", async () => {
   const [seen] = await settled(acme);
-  for (let i = 0; i < 10; i++) {
-    phone.go("inactive");
-    await pass(300);
-    phone.go("active");
-    await pass(300);
-  }
-  await pass(5000);
-  assert.equal(phone.streams, 0);
-  assert.equal(seen?.requests, 0);
-  phone.emit("alert");
-  await pass(5000);
-  assert.equal(seen?.requests, perRefresh);
+  phone.go("inactive");
+  phone.go("background");
+  await pass(15_000);
+  phone.go("inactive");
+  await pass(300);
+  phone.go("active");
+  await pass(3 * phone.rtt + 5);
+  assert.equal(seen?.requests, 5);
 });
 
 for (const rtt of [60, 300]) {
-  test(`ten quick returns refetch once on a ${rtt} ms link`, async () => {
-    phone.rtt = rtt;
-    const [seen] = await settled(acme);
-    for (let i = 0; i < 10; i++) {
-      await away(300);
-      await pass(3 * rtt + 100);
-    }
-    await pass(10_000);
-    assert.equal(phone.streams, 10);
-    assert.equal(seen?.requests, perRefresh);
-  });
+  for (const state of ["background", "inactive"] as const) {
+    test(`ten quick returns from ${state} refetch once on a ${rtt} ms link`, async () => {
+      phone.rtt = rtt;
+      const [seen] = await settled(acme);
+      for (let i = 0; i < 10; i++) {
+        phone.go(state);
+        await pass(300);
+        phone.go("active");
+        await pass(3 * rtt + 100);
+      }
+      await pass(10_000);
+      assert.equal(phone.streams, 10);
+      assert.equal(seen?.requests, perRefresh);
+    });
+  }
 
   test(`after an hour away they refetch twice on a ${rtt} ms link`, async () => {
     phone.rtt = rtt;
