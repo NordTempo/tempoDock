@@ -23,6 +23,9 @@ func TestLineLevel(t *testing.T) {
 		{`{"level":40,"msg":"pino warn"}`, LevelWarn},
 		{`time=2026-11-07T12:00:00Z level=error msg="query failed"`, LevelError},
 		{`level=info msg="no error here"`, LevelNone},
+		{`keys=12 level=info msg="no error here"`, LevelNone},
+		{"keys=12\tlevel=info\tmsg=\"no error here\"", LevelNone},
+		{`loglevel=info msg="an error here"`, LevelError}, // another key: the words decide
 		{"2026-11-07T12:00:00.000Z\tERROR\thttp.log.error\tdial tcp: connection refused\t{\"status\":502}", LevelError},
 		{"2026-11-07T12:00:00.000Z\tINFO\thttp.log.access\thandled request with error\t{}", LevelNone},
 		{`{"level":"verbose","msg":"an exception"}`, LevelError}, // unknown level: the words decide
@@ -539,6 +542,18 @@ func TestNpm(t *testing.T) {
 	} {
 		if ev := one(t, lines...); ev.Title != lines[0] {
 			t.Errorf("npm's error: %+v", ev)
+		}
+	}
+}
+
+// TestHTMLPageIndented: a page after an exception's message is one error
+// named by the page's title, however its first tag is indented.
+func TestHTMLPageIndented(t *testing.T) {
+	for _, head := range []string{"Error: got <!DOCTYPE html>", "HttpException: got <!DOCTYPE html>"} {
+		for _, indent := range []string{"", "  ", "\t", " \t "} {
+			if ev := one(t, head, indent+"<title>502 error</title>", "</html>"); ev.Title != head[:len(head)-len(" <!DOCTYPE html>")]+": 502 error" {
+				t.Errorf("%q, indented %q: title %q", head, indent, ev.Title)
+			}
 		}
 	}
 }

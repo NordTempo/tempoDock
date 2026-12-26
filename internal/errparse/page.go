@@ -69,7 +69,13 @@ func namesException(s string) bool {
 	return typ != ""
 }
 
-func isTag(s string) bool { return strings.HasPrefix(strings.TrimLeft(s, " \t"), "<") }
+func isTag(s string) bool {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	return i < len(s) && s[i] == '<'
+}
 
 func startsError(s string) bool {
 	return strings.HasPrefix(s, pyTraceback) || isNpm(s) || looksLikeException(s) || LineLevel(s) == LevelError
