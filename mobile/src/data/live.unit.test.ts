@@ -3,7 +3,7 @@ import { registerHooks } from "node:module";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { QueryObserver } from "@tanstack/react-query";
 import type { Account } from "../api/accounts.ts";
-import { newPhone, type Phone } from "./live.fake.ts";
+import { AppState, newPhone, type Phone } from "./live.fake.ts";
 
 registerHooks({
   resolve: (specifier, context, next) =>
@@ -43,6 +43,9 @@ async function pass(ms: number) {
   for (let at = 0; at < ms; at += 5) {
     mock.timers.tick(5);
     await new Promise((done) => setImmediate(done));
+    const { open } = phone;
+    assert.equal(new Set(open).size, open.length, "two streams to a server");
+    if (AppState.currentState === "background") assert.deepEqual(open, []);
   }
 }
 
@@ -114,6 +117,77 @@ test("events during a refetch give exactly one more", async () => {
   for (const event of ["alert", "release", "alert"]) phone.emit(event);
   await pass(5000);
   assert.equal(seen?.requests, 2 * perRefresh);
+});
+
+test("a server's restart costs one refresh, with the events after it", async () => {
+  const [seen] = await settled(acme);
+  phone.end();
+  await pass(2000 + 3 * phone.rtt + 300);
+  assert.deepEqual(phone.open, [acme.server]);
+  assert.equal(seen?.requests, 0);
+  phone.emit("alert");
+  await pass(5000);
+  assert.equal(seen?.requests, perRefresh);
+});
+
+test("back online, the app being active again reconnects at once", async () => {
+  const [seen] = await settled(acme);
+  phone.online = false;
+  phone.end();
+  await pass(40_000);
+  phone.go("inactive");
+  phone.online = true;
+  phone.go("active");
+  await pass(3 * phone.rtt + 1010);
+  assert.equal(seen?.requests, 5);
+});
+
+test("still offline when active again, it retries within seconds", async () => {
+  const [seen] = await settled(acme);
+  phone.online = false;
+  phone.end();
+  await pass(40_000);
+  phone.go("inactive");
+  phone.go("active");
+  await pass(1000);
+  phone.online = true;
+  await pass(1000 + 6 * phone.rtt + 1010);
+  assert.equal(seen?.requests, 5);
+});
+
+test("a refused stream is tried once each time the app is active", async () => {
+  const [seen] = await settled(acme);
+  phone.status = 401;
+  phone.end();
+  await pass(60_000);
+  assert.equal(phone.streams, 1);
+  for (let i = 0; i < 10; i++) {
+    phone.go("inactive");
+    await pass(300);
+    phone.go("active");
+    await pass(300);
+  }
+  assert.equal(phone.streams, 11);
+  assert.equal(seen?.requests, 0);
+  phone.status = 200;
+  phone.go("inactive");
+  phone.go("active");
+  await pass(5000);
+  assert.deepEqual(phone.open, [acme.server]);
+  assert.equal(seen?.requests, perRefresh);
+});
+
+test("launched in the background, it connects once in front", async () => {
+  AppState.currentState = "background";
+  const seen = inbox(acme);
+  useLive([acme]);
+  await pass(5000);
+  assert.equal(phone.streams, 0);
+  phone.go("active");
+  await pass(5000);
+  assert.equal(phone.streams, 1);
+  assert.deepEqual(phone.open, [acme.server]);
+  assert.ok(seen.requests >= perRefresh);
 });
 
 test("only events that change what the app shows refetch", async () => {
