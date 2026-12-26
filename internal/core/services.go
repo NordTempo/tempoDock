@@ -1312,44 +1312,91 @@ func (c *Core) notAnswered(ctx context.Context, q *store.Queries, envID, service
 
 // renamedSince says why r, a release of ss with cfg, can't run as it did:
 // "db was renamed to orders-db". It is from before ss had its name, or from
-// before another service it uses had its, or nothing answers to an address
-// it has any more. It is "" for a release that can.
+// before another service it uses had its, or an address it has means nothing
+// or another service now. It is "" for a release that can.
 func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, r store.Release, cfg relconfig.Config) (string, error) {
 	places, err := q.ListEnvironmentPlaces(ctx, &ss.env.ID)
 	if err != nil {
 		return "", err
 	}
-	names, err := c.namesThere(ctx, q, ss.env.ID)
+	holders, err := nameHolders(ctx, q, ss.env.ID, places)
 	if err != nil {
 		return "", err
 	}
-	own := slices.IndexFunc(places, func(p store.ServicePlace) bool { return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease })
-	for i, p := range places {
-		if i != own && (p.ServiceID == ss.svc.ID || !calls(cfg, p.Name)) {
-			continue
-		}
+	renamed := func(p store.ServicePlace) (string, error) {
 		s, err := q.GetService(ctx, p.ServiceID)
-		if err != nil {
-			return "", err
+		return fmt.Sprintf("%s was renamed to %s", p.Name, s.Name), err
+	}
+	own := slices.IndexFunc(places, func(p store.ServicePlace) bool { return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease })
+	if own >= 0 && places[own].Name != ss.svc.Name {
+		return renamed(places[own])
+	}
+	// before says that t came after r, whose time is in whole seconds.
+	before := func(t time.Time) bool { return r.CreatedAt.Before(t.Truncate(time.Second)) }
+	meant, last := map[string]store.ServicePlace{}, map[string]store.ServicePlace{}
+	for _, p := range places {
+		if _, ok := meant[p.Name]; !ok || !before(p.Since) {
+			meant[p.Name] = p
 		}
-		if s.Name == p.Name {
+		last[p.Name] = p
+	}
+	for _, name := range slices.Sorted(maps.Keys(meant)) {
+		p := meant[name]
+		holder, taken := holders[name]
+		switch {
+		case !calls(cfg, name):
+			continue
+		case taken && (!before(holder.since) || holder.service == p.ServiceID):
+			continue
+		case taken || last[name].ServiceID != p.ServiceID:
+			return renamed(p)
+		case p.ServiceID == ss.svc.ID:
 			continue
 		}
-		if i != own && !r.CreatedAt.Before(p.LeftAt) {
-			if slices.ContainsFunc(places[i+1:], func(later store.ServicePlace) bool { return later.Name == p.Name }) {
-				continue
-			}
-			_, answers, err := c.answersTo(ctx, q, p.ServiceID, p.Name)
-			if err != nil {
-				return "", err
-			}
-			if answers || names[p.Name] {
-				continue
-			}
+		if _, answers, err := c.answersTo(ctx, q, p.ServiceID, name); err != nil {
+			return "", err
+		} else if !answers || r.CreatedAt.Before(p.LeftAt) {
+			return renamed(p)
 		}
-		return fmt.Sprintf("%s was renamed to %s", p.Name, s.Name), nil
 	}
 	return "", nil
+}
+
+// nameHolder is who has a name, and since when. service is 0 for a
+// connection to a shared database.
+type nameHolder struct {
+	service int64
+	since   time.Time
+}
+
+// nameHolders maps the names in an environment to who has them. places are
+// the names its services had before, oldest first.
+func nameHolders(ctx context.Context, q *store.Queries, envID int64, places []store.ServicePlace) (map[string]nameHolder, error) {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := q.ListEnvironmentConnections(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	renamed := map[int64]time.Time{}
+	for _, p := range places {
+		renamed[p.ServiceID] = p.LeftAt
+	}
+	holders := map[string]nameHolder{}
+	for _, s := range svcs {
+		since := s.CreatedAt
+		if at, ok := renamed[s.ID]; ok {
+			since = at
+		}
+		holders[s.Name] = nameHolder{service: s.ID, since: since}
+	}
+	for _, conn := range conns {
+		d := conn.DatabaseConnection
+		holders[d.Name], holders[d.Host] = nameHolder{since: d.CreatedAt}, nameHolder{since: d.CreatedAt}
+	}
+	return holders, nil
 }
 
 // calledLater is val, which a variable had at a time, with the references in

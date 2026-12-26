@@ -792,6 +792,91 @@ func TestAnEarlierNameIsASharedDatabases(t *testing.T) {
 	}
 }
 
+// A release keeps an address only while it means the service it did when the
+// release was made, its own earlier name too.
+func TestRollBackWhenAnEarlierNameIsAnothers(t *testing.T) {
+	t.Parallel()
+	h, db, _, worker := renameShop(t)
+	env := db.Env()
+	// A release's time is in whole seconds, so what was is put a minute back.
+	later := func() {
+		t.Helper()
+		for _, column := range []string{"services SET created_at", "releases SET created_at", "service_places SET since", "service_places SET left_at"} {
+			table, at, _ := strings.Cut(column, " SET ")
+			if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE "+table+" SET "+at+" = strftime('%Y-%m-%d %H:%M:%f', substr("+at+", 1, 19), '-1 minute')"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	back := func(ref ServiceRef, to int64, key, want string) {
+		t.Helper()
+		r, err := h.c.Rollback(h.ctx, testSystem, ref, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.wait(ref, r.Number)
+		if got := h.spec(ref, r.Number).Env[key]; got != want {
+			t.Errorf("%s rolled back to %s=%s, want %s", ref.Service, key, got, want)
+		}
+	}
+	h.set(env, "db", map[string]string{"SELF": "db"}, false)
+	orders, _ := h.rename(db, "orders-db")
+	later()
+	own, typed := h.deploy(orders, "postgres:17"), h.redeploy(worker)
+	h.set(env, "worker", map[string]string{"DB_HOST": "orders-db"}, false)
+	h.deploy(worker, "worker:2")
+	h.set(env, "orders-db", map[string]string{"SELF": "orders-db"}, false)
+	h.deploy(orders, "postgres:17")
+	h.redeploy(orders)
+
+	later()
+	another := h.service("db", apitypes.CreateServiceRequest{})
+	h.deploy(another, "db:1")
+	back(worker, typed.Number, "DB_HOST", "orders-db")
+	back(orders, own.Number, "SELF", "orders-db")
+	h.set(env, "worker", map[string]string{"DB_HOST": "db"}, false)
+	means := h.deploy(worker, "worker:3")
+	h.set(env, "worker", map[string]string{"DB_HOST": "none"}, false)
+	h.deploy(worker, "worker:4")
+	back(worker, means.Number, "DB_HOST", "db")
+
+	// It leaves the name and gets it back.
+	h.set(env, "worker", map[string]string{"DB_HOST": "none"}, false)
+	h.deploy(worker, "worker:5")
+	later()
+	another, _ = h.rename(another, "b2")
+	h.rename(another, "db")
+	back(worker, typed.Number, "DB_HOST", "none")
+	h.set(env, "worker", map[string]string{"DB_HOST": "none"}, false)
+	back(worker, means.Number, "DB_HOST", "db")
+}
+
+// The release that a rename makes of a service that refers to it runs again
+// as it did, also when the new name was another's.
+func TestRollBackToTheReleaseOfARename(t *testing.T) {
+	t.Parallel()
+	h, db, web, worker := renameShop(t)
+	h.set(db.Env(), "worker", map[string]string{"DB_HOST": "none"}, false)
+	h.deploy(worker, "worker:2")
+	orders, _ := h.rename(db, "orders-db")
+	h.redeploy(orders)
+	h.setVars(web, map[string]string{"DATABASE_URL": "http://${{worker.DOCK_SERVICE}}", "MODE": "old"})
+	_, res := h.rename(worker, "db")
+	i := slices.IndexFunc(res.Releases, func(r apitypes.ServiceRelease) bool { return r.Service == "web" })
+	if i < 0 {
+		t.Fatalf("the rename made %+v", res.Releases)
+	}
+	h.setVars(web, map[string]string{"MODE": "new"})
+	r, err := h.c.Rollback(h.ctx, testSystem, web, res.Releases[i].Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wait(web, r.Number)
+	if s := h.spec(web, r.Number); s.Env["MODE"] != "old" || s.Env["DATABASE_URL"] != "http://db" {
+		t.Errorf("rolled back to %v", s.Env)
+	}
+}
+
 // Nobody gets the new name while the service that will have it starts.
 func TestTheNewNameIsReserved(t *testing.T) {
 	t.Parallel()
