@@ -838,19 +838,27 @@ func (l Labels) Map() map[string]string {
 // stay usable.
 func (l Labels) Conflicts(want Labels) bool {
 	differs := func(have, want string) bool { return have != "" && want != "" && have != want }
-	return differs(l.ControlPlane, want.ControlPlane) || differs(l.Project, want.Project) ||
-		differs(l.Environment, want.Environment) || differs(l.Service, want.Service) || differs(l.Release, want.Release)
+	return differs(l.ControlPlane, want.ControlPlane) || differs(l.Service, want.Service) || differs(l.Release, want.Release) ||
+		!l.sameService(want) && (differs(l.Project, want.Project) || differs(l.Environment, want.Environment))
+}
+
+// sameService reports whether l and want are of one service. A service
+// keeps its ID when it moves to another project, and its volumes the labels
+// of the one they were made in.
+func (l Labels) sameService(want Labels) bool {
+	return l.ControlPlane != "" && l.ControlPlane == want.ControlPlane && l.Service != "" && l.Service == want.Service
 }
 
 // Matches reports whether a resource labelled l is one that want describes:
 // every label set in want is the same on l. A resource without a control
 // plane label (created before it existed) matches only if everything else
 // does, so a control plane still finds its older containers but never one
-// labelled for another control plane.
+// labelled for another control plane. What is of the service want names
+// matches from whichever project it was in when it was made.
 func (l Labels) Matches(want Labels) bool {
 	same := func(have, want string) bool { return want == "" || have == want }
 	return (l.ControlPlane == "" || same(l.ControlPlane, want.ControlPlane)) &&
-		same(l.Project, want.Project) && same(l.Environment, want.Environment) &&
+		(l.sameService(want) || same(l.Project, want.Project) && same(l.Environment, want.Environment)) &&
 		same(l.Service, want.Service) && same(l.Release, want.Release)
 }
 

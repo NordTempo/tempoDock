@@ -936,16 +936,22 @@ func TestRollBackToTheSameName(t *testing.T) {
 func TestCalledLater(t *testing.T) {
 	t.Parallel()
 	at := func(minute int) time.Time { return time.Date(2026, 1, 1, 0, minute, 0, 0, time.UTC) }
+	env := new(int64(7))
 	svcs := []store.Service{{ID: 1, Name: "b"}, {ID: 2, Name: "a"}}
 	places := []store.ServicePlace{
-		{ServiceID: 1, Name: "a", Since: at(0), LeftAt: at(10)},
-		{ServiceID: 2, Name: "b", Since: at(0), LeftAt: at(11)},
-		{ServiceID: 1, Name: "tmp", Since: at(10), LeftAt: at(12)},
+		{ServiceID: 1, EnvironmentID: env, Name: "a", Since: at(0), LeftAt: at(10)},
+		{ServiceID: 2, EnvironmentID: env, Name: "b", Since: at(0), LeftAt: at(11)},
+		{ServiceID: 1, EnvironmentID: env, Name: "tmp", Since: at(10), LeftAt: at(12)},
+		{ServiceID: 3, EnvironmentID: env, Name: "moved", Since: at(0), LeftAt: at(12)},
+		{ServiceID: 1, EnvironmentID: new(int64(8)), Name: "c", Since: at(0), LeftAt: at(9)},
 	}
-	if got := calledLater(places, svcs, at(5), "${{a.PW}} ${{b.PW}} ${{c.PW}}"); got != "${{b.PW}} ${{a.PW}} ${{c.PW}}" {
+	if got, gone := calledLater(*env, places, svcs, at(5), "${{a.PW}} ${{b.PW}} ${{c.PW}}"); got != "${{b.PW}} ${{a.PW}} ${{c.PW}}" || gone {
 		t.Errorf("after they swapped names: %s", got)
 	}
-	if got := calledLater(places, svcs, at(20), "${{a.PW}}"); got != "${{a.PW}}" {
+	if got, _ := calledLater(*env, places, svcs, at(20), "${{a.PW}}"); got != "${{a.PW}}" {
 		t.Errorf("a value from after the renames: %s", got)
+	}
+	if _, gone := calledLater(*env, places, svcs, at(5), "${{moved.PW}}"); !gone {
+		t.Error("a service that moved away isn't missed")
 	}
 }

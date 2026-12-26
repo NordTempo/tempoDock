@@ -4,7 +4,7 @@
 -- projects, for a trace that crosses services (sqlc.slice: one query for
 -- all of them).
 -- name: ListServiceNamesByIDs :many
-SELECT services.id, services.name, environments.name AS environment, projects.name AS project
+SELECT services.id, services.name, environments.id AS environment_id, environments.name AS environment, projects.id AS project_id, projects.name AS project
 FROM services
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id

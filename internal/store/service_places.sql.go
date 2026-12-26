@@ -36,10 +36,13 @@ func (q *Queries) AddServicePlace(ctx context.Context, arg AddServicePlaceParams
 }
 
 const listEnvironmentPlaces = `-- name: ListEnvironmentPlaces :many
-SELECT id, service_id, environment_id, name, next_release, since, left_at FROM service_places WHERE environment_id = +? ORDER BY id
+SELECT id, service_id, environment_id, name, next_release, since, left_at FROM service_places
+WHERE service_places.environment_id = +?1 OR service_id IN (SELECT id FROM services WHERE services.environment_id = +?1)
+ORDER BY id
 `
 
-// The names an environment's services had before, oldest first.
+// The names services had before in an environment, and those its own had
+// anywhere, oldest first.
 func (q *Queries) ListEnvironmentPlaces(ctx context.Context, environmentID *int64) ([]ServicePlace, error) {
 	rows, err := q.db.QueryContext(ctx, listEnvironmentPlaces, environmentID)
 	if err != nil {

@@ -80,8 +80,14 @@ func (a Actor) mayReveal(es envScope, action string) error {
 	return a.refuseGrant(apitypes.ScopeAdmin, "revealing secret values", a.orgName())
 }
 
-func (c *Core) logRedactor(a Actor, es envScope, rel store.Release) (*redact.Redactor, error) {
-	if a.revealsIn(es) {
+// logRedactor masks rel's values in what a reads of it, or nothing when a may
+// reveal them: those of a release with another project's values, nobody. It
+// fails when rel's service isn't in es any more, where a may not read it.
+func (c *Core) logRedactor(ctx context.Context, a Actor, es envScope, rel store.Release) (*redact.Redactor, error) {
+	if err := c.inPlace(ctx, es, rel.ServiceID); err != nil {
+		return nil, err
+	}
+	if a.revealsIn(es) && !rel.ValuesElsewhere {
 		return nil, nil
 	}
 	return c.releaseRedactor(rel)
@@ -135,8 +141,8 @@ func hostMask(values []string) func(host string) string {
 
 // keptValues are the variables of every release whose outgoing requests
 // may still be stored: the live one's alone leave out a secret changed
-// since.
-func (c *Core) keptValues(ctx context.Context, serviceID int64, now time.Time) ([]string, error) {
+// since. With elsewhere, only of those with another project's values.
+func (c *Core) keptValues(ctx context.Context, serviceID int64, now time.Time, elsewhere bool) ([]string, error) {
 	first, err := c.store.ServingReleaseAt(ctx, store.ServingReleaseAtParams{ServiceID: serviceID, At: new(now.Add(-outgoing.Keep).UTC())})
 	if err != nil && !store.IsNotFound(err) {
 		return nil, err
@@ -147,6 +153,9 @@ func (c *Core) keptValues(ctx context.Context, serviceID int64, now time.Time) (
 	}
 	var values []string
 	for _, rel := range rels {
+		if elsewhere && !rel.ValuesElsewhere {
+			continue
+		}
 		cfg, err := c.openConfig(rel)
 		if err != nil {
 			return nil, err

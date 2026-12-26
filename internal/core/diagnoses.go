@@ -342,7 +342,7 @@ func (c *Core) GetDiagnosis(ctx context.Context, a Actor, ref ServiceRef, id int
 	if err != nil {
 		return b, err
 	}
-	red, err := c.logRedactor(a, ss.envScope, rel)
+	red, err := c.logRedactor(ctx, a, ss.envScope, rel)
 	if err != nil {
 		return b, err
 	}

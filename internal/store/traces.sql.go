@@ -94,7 +94,7 @@ func (q *Queries) ListReleaseServices(ctx context.Context, ids []int64) ([]ListR
 }
 
 const listReleasesByIDs = `-- name: ListReleasesByIDs :many
-SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers FROM releases WHERE id IN (/*SLICE:ids*/?)
+SELECT id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers, values_elsewhere FROM releases WHERE id IN (/*SLICE:ids*/?)
 `
 
 // ListReleasesByIDs is the releases a page of spans names: their numbers,
@@ -150,6 +150,7 @@ func (q *Queries) ListReleasesByIDs(ctx context.Context, ids []int64) ([]Release
 			&i.BaseImage,
 			&i.BaseDigest,
 			&i.SecurityHeaders,
+			&i.ValuesElsewhere,
 		); err != nil {
 			return nil, err
 		}
@@ -166,7 +167,7 @@ func (q *Queries) ListReleasesByIDs(ctx context.Context, ids []int64) ([]Release
 
 const listServiceNamesByIDs = `-- name: ListServiceNamesByIDs :many
 
-SELECT services.id, services.name, environments.name AS environment, projects.name AS project
+SELECT services.id, services.name, environments.id AS environment_id, environments.name AS environment, projects.id AS project_id, projects.name AS project
 FROM services
 JOIN environments ON environments.id = services.environment_id
 JOIN projects ON projects.id = environments.project_id
@@ -174,10 +175,12 @@ WHERE services.id IN (/*SLICE:ids*/?)
 `
 
 type ListServiceNamesByIDsRow struct {
-	ID          int64
-	Name        string
-	Environment string
-	Project     string
+	ID            int64
+	Name          string
+	EnvironmentID int64
+	Environment   string
+	ProjectID     int64
+	Project       string
 }
 
 // Tracing over OTLP: what a trace's spans name by ID.
@@ -206,7 +209,9 @@ func (q *Queries) ListServiceNamesByIDs(ctx context.Context, ids []int64) ([]Lis
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.EnvironmentID,
 			&i.Environment,
+			&i.ProjectID,
 			&i.Project,
 		); err != nil {
 			return nil, err

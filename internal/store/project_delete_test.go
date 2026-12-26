@@ -257,7 +257,6 @@ var sameEnvironment = map[string]string{
 	"sites.service_id":                     "a site is in its service's environment (MoveSite sets both)",
 	"previews.base_environment_id":         "an open preview refuses the delete, a closed one goes with its base",
 	"preview_data.service_id":              "a preview's data is copied into its own services",
-	"preview_data.from_service_id":         "a preview's data comes from its base, which goes with it",
 	"environment_move_services.release_id": "a move carries its environment's releases",
 	"service_runs.release_id":              "a run runs its own service's release",
 	"service_runs.job_id":                  "a run is its own service's job's",
