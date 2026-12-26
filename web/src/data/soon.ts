@@ -58,6 +58,21 @@ export async function readAnew(
   );
 }
 
+let gaps = 0;
+
+/**
+ * Reads everything `predicate` takes again after events were missed. No
+ * patch from before (patchLive) is applied to these reads: they may
+ * answer with what a missed event said since.
+ */
+export function readAfterGap(
+  queryClient: QueryClient,
+  predicate: (query: Query) => boolean,
+) {
+  gaps++;
+  return readAnew(queryClient, { queryKey: [], predicate });
+}
+
 /**
  * Applies an event's patch to the queries under `queryKey`: now, and
  * again after each read of them in flight, whose answer may be from
@@ -70,7 +85,9 @@ export function patchLive(
   patch: () => void,
 ) {
   const queries = queryClient.getQueryCache().findAll({ queryKey });
+  const gap = gaps;
   const apply = () => {
+    if (gap !== gaps) return;
     const stale = queries.filter((q) => q.state.isInvalidated);
     patch();
     for (const query of stale) query.invalidate();

@@ -6,7 +6,8 @@ import type { LiveEvent, ProjectOverview } from "./types.ts";
 
 // Vite loads live.ts, which imports as the app does and needs a page.
 let vite: ViteDevServer;
-let applyLiveEvent: (client: QueryClient, event: LiveEvent) => void;
+let applyLiveEvent: typeof import("./live.ts").applyLiveEvent;
+let readAfterGap: typeof import("./soon.ts").readAfterGap;
 
 before(async () => {
   const storage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -21,6 +22,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
   ({ applyLiveEvent } = await vite.ssrLoadModule("/src/data/live.ts"));
+  ({ readAfterGap } = await vite.ssrLoadModule("/src/data/soon.ts"));
 });
 after(() => vite?.close());
 
@@ -84,3 +86,37 @@ for (const [answer, end] of [
     stop();
     client.clear();
   });
+
+test("a release goes live while the connection is lost", async () => {
+  const client = new QueryClient();
+  const queryKey = ["project", "shop", "overview"];
+  const answers: ((answer: typeof overview) => void)[] = [];
+  const stop = new QueryObserver(client, {
+    queryKey,
+    initialData: overview,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: () => new Promise<typeof overview>((done) => answers.push(done)),
+  }).subscribe(() => {});
+  void client.invalidateQueries({ queryKey });
+  applyLiveEvent(client, {
+    ...live,
+    release: release(2, "starting"),
+  } as LiveEvent);
+
+  const read = readAfterGap(client, () => true);
+  const after = structuredClone(overview);
+  Object.assign(after.environments[0]?.services[0] ?? {}, {
+    active_release: release(2, "active"),
+    latest_release: release(2, "active"),
+    deploying: undefined,
+  });
+  answers[1]?.(after);
+  await read;
+  const service =
+    client.getQueryData<ProjectOverview>(queryKey)?.environments[0]
+      ?.services[0];
+  assert.equal(service?.deploying, undefined);
+  assert.equal(service?.active_release?.number, 2);
+  stop();
+  client.clear();
+});

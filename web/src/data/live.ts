@@ -44,7 +44,7 @@ import { orgVisit } from "./orgVisit";
 import { outgoingEnded, outgoingKey } from "./outgoing";
 import { followProjectRename, reconcileProjectNames } from "./projectRename";
 import { findService, forgetEnvironment, keys, queries } from "./queries";
-import { patchLive } from "./soon";
+import { patchLive, readAfterGap } from "./soon";
 import type {
   Environment,
   LiveEvent,
@@ -1022,7 +1022,7 @@ export function useLiveUpdates() {
     const projects = queryClient
       .getQueryCache()
       .find({ queryKey: keys.projects, exact: true });
-    await queryClient.invalidateQueries({ predicate: (q) => q !== projects });
+    await readAfterGap(queryClient, (q) => q !== projects);
   });
   const gap = useRef({ running: false, again: false });
   const recover = async () => {
