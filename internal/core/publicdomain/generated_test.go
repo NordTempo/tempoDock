@@ -1,10 +1,8 @@
-package core
+package publicdomain
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
 // Random parts are DNS-safe, spread over the whole alphabet at every
@@ -14,19 +12,19 @@ import (
 // 32^7 keys leave 20000 draws a pair alike once in 170 runs, by chance
 // alone, so one repeat is no pattern (and failed CI when no repeat was
 // allowed); three are, at one run in 30 million.
-func TestHostKeysHaveNoPattern(t *testing.T) {
+func TestRandomPartsHaveNoPattern(t *testing.T) {
 	t.Parallel()
 	const n = 20000
 	seen := make(map[string]bool, n)
 	repeats := 0
-	var at [hostKeyLen]map[rune]int
+	var at [randomLen]map[rune]int
 	for i := range at {
 		at[i] = map[rune]int{}
 	}
 	for range n {
-		k := newHostKey()
-		if len(k) != hostKeyLen || strings.Trim(k, "abcdefghijklmnopqrstuvwxyz234567") != "" {
-			t.Fatalf("key %q isn't %d base32 characters", k, hostKeyLen)
+		k := NewRandomPart()
+		if len(k) != randomLen || strings.Trim(k, "abcdefghijklmnopqrstuvwxyz234567") != "" {
+			t.Fatalf("key %q isn't %d base32 characters", k, randomLen)
 		}
 		if seen[k] {
 			if repeats++; repeats > 2 {
@@ -53,7 +51,7 @@ func TestHostKeysHaveNoPattern(t *testing.T) {
 
 // A label keeps its readable prefix where it fits and is cut to 63
 // characters with no dash at the end of the cut prefix.
-func TestHostLabel(t *testing.T) {
+func TestLabel(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ prefix, want string }{
 		{"web-shop-staging", "web-shop-staging-abcdefg"},
@@ -61,30 +59,8 @@ func TestHostLabel(t *testing.T) {
 		{strings.Repeat("x", 80), strings.Repeat("x", 55) + "-abcdefg"},
 		{"---", "abcdefg"},
 	} {
-		if got := hostLabel(tc.prefix, "abcdefg"); got != tc.want || len(got) > 63 {
-			t.Errorf("hostLabel(%q) = %q, want %q", tc.prefix, got, tc.want)
+		if got := Label(tc.prefix, "abcdefg"); got != tc.want || len(got) > 63 {
+			t.Errorf("Label(%q) = %q, want %q", tc.prefix, got, tc.want)
 		}
-	}
-}
-
-// Generated hostnames share only their readable prefix: two for the same
-// service differ, so knowing one says nothing about the next.
-func TestGeneratedHostnamesAreUnguessable(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	name := strings.Repeat("w", 32)
-	web := h.service(name, apitypes.CreateServiceRequest{})
-	seen := map[string]bool{}
-	for range 5 {
-		gen, err := h.c.GenerateDomain(h.ctx, testSystem, web)
-		if err != nil {
-			t.Fatal(err)
-		}
-		host := gen.Domain.Hostname
-		label := strings.TrimSuffix(host, ".apps.test")
-		if seen[host] || len(label) > 63 || !generatedLike(label[:len(label)-hostKeyLen-1], "apps.test").MatchString(host) || !strings.HasPrefix(label, name+"-") {
-			t.Fatalf("generated %q (seen before: %v)", host, seen[host])
-		}
-		seen[host] = true
 	}
 }

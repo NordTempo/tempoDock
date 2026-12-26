@@ -11,6 +11,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/publicdomain"
 	"github.com/NordTempo/tempoDock/internal/core/sites"
 	"github.com/NordTempo/tempoDock/internal/core/sitewatch"
 	"github.com/NordTempo/tempoDock/internal/hostnames"
@@ -63,8 +64,8 @@ func publicSlug(name string) string {
 // part (ADR 0087), so nobody finds a dashboard by guessing a site's name.
 // It is fixed from then on; a rename keeps it.
 func newPublicSlug(ctx context.Context, q *store.Queries, name string) (string, error) {
-	for range hostKeyTries {
-		slug := strings.TrimPrefix(hostLabel("stats-"+publicSlug(name), newHostKey()), "stats-")
+	for range publicdomain.RandomTries {
+		slug := strings.TrimPrefix(publicdomain.Label("stats-"+publicSlug(name), publicdomain.NewRandomPart()), "stats-")
 		switch _, err := q.PublicSlugHolder(ctx, &slug); {
 		case store.IsNotFound(err):
 			return slug, nil
@@ -72,7 +73,7 @@ func newPublicSlug(ctx context.Context, q *store.Queries, name string) (string, 
 			return "", err
 		}
 	}
-	return "", conflict("no free dashboard address after %d tries; try again", hostKeyTries)
+	return "", conflict("no free dashboard address after %d tries; try again", publicdomain.RandomTries)
 }
 
 func freePublicSlug(ctx context.Context, q *store.Queries, siteID int64, slug string) (string, error) {
