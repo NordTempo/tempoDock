@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,6 +130,30 @@ func TestMySQLConnection(t *testing.T) {
 	if svc, err := h.c.UpdateDatabaseSettings(h.ctx, testSystem, other, apitypes.UpdateDatabaseSettingsRequest{Database: &mysql}); err != nil ||
 		svc.Database != apitypes.DatabaseMySQL || svc.DataEngine != apitypes.EngineMySQL {
 		t.Fatalf("mysql setting: %+v %v", svc, err)
+	}
+}
+
+// Two people who each change one of the settings at the same time both keep
+// their change.
+func TestDatabaseSettingsAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	db := h.service("db", apitypes.CreateServiceRequest{Image: "myorg/db:1"})
+	for i := range 20 {
+		kind := []apitypes.DatabaseSetting{apitypes.DatabaseMySQL, apitypes.DatabasePostgres}[i%2]
+		variable := fmt.Sprintf("URL_%d", i)
+		var wg sync.WaitGroup
+		for _, req := range []apitypes.UpdateDatabaseSettingsRequest{{Database: &kind}, {DatabaseURLVariable: &variable}} {
+			wg.Go(func() {
+				if _, err := h.c.UpdateDatabaseSettings(h.ctx, testSystem, db, req); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if s, err := h.c.GetService(h.ctx, testSystem, db); err != nil || s.Database != kind || s.DatabaseURLVariable != variable {
+			t.Fatalf("after setting %q and %q: %q and %q, %v", kind, variable, s.Database, s.DatabaseURLVariable, err)
+		}
 	}
 }
 

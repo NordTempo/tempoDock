@@ -115,11 +115,9 @@ func (c *Core) UpdateDatabaseSettings(ctx context.Context, a Actor, ref ServiceR
 	if err != nil {
 		return apitypes.Service{}, err
 	}
-	params := store.SetServiceDatabaseSettingsParams{ID: ss.svc.ID, Database: ss.svc.Database, DatabaseUrlVariable: ss.svc.DatabaseUrlVariable}
 	if req.Database != nil {
 		switch *req.Database {
 		case apitypes.DatabaseDetect, apitypes.DatabasePostgres, apitypes.DatabaseMySQL, apitypes.DatabaseRedis, apitypes.DatabaseMongoDB, apitypes.DatabaseLibSQL, apitypes.DatabaseClickHouse, apitypes.DatabaseNone:
-			params.Database = string(*req.Database)
 		default:
 			return apitypes.Service{}, invalid("database must be empty (detect from the image), postgres, mysql, redis, mongodb, libsql, clickhouse or none")
 		}
@@ -129,9 +127,24 @@ func (c *Core) UpdateDatabaseSettings(ctx context.Context, a Actor, ref ServiceR
 		if v != "" && !urlVariableRe.MatchString(v) {
 			return apitypes.Service{}, invalid("database_url_variable %q must be a variable name like DATABASE_URL, or another service's like api.DATABASE_URL", v)
 		}
-		params.DatabaseUrlVariable = v
+		req.DatabaseURLVariable = &v
 	}
-	if _, err := c.store.SetServiceDatabaseSettings(ctx, params); err != nil {
+	var params store.SetServiceDatabaseSettingsParams
+	if err := c.store.Tx(ctx, func(q *store.Queries) error {
+		svc, err := q.GetService(ctx, ss.svc.ID)
+		if err != nil {
+			return err
+		}
+		params = store.SetServiceDatabaseSettingsParams{ID: svc.ID, Database: svc.Database, DatabaseUrlVariable: svc.DatabaseUrlVariable}
+		if req.Database != nil {
+			params.Database = string(*req.Database)
+		}
+		if req.DatabaseURLVariable != nil {
+			params.DatabaseUrlVariable = *req.DatabaseURLVariable
+		}
+		_, err = q.SetServiceDatabaseSettings(ctx, params)
+		return err
+	}); err != nil {
 		return apitypes.Service{}, err
 	}
 	c.panel.Forget(ss.svc.ID)
