@@ -7,12 +7,15 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
 	"runtime/pprof"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -409,3 +412,67 @@ func TestDialStalledUploadDoesNotBlockTheLink(t *testing.T) {
 	<-writerDone
 	waitFor(t, "goroutines to exit", func() bool { return runtime.NumGoroutine() <= baseline+1 })
 }
+
+// TestFramesFollowTheLink: a stream sends whole buffers while the link
+// takes them at once, and small frames as long as it doesn't.
+func TestFramesFollowTheLink(t *testing.T) {
+	const buf = 32 << 10
+	for _, tc := range []struct {
+		name      string
+		perFrame  time.Duration
+		wantFirst []int
+	}{
+		{"fast", 0, []int{buf, buf, buf}},
+		{"slow", 2 * slowFrame, []int{buf, slowChunk, slowChunk}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sent := bytes.Repeat([]byte("tempo"), 4*buf/5)
+
+				var down frameSizes
+				fw := &flushWriter{w: writerFunc(func(p []byte) (int, error) {
+					time.Sleep(tc.perFrame)
+					return down.Write(p)
+				}), rc: http.NewResponseController(httptest.NewRecorder())}
+				for p := range slices.Chunk(sent, buf) {
+					if n, err := fw.Write(p); n != len(p) || err != nil {
+						t.Fatalf("write = %d, %v", n, err)
+					}
+				}
+
+				var up frameSizes
+				r := &chunkReader{Reader: bytes.NewReader(sent)}
+				for p := make([]byte, buf); ; time.Sleep(tc.perFrame) {
+					n, err := r.Read(p)
+					if err != nil {
+						break
+					}
+					_, _ = up.Write(p[:n])
+				}
+
+				for dir, got := range map[string]frameSizes{"to the control plane": down, "to the node": up} {
+					if !bytes.Equal(got.data, sent) {
+						t.Errorf("%s: %d bytes arrived changed, sent %d", dir, len(got.data), len(sent))
+					}
+					if !slices.Equal(got.sizes[:3], tc.wantFirst) {
+						t.Errorf("%s: frames of %v bytes, want %v first", dir, got.sizes, tc.wantFirst)
+					}
+				}
+			})
+		})
+	}
+}
+
+type frameSizes struct {
+	data  []byte
+	sizes []int
+}
+
+func (f *frameSizes) Write(p []byte) (int, error) {
+	f.data, f.sizes = append(f.data, p...), append(f.sizes, len(p))
+	return len(p), nil
+}
+
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

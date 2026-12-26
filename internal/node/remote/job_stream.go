@@ -184,7 +184,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, up io.Reader, tty bool,
 		return
 	}
 
-	out := &endedWriter{w: flushWriter{w, rc}}
+	out := &endedWriter{w: &flushWriter{w: w, rc: rc}}
 	defer out.end()
 	fw := runframe.NewWriter(out)
 	resize := make(chan node.TermSize, 1)

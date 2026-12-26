@@ -24,6 +24,7 @@ package remote
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -359,7 +360,40 @@ func (r *lineReader) next() ([]byte, error) {
 	}
 }
 
+const (
+	// linkUnsent is about how much each end hands the kernel ahead of the
+	// network: a small call beside a bulk transfer waits for all of it.
+	linkUnsent = 16 << 10
+	// slowChunk is the most of a stream that goes into one frame once a
+	// frame took longer than slowFrame to leave: a small call waits for a
+	// frame of every bulk stream too. With its 9 byte header it is exactly
+	// one TLS record. A faster link gets whole buffers, which cost less CPU.
+	slowChunk = 16<<10 - 9
+	slowFrame = time.Millisecond
+)
+
+// chunkReader is a request body whose reads, one frame each, are small on
+// a slow link.
+type chunkReader struct {
+	io.Reader
+	last time.Time
+}
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if !r.last.IsZero() && time.Since(r.last) > slowFrame {
+		p = p[:min(len(p), slowChunk)]
+	}
+	n, err := r.Reader.Read(p)
+	r.last = time.Now()
+	return n, err
+}
+
 type opaqueConn struct{ net.Conn }
+
+func newOpaqueConn(c *tls.Conn) opaqueConn {
+	limitUnsent(c.NetConn(), linkUnsent)
+	return opaqueConn{c}
+}
 
 func h2Only() *http.Protocols {
 	var p http.Protocols
