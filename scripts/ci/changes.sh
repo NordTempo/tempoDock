@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes go=, web=, site=, mobile=, dev= and store=true|false to
+# Writes go=, web=, site=, mobile=, dev=, store= and rest=true|false to
 # $GITHUB_OUTPUT: which parts of the repo a change touches, so ci.yml runs
 # only the jobs it can affect. make check (scripts/check) reads go, web and site the same way.
 #
@@ -19,6 +19,10 @@
 #   store what the analytics and trace stores' binary is built from, and
 #         how it is linted and measured: the analytics job, and perf-artifacts'
 #         analytics and traces checks (they count as go too).
+#   rest  the integration-rest job: every go change but one to only the
+#         packages and scripts listed below, which its tests don't link. A
+#         push to main always runs it with go, so main has run what a pull
+#         request skipped.
 #
 # The API's contract sets go, web and mobile: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
@@ -45,16 +49,18 @@ set -eu
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 all() {
-	printf 'go=true\nweb=true\nsite=true\nmobile=true\ndev=true\nstore=true\n' >>"$out"
+	printf 'go=true\nweb=true\nsite=true\nmobile=true\ndev=true\nstore=true\nrest=true\n' >>"$out"
 	exit 0
 }
 
+main=false
 if [ "${CHANGES_FILES:-}" = - ]; then
 	files=$(cat)
 else
 	case "${GITHUB_EVENT_NAME:-}" in
 	pull_request) base=HEAD^1 ;;
 	push)
+		main=true
 		case "${BEFORE:-}" in "" | 0000000000000000000000000000000000000000) all ;; esac
 		git fetch -q --depth=1 origin "$BEFORE" || all
 		base=$BEFORE
@@ -71,7 +77,13 @@ site=false
 mobile=false
 dev=false
 store=false
+rest=$main
 while IFS= read -r f; do
+	case "$f" in
+	internal/core/* | internal/api/* | internal/mcp/* | internal/cli/* | internal/store/* | internal/datapanel/* | cmd/dock/* | \
+		scripts/check/* | scripts/perf/* | e2e/* | docs/* | web/* | site/* | mobile/* | *.md) ;;
+	*) rest=true ;;
+	esac
 	case "$f" in
 	scripts/perf/baseline.json) ;;
 	cmd/dock-analytics/* | internal/analytics/* | deploy/analytics/* | scripts/perf/* | go.mod | go.sum | Makefile | .golangci.yml) store=true ;;
@@ -146,4 +158,5 @@ while IFS= read -r f; do
 done <<EOF2
 $files
 EOF2
-printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\nstore=%s\n' "$go" "$web" "$site" "$mobile" "$dev" "$store" >>"$out"
+[ "$go" = true ] || rest=false
+printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\nstore=%s\nrest=%s\n' "$go" "$web" "$site" "$mobile" "$dev" "$store" "$rest" >>"$out"
