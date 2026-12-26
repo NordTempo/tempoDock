@@ -288,6 +288,56 @@ func TestLivePatchOfARecentFileGoesAgain(t *testing.T) {
 	}
 }
 
+// TestLivePassSeesMappedWrites: a write through a memory map to a page that
+// isn't on disk yet keeps the file's time. One after a live pass still
+// arrives, in a file sent whole and in a patched one.
+func TestLivePassSeesMappedWrites(t *testing.T) {
+	for name, had := range map[string]bool{"whole": false, "patched": true} {
+		t.Run(name, func(t *testing.T) {
+			src, dst := t.TempDir(), t.TempDir()
+			old := time.Now().Add(-time.Hour)
+			base := noise(1, 1<<20)
+			p := filepath.Join(src, "f")
+			write(t, p, string(base), old)
+			if had {
+				write(t, filepath.Join(dst, "f"), string(base), old.Add(-time.Hour))
+			}
+			f, err := os.OpenFile(p, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			m, err := unix.Mmap(int(f.Fd()), 0, len(base), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = unix.Munmap(m) }()
+			if err := f.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			copy(m, "first")
+			if st, err := f.Stat(); err != nil || st.ModTime().Equal(old) {
+				t.Skipf("this file system never sets the time of a mapped write (%v)", err)
+			}
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, mode := range []Mode{Live, Final} {
+				if _, sendErr, recvErr := joined(t, src, dst, mode, flushing(noFlush), func(w io.Writer) io.Writer { return w }); sendErr != nil || recvErr != nil {
+					t.Fatal(sendErr, recvErr)
+				}
+				if mode == Live {
+					copy(m, "again")
+				}
+			}
+			if b, err := os.ReadFile(filepath.Join(dst, "f")); err != nil || !bytes.Equal(b, m) {
+				t.Fatalf("the write after the live pass is lost: %q, %v", b[:5], err)
+			}
+		})
+	}
+}
+
 // joined runs a pass with fs as the target's file system and what the source writes to
 // passed through ops, and returns both sides' errors. It fails after
 // 20 seconds: the two wait for each other.

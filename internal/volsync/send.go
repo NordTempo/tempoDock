@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Mode is how a send pass treats its source.
@@ -336,6 +338,13 @@ func isGone(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)
 }
 
+// timeNextWrite writes f's changed pages out, so that the next write to any
+// of them sets f's time. Through a memory map only the first write to a page
+// does, until the page is written out.
+func timeNextWrite(f *os.File) error {
+	return unix.SyncFileRange(int(f.Fd()), 0, 0, unix.SYNC_FILE_RANGE_WAIT_BEFORE|unix.SYNC_FILE_RANGE_WRITE|unix.SYNC_FILE_RANGE_WAIT_AFTER)
+}
+
 var errReplaced = errors.New("something else took the file's place")
 
 // content sends op for a file: its bytes as put writes them, their SHA-256
@@ -360,6 +369,7 @@ func (s *sender) content(op byte, rel string, onTarget bool, put func([]byte)) e
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	timed := s.mode != Live || timeNextWrite(f) == nil
 	s.w.byte(op)
 	s.w.string(rel)
 	h := sha256.New()
@@ -389,7 +399,7 @@ func (s *sender) content(op byte, rel string, onTarget bool, put func([]byte)) e
 	if err := syscall.Fstat(int(f.Fd()), &post); err != nil {
 		return &os.PathError{Op: "fstat", Path: path, Err: err}
 	}
-	racy := s.mode == Live && (pre.Size != post.Size || pre.Mtim != post.Mtim || pre.Ctim != post.Ctim || post.Size != n ||
+	racy := s.mode == Live && (!timed || pre.Size != post.Size || pre.Mtim != post.Mtim || pre.Ctim != post.Ctim || post.Size != n ||
 		post.Mtim.Nano() >= start.Add(-racyWindow).UnixNano())
 	s.w.uint(uint64(post.Mode & 0o7777))
 	s.w.uint(uint64(post.Uid))
