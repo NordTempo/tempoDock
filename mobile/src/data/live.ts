@@ -1,41 +1,54 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type Query, useQueryClient } from "@tanstack/react-query";
 import { fetch } from "expo/fetch";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import type { Account } from "../api/accounts.ts";
 import { sseParser } from "../api/sse.ts";
 
-// Events that change nothing the app shows: per-minute numbers and logs.
+// Events that change nothing the app shows: per-minute numbers, logs
+// and the lines of a deploy.
 const quiet = new Set([
   "ready",
   "end",
   "usage",
   "traffic",
   "build_log",
+  "release_event",
   "analytics",
 ]);
+
+const gather = 1000;
+const justLeft = 10_000;
 
 /**
  * Follows each account's live event stream while the app is in front,
  * refetching that account's queries when something changes: at most once
  * a second, one refetch at a time, with one more after it for the events
- * it missed. Reconnects with backoff, and refetches on every connect since
- * events may have been missed while away.
+ * it missed. Reconnects with backoff, and refetches a second after every
+ * reconnect since events may have been missed. The first connect after a
+ * return refetches at once, unless the account is being fetched already or
+ * the app was left less than ten seconds ago, so quick switches don't each
+ * refetch.
  */
 export function useLive(accounts: readonly Account[]) {
   const client = useQueryClient();
   useEffect(() => {
     let stop: (() => void) | undefined;
+    let left = 0;
     const start = () => {
       stop?.();
+      const longAway = Date.now() - left >= justLeft;
       const stops = accounts.map((account) => {
-        const refetch = coalesce(() =>
-          client.invalidateQueries({
-            predicate: (q) => q.queryKey[1] === account.key,
-          }),
-        );
+        const mine = { predicate: (q: Query) => q.queryKey[1] === account.key };
+        const refetch = coalesce(() => client.invalidateQueries(mine));
+        let first = true;
+        const connected = () => {
+          const now = first && longAway && client.isFetching(mine) === 0;
+          first = false;
+          refetch(now ? 0 : gather);
+        };
         const abort = new AbortController();
-        void follow(account, refetch, abort.signal);
+        void follow(account, connected, refetch, abort.signal);
         return () => {
           refetch.cancel();
           abort.abort();
@@ -49,7 +62,10 @@ export function useLive(accounts: readonly Account[]) {
     if (AppState.currentState === "active") start();
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") start();
-      else stop?.();
+      else if (stop) {
+        left = Date.now();
+        stop();
+      }
     });
     return () => {
       sub.remove();
@@ -60,6 +76,7 @@ export function useLive(accounts: readonly Account[]) {
 
 async function follow(
   account: Account,
+  connected: () => void,
   changed: () => void,
   signal: AbortSignal,
 ) {
@@ -80,7 +97,7 @@ async function follow(
       if (response.status === 401 || response.status === 403) return;
       if (!response.ok || !response.body)
         throw new Error(`events: ${response.status}`);
-      changed();
+      connected();
       tries = 0;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -121,7 +138,7 @@ function coalesce(run: () => Promise<unknown>) {
   let running = false;
   let again = false;
   let stopped = false;
-  const call = () => {
+  const call = (delay = gather) => {
     if (stopped || timer) return;
     if (running) {
       again = true;
@@ -136,7 +153,7 @@ function coalesce(run: () => Promise<unknown>) {
         again = false;
         call();
       }
-    }, 1000);
+    }, delay);
   };
   call.cancel = () => {
     stopped = true;
