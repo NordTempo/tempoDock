@@ -3,10 +3,12 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core"
+	"github.com/NordTempo/tempoDock/internal/core/vulns"
 	"github.com/NordTempo/tempoDock/internal/mcpkit"
 )
 
@@ -44,7 +46,9 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 				if err != nil {
 					return mcpkit.Reply{}, err
 				}
-				return mcpkit.Reply{Summary: serviceVulnSummary(in.Service, d), Data: d}, nil
+				sum := serviceVulnSummary(in.Service, d)
+				sum += filterVulns(&d, minSeverity, in.FixableOnly)
+				return mcpkit.Reply{Summary: sum, Data: d}, nil
 			}
 			r, err := h.core.OrgFindings(ctx, c.Actor, in.ProductionOnly, minSeverity)
 			if err != nil {
@@ -107,6 +111,29 @@ func serviceVulnSummary(service string, d apitypes.ImageDetail) string {
 		sum += fmt.Sprintf(" To fix %s, %s: %s.", fixCounts(g.VulnCounts), how, strings.Join(top, ", "))
 	}
 	return sum
+}
+
+// filterVulns drops the findings and packages of d outside the filters and
+// returns a sentence for the summary when any were dropped. Severity low
+// keeps every severity. A package that stays keeps all its findings and
+// the version that fixes them all, and a group its full counts.
+func filterVulns(d *apitypes.ImageDetail, minSeverity apitypes.VulnSeverity, fixableOnly bool) string {
+	below := func(s apitypes.VulnSeverity) bool {
+		return minSeverity != apitypes.VulnLow && vulns.SeverityLevel(s) < vulns.SeverityLevel(minSeverity)
+	}
+	total := len(d.Findings)
+	d.Findings = slices.DeleteFunc(d.Findings, func(f apitypes.Finding) bool {
+		return below(f.Severity) || fixableOnly && f.FixedIn == ""
+	})
+	d.Fixes = slices.DeleteFunc(d.Fixes, func(g apitypes.FixGroup) bool { return fixableOnly && g.Kind == apitypes.FixNone })
+	for i, g := range d.Fixes {
+		d.Fixes[i].Packages = slices.DeleteFunc(g.Packages, func(p apitypes.PackageFix) bool { return below(p.Worst) })
+	}
+	if len(d.Findings) == total {
+		return ""
+	}
+	return fmt.Sprintf(" The data lists %d of %d findings (min_severity %s, fixable_only %t); min_severity low without fixable_only lists them all.",
+		len(d.Findings), total, minSeverity, fixableOnly)
 }
 
 func fixCounts(n apitypes.VulnCounts) string {

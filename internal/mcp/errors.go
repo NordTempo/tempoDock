@@ -32,7 +32,7 @@ func (h *handler) addErrorTools(s *mcpkit.Server[core.Actor]) {
 			}
 			p, e := filterLimits(c, in.Project, in.Environment)
 			l, err := h.core.ListErrors(ctx, c.Actor, core.ErrorFilter{
-				Project: p, Environment: e, Service: in.Service, State: in.State, Limit: 50, NoFacets: in.Service != "",
+				Project: p, Environment: e, Service: in.Service, State: in.State, Limit: 50, NoFacets: p != "" || in.Service != "",
 			})
 			if err != nil {
 				return mcpkit.Reply{}, err
