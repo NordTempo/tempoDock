@@ -1021,61 +1021,6 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 	}
 }
 
-// holdPart starts the hold of an environment's requests.
-func (c *Core) holdPart(ctx context.Context, p *movePart) error {
-	m := p.m
-	var err error
-	if p.routed, err = c.routedServices(ctx, p.es); err != nil {
-		return err
-	}
-	p.fresh = map[int64]bool{}
-	for _, s := range p.svcs {
-		if !s.runs() || !p.routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
-			continue
-		}
-		if _, err := c.holdFreshPort(ctx, m.FromServerID, s.ss.svc.ID); err != nil {
-			c.log.Warn("hold a moving service on a fresh port; it waits on its own port once stopped", "move", m.ID, "service", s.ss.svc.ID, "err", err)
-			continue
-		}
-		p.fresh[s.ss.svc.ID] = true
-	}
-	c.hold(p.svcs, true)
-	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
-		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
-	}
-	return c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID})
-}
-
-func (c *Core) stopPart(ctx context.Context, p *movePart) error {
-	for _, stateful := range []bool{false, true} {
-		var wg sync.WaitGroup
-		errs := make([]error, len(p.svcs))
-		for i := range p.svcs {
-			s := &p.svcs[i]
-			if s.stateful() != stateful || !s.runs() {
-				continue
-			}
-			goErr(&wg, c.log, "stopping a moving service", &errs[i], func() error {
-				if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, keepData); err != nil {
-					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(p.m.FromServerID, err))
-				}
-
-				if p.routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !p.fresh[s.ss.svc.ID] {
-					c.holdPort(ctx, p.m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
-				}
-				c.setStatus(s.ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
-				c.setMoveService(ctx, p.es, p.m, s, "stopped", "", s.row.CopiedBytes, "")
-				return nil
-			})
-		}
-		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (c *Core) moveCopy(ctx context.Context, parts []movePart) error {
 	return c.atOnce(ctx, parts, "copying a moving environment", c.copyPart)
 }

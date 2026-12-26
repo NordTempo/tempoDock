@@ -1401,3 +1401,58 @@ func (c *Core) readyAgain(ctx context.Context, s movingService, src node.Runtime
 		c.log.Warn("a shared database that was started again isn't ready", "database", s.ss.String(), "err", err)
 	}
 }
+
+// nameHolder is who has a name, and since when. service is 0 for a
+// connection to a shared database.
+type nameHolder struct {
+	service int64
+	since   time.Time
+}
+
+// nameHolders maps the names in an environment to who has them. places are
+// the names its services had before, oldest first.
+func nameHolders(ctx context.Context, q *store.Queries, envID int64, places []store.ServicePlace) (map[string]nameHolder, error) {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := q.ListEnvironmentConnections(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	renamed := map[int64]time.Time{}
+	for _, p := range places {
+		renamed[p.ServiceID] = p.LeftAt
+	}
+	holders := map[string]nameHolder{}
+	for _, s := range svcs {
+		since := s.CreatedAt
+		if at, ok := renamed[s.ID]; ok {
+			since = at
+		}
+		holders[s.Name] = nameHolder{service: s.ID, since: since}
+	}
+	for _, conn := range conns {
+		d := conn.DatabaseConnection
+		for _, name := range []string{d.Name, d.Host} {
+			if _, ok := holders[name]; !ok {
+				holders[name] = nameHolder{since: d.CreatedAt}
+			}
+		}
+	}
+	return holders, nil
+}
+
+// calledThen is the service of an environment that had name at a time.
+func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time.Time) (store.Service, error) {
+	places, err := c.store.ListEnvironmentPlaces(ctx, &envID)
+	if err != nil {
+		return store.Service{}, err
+	}
+	for _, p := range places {
+		if p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
+			return c.store.GetService(ctx, p.ServiceID)
+		}
+	}
+	return c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: envID, Name: name})
+}
