@@ -881,7 +881,7 @@ T=""
 if command -v timeout >/dev/null 2>&1; then T="timeout -s KILL ` + reachTimeout + `"; fi
 reach() {
   rc=0
-  RESTIC_REPOSITORY="$1" RESTIC_PASSWORD="$2" $T $R cat config </dev/null >/dev/null 2>&1 || rc=$?
+  RESTIC_REPOSITORY="$1" RESTIC_PASSWORD="$2" $T $R cat config --no-lock </dev/null >/dev/null 2>&1 || rc=$?
   case $rc in 124|137)
     echo "dock: can't reach the backup storage at ${3:-${1#s3:}} from a backup job (no answer in ` + reachTimeout + `s). Jobs run in a container behind the app firewall: a loopback endpoint never works and a private one must be in [network] allow_private. Fix the storage endpoint and run it again" >&2
     exit ` + unreachableExit + ` ;;
@@ -1274,8 +1274,8 @@ const CopyScript = prelude + `target=$rc
 reach "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD" "${DOCK_FROM_STORAGE:-}"
 unstale "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD"
 if [ "$target" = 0 ]; then
-  to_id=$($R cat config </dev/null | grep '"id"')
-  from_id=$(RESTIC_REPOSITORY="$RESTIC_FROM_REPOSITORY" RESTIC_PASSWORD="$RESTIC_FROM_PASSWORD" $R cat config </dev/null | grep '"id"')
+  to_id=$($R cat config --no-lock </dev/null | grep '"id"')
+  from_id=$(RESTIC_REPOSITORY="$RESTIC_FROM_REPOSITORY" RESTIC_PASSWORD="$RESTIC_FROM_PASSWORD" $R cat config --no-lock </dev/null | grep '"id"')
   if [ "$to_id" = "$from_id" ]; then
     echo "dock: the folder to move to holds the backup repository the backups are in now (another connection to the same place); pick another folder" >&2
     exit 1

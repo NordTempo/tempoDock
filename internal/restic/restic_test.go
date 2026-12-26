@@ -271,14 +271,15 @@ func TestPreludeReach(t *testing.T) {
 		wantExit int
 		wantOut  string
 	}{
-		"unreachable":         {script: prelude, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
-		"create, unreachable": {script: CreateScript, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
-		"find, exists":        {script: FindScript, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`},
-		"find, missing":       {script: FindScript, stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: RepoMissing + "\n"},
-		"create, exists":      {script: CreateScript, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`},
-		"create, new":         {script: CreateScript, stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: "ran init\n"},
-		"exists":              {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`, wantOut: "ran unlock\n"},
-		"unlock failed":       {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2; exit 1`, wantOut: "ran unlock\n"},
+		"unreachable":                        {script: prelude, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
+		"create, unreachable":                {script: CreateScript, stub: "sleep 30", wantExit: UnreachableExit, wantOut: "can't reach the backup storage at http://127.0.0.1:9000/bucket from a backup job"},
+		"find, exists":                       {script: FindScript, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`},
+		"find, missing":                      {script: FindScript, stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: RepoMissing + "\n"},
+		"create, exists":                     {script: CreateScript, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`},
+		"create, exists and is being pruned": {script: CreateScript, stub: `case "$*" in "cat config --no-lock") exit 0 ;; cat*) exit 11 ;; esac; echo "ran $1" >&2`},
+		"create, new":                        {script: CreateScript, stub: `[ "$1" = cat ] && exit 10; echo "ran $1" >&2`, wantOut: "ran init\n"},
+		"exists":                             {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2`, wantOut: "ran unlock\n"},
+		"unlock failed":                      {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2; exit 1`, wantOut: "ran unlock\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
