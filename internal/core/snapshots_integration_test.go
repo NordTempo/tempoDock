@@ -24,13 +24,13 @@ import (
 // than measured) leaves nothing behind.
 func TestIntegrationSnapshotScripts(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	rt, err := docker.New(networkPool(harnesses.Add(1)))
+	rt, err := docker.New(networkPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rt.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		t.Fatal(err)

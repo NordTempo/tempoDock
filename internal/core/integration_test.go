@@ -119,7 +119,7 @@ func dockerHarnessWithTools(t *testing.T, probe, self string) *Core {
 		t.Fatal(err)
 	}
 	slot := harnesses.Add(1)
-	rt, err := docker.New(networkPool(slot))
+	rt, err := docker.New(networkPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,17 +338,30 @@ func TestIntegrationOwnRemovalsAreNotDrift(t *testing.T) {
 }
 
 // Per-run state of dockerHarness: harnesses counts them (each gets its own
-// /20 of 10.213.0.0/16 and port range), and portStart is this run's first
-// port range.
+// port range), portStart is this run's first port range, and networkPools
+// holds the /20s of 10.213.0.0/16 no running test has.
 var (
-	harnesses atomic.Int64
-	portStart = rand.Int64N(110)
+	harnesses    atomic.Int64
+	portStart    = rand.Int64N(110)
+	networkPools = func() chan netip.Prefix {
+		pools := make(chan netip.Prefix, 16)
+		for i := range byte(16) {
+			pools <- netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 213, i * 16, 0}), 20)
+		}
+		return pools
+	}()
 )
 
-// networkPool is the /20 of 10.213.0.0/16 the runtime of harness slot
-// makes networks in, apart from the other parallel tests'.
-func networkPool(slot int64) netip.Prefix {
-	return netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 213, byte(slot%16) * 16, 0}), 20)
+// networkPool is a range for t's runtime to make networks in, which no
+// other test has until t's cleanups have run. It waits while all are taken,
+// so call it once per test, and not in a parent whose parallel subtests
+// call it too. Call it before registering the cleanup that removes the
+// networks: cleanups run last first.
+func networkPool(t *testing.T) netip.Prefix {
+	t.Helper()
+	pool := <-networkPools
+	t.Cleanup(func() { networkPools <- pool })
+	return pool
 }
 
 // freePortRange picks 100 host ports below Linux's ephemeral range (32768+),
