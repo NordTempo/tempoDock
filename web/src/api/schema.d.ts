@@ -3451,7 +3451,7 @@ export interface paths {
         };
         /**
          * List vulnerabilities in live releases
-         * @description Findings at or above a severity in the organization's live releases, worst first, with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.
+         * @description Findings at or above a severity in the organization's live releases, worst first (at most the 2,000 worst; truncated says there are more), with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.
          */
         get: operations["list-vulnerabilities"];
         put?: never;
@@ -12607,6 +12607,8 @@ export interface components {
         };
         OrgFindings: {
             findings: components["schemas"]["OrgFinding"][] | null;
+            /** @description There are more findings than the 2,000 worst, which are all this looks at; ask for a higher severity, production only or one service to see the rest */
+            truncated?: boolean;
             unscanned?: string[] | null;
         };
         OrgLockSettings: {

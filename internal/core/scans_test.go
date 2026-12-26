@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -356,4 +357,68 @@ func TestScanParksForItsServer(t *testing.T) {
 	if row, err = h.store.GetImageScan(h.ctx, row.ID); err != nil || row.NextAttemptAt != nil {
 		t.Fatalf("after scans changed: next %v (%v), want due now", row.NextAttemptAt, err)
 	}
+}
+
+// The cap of 2,000 findings counts only what the reader may see and asked
+// for: another project's findings neither push theirs out nor show in
+// Truncated. An ignored finding stays hidden.
+func TestOrgFindingsCap(t *testing.T) {
+	t.Parallel()
+	h := scanHarness(t)
+	noisy := make([]node.Finding, maxOrgFindings)
+	for i := range noisy {
+		noisy[i] = node.Finding{ID: fmt.Sprintf("CVE-2020-%d", 10000+i), Severity: node.SeverityCritical, Package: "libc", Version: "1", Type: "deb", EPSS: -1}
+	}
+	h.rt.SetScanFindings("noisy", noisy)
+	h.rt.SetScanFindings("web", []node.Finding{
+		{ID: "CVE-2026-1", Severity: node.SeverityHigh, Package: "openssl", Version: "1", Type: "deb", KEV: true, EPSS: -1},
+		{ID: "CVE-2026-2", Severity: node.SeverityHigh, Package: "zlib", Version: "1", Type: "deb", EPSS: -1},
+	})
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	if _, err := h.c.CreateProject(h.ctx, testSystem, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "blog", apitypes.CreateEnvironmentRequest{Name: "staging", Kind: apitypes.KindNonProduction}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.CreateService(h.ctx, testSystem, EnvRef{"blog", "staging"}, apitypes.CreateServiceRequest{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	api := ServiceRef{"blog", "staging", "api"}
+	h.deploy(web, "web:1")
+	h.deploy(api, "noisy:1")
+	h.waitScan(web, apitypes.ScanScanned)
+	h.waitScan(api, apitypes.ScanScanned)
+	shop, err := h.store.GetProjectByName(h.ctx, store.GetProjectByNameParams{OrgID: 1, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := Actor{Kind: "token", OrgID: 1, Name: "ro", TokenID: 1, Scope: apitypes.ScopeRead, ProjectID: shop.ID, ProjectName: "shop"}
+
+	check := func(name string, a Actor, production bool, minimum apitypes.VulnSeverity, want int, truncated bool) {
+		t.Helper()
+		got, err := h.c.OrgFindings(h.ctx, a, production, minimum)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Findings) != want || got.Truncated != truncated {
+			t.Errorf("%s: %d findings, truncated %t; want %d, %t", name, len(got.Findings), got.Truncated, want, truncated)
+		}
+		for _, f := range got.Findings {
+			if (a.ProjectID != 0 || production) && f.Project != "shop" {
+				t.Fatalf("%s shows %+v", name, f)
+			}
+		}
+	}
+	check("limited to shop", limited, false, apitypes.VulnHigh, 2, false)
+	check("production", testSystem, true, apitypes.VulnHigh, 2, false)
+	check("at the cap", testSystem, false, apitypes.VulnCritical, maxOrgFindings, false)
+	check("over the cap", testSystem, false, apitypes.VulnHigh, maxOrgFindings, true)
+
+	if _, err := h.c.IgnoreVulnerability(h.ctx, testSystem, apitypes.IgnoreVulnRequest{
+		Vulnerability: "CVE-2026-1", Project: "shop", Environment: "production", Service: "web", Reason: "not reachable",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("one ignored", limited, false, apitypes.VulnHigh, 1, false)
 }

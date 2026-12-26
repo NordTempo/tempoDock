@@ -14231,6 +14231,10 @@
               "null"
             ]
           },
+          "truncated": {
+            "description": "There are more findings than the 2,000 worst, which are all this looks at; ask for a higher severity, production only or one service to see the rest",
+            "type": "boolean"
+          },
           "unscanned": {
             "items": {
               "type": "string"
@@ -53056,7 +53060,7 @@
     },
     "/api/v1/org/vulnerabilities": {
       "get": {
-        "description": "Findings at or above a severity in the organization's live releases, worst first, with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.",
+        "description": "Findings at or above a severity in the organization's live releases, worst first (at most the 2,000 worst; truncated says there are more), with where they run and the version that fixes them, and the live services not scanned yet. Scope: read.",
         "operationId": "list-vulnerabilities",
         "parameters": [
           {
