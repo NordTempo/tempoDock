@@ -803,6 +803,36 @@ func TestMoveHoldsConnections(t *testing.T) {
 	readsBack(t, forwarded, "a connection to homelab's forward")
 }
 
+// A move that goes back while the server doesn't take its routes leaves them
+// pointing at the port of the hold: requests still get through there.
+func TestMoveBackWithoutRoutesStillAnswers(t *testing.T) {
+	t.Parallel()
+	p, lab, db, _, data := movePool(t)
+	echo, _ := echoServer(t)
+	lab.DialTo(echo)
+	p.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
+		if strings.HasPrefix(spec.Name, p.envPrefix(db)) {
+			return errNotRunning
+		}
+		return nil
+	})
+	p.c.moves.hook = func(_ int64, s apitypes.MoveStep) {
+		if s == apitypes.MoveStart {
+			lab.FailApplyRoutes(errors.New("caddy is away"))
+		}
+	}
+	staging := EnvRef{"shop", "staging"}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveFailed {
+		t.Fatalf("move = %+v", m)
+	}
+	assertStayed(t, p, lab, db, data)
+	conn := heldConn(t, lab.ForwardAddr(upstreamPort(t, lab.Routes(), "shop.example.com")))
+	readsBack(t, conn, "a connection after the move went back")
+}
+
 // TestMoveRefusesALongHold: data that keeps changing faster than the
 // copy catches up fails the move before anything stops, instead of
 // holding requests for longer than the budget.

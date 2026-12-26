@@ -1447,9 +1447,12 @@ func (c *Core) bringBack(ctx context.Context, p *movePart) (err error) {
 
 	c.hold(svcs, false)
 	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
+		// Its routes still point at the ports of the hold, which lead to the
+		// services that run again.
 		c.log.Warn("end a rolled back move's hold", "move", m.ID, "err", err)
+	} else {
+		c.endPortHolds(m.FromServerID, ids, func(int64, int64) bool { return true })
 	}
-	c.endPortHolds(m.FromServerID, ids, func(int64, int64) bool { return true })
 	p.back = true
 	return nil
 }
