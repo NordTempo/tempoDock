@@ -21,6 +21,7 @@ broken in between.
 | Variables | Keep their values. The old project's shared variables become the service's own. A reference to a service that moves along has its new name |
 | Uses between one that moves and one that stays | Refused with their names, unless the caller lists them as uses that may break (`break`). The reference then becomes the value it had |
 | Shared databases | The environment they go to has to be connected to the same data already |
+| An address typed by hand | The service still answers to it for those that move along. When something else has that name there, the move waits for a reference |
 | Names | Someone who sees one of the two projects isn't told what the other is called |
 | Stays behind | The old project's shared variables, log drains, tokens limited to it and its people's access. Activity from before the move stays in its activity, and is on the service's own page too |
 | Rolling back past a move | The old image, with today's name, variables and settings, as [past a rename](2026-12-25-a-service-can-be-renamed.md) |

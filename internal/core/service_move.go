@@ -361,6 +361,11 @@ func (c *Core) planServices(ctx context.Context, q *store.Queries, from, to envS
 		}
 		p.configs[g.svc.ID] = cfg
 	}
+	clashes, err := c.answerThere(ctx, q, from, to, p.going, p.configs)
+	if err != nil {
+		return p, err
+	}
+	p.out.Blocks = append(p.out.Blocks, clashes...)
 	hows := howTheyMove(p, stateful)
 	for _, g := range p.going {
 		name := g.name
@@ -769,7 +774,7 @@ func (c *Core) carryOver(ctx context.Context, q *store.Queries, from, to envScop
 }
 
 // configThere is what g runs with in to, once it was carried over, from
-// what it runs with now.
+// what it runs with now. answerThere adds its earlier names.
 func (c *Core) configThere(ctx context.Context, q *store.Queries, to envScope, g goingService, active store.Release) (relconfig.Config, error) {
 	was, err := c.openConfig(active)
 	if err != nil {
@@ -782,6 +787,96 @@ func (c *Core) configThere(ctx context.Context, q *store.Queries, to envScope, g
 	cfg, err := c.resolveConfig(ctx, q, svcScope{to, svc}, was.Repo, c.liveVars(q, to))
 	cfg.Published = cfg.Published || was.Published
 	return cfg, err
+}
+
+// answerThere has each service, once they were carried over, answer to a
+// name it had while one that moves along still calls it that, in a command
+// or a job too, or would once it starts. It answers with those that can't:
+// the environment has something else of that name.
+func (c *Core) answerThere(ctx context.Context, q *store.Queries, from, to envScope, going []goingService, configs map[int64]relconfig.Config) ([]apitypes.ServiceMoveBlock, error) {
+	theirs, err := c.namesThere(ctx, q, to.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	stays, err := c.namesThere(ctx, q, from.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	left, err := q.ListServices(ctx, from.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	earlier, err := c.earlierNames(ctx, q, left)
+	if err != nil {
+		return nil, err
+	}
+	var clashes []apitypes.ServiceMoveBlock
+	last, err := lastCalled(ctx, q, from.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	had, err := lastCalled(ctx, q, to.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range going {
+		places, err := q.ListServicePlaces(ctx, g.svc.ID)
+		if err != nil {
+			return nil, err
+		}
+		aliases := []string{g.name}
+		for _, p := range places {
+			// The name is that of whoever answers to it now, or else had it
+			// last. One from yet another project only stays.
+			holds, ok := last[p.Name]
+			another := ok && holds != g.svc.ID
+			if !ok {
+				keeps, _, err := c.answersTo(ctx, q, g.svc.ID, p.Name)
+				if err != nil {
+					return nil, err
+				}
+				another = !keeps
+			}
+			for _, o := range going {
+				if o.svc.ID == g.svc.ID || another {
+					continue
+				}
+				now, _, err := c.answersTo(ctx, q, o.svc.ID, p.Name)
+				if err != nil {
+					return nil, err
+				}
+				another = now || o.svc.Name == p.Name
+			}
+			if another || stays[p.Name] || earlier[p.Name] != "" || slices.Contains(aliases, p.Name) {
+				continue
+			}
+			typed, err := c.byName(ctx, q, to.env.ID, p.Name)
+			if err != nil {
+				return nil, err
+			}
+			caller := slices.IndexFunc(going, func(o goingService) bool {
+				return calls(configs[o.svc.ID], p.Name) || slices.ContainsFunc(typed[p.Name], func(at string) bool { return strings.HasPrefix(at, o.name+".") })
+			})
+			if caller < 0 {
+				continue
+			}
+			answered := c.notAnswered(ctx, q, to.env.ID, g.svc.ID, p.Name)
+			switch {
+			case answered != nil && CodeOf(answered) != apitypes.CodeConflict:
+				return nil, answered
+			case answered != nil || theirs[p.Name] || had[p.Name] != 0 && had[p.Name] != g.svc.ID:
+				clashes = append(clashes, apitypes.ServiceMoveBlock{Service: going[caller].svc.Name, Message: fmt.Sprintf(
+					"%s has the address %s typed in, which is something else in %s; use a reference there first", going[caller].svc.Name, p.Name, to)})
+			default:
+				aliases = append(aliases, p.Name)
+			}
+		}
+		if cfg, runs := configs[g.svc.ID]; runs {
+			cfg.Aliases = aliases
+			configs[g.svc.ID] = cfg
+		}
+	}
+	return clashes, nil
 }
 
 // createServiceMove writes down a move of services, with the release each
@@ -1159,6 +1254,11 @@ func (c *Core) handOver(ctx context.Context, q *store.Queries, sm *serviceMove) 
 			return nil, err
 		}
 		configs[g.svc.ID] = cfg
+	}
+	if clashes, err := c.answerThere(ctx, q, sm.es, sm.to, going, configs); err != nil {
+		return nil, err
+	} else if len(clashes) > 0 {
+		return nil, busy("%s", clashes[0].Message)
 	}
 	var alerts []store.Alert
 	for i, g := range going {

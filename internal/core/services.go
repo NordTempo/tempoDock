@@ -1204,7 +1204,8 @@ func (c *Core) namesThere(ctx context.Context, q *store.Queries, envID int64) (m
 // target itself with cfg, uses as an address: it answers to them until none
 // does. A service counts with what it runs or deploys, and one that never
 // deployed with its settings. A name another service or connection has
-// now, or another service had after target, is that one's.
+// now, or another service had after target, is that one's. One from another
+// project only stays (keepsName).
 func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.Service, svcs []store.Service, cfg relconfig.Config) ([]string, error) {
 	places, err := q.ListServicePlaces(ctx, target.ID)
 	if err != nil {
@@ -1223,7 +1224,12 @@ func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.S
 	}
 	var names []string
 	for _, p := range places {
-		if p.EnvironmentID != nil && *p.EnvironmentID == target.EnvironmentID && last[p.Name] == target.ID && !taken[p.Name] && !slices.Contains(names, p.Name) {
+		if taken[p.Name] || slices.Contains(names, p.Name) {
+			continue
+		}
+		if keeps, err := c.keepsName(ctx, q, target, last, p.Name); err != nil {
+			return nil, err
+		} else if keeps {
 			names = append(names, p.Name)
 		}
 	}

@@ -45,7 +45,7 @@ type MoveServicesResult struct {
 	// on top.
 	Gains []string `json:"gains"`
 	// ByHand are the variables, as service.KEY, with the old address of a
-	// renamed service typed in.
+	// renamed service typed in. It answers to that name too while they do.
 	ByHand []string `json:"by_hand"`
 	// Paths are the paths of domains (host/path) that go between a service
 	// that moves and one that stays. They keep working, and hold both

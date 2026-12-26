@@ -233,7 +233,13 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		return left, err
 	}
 	for _, p := range places {
-		if cl, ok := clones[p.ServiceID]; ok && !taken[p.Name] && last[p.Name] == p.ServiceID {
+		cl, ok := clones[p.ServiceID]
+		if !ok || taken[p.Name] {
+			continue
+		}
+		if keeps, err := c.keepsName(ctx, q, store.Service{ID: p.ServiceID, EnvironmentID: src.env.ID}, last, p.Name); err != nil {
+			return left, err
+		} else if keeps {
 			at := now()
 			if err := q.AddServicePlace(ctx, store.AddServicePlaceParams{ServiceID: cl.svc.ID, EnvironmentID: &dst.env.ID, Name: p.Name, NextRelease: 1, Since: at, LeftAt: at}); err != nil {
 				return left, err

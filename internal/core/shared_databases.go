@@ -1311,6 +1311,25 @@ func (c *Core) nameFree(ctx context.Context, q *store.Queries, envID int64, name
 	return cmp.Or(notAConnection(conns, name), c.notAnswered(ctx, q, envID, 0, name))
 }
 
+// keepsName reports whether svc may answer to a name it had before: one of
+// its environment when it had that last, and one it brought from another
+// project until it stops answering to it, or another service does. last is
+// the environment's lastCalled.
+func (c *Core) keepsName(ctx context.Context, q *store.Queries, svc store.Service, last map[string]int64, name string) (bool, error) {
+	if id, ok := last[name]; ok {
+		return id == svc.ID, nil
+	}
+	now, _, err := c.answersTo(ctx, q, svc.ID, name)
+	if err != nil || !now {
+		return false, err
+	}
+	err = c.notAnswered(ctx, q, svc.EnvironmentID, svc.ID, name)
+	if CodeOf(err) == apitypes.CodeConflict {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func notAConnection(conns []store.ListEnvironmentConnectionsRow, service string) error {
 	if slices.ContainsFunc(conns, func(c store.ListEnvironmentConnectionsRow) bool { return shareddb.Named(c.DatabaseConnection, service) }) {
 		return conflict("%s is the name of a connection to a shared database here; pick another", service)
