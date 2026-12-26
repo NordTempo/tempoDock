@@ -26,10 +26,17 @@ import (
 // counts at the end must match what it applied: a stream cut short, or
 // a file whose bytes don't match their hash, is an error.
 func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
-	return recv(root, ops, manifest, func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) })
+	return recv(root, ops, manifest, fileSystem{syncfs: func(dir *os.File) error { return unix.Syncfs(int(dir.Fd())) }, exactTimes: exactTimes})
 }
 
-func recv(root string, ops io.Reader, manifest io.Writer, syncfs func(*os.File) error) (Report, error) {
+// fileSystem is what patches need of the target's: a flush, and whether it
+// keeps times to the nanosecond.
+type fileSystem struct {
+	syncfs     func(dir *os.File) error
+	exactTimes func(dir *os.File) bool
+}
+
+func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report, error) {
 	dir, err := os.Open(root)
 	if err != nil {
 		return Report{}, err
@@ -39,7 +46,7 @@ func recv(root string, ops io.Reader, manifest io.Writer, syncfs func(*os.File) 
 	var n uint64
 	err = walk(root, func(e entry) error {
 		n++
-		if e.path == "" {
+		if e.path == "" && fs.exactTimes(dir) {
 			e.link = takesBlocks
 		}
 		w.entry(e)
@@ -53,7 +60,7 @@ func recv(root string, ops io.Reader, manifest io.Writer, syncfs func(*os.File) 
 	if err := w.flush(); err != nil {
 		return Report{}, fmt.Errorf("send the list: %w", err)
 	}
-	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
+	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return fs.syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
 	if err := a.run(); err != nil {
 		return a.rep, err
 	}

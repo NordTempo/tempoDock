@@ -974,21 +974,24 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 		recvScript = "mkdir -p " + root + " && " + recvScript
 	}
 	sendScript := strings.Join(strings.Fields("exec "+node.SyncPath+" send "+string(mode)+" "+root), " ")
-	type result struct {
-		stderr string
-		err    error
-	}
-	received := make(chan result, 1)
+	// A side that fails fails the other one after it: the first is the cause.
+	failed := make(chan error, 2)
+	received := make(chan struct{})
 	go func() {
+		defer close(received)
 		var stderr tail
 		err := c.runSyncJob(ctx, m.ToServerID, dst, node.JobSpec{
 			Name: name + "_in", Labels: c.labels(ss, 0), Script: recvScript, Sync: true,
 			Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot}},
 			Stream: &node.JobStream{Stdin: opsR, Stdout: manW, Stderr: &stderr},
 		}, &stderr)
-		_ = manW.CloseWithError(err)
+		if err != nil {
+			failed <- fmt.Errorf("write it on the target: %w", err)
+		}
+		// A plain end reaches a job on another server, an error doesn't, and
+		// each stream marks where it is complete.
+		_ = manW.Close()
 		_ = opsR.CloseWithError(errors.New("the target stopped reading"))
-		received <- result{stderr.String(), err}
 	}()
 	var stderr tail
 	err := c.runSyncJob(ctx, m.FromServerID, src, node.JobSpec{
@@ -996,24 +999,26 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 		Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot, ReadOnly: true}},
 		Stream: &node.JobStream{Stdin: manR, Stdout: opsW, Stderr: &stderr},
 	}, &stderr)
-	_ = opsW.CloseWithError(err)
+	if err != nil && mode == syncCheck {
+		failed <- fmt.Errorf("the copy on the target differs from the source after the final pass: %w", err)
+	} else if err != nil {
+		failed <- fmt.Errorf("read it on the source: %w", err)
+	}
+	_ = opsW.Close()
 	_ = manR.CloseWithError(errors.New("the source stopped reading"))
-	got := <-received
+	<-received
 	var rep syncReport
 	if mm := syncReportLine.FindStringSubmatch(stderr.String()); mm != nil {
 		rep.changed, _ = strconv.ParseInt(mm[1], 10, 64)
 		rep.bytes, _ = strconv.ParseInt(mm[2], 10, 64)
 		rep.racy, _ = strconv.ParseInt(mm[3], 10, 64)
 	}
-	switch {
-	case mode == syncCheck && err != nil:
-		return rep, fmt.Errorf("the copy on the target differs from the source after the final pass: %w", err)
-	case err != nil:
-		return rep, fmt.Errorf("read it on the source: %w", err)
-	case got.err != nil:
-		return rep, fmt.Errorf("write it on the target: %w", got.err)
+	select {
+	case err := <-failed:
+		return rep, err
+	default:
+		return rep, nil
 	}
-	return rep, nil
 }
 
 // holdPart starts the hold of an environment's requests.

@@ -147,7 +147,10 @@ dock-sync has the block-level deltas named above.
   files are patched again from the blocks they have. After a flush that
   fails every file on the target gets another odd time and goes whole: the
   page cache may show blocks the disk doesn't have, and a patch would keep
-  them. Linux reports write errors to `syncfs` from 5.8 on.
+  them. A file system that keeps whole seconds (ext3, ext4 with 128-byte
+  inodes) could give a half-patched file the source's time, so the target
+  tries it on an unnamed file (`O_TMPFILE`) and takes whole files when the
+  time comes back changed or it can't try. Linux reports write errors to `syncfs` from 5.8 on.
 - **A wrong result.** The sums (two CRC-32s) only choose blocks. A patched
   file that misses its SHA-256 goes whole in the same pass.
 - **Compression.** From the sums on, the source's stream is deflated at

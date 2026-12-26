@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -24,10 +26,14 @@ const (
 	// what it found, so that both sides work at once.
 	flushEvery = 8 << 20
 	// unfinished is the time of a file from when it is asked about until
-	// its patch is on disk. A pass after a cut link or power patches it
-	// again: its sums are of what is there. distrusted is the time after a
-	// flush that failed: the next pass sends the file whole. Both are odd,
-	// so that no source has them, as one may well have 0.
+	// its patch is on disk, except while its blocks are written: a write
+	// sets the target's current time, which stays when the target is killed
+	// or loses power right then. The source's file would need that very
+	// nanosecond, and the same size, to pass for it (see exactTimes). The
+	// next pass patches either again: its sums are of what is there.
+	// distrusted is the time after a flush that failed: the next pass sends
+	// the file whole. Both are odd, so that no source has them, as one may
+	// well have 0.
 	unfinished = 1_987_654_321
 	distrusted = 2_987_654_321
 )
@@ -221,6 +227,24 @@ func openBase(p string) (*os.File, error) {
 	return f, nil
 }
 
+// exactTimes reports whether dir's file system keeps times to the
+// nanosecond, tried on a file without a name. One with whole seconds (ext3,
+// ext4 with 128-byte inodes) could give a half patched file the source's
+// time, so it isn't offered blocks, and neither is one that can't say.
+func exactTimes(dir *os.File) bool {
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = unix.Close(fd) }()
+	ts := unix.NsecToTimespec(unfinished)
+	var st unix.Stat_t
+	if unix.UtimesNanoAt(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), []unix.Timespec{ts, ts}, 0) != nil || unix.Fstat(fd, &st) != nil {
+		return false
+	}
+	return st.Mtim.Nano() == unfinished
+}
+
 // markAsked puts the time unfinished of every asked file on disk, before
 // the first block is written. The target may lose power at any moment, and
 // a later move trusts a file that has the source's time.
@@ -239,8 +263,9 @@ func (a *applier) markAsked() error {
 
 // patch writes the blocks that changed into a file in place. A file that
 // is gone or doesn't match its SHA-256 after that is listed by listWrong.
-// One that matches gets the source's time in finish, once it is on disk.
-func (a *applier) patch(rel string) error {
+// One that matches gets the source's time in finish, once it is on disk;
+// until then, and when the pass ends here, it has the time unfinished.
+func (a *applier) patch(rel string) (err error) {
 	p, err := safePath(a.root, rel)
 	if err != nil {
 		return err
@@ -250,7 +275,7 @@ func (a *applier) patch(rel string) error {
 		return err
 	}
 	if f != nil {
-		defer func() { _ = f.Close() }()
+		defer func() { err = errors.Join(err, setTime(p, unfinished), f.Close()) }()
 	}
 	h := sha256.New()
 	var size int64

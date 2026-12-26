@@ -237,7 +237,7 @@ func TestSomethingElseInTheFilesPlace(t *testing.T) {
 				if !listed {
 					swap()
 				}
-				_, serr, rerr := joined(t, src, dst, Final, noFlush, func(w io.Writer) io.Writer {
+				_, serr, rerr := joined(t, src, dst, Final, flushing(noFlush), func(w io.Writer) io.Writer {
 					if !listed {
 						return w
 					}
@@ -286,10 +286,10 @@ func TestLivePatchOfARecentFileGoesAgain(t *testing.T) {
 	}
 }
 
-// joined runs a pass with syncfs as the target's flush and what the source writes to
+// joined runs a pass with fs as the target's file system and what the source writes to
 // passed through ops, and returns both sides' errors. It fails after
 // 20 seconds: the two wait for each other.
-func joined(t *testing.T, src, dst string, mode Mode, syncfs func(*os.File) error, ops func(io.Writer) io.Writer) (sent Report, sendErr, recvErr error) {
+func joined(t *testing.T, src, dst string, mode Mode, fs fileSystem, ops func(io.Writer) io.Writer) (sent Report, sendErr, recvErr error) {
 	t.Helper()
 	manR, manW := io.Pipe()
 	opsR, opsW := io.Pipe()
@@ -298,7 +298,7 @@ func joined(t *testing.T, src, dst string, mode Mode, syncfs func(*os.File) erro
 		defer close(done)
 		got := make(chan error, 1)
 		go func() {
-			_, err := recv(dst, opsR, manW, syncfs)
+			_, err := recv(dst, opsR, manW, fs)
 			_ = manW.CloseWithError(err)
 			_ = opsR.CloseWithError(err)
 			got <- err
@@ -315,7 +315,12 @@ func joined(t *testing.T, src, dst string, mode Mode, syncfs func(*os.File) erro
 	return sent, sendErr, recvErr
 }
 
-func noFlush(*os.File) error { return nil }
+// flushing is a file system with exact times whose flush is fn.
+func flushing(fn func() error) fileSystem {
+	return fileSystem{syncfs: func(*os.File) error { return fn() }, exactTimes: func(*os.File) bool { return true }}
+}
+
+func noFlush() error { return nil }
 
 // TestPatchTimesFollowTheDisk: what a power cut can leave. The time
 // unfinished is flushed for every file before any block is written, and all
@@ -333,7 +338,7 @@ func TestPatchTimesFollowTheDisk(t *testing.T) {
 		write(t, filepath.Join(src, fmt.Sprint(i)), string(now), old)
 	}
 	flushes := 0
-	_, serr, rerr := joined(t, src, dst, Final, func(*os.File) error {
+	_, serr, rerr := joined(t, src, dst, Final, flushing(func() error {
 		flushes++
 		for i := range files {
 			name := filepath.Join(dst, fmt.Sprint(i))
@@ -345,12 +350,12 @@ func TestPatchTimesFollowTheDisk(t *testing.T) {
 			switch {
 			case flushes == 1 && (!bytes.Equal(b, base) || st.Mtim.Nano() != unfinished):
 				t.Errorf("file %d was written to before its mark was flushed (time %d)", i, st.Mtim.Nano())
-			case flushes == 2 && (!bytes.Equal(b, now) || st.Mtim.Nano() == old.UnixNano()):
-				t.Errorf("file %d got the source's time before its blocks were flushed", i)
+			case flushes == 2 && (!bytes.Equal(b, now) || st.Mtim.Nano() != unfinished):
+				t.Errorf("file %d has the time %d before its blocks were flushed", i, st.Mtim.Nano())
 			}
 		}
 		return nil
-	}, func(w io.Writer) io.Writer { return w })
+	}), func(w io.Writer) io.Writer { return w })
 	if serr != nil || rerr != nil || flushes != 2 {
 		t.Fatalf("%d flushes, %v, %v", flushes, serr, rerr)
 	}
@@ -373,12 +378,12 @@ func TestFailedFlushIsNotTrusted(t *testing.T) {
 			copy(base, "changed")
 			write(t, filepath.Join(src, "f"), string(base), old)
 			n := 0
-			_, _, err := joined(t, src, dst, Final, func(*os.File) error {
+			_, _, err := joined(t, src, dst, Final, flushing(func() error {
 				if n++; n == fails {
 					return syscall.EIO
 				}
 				return nil
-			}, func(w io.Writer) io.Writer { return w })
+			}), func(w io.Writer) io.Writer { return w })
 			if !errors.Is(err, syscall.EIO) {
 				t.Fatalf("the pass ended with %v", err)
 			}
@@ -392,6 +397,54 @@ func TestFailedFlushIsNotTrusted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestWholeFilesWithoutExactTimes: a target whose file system rounds times
+// gets no patches.
+func TestWholeFilesWithoutExactTimes(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	base := noise(1, 1<<20)
+	old := time.Now().Add(-time.Hour)
+	write(t, filepath.Join(dst, "f"), string(base), old)
+	copy(base, "changed")
+	fs := flushing(noFlush)
+	fs.exactTimes = func(*os.File) bool { return false }
+	write(t, filepath.Join(src, "f"), string(base), old.Add(time.Minute))
+	sent, serr, rerr := joined(t, src, dst, Final, fs, func(w io.Writer) io.Writer { return w })
+	if serr != nil || rerr != nil || sent.Bytes != 1<<20 {
+		t.Fatalf("%+v, %v, %v, want the file whole", sent, serr, rerr)
+	}
+	for dir, want := range map[string]bool{dst: true, "/proc/self": false} { // procfs has no unnamed files
+		d, err := os.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := exactTimes(d); got != want {
+			t.Errorf("exactTimes(%s) = %v", dir, got)
+		}
+		_ = d.Close()
+	}
+}
+
+// TestShrunkFileBeforeAnother: the sums past a file's new end are skipped,
+// so the next file is compared with its own.
+func TestShrunkFileBeforeAnother(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	base := noise(1, 4<<20)
+	old := time.Now().Add(-time.Hour)
+	for _, name := range []string{"a", "b"} {
+		write(t, filepath.Join(dst, name), string(base), old)
+	}
+	copy(base, "changed")
+	write(t, filepath.Join(src, "a"), string(base[:1<<20]), old.Add(time.Minute))
+	write(t, filepath.Join(src, "b"), string(base), old.Add(time.Minute))
+	sent, serr, rerr := joined(t, src, dst, Final, flushing(noFlush), func(w io.Writer) io.Writer { return w })
+	if serr != nil || rerr != nil || sent.Bytes != 2*blockSize {
+		t.Fatalf("%+v, %v, %v, want a block of each", sent, serr, rerr)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "b")); !bytes.Equal(b, base) {
+		t.Error("b differs")
 	}
 }
 
@@ -412,7 +465,7 @@ func TestManyFilesGoneFromTheTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sent, serr, rerr := joined(t, src, dst, Final, noFlush, func(w io.Writer) io.Writer {
+	sent, serr, rerr := joined(t, src, dst, Final, flushing(noFlush), func(w io.Writer) io.Writer {
 		return &onFirstWrite{w: w, do: func() {
 			for i := range files {
 				_ = os.Remove(filepath.Join(dst, deep, fmt.Sprint(i)))
@@ -475,6 +528,9 @@ func TestCutPatchFails(t *testing.T) {
 	if err := <-errs; err == nil || !strings.Contains(err.Error(), "ended before the pass did") {
 		t.Fatalf("got %v", err)
 	}
+	if st, err := lstat(filepath.Join(dst, "f")); err != nil || st.Mtim.Nano() != unfinished {
+		t.Errorf("the half patched file has the time %d, %v", st.Mtim.Nano(), err)
+	}
 	if sent, _ := pass(t, src, dst, Check); !slices.Contains(sent.Differences, "/f") {
 		t.Fatalf("the half patched file passes for the source's: %+v", sent)
 	}
@@ -503,7 +559,7 @@ func livePatchOfAFileThatIsGone(t *testing.T, dirToFile bool) {
 		write(t, filepath.Join(src, name), string(noise(uint64(i), 1<<20)), old)
 		write(t, filepath.Join(dst, name), string(noise(9, 1<<20)), old.Add(-time.Minute))
 	}
-	sent, serr, rerr := joined(t, src, dst, Live, noFlush, func(w io.Writer) io.Writer {
+	sent, serr, rerr := joined(t, src, dst, Live, flushing(noFlush), func(w io.Writer) io.Writer {
 		return &onFirstWrite{w: w, do: func() {
 			_ = os.RemoveAll(filepath.Join(src, "a"))
 			if dirToFile {
