@@ -37,6 +37,7 @@ var valueReaders = map[string]string{
 	"Core.clonedValue":       "seals a source's value again for its clone; literals are copied only for who may reveal the source (CloneEnvironment)",
 	"Core.reachShared":       "reads which variables a clone leaves out because they reach a shared database; answers with their names",
 	"Core.rewriteReferences": "rewrites references from one service or connection to another; returns the keys the other lacks",
+	"Core.carryOver":         "seals a service's own values again for the environment it moves to; returns an error only",
 	"Core.ExportProject":     "writes values that are nothing but references, and the keys of the rest",
 	".loadLiveEnv":           "loads live values to plan a project file against; planVars hides them from who may not reveal (blind)",
 }

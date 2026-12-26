@@ -93,3 +93,20 @@ UPDATE volume_snapshots SET server_id = +sqlc.arg(to_server_id)
 WHERE server_id = +sqlc.arg(from_server_id) AND status = 'ready' AND service_id IN (
     SELECT id FROM services WHERE environment_id = +sqlc.arg(environment_id)
 );
+
+-- name: SetServiceEnvironment :exec
+UPDATE services SET environment_id = ?, name = ? WHERE id = +?;
+
+-- name: MoveVariable :exec
+-- Hands a service's variable to the environment it moves to, sealed for it.
+UPDATE variables SET environment_id = ?, value = ?, pending_value = ? WHERE id = +?;
+
+-- name: MoveServiceErrorIssues :exec
+UPDATE error_issues SET project_id = ?, environment_id = ? WHERE service_id = +?;
+
+-- name: MoveServiceVulnIgnores :exec
+UPDATE vuln_ignores SET project_id = sqlc.arg(to_project_id)
+WHERE org_id = +sqlc.arg(org_id) AND project_id = +sqlc.arg(project_id) AND service_id = +sqlc.arg(service_id);
+
+-- name: MoveServiceSites :exec
+UPDATE sites SET environment_id = ? WHERE service_id = +?;
