@@ -1025,7 +1025,7 @@ type SitePages struct {
 // SitePage is one page in a range.
 type SitePage struct {
 	Path     string `json:"path"`
-	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	Visitors int64  `json:"visitors" doc:"Exact; with filters an estimate, typically 10% off"`
 	Views    int64  `json:"views"`
 	Entries  int64  `json:"entries" doc:"Sessions that began on it"`
 	Bounces  int64  `json:"bounces" doc:"Sessions that began on it and saw no other page"`

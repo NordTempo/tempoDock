@@ -251,7 +251,8 @@ func TestJourneysInSlices(t *testing.T) {
 
 // TestYearInLittleMemory reads a year of 400,000 sessions with 48 MB of
 // memory, 32 for people: rare sessions, journeys and people, each of
-// which ran out of it when it held every session or person whole.
+// which ran out of it when it held every session or person whole, and
+// pages with exact visitors.
 func TestYearInLittleMemory(t *testing.T) {
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "a.duckdb"), Options{MemoryLimit: 48 << 20})
 	if err != nil {
@@ -273,6 +274,9 @@ FROM range(400000) a(n), range(2) b(v), events e`); err != nil {
 	}
 	if got, err := s.Journeys(ctx, analytics.JourneysQuery{Query: q, Steps: 4}); err != nil || len(got) == 0 {
 		t.Errorf("journeys: %d (%v), want some", len(got), err)
+	}
+	if got, err := s.Pages(ctx, analytics.PagesQuery{Query: q}); err != nil || len(got) != 51 || got[0].Visitors != 24_000 {
+		t.Errorf("pages: %d (%v), want 51, the first with 24,000 visitors", len(got), err)
 	}
 	if _, err := s.db.Exec("SET GLOBAL memory_limit = '32MiB'"); err != nil {
 		t.Fatal(err)

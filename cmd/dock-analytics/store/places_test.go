@@ -71,7 +71,7 @@ func TestPlaces(t *testing.T) {
 	if _, err := s.db.Exec("DELETE FROM rollups WHERE dim = 'place'"); err != nil {
 		t.Fatal(err)
 	}
-	s.placesFilled.Store(false)
+	s.filled.Store(false)
 	if err := s.BuildRollups(ctx); err != nil {
 		t.Fatal(err)
 	}

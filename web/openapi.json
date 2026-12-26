@@ -21765,7 +21765,7 @@
             "type": "integer"
           },
           "visitors": {
-            "description": "About 2% off",
+            "description": "Exact; with filters an estimate, typically 10% off",
             "format": "int64",
             "type": "integer"
           }

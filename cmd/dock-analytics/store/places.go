@@ -4,10 +4,8 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
@@ -82,58 +80,9 @@ func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeK
 	return err
 }
 
-func (s *Store) fillPlaces(ctx context.Context) error {
-	days, err := s.daysWithoutPlaces(ctx)
-	if err != nil {
-		return err
-	}
-	for i := 0; i < len(days); {
-		j := i
-		var p params
-		var ids []string
-		for ; j < len(days) && days[j].day.Equal(days[i].day); j++ {
-			ids = append(ids, p.add(uint32(days[j].site)))
-		}
-		dayP := p.add(days[i].day)
-		lo, hi := p.add(days[i].day), p.add(days[i].day.Add(day))
-		scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
-		if err := s.fillDay(ctx, rollupSQL(dimPlace, dayP, scope), p); err != nil {
-			return fmt.Errorf("%s: %w", days[i].day.Format(time.DateOnly), err)
-		}
-		i = j
-	}
-	return nil
-}
-
-func (s *Store) daysWithoutPlaces(ctx context.Context) ([]siteDay, error) {
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days WHERE NOT stale
-EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '`+string(dimPlace)+`'
-ORDER BY day, site_id`)
-	if err != nil {
-		return nil, err
-	}
-	var out []siteDay
-	for rows.Next() {
-		var sd siteDay
-		var site uint32
-		if err := rows.Scan(&site, &sd.day); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		sd.site = int64(site)
-		out = append(out, sd)
-	}
-	return out, errors.Join(rows.Err(), rows.Close())
-}
-
-func (s *Store) fillDay(ctx context.Context, sel string, p params) error {
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO rollups "+sel, p...)
-	return err
-}
+const daysWithoutPlaces = `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days WHERE NOT stale
+EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '` + string(dimPlace) + `'
+ORDER BY day, site_id`
 
 func (s *Store) knowPlaces(places map[placeKey][2]float64) {
 	if len(s.places)+len(places) > maxKnownPlaces {
@@ -216,7 +165,7 @@ func (s *Store) FindCities(find CityFinder) {
 // returns how many it placed and, when the batch was full, the name to
 // go on after (next); "" when it has seen them all. Those find can't
 // place are asked for again on the next round (FindCities). The rollup
-// builder calls it after fillPlaces.
+// builder calls it after fillEarlierDays.
 func (s *Store) FillCoordinates(ctx context.Context, find CityFinder, after string) (placed int, next string, err error) {
 	want, next, err := s.citiesWithoutCoordinates(ctx, after)
 	if err != nil || len(want) == 0 {

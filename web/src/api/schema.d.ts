@@ -14953,7 +14953,7 @@ export interface components {
             views: number;
             /**
              * Format: int64
-             * @description About 2% off
+             * @description Exact; with filters an estimate, typically 10% off
              */
             visitors: number;
         };
