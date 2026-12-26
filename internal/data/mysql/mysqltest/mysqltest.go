@@ -4,6 +4,7 @@ package mysqltest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"os/exec"
@@ -67,7 +68,7 @@ func StartAll(images ...string) ([]*Server, error) {
 }
 
 func start(image string) (*Server, error) {
-	name := fmt.Sprintf("dock-mysqltest-%d", time.Now().UnixNano())
+	name := "dock-mysqltest-" + rand.Text()
 	args := []string{"run", "-d", "--rm", "--name", name,
 		"-e", "MYSQL_ROOT_PASSWORD=" + RootPassword, "-e", "MARIADB_ROOT_PASSWORD=" + RootPassword,
 		"-e", "MYSQL_DATABASE=" + Database, "-e", "MARIADB_DATABASE=" + Database,

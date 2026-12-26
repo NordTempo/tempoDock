@@ -4,6 +4,7 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	name := fmt.Sprintf("dock-chtest-%d", time.Now().UnixNano())
+	name := "dock-chtest-" + rand.Text()
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", "127.0.0.1::8123",
 		"-e", "CLICKHOUSE_USER=default", "-e", "CLICKHOUSE_PASSWORD="+owner.Password, "-e", "CLICKHOUSE_DB=app",
 		"-e", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1", image).CombinedOutput()
