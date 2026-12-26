@@ -101,17 +101,41 @@ function playwrightShells(platform: NodeJS.Platform) {
     );
 }
 
-/** Removes the profiles of killed runs: those a day old. */
+/** Whether a process with this id exists, also one of another user's. */
+function isRunning(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    );
+  }
+}
+
+/**
+ * Removes the profiles of killed runs: directories a day old whose run,
+ * named in dock-chrome-<pid>-, has ended.
+ */
 function removeOldProfiles() {
   const day = 24 * 60 * 60 * 1000;
-  for (const name of readdirSync(tmpdir())) {
-    if (!name.startsWith("dock-chrome-")) continue;
-    const profile = join(tmpdir(), name);
-    try {
-      if (Date.now() - statSync(profile).mtimeMs > day) {
+  try {
+    for (const entry of readdirSync(tmpdir(), { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("dock-chrome-")) {
+        continue;
+      }
+      const pid = /^dock-chrome-(\d+)-/.exec(entry.name)?.[1];
+      if (pid && isRunning(Number(pid))) continue;
+      const profile = join(tmpdir(), entry.name);
+      const { mtimeMs } = statSync(profile, { throwIfNoEntry: false }) ?? {};
+      if (mtimeMs && Date.now() - mtimeMs > day) {
         rmSync(profile, { recursive: true, force: true });
       }
-    } catch {}
+    }
+  } catch (error) {
+    console.warn("could not remove old Chrome profiles:", error);
   }
 }
 
@@ -398,7 +422,7 @@ export class Page {
   /** Starts Chrome with a throwaway profile and connects to its page. */
   static async launch(): Promise<Page> {
     removeOldProfiles();
-    const profile = mkdtempSync(join(tmpdir(), "dock-chrome-"));
+    const profile = mkdtempSync(join(tmpdir(), `dock-chrome-${process.pid}-`));
     const chrome = spawn(
       findChrome(),
       [
