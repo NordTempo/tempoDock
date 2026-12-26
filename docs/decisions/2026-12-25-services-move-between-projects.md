@@ -20,6 +20,7 @@ broken in between.
 | All or nothing | Until one transaction hands them all over, they belong where they were. A failure, or a restart of Dock, before it removes what started and starts what stopped. After it, the move only goes forward |
 | Variables | Keep their values. The old project's shared variables become the service's own. A reference to a service that moves along has its new name |
 | Uses between one that moves and one that stays | Refused with their names, unless the caller lists them as uses that may break (`break`). The reference then becomes the value it had |
+| An address typed by hand | One that the move would change stops it, with the variable named, until it is a reference. Dock never rewrites what someone typed |
 | Shared databases | The environment they go to has to be connected to the same data already |
 | Names | Someone who sees one of the two projects isn't told what the other is called |
 | Stays behind | The old project's shared variables, log drains, tokens limited to it and its people's access. Activity from before the move stays in its activity, and is on the service's own page too |

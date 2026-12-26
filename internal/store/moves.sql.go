@@ -363,6 +363,75 @@ func (q *Queries) ListOpenEnvironmentMoves(ctx context.Context) ([]EnvironmentMo
 	return items, nil
 }
 
+const listWhoOnlySees = `-- name: ListWhoOnlySees :many
+SELECT CAST(coalesce(groups.name, users.email, tokens.name) AS TEXT) AS who, CAST(grants.token_id IS NOT NULL AS BOOLEAN) AS token
+FROM grants LEFT JOIN groups ON groups.id = grants.group_id LEFT JOIN users ON users.id = grants.user_id LEFT JOIN tokens ON tokens.id = grants.token_id
+WHERE grants.project_id = +?1 AND (grants.environment_id IS NULL OR grants.environment_id = +?2)
+  AND grants.kinds & +?3 != 0 AND (grants.expires_at IS NULL OR grants.expires_at > +?4)
+  AND tokens.revoked_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM grants AS more
+    WHERE more.org_id = grants.org_id AND more.kinds & +?3 != 0
+      AND (more.expires_at IS NULL OR more.expires_at > +?4)
+      AND (more.group_id IS grants.group_id AND more.user_id IS grants.user_id AND more.token_id IS grants.token_id
+        OR more.group_id IN (SELECT group_members.group_id FROM group_members WHERE group_members.user_id = grants.user_id)
+        OR more.group_id IN (SELECT group_agents.group_id FROM group_agents WHERE group_agents.token_id = grants.token_id))
+      AND (more.project_id IS NULL OR more.project_id = +?5 AND (more.environment_id IS NULL OR more.environment_id = +?6)))
+UNION
+SELECT tokens.name, CAST(1 AS BOOLEAN) FROM tokens
+WHERE tokens.project_id = +?1 AND (tokens.environment_id IS NULL OR tokens.environment_id = +?2)
+  AND tokens.revoked_at IS NULL AND (tokens.expires_at IS NULL OR tokens.expires_at > +?7)
+ORDER BY 1
+`
+
+type ListWhoOnlySeesParams struct {
+	ProjectID       *int64
+	EnvironmentID   *int64
+	Kind            int64
+	NowUnix         *int64
+	ToProjectID     *int64
+	ToEnvironmentID *int64
+	Now             *time.Time
+}
+
+type ListWhoOnlySeesRow struct {
+	Who   string
+	Token bool
+}
+
+// The people, groups and tokens with access to an environment through a
+// grant or a limit on it or its project, and nothing that gives them the
+// other one, which is of the same kind.
+func (q *Queries) ListWhoOnlySees(ctx context.Context, arg ListWhoOnlySeesParams) ([]ListWhoOnlySeesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWhoOnlySees,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Kind,
+		arg.NowUnix,
+		arg.ToProjectID,
+		arg.ToEnvironmentID,
+		arg.Now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWhoOnlySeesRow
+	for rows.Next() {
+		var i ListWhoOnlySeesRow
+		if err := rows.Scan(&i.Who, &i.Token); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveEnvironmentSnapshots = `-- name: MoveEnvironmentSnapshots :exec
 UPDATE volume_snapshots SET server_id = +?1
 WHERE server_id = +?2 AND status = 'ready' AND service_id IN (

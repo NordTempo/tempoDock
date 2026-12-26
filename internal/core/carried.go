@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/links"
+	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -220,4 +223,106 @@ func (a applied) carriedBy(serviceID int64) carried {
 		out.Settings, out.Volumes = own.Settings, own.Volumes
 	}
 	return out
+}
+
+// deploysAwayFrom is a service that stays in es while a release of it
+// deploys that replaced a reference to one of going: a failure puts that
+// back. It is "" when there is none.
+func (c *Core) deploysAwayFrom(ctx context.Context, q *store.Queries, es envScope, going []goingService) (string, error) {
+	svcs, err := q.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range svcs {
+		if slices.Contains(serviceIDsOf(going), s.ID) {
+			continue
+		}
+		r, err := q.GetInFlightRelease(ctx, s.ID)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		ch, err := decodeCarried(r.Carried)
+		if err != nil {
+			return "", err
+		}
+		for _, v := range ch.Variables {
+			if refers, err := c.refersTo(v.Old, variableAAD(es.env.ID, v.ServiceID, v.Key), v.Key, going); err != nil {
+				return "", err
+			} else if refers != "" {
+				return s.Name, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// refersTo is the name of the one of going that a sealed variable has a
+// reference to or the address of, or "".
+func (c *Core) refersTo(sealed []byte, aad secrets.AAD, key string, going []goingService) (string, error) {
+	val, err := c.openValue(sealed, aad, key)
+	if err != nil || val == nil {
+		return "", err
+	}
+	for _, g := range going {
+		if links.Repoint(*val, g.svc.Name, "") != *val || links.NewHost(g.svc.Name).InVariable(key, *val) {
+			return g.svc.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// oldAddresses finds which of the services, once they were carried over, have
+// the address of another one typed in that it doesn't answer to in to: a name
+// it had in from, just now or before a rename. before are the uses of their
+// new names from before that (byName).
+func (c *Core) oldAddresses(ctx context.Context, q *store.Queries, from, to envScope, going []goingService, before map[string][]string) ([]apitypes.ServiceMoveBlock, error) {
+	last, err := lastCalled(ctx, q, from.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	stays, err := c.namesThere(ctx, q, from.env.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []apitypes.ServiceMoveBlock
+	for _, g := range going {
+		var names []string
+		for name, had := range last {
+			if had == g.svc.ID && name != g.name && !stays[name] {
+				names = append(names, name)
+			}
+		}
+		slices.Sort(names)
+		typed, err := c.byName(ctx, q, to.env.ID, names...)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			for _, user := range going {
+				var at []string
+				for _, where := range typed[name] {
+					service, key, _ := strings.Cut(where, ".")
+					if service != user.name || slices.Contains(at, key) {
+						continue
+					}
+					// The name it gets may be in its own address now.
+					if user.name == name && !slices.Contains(before[name], user.svc.Name+"."+key) && !slices.Contains(before[name], links.Shared+"."+key) {
+						continue
+					}
+					at = append(at, key)
+				}
+				if len(at) == 0 {
+					continue
+				}
+				slices.Sort(at)
+				out = append(out, apitypes.ServiceMoveBlock{Service: user.svc.Name, Message: fmt.Sprintf(
+					"%s has the address %s typed in (%s), which %s doesn't answer to in %s; use a reference first, like ${{%s.DOCK_PRIVATE_DOMAIN}}",
+					user.svc.Name, name, strings.Join(at, ", "), g.svc.Name, to, g.svc.Name)})
+			}
+		}
+	}
+	return out, nil
 }

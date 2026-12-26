@@ -818,6 +818,14 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	return rel, nil
 }
 
+// uploading reports whether source of a service is coming in.
+func (c *Core) uploading(serviceID int64) bool {
+	c.uploadsMu.Lock()
+	defer c.uploadsMu.Unlock()
+	_, busy := c.uploads[serviceID]
+	return busy
+}
+
 const (
 	maxConcurrentUploads = 4
 	maxOrgUploads        = 2
