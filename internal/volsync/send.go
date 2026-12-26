@@ -369,7 +369,13 @@ func (s *sender) content(op byte, rel string, onTarget bool, put func([]byte)) e
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	timed := s.mode != Live || timeNextWrite(f) == nil
+	timed := true
+	if s.mode == Live {
+		err := timeNextWrite(f)
+		if timed = err == nil; !timed && !errors.Is(err, errors.ErrUnsupported) {
+			return &os.PathError{Op: "write out", Path: path, Err: err}
+		}
+	}
 	s.w.byte(op)
 	s.w.string(rel)
 	h := sha256.New()

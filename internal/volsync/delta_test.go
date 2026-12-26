@@ -332,7 +332,7 @@ func TestLivePassSeesMappedWrites(t *testing.T) {
 				}
 			}
 			if b, err := os.ReadFile(filepath.Join(dst, "f")); err != nil || !bytes.Equal(b, m) {
-				t.Fatalf("the write after the live pass is lost: %q, %v", b[:5], err)
+				t.Fatalf("the write after the live pass is lost: %q, %v", b[:min(5, len(b))], err)
 			}
 		})
 	}
