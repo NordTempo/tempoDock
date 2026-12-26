@@ -649,7 +649,7 @@ func TestServiceContainers(t *testing.T) {
 	for _, tc := range []struct {
 		want node.Labels
 		n    int
-	}{{service, 3}, {release, 2}} {
+	}{{service, 4}, {release, 3}} {
 		listed := slices.DeleteFunc(slices.Clone(all), func(c node.Container) bool { return !c.Labels.Matches(tc.want) })
 		got, err := e.ServiceContainers(ctx, tc.want)
 		if err != nil || len(got) != tc.n || !reflect.DeepEqual(got, listed) {

@@ -452,19 +452,22 @@ func (r *resolver) value(scope, key string) (string, error) {
 	return out, nil
 }
 
-// calledLater is val, which a variable had at a time, with the references in
-// it pointing at what the services it names are called now.
-func calledLater(places []store.ServicePlace, svcs []store.Service, at time.Time, val string) string {
-	return links.Reference.ReplaceAllStringFunc(val, func(ref string) string {
+// calledLater is val, which a variable of an environment had at a time, with
+// the references in it pointing at what the services it names are called now.
+// gone reports that one of those left the environment.
+func calledLater(envID int64, places []store.ServicePlace, svcs []store.Service, at time.Time, val string) (now string, gone bool) {
+	now = links.Reference.ReplaceAllStringFunc(val, func(ref string) string {
 		name := links.Reference.FindStringSubmatch(ref)[1]
 		for _, p := range places {
-			if p.Name != name || at.Before(p.Since) || !at.Before(p.LeftAt) {
+			if p.EnvironmentID == nil || *p.EnvironmentID != envID || p.Name != name || at.Before(p.Since) || !at.Before(p.LeftAt) {
 				continue
 			}
 			if i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID }); i >= 0 {
 				return links.Repoint(ref, name, svcs[i].Name)
 			}
+			gone = true
 		}
 		return ref
 	})
+	return now, gone
 }

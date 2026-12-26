@@ -401,7 +401,7 @@ func (h dataHost) QueryHistory(ctx context.Context, a datapanel.Actor, d *svcDat
 	}
 	var rows []store.ListDataQueryHistoryRow
 	for _, t := range times {
-		params.EnvironmentID, params.Service, params.Since, params.Until = &t.envID, "/"+t.name, t.since, t.until
+		params.EnvironmentID, params.Service, params.Since, params.Until = &t.es.env.ID, "/"+t.name, t.since, t.until
 		got, err := h.c.store.ListDataQueryHistory(ctx, params)
 		if err != nil {
 			return nil, err

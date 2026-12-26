@@ -1,6 +1,7 @@
 package images
 
 import (
+	"context"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,10 +27,22 @@ func RepoOf(ref, host string) string {
 }
 
 // PullAllowed reports whether a project may pull repo from the platform
-// registry: only the images built for it.
-func PullAllowed(projectID int64, repo string) bool {
+// registry: only the images built for it, or for a service that moved to it.
+func (s *Service) PullAllowed(ctx context.Context, projectID int64, repo string) bool {
 	project, ok := TagProject(repo)
-	return ok && project == projectID
+	if !ok || project == projectID {
+		return ok
+	}
+	id, err := strconv.ParseInt(tagRef.FindStringSubmatch(repo)[2], 10, 64)
+	if err != nil {
+		return false
+	}
+	svc, err := s.d.Store.GetService(ctx, id)
+	if err != nil {
+		return false
+	}
+	env, err := s.d.Store.GetEnvironment(ctx, svc.EnvironmentID)
+	return err == nil && env.ProjectID == projectID
 }
 
 // Registry is the platform registry's host, or "" without one.
@@ -49,7 +62,7 @@ func (s *Service) InRegistry(ref string) (repo string, ok bool) {
 	return RepoOf(ref, s.d.Registry), true
 }
 
-var tagRef = regexp.MustCompile(`^(?i:(?:(?:index\.|registry-1\.)?docker\.io/)?)dock/p([0-9]+)_e[0-9]+_s[0-9]+(?:[:@].*)?$`)
+var tagRef = regexp.MustCompile(`^(?i:(?:(?:index\.|registry-1\.)?docker\.io/)?)dock/p([0-9]+)_e[0-9]+_s([0-9]+)(?:[:@].*)?$`)
 
 // TagProject is the project whose build ref names; ok is false for an image
 // Dock did not build.
@@ -70,15 +83,14 @@ func (s *Service) DockNamed(ref string) bool {
 	return inReg || tag
 }
 
-// Own reports whether ref is an image Dock built for the project, so a name
-// written into another project's release doesn't count.
-func (s *Service) Own(projectID int64, ref string) bool {
+// Own reports whether ref is an image Dock built for the project or for a
+// service that moved to it, so a name written into another project's release
+// doesn't count.
+func (s *Service) Own(ctx context.Context, projectID int64, ref string) bool {
 	if repo, ok := s.InRegistry(ref); ok {
-		p, ok := TagProject(repo)
-		return ok && p == projectID
+		ref = repo
 	}
-	p, ok := TagProject(ref)
-	return ok && p == projectID
+	return s.PullAllowed(ctx, projectID, ref)
 }
 
 func (s *Service) names(r store.Release) []string {

@@ -131,7 +131,7 @@ func (c *Core) BuildLog(ctx context.Context, a Actor, ref ServiceRef, number int
 	if err != nil {
 		return nil, err
 	}
-	red, err := c.logRedactor(a, ss.envScope, rel)
+	red, err := c.logRedactor(ctx, a, ss.envScope, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (c *Core) FollowBuildLog(ctx context.Context, a Actor, ref ServiceRef, numb
 	if err != nil {
 		return nil, err
 	}
-	red, err := c.logRedactor(a, ss.envScope, rel)
+	red, err := c.logRedactor(ctx, a, ss.envScope, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +402,7 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 	if err != nil {
 		return nil, err
 	}
-	red, err := c.logRedactor(a, ss.envScope, rel)
+	red, err := c.logRedactor(ctx, a, ss.envScope, rel)
 	if err != nil {
 		return nil, err
 	}

@@ -128,8 +128,10 @@ const (
 	// join-networks: a shared database's container in its projects'
 	// networks (JoinNetworksProtocol). 50 adds service-containers: one
 	// service's containers without inspecting the others
-	// (ServiceContainersProtocol).
-	Protocol = 50
+	// (ServiceContainersProtocol). 51 has what a service made in another
+	// project count as its own: its volume keeps the labels it was made
+	// with (ServiceMoveProtocol).
+	Protocol = 51
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1

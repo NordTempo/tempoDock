@@ -215,6 +215,7 @@ decided.
 | [2026-12-25-known-noise-is-not-an-error](2026-12-25-known-noise-is-not-an-error.md) | Known noise is not an error | accepted |
 | [2026-12-25-names-on-your-own-network](2026-12-25-names-on-your-own-network.md) | A name at a private address is for that network | accepted |
 | [2026-12-25-service-settings-in-lines](2026-12-25-service-settings-in-lines.md) | A service's Settings is a line per section | accepted |
+| [2026-12-25-services-move-between-projects](2026-12-25-services-move-between-projects.md) | Services move between projects | accepted |
 
 ## Template
 

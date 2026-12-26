@@ -1450,7 +1450,7 @@ func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time
 		return store.Service{}, err
 	}
 	for _, p := range places {
-		if p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
+		if p.EnvironmentID != nil && *p.EnvironmentID == envID && p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
 			return c.store.GetService(ctx, p.ServiceID)
 		}
 	}

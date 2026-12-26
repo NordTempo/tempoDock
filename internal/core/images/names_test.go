@@ -2,10 +2,12 @@ package images
 
 import (
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/egress"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 func TestImageRefValidation(t *testing.T) {
@@ -33,11 +35,12 @@ func TestImageRefValidation(t *testing.T) {
 
 // Pull tokens are only minted for the deploying project's repositories.
 func TestPullAllowed(t *testing.T) {
+	s := New(Deps{Store: emptyStore(t)})
 	for repo, ok := range map[string]bool{
 		"dock/p12_e3_s4": true, "dock/p12_e9_s7": true, // its own, a clone's source
 		"dock/p1_e3_s4": false, "dock/p123_e3_s4": false, "dock/p12": false, "other/p12_e3_s4": false,
 	} {
-		if PullAllowed(12, repo) != ok {
+		if s.PullAllowed(t.Context(), 12, repo) != ok {
 			t.Errorf("PullAllowed(%q) = %v", repo, !ok)
 		}
 	}
@@ -47,7 +50,7 @@ func TestPullAllowed(t *testing.T) {
 // holds, and for no other: a name written into another project's release
 // doesn't make the image that project's to remove or to read.
 func TestOwnImageIsItsProjects(t *testing.T) {
-	s := New(Deps{Registry: "registry.example.org"})
+	s := New(Deps{Registry: "registry.example.org", Store: emptyStore(t)})
 	for _, tc := range []struct {
 		project int64
 		ref     string
@@ -62,8 +65,17 @@ func TestOwnImageIsItsProjects(t *testing.T) {
 		{1, "registry.example.org/dock/p1_e1_s1@sha256:abc", true},
 		{2, "registry.example.org/dock/p1_e1_s1@sha256:abc", false},
 	} {
-		if got := s.Own(tc.project, tc.ref); got != tc.own {
+		if got := s.Own(t.Context(), tc.project, tc.ref); got != tc.own {
 			t.Errorf("Own(%d, %q) = %v, want %v", tc.project, tc.ref, got, tc.own)
 		}
 	}
+}
+
+func emptyStore(t *testing.T) *store.Store {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "dock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
 }

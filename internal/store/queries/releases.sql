@@ -71,6 +71,9 @@ SELECT * FROM releases WHERE status IN ('queued', 'building', 'starting', 'healt
 -- name: SetReleaseStatus :exec
 UPDATE releases SET status = ? WHERE id = +?;
 
+-- name: SetReleaseValuesElsewhere :exec
+UPDATE releases SET values_elsewhere = ? WHERE id = +?;
+
 -- name: SetReleaseImage :exec
 UPDATE releases SET image_ref = ?, image_id = ? WHERE id = +?;
 

@@ -128,6 +128,9 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if err != nil {
 		return apitypes.TraceList{}, err
 	}
+	if err := c.inPlace(ctx, ss.envScope, ss.svc.ID); err != nil {
+		return apitypes.TraceList{}, err
+	}
 	masks, err := c.traceMasks(a, ss, rels, func(id int64) bool { return id == ss.svc.ID })
 	if err != nil {
 		return apitypes.TraceList{}, err
@@ -186,6 +189,15 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	for _, sp := range res.Spans {
 		svcIDs, relIDs = append(svcIDs, sp.Service), append(relIDs, sp.Release)
 	}
+	// Before where their services are, so a release that shows its values is
+	// from there.
+	rels, err := c.releasesByID(ctx, relIDs)
+	if err != nil {
+		return apitypes.Trace{}, err
+	}
+	if err := c.inPlace(ctx, ss.envScope, ss.svc.ID); err != nil {
+		return apitypes.Trace{}, err
+	}
 	names := map[int64]store.ListServiceNamesByIDsRow{}
 	rows, err := c.store.ListServiceNamesByIDs(ctx, uniq(svcIDs))
 	if err != nil {
@@ -193,10 +205,6 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	}
 	for _, r := range rows {
 		names[r.ID] = r
-	}
-	rels, err := c.releasesByID(ctx, relIDs)
-	if err != nil {
-		return apitypes.Trace{}, err
 	}
 	masks, err := c.traceMasks(a, ss, rels, func(id int64) bool {
 		n, ok := names[id]
@@ -211,12 +219,15 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	if err != nil {
 		return apitypes.Trace{}, err
 	}
+	reads := func(project, env int64) bool {
+		return a.seesEnv(project, env) && a.holdsAt(perms.LogsRead, project, env, kinds[env])
+	}
 	start, end := res.Spans[0].Start, res.Spans[0].Start
 	for _, sp := range res.Spans {
 		start, end = min(start, sp.Start), max(end, sp.Start+sp.Duration)
 	}
 	out := apitypes.Trace{Trace: id, Start: time.UnixMicro(start), DurationMS: ms(end - start), Spans: make([]apitypes.TraceSpan, 0, len(res.Spans)), Truncated: res.Truncated}
-	decode := maxTraceDecode
+	decode, then := maxTraceDecode, map[[2]int64]store.ListServiceNamesByIDsRow{}
 	for _, sp := range res.Spans {
 
 		if err := ctx.Err(); err != nil {
@@ -229,13 +240,25 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 		if sp.Parent != 0 {
 			ts.Parent = sp.Parent.String()
 		}
-		if !a.seesEnv(sp.Project, sp.Env) || !a.holdsAt(perms.LogsRead, sp.Project, sp.Env, kinds[sp.Env]) {
+		n := names[sp.Service]
+		seen := n.ID != 0 && reads(n.ProjectID, n.EnvironmentID)
+		if !seen && !reads(sp.Project, sp.Env) {
 			ts.Hidden = true
 			out.Spans = append(out.Spans, ts)
 			continue
 		}
+		if !seen && n.ID != 0 {
+			// It went to a project the reader doesn't see.
+			at, ok := then[[2]int64{sp.Service, sp.Env}]
+			if !ok {
+				if at, err = c.calledIn(ctx, sp.Service, sp.Env); err != nil {
+					return apitypes.Trace{}, err
+				}
+				then[[2]int64{sp.Service, sp.Env}] = at
+			}
+			n = at
+		}
 		red := masks.of(sp.Service, sp.Release)
-		n := names[sp.Service]
 		ts.Project, ts.Environment, ts.Service, ts.Release = n.Project, n.Environment, n.Name, rels[sp.Release].Number
 		ts.Name, ts.Method, ts.Route, ts.HTTPStatus = red.mask(sp.Name), sp.Method, red.mask(sp.Route), sp.HTTPStatus
 
@@ -249,6 +272,26 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 		out.Spans = append(out.Spans, ts)
 	}
 	return out, nil
+}
+
+// calledIn is what a service was called last in an environment it left.
+func (c *Core) calledIn(ctx context.Context, service, env int64) (store.ListServiceNamesByIDsRow, error) {
+	var out store.ListServiceNamesByIDsRow
+	es, err := c.envByID(ctx, env)
+	if store.IsNotFound(err) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	places, err := c.store.ListServicePlaces(ctx, service)
+	for _, p := range places {
+		if p.EnvironmentID != nil && *p.EnvironmentID == env {
+			out.Name = p.Name
+		}
+	}
+	out.Project, out.Environment = es.project.Name, es.env.Name
+	return out, err
 }
 
 const maxTraceReads = 4
@@ -341,7 +384,7 @@ func (c *Core) traceMasks(a Actor, ss svcScope, rels map[int64]store.Release, in
 	reveal := a.revealsIn(ss.envScope)
 	out := make(map[int64]traceMask, len(rels))
 	for id, rel := range rels {
-		if reveal && inEnv(rel.ServiceID) {
+		if reveal && inEnv(rel.ServiceID) && !rel.ValuesElsewhere {
 			out[id] = traceMask{}
 			continue
 		}
