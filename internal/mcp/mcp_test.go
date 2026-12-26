@@ -29,6 +29,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
 	"github.com/NordTempo/tempoDock/internal/secrets"
+	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/store/storetest"
 )
 
@@ -40,6 +41,7 @@ type fixture struct {
 	// handler is the daemon's root handler, which srv serves.
 	handler http.Handler
 	core    *core.Core
+	store   *store.Store
 	rt      *fake.Runtime
 	tokens  map[string]string
 }
@@ -76,7 +78,7 @@ func newFixture(t testing.TB) *fixture {
 		c.Close()
 		_ = st.Close()
 	})
-	f := &fixture{t: t, srv: srv, handler: h, core: c, rt: rt, tokens: map[string]string{}}
+	f := &fixture{t: t, srv: srv, handler: h, core: c, store: st, rt: rt, tokens: map[string]string{}}
 	for _, p := range []string{"shop", "blog"} {
 		if _, err := c.CreateProject(ctx, sys, apitypes.CreateProjectRequest{Name: p}); err != nil {
 			t.Fatal(err)
