@@ -229,7 +229,7 @@ jobs:
         run: tar -xzf "$(scripts/ci/fetch-release.sh golangci/golangci-lint v2.15.0 golangci-lint-2.15.0-linux-amd64.tar.gz 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea)" -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.15.0-linux-amd64/golangci-lint && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           install-mode: none
           working-directory: cmd/dock-analytics
