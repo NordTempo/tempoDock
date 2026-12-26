@@ -815,6 +815,8 @@ func (c *Core) expireRequests(ctx context.Context, t time.Time) error {
 const (
 	unlockedComment = "the environment was unlocked, so the call needs no approval now: call again"
 	renamedComment  = "the environment was renamed, and the call names it as it was: call again with the new name"
+
+	serviceRenamedComment = "a service of the environment was renamed, which the call may name as it was: call again with the new name"
 )
 
 func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {

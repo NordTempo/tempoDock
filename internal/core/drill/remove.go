@@ -29,6 +29,26 @@ func (s *Service) removeLeft(ctx context.Context, svc scope.Service, name string
 	return s.remove(ctx, scope.Service{Project: svc.Project, Env: svc.Env, Svc: left}, run.ID)
 }
 
+// restoredInto is the service the drill's restore made as name, and refuses
+// one that was renamed or moved since: someone keeps it.
+func (s *Service) restoredInto(ctx context.Context, svc scope.Service, restoreID int64, name string) (store.Service, error) {
+	run, err := s.d.Store.GetBackup(ctx, restoreID)
+	if err != nil {
+		return store.Service{}, fmt.Errorf("find the drill's restore: %w", err)
+	}
+	if run.RestoredTo == nil {
+		return store.Service{}, fmt.Errorf("restore %d made no service %s", restoreID, name)
+	}
+	left, err := s.d.Store.GetService(ctx, *run.RestoredTo)
+	if err != nil {
+		return store.Service{}, fmt.Errorf("find the drill's service %s: %w", name, err)
+	}
+	if left.Name != name || left.EnvironmentID != svc.Env.ID {
+		return store.Service{}, fmt.Errorf("the drill's service %s was renamed to %s while it ran, so it was neither checked nor removed; archive it if nobody needs it, then run the drill again", name, left.Name)
+	}
+	return left, nil
+}
+
 func (s *Service) remove(ctx context.Context, svc scope.Service, restoreID int64) error {
 	if err := s.d.Host.Remove(ctx, svc); err != nil {
 		return err

@@ -212,7 +212,15 @@ func (c *Core) dbConnection(ctx context.Context, ss svcScope) (dbConn, error) {
 		conn.owner, conn.database = ec.owner(cfg.Env)
 		return conn, nil
 	}
-	if err := parseDatabaseURL(raw, ss.svc.Name, ec, &conn); err != nil {
+	places, err := c.store.ListServicePlaces(ctx, ss.svc.ID)
+	if err != nil {
+		return dbConn{}, err
+	}
+	names := append([]string{ss.svc.Name}, cfg.Aliases...)
+	for _, p := range places {
+		names = append(names, p.Name)
+	}
+	if err := parseDatabaseURL(raw, names, ec, &conn); err != nil {
 		return dbConn{}, invalid("%s: %v; set database_url_variable to a variable with this database's %s:// URL", name, err, ec.schemes[0])
 	}
 	return conn, nil
@@ -247,15 +255,15 @@ func (c *Core) variableValue(ctx context.Context, ss svcScope, own map[string]st
 	return r.value(scope, key)
 }
 
-func parseDatabaseURL(raw, service string, ec engineConn, conn *dbConn) error {
+// parseDatabaseURL reads a database's own URL into conn. names are what the
+// service is and was called.
+func parseDatabaseURL(raw string, names []string, ec engineConn, conn *dbConn) error {
 	schemes := ec.schemes
 	u, err := url.Parse(raw)
 	if err != nil || !slices.Contains(schemes, u.Scheme) {
 		return fmt.Errorf("not a %s:// URL", schemes[0])
 	}
-	switch h := u.Hostname(); h {
-	case service, "localhost", "127.0.0.1", "::1", "":
-	default:
+	if h := u.Hostname(); !slices.Contains(names, h) && !slices.Contains([]string{"localhost", "127.0.0.1", "::1", ""}, h) {
 		return fmt.Errorf("host %s isn't this service; external databases aren't supported", h)
 	}
 	if (u.User == nil || u.User.Username() == "") && ec.defaultUser == "" {

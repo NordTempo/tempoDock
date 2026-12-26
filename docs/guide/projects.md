@@ -53,6 +53,44 @@ them, should you want them gone too. Only an archived project can be
 deleted, by an admin of the whole organization, with every server it is on
 online. It can't be undone.
 
+## Rename a service
+
+On the service's page, open `···` and choose **Rename…**, or run:
+
+```sh
+dock service rename db orders-db -p club -e production --dry-run
+dock service rename db orders-db -p club -e production
+```
+
+This needs an admin. The dialog and `--dry-run` say what it does first.
+
+A service's name is its address on the environment's network, so this one
+deploys: the service first, answering to both names, and then the services
+whose variables refer to it (`${{db.DATABASE_URL}}`), with the new address.
+A service with a volume, like a database, stops for a few seconds; others
+don't stop. If the service doesn't start, it keeps its name and runs on.
+Volumes, domains, settings, backups and history stay, and its activity
+includes what it did under its old name.
+
+- **An address typed by hand** (`DB_HOST=db`, or `db:5432` in a job or
+  a start command) is listed, not changed. The
+  service answers to its old name until no running service uses it, and only
+  then can a new service take that name.
+- **A Compose or project file** with the old name makes a new service of that
+  name the next time it is applied. Rename it there too.
+- **Other environments** keep theirs. Promoting a release matches services by
+  name, so rename them the same way.
+- **Rolling back** to a release from before a rename runs its image with
+  today's name, variables and settings. So does one that uses an address
+  nothing answers to any more.
+- **While something deploys** in the environment, a rename is refused; try
+  again when it ends.
+- **Old page addresses** lead to the new ones. Commands and the API say what
+  the service is called now.
+
+An archived service can be renamed too, which frees its name. A preview's
+services are named after those it copies, and can't be.
+
 ## Rename a project
 
 On the project overview, choose **Rename project**, or run:

@@ -382,9 +382,10 @@ func (h dataHost) Audit(ctx context.Context, pa datapanel.Actor, d *svcData, e d
 	}})
 }
 
-// QueryHistory reads the actor's data.query events on the service.
+// QueryHistory reads the actor's data.query events on the service, also
+// under the names it had before.
 func (h dataHost) QueryHistory(ctx context.Context, a datapanel.Actor, d *svcData, before int64, limit int) ([]apitypes.DataHistoryEntry, error) {
-	params := store.ListDataQueryHistoryParams{EnvironmentID: &d.ss.env.ID, Service: "/" + d.ss.svc.Name, BeforeID: before, MaxRows: int64(limit)}
+	params := store.ListDataQueryHistoryParams{BeforeID: before, MaxRows: int64(limit)}
 	if params.BeforeID <= 0 {
 		params.BeforeID = math.MaxInt64
 	}
@@ -394,9 +395,21 @@ func (h dataHost) QueryHistory(ctx context.Context, a datapanel.Actor, d *svcDat
 	if a.TokenID != 0 {
 		params.TokenID = &a.TokenID
 	}
-	rows, err := h.c.store.ListDataQueryHistory(ctx, params)
+	times, err := h.c.calledTimes(ctx, d.ss.envScope, d.ss.svc.Name)
 	if err != nil {
 		return nil, err
+	}
+	var rows []store.ListDataQueryHistoryRow
+	for _, t := range times {
+		params.EnvironmentID, params.Service, params.Since, params.Until = &t.envID, "/"+t.name, t.since, t.until
+		got, err := h.c.store.ListDataQueryHistory(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		if rows = append(rows, got...); len(rows) >= limit {
+			rows = rows[:limit]
+			break
+		}
 	}
 	out := make([]apitypes.DataHistoryEntry, len(rows))
 	for i, r := range rows {

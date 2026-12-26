@@ -62,6 +62,9 @@ type Host interface {
 	// Open says how a shared database's server is reached. Its error is
 	// datapanel.ErrNotRunning when it isn't running.
 	Open(ctx context.Context, svc scope.Service) (Server, error)
+	// NameFree refuses a name that a service of the environment answers to,
+	// though it is called something else.
+	NameFree(ctx context.Context, q *store.Queries, env scope.Env, name string) error
 }
 
 // Deps is what New needs.
@@ -565,6 +568,9 @@ func (s *Service) Add(ctx context.Context, q *store.Queries, svc scope.Service, 
 			return c, "", err
 		}
 	} else if err := nameFree(ctx, q, name, svc.Svc.ID, to); err != nil {
+		return c, "", err
+	}
+	if err := s.Host.NameFree(ctx, q, to, name); err != nil {
 		return c, "", err
 	}
 	if host == "" {

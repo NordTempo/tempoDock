@@ -53,7 +53,7 @@ func TestProjectRenameMigration(t *testing.T) {
 	checkPlans(t, s, []planCase{
 		{"RenameProject", renameProject, []any{"next", 1}},
 		{"RenameProjectAlerts", renameProjectAlerts, []any{"next", "shop", 1}},
-		{"ListAuditEventsByTarget", listAuditEventsByTarget, []any{1, 1, "/web", nil, nil, math.MaxInt64, 50}},
-		{"ListAuditEventsByTarget/action", listAuditEventsByTarget, []any{1, 1, "/web", "service.", "service/", math.MaxInt64, 50}},
+		{"ListAuditEventsByTarget", listAuditEventsByTarget, []any{1, 1, "/web", nil, nil, math.MaxInt64, nil, nil, 50}},
+		{"ListAuditEventsByTarget/action", listAuditEventsByTarget, []any{1, 1, "/web", "service.", "service/", math.MaxInt64, nil, nil, 50}},
 	})
 }

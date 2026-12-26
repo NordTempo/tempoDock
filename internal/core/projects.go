@@ -133,6 +133,9 @@ func (c *Core) serviceFor(ctx context.Context, a Actor, ref ServiceRef, need api
 		return svcScope{}, err
 	}
 	ss, err := c.loadService(ctx, a.OrgID, ref)
+	if CodeOf(err) == apitypes.CodeNotFound {
+		return ss, c.whereItWent(ctx, a, ref, err)
+	}
 	if err != nil {
 		return ss, err
 	}
@@ -141,6 +144,30 @@ func (c *Core) serviceFor(ctx context.Context, a Actor, ref ServiceRef, need api
 		le.Service = ss.svc.Name
 	}
 	return ss, err
+}
+
+// whereItWent is notFound, or the name that ref's service has now when the
+// actor may read its environment.
+func (c *Core) whereItWent(ctx context.Context, a Actor, ref ServiceRef, notFoundErr error) error {
+	es, err := c.loadEnv(ctx, a.OrgID, ref.Env())
+	if err != nil || a.checkEnv(apitypes.ScopeRead, "reading a service", es.project, es.env) != nil {
+		return notFoundErr
+	}
+	places, err := c.store.ListEnvironmentPlaces(ctx, &es.env.ID)
+	if err != nil {
+		return err
+	}
+	for _, p := range slices.Backward(places) {
+		if p.Name != ref.Service {
+			continue
+		}
+		s, err := c.store.GetService(ctx, p.ServiceID)
+		if err != nil {
+			return err
+		}
+		return notFound("service %q of %s is called %q now", ref.Service, es, s.Name)
+	}
+	return notFoundErr
 }
 
 // ListProjects returns the projects the actor can see; archived ones only

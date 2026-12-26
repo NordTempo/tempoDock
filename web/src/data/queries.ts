@@ -655,6 +655,13 @@ export function findService(overview: ProjectOverview, ref: ServiceRef) {
     ?.services.find((s) => s.service.name === ref.service);
 }
 
+/** What a service that isn't called `ref.service` any more is called now. */
+export const renamedTo = (overview: ProjectOverview, ref: ServiceRef) =>
+  overview.environments
+    .find((e) => e.environment.name === ref.environment)
+    ?.services.find((s) => s.previous_names?.includes(ref.service))?.service
+    .name;
+
 export const useReleases = (ref: ServiceRef, limit?: number) =>
   useSuspenseQuery(queries.releases(ref, limit)).data;
 /**

@@ -211,7 +211,9 @@ A linked directory resolves its project by stable ID before a targeted command.
 After a project rename it follows the same project, even if someone reuses the
 old name. Explicit `-p` flags still address names. If the identity is missing or
 inaccessible, run `dock link -p <project>` rather than falling back to the old
-name. Update older CLI clients before renaming projects they use.
+name. Update older CLI clients before renaming projects they use. The linked
+service is found by ID too, in the linked environment. When it isn't there any
+more, commands that need a service say so instead of using another one.
 
 ## Commands
 

@@ -50,6 +50,20 @@ func registerServices(s *Server, a huma.API) {
 		return reply(s.core.UpdateService(ctx, actor, in.ref(), in.Body))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "rename-service", Method: http.MethodPost, Path: servicePathT + "/rename",
+		Summary: "Rename a service", Description: "Changes its name, and with it its address on the environment's network; its ID, volumes, domains, settings and history stay. " +
+			"A running service is deployed first with both names, so nothing is renamed if that fails, and the call waits for it; one with a volume stops for as long as a deploy of it takes. " +
+			"Then every `${{service.KEY}}` reference to it follows, and the running services whose variables change are deployed again. " +
+			"`by_hand` lists variables with the old address typed in, which stay: the service answers to its old name while a running service uses it. " +
+			"`dry_run` only reports what would happen; with the current name, for any new one. Refused for a preview's services, and while the service is deploying, being restored or moving. Scope: admin.",
+		Tags: tags,
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		ServicePath
+		Body apitypes.RenameServiceRequest
+	}) (*out[apitypes.RenameServiceResult], error) {
+		return reply(s.core.RenameService(ctx, actor, in.ref(), in.Body))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "archive-service", Method: http.MethodPost, Path: servicePathT + "/archive",
 		Summary: "Archive a service", Description: "Removes its routes, then stops its container in the background. Volumes and history are kept. Scope: admin.",
 		Tags: tags,

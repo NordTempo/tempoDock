@@ -290,8 +290,11 @@ func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.R
 	if err != nil {
 		return ""
 	}
-	ref := ServiceRef{ss.project.Name, ss.env.Name, ss.svc.Name}
-	got, err := c.GitDeploy(ctx, System.InOrg(ss.project.OrgID), ref, apitypes.GitDeployRequest{Ref: active.CommitSha})
+	now, err := c.scopeOf(ctx, ss.svc.ID)
+	if err != nil {
+		return ""
+	}
+	got, err := c.GitDeploy(ctx, System.InOrg(ss.project.OrgID), refOf(now.public()), apitypes.GitDeployRequest{Ref: active.CommitSha})
 	if err != nil {
 		c.log.Warn("recovery: queue a rebuild", "service", ss.String(), "err", err)
 		return ""

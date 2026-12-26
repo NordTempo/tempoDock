@@ -7934,6 +7934,29 @@
     "dock service previews off -s web"
    ]
   },
+  "service rename": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock service rename db orders-db -p club -e production --dry-run",
+    "dock service rename db orders-db -p club -e production"
+   ]
+  },
   "service show": {
    "args": [
     0,

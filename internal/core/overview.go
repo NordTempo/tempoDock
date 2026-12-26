@@ -100,9 +100,24 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		return out, err
 	}
 
+	places, err := c.store.ListProjectPlaces(ctx, p.ID)
+	if err != nil {
+		return out, err
+	}
+
 	svcsByEnv := map[int64][]store.Service{}
 	for _, s := range svcs {
 		svcsByEnv[s.EnvironmentID] = append(svcsByEnv[s.EnvironmentID], s)
+	}
+	previous := map[int64][]string{}
+	for _, pl := range places {
+		if pl.EnvironmentID == nil {
+			continue
+		}
+		taken := slices.ContainsFunc(svcsByEnv[*pl.EnvironmentID], func(s store.Service) bool { return s.Name == pl.Name })
+		if !taken && !slices.Contains(previous[pl.ServiceID], pl.Name) {
+			previous[pl.ServiceID] = append(previous[pl.ServiceID], pl.Name)
+		}
 	}
 	releases := releaseHeadsByService(heads)
 	stateful := map[int64]bool{}
@@ -164,7 +179,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			ss := svcScope{es, s}
 			rh := releases[s.ID]
 			var active *int64
-			so := apitypes.ServiceOverview{Domains: make([]apitypes.Domain, 0, len(domainsBySvc[s.ID]))}
+			so := apitypes.ServiceOverview{PreviousNames: previous[s.ID], Domains: make([]apitypes.Domain, 0, len(domainsBySvc[s.ID]))}
 			// Each with its service's newest diagnosis, when it is that
 			// release's (ADR 0071).
 			withDiag := func(r *store.Release) *apitypes.ReleaseSummary {

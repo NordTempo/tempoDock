@@ -532,8 +532,10 @@ WHERE audit_events.action = 'data.query'
   AND audit_events.user_id IS +CAST(?3 AS INTEGER)
   AND audit_events.token_id IS +CAST(?4 AS INTEGER)
   AND audit_events.id < ?5
+  AND (audit_events.created_at >= ?6 OR ?6 IS NULL)
+  AND (audit_events.created_at < ?7 OR ?7 IS NULL)
 ORDER BY audit_events.id DESC
-LIMIT +?6
+LIMIT +?8
 `
 
 type ListDataQueryHistoryParams struct {
@@ -542,6 +544,8 @@ type ListDataQueryHistoryParams struct {
 	UserID        *int64
 	TokenID       *int64
 	BeforeID      int64
+	Since         *time.Time
+	Until         *time.Time
 	MaxRows       int64
 }
 
@@ -556,7 +560,8 @@ type ListDataQueryHistoryRow struct {
 // token_id for a token, the other NULL. Pages back with before_id (pass
 // math.MaxInt64 for the newest). service is "/name": with the stable
 // environment ID it keeps this history available after a project or
-// environment rename, isolated from other orgs.
+// environment rename, isolated from other orgs. since and until bound it to
+// while the database had that name.
 func (q *Queries) ListDataQueryHistory(ctx context.Context, arg ListDataQueryHistoryParams) ([]ListDataQueryHistoryRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDataQueryHistory,
 		arg.EnvironmentID,
@@ -564,6 +569,8 @@ func (q *Queries) ListDataQueryHistory(ctx context.Context, arg ListDataQueryHis
 		arg.UserID,
 		arg.TokenID,
 		arg.BeforeID,
+		arg.Since,
+		arg.Until,
 		arg.MaxRows,
 	)
 	if err != nil {

@@ -9,7 +9,8 @@ import (
 )
 
 // listServiceAudit returns one service's audit events: those targeting
-// project/environment/service. The service doesn't have to exist anymore.
+// project/environment/service, also under the names it had before. The
+// service doesn't have to exist anymore.
 func (c *Core) listServiceAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitypes.AuditEvent, error) {
 	if f.Project == "" || f.Environment == "" {
 		return nil, invalid("filtering the audit log by service needs its project and environment")
@@ -18,21 +19,32 @@ func (c *Core) listServiceAudit(ctx context.Context, a Actor, f AuditFilter) ([]
 	if err != nil {
 		return nil, err
 	}
-	params := store.ListAuditEventsByTargetParams{
-		ProjectID: &es.project.ID, EnvironmentID: &es.env.ID, Service: "/" + f.Service, MaxRows: int64(f.Limit),
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
 	}
-	if params.MaxRows <= 0 || params.MaxRows > 500 {
-		params.MaxRows = 100
-	}
+	params := store.ListAuditEventsByTargetParams{MaxRows: int64(limit)}
 	if f.Action != "" {
 		params.ActionFrom, params.ActionTo = prefixRange(f.Action)
 	}
 	if f.Before > 0 {
 		params.BeforeID = &f.Before
 	}
-	rows, err := c.store.ListAuditEventsByTarget(ctx, params)
+	times, err := c.calledTimes(ctx, es, f.Service)
 	if err != nil {
 		return nil, err
+	}
+	var rows []store.AuditEvent
+	for _, t := range times {
+		params.ProjectID, params.EnvironmentID, params.Service, params.Since, params.Until = &t.projectID, &t.envID, "/"+t.name, t.since, t.until
+		got, err := c.store.ListAuditEventsByTarget(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		if rows = append(rows, got...); len(rows) >= limit {
+			rows = rows[:limit]
+			break
+		}
 	}
 	out := make([]apitypes.AuditEvent, 0, len(rows))
 	for _, r := range rows {

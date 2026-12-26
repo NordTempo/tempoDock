@@ -1,9 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -15,6 +17,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/dbtemplates"
 	"github.com/NordTempo/tempoDock/internal/core/images"
+	"github.com/NordTempo/tempoDock/internal/core/links"
 	"github.com/NordTempo/tempoDock/internal/core/relconfig"
 	"github.com/NordTempo/tempoDock/internal/core/shareddb"
 	"github.com/NordTempo/tempoDock/internal/egress"
@@ -153,11 +156,8 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 	if err := notArchived(es.project); err != nil {
 		return apitypes.Service{}, err
 	}
-	if err := validName("service", req.Name); err != nil {
+	if err := validServiceName(req.Name); err != nil {
 		return apitypes.Service{}, err
-	}
-	if req.Name == sharedScope || req.Name == orgScope {
-		return apitypes.Service{}, invalid("%q is reserved for variable references (${{%s.KEY}})", req.Name, req.Name)
 	}
 	if err := notShared(es.project, "add a service to"); err != nil {
 		return apitypes.Service{}, err
@@ -215,7 +215,7 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 	if err := validateSettings(set, c.images.Registry(), &c.pulls); err != nil {
 		return apitypes.Service{}, err
 	}
-	s, err := createService(ctx, c.store.Queries, store.CreateServiceParams{
+	s, err := c.createService(ctx, c.store.Queries, store.CreateServiceParams{
 		EnvironmentID: es.env.ID, Name: req.Name, Image: set.Image, Port: int64(set.Port),
 		HealthCheckPath: set.HealthCheckPath, HealthCheckTimeoutSeconds: int64(set.HealthCheckTimeoutSeconds),
 		StartCommand: set.StartCommand, DockerfilePath: set.DockerfilePath, BuildCommand: set.BuildCommand,
@@ -603,4 +603,797 @@ func (c *Core) limitsOf(memoryMB int64, cpus float64) apitypes.EffectiveLimits {
 		l.EffectiveCPUs, l.CPUsFromDefault = c.cfg.Defaults.CPUs, true
 	}
 	return l
+}
+
+// RenameService changes a service's name in its environment: its address on
+// the environment's network, its page and what references and commands call
+// it. Its ID, volumes, domains, history and settings stay.
+//
+// A running service first gets a release that answers to both names, so
+// nothing is renamed when that fails, and a service with a volume stops for
+// as long as a deploy of it takes. Then the name, the references to it and
+// its open alerts change at once, and the services whose variables changed
+// get config releases. Addresses typed by hand are listed, not changed: the
+// service answers to its old name while a running service uses it
+// (stillCalled). With DryRun nothing changes.
+//
+// It takes an admin, and refuses a preview's services and a service that is
+// deploying, being restored or moving. Access requests waiting for the
+// environment end: their calls may name the service as it was.
+func (c *Core) RenameService(ctx context.Context, a Actor, ref ServiceRef, req apitypes.RenameServiceRequest) (apitypes.RenameServiceResult, error) {
+	out := apitypes.RenameServiceResult{From: ref.Service, To: req.Name, Redeploys: []string{}, ByHand: []string{}, AlsoIn: []string{}, Releases: []apitypes.ServiceRelease{}}
+	a.dryRun = req.DryRun
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeAdmin, "renaming a service")
+	if err != nil {
+		return out, err
+	}
+	switch err := validServiceName(req.Name); {
+	case err != nil:
+		return out, err
+	case req.ID != 0 && req.ID != ss.svc.ID:
+		return out, conflict("service %s is another service now; refresh it before renaming", ss)
+	case req.Name == ss.svc.Name && !req.DryRun:
+		return out, invalid("service %s is already called that; give it a new name", ss)
+	case ss.env.Preview:
+		return out, invalid("%s is a preview environment, whose services are named after those it copies; rename the service there", ss.envScope)
+	case ss.svc.Staged == "create":
+		return out, invalid("service %s is staged, not created yet; apply the environment's changes (`dock apply`) first", ss)
+	}
+	if err := errors.Join(notArchived(ss.project), notShared(ss.project, "rename a service of")); err != nil {
+		return out, err
+	}
+
+	to := req.Name
+	if to == ss.svc.Name {
+		to = "dry-run-" + randomHex(8)
+	}
+	plan, err := c.planRename(ctx, ss, to)
+	if err != nil {
+		return out, err
+	}
+	out.Stops, out.ByHand = plan.stops, plan.byHand
+	for _, s := range plan.changed {
+		out.Redeploys = append(out.Redeploys, s.Name)
+	}
+	if out.AlsoIn, err = c.namesakes(ctx, a, ss); err != nil {
+		return out, err
+	}
+	if src, err := c.store.GetComposeSource(ctx, ss.env.ID); err == nil {
+		out.ComposeFile = src.Repo + "/" + src.Path
+	} else if !store.IsNotFound(err) {
+		return out, err
+	}
+	if req.DryRun {
+		return out, nil
+	}
+
+	if _, going := c.renaming.LoadOrStore(ss.env.ID, struct{}{}); going {
+		return out, busy("a service of %s is being renamed; try again once that finishes", ss.envScope)
+	}
+	defer c.renaming.Delete(ss.env.ID)
+	// A closed browser tab doesn't end it halfway.
+	ctx = context.WithoutCancel(ctx)
+	if plan.config != nil || len(plan.changed) > 0 {
+		if err := c.canDeploy(ss.env); err != nil {
+			return out, err
+		}
+		if ss.envScope, err = c.awake(ctx, ss.envScope, a.Name); err != nil {
+			return out, err
+		}
+		// Waking takes a while, in which its settings can change.
+		if plan, err = c.planRename(ctx, ss, req.Name); err != nil {
+			return out, err
+		}
+	}
+	var both store.Release
+	if plan.config != nil {
+		if both, err = c.answerToBoth(ctx, a, ss, req.Name, plan.config); err != nil {
+			return out, err
+		}
+		out.Releases = append(out.Releases, apitypes.ServiceRelease{Service: req.Name, Number: both.Number})
+	}
+
+	from := ss.String()
+	rels, err := c.renameNow(ctx, a, &ss, req.Name, both)
+	for tries := 0; CodeOf(err) == apitypes.CodeDeployInProgress && tries < 5; tries++ {
+		if err := c.awaitDeploys(ctx, ss.env.ID); err != nil {
+			return out, err
+		}
+		rels, err = c.renameNow(ctx, a, &ss, req.Name, both)
+	}
+	if err != nil {
+		c.answerToOne(ctx, a, ss, both)
+		return out, err
+	}
+	c.audit(ctx, a, "service.rename", &ss.project, &ss.env, ss.String(), fmt.Sprintf("renamed service %s to %s", from, ss.svc.Name))
+	for _, r := range rels {
+		c.launch(ctx, a, r.ss, r.rel, r.spec)
+		c.releaseEvent(ctx, r.ss, r.rel, fmt.Sprintf("Deploying with the new address of %s, which was called %s", ss.svc.Name, ref.Service))
+		out.Releases = append(out.Releases, apitypes.ServiceRelease{Service: r.ss.svc.Name, Number: r.rel.Number})
+	}
+	status := c.getStatus(ss.svc.ID)
+	c.publish(ss, apitypes.Event{Type: apitypes.EventServiceStatus, ServiceStatus: &status})
+	return out, nil
+}
+
+func dataBusy(ss svcScope) error {
+	return conflict("a backup, snapshot or restore of %s is running, or the backups are moving; rename it once that finishes", ss)
+}
+
+// planRename is what renaming ss does. It changes nothing.
+func (c *Core) planRename(ctx context.Context, ss svcScope, to string) (serviceRename, error) {
+	var plan serviceRename
+	if c.claims.Busy(ss.svc.ID) {
+		return plan, dataBusy(ss)
+	}
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		var err error
+		if plan, err = c.renameTx(ctx, q, ss, to); err != nil {
+			return err
+		}
+		return errDryRun
+	})
+	if !errors.Is(err, errDryRun) {
+		return plan, err
+	}
+	return plan, nil
+}
+
+// awaitDeploys waits until the deploys that run in an environment end.
+func (c *Core) awaitDeploys(ctx context.Context, envID int64) error {
+	svcs, err := c.store.ListServices(ctx, envID)
+	if err != nil {
+		return err
+	}
+	for _, s := range svcs {
+		r, err := c.store.GetInFlightRelease(ctx, s.ID)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if run := c.deploys.get(r.ID); run != nil {
+			<-run.done
+		}
+	}
+	return nil
+}
+
+func validServiceName(name string) error {
+	if name == sharedScope || name == orgScope {
+		return invalid("%q is reserved for variable references (${{%s.KEY}})", name, name)
+	}
+	return validName("service", name)
+}
+
+// answerToBoth deploys ss with config, which answers to its name and to the
+// one it gets, and waits until that runs.
+func (c *Core) answerToBoth(ctx context.Context, a Actor, ss svcScope, to string, config *relconfig.Config) (store.Release, error) {
+	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig, config: config})
+	if err != nil {
+		return rel, err
+	}
+	c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Answering to %s and %s, before %s is renamed", ss.svc.Name, to, ss.svc.Name))
+	if run := c.deploys.get(rel.ID); run != nil {
+		<-run.done
+	}
+	if rel, err = c.store.GetRelease(ctx, rel.ID); err != nil {
+		return rel, err
+	}
+	if rel.Status != string(apitypes.ReleaseActive) {
+		return rel, conflict("%s keeps its name: release %d, which answers to both names, didn't start: %s", ss, rel.Number, cmp.Or(rel.Error, rel.Status))
+	}
+	return rel, nil
+}
+
+// answerToOne deploys ss, which keeps its name after all, as it was before
+// both, the release that answers to two. It does nothing when both isn't
+// what runs, or a preview is reading its data: that works with both too.
+func (c *Core) answerToOne(ctx context.Context, a Actor, ss svcScope, both store.Release) {
+	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
+	if both.ID == 0 || err == nil && active.ID != both.ID {
+		return
+	}
+	copying, cerr := c.store.ListCopyingPreviewData(ctx)
+	if slices.ContainsFunc(copying, func(d store.ListCopyingPreviewDataRow) bool { return d.FromServiceID == ss.svc.ID }) {
+		return
+	}
+	if err = cmp.Or(err, cerr); err == nil {
+		_, err = c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig})
+	}
+	if err != nil {
+		c.log.Warn("deploy a service that wasn't renamed", "service", ss.String(), "err", err)
+	}
+}
+
+// renameNow renames ss for good and queues the releases of the services that
+// changes. both is the release that answers to both names, zero when ss
+// needs none: when another went live meanwhile, nothing is renamed. ss has
+// the new name after it.
+func (c *Core) renameNow(ctx context.Context, a Actor, ss *svcScope, to string, both store.Release) ([]queuedRelease, error) {
+	c.renameMu.Lock()
+	defer c.renameMu.Unlock()
+	if !c.claims.Claim(ss.svc.ID) {
+		return nil, dataBusy(*ss)
+	}
+	defer c.claims.Release(ss.svc.ID)
+	unlock := c.alerting.Exclusive()
+	var rels []queuedRelease
+	var renamed []store.Alert
+	var ended []store.AccessRequest
+	next := *ss
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		rels, renamed = nil, nil
+		plan, err := c.renameTx(ctx, q, *ss, to)
+		if err != nil {
+			return err
+		}
+		if plan.config != nil {
+			return conflict("%s was deployed or changed while it was renamed, and keeps its name; rename it again", ss)
+		}
+		if err := leavePlace(ctx, q, *ss, both.Number); err != nil {
+			return err
+		}
+		if next.svc, err = q.GetService(ctx, ss.svc.ID); err != nil {
+			return err
+		}
+		live := c.liveVars(q, next.envScope)
+		for _, s := range plan.changed {
+			spec := releaseSpec{source: apitypes.SourceConfig}
+			dss, rel, err := c.createRelease(ctx, q, a, svcScope{ss.envScope, s}, spec, live)
+			if err != nil {
+				return fmt.Errorf("release %s: %w", dss, err)
+			}
+			rels = append(rels, queuedRelease{dss, rel, spec})
+		}
+		rows, err := q.RenameServiceAlerts(ctx, store.RenameServiceAlertsParams{Name: to, OldName: ss.svc.Name, ServiceID: &ss.svc.ID})
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.ResolvedAt == nil {
+				renamed = append(renamed, r)
+			}
+		}
+		ended, err = q.EndEnvironmentAccessRequests(ctx, store.EndEnvironmentAccessRequestsParams{
+			Now: new(now()), Comment: serviceRenamedComment, EnvironmentID: ss.env.ID,
+		})
+		return err
+	})
+	if err == nil {
+		c.alerting.Put(renamed...)
+	}
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	*ss = next
+	c.endedRequests(ctx, ended)
+	for _, row := range renamed {
+		c.publishAlert(row)
+	}
+	return rels, nil
+}
+
+// serviceRename is what a rename does to an environment.
+type serviceRename struct {
+	// config is the release the service runs with first, which answers to
+	// both names; nil while it doesn't run.
+	config *relconfig.Config
+	stops  bool
+	// changed are the running services whose variables have the new name.
+	changed []store.Service
+	// byHand are the variables, as service.KEY, and commands, as
+	// service.start_command, that name the old address themselves.
+	byHand []string
+}
+
+// renameTx renames ss in q's transaction, with every reference to it. While
+// anything in the environment deploys it is refused: a deploy that fails
+// puts the variables back that it had.
+func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to string) (serviceRename, error) {
+	var out serviceRename
+	from := ss.svc.Name
+	if svc, err := q.GetService(ctx, ss.svc.ID); store.IsNotFound(err) || err == nil && svc.Name != from {
+		return out, conflict("service %s was renamed or deleted; refresh it and try again", ss)
+	} else if err != nil {
+		return out, err
+	}
+	if err := errors.Join(notMovingIn(ctx, q, ss.envScope, "rename the service"), notMovingData(ctx, q, ss.envScope), c.volumes.RestoreWriting(ss.public(), "rename")); err != nil {
+		return out, err
+	}
+	all, err := q.ListServices(ctx, ss.env.ID)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range all {
+		if r, err := q.GetInFlightRelease(ctx, s.ID); err == nil {
+			return out, deployInProgress(svcScope{ss.envScope, s}, r)
+		} else if !store.IsNotFound(err) {
+			return out, err
+		}
+	}
+	copying, err := q.ListCopyingPreviewData(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, d := range copying {
+		if i := slices.IndexFunc(all, func(s store.Service) bool { return s.ID == d.FromServiceID }); i >= 0 {
+			return out, conflict("a preview is being made with the data of %s; rename %s once that is done", all[i].Name, ss)
+		}
+	}
+	conns, err := q.ListEnvironmentConnections(ctx, ss.env.ID)
+	if err != nil {
+		return out, err
+	}
+	if err := errors.Join(notAConnection(conns, to), c.notAnswered(ctx, q, ss.env.ID, ss.svc.ID, to)); err != nil {
+		return out, err
+	}
+	live := c.liveVars(q, ss.envScope)
+	before, _, err := live.services(ctx)
+	if err != nil {
+		return out, err
+	}
+
+	err = q.RenameService(ctx, store.RenameServiceParams{Name: to, ID: ss.svc.ID})
+	if store.IsUnique(err) {
+		return out, conflict("service %q already exists in %s; an archived service keeps its name until it is renamed", to, ss.envScope)
+	}
+	if err != nil {
+		return out, err
+	}
+	if err := c.rewriteVariables(ctx, q, ss.envScope, func(v store.Variable, val string) string {
+		if v.ServiceID != nil && *v.ServiceID == ss.svc.ID {
+			val = ownAddress(ss.svc, v.Key, val, from, to)
+		}
+		return links.Repoint(val, from, to)
+	}); err != nil {
+		return out, err
+	}
+	for _, s := range all {
+		scope, key, _ := strings.Cut(s.DatabaseUrlVariable, ".")
+		if scope != from || key == "" {
+			continue
+		}
+		if _, err := q.SetServiceDatabaseSettings(ctx, store.SetServiceDatabaseSettingsParams{Database: s.Database, DatabaseUrlVariable: to + "." + key, ID: s.ID}); err != nil {
+			return out, err
+		}
+	}
+	typed, err := c.byName(ctx, q, ss.env.ID, from)
+	if err != nil {
+		return out, err
+	}
+	out.byHand = typed[from]
+
+	live.changed()
+	after, broken, err := live.services(ctx)
+	if err != nil {
+		return out, err
+	}
+	svcs, err := q.ListServices(ctx, ss.env.ID)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil || s.StoppedAt != nil {
+			continue
+		}
+		active, err := q.GetActiveRelease(ctx, s.ID)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+		if s.ID != ss.svc.ID {
+			if broken[s.ID] == nil && !maps.Equal(before[s.ID], after[s.ID]) {
+				if err := c.volumes.RestoreWriting(svcScope{ss.envScope, s}.public(), "deploy"); err != nil {
+					return out, err
+				}
+				out.changed = append(out.changed, s)
+			}
+			continue
+		}
+		was, err := c.openConfig(active)
+		if err != nil {
+			return out, err
+		}
+		cfg, err := c.resolveConfig(ctx, q, svcScope{ss.envScope, s}, was.Repo, live)
+		if err != nil {
+			return out, err
+		}
+		cfg.Published = cfg.Published || was.Published
+		earlier := slices.DeleteFunc(cfg.Aliases, func(name string) bool { return name == to || name == from })
+		cfg.Aliases = append([]string{to, from}, earlier...)
+		if same, err := sameConfig(was, cfg); err != nil {
+			return out, err
+		} else if !same {
+			out.config, out.stops = &cfg, len(cfg.Mounts) > 0
+		}
+	}
+	return out, nil
+}
+
+// sameConfig reports whether a service runs the same with a and with b.
+func sameConfig(a, b relconfig.Config) (bool, error) {
+	x, err := json.Marshal(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := json.Marshal(b)
+	return bytes.Equal(x, y), err
+}
+
+// ownAddress is val, a variable of svc's own, with the address its template
+// put there changed from one name to another.
+func ownAddress(svc store.Service, key, val, from, to string) string {
+	tmpl, ok := dbtemplates.Of(svc)
+	if !ok {
+		return val
+	}
+	was := tmpl.Vars(from, "")[key]
+	for _, before := range []string{"@", "//"} {
+		if strings.Contains(was, before+from+":") {
+			return strings.Replace(val, before+from+":", before+to+":", 1)
+		}
+	}
+	return val
+}
+
+// leavePlace records that ss has another name from now on. next is its first
+// release that was made for that name, 0 for the next one it gets.
+func leavePlace(ctx context.Context, q *store.Queries, ss svcScope, next int64) error {
+	if next == 0 {
+		var err error
+		if next, err = q.NextReleaseNumber(ctx, ss.svc.ID); err != nil {
+			return err
+		}
+	}
+	places, err := q.ListServicePlaces(ctx, ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	since := ss.svc.CreatedAt
+	if n := len(places); n > 0 {
+		since = places[n-1].LeftAt
+	}
+	return q.AddServicePlace(ctx, store.AddServicePlaceParams{
+		ServiceID: ss.svc.ID, EnvironmentID: &ss.env.ID, Name: ss.svc.Name, NextRelease: next, Since: since, LeftAt: now(),
+	})
+}
+
+// byName are the live variables of an environment, as service.KEY, and
+// commands, as service.start_command, that name each of hosts themselves.
+func (c *Core) byName(ctx context.Context, q *store.Queries, envID int64, hosts ...string) (map[string][]string, error) {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	names, out, addresses := map[int64]string{}, map[string][]string{}, map[string]links.Host{}
+	for _, host := range hosts {
+		out[host], addresses[host] = []string{}, links.NewHost(host)
+	}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		names[s.ID] = s.Name
+		jobs, err := q.ListServiceJobs(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		commands := map[string]string{"start_command": s.StartCommand, "pre_deploy_command": s.PreDeployCommand}
+		for _, j := range jobs {
+			commands["jobs."+j.Name] = j.Command
+		}
+		for key, command := range commands {
+			for host, address := range addresses {
+				if address.InText(command) {
+					out[host] = append(out[host], s.Name+"."+key)
+				}
+			}
+		}
+	}
+	rows, err := q.ListVariables(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range rows {
+		scope := links.Shared
+		if v.ServiceID != nil {
+			if scope = names[*v.ServiceID]; scope == "" {
+				continue
+			}
+		}
+		val, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)
+		if err != nil {
+			return nil, err
+		}
+		for host, address := range addresses {
+			if val != nil && address.InVariable(v.Key, *val) {
+				out[host] = append(out[host], scope+"."+v.Key)
+			}
+		}
+	}
+	for _, found := range out {
+		slices.Sort(found)
+	}
+	return out, nil
+}
+
+// namesakes are the project's other environments with a service of ss's
+// name: releases are copied between environments by it.
+func (c *Core) namesakes(ctx context.Context, a Actor, ss svcScope) ([]string, error) {
+	envs, err := c.store.ListEnvironments(ctx, ss.project.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, e := range envs {
+		if e.ID == ss.env.ID || e.Preview || !a.canSee(ss.project.OrgID, ss.project.ID, e.ID) {
+			continue
+		}
+		s, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: e.ID, Name: ss.svc.Name})
+		if err == nil && s.ArchivedAt == nil {
+			out = append(out, e.Name)
+		} else if err != nil && !store.IsNotFound(err) {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// calls reports whether what runs with cfg has host as an address, in a
+// variable or a command.
+func calls(cfg relconfig.Config, host string) bool {
+	address := links.NewHost(host)
+	for k, v := range cfg.Env {
+		// Dock's own name the service and where it is.
+		if !strings.HasPrefix(k, "DOCK_") && address.InVariable(k, v) {
+			return true
+		}
+	}
+	return address.InText(cfg.Cmd) || address.InText(cfg.PreDeploy)
+}
+
+// namesThere are the names an environment's services and connections to
+// shared databases have.
+func (c *Core) namesThere(ctx context.Context, q *store.Queries, envID int64) (map[string]bool, error) {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := q.ListEnvironmentConnections(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for _, s := range svcs {
+		names[s.Name] = true
+	}
+	for _, conn := range conns {
+		names[conn.DatabaseConnection.Name], names[conn.DatabaseConnection.Host] = true, true
+	}
+	return names, nil
+}
+
+// stillCalled are the names target had before that a service or a job, or
+// target itself with cfg, uses as an address: it answers to them until none
+// does. A service counts with what it runs or deploys, and one that never
+// deployed with its settings. A name another service or connection has
+// now is that one's.
+func (c *Core) stillCalled(ctx context.Context, q *store.Queries, target store.Service, svcs []store.Service, cfg relconfig.Config) ([]string, error) {
+	places, err := q.ListServicePlaces(ctx, target.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(places) == 0 {
+		return nil, nil
+	}
+	taken, err := c.namesThere(ctx, q, target.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, p := range places {
+		if p.EnvironmentID != nil && *p.EnvironmentID == target.EnvironmentID && !taken[p.Name] && !slices.Contains(names, p.Name) {
+			names = append(names, p.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	typed, err := c.byName(ctx, q, target.EnvironmentID, names...)
+	if err != nil {
+		return nil, err
+	}
+	configs, waiting := []relconfig.Config{cfg}, map[string]bool{}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		jobs, err := q.ListServiceJobs(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range jobs {
+			configs = append(configs, relconfig.Config{Cmd: j.Command})
+		}
+		if s.ID == target.ID {
+			continue
+		}
+		waiting[s.Name] = true
+		for _, get := range []func(context.Context, int64) (store.Release, error){q.GetActiveRelease, q.GetInFlightRelease} {
+			r, err := get(ctx, s.ID)
+			if store.IsNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			delete(waiting, s.Name)
+			cfg, err := c.openConfig(r)
+			if err != nil {
+				return nil, err
+			}
+			configs = append(configs, cfg)
+		}
+	}
+	return slices.DeleteFunc(names, func(name string) bool {
+		return !slices.ContainsFunc(configs, func(cfg relconfig.Config) bool { return calls(cfg, name) }) &&
+			!slices.ContainsFunc(typed[name], func(at string) bool {
+				scope, _, _ := strings.Cut(at, ".")
+				return waiting[scope] || scope == links.Shared && len(waiting) > 0
+			})
+	}), nil
+}
+
+// answersTo reports whether a service's container has name on its
+// environment's network: the one that runs now, and the one that runs next,
+// which is the one that deploys if any.
+func (c *Core) answersTo(ctx context.Context, q *store.Queries, service int64, name string) (now, next bool, err error) {
+	has := func(r store.Release, err error) (bool, error) {
+		if err != nil {
+			return false, err
+		}
+		cfg, err := c.openConfig(r)
+		return slices.Contains(cfg.Aliases, name), err
+	}
+	if now, err = has(q.GetActiveRelease(ctx, service)); err != nil && !store.IsNotFound(err) {
+		return false, false, err
+	}
+	if next, err = has(q.GetInFlightRelease(ctx, service)); store.IsNotFound(err) {
+		return now, now, nil
+	}
+	return now, next, err
+}
+
+// notAnswered refuses name for a new service, for a connection to a shared
+// database, or for service itself, while another service of the environment
+// that is called something else answers to it.
+func (c *Core) notAnswered(ctx context.Context, q *store.Queries, envID, service int64, name string) error {
+	svcs, err := q.ListServices(ctx, envID)
+	if err != nil {
+		return err
+	}
+	for _, s := range svcs {
+		if s.ID == service || s.Name == name || s.ArchivedAt != nil {
+			continue
+		}
+		if now, next, err := c.answersTo(ctx, q, s.ID, name); err != nil {
+			return err
+		} else if now || next {
+			return conflict("%s answers to %s too, which it is or was called, for the services that use that name; point those at %s, then deploy %s again to free it", s.Name, name, s.Name, s.Name)
+		}
+	}
+	return nil
+}
+
+// renamedSince says why r, a release of ss with cfg, can't run as it did:
+// "db was renamed to orders-db". It is from before ss had its name, or from
+// before another service it uses had its, or nothing answers to an address
+// it has any more. It is "" for a release that can.
+func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, r store.Release, cfg relconfig.Config) (string, error) {
+	places, err := q.ListEnvironmentPlaces(ctx, &ss.env.ID)
+	if err != nil {
+		return "", err
+	}
+	names, err := c.namesThere(ctx, q, ss.env.ID)
+	if err != nil {
+		return "", err
+	}
+	own := slices.IndexFunc(places, func(p store.ServicePlace) bool { return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease })
+	for i, p := range places {
+		if i != own && (p.ServiceID == ss.svc.ID || !calls(cfg, p.Name)) {
+			continue
+		}
+		s, err := q.GetService(ctx, p.ServiceID)
+		if err != nil {
+			return "", err
+		}
+		if s.Name == p.Name {
+			continue
+		}
+		if i != own && !r.CreatedAt.Before(p.LeftAt) {
+			_, answers, err := c.answersTo(ctx, q, p.ServiceID, p.Name)
+			if err != nil {
+				return "", err
+			}
+			if answers || names[p.Name] {
+				continue
+			}
+		}
+		return fmt.Sprintf("%s was renamed to %s", p.Name, s.Name), nil
+	}
+	return "", nil
+}
+
+// calledLater is val, which a variable had at a time, with the references in
+// it pointing at what the services it names are called now.
+func calledLater(places []store.ServicePlace, svcs []store.Service, at time.Time, val string) string {
+	return links.Reference.ReplaceAllStringFunc(val, func(ref string) string {
+		name := links.Reference.FindStringSubmatch(ref)[1]
+		for _, p := range places {
+			if p.Name != name || at.Before(p.Since) || !at.Before(p.LeftAt) {
+				continue
+			}
+			if i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == p.ServiceID }); i >= 0 {
+				return links.Repoint(ref, name, svcs[i].Name)
+			}
+		}
+		return ref
+	})
+}
+
+// calledThen is the service of an environment that had name at a time.
+func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time.Time) (store.Service, error) {
+	places, err := c.store.ListEnvironmentPlaces(ctx, &envID)
+	if err != nil {
+		return store.Service{}, err
+	}
+	for _, p := range places {
+		if p.Name == name && !at.Before(p.Since) && at.Before(p.LeftAt) {
+			return c.store.GetService(ctx, p.ServiceID)
+		}
+	}
+	return c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: envID, Name: name})
+}
+
+// calledTime is a time a service had a name. A zero until is still going.
+type calledTime struct {
+	envID, projectID int64
+	name             string
+	since, until     *time.Time
+}
+
+// calledTimes are the times in which the service of es that is called name
+// had each of its names, so that what it did under an earlier one is told
+// apart from what another service did under it, the latest first. An
+// unknown service has one time, without bounds.
+func (c *Core) calledTimes(ctx context.Context, es envScope, name string) ([]calledTime, error) {
+	now := calledTime{envID: es.env.ID, projectID: es.project.ID, name: name}
+	places, err := c.store.ListEnvironmentPlaces(ctx, &es.env.ID)
+	if err != nil || len(places) == 0 {
+		return []calledTime{now}, err
+	}
+	s, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: es.env.ID, Name: name})
+	if store.IsNotFound(err) {
+		return []calledTime{now}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []calledTime
+	for _, p := range places {
+		if p.ServiceID == s.ID {
+			out = append(out, calledTime{envID: es.env.ID, projectID: es.project.ID, name: p.Name, since: &p.Since, until: &p.LeftAt})
+		}
+		if p.Name == name || p.ServiceID == s.ID {
+			now.since = &p.LeftAt
+		}
+	}
+	out = append(out, now)
+	slices.Reverse(out)
+	return out, nil
 }

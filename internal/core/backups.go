@@ -50,6 +50,12 @@ func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, 
 			err = conflict("%s moved to another server meanwhile; %s again", ss.envScope, what)
 		}
 	}
+	if err == nil {
+		var svc store.Service
+		if svc, err = c.store.GetService(ctx, ss.svc.ID); err == nil && svc.Name != ss.svc.Name {
+			err = conflict("%s was renamed to %s meanwhile; %s again", ss, svc.Name, what)
+		}
+	}
 	if err != nil {
 		c.claims.Release(ss.svc.ID)
 		return err

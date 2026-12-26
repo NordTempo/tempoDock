@@ -61,17 +61,34 @@ func (h drillHost) Service(ctx context.Context, id int64) (scope.Service, error)
 	return ss.public(), err
 }
 
+// ref is what svc is called now: a drill takes long enough for a rename.
+func (h drillHost) ref(ctx context.Context, svc scope.Service) (ServiceRef, error) {
+	ss, err := h.c.scopeOf(ctx, svc.Svc.ID)
+	return refOf(ss.public()), err
+}
+
 func (h drillHost) Restore(ctx context.Context, svc scope.Service, snapshot, name string) (int64, <-chan error, error) {
-	res, ended, err := h.c.restoreBackup(ctx, System.InOrg(svc.Project.OrgID), refOf(svc), apitypes.RestoreBackupRequest{Snapshot: snapshot, As: name})
+	ref, err := h.ref(ctx, svc)
+	if err != nil {
+		return 0, nil, err
+	}
+	res, ended, err := h.c.restoreBackup(ctx, System.InOrg(svc.Project.OrgID), ref, apitypes.RestoreBackupRequest{Snapshot: snapshot, As: name})
 	return res.Restore.ID, ended, err
 }
 
 func (h drillHost) Schema(ctx context.Context, svc scope.Service) (apitypes.DataSchema, error) {
-	return h.c.DataSchema(ctx, System.InOrg(svc.Project.OrgID), refOf(svc), "")
+	ref, err := h.ref(ctx, svc)
+	if err != nil {
+		return apitypes.DataSchema{}, err
+	}
+	return h.c.DataSchema(ctx, System.InOrg(svc.Project.OrgID), ref, "")
 }
 
 func (h drillHost) SetUp(ctx context.Context, svc scope.Service) error {
-	_, err := h.c.SetupData(ctx, System.InOrg(svc.Project.OrgID), refOf(svc))
+	ref, err := h.ref(ctx, svc)
+	if err == nil {
+		_, err = h.c.SetupData(ctx, System.InOrg(svc.Project.OrgID), ref)
+	}
 	return err
 }
 

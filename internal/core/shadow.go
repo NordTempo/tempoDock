@@ -132,6 +132,7 @@ var actionPerms = map[actionKey]perms.Perm{
 	{apitypes.ScopeDeploy, "applying staged changes"}:                                    perms.ConfigWrite,
 	{apitypes.ScopeAdmin, "applying staged changes that archive a service"}:              perms.EnvManage,
 	{apitypes.ScopeAdmin, "archiving a project"}:                                         perms.ProjectManage,
+	{apitypes.ScopeAdmin, "renaming a service"}:                                          perms.EnvManage,
 	{apitypes.ScopeAdmin, "archiving a service"}:                                         perms.EnvManage,
 	{apitypes.ScopeAdmin, "archiving services a project file leaves out (--prune)"}:      perms.EnvManage,
 	{apitypes.ScopeAdmin, "changing a status page"}:                                      perms.StatusPagesManage,

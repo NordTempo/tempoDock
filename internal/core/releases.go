@@ -114,6 +114,11 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 			cfg.Mounts = append(cfg.Mounts, relconfig.Mount{Volume: v.Name, DockerName: v.DockerName, Path: v.MountPath})
 		}
 	}
+	old, err := c.stillCalled(ctx, q, target, live.svcs, cfg)
+	if err != nil {
+		return relconfig.Config{}, err
+	}
+	cfg.Aliases = append(cfg.Aliases, old...)
 	return cfg, nil
 }
 
@@ -322,6 +327,10 @@ type releaseSpec struct {
 	source apitypes.ReleaseSource
 
 	from *store.Release
+
+	// config, when set, is what a SourceConfig release runs with, instead of
+	// the service's live settings and variables.
+	config *relconfig.Config
 
 	imageRef string
 
@@ -613,9 +622,30 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if cfg, err = c.openConfig(*spec.from); err != nil {
 			return ss, rel, err
 		}
-		if err := c.renewLogins(ctx, q, ss, &cfg); err != nil {
+		renamed, err := c.renamedSince(ctx, q, ss, *spec.from, cfg)
+		if err != nil {
 			return ss, rel, err
 		}
+		if renamed == "" {
+			err = c.renewLogins(ctx, q, ss, &cfg)
+		} else {
+			cfg, err = c.resolveConfig(ctx, q, ss, cfg.Repo, live)
+		}
+		if err != nil {
+			return ss, rel, err
+		}
+		// The names it answered to then may be another's now.
+		svcs, err := q.ListServices(ctx, ss.env.ID)
+		if err != nil {
+			return ss, rel, err
+		}
+		old, err := c.stillCalled(ctx, q, ss.svc, svcs, cfg)
+		if err != nil {
+			return ss, rel, err
+		}
+		cfg.Aliases = append([]string{ss.svc.Name}, old...)
+	} else if spec.config != nil {
+		cfg = *spec.config
 	} else if cfg, err = c.resolveConfig(ctx, q, ss, repo, live); err != nil {
 		return ss, rel, err
 	}
@@ -891,13 +921,15 @@ func (u *uploadWriter) Write(p []byte) (int, error) {
 }
 
 // Rollback creates a new release from an earlier release's image and
-// resolved config, through the same health-checked path.
+// resolved config, through the same health-checked path. One from before
+// the service, or one it uses, was renamed gets today's variables and
+// settings with the old image: its own name what no longer answers.
 func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int64) (apitypes.Release, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "rolling back")
 	if err != nil {
 		return apitypes.Release{}, err
 	}
-	if err := c.notMovingData(ctx, ss.envScope); err != nil {
+	if err := notMovingData(ctx, c.store.Queries, ss.envScope); err != nil {
 		return apitypes.Release{}, err
 	}
 	from, err := c.releaseByNumber(ctx, ss, number)
@@ -907,9 +939,24 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	if from.Status != string(apitypes.ReleaseSuperseded) && from.Status != string(apitypes.ReleaseActive) {
 		return apitypes.Release{}, invalid("release %d never went live (status %s); roll back to a release that served traffic", number, from.Status)
 	}
-	undo, shared, settings, err := c.rollbackVariables(ctx, ss, from)
+	cfg, err := c.openConfig(from)
 	if err != nil {
 		return apitypes.Release{}, err
+	}
+	// What it puts back names services as they are called until it is done.
+	c.renameMu.Lock()
+	defer c.renameMu.Unlock()
+	renamed, err := c.renamedSince(ctx, c.store.Queries, ss, from, cfg)
+	if err != nil {
+		return apitypes.Release{}, err
+	}
+	var undo carried
+	var shared []string
+	var settings *apitypes.ServiceSettings
+	if renamed == "" {
+		if undo, shared, settings, err = c.rollbackVariables(ctx, ss, from); err != nil {
+			return apitypes.Release{}, err
+		}
 	}
 
 	live := settingsOf(ss.svc)
@@ -924,6 +971,11 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 		return apitypes.Release{}, err
 	}
 	summary := fmt.Sprintf("release %d rolls back to release %d", rel.Number, number)
+	if renamed != "" {
+		note := fmt.Sprintf("%s after release %d: its image runs with today's variables and settings", renamed, number)
+		c.releaseEvent(ctx, ss, rel, note)
+		summary += "; " + note
+	}
 	if undo.Settings != nil {
 		if err := c.store.Tx(ctx, func(q *store.Queries) error { return setSettings(ctx, q, ss.svc.ID, undo.Settings.New) }); err != nil {
 			return apitypes.Release{}, err
@@ -956,7 +1008,16 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 	if err != nil {
 		return carried{}, nil, nil, err
 	}
+	places, err := c.store.ListEnvironmentPlaces(ctx, &ss.env.ID)
+	if err != nil {
+		return carried{}, nil, nil, err
+	}
+	svcs, err := c.store.ListServices(ctx, ss.env.ID)
+	if err != nil {
+		return carried{}, nil, nil, err
+	}
 	before := map[string][]byte{}
+	at := map[string]time.Time{}
 	var order []string
 	seenShared := map[string]bool{}
 	for _, r := range since {
@@ -980,7 +1041,7 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 			case *v.ServiceID != ss.svc.ID:
 			default:
 				if _, ok := before[v.Key]; !ok {
-					before[v.Key] = v.Old
+					before[v.Key], at[v.Key] = v.Old, r.CreatedAt
 					order = append(order, v.Key)
 				}
 			}
@@ -993,6 +1054,16 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 		}
 		if bytes.Equal(cur.Value, before[k]) {
 			continue
+		}
+		aad := variableAAD(ss.env.ID, &ss.svc.ID, k)
+		if val, err := c.openValue(before[k], aad, k); err != nil {
+			return carried{}, nil, nil, err
+		} else if val != nil {
+			if now := calledLater(places, svcs, at[k], *val); now != *val {
+				if before[k], err = c.box.Seal([]byte(now), aad); err != nil {
+					return carried{}, nil, nil, err
+				}
+			}
 		}
 		undo.Variables = append(undo.Variables, carriedVar{ServiceID: &ss.svc.ID, Key: k, Old: cur.Value, New: before[k]})
 	}

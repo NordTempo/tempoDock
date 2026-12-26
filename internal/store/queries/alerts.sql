@@ -148,6 +148,13 @@ UPDATE alerts SET environment = sqlc.arg(name),
 WHERE project_id = +sqlc.arg(project_id) AND environment = sqlc.arg(old_name)
 RETURNING *;
 
+-- name: RenameServiceAlerts :many
+UPDATE alerts SET service = sqlc.arg(name),
+    title = replace(title, project || '/' || environment || '/' || sqlc.arg(old_name), project || '/' || environment || '/' || sqlc.arg(name)),
+    command = rtrim(replace(command || ' ', '-s ' || sqlc.arg(old_name) || ' ', '-s ' || sqlc.arg(name) || ' '))
+WHERE service_id = +sqlc.arg(service_id) AND service = sqlc.arg(old_name)
+RETURNING *;
+
 -- name: ListAlertChannelCopies :many
 -- Platform channels still to be copied into an org (0070_org_alerts.sql).
 SELECT sqlc.embed(alert_channels), alert_channel_copies.org_id AS copy_org_id FROM alert_channel_copies

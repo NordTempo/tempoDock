@@ -147,8 +147,52 @@ func (c *Core) startPreviewData(a Actor, base, dst envScope, pv store.Preview, p
 	})
 }
 
+// cloneOf is the service that a preview, dst, has of from: the one that was
+// filled from it before, else the one with a name from has or had there, the
+// latest first, unless another had that name when the preview got it.
+func (c *Core) cloneOf(ctx context.Context, dst envScope, previewID int64, from store.Service) (store.Service, error) {
+	filled, err := c.store.ListPreviewDataSources(ctx, previewID)
+	if err != nil {
+		return from, err
+	}
+	sources := map[int64]int64{}
+	for _, d := range filled {
+		if d.FromServiceID == from.ID {
+			return c.store.GetService(ctx, d.ServiceID)
+		}
+		sources[d.ServiceID] = d.FromServiceID
+	}
+	places, err := c.store.ListServicePlaces(ctx, from.ID)
+	if err != nil {
+		return from, err
+	}
+	names := []string{from.Name}
+	for _, p := range slices.Backward(places) {
+		if p.EnvironmentID != nil && *p.EnvironmentID == from.EnvironmentID {
+			names = append(names, p.Name)
+		}
+	}
+	for _, name := range names {
+		s, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: name})
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return from, err
+		}
+		then, err := c.calledThen(ctx, from.EnvironmentID, name, s.CreatedAt)
+		if err != nil && !store.IsNotFound(err) {
+			return from, err
+		}
+		if _, another := sources[s.ID]; !another && (err != nil || then.ID == from.ID) {
+			return s, nil
+		}
+	}
+	return from, notFound("%s has no copy of %s", dst, from.Name)
+}
+
 func (c *Core) beginPreviewData(ctx context.Context, dst envScope, previewID int64, p previewDataPlan, msg string) {
-	to, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: p.from.svc.Name})
+	to, err := c.cloneOf(ctx, dst, previewID, p.from.svc)
 	if err == nil {
 		err = c.store.StartPreviewData(ctx, store.StartPreviewDataParams{
 			ServiceID: to.ID, PreviewID: previewID, FromServiceID: p.from.svc.ID, Mode: string(p.set.mode), Message: msg, StartedAt: now(),
@@ -173,7 +217,7 @@ type previewCopy struct {
 }
 
 func (c *Core) fillPreviewDB(ctx context.Context, a Actor, dst envScope, pv store.Preview, p previewDataPlan, refresh bool) {
-	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: p.from.svc.Name})
+	svc, err := c.cloneOf(ctx, dst, pv.ID, p.from.svc)
 	if err != nil {
 		c.log.Error("fill a preview database", "env", dst.String(), "service", p.from.svc.Name, "err", err)
 		return
@@ -218,7 +262,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 			}
 		}
 		pc.dirty = true
-		msg, err := c.fillPreviewSeed(ctx, pc.from, pc.to.envScope)
+		msg, err := c.fillPreviewSeed(ctx, pc.from, pc.to)
 		if err != nil {
 			return err
 		}
@@ -716,13 +760,19 @@ func (c *Core) refreshPreviewData(a Actor, es envScope, pv store.Preview, plans 
 	if ctx.Err() != nil {
 		return
 	}
+	filled := map[int64]bool{}
+	for _, p := range plans {
+		if s, err := c.cloneOf(ctx, es, pv.ID, p.from.svc); err == nil {
+			filled[s.ID] = true
+		}
+	}
 	svcs, err := c.store.ListServices(ctx, es.env.ID)
 	if err != nil {
 		c.log.Error("restart a refreshed preview", "env", es.String(), "err", err)
 		return
 	}
 	for _, s := range svcs {
-		if s.ArchivedAt != nil || slices.ContainsFunc(plans, func(p previewDataPlan) bool { return p.from.svc.Name == s.Name }) {
+		if s.ArchivedAt != nil || filled[s.ID] {
 			continue
 		}
 		ss := svcScope{es, s}

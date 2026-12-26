@@ -131,6 +131,10 @@ func (h sharedHost) Service(ctx context.Context, id int64) (scope.Service, error
 	return ss.public(), err
 }
 
+func (h sharedHost) NameFree(ctx context.Context, q *store.Queries, env scope.Env, name string) error {
+	return h.c.notAnswered(ctx, q, env.Env.ID, 0, name)
+}
+
 func (h sharedHost) Open(ctx context.Context, svc scope.Service) (shareddb.Server, error) {
 	conn, err := h.c.dbConnection(ctx, svcScope{envScope{svc.Project, svc.Env}, svc.Svc})
 	if err != nil {
@@ -713,7 +717,7 @@ func (c *Core) connectionFor(ctx context.Context, a Actor, action, name string, 
 	if err != nil {
 		return es, ss, conn, err
 	}
-	if err := c.notMovingData(ctx, es); err != nil {
+	if err := notMovingData(ctx, c.store.Queries, es); err != nil {
 		return es, ss, conn, err
 	}
 	if err := c.notMoving(ctx, es, "try again"); err != nil {
@@ -1291,12 +1295,15 @@ func envNames(envs []envScope) string {
 
 // createService adds a service row, unless a connection to a shared
 // database has its name.
-func createService(ctx context.Context, q *store.Queries, p store.CreateServiceParams) (store.Service, error) {
+func (c *Core) createService(ctx context.Context, q *store.Queries, p store.CreateServiceParams) (store.Service, error) {
 	conns, err := q.ListEnvironmentConnections(ctx, p.EnvironmentID)
 	if err != nil {
 		return store.Service{}, err
 	}
 	if err := notAConnection(conns, p.Name); err != nil {
+		return store.Service{}, err
+	}
+	if err := c.notAnswered(ctx, q, p.EnvironmentID, 0, p.Name); err != nil {
 		return store.Service{}, err
 	}
 	return q.CreateService(ctx, p)

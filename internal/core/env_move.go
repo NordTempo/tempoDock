@@ -218,7 +218,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	var src, dst node.Runtime
 	parts := make([]movePart, len(envs))
 	for i, env := range envs {
-		if err := c.notMovingData(ctx, env); err != nil {
+		if err := notMovingData(ctx, c.store.Queries, env); err != nil {
 			return none, err
 		}
 		if envs[i], err = c.awake(ctx, env, o.by); err != nil {
@@ -363,7 +363,7 @@ func (c *Core) awake(ctx context.Context, es envScope, by string) (envScope, err
 		return es, nil
 	}
 	if err := c.wake(ctx, es, by); err != nil {
-		return es, fmt.Errorf("wake %s before moving it: %w", es, err)
+		return es, fmt.Errorf("wake %s first: %w", es, err)
 	}
 	return c.envByID(ctx, es.env.ID)
 }

@@ -1004,6 +1004,65 @@ func (q *Queries) RenameProjectAlerts(ctx context.Context, arg RenameProjectAler
 	return items, nil
 }
 
+const renameServiceAlerts = `-- name: RenameServiceAlerts :many
+UPDATE alerts SET service = ?1,
+    title = replace(title, project || '/' || environment || '/' || ?2, project || '/' || environment || '/' || ?1),
+    command = rtrim(replace(command || ' ', '-s ' || ?2 || ' ', '-s ' || ?1 || ' '))
+WHERE service_id = +?3 AND service = ?2
+RETURNING id, "key", kind, severity, title, message, project, environment, service, server, opened_at, updated_at, resolved_at, project_id, service_id, command, target, org_id, muted_by, count, cleared_at
+`
+
+type RenameServiceAlertsParams struct {
+	Name      string
+	OldName   string
+	ServiceID *int64
+}
+
+func (q *Queries) RenameServiceAlerts(ctx context.Context, arg RenameServiceAlertsParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, renameServiceAlerts, arg.Name, arg.OldName, arg.ServiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Severity,
+			&i.Title,
+			&i.Message,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+			&i.Server,
+			&i.OpenedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ProjectID,
+			&i.ServiceID,
+			&i.Command,
+			&i.Target,
+			&i.OrgID,
+			&i.MutedBy,
+			&i.Count,
+			&i.ClearedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resolveAlert = `-- name: ResolveAlert :exec
 UPDATE alerts SET resolved_at = ?1, updated_at = ?1 WHERE id = +?2 AND resolved_at IS NULL
 `

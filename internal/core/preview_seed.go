@@ -75,21 +75,15 @@ func snapshotSeeds(setup previewSetup, fork bool) []string {
 	return out
 }
 
-func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope) (string, error) {
-	snap, err := c.store.GetLatestReadySnapshot(ctx, store.GetLatestReadySnapshotParams{ServiceID: from.svc.ID, ServerID: dst.env.ServerID})
+func (c *Core) fillPreviewSeed(ctx context.Context, from, to svcScope) (string, error) {
+	snap, err := c.store.GetLatestReadySnapshot(ctx, store.GetLatestReadySnapshotParams{ServiceID: from.svc.ID, ServerID: to.env.ServerID})
 	if store.IsNotFound(err) {
 		return "", notFound("%s has no snapshot on this preview's server; take one (`dock volume snapshot`) and the next preview is seeded from it", from)
 	}
 	if err != nil {
 		return "", err
 	}
-	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: from.svc.Name})
-	if err != nil {
-		return "", err
-	}
-	to := svcScope{dst, svc}
-
-	vols, err := c.store.ListVolumes(ctx, svc.ID)
+	vols, err := c.store.ListVolumes(ctx, to.svc.ID)
 	if err != nil {
 		return "", err
 	}
@@ -97,7 +91,7 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 	if err != nil {
 		return "", err
 	}
-	rt, err := c.runtimeFor(dst.env.ServerID)
+	rt, err := c.runtimeFor(to.env.ServerID)
 	if err != nil {
 		return "", err
 	}
@@ -113,7 +107,7 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 	defer c.volumes.Unlock(to.svc.ID)
 	for _, m := range mounts {
 		if err := rt.EnsureVolume(ctx, m.Volume, c.labels(to, 0)); err != nil {
-			return "", fmt.Errorf("create volume: %w", c.nodeErr(dst.env.ServerID, err))
+			return "", fmt.Errorf("create volume: %w", c.nodeErr(to.env.ServerID, err))
 		}
 	}
 	if err := c.copySnapshot(ctx, to, snap, mounts); err != nil {
