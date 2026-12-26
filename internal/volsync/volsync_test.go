@@ -148,9 +148,10 @@ func TestLivePassResendsRecentFiles(t *testing.T) {
 }
 
 // TestRecvRejectsACutStream: a pass whose source stops halfway fails
-// instead of passing for complete.
+// instead of passing for complete. The next pass skips what arrived before.
 func TestRecvRejectsACutStream(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(src, "a"), "arrived", time.Now().Add(-time.Hour))
 	write(t, filepath.Join(src, "f"), strings.Repeat("x", 300_000), time.Now().Add(-time.Hour))
 	manR, manW := io.Pipe()
 	opsR, opsW := io.Pipe()
@@ -169,6 +170,9 @@ func TestRecvRejectsACutStream(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "f")); !os.IsNotExist(err) {
 		t.Fatal("a partial file was put in place")
+	}
+	if sent, _ := pass(t, src, dst, Final); sent.Bytes != 300_000 {
+		t.Fatalf("the next pass sent %+v, want only the file that was cut", sent)
 	}
 }
 

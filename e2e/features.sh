@@ -59,9 +59,6 @@ out_has() {
 # release_field P S N FIELD prints a release's field.
 release_field() { release "$1" "$2" "$3" | jq -r ".$4"; }
 
-# active_release P S: the newest release of S is active.
-newest_active() { [[ $(api GET "$(svc_path "$1" "$2")/releases" | jq -r 'max_by(.number).status') == active ]]; }
-
 # P S: -p and -e flags for the CLI.
 pe() { echo "-p $1 -e $ENV_NAME"; }
 
@@ -123,9 +120,6 @@ scenario_predeploy() {
 	check "$h still serves v2 after the failed migration" body_has "$h" / "web v2"
 	check "the failed release's changes are staged again" out_has APP_VERSION dk changes $(pe $p)
 }
-
-# env_server P prints the server P's environment runs on.
-env_server() { api GET "/projects/$1/environments" | jq -r --arg e "$ENV_NAME" '.[] | select(.name == $e) | .server'; }
 
 # service_containers P S prints the running containers of service S, via
 # the Docker of its server's container (e2e/vm names them as the servers).
@@ -359,10 +353,6 @@ scenario_logs() {
 	check "dock logs drain remove" dk logs drain remove sink --yes $(pe $p)
 	docker rm -fv "$SLOT-sink" >/dev/null 2>&1
 }
-
-# psql_in P S SQL runs SQL in service S's own database through dock run,
-# printing unaligned tuples.
-psql_in() { dk run "$2" -p "$1" -e "$ENV_NAME" -- "psql \"\$DATABASE_URL\" -tAc \"$3\"" 2>/dev/null; }
 
 scenario_snapshot() {
 	local p=e2e2-snap-$RUN sid out
@@ -625,9 +615,6 @@ scenario_health() {
 	check "health restarts aren't counted as crashes" status_is $p web restart_count 0
 	check "$h serves" body_has "$h" / up
 }
-
-# server_is NAME STATUS: dock server list says NAME is STATUS.
-server_is() { [[ $(api GET /servers | jq -r --arg n "$1" '.[] | select(.name == $n) | .status') == "$2" ]]; }
 
 scenario_nodedown() {
 	local p=e2e2-down-$RUN node=${E2E_NODE_CONTAINER:-$SLOT-node1} h n

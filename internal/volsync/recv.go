@@ -64,10 +64,11 @@ func recv(root string, ops io.Reader, manifest io.Writer, fs fileSystem) (Report
 		return Report{}, fmt.Errorf("send the list: %w", err)
 	}
 	a := &applier{root: root, r: newReader(ops), w: w, flush: func() error { return fs.syncfs(dir) }, buf: make([]byte, chunkSize), dirTimes: map[string]int64{}}
-	if err := a.run(); err != nil {
-		return a.rep, err
+	err = a.run()
+	if err != nil && len(a.times) > 0 {
+		err = errors.Join(err, a.settle())
 	}
-	return a.rep, nil
+	return a.rep, err
 }
 
 type applier struct {
@@ -87,10 +88,15 @@ type applier struct {
 	wrong  []string
 
 	// flush puts the file system on disk, with the errors since the pass
-	// began. times are the patched files', set after the last flush.
+	// began. times are of the files that arrived since the last one, which
+	// settle sets, and held about how much memory they take.
 	flush func() error
 	times []fileTime
+	held  int
 }
+
+// maxHeld is how much memory times may take: about 100,000 files' worth.
+const maxHeld = 16 << 20
 
 type fileTime struct {
 	path  string
@@ -162,6 +168,9 @@ func (a *applier) run() error {
 		if err == nil {
 			err = a.r.err
 		}
+		if err == nil && a.held >= maxHeld {
+			err = a.settle()
+		}
 		if err != nil {
 			return cut(err)
 		}
@@ -192,6 +201,19 @@ func (a *applier) finish() error {
 			return err
 		}
 	}
+	return a.settle()
+}
+
+// arrived notes the time that settle gives the file at p.
+func (a *applier) arrived(p string, t fileTail) {
+	a.times = append(a.times, fileTime{p, a.mtime(t)})
+	a.held += len(p) + 64
+}
+
+// settle flushes, then gives the files that arrived the source's times: a
+// file that has it is whole on disk. Until then they have the time
+// unfinished.
+func (a *applier) settle() error {
 	if err := a.toDisk(); err != nil {
 		return err
 	}
@@ -200,17 +222,19 @@ func (a *applier) finish() error {
 			return err
 		}
 	}
+	a.times, a.held = nil, 0
 	return nil
 }
 
 // toDisk flushes. After a flush that fails the page cache may show blocks
 // the disk doesn't have, which a patch would keep, and nothing says in which
-// files: all get the time distrusted.
+// files: all get the time distrusted. The next flush doesn't report it again.
 func (a *applier) toDisk() error {
 	err := a.flush()
 	if err == nil {
 		return nil
 	}
+	a.times = nil
 	return errors.Join(fmt.Errorf("flush %s to disk: %w", a.root, err), walk(a.root, func(e entry) error {
 		if e.typ != typeFile {
 			return nil
@@ -351,7 +375,7 @@ func (a *applier) file(rel string) error {
 	if !t.intact {
 		return fmt.Errorf("%s arrived damaged: its SHA-256 doesn't match the source's", p)
 	}
-	if err := errors.Join(t.apply(f), f.Close()); err != nil {
+	if err := errors.Join(t.apply(f), f.Close(), setTime(tmp, unfinished)); err != nil {
 		return err
 	}
 	if st, err := lstat(p); err == nil && st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
@@ -364,7 +388,8 @@ func (a *applier) file(rel string) error {
 	}
 	done = true
 	a.rep.Changed++
-	return setTime(p, a.mtime(t))
+	a.arrived(p, t)
+	return nil
 }
 
 // chunk reads the next size bytes of a file, valid until the next one.
