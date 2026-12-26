@@ -55,7 +55,8 @@ export const Route = createFileRoute(
   component: ServiceOverview,
 });
 
-/** Asks for what OverviewSignals reads, by the same keys. */
+/** Asks for what OverviewSignals reads, by the same keys and with a query's
+ * usual retries, which a prefetch goes without. */
 function prefetchSignals(
   queryClient: QueryClient,
   ref: ServiceRef,
@@ -64,10 +65,19 @@ function prefetchSignals(
   const service = findService(overview, ref);
   if (!service?.active_release) return;
   const plan = plans[shownRange(monitorRange.get(), false)];
-  void queryClient.prefetchQuery(queries.serviceStats(ref, plan.stats));
+  void queryClient.prefetchQuery({
+    ...queries.serviceStats(ref, plan.stats),
+    retry: 3,
+  });
   if (service.domains.length === 0) return;
-  void queryClient.prefetchQuery(queries.serviceTraffic(ref, plan.traffic));
-  void queryClient.prefetchQuery(queries.serviceTraffic(ref, "24h"));
+  void queryClient.prefetchQuery({
+    ...queries.serviceTraffic(ref, plan.traffic),
+    retry: 3,
+  });
+  void queryClient.prefetchQuery({
+    ...queries.serviceTraffic(ref, "24h"),
+    retry: 3,
+  });
 }
 
 function ServiceOverview() {
