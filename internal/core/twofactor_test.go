@@ -78,6 +78,11 @@ func addTOTPStep(t *testing.T, h *harness, s signedIn) ([]byte, []string, int64)
 	// The setup's code is spent: sign-ins need a later step.
 	spent := twofactor.Step(now()) - 1
 	added, err := h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: setup.Ceremony, Code: twofactor.Code(key, spent)})
+	if step := twofactor.Step(now()) - 1; err != nil && step > spent {
+		// A 30 s boundary passed, so the code was too old.
+		spent = step
+		added, err = h.c.AddTOTP(h.ctx, s.a, apitypes.AddTOTPRequest{Ceremony: setup.Ceremony, Code: twofactor.Code(key, spent)})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

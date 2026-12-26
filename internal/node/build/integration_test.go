@@ -533,25 +533,30 @@ RUN node -e 'const a = []; for (;;) a.push(Buffer.alloc(16 << 20, 1))'
 // builds on the same cache volume.
 func TestBuildKitKilledMidBuild(t *testing.T) {
 	b := newBuilder(t, dockerClient(t), 512)
-	running := make(chan struct{})
-	var once sync.Once
+	running, killed := make(chan struct{}), make(chan error, 1)
+	kill := sync.OnceFunc(func() {
+		close(running)
+		go func() {
+			_, err := b.docker.ContainerKill(t.Context(), testContainer, client.ContainerKillOptions{})
+			killed <- err
+		}()
+	})
 	logs := writerFunc(func(p []byte) (int, error) {
 		if strings.Contains(string(p), "step 42 runs") {
-			once.Do(func() { close(running) })
+			kill()
 		}
 		return len(p), nil
 	})
-	killed := make(chan error, 1)
-	go func() {
-		<-running
-		_, err := b.docker.ContainerKill(t.Context(), testContainer, client.ContainerKillOptions{})
-		killed <- err
-	}()
 	_, err := b.Build(t.Context(), node.BuildRequest{
 		Source: sourceTar(t, map[string]string{"Dockerfile": "FROM alpine:3.22\nRUN echo step $((6 * 7)) runs && sleep 60\n"}),
 		Tag:    "dock-test/hello:killed",
 		Logs:   logs,
 	})
+	select {
+	case <-running:
+	default:
+		t.Fatalf("the build ended before its step ran: %v", err)
+	}
 	if kerr := <-killed; kerr != nil {
 		t.Fatal(kerr)
 	}
