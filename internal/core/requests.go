@@ -817,6 +817,7 @@ const (
 	renamedComment  = "the environment was renamed, and the call names it as it was: call again with the new name"
 
 	serviceRenamedComment = "a service of the environment was renamed, which the call may name as it was: call again with the new name"
+	servicesMovedComment  = "services of the environment moved to another project, which the call may name as they were: call again with where they are now"
 )
 
 func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {

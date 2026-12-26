@@ -212,6 +212,17 @@ func (q *Queries) DeleteGitSkip(ctx context.Context, arg DeleteGitSkipParams) er
 	return err
 }
 
+const endGitApproval = `-- name: EndGitApproval :exec
+UPDATE git_connections SET pending_approved = 0 WHERE service_id = ?
+`
+
+// A queued deploy that was approved for one environment asks again in
+// another.
+func (q *Queries) EndGitApproval(ctx context.Context, serviceID int64) error {
+	_, err := q.db.ExecContext(ctx, endGitApproval, serviceID)
+	return err
+}
+
 const getAppGitConnections = `-- name: GetAppGitConnections :many
 SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url, watch, last_push_at FROM git_connections
 WHERE repo_id = +? AND installation_id = +?

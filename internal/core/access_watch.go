@@ -40,6 +40,9 @@ type accessChange struct {
 	// envID: an environment's lock changed (ADR 0044). Only what is held
 	// open in it with a still check is asked again, tokens' included.
 	envID int64
+	// projectID, with orgID: services left it, which ends what tokens
+	// limited to it hold open too.
+	projectID int64
 }
 
 func (ch accessChange) ends(a Actor) bool {
@@ -51,7 +54,7 @@ func (ch accessChange) ends(a Actor) bool {
 	case ch.userID != 0:
 		return a.UserID == ch.userID && (ch.orgID == 0 || a.OrgID == ch.orgID) && (ch.keepToken == 0 || a.TokenID != ch.keepToken)
 	case ch.orgID != 0:
-		return a.OrgID == ch.orgID && (ch.everyone || a.UserID != 0 || a.hasGrants || a.watchGrants || a.agent != nil)
+		return a.OrgID == ch.orgID && (ch.everyone || ch.projectID != 0 && a.ProjectID == ch.projectID || a.UserID != 0 || a.hasGrants || a.watchGrants || a.agent != nil)
 	}
 	return false
 }

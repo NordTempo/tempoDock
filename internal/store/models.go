@@ -619,17 +619,21 @@ type EnvironmentMove struct {
 }
 
 type EnvironmentMoveService struct {
-	MoveID      int64
-	ServiceID   int64
-	ReleaseID   *int64
-	Stateful    bool
-	HostPort    int64
-	ContainerID string
-	Status      string
-	CopiedBytes int64
-	Passes      int64
-	LastPassMs  int64
-	Error       string
+	MoveID       int64
+	ServiceID    int64
+	ReleaseID    *int64
+	Stateful     bool
+	HostPort     int64
+	ContainerID  string
+	Status       string
+	CopiedBytes  int64
+	Passes       int64
+	LastPassMs   int64
+	Error        string
+	Name         string
+	NewName      string
+	NewReleaseID *int64
+	Beside       bool
 }
 
 type EnvironmentPreview struct {

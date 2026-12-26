@@ -10565,7 +10565,8 @@
               "email",
               "git",
               "deploy_queue",
-              "server_link"
+              "server_link",
+              "service_move"
             ],
             "type": "string"
           },

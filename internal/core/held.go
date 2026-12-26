@@ -218,8 +218,8 @@ func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
-		PendingSha: h.SHA, PendingMessage: h.Message, PendingAuthor: h.Author, PendingBy: a.Name, PendingForce: true, PendingApproved: 1, ID: conn.ID,
+	if err := c.queueApproved(ctx, ss, store.SetGitPendingParams{
+		PendingSha: h.SHA, PendingMessage: h.Message, PendingAuthor: h.Author, PendingBy: a.Name, ID: conn.ID,
 	}); err != nil {
 		return nil, err
 	}

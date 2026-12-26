@@ -259,6 +259,28 @@ func (c *Core) deploysAwayFrom(ctx context.Context, q *store.Queries, es envScop
 	return "", nil
 }
 
+// stillUnused fails when a variable of what stays got a reference to a
+// service that moves since the move started: nobody said that may break.
+func (c *Core) stillUnused(ctx context.Context, q *store.Queries, sm *serviceMove, going []goingService) error {
+	vars, err := q.ListVariables(ctx, sm.es.env.ID)
+	if err != nil {
+		return err
+	}
+	for _, v := range vars {
+		if v.UpdatedAt.Before(sm.m.StartedAt) || v.ServiceID != nil && slices.Contains(serviceIDsOf(going), *v.ServiceID) {
+			continue
+		}
+		for _, sealed := range [][]byte{v.Value, v.PendingValue} {
+			if refers, err := c.refersTo(sealed, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key, going); err != nil {
+				return err
+			} else if refers != "" {
+				return busy("%s got a reference to %s while it was moving; move them again", v.Key, refers)
+			}
+		}
+	}
+	return nil
+}
+
 // refersTo is the name of the one of going that a sealed variable has a
 // reference to or the address of, or "".
 func (c *Core) refersTo(sealed []byte, aad secrets.AAD, key string, going []goingService) (string, error) {
@@ -272,6 +294,29 @@ func (c *Core) refersTo(sealed []byte, aad secrets.AAD, key string, going []goin
 		}
 	}
 	return "", nil
+}
+
+// dropCarried has a release of a service that moves, which waits for the
+// move and then fails, leave the variables it brought as they are: the
+// earlier ones are sealed for the environment it leaves.
+func dropCarried(ctx context.Context, q *store.Queries, service int64) error {
+	r, err := q.GetInFlightRelease(ctx, service)
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	ch, err := decodeCarried(r.Carried)
+	if err != nil || len(ch.Variables) == 0 {
+		return err
+	}
+	ch.Variables = nil
+	next, err := ch.encode()
+	if err != nil {
+		return err
+	}
+	return q.SetReleaseCarried(ctx, store.SetReleaseCarriedParams{Carried: next, ID: r.ID, OldCarried: r.Carried})
 }
 
 // oldAddresses finds which of the services, once they were carried over, have
