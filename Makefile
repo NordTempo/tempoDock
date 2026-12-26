@@ -97,10 +97,9 @@ test:
 ## run uninstrumented: they took four fifths of the CPU and hold no code of
 ## ours. Not all of modernc.org/...: the driver shares generic code with
 ## our packages, and leaving it out reports races that aren't there
-RACE_PKGS := ./internal/core/... ./internal/api/... ./internal/mcp/...
 RACE_FLAGS := -race $(foreach p,sqlite/lib libc memory,-gcflags=modernc.org/$(p)=-race=false)
 test-race:
-	go test $(RACE_FLAGS) -timeout 30m $(RACE_PKGS)
+	scripts/race-tests.sh $(RACE_FLAGS)
 
 ## test-property: core's property tests (internal/core/property_test.go):
 ## PROPERTY_RUNS random sequences of deploys, moves, drains, restores and
