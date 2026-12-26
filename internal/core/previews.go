@@ -1021,3 +1021,46 @@ func (c *Core) previewEnvironments(ctx context.Context, projectID int64) (map[in
 	}
 	return out, nil
 }
+
+// previewsLeft are the open previews of es that build services, which are
+// there under a name they have or had.
+func previewsLeft(ctx context.Context, q *store.Queries, es envScope, services []int64) ([]store.Preview, error) {
+	open, err := q.ListOpenPreviews(ctx, es.project.ID)
+	if err != nil || len(open) == 0 {
+		return nil, err
+	}
+	type built struct{ repo, name string }
+	moving := map[built]bool{}
+	for _, id := range services {
+		conn, err := q.GetGitConnectionByService(ctx, id)
+		if store.IsNotFound(err) {
+			continue
+		}
+		svc, serr := q.GetService(ctx, id)
+		places, perr := q.ListServicePlaces(ctx, id)
+		if err := errors.Join(err, serr, perr); err != nil {
+			return nil, err
+		}
+		moving[built{conn.Repo, svc.Name}] = true
+		for _, p := range places {
+			moving[built{conn.Repo, p.Name}] = true
+		}
+	}
+	var out []store.Preview
+	for _, pv := range open {
+		if pv.BaseEnvironmentID != es.env.ID {
+			continue
+		}
+		svcs, serr := q.ListServices(ctx, pv.EnvironmentID)
+		conns, cerr := q.ListEnvGitConnections(ctx, pv.EnvironmentID)
+		if err := errors.Join(serr, cerr); err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(svcs, func(s store.Service) bool {
+			return moving[built{pv.Repo, s.Name}] && slices.ContainsFunc(conns, func(g store.GitConnection) bool { return g.ServiceID == s.ID })
+		}) {
+			out = append(out, pv)
+		}
+	}
+	return out, nil
+}

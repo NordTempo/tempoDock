@@ -310,3 +310,17 @@ func (c *Core) SetSensitiveKeys(ctx context.Context, a Actor, ref ServiceRef, re
 // 0024): the API's data handlers and the MCP data tools are written
 // against that interface.
 var _ datapanel.Ops[Actor, ServiceRef] = (*Core)(nil)
+
+// apartFromItsURL finds the databases that Dock opens with a variable of a
+// service on the other side of a move, by name, with what to do about it.
+func apartFromItsURL(svcs []store.Service, goes func(name string) bool) map[string]string {
+	out := map[string]string{}
+	for _, s := range svcs {
+		scope, key, ok := strings.Cut(s.DatabaseUrlVariable, ".")
+		uses := slices.ContainsFunc(svcs, func(o store.Service) bool { return o.Name == scope })
+		if ok && uses && s.ArchivedAt == nil && goes(s.Name) != goes(scope) {
+			out[s.Name] = fmt.Sprintf("Dock opens the database %s with %s of %s, and only one of them moves; move both, or change its database_url_variable first", s.Name, key, scope)
+		}
+	}
+	return out
+}

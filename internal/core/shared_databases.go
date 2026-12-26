@@ -1456,3 +1456,17 @@ func (c *Core) calledThen(ctx context.Context, envID int64, name string, at time
 	}
 	return c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: envID, Name: name})
 }
+
+// sameDatabases maps the connections of one environment to those another
+// has to the same database, by name.
+func sameDatabases(from, to []store.ListEnvironmentConnectionsRow) map[string]store.ListEnvironmentConnectionsRow {
+	out := map[string]store.ListEnvironmentConnectionsRow{}
+	for _, f := range from {
+		for _, t := range to {
+			if t.DatabaseConnection.DatabaseID == f.DatabaseConnection.DatabaseID {
+				out[f.DatabaseConnection.Name] = t
+			}
+		}
+	}
+	return out
+}

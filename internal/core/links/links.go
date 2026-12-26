@@ -4,6 +4,7 @@ package links
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,6 +102,28 @@ func Find(hosts map[string]string, vars []Variable) []apitypes.ServiceLink {
 		return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
 	})
 	return out
+}
+
+// With adds more uses to those of Find: typed has where each service is
+// named, as service.KEY.
+func With(uses []apitypes.ServiceLink, typed map[string][]string) []apitypes.ServiceLink {
+	for _, to := range slices.Sorted(maps.Keys(typed)) {
+		for _, at := range typed[to] {
+			from, key, _ := strings.Cut(at, ".")
+			if from == Shared {
+				from = ""
+			}
+			i := slices.IndexFunc(uses, func(l apitypes.ServiceLink) bool { return l.From == from && l.To == to })
+			switch {
+			case from == to:
+			case i < 0:
+				uses = append(uses, apitypes.ServiceLink{From: from, To: to, Variables: []string{key}})
+			case !slices.Contains(uses[i].Variables, key):
+				uses[i].Variables = append(uses[i].Variables, key)
+			}
+		}
+	}
+	return uses
 }
 
 // finder finds the services a variable's value points at.

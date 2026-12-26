@@ -1087,6 +1087,7 @@ func leavePlace(ctx context.Context, q *store.Queries, ss svcScope, next int64) 
 
 // byName are the live variables of an environment, as service.KEY, and
 // commands, as service.start_command, that name each of hosts themselves.
+// Commands count as the service has them set and as its release runs them.
 func (c *Core) byName(ctx context.Context, q *store.Queries, envID int64, hosts ...string) (map[string][]string, error) {
 	svcs, err := q.ListServices(ctx, envID)
 	if err != nil {
@@ -1105,13 +1106,23 @@ func (c *Core) byName(ctx context.Context, q *store.Queries, envID int64, hosts 
 		if err != nil {
 			return nil, err
 		}
-		commands := map[string]string{"start_command": s.StartCommand, "pre_deploy_command": s.PreDeployCommand}
+		commands := map[string][]string{"start_command": {s.StartCommand}, "pre_deploy_command": {s.PreDeployCommand}}
 		for _, j := range jobs {
-			commands["jobs."+j.Name] = j.Command
+			commands["jobs."+j.Name] = []string{j.Command}
 		}
-		for key, command := range commands {
+		if r, err := q.GetActiveRelease(ctx, s.ID); err == nil {
+			cfg, err := c.openConfig(r)
+			if err != nil {
+				return nil, err
+			}
+			commands["start_command"] = append(commands["start_command"], cfg.Cmd)
+			commands["pre_deploy_command"] = append(commands["pre_deploy_command"], cfg.PreDeploy)
+		} else if !store.IsNotFound(err) {
+			return nil, err
+		}
+		for key, texts := range commands {
 			for host, address := range addresses {
-				if address.InText(command) {
+				if slices.ContainsFunc(texts, address.InText) {
 					out[host] = append(out[host], s.Name+"."+key)
 				}
 			}
@@ -1309,6 +1320,33 @@ func (c *Core) answersTo(ctx context.Context, q *store.Queries, service int64, n
 		return now, now, nil
 	}
 	return now, next, err
+}
+
+// earlierNames maps the names svcs, all of an environment, had before and
+// still answer to, to what those are called now. A name another has now is
+// that one's.
+func (c *Core) earlierNames(ctx context.Context, q *store.Queries, svcs []store.Service) (map[string]string, error) {
+	out := map[string]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		places, err := q.ListServicePlaces(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range places {
+			if out[p.Name] != "" || slices.ContainsFunc(svcs, func(o store.Service) bool { return o.Name == p.Name }) {
+				continue
+			}
+			if now, next, err := c.answersTo(ctx, q, s.ID, p.Name); err != nil {
+				return nil, err
+			} else if now || next {
+				out[p.Name] = s.Name
+			}
+		}
+	}
+	return out, nil
 }
 
 // notAnswered refuses name for a new service, for a connection to a shared
