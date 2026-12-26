@@ -46,6 +46,9 @@ func LineLevel(s string) Level {
 		}
 		switch c | 0x20 {
 		case 'l', 's':
+			if i > 0 && s[i-1] != '"' && !isSpace(s[i-1]) {
+				continue
+			}
 			lv, known, ok := statedLevel(s, i)
 			if !ok {
 				continue
