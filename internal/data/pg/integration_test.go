@@ -4,6 +4,7 @@ package pg
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,7 +40,7 @@ const (
 var pgAddr string
 
 func TestMain(m *testing.M) {
-	name := fmt.Sprintf("dock-pgtest-%d", time.Now().UnixNano())
+	name := "dock-pgtest-" + rand.Text()
 	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name,
 		"-e", "POSTGRES_PASSWORD="+ownerPassword, "-p", "127.0.0.1::5432", "postgres:17-alpine",
 		"postgres", "-c", "shared_preload_libraries=pg_stat_statements").CombinedOutput()

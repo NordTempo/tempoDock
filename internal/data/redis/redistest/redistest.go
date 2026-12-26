@@ -4,6 +4,7 @@ package redistest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net"
 	"os/exec"
@@ -60,7 +61,7 @@ func StartAll(images ...string) ([]*Server, error) {
 }
 
 func start(image string) (*Server, error) {
-	name := fmt.Sprintf("dock-redistest-%d", time.Now().UnixNano())
+	name := "dock-redistest-" + rand.Text()
 	server := "redis-server"
 	if strings.HasPrefix(image, "valkey") {
 		server = "valkey-server"
