@@ -3,13 +3,39 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
+
+func init() { recheckLive = sameLive }
+
+// uncheckedLive is in the context of a test that counts reads.
+type uncheckedLive struct{}
+
+// sameLive fails when what l kept isn't what the transaction reads now.
+func sameLive(ctx context.Context, l *liveVars) error {
+	if ctx.Value(uncheckedLive{}) != nil {
+		return nil
+	}
+	now := l.c.liveVars(l.q, l.es)
+	if err := now.load(ctx); err != nil {
+		return err
+	}
+	kept, keptBroken := l.r.services(l.svcs)
+	stored, storedBroken := now.r.services(now.svcs)
+	if !reflect.DeepEqual(kept, stored) || !slices.Equal(slices.Sorted(maps.Keys(keptBroken)), slices.Sorted(maps.Keys(storedBroken))) {
+		return errors.New("variables, a port or the services changed in this transaction without liveVars.changed")
+	}
+	return nil
+}
 
 // releaseEnv is what ref's newest release runs with.
 func (h *harness) releaseEnv(ref ServiceRef) map[string]string {
@@ -173,7 +199,8 @@ func TestReleasesOfOneTransactionReadVariablesOnce(t *testing.T) {
 	db := &countReads{Tx: tx}
 	q := store.New(db)
 	// Nothing equals no variables before, so every other service is released.
-	deps, err := h.c.queueDependents(h.ctx, q, testSystem, ss, nil, h.c.liveVars(q, ss.envScope))
+	ctx := context.WithValue(h.ctx, uncheckedLive{}, true)
+	deps, err := h.c.queueDependents(ctx, q, testSystem, ss, nil, h.c.liveVars(q, ss.envScope))
 	if err != nil || len(deps) != 4 {
 		t.Fatalf("released %d, %v", len(deps), err)
 	}
