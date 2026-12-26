@@ -344,7 +344,11 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	}
 
 	flush := func() error { return nil }
-	if red, rerr := c.logRedactor(r.actor, r.ss.envScope, r.rel); rerr == nil && red != nil && stream != nil {
+	red, err := c.logRedactor(ctx, r.actor, r.ss.envScope, r.rel)
+	if err != nil {
+		return r.finish(context.WithoutCancel(ctx), apitypes.RunFailed, nil, "it could not run: "+err.Error(), "")
+	}
+	if red != nil && stream != nil {
 
 		masked := *stream
 		var flushOut, flushErr func() error
@@ -448,15 +452,15 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 	}
 	out := c.toRun(r.ss, r.rel, r.row)
 	out.Job = r.jobName()
-	c.maskRunOutput(r.actor, r.ss.envScope, r.rel, &out)
+	c.maskRunOutput(ctx, r.actor, r.ss.envScope, r.rel, &out)
 	return out
 }
 
-func (c *Core) maskRunOutput(a Actor, es envScope, rel store.Release, run *apitypes.CommandRun) {
+func (c *Core) maskRunOutput(ctx context.Context, a Actor, es envScope, rel store.Release, run *apitypes.CommandRun) {
 	if run.Output == "" {
 		return
 	}
-	red, err := c.logRedactor(a, es, rel)
+	red, err := c.logRedactor(ctx, a, es, rel)
 	if err != nil {
 		c.log.Error("mask a run's output", "run", run.ID, "err", err)
 		run.Output = ""
@@ -609,7 +613,7 @@ func (c *Core) GetRun(ctx context.Context, a Actor, ref ServiceRef, id int64) (a
 			out.Job = job.Name
 		}
 	}
-	c.maskRunOutput(a, ss.envScope, rel, &out)
+	c.maskRunOutput(ctx, a, ss.envScope, rel, &out)
 	return out, nil
 }
 

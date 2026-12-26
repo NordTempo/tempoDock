@@ -403,7 +403,7 @@ func (d *deployment) pull(ctx context.Context, ref string) (id string, err error
 
 func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 	if repo, ok := d.c.images.InRegistry(ref); ok {
-		if !images.PullAllowed(d.ss.project.ID, repo) {
+		if !d.c.images.PullAllowed(ctx, d.ss.project.ID, repo) {
 			return "", fmt.Errorf("image %s belongs to another project; deploy it in that project, or push it to a registry of your own and deploy it with --image", ref)
 		}
 		release, err := d.registry(ctx)

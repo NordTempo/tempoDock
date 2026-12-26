@@ -66,7 +66,15 @@ func (s *Service) Load(ctx context.Context, serviceID int64, row store.Backup) (
 	case apitypes.BackupClickHouse:
 		// The job puts the backup's files where the server reads them.
 		target.User, target.Password = dbtemplates.ClickHouseUser(env)
-		mounts = []node.Mount{{Volume: to.DockerName(dbtemplates.Volume), Path: t.MountPath}}
+		vols, err := s.d.Store.ListVolumes(ctx, to.Svc.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, v := range vols {
+			if v.Name == dbtemplates.Volume {
+				mounts = []node.Mount{{Volume: v.DockerName, Path: t.MountPath}}
+			}
+		}
 	default:
 		return "", fmt.Errorf("a %s backup can't be loaded into %s", t.Backup, to)
 	}

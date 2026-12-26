@@ -206,7 +206,7 @@ func (q *Queries) InsertSkippedRun(ctx context.Context, arg InsertSkippedRunPara
 }
 
 const listRunningRunReleases = `-- name: ListRunningRunReleases :many
-SELECT DISTINCT releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers FROM service_runs
+SELECT DISTINCT releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers, releases.values_elsewhere FROM service_runs
 JOIN releases ON releases.id = service_runs.release_id
 JOIN services ON services.id = service_runs.service_id
 WHERE service_runs.status = 'running' AND services.environment_id = +?
@@ -253,6 +253,7 @@ func (q *Queries) ListRunningRunReleases(ctx context.Context, environmentID int6
 			&i.BaseImage,
 			&i.BaseDigest,
 			&i.SecurityHeaders,
+			&i.ValuesElsewhere,
 		); err != nil {
 			return nil, err
 		}

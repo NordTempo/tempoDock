@@ -165,7 +165,17 @@ func (c *Core) whereItWent(ctx context.Context, a Actor, ref ServiceRef, notFoun
 		if err != nil {
 			return err
 		}
-		return notFound("service %q of %s is called %q now", ref.Service, es, s.Name)
+		if s.EnvironmentID == es.env.ID {
+			return notFound("service %q of %s is called %q now", ref.Service, es, s.Name)
+		}
+		there, err := c.envByID(ctx, s.EnvironmentID)
+		if err != nil {
+			return err
+		}
+		if a.checkEnv(apitypes.ScopeRead, "reading a service", there.project, there.env) != nil {
+			return notFound("service %q of %s moved to another project", ref.Service, es)
+		}
+		return notFound("service %q of %s moved: it is %q in %s now", ref.Service, es, s.Name, there)
 	}
 	return notFoundErr
 }

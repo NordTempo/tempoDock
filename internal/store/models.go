@@ -1179,6 +1179,7 @@ type Release struct {
 	BaseImage             string
 	BaseDigest            string
 	SecurityHeaders       bool
+	ValuesElsewhere       bool
 }
 
 type ReleaseEvent struct {

@@ -421,7 +421,7 @@ func (c *Core) addReleaseScan(ctx context.Context, ss svcScope, r store.Release)
 		return nil
 	}
 
-	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.images.Own(ss.project.ID, r.ImageRef) || r.ImageID == "") {
+	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.images.Own(ctx, ss.project.ID, r.ImageRef) || r.ImageID == "") {
 		return invalid("release %d's image can only be scanned while it is live, since Dock didn't record its digest; roll back to it, or scan the live release", r.Number)
 	}
 	img, _ := c.scans.ImageOf(ctx, store.ListUnscannedReleasesRow{

@@ -1015,6 +1015,19 @@ func (c *Core) renameTx(ctx context.Context, q *store.Queries, ss svcScope, to s
 	return out, nil
 }
 
+// inPlace fails when a service went to another project since es was looked up
+// as its place. A release of it read before this has the values of es.
+func (c *Core) inPlace(ctx context.Context, es envScope, serviceID int64) error {
+	svc, err := c.store.GetService(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	if svc.EnvironmentID != es.env.ID {
+		return conflict("the service moved to another project meanwhile; look there")
+	}
+	return nil
+}
+
 // sameConfig reports whether a service runs the same with a and with b.
 func sameConfig(a, b relconfig.Config) (bool, error) {
 	x, err := json.Marshal(a)
@@ -1323,9 +1336,18 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 	if err != nil {
 		return "", err
 	}
+	here := func(p store.ServicePlace) bool { return p.EnvironmentID != nil && *p.EnvironmentID == ss.env.ID }
 	renamed := func(p store.ServicePlace) (string, error) {
 		s, err := q.GetService(ctx, p.ServiceID)
+		if s.EnvironmentID != ss.env.ID {
+			return p.Name + " moved to another project", err
+		}
 		return fmt.Sprintf("%s was renamed to %s", p.Name, s.Name), err
+	}
+	if slices.ContainsFunc(places, func(p store.ServicePlace) bool {
+		return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease && !here(p)
+	}) {
+		return ss.svc.Name + " was in another project since", nil
 	}
 	own := slices.IndexFunc(places, func(p store.ServicePlace) bool { return p.ServiceID == ss.svc.ID && r.Number < p.NextRelease })
 	if own >= 0 && places[own].Name != ss.svc.Name {
@@ -1335,6 +1357,9 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 	before := func(t time.Time) bool { return r.CreatedAt.Before(t.Truncate(time.Second)) }
 	meant, last := map[string]store.ServicePlace{}, map[string]store.ServicePlace{}
 	for _, p := range places {
+		if !here(p) {
+			continue
+		}
 		if _, ok := meant[p.Name]; !ok || !before(p.Since) {
 			meant[p.Name] = p
 		}
@@ -1353,28 +1378,33 @@ func (c *Core) renamedSince(ctx context.Context, q *store.Queries, ss svcScope, 
 		case p.ServiceID == ss.svc.ID:
 			continue
 		}
+		s, err := q.GetService(ctx, p.ServiceID)
+		if err != nil {
+			return "", err
+		}
 		if _, answers, err := c.answersTo(ctx, q, p.ServiceID, name); err != nil {
 			return "", err
-		} else if !answers || r.CreatedAt.Before(p.LeftAt) {
+		} else if !answers || s.EnvironmentID != ss.env.ID || r.CreatedAt.Before(p.LeftAt) {
 			return renamed(p)
 		}
 	}
 	return "", nil
 }
 
-// calledTime is a time a service had a name. A zero until is still going.
+// calledTime is a time a service had a name in an environment. A zero until
+// is still going.
 type calledTime struct {
-	envID, projectID int64
-	name             string
-	since, until     *time.Time
+	es           envScope
+	name         string
+	since, until *time.Time
 }
 
 // calledTimes are the times in which the service of es that is called name
-// had each of its names, so that what it did under an earlier one is told
-// apart from what another service did under it, the latest first. An
-// unknown service has one time, without bounds.
+// had each of its names, there or where it was before, so that what it did
+// under an earlier one is told apart from what another service did under it,
+// the latest first. An unknown service has one time, without bounds.
 func (c *Core) calledTimes(ctx context.Context, es envScope, name string) ([]calledTime, error) {
-	now := calledTime{envID: es.env.ID, projectID: es.project.ID, name: name}
+	now := calledTime{es: es, name: name}
 	places, err := c.store.ListEnvironmentPlaces(ctx, &es.env.ID)
 	if err != nil || len(places) == 0 {
 		return []calledTime{now}, err
@@ -1388,10 +1418,14 @@ func (c *Core) calledTimes(ctx context.Context, es envScope, name string) ([]cal
 	}
 	var out []calledTime
 	for _, p := range places {
-		if p.ServiceID == s.ID {
-			out = append(out, calledTime{envID: es.env.ID, projectID: es.project.ID, name: p.Name, since: &p.Since, until: &p.LeftAt})
+		if p.ServiceID == s.ID && p.EnvironmentID != nil {
+			at, err := c.envByID(ctx, *p.EnvironmentID)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, calledTime{es: at, name: p.Name, since: &p.Since, until: &p.LeftAt})
 		}
-		if p.Name == name || p.ServiceID == s.ID {
+		if p.Name == name && p.EnvironmentID != nil && *p.EnvironmentID == es.env.ID || p.ServiceID == s.ID {
 			now.since = &p.LeftAt
 		}
 	}
