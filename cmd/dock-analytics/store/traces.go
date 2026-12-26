@@ -912,15 +912,7 @@ func (s *Traces) dropDay(ctx context.Context, day time.Time) error {
 
 func (s *Traces) checkSize(ctx context.Context, maxBytes int64, today time.Time) {
 	err := s.enforceTraceSize(context.WithoutCancel(ctx), maxBytes, today)
-	if err == nil {
-		s.failed = 0
-		return
-	}
-	if errors.Is(err, errNotMeasured) {
-		s.writes = sizeCheckEvery
-	}
-	logSizeCheck(s.failed, err)
-	s.failed++
+	afterSizeCheck(err, &s.writes, &s.failed)
 }
 
 func (s *Traces) enforceTraceSize(ctx context.Context, maxBytes int64, today time.Time) error {

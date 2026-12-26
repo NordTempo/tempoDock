@@ -188,21 +188,22 @@ func (s *Store) checkSize(ctx context.Context, maxBytes int64, today time.Time) 
 	err := s.keepWithin(context.WithoutCancel(ctx), maxBytes, today)
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if err == nil {
-		s.budget.failed = 0
-		return
-	}
-	if errors.Is(err, errNotMeasured) {
-		s.budget.writes = sizeCheckEvery
-	}
-	logSizeCheck(s.budget.failed, err)
-	s.budget.failed++
+	afterSizeCheck(err, &s.budget.writes, &s.budget.failed)
 }
 
-func logSizeCheck(failedBefore int, err error) {
-	if failedBefore%sizeCheckEvery == 0 {
-		slog.Warn("the write is stored, but the store's size couldn't be checked; a later write tries again", "failed_before", failedBefore, "err", err)
+func afterSizeCheck(err error, writes, failed *int) {
+	if !errors.Is(err, errNotMeasured) {
+		*failed = 0
+		if err != nil {
+			slog.Warn("the write is stored, but the store couldn't be brought within its size; a later write tries again", "err", err)
+		}
+		return
 	}
+	*writes = sizeCheckEvery
+	if *failed%sizeCheckEvery == 0 {
+		slog.Warn("the write is stored, but the store's size couldn't be checked; the next write tries again", "failed_before", *failed, "err", err)
+	}
+	*failed++
 }
 
 func (s *Store) keepWithin(ctx context.Context, maxBytes int64, today time.Time) error {

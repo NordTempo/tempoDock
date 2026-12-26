@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -348,5 +350,33 @@ func TestSizeIsKeptAfterACheckFailed(t *testing.T) {
 	}
 	if n := events(t, s, 1); n != 1 {
 		t.Fatalf("%d of today's events left, want 1", n)
+	}
+}
+
+// The next write checks again only when nothing could be measured: a day
+// that can't be dropped waits its turn, so days never go faster than the
+// size asks for, and is logged each time.
+func TestAfterSizeCheck(t *testing.T) {
+	refused := fmt.Errorf("%w: refused", errNotMeasured)
+	for _, tc := range []struct {
+		name                   string
+		err                    error
+		writes, failed, logged int
+	}{
+		{"kept", nil, 0, 0, 0},
+		{"not measured", refused, sizeCheckEvery, 3, 1},
+		{"not dropped", errors.New("drop the oldest day"), 0, 0, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := captureLog(t)
+			var writes, failed int
+			for range 3 {
+				writes = 0
+				afterSizeCheck(tc.err, &writes, &failed)
+			}
+			if n := strings.Count(logged.String(), "level=WARN"); writes != tc.writes || failed != tc.failed || n != tc.logged {
+				t.Errorf("after 3 checks: %d writes, %d failed, logged %d times, want %d, %d and %d", writes, failed, n, tc.writes, tc.failed, tc.logged)
+			}
+		})
 	}
 }
