@@ -264,17 +264,15 @@ func (s *Store) Write(ctx context.Context, source string, position uint64, event
 // WriteLimited is Write within lim (budget.go): events past their site's
 // budget for the day are dropped and counted in the result, which names
 // the sites this write took over it, and the store's size is checked
-// when it is due. The batch's position is written either way.
+// when it is due. The batch's position is written either way. An error
+// means nothing was written: a size check that fails is logged.
 func (s *Store) WriteLimited(ctx context.Context, source string, position uint64, events []analytics.Event, locate Locator, lim analytics.StoreLimits) (analytics.WriteResult, error) {
 	lim = s.limits(lim)
 	res, today, due, err := s.write(ctx, source, position, events, locate, lim)
-	if err != nil || !due {
-		return res, err
+	if err == nil && due {
+		s.checkSize(ctx, lim.MaxBytes, today)
 	}
-	if err := s.keepWithin(ctx, lim.MaxBytes, today); err != nil {
-		return res, fmt.Errorf("the events are written; keeping the store within its size: %w", err)
-	}
-	return res, nil
+	return res, err
 }
 
 func (s *Store) write(ctx context.Context, source string, position uint64, events []analytics.Event, locate Locator, lim analytics.StoreLimits) (res analytics.WriteResult, today time.Time, due bool, err error) {

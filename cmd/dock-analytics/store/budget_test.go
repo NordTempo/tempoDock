@@ -1,12 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +203,150 @@ func TestStoreKeepsWithinItsSize(t *testing.T) {
 	}
 	if todays != 50 || older >= 100 {
 		t.Fatalf("events with no room: %d of today (want 50), %d older (the oldest day's 50 should be gone)", todays, older)
+	}
+}
+
+// holdCheckpoints leaves a read open that is older than a replaced cursor,
+// as a source's every later batch replaces its own: DuckDB refuses every
+// CHECKPOINT until the returned func ends the read.
+func holdCheckpoints(t *testing.T, db *sql.DB) (end func()) {
+	t.Helper()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO cursors VALUES ('another', 1)")
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRow("SELECT count(*) FROM cursors").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	exec("INSERT OR REPLACE INTO cursors VALUES ('another', 2)")
+	if _, err := db.Exec("CHECKPOINT"); err == nil {
+		t.Fatal("CHECKPOINT ran beside an older read: this test needs it refused")
+	}
+	return func() { _ = tx.Rollback() }
+}
+
+// captureLog returns what the test logs through slog's default logger.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return &logged
+}
+
+// walBytes is the size of the write-ahead log of the database at path.
+func walBytes(path string) int64 {
+	fi, err := os.Stat(path + ".wal")
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// A write is answered as stored, with the errors it saw first, when the
+// size check after it can't run; the check is due again at every next
+// write, logged once, until it empties the write-ahead log. A write that
+// isn't stored is an error and leaves the batch to be sent again.
+func TestWriteIsStoredWhenItsSizeCheckFails(t *testing.T) {
+	ctx := context.Background()
+	logged := captureLog(t)
+	s := open(t)
+	s.now = func() time.Time { return budgetNow }
+
+	end := holdCheckpoints(t, s.db)
+	batch := []analytics.Event{at(1, 0, "/"), boom(1, time.Minute, big, "x of 1")}
+	res, err := s.WriteLimited(ctx, "server-1", 1, batch, nil, analytics.StoreLimits{})
+	if err != nil || res.Written != 2 || len(res.NewErrors) != 1 || res.NewErrors[0].Group != groupHex(big) {
+		t.Fatalf("a stored batch whose size check failed: %+v, %v", res, err)
+	}
+	if res, err := s.WriteLimited(ctx, "server-1", 1, batch, nil, analytics.StoreLimits{}); err != nil || res.Written != 0 {
+		t.Fatalf("the batch again: %+v, %v", res, err)
+	}
+	if res, err := s.WriteReplayLimited(ctx, "replay:server:1", 1, []analytics.ReplayChunk{recording(1, 1, budgetNow, 1<<10)}, nil, analytics.StoreLimits{}); err != nil || res.Written != 1 {
+		t.Fatalf("stored chunks whose size check failed: %+v, %v", res, err)
+	}
+	for i := range 20 {
+		if _, err := s.WriteLimited(ctx, "server-1", uint64(i+2), arriving(1, budgetNow, 1), nil, analytics.StoreLimits{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(logged.String(), "level=WARN"); n != 1 {
+		t.Errorf("23 failed checks in a row were logged %d times, want once:\n%s", n, logged)
+	}
+	if walBytes(s.path) == 0 {
+		t.Fatal("the write-ahead log is empty though no checkpoint could run")
+	}
+
+	end()
+	if _, err := s.WriteLimited(ctx, "server-1", 22, arriving(1, budgetNow, 1), nil, analytics.StoreLimits{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := walBytes(s.path); n != 0 {
+		t.Errorf("the first write after the read ended left %d bytes in the write-ahead log", n)
+	}
+	if n := events(t, s, 1); n != 22 {
+		t.Errorf("%d events kept, want each of 22 once", n)
+	}
+
+	if _, err := s.db.Exec("ALTER TABLE events RENAME TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.WriteLimited(ctx, "server-1", 23, arriving(1, budgetNow, 1), nil, analytics.StoreLimits{}); err == nil {
+		t.Errorf("a batch that couldn't be written was answered as stored: %+v", res)
+	}
+	if pos, err := s.Cursor(ctx, "server-1"); err != nil || pos != 22 {
+		t.Errorf("the cursor after a failed write: %d, %v; want 22", pos, err)
+	}
+}
+
+// A store over its size drops nothing it couldn't measure first; the next
+// write that can drops the old days, even once its caller is gone, and
+// keeps today's.
+func TestSizeIsKeptAfterACheckFailed(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	s.now = func() time.Time { return budgetNow }
+	for i, when := range []time.Time{day0, budgetNow} {
+		if _, _, err := s.WriteReplay(ctx, "replay:server:1", uint64(i+1), []analytics.ReplayChunk{recording(1, uint64(i+1), when, 1<<10)}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replays := func() (n int) {
+		if err := s.db.QueryRow("SELECT count(*) FROM replay_chunks").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	small := analytics.StoreLimits{MaxBytes: 1}
+
+	end := holdCheckpoints(t, s.db)
+	s.budget.writes = sizeCheckEvery
+	if _, err := s.WriteLimited(ctx, "server-1", 1, arriving(1, budgetNow, 1), nil, small); err != nil {
+		t.Fatal(err)
+	}
+	if n := replays(); n != 2 {
+		t.Fatalf("%d of 2 recordings left by a check that couldn't measure the store", n)
+	}
+	end()
+	if !s.sizeDue() {
+		t.Fatal("the check isn't due at the next write")
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	s.checkSize(gone, small.MaxBytes, utcDay(budgetNow))
+	if n := replays(); n != 1 {
+		t.Fatalf("%d recordings left with no room, want today's one", n)
+	}
+	if n := events(t, s, 1); n != 1 {
+		t.Fatalf("%d of today's events left, want 1", n)
 	}
 }

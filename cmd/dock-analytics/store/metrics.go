@@ -386,9 +386,7 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 	s.writes++
 	if lim.MaxBytes > 0 && (s.writes >= sizeCheckEvery || len(newDays) > 0) {
 		s.writes = 0
-		if err := s.enforceTraceSize(ctx, lim.MaxBytes, today); err != nil {
-			return res, fmt.Errorf("keep the traces database within its size: %w", err)
-		}
+		s.checkSize(ctx, lim.MaxBytes, today)
 	}
 	return res, nil
 }

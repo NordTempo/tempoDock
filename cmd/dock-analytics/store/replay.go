@@ -119,17 +119,14 @@ func (s *Store) WriteReplay(ctx context.Context, source string, position uint64,
 
 // WriteReplayLimited is WriteReplay within lim (budget.go): chunks past
 // their site's bytes for the day are dropped and counted in the result,
-// and the store's size is checked when it is due.
+// and the store's size is checked when it is due, as after WriteLimited.
 func (s *Store) WriteReplayLimited(ctx context.Context, source string, position uint64, chunks []analytics.ReplayChunk, locate Locator, lim analytics.StoreLimits) (analytics.WriteResult, error) {
 	lim = s.limits(lim)
 	res, today, due, err := s.writeReplay(ctx, source, position, chunks, locate, lim)
-	if err != nil || !due {
-		return res, err
+	if err == nil && due {
+		s.checkSize(ctx, lim.MaxBytes, today)
 	}
-	if err := s.keepWithin(ctx, lim.MaxBytes, today); err != nil {
-		return res, fmt.Errorf("the chunks are written; keeping the store within its size: %w", err)
-	}
-	return res, nil
+	return res, err
 }
 
 func (s *Store) writeReplay(ctx context.Context, source string, position uint64, chunks []analytics.ReplayChunk, locate Locator, lim analytics.StoreLimits) (res analytics.WriteResult, today time.Time, due bool, err error) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,10 +25,12 @@ import (
 //     events (their daily totals are in the rollups and stay), never
 //     today's, which the day budgets hold.
 //
-// The size is checked every sizeCheckEvery writes and on a day's first:
-// no timer. A write through Write or WriteReplay (seeding, benchmarks,
-// tests) has no caps; the API's writes have the defaults below unless
-// they carry their own.
+// The size is checked every sizeCheckEvery writes and on a day's first,
+// after the write is stored: no timer. The check needs a CHECKPOINT, which
+// DuckDB may refuse while an older transaction is open (a rollup, a long
+// query); it drops nothing then, and the next write checks again. A write
+// through Write or WriteReplay (seeding, benchmarks, tests) has no caps;
+// the API's writes have the defaults below unless they carry their own.
 const (
 	defaultSiteDayEvents = 1_000_000
 
@@ -44,7 +48,10 @@ type budgets struct {
 	over map[int64]bool
 
 	writes int
+	failed int
 }
+
+var errNotMeasured = errors.New("measure the store")
 
 var noLimits = analytics.StoreLimits{SiteDayEvents: -1, SiteDayReplayBytes: -1, MaxBytes: -1}
 
@@ -177,12 +184,36 @@ func (s *Store) sizeDue() bool {
 	return true
 }
 
+func (s *Store) checkSize(ctx context.Context, maxBytes int64, today time.Time) {
+	err := s.keepWithin(context.WithoutCancel(ctx), maxBytes, today)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err == nil {
+		s.budget.failed = 0
+		return
+	}
+	if errors.Is(err, errNotMeasured) {
+		s.budget.writes = sizeCheckEvery
+	}
+	logSizeCheck(s.budget.failed, err)
+	s.budget.failed++
+}
+
+func logSizeCheck(failedBefore int, err error) {
+	if failedBefore%sizeCheckEvery == 0 {
+		slog.Warn("the write is stored, but the store's size couldn't be checked; a later write tries again", "failed_before", failedBefore, "err", err)
+	}
+}
+
 func (s *Store) keepWithin(ctx context.Context, maxBytes int64, today time.Time) error {
 	if maxBytes < 0 || s.path == "" || !s.sizing.TryLock() {
 		return nil
 	}
 	defer s.sizing.Unlock()
 	used, err := s.usedBytes(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotMeasured, err)
+	}
 	for err == nil && used > maxBytes {
 		var dropped bool
 		if dropped, err = s.dropOldestReplayDay(ctx, today); err != nil || dropped {

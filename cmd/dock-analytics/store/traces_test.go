@@ -490,3 +490,39 @@ func TestTraceSizeCapTakesFromTheLargestOrgFirst(t *testing.T) {
 		t.Errorf("the database uses %d MB under a size of %d MB (%v)", used>>20, lim.MaxBytes>>20, err)
 	}
 }
+
+// Spans and metrics are answered as stored when the size check after them
+// can't run. It drops nothing then, is logged once, and the next write
+// that can checks: the oldest day goes, today stays.
+func TestTracesAreStoredWhenTheirSizeCheckFails(t *testing.T) {
+	logged := captureLog(t)
+	s, path := openTraces(t)
+	lim := analytics.TraceLimits{MaxBytes: 1}
+	old := mkSpan(1, 1, 0, 10, -48*time.Hour, time.Millisecond)
+
+	end := holdCheckpoints(t, s.db)
+	if res := writeSpans(t, s, 1, lim, old, mkSpan(2, 2, 0, 10, time.Minute, time.Millisecond)); res.Written != 2 {
+		t.Fatalf("stored spans whose size check failed: %+v", res)
+	}
+	if res := writeMetrics(t, s, 1, analytics.MetricLimits{MaxBytes: 1}, gauge("heap", "", 1, time.Minute)); res.Written != 1 {
+		t.Fatalf("stored points whose size check failed: %+v", res)
+	}
+	if n := strings.Count(logged.String(), "level=WARN"); n != 1 {
+		t.Errorf("2 failed checks in a row were logged %d times, want once:\n%s", n, logged)
+	}
+	if days := s.allDays(); len(days) != 2 {
+		t.Fatalf("days after a check that couldn't measure the store: %v, want both", days)
+	}
+
+	end()
+	writeSpans(t, s, 2, lim, mkSpan(3, 3, 0, 10, 2*time.Minute, time.Millisecond))
+	if days := s.allDays(); len(days) != 1 || !days[0].Equal(utcDay(traceNow)) {
+		t.Errorf("days after the next write: %v, want today's", days)
+	}
+	if n := walBytes(path); n != 0 {
+		t.Errorf("the first write after the read ended left %d bytes in the write-ahead log", n)
+	}
+	if n := count(t, s, "SELECT count(*) FROM "+dayTable(utcDay(traceNow))); n != 2 {
+		t.Errorf("%d of today's spans, want each of 2 once", n)
+	}
+}
