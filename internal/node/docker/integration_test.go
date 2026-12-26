@@ -508,7 +508,6 @@ func TestResumeKeepsContainerAndPort(t *testing.T) {
 }
 
 func TestHealthCheckGrace(t *testing.T) {
-	t.Parallel()
 	e := newEnv(t)
 	c := e.start(node.ContainerSpec{Name: e.name("grace"), Image: shellImage, Cmd: "sleep 300"})
 	err := e.HealthCheck(ctxTimeout(t, time.Minute), c, node.HealthCheck{Grace: time.Second, Timeout: 10 * time.Second, Interval: 200 * time.Millisecond})
