@@ -365,7 +365,7 @@ jobs:
               const md = fs.existsSync(f) ? fs.readFileSync(f, 'utf8')
                 : result[job] === 'skipped' ? 'Skipped: the change touches no Go.'
                 : result[job] === 'success' ? `No results: ${job} passed, but its results couldn't be downloaded (see this job's log).`
-                : `No results: ${job} stopped before its checks ran. See its log.`;
+                : `No results: ${job} stopped before its checks ran, or its results couldn't be downloaded. See its log.`;
               return `### ${title}\n\n${md}`;
             };
             const sha = context.payload.pull_request.head.sha.slice(0, 7);

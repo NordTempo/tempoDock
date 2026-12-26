@@ -8,9 +8,9 @@
 # pull requests from forks off the self-hosted runners.
 #
 # Elsewhere (GitHub-hosted runners) each job has a cache of its own in
-# GitHub's: what lint, -race and the benchmarks compile has little in
-# common. The first job on main each week that passes saves it, and every
-# run restores the newest. They take about 6 of the repository's 10 GB, so
+# GitHub's (cache-name): what lint, -race and the benchmarks compile has
+# little in common. The first job on main each week that passes saves it, and every
+# run restores the newest. They take about 7 of the repository's 10 GB, so
 # pull requests save none. Test results are dropped, so every
 # test runs.
 name: Set up Go
@@ -23,7 +23,7 @@ inputs:
     description: the go.sum files keying the job's GitHub cache (no host cache only)
     default: go.sum
   cache-name:
-    description: the name of the job's GitHub cache, for a matrix whose jobs compile different packages
+    description: the name of the job's GitHub cache, when a matrix's jobs compile different packages or two jobs the same
     default: ${{ github.job }}
 outputs:
   host-cache:
