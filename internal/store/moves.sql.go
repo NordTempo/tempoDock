@@ -400,6 +400,79 @@ func (q *Queries) MoveReleaseServing(ctx context.Context, arg MoveReleaseServing
 	return err
 }
 
+const moveServiceErrorIssues = `-- name: MoveServiceErrorIssues :exec
+UPDATE error_issues SET project_id = ?, environment_id = ? WHERE service_id = +?
+`
+
+type MoveServiceErrorIssuesParams struct {
+	ProjectID     int64
+	EnvironmentID int64
+	ServiceID     int64
+}
+
+func (q *Queries) MoveServiceErrorIssues(ctx context.Context, arg MoveServiceErrorIssuesParams) error {
+	_, err := q.db.ExecContext(ctx, moveServiceErrorIssues, arg.ProjectID, arg.EnvironmentID, arg.ServiceID)
+	return err
+}
+
+const moveServiceSites = `-- name: MoveServiceSites :exec
+UPDATE sites SET environment_id = ? WHERE service_id = +?
+`
+
+type MoveServiceSitesParams struct {
+	EnvironmentID int64
+	ServiceID     *int64
+}
+
+func (q *Queries) MoveServiceSites(ctx context.Context, arg MoveServiceSitesParams) error {
+	_, err := q.db.ExecContext(ctx, moveServiceSites, arg.EnvironmentID, arg.ServiceID)
+	return err
+}
+
+const moveServiceVulnIgnores = `-- name: MoveServiceVulnIgnores :exec
+UPDATE vuln_ignores SET project_id = ?1
+WHERE org_id = +?2 AND project_id = +?3 AND service_id = +?4
+`
+
+type MoveServiceVulnIgnoresParams struct {
+	ToProjectID int64
+	OrgID       int64
+	ProjectID   int64
+	ServiceID   int64
+}
+
+func (q *Queries) MoveServiceVulnIgnores(ctx context.Context, arg MoveServiceVulnIgnoresParams) error {
+	_, err := q.db.ExecContext(ctx, moveServiceVulnIgnores,
+		arg.ToProjectID,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.ServiceID,
+	)
+	return err
+}
+
+const moveVariable = `-- name: MoveVariable :exec
+UPDATE variables SET environment_id = ?, value = ?, pending_value = ? WHERE id = +?
+`
+
+type MoveVariableParams struct {
+	EnvironmentID int64
+	Value         []byte
+	PendingValue  []byte
+	ID            int64
+}
+
+// Hands a service's variable to the environment it moves to, sealed for it.
+func (q *Queries) MoveVariable(ctx context.Context, arg MoveVariableParams) error {
+	_, err := q.db.ExecContext(ctx, moveVariable,
+		arg.EnvironmentID,
+		arg.Value,
+		arg.PendingValue,
+		arg.ID,
+	)
+	return err
+}
+
 const retargetCloudflareRecords = `-- name: RetargetCloudflareRecords :many
 UPDATE cloudflare_records SET server_id = +?1, status = 'pending', attempts = 0, retry_at = NULL,
     gen = gen + 1, updated_at = ?2
@@ -547,5 +620,20 @@ type SetEnvironmentServerParams struct {
 
 func (q *Queries) SetEnvironmentServer(ctx context.Context, arg SetEnvironmentServerParams) error {
 	_, err := q.db.ExecContext(ctx, setEnvironmentServer, arg.ServerID, arg.ID)
+	return err
+}
+
+const setServiceEnvironment = `-- name: SetServiceEnvironment :exec
+UPDATE services SET environment_id = ?, name = ? WHERE id = +?
+`
+
+type SetServiceEnvironmentParams struct {
+	EnvironmentID int64
+	Name          string
+	ID            int64
+}
+
+func (q *Queries) SetServiceEnvironment(ctx context.Context, arg SetServiceEnvironmentParams) error {
+	_, err := q.db.ExecContext(ctx, setServiceEnvironment, arg.EnvironmentID, arg.Name, arg.ID)
 	return err
 }

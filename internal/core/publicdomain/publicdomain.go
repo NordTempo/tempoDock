@@ -1,5 +1,10 @@
 // Package publicdomain says which hostname is a service's address,
-// DOCK_PUBLIC_DOMAIN, and which services still run with an old one.
+// DOCK_PUBLIC_DOMAIN, and which services still run with an old one. It also
+// makes generated hostnames (ADR 0087): a readable prefix and a random part,
+// web-shop-staging-k7m2q9x.<base>, so nobody finds another org's service,
+// preview, status page or dashboard by guessing its names. The random part is
+// fixed once made: the hostname is stored (domains, sites) or its random part
+// is (status_pages.address_key).
 package publicdomain
 
 import (
