@@ -155,7 +155,7 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 	err := e.readLocked(ctx, t, data.RoleMonitor, c, insightTimeout, insightLockTimeout, func(cn *conn) error {
 		out.ReadAt = time.Now().UTC()
 		var st dbStats
-		if err := cn.Conn.QueryRow(ctx, statsSQL).Scan(&st.blksHit, &st.blksRead, &st.deadlocks, &st.tempBytes, &st.statsReset,
+		if err := cn.Conn.QueryRow(ctx, statsSQL, pgx.QueryExecModeExec).Scan(&st.blksHit, &st.blksRead, &st.deadlocks, &st.tempBytes, &st.statsReset,
 			&st.started, &st.xidAge, &st.preload, &st.pgssSchema); err != nil {
 			return fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 		}
@@ -166,15 +166,14 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 		out.Since, out.SinceReason = &since, reason
 		ev.blksRead = st.blksRead
 
+		if _, err := cn.Conn.Exec(ctx, "SAVEPOINT v"); err != nil {
+			return err
+		}
 		view := func(v apitypes.DataInsightView, fn func() error) error {
 			if !want(v) {
 				return nil
 			}
-			if _, err := cn.Conn.Exec(ctx, "SAVEPOINT v"); err != nil {
-				return err
-			}
-			err := fn()
-			if err != nil {
+			if err := fn(); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -182,10 +181,8 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 					return rerr
 				}
 				out.Unavailable = append(out.Unavailable, apitypes.DataUnavailable{View: v, Reason: "couldn't read it: " + dbError(err).Error()})
-				return nil
 			}
-			_, err = cn.Conn.Exec(ctx, "RELEASE SAVEPOINT v")
-			return err
+			return nil
 		}
 		readers := map[apitypes.DataInsightView]func() error{
 			apitypes.InsightOverview: func() error { return readOverview(ctx, cn.Conn, st, &out) },
@@ -227,7 +224,7 @@ func readOverview(ctx context.Context, pg *pgx.Conn, st dbStats, out *apitypes.D
 	}
 	age, started := st.xidAge, st.started.UTC()
 	ov.TransactionIDAge, ov.StartedAt = &age, &started
-	if err := pg.QueryRow(ctx, sizeSQL).Scan(&ov.Bytes); err != nil {
+	if err := pg.QueryRow(ctx, sizeSQL, pgx.QueryExecModeExec).Scan(&ov.Bytes); err != nil {
 		return err
 	}
 	out.Overview = &ov
@@ -259,7 +256,7 @@ func ratio(hit, read int64) *float64 {
 
 func scanPressure(ctx context.Context, pg *pgx.Conn) (apitypes.DataPressure, error) {
 	var p apitypes.DataPressure
-	err := pg.QueryRow(ctx, pressureSQL).Scan(&p.Used, &p.Max, &p.Reserved, &p.Active, &p.Idle, &p.IdleInTransaction, &p.Waiting, &p.OldestTransactionAt)
+	err := pg.QueryRow(ctx, pressureSQL, pgx.QueryExecModeExec).Scan(&p.Used, &p.Max, &p.Reserved, &p.Active, &p.Idle, &p.IdleInTransaction, &p.Waiting, &p.OldestTransactionAt)
 	if p.OldestTransactionAt != nil {
 		at := p.OldestTransactionAt.UTC()
 		p.OldestTransactionAt = &at
@@ -291,7 +288,7 @@ func readStatements(ctx context.Context, pg *pgx.Conn, st dbStats, req apitypes.
 		order = statementOrders[apitypes.OrderTotal]
 	}
 	schema := pgx.Identifier{*st.pgssSchema}.Sanitize()
-	rows, err := pg.Query(ctx, fmt.Sprintf(statementsSQL, schema, order, textMax), req.Limit)
+	rows, err := pg.Query(ctx, fmt.Sprintf(statementsSQL, schema, order, textMax), pgx.QueryExecModeExec, req.Limit)
 	if err != nil {
 		return err
 	}
@@ -314,7 +311,7 @@ func readStatements(ctx context.Context, pg *pgx.Conn, st dbStats, req apitypes.
 	if hidden {
 		out.Unavailable = append(out.Unavailable, textsHidden(apitypes.InsightQueries))
 	}
-	return pg.QueryRow(ctx, "SELECT dealloc FROM "+schema+".pg_stat_statements_info").Scan(&ev.dealloc)
+	return pg.QueryRow(ctx, "SELECT dealloc FROM "+schema+".pg_stat_statements_info", pgx.QueryExecModeExec).Scan(&ev.dealloc)
 }
 
 func textsHidden(v apitypes.DataInsightView) apitypes.DataUnavailable {
@@ -323,7 +320,7 @@ func textsHidden(v apitypes.DataInsightView) apitypes.DataUnavailable {
 }
 
 func (e *Engine) readSessions(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) error {
-	rows, err := pg.Query(ctx, sessionsSQL, apitypes.DataInsightSessionsLimit)
+	rows, err := pg.Query(ctx, sessionsSQL, pgx.QueryExecModeExec, apitypes.DataInsightSessionsLimit)
 	if err != nil {
 		return err
 	}
@@ -415,7 +412,7 @@ func utc(ts ...*time.Time) {
 }
 
 func readTables(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) error {
-	rows, err := pg.Query(ctx, tablesSQL, apitypes.DataInsightTablesLimit)
+	rows, err := pg.Query(ctx, tablesSQL, pgx.QueryExecModeExec, apitypes.DataInsightTablesLimit)
 	if err != nil {
 		return err
 	}
@@ -439,7 +436,7 @@ func readTables(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) e
 }
 
 func readIndexes(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights, ev *evidence) error {
-	rows, err := pg.Query(ctx, indexesSQL, apitypes.DataInsightIndexesLimit)
+	rows, err := pg.Query(ctx, indexesSQL, pgx.QueryExecModeExec, apitypes.DataInsightIndexesLimit)
 	if err != nil {
 		return err
 	}

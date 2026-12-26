@@ -5,8 +5,10 @@ package pg
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -287,4 +289,115 @@ func session(ins apitypes.DataInsights, pid int64) *apitypes.DataSession {
 		}
 	}
 	return nil
+}
+
+// tripConn counts the messages sent to the database, each of which waits
+// for its answer.
+type tripConn struct {
+	net.Conn
+	trips *atomic.Int64
+}
+
+func (c tripConn) Write(b []byte) (int, error) {
+	c.trips.Add(1)
+	return c.Conn.Write(b)
+}
+
+// countTrips makes tg count its round trips and its connections.
+func countTrips(tg *data.Target) (trips, dials *atomic.Int64) {
+	trips, dials = new(atomic.Int64), new(atomic.Int64)
+	tg.Dial = func(ctx context.Context) (net.Conn, error) {
+		dials.Add(1)
+		nc, err := dial(ctx)
+		return tripConn{nc, trips}, err
+	}
+	return trips, dials
+}
+
+// TestRoundTrips: a database can be a network away, so the whole Health
+// tab is one trip a query (8) plus BEGIN, one SAVEPOINT and ROLLBACK, and
+// a page is no slower the first time its filter is used.
+func TestRoundTrips(t *testing.T) {
+	ctx := ctxT(t)
+	e := newEngine(t)
+	tg := target(73)
+	trips, _ := countTrips(&tg)
+	count := func(fn func() error) int64 {
+		t.Helper()
+		before := trips.Load()
+		if err := fn(); err != nil {
+			t.Fatal(err)
+		}
+		return trips.Load() - before
+	}
+
+	cn, err := e.acquire(ctx, tg, data.RoleMonitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.release(cn)
+	for _, conn := range []string{"new", "used"} {
+		if n := count(func() error {
+			_, err := e.Insights(ctx, tg, data.Call{}, apitypes.DataInsightsRequest{Views: apitypes.InsightViewsOf(apitypes.EnginePostgres), Limit: 50})
+			return err
+		}); n != 11 {
+			t.Errorf("every view on a %s connection: %d trips, want 11", conn, n)
+		}
+	}
+
+	page := func(filters ...apitypes.DataFilter) func() error {
+		return func() error {
+			_, err := e.Page(ctx, tg, data.Call{}, apitypes.DataPageRequest{Table: "public.items", Filters: filters})
+			return err
+		}
+	}
+	count(page())
+	if first, again := count(page(apitypes.DataFilter{Column: "qty", Op: apitypes.FilterEq, Value: "3"})), count(page()); first != again {
+		t.Errorf("a page with a new filter: %d trips, a page seen before: %d", first, again)
+	}
+}
+
+// TestInsightsFailingViews: a view that times out and one that is refused
+// right after it are unavailable, the views after them still read, and the
+// connection stays in use.
+func TestInsightsFailingViews(t *testing.T) {
+	ctx := ctxT(t)
+	ownerExec(t, ctx, "CREATE DATABASE ins_failing")
+	tg := target(74)
+	tg.Database = "ins_failing"
+	pg, err := connect(ctx, tg, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ownerExec(t, context.Background(), "DROP DATABASE ins_failing WITH (FORCE)") })
+	defer func() { _ = pg.Close(ctx) }()
+	if err := simpleExec(ctx, pg, `CREATE EXTENSION pg_stat_statements;
+REVOKE SELECT ON pg_stat_statements FROM PUBLIC;
+CREATE TABLE ins_kept (id int PRIMARY KEY);
+CREATE SCHEMA slow;
+GRANT USAGE ON SCHEMA slow TO dock_monitor;
+CREATE FUNCTION slow.pg_database_size(name) RETURNS int8 LANGUAGE sql AS 'SELECT 1::int8 FROM pg_sleep(20)';
+ALTER ROLE dock_monitor IN DATABASE ins_failing SET search_path = slow, pg_catalog, public`); err != nil {
+		t.Fatal(err)
+	}
+
+	e := newEngine(t)
+	_, dials := countTrips(&tg)
+	for range 2 {
+		ins, err := e.Insights(ctx, tg, data.Call{}, apitypes.DataInsightsRequest{Views: apitypes.InsightViewsOf(apitypes.EnginePostgres), Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u := ins.Unavailable; len(u) != 2 ||
+			u[0].View != apitypes.InsightOverview || !strings.Contains(u[0].Reason, "statement timeout") ||
+			u[1].View != apitypes.InsightQueries || !strings.Contains(u[1].Reason, "permission denied") {
+			t.Errorf("unavailable: %+v", u)
+		}
+		if session(ins, int64(pg.PgConn().PID())) == nil || len(ins.Tables) != 1 || len(ins.Indexes) != 1 {
+			t.Errorf("the views after the failing ones: %d sessions, %+v, %+v", len(ins.Sessions), ins.Tables, ins.Indexes)
+		}
+	}
+	if n := dials.Load(); n != 1 {
+		t.Errorf("%d connections, want the first one kept", n)
+	}
 }

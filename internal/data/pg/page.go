@@ -402,7 +402,7 @@ func decodeCursor(s, check string) (cursor, error) {
 
 func runPage(ctx context.Context, pg *pgx.Conn, plan *pagePlan) (apitypes.DataPage, error) {
 	page := apitypes.DataPage{Columns: plan.columns, Rows: []apitypes.DataRow{}}
-	rows, err := pg.Query(ctx, plan.sql, append([]any{textResults}, plan.args...)...)
+	rows, err := pg.Query(ctx, plan.sql, append([]any{pgx.QueryExecModeExec}, plan.args...)...)
 	if err != nil {
 		return page, dbError(err)
 	}
