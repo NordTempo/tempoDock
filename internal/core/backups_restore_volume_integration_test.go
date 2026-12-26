@@ -29,7 +29,7 @@ func TestIntegrationVolumeRestoreScript(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	rt, err := docker.New(networkPool(harnesses.Add(1)))
+	rt, err := docker.New(networkPool(t))
 	if err != nil {
 		t.Fatal(err)
 	}
