@@ -135,9 +135,10 @@ func TestIntegrationPointInTimeRestore(t *testing.T) {
 		t.Fatalf("times %q: %v", at, err)
 	}
 	between := time.UnixMicro((t10 + t11) / 2)
-	// The last segment ends after end: the archive holds every commit
-	// up to it, and none comes after.
+	// The last segment holds only a restore point, written after end: the
+	// archive holds every commit up to end, and none comes after.
 	end := time.Now()
+	psql(db, "SELECT pg_create_restore_point('end')")
 	psql(db, "SELECT pg_switch_wal()")
 	window(func(p *apitypes.PITR) bool { return p.Through != nil && p.Through.After(end) }, "archiving past the last write")
 
