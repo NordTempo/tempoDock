@@ -25,16 +25,18 @@ const (
 	// flushEvery is how much of a file a side reads before it passes on
 	// what it found, so that both sides work at once.
 	flushEvery = 8 << 20
-	// unfinished is the time of a file from when it is asked about until
-	// its patch is on disk, except between a write and the mark after it: a
-	// write sets the target's current time, which stays when the target is
-	// killed or loses power right then. The source's file would need that very
-	// nanosecond, and the same size, to pass for it (see exactTimes). The
-	// next pass patches either again: its sums are of what is there.
+	// unfinished is the time of a file that isn't on disk yet: a whole one
+	// from when it is put in place, a patched one from when it is asked
+	// about, except between a write and the mark after it: a write sets the
+	// target's current time, which stays when the target is killed or loses
+	// power right then. The source's file would need that very nanosecond,
+	// and the same size, to pass for it (see exactTimes). The next pass
+	// sends either again, a large one as a patch: its sums are of what is
+	// there. No source has this time, also where only whole seconds are kept.
+	unfinished = 123_456_789_987_654_321
 	// distrusted is the time after a flush that failed: the next pass sends
-	// the file whole. Both are odd, so that no source has them, as one may
-	// well have 0.
-	unfinished = 1_987_654_321
+	// the file whole. The source knows it by this value, and may run another
+	// version than the target that set it: it never changes.
 	distrusted = 2_987_654_321
 )
 
@@ -263,7 +265,7 @@ func (a *applier) markAsked() error {
 
 // patch writes the blocks that changed into a file in place. A file that
 // is gone or doesn't match its SHA-256 after that is listed by listWrong.
-// One that matches gets the source's time in finish, once it is on disk;
+// One that matches gets the source's time once it is on disk (settle);
 // until then, and when the pass ends here, it has the time unfinished.
 func (a *applier) patch(rel string) (err error) {
 	p, err := safePath(a.root, rel)
@@ -329,7 +331,7 @@ func (a *applier) patch(rel string) (err error) {
 	if err := t.apply(f); err != nil {
 		return err
 	}
-	a.times = append(a.times, fileTime{p, a.mtime(t)})
+	a.arrived(p, t)
 	return nil
 }
 

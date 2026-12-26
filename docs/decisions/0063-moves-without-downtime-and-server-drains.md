@@ -138,13 +138,18 @@ dock-sync has the block-level deltas named above.
   target is no truth until the switch.
 - **A pass that ends halfway.** The next pass and the check compare size,
   time, mode, owner and links, never bytes, and a later move finds the
-  volume a failed one left. So a patched file gets the source's time only
-  once its bytes are on disk. A pass that patches flushes twice (`syncfs`),
-  however many files it has: once after every asked file got a time no
-  source has, before the first block is written, and once at the end, as
-  before, after which the patched files get the source's times. The check
-  pass flushes those before the switch. After a cut link or power the
-  files are patched again from the blocks they have. After a flush that
+  volume a failed one left. So a file gets the source's time only once its
+  bytes are on disk. Until then it has a time no source has: a whole file
+  gets that before it is put in place, and the files to patch get it, with a
+  flush (`syncfs`), before the first block is written. The flush at the end
+  of the pass is followed by the source's times, which the check pass
+  flushes before the switch. A pass also flushes and sets times after about
+  every 100,000 files, so the list of files that wait stays under 16 MB, and
+  when it fails halfway, so the next one skips what arrived. That last flush
+  can't be killed: a final copy that `max_hold` ends on a slow disk can hold
+  requests for up to about 30 s more. After a power
+  cut the files that waited go again: large ones as patches of the blocks
+  they have, the others whole. After a flush that
   fails every file on the target gets another odd time and goes whole: the
   page cache may show blocks the disk doesn't have, and a patch would keep
   them. A file system that keeps whole seconds (ext3, ext4 with 128-byte
@@ -152,13 +157,6 @@ dock-sync has the block-level deltas named above.
   tries it on an unnamed file (`O_TMPFILE`) and takes whole files when the
   time comes back changed or it can't try. Linux reports write errors to
   `syncfs` from 5.8 on.
-- **What a power cut can still do.** That order is the patched files' only. A
-  file that goes whole gets the source's time as soon as it is in place,
-  before the flush at the end of the pass, as it always did. A target that
-  loses power in between can be left with a file that has the source's size
-  and time but not its bytes, and later passes and the check take it for the
-  source's. Closing that means giving whole files their time after the
-  flush too.
 - **Whole seconds.** Volumes can't move to a file system that keeps those,
   with or without blocks: the check compares times to the nanosecond, so it
   finds differences and the move rolls back.

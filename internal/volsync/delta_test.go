@@ -324,11 +324,12 @@ func flushing(fn func() error) fileSystem {
 
 func noFlush() error { return nil }
 
-// TestPatchTimesFollowTheDisk: what a power cut can leave. The time
-// unfinished is flushed for every file before any block is written, and all
-// blocks before the source's times are set, in two flushes however many
-// files there are. So a file with the source's time is whole on disk.
-func TestPatchTimesFollowTheDisk(t *testing.T) {
+// TestTimesFollowTheDisk: what a power cut can leave. The time unfinished
+// is flushed for every file before any block is written, whole files have it
+// from the start, and all bytes are flushed before the source's times are
+// set, in two flushes however many files there are. So a file with the
+// source's time is whole on disk.
+func TestTimesFollowTheDisk(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	base := noise(1, 1<<20)
 	now := bytes.Clone(base)
@@ -339,9 +340,22 @@ func TestPatchTimesFollowTheDisk(t *testing.T) {
 		write(t, filepath.Join(dst, fmt.Sprint(i)), string(base), old.Add(-time.Minute))
 		write(t, filepath.Join(src, fmt.Sprint(i)), string(now), old)
 	}
+	whole := []string{"new", "small", "linked", "name"}
+	for _, name := range whole[:3] {
+		write(t, filepath.Join(src, name), name, old)
+	}
+	write(t, filepath.Join(dst, "small"), "before", old.Add(-time.Minute))
+	if err := os.Link(filepath.Join(src, "linked"), filepath.Join(src, "name")); err != nil {
+		t.Fatal(err)
+	}
 	flushes := 0
 	_, serr, rerr := joined(t, src, dst, Final, flushing(func() error {
 		flushes++
+		for _, name := range whole {
+			if st, err := lstat(filepath.Join(dst, name)); err != nil || st.Mtim.Nano() != unfinished {
+				t.Errorf("flush %d: %s has the time %d before it (%v)", flushes, name, st.Mtim.Nano(), err)
+			}
+		}
 		for i := range files {
 			name := filepath.Join(dst, fmt.Sprint(i))
 			b, err := os.ReadFile(name)
@@ -389,6 +403,11 @@ func TestFailedFlushIsNotTrusted(t *testing.T) {
 			if !errors.Is(err, syscall.EIO) {
 				t.Fatalf("the pass ended with %v", err)
 			}
+			for _, name := range []string{"f", "new"} {
+				if st, err := lstat(filepath.Join(dst, name)); err != nil || st.Mtim.Nano() != 2_987_654_321 { // other versions know this value
+					t.Errorf("%s has the time %d after the flush failed (%v)", name, st.Mtim.Nano(), err)
+				}
+			}
 			write(t, filepath.Join(src, "new"), string(base), old.Add(time.Minute))
 			if sent, _ := pass(t, src, dst, Final); sent.Bytes != 2<<20 {
 				t.Fatalf("the next pass sent %+v, want both files whole", sent)
@@ -399,6 +418,57 @@ func TestFailedFlushIsNotTrusted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestManyFilesFlushInBatches: the files that wait for their time take a
+// bounded amount of memory, here with 4,000 byte names, and each batch is
+// flushed before it gets its times, once: a file that changes after that
+// keeps its new time.
+func TestManyFilesFlushInBatches(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	deep := strings.Repeat(strings.Repeat("d", 250)+"/", 15)
+	old := time.Now().Add(-time.Hour)
+	const files = maxHeld/3900 + 100
+	write(t, filepath.Join(src, deep, "0"), "x", old)
+	dir, err := os.Open(filepath.Join(src, deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	ts := unix.NsecToTimespec(old.UnixNano())
+	for i := 1; i < files; i++ {
+		fd, err := unix.Openat(int(dir.Fd()), fmt.Sprint(i), unix.O_CREAT|unix.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(unix.UtimesNanoAt(int(dir.Fd()), fmt.Sprint(i), []unix.Timespec{ts, ts}, 0), unix.Close(fd)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var waiting []int
+	var settled string
+	_, serr, rerr := joined(t, src, dst, Final, flushing(func() error {
+		n := 0
+		err := walk(dst, func(e entry) error {
+			if e.typ == typeFile && e.mtime == unfinished {
+				n++
+			} else if e.typ == typeFile {
+				settled = e.path
+			}
+			return nil
+		})
+		waiting = append(waiting, n)
+		if settled != "" {
+			err = errors.Join(err, setTime(filepath.Join(dst, settled), 1))
+		}
+		return err
+	}), func(w io.Writer) io.Writer { return w })
+	if serr != nil || rerr != nil || len(waiting) != 2 || waiting[0]+waiting[1] != files {
+		t.Fatalf("files that waited at each flush: %v of %d, %v, %v", waiting, files, serr, rerr)
+	}
+	if sent, _ := pass(t, src, dst, Check); !slices.Equal(sent.Differences, []string{"/" + settled}) {
+		t.Fatalf("the check finds %d differences, want only the file changed after its flush", sent.Changed)
 	}
 }
 
