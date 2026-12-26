@@ -529,7 +529,8 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 		if err := q.SetEnvironmentApplyError(ctx, store.SetEnvironmentApplyErrorParams{ApplyError: "", ID: es.env.ID}); err != nil {
 			return err
 		}
-		before, _, err := c.resolveEnvs(ctx, q, es, false)
+		live := c.liveVars(q, es)
+		before, _, err := live.services(ctx)
 		if err != nil {
 			return err
 		}
@@ -544,7 +545,8 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 		if err := res.restageDeploying(ctx, q, es.env.ID); err != nil {
 			return err
 		}
-		after, broken, err := c.resolveEnvs(ctx, q, es, false)
+		live.changed()
+		after, broken, err := live.services(ctx)
 		if err != nil {
 			return err
 		}
@@ -564,7 +566,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 		}
 		queue := func(s store.Service, spec releaseSpec) error {
 			spec.routed = routed[s.ID]
-			ss, rel, err := c.createRelease(ctx, q, a, svcScope{es, s}, spec)
+			ss, rel, err := c.createRelease(ctx, q, a, svcScope{es, s}, spec, live)
 			switch {
 			case errors.Is(err, errNoActiveRelease):
 				return nil
@@ -585,6 +587,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 				if err := q.SetServiceStaged(ctx, store.SetServiceStagedParams{Staged: "", ID: s.ID}); err != nil {
 					return err
 				}
+				live.changed()
 				as, ok, err := archiveTx(ctx, q, svcScope{es, s})
 				if err != nil {
 					return err

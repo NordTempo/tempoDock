@@ -237,7 +237,7 @@ func (c *Core) variableValue(ctx context.Context, ss svcScope, own map[string]st
 	if err != nil {
 		return "", err
 	}
-	r, err := c.envResolver(ev, 0, false)
+	r, err := c.envResolver(ev, false)
 	if err != nil {
 		return "", err
 	}

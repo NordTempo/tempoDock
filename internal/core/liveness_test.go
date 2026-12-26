@@ -93,7 +93,7 @@ func TestResolveConfigHealthCheckDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := h.c.resolveConfig(h.ctx, h.store.Queries, ss, nil)
+	cfg, err := h.c.resolveConfig(h.ctx, h.store.Queries, ss, nil, h.c.liveVars(h.store.Queries, ss.envScope))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestResolveConfigHealthCheckDefaults(t *testing.T) {
 
 	// dock.toml wins over the service's settings.
 	repo := &relconfig.Repo{HealthCheckIntervalSeconds: relconfig.LivenessOff, HealthCheckRetries: 7}
-	cfg, err = h.c.resolveConfig(h.ctx, h.store.Queries, ss, repo)
+	cfg, err = h.c.resolveConfig(h.ctx, h.store.Queries, ss, repo, h.c.liveVars(h.store.Queries, ss.envScope))
 	if err != nil {
 		t.Fatal(err)
 	}
