@@ -665,16 +665,33 @@ func (c *Core) registerLocalServer(ctx context.Context) error {
 
 func (c *Core) localName() string { return *c.localNow.Load() }
 
+// serverNameFor makes a server name (validName) of a host name, with room
+// for a "-2" after it: its first label, in lowercase, with a dash for
+// anything else a name can't have.
+func serverNameFor(host string) string {
+	label, _, _ := strings.Cut(strings.ToLower(host), ".")
+	name := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, label)
+	name = strings.Trim(name, "-")
+	name = strings.TrimRight(name[:min(len(name), 30)], "-")
+	if name == "" {
+		return "local"
+	}
+	return name
+}
+
 // createLocalServer registers this server, named after its host. The
 // first server runs every environment until an organization names others.
 // A control plane restored next to
 // its old server (ADR 0021) can find the name taken by that server, now
 // waiting to join as a node: then it is "<host>-2", and so on.
 func (c *Core) createLocalServer(ctx context.Context, now time.Time) (store.Server, error) {
-	name, _ := os.Hostname()
-	if name == "" {
-		name = "local"
-	}
+	host, _ := os.Hostname()
+	name := serverNameFor(host)
 	params := store.CreateServerParams{
 		Name: name, Builder: c.cfg.BuildKit.Enabled, Local: true, LastSeenAt: &now, Version: version.Version,
 	}

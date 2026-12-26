@@ -311,6 +311,9 @@ func TestPreludeReach(t *testing.T) {
 		"unlock failed":                      {script: prelude, stub: `[ "$1" = cat ] && exit 0; echo "ran $1" >&2; exit 1`, wantOut: "ran unlock\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if _, err := exec.LookPath("timeout"); err != nil && tc.wantExit == UnreachableExit {
+				t.Skip("no timeout command (macOS): a job has no deadline then")
+			}
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "restic"), []byte("#!/bin/sh\n[ \"$1\" = --quiet ] || exit 9\nshift\n"+tc.stub+"\n"), 0o755); err != nil {
 				t.Fatal(err)

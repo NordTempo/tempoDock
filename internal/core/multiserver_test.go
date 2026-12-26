@@ -871,6 +871,28 @@ func TestCopyImagesStopsWhenAReleaseCantStart(t *testing.T) {
 	}
 }
 
+// A host's name becomes a server name Dock accepts, also with "-2" after it.
+func TestServerNameFor(t *testing.T) {
+	t.Parallel()
+	for host, want := range map[string]string{
+		"vps":               "vps",
+		"Web-1.example.com": "web-1",
+		"my_server":         "my-server",
+		"":                  "local",
+		"-.example.com":     "local",
+		"æøå":               "local",
+		"a23456789-123456789-123456789-1234.local": "a23456789-123456789-123456789",
+	} {
+		got := serverNameFor(host)
+		if got != want {
+			t.Errorf("serverNameFor(%q) = %q, want %q", host, got, want)
+		}
+		if err := validName("server", got+"-2"); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // A rename changes only the name: environments follow by ID, and names
 // in use (by a server or a join token) are refused.
 func TestRenameServer(t *testing.T) {
