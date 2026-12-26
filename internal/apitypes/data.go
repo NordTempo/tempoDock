@@ -330,13 +330,12 @@ type DataTable struct {
 	Schema string        `json:"schema" example:"public"`
 	Name   string        `json:"name" example:"orders"`
 	Kind   DataTableKind `json:"kind" enum:"table,partitioned_table,view,materialized_view,foreign_table"`
-	// EstimatedRows is Postgres' estimate: pg_class.reltuples, or its live
-	// row counter while the table was never analysed. -1 when neither
-	// says, as after a crash, which loses the counter.
+	// EstimatedRows is Postgres' estimate (pg_class.reltuples); -1 when
+	// the table was never analysed.
 	EstimatedRows int64 `json:"estimated_rows"`
-	// ExactRows is set for a few tables without an estimate (the
-	// smallest), counted with COUNT(*) when the catalog is read if that
-	// finished within 200 ms. Unset while EstimatedRows is -1: unknown.
+	// ExactRows is set for a few never-analysed tables (the smallest),
+	// counted with COUNT(*) when the catalog is read if that finished
+	// within 200 ms. Unset while EstimatedRows is -1: unknown.
 	ExactRows *int64       `json:"exact_rows,omitempty"`
 	SizeBytes int64        `json:"size_bytes"`
 	Comment   string       `json:"comment,omitempty"`

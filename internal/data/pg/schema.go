@@ -25,10 +25,7 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
   SELECT n.nspname AS schema, c.relname AS name,
     CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table' WHEN 'v' THEN 'view'
       WHEN 'm' THEN 'materialized_view' ELSE 'foreign_table' END AS kind,
-    CASE WHEN c.relkind NOT IN ('r', 'm') THEN -1 WHEN c.reltuples >= 0 THEN c.reltuples::int8
-      WHEN pg_relation_size(c.oid) = 0 THEN 0
-      WHEN pg_stat_get_live_tuples(c.oid) >= pg_relation_size(c.oid) / current_setting('block_size')::int
-        THEN pg_stat_get_live_tuples(c.oid) ELSE -1 END AS estimated_rows,
+    CASE WHEN c.relkind IN ('r', 'm') THEN c.reltuples::int8 ELSE -1 END AS estimated_rows,
     coalesce(pg_total_relation_size(c.oid), 0) AS size_bytes,
     coalesce((SELECT d.description FROM pg_description d
       WHERE d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0), '') AS comment,
@@ -318,24 +315,60 @@ func (e *Engine) countUnanalysed(ctx context.Context, cn *conn, cat *catalog) er
 	if len(todo) > maxExactCounts {
 		todo = todo[:maxExactCounts]
 	}
-	timeout := "SAVEPOINT dock_count; SET LOCAL statement_timeout = " + strconv.FormatInt(max(e.countTimeout.Milliseconds(), 1), 10)
-	for _, tb := range todo {
-		if err := simpleExec(ctx, cn.Conn, timeout); err != nil {
-			return dbError(err)
+	if len(todo) == 0 {
+		return nil
+	}
+	timeout := "SET LOCAL statement_timeout = " + strconv.FormatInt(max(e.countTimeout.Milliseconds(), 1), 10)
+	pipe := cn.Conn.PgConn().StartPipeline(ctx)
+	defer func() {
+		if ctx.Err() != nil {
+			_ = cn.Conn.PgConn().Conn().SetDeadline(time.Now())
 		}
-		var n int64
-		err := cn.Conn.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{tb.Schema, tb.Name}.Sanitize(), pgx.QueryExecModeSimpleProtocol).Scan(&n)
+		_ = pipe.Close()
+	}()
+	for _, tb := range todo {
+		for _, sql := range []string{"SAVEPOINT dock_count", timeout, "SELECT count(*) FROM " + pgx.Identifier{tb.Schema, tb.Name}.Sanitize()} {
+			pipe.SendQueryParams(sql, nil, nil, nil, nil)
+		}
+		pipe.SendPipelineSync()
+		pipe.SendQueryParams("ROLLBACK TO SAVEPOINT dock_count", nil, nil, nil, nil)
+		pipe.SendPipelineSync()
+	}
+	if err := pipe.Flush(); err != nil {
+		return err
+	}
+	for _, tb := range todo {
+		count, err := untilSync(pipe)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := simpleExec(ctx, cn.Conn, "ROLLBACK TO SAVEPOINT dock_count"); err != nil {
-			return dbError(err)
-		}
-		if err == nil {
+		if n, perr := strconv.ParseInt(count, 10, 64); err == nil && perr == nil {
 			tb.ExactRows = &n
+		}
+		if _, err := untilSync(pipe); err != nil {
+			return dbError(err)
 		}
 	}
 	return nil
+}
+
+func untilSync(pipe *pgconn.Pipeline) (value string, err error) {
+	for {
+		res, rerr := pipe.GetResults()
+		switch r := res.(type) {
+		case *pgconn.PipelineSync:
+			return value, err
+		case *pgconn.ResultReader:
+			out := r.Read()
+			if rerr = out.Err; len(out.Rows) > 0 {
+				value = string(out.Rows[0][0])
+			}
+		}
+		err = cmp.Or(err, rerr)
+		if _, ok := errors.AsType[*pgconn.PgError](rerr); res == nil && !ok {
+			return "", err
+		}
+	}
 }
 
 func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
