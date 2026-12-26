@@ -353,8 +353,10 @@ var (
 )
 
 // networkPool is a range for t's runtime to make networks in, which no
-// other test has until t's cleanups have run. Call it before registering
-// the cleanup that removes the networks: cleanups run last first.
+// other test has until t's cleanups have run. It waits while all are taken,
+// so call it once per test, and not in a parent whose parallel subtests
+// call it too. Call it before registering the cleanup that removes the
+// networks: cleanups run last first.
 func networkPool(t *testing.T) netip.Prefix {
 	t.Helper()
 	pool := <-networkPools
