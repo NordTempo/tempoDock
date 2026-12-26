@@ -301,8 +301,7 @@ func (s *Store) fillDay(ctx context.Context, dim analytics.Dimension, sites []si
 	scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
 	sel := rollupSQL(dim, date, scope)
 	if dim == dimPageNext {
-		sel = "SELECT * FROM (" + sel + ") AS f (day, site_id, dim, value, visitors, n)\nWHERE site_id IN (SELECT site_id FROM (" +
-			wholeDays(" AND day = "+date, " AND "+scope) + "))"
+		sel = "SELECT * FROM (" + sel + ") AS f (day, site_id, dim, value, visitors, n)\nWHERE site_id IN (" + wholeDays(date, scope) + ")"
 	}
 	s.sizing.Lock()
 	defer s.sizing.Unlock()

@@ -14,14 +14,14 @@ const dimPageNext analytics.Dimension = "page_next"
 
 const pageNextUnit = 100
 
-var daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP FROM (` + wholeDays("", "") + `)
-WHERE (site_id, day) NOT IN (SELECT (site_id, day) FROM rollups WHERE dim = '` + string(dimPageNext) + `')
-  AND (site_id, day) IN (SELECT (site_id, day) FROM rollup_days WHERE NOT stale)
+const daysWithoutPageNext = `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days
+WHERE NOT stale AND day >= (SELECT min(ts)::DATE FROM events)
+EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '` + string(dimPageNext) + `'
 ORDER BY day, site_id`
 
-func wholeDays(andRollups, andEvents string) string {
-	return `SELECT site_id, day FROM (SELECT site_id, day, sum(n) AS n FROM rollups WHERE dim = 'page'` + andRollups + ` GROUP BY ALL)
-JOIN (SELECT site_id, ts::DATE AS day, count(*) AS n FROM events WHERE kind = 1` + andEvents + ` GROUP BY ALL) USING (site_id, day, n)`
+func wholeDays(day, scope string) string {
+	return `SELECT site_id FROM (SELECT site_id, sum(n) AS n FROM rollups WHERE dim = 'page' AND day = ` + day + ` GROUP BY ALL)
+JOIN (SELECT site_id, count(*) AS n FROM events WHERE kind = 1 AND ` + scope + ` GROUP BY ALL) USING (site_id, n)`
 }
 
 func nextViews(cond string) string {
