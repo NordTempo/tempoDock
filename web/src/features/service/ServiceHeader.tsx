@@ -416,8 +416,8 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const releases = useReleases(ref);
   const denied = useWhyNot("deploy", ref);
   const mayDeploy = denied === undefined;
-  const sharing =
-    useIsSharedDatabase(ref.project) && ref.service === ref.project && isAdmin;
+  const shared = useIsSharedDatabase(ref.project);
+  const sharing = shared && ref.service === ref.project && isAdmin;
   // Other pages have an N of their own.
   const connectKey = useServicePlace() === serviceTabs[0];
   const connectProject = () =>
@@ -764,17 +764,19 @@ export function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
               {isAdmin && (
                 <>
                   <MoreSeparator />
-                  <MoreItem
-                    close={close}
-                    disabled={!!busy}
-                    cli={
-                      busy ??
-                      `dock service rename ${ref.service} <new> -e ${ref.environment}`
-                    }
-                    onClick={() => setConfirming("rename")}
-                  >
-                    Rename…
-                  </MoreItem>
+                  {!shared && (
+                    <MoreItem
+                      close={close}
+                      disabled={!!busy}
+                      cli={
+                        busy ??
+                        `dock service rename ${ref.service} <new> -e ${ref.environment}`
+                      }
+                      onClick={() => setConfirming("rename")}
+                    >
+                      Rename or move…
+                    </MoreItem>
+                  )}
                   <MoreItem
                     close={close}
                     danger

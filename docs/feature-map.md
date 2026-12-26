@@ -190,7 +190,7 @@ No route of their own: an `open*` function shows them over the page.
 
 | Opens | Function | Opened from |
 | --- | --- | --- |
-| Opens a create dialog. | `openCreate` in features/create/open.tsx | features/databases/Connect.tsx, features/databases/SharedProjects.tsx, features/overview/EnvironmentSection.tsx, features/overview/ProjectHeader.tsx, features/overview/ProjectView.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.databases.index.tsx, routes/_app.$org.index.tsx, shell/Sidebar.tsx, shell/commands.ts |
+| Opens a create dialog. | `openCreate` in features/create/open.tsx | features/databases/Connect.tsx, features/databases/SharedProjects.tsx, features/move/ServiceMoveStrip.tsx, features/overview/EnvironmentSection.tsx, features/overview/ProjectHeader.tsx, features/overview/ProjectView.tsx, features/service/RenameService.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.databases.index.tsx, routes/_app.$org.index.tsx, shell/Sidebar.tsx, shell/commands.ts |
 | Opens the Deploy window for a service; each call opens a fresh one. | `openDeploy` in features/deploy/start.tsx | features/images/VulnRow.tsx, features/service/FixAndDeploy.tsx, features/service/ServiceHeader.tsx, routes/_app.$org.$project.$environment.$service.releases.$number.tsx, routes/_app.$org.$project.$environment.$service.tsx, routes/_app.$org.images.$id.tsx, shell/commands.ts |
 | Opens help on `topic`, or on the current page's topic. | `openHelp` in features/help/open.tsx | features/connect/ConnectHint.tsx, features/help/HelpPanel.tsx, features/variables/ApplyBox.tsx, shell/PaletteDialog.tsx, shell/Sidebar.tsx, shell/commands.ts |
 | Opens the queue's panel, closing help's. | `openQueue` in features/queue/open.tsx | shell/commands.ts |

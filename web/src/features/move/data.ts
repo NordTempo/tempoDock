@@ -46,7 +46,9 @@ export const moveRunning = (m: EnvironmentMove | null) =>
   m?.status === "running" || m?.status === "rolling_back";
 
 /** The hold's length, "2.8s", or "" while it lasts or never was. */
-export function heldFor(move: EnvironmentMove) {
+export function heldFor(
+  move: Pick<EnvironmentMove, "downtime_from" | "downtime_to">,
+) {
   const { downtime_from: from, downtime_to: to } = move;
   if (!from || !to) return "";
   const ms = Date.parse(to) - Date.parse(from);

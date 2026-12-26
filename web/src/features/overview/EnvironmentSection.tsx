@@ -18,6 +18,8 @@ import { Icon } from "../../ui/icons";
 import { Button, LockMark, Menu, MoreItem, menuItem } from "../../ui/kit";
 import { openCreate } from "../create/open";
 import { MoveStrip } from "../move/MoveStrip";
+import { ServiceMoveStrip } from "../move/ServiceMoveStrip";
+import { isMoving, leaves, movingFact } from "../move/serviceMove";
 import {
   PreviewData,
   PreviewLine,
@@ -168,6 +170,9 @@ function Inside({ line }: { line: EnvironmentLine }) {
       {(environment.moving || sleeping) && (
         <span className="text-mut">{environmentState(view).label}</span>
       )}
+      {view.service_move && isMoving(view.service_move) && (
+        <span className="text-mut">moving services</span>
+      )}
       {environment.server_updating && (
         <span className="text-mut">server updating</span>
       )}
@@ -223,14 +228,14 @@ const over = "relative z-10 flex-none has-aria-expanded:z-40";
 
 /** An open environment's lock and its "···". */
 function Controls({
-  view: { environment },
+  view,
   onLock,
 }: {
   view: EnvironmentView;
   onLock: () => void;
 }) {
   const org = useOrg();
-  const { project, name, lock, preview: pr } = environment;
+  const { project, name, lock, preview: pr } = view.environment;
   const ref = { project, environment: name };
   const admin = useIsAdmin();
   const canDeploy = useCanDeploy(ref);
@@ -276,6 +281,15 @@ function Controls({
                 >
                   Open PR #{pr.number}
                 </a>
+              )}
+              {admin && !pr && view.services.length > 0 && (
+                <MoreItem
+                  close={close}
+                  onClick={() => openCreate({ kind: "move", env: ref })}
+                  cli={`dock service move <service>... -p ${project} -e ${name} --to <project>/${name}`}
+                >
+                  Move services…
+                </MoreItem>
               )}
               {admin && !lock && (
                 <MoreItem
@@ -365,6 +379,9 @@ function Waiting({ view }: { view: EnvironmentView }) {
           {e.server && <ServerLink server={e.server} />}
         </Note>
       )}
+      {view.service_move && (
+        <ServiceMoveStrip env={ref} move={view.service_move} />
+      )}
       {pending_changes > 0 && <Staged view={view} env={ref} />}
     </>
   );
@@ -447,6 +464,11 @@ function Services({
             key={s.view.service.id}
             service={s}
             links={links}
+            fact={
+              view.service_move && leaves(view.service_move, ref)
+                ? movingFact(view.service_move, s.view.service.name)
+                : undefined
+            }
             roomy={small && !view.environment.preview}
             watch={s.view.service.id === watched}
           />

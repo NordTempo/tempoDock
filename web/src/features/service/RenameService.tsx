@@ -3,7 +3,13 @@ import { useState } from "react";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
-import { keys, queries, servicePath, useEnvironment } from "../../data/queries";
+import {
+  keys,
+  queries,
+  servicePath,
+  useEnvironment,
+  useProjects,
+} from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorText } from "../../ui/kit";
@@ -17,6 +23,7 @@ import {
   nameProblem,
   useValidation,
 } from "../create/form";
+import { openCreate } from "../create/open";
 
 type Plan = components["schemas"]["RenameServiceResult"];
 
@@ -33,7 +40,8 @@ const rename = (
 
 /**
  * Renames a service: the new name, and what that does to the environment
- * from a dry run. The service's layout follows it to its new address.
+ * from a dry run. With another project picked, it opens the move there. The
+ * service's layout follows it to its new address.
  */
 export default function RenameService({
   serviceRef: ref,
@@ -44,6 +52,7 @@ export default function RenameService({
 }) {
   const { services } = useEnvironment(ref);
   const id = services.find((s) => s.service.name === ref.service)?.service.id;
+  const projects = useProjects().filter((p) => p.kind === "project");
   const [name, setName] = useState(ref.service);
   const plan = useQuery({
     queryKey: [...keys.service(ref), "rename-plan"],
@@ -69,7 +78,7 @@ export default function RenameService({
     v.required(!name, "Enter the new name.") ??
     v.required(same, "Type a name different from the current one.");
   return (
-    <Dialog title={`Rename ${ref.service}`} onClose={onClose}>
+    <Dialog title={`Rename or move ${ref.service}`} onClose={onClose}>
       <form
         ref={v.form}
         aria-label={`Rename ${ref.service}`}
@@ -80,6 +89,27 @@ export default function RenameService({
         }}
       >
         <Fields>
+          <Field label="Project">
+            <select
+              value={ref.project}
+              onChange={(event) => {
+                onClose();
+                openCreate({
+                  kind: "move",
+                  env: ref,
+                  services: [ref.service],
+                  to: event.target.value,
+                  names: same || !name ? {} : { [ref.service]: name },
+                });
+              }}
+              disabled={run.isPending}
+              className="field py-[5px]"
+            >
+              {projects.map((p) => (
+                <option key={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </Field>
           <Field label="Name" error={nameError}>
             <input
               ref={autofocus}
