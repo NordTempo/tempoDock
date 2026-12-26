@@ -22,6 +22,7 @@ func newServiceCmd(g *globals) *cobra.Command {
 		newServiceShowCmd(g),
 		newServiceUpdateCmd(g),
 		newServiceRenameCmd(g),
+		newServiceMoveCmd(g),
 		newServiceStopCmd(g),
 		newServiceStartCmd(g),
 		newServiceArchiveCmd(g),

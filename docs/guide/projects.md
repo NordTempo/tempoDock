@@ -1,4 +1,4 @@
-# Archive, rename, delete
+# Archive, rename, move, delete
 
 ## Archiving a service
 
@@ -90,6 +90,57 @@ includes what it did under its old name.
 
 An archived service can be renamed too, which frees its name. A preview's
 services are named after those it copies, and can't be.
+
+## Move services to another project
+
+```sh
+dock service move web db mailer -p tickets -e production --to club/production --dry-run
+dock service move web db mailer -p tickets -e production --to club/production \
+  --rename web=tickets-web --rename db=tickets-db
+```
+
+This needs an admin of the project they leave who can deploy in the one they
+go to. Both environments have to be in one organization, on one server and of
+one kind: production moves to production. `--dry-run` says what the move does
+first.
+
+A service with a volume, like a database, stops for a few seconds, and the
+services that use it wait along: their requests are held, not refused. The
+others don't stop. If one doesn't start in the new project, all of them are
+back as they were.
+
+Dock removes the old containers last. If it can't, the services already run in
+the new project, but deploys in both environments wait. `dock service move --status`
+says why, and Dock tries again until it can.
+
+| Moves along | Stays |
+|---|---|
+| Volumes, variables, domains, releases, logs, stats, errors, alerts, uptime checks, backups and their schedule, scheduled jobs, the Git connection, the analytics site | The old project's shared variables, its log drains, tokens limited to it, and who has access to it |
+
+- **Shared variables** of the old project become the service's own, so its
+  values stay the same. It gets those of the new project too, except where it
+  has its own.
+- **What uses each other** moves together. If only one of the two would move,
+  Dock says which and waits: take the other along, or go on with `--break`.
+- **A shared database** they use has to be connected to the environment they
+  go to first, with the same data (`dock db connect --data`). The old project
+  still owns its tables, so only it can change them.
+- **A path of a domain** between one that moves and one that stays keeps
+  working, and keeps both environments on their server.
+- **An address typed by hand** (`DB_HOST=db`) that the move would change stops
+  it. Dock names the variable: make it a reference first, like
+  `DB_HOST=${{db.DOCK_PRIVATE_DOMAIN}}`.
+- **A Compose or project file** in the old project makes them again there the
+  next time it is applied. Take them out of it. One in the new project that
+  removes what it doesn't have needs them in it first.
+- **Open previews** of what moves close. The next push opens them in the new
+  project.
+- **Rolling back** to a release from before the move runs its image with
+  today's name, variables and settings.
+- **Their pages** are under the new project. Commands with the old one say
+  where a service went.
+
+To move back, move them the other way.
 
 ## Rename a project
 

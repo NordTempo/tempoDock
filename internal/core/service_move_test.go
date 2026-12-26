@@ -219,6 +219,10 @@ func TestMoveServices(t *testing.T) {
 	if got := servicesIn(t, h, db.Env()); !slices.Equal(got, []string{"worker"}) {
 		t.Fatalf("shop has %v", got)
 	}
+	guest := only(apitypes.Project{ID: h.clubEnv().project.ID})
+	if o, err := h.c.Overview(h.ctx, guest, "club"); err != nil || o.Environments[0].ServiceMove == nil || o.Environments[0].ServiceMove.ID != m.ID || o.Environments[0].ServiceMove.Project != "" {
+		t.Fatalf("who sees only club gets %+v, %v", o.Environments, err)
+	}
 	newDB, newWeb, newMailer := in(clubProduction, "tickets-db"), in(clubProduction, "web"), in(clubProduction, "mailer")
 	h.waitRunning(h.ctr(worker, 1), h.ctr(newDB, 3), h.ctr(newWeb, 2), h.ctr(newMailer, 2))
 	for _, id := range []string{h.containerID(newDB, 3), h.containerID(newWeb, 2), h.containerID(newMailer, 2)} {

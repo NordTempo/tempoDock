@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/backuprun"
@@ -134,16 +135,19 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		domainsBySvc[d.ServiceID] = append(domainsBySvc[d.ServiceID], d)
 	}
 
-	// Running moves, for every environment at once (ADR 0053).
-	moves, err := c.store.ListOpenEnvironmentMoves(ctx)
+	// Running moves, for every environment at once (ADR 0053), and those of
+	// services that ended in the last hour.
+	moves, err := c.store.ListCurrentMoves(ctx, new(now().Add(-time.Hour)))
 	if err != nil {
 		return out, err
 	}
-	movingTo := map[int64]int64{}
+	movingTo, moveOf := map[int64]int64{}, map[int64]store.EnvironmentMove{}
 	for _, m := range moves {
 		if m.ToEnvironmentID == nil {
 			movingTo[m.EnvironmentID] = m.ToServerID
+			continue
 		}
+		moveOf[m.EnvironmentID], moveOf[*m.ToEnvironmentID] = m, m
 	}
 
 	conns, err := c.store.ListProjectConnections(ctx, p.ID)
@@ -181,6 +185,13 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 			Environment: env, PendingChanges: pending.Count,
 			Services:  make([]apitypes.ServiceOverview, 0, len(svcsByEnv[e.ID])),
 			Databases: append([]apitypes.ConnectedDatabase{}, connected[e.ID]...),
+		}
+		if m, ok := moveOf[e.ID]; ok {
+			sm, err := c.toServiceMove(ctx, a, m)
+			if err != nil {
+				return out, err
+			}
+			eo.ServiceMove = &sm
 		}
 		for _, s := range svcsByEnv[e.ID] {
 			ss := svcScope{es, s}

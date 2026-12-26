@@ -16,6 +16,9 @@
 #   snapshot    Postgres rows survive a snapshot restore, in place and as a
 #               new service (0047)
 #   move        an environment moves to the node and keeps serving (0015)
+#   servicemove an app and its database move to another project while it
+#               writes: every write it confirmed is there afterwards, no
+#               request fails, and the wait is measured
 #   paths       a path of a service's domain goes to another service, with
 #               and without its prefix, answers 503 while that one is
 #               stopped, and follows its environment to another server
@@ -467,6 +470,63 @@ scenario_move() {
 	check "dock env move --status shows the latest move" out_has "$from" dk env move "$ENV_NAME" -p $p --status
 }
 
+# adds HOST FILE writes rows through web, one after the other, until FILE.stop
+# exists, and notes how long each took and what it answered.
+adds() {
+	while [[ ! -e $2.stop ]]; do
+		curl -s --max-time 90 -w ' %{http_code} %{time_total}\n' ${E2E_PROXY:+--connect-to "$1:80:$E2E_PROXY"} "http://$1/cgi-bin/add" | tr -d '\n' >>"$2"
+		echo >>"$2"
+	done
+}
+
+# scenario_servicemove moves web, its database and a site that uses neither
+# to another project under new names, while web writes as fast as it can.
+scenario_servicemove() {
+	local p=e2e2-leave-$RUN q=e2e2-enter-$RUN h s n i out acked=$TMP/acked misses=$TMP/misses
+	fresh $p && fresh $q || return
+	s=$(env_server $p)
+	[[ $(env_server $q) == "$s" ]] || check "$q moves to $s" dk env move "$ENV_NAME" -p $q --to "$s" --yes
+	use_proxy_of $q
+	busybox_web $q web taken >/dev/null || return
+	h=$(pg_web $p) || return
+	api PATCH "/projects/$p/environments/$ENV_NAME/variables" '{"set":{"REGION":"north"},"apply":true}' >/dev/null
+	n=$(deploy_source $p web "$APPS/pg-web" 2>/dev/null) || { fail "$p: upload rejected"; return; }
+	expect_release $p web "$n" active
+	s=$(busybox_web $p site hello) || return
+	sleep 3
+	psql_in $p db "create table t (n serial primary key)" >/dev/null
+	check "web writes before the move" out_has '^[0-9]+$' http_get "$h" /cgi-bin/add
+
+	check "without its database the move is refused" out_has 'web uses db' dk service move web $(pe $p) --to "$q/$ENV_NAME" --rename web=tickets-web --yes
+	check "a taken name is refused" out_has 'has a web already' dk service move web db $(pe $p) --to "$q/$ENV_NAME" --yes
+
+	for i in 1 2 3; do adds "$h" "$acked.$i" & done
+	(while [[ ! -e $misses.stop ]]; do code_is "$s" / 200 || echo x >>"$misses"; sleep 0.1; done) &
+	sleep 3
+	out=$(dk service move web db site $(pe $p) --to "$q/$ENV_NAME" --rename web=tickets-web --yes 2>&1)
+	sleep 3
+	touch "$acked".{1,2,3}.stop "$misses.stop"
+	wait
+	if [[ $(api GET "/projects/$p/environments/$ENV_NAME/service-move" | jq -r .status) == succeeded ]]; then pass "web, db and site moved"; else fail "the move: $out"; return; fi
+	echo "  $(grep -o 'requests waited.*' <<<"$out"); the longest request took $(cat "$acked".[123] | awk '{print $NF}' | sort -n | tail -1)s of $(cat "$acked".[123] | wc -l)"
+	check "no write failed" test -z "$(cat "$acked".[123] | grep -vE '^[0-9]+ 200 ')"
+	check "site answered all along" test ! -s "$misses"
+	psql_in $q db "select n from t" | sort >"$TMP/rows"
+	check "every confirmed write is in the database" test -z "$(cat "$acked".[123] | awk '{print $1}' | sort | comm -23 - "$TMP/rows")"
+	check "web kept its domain" body_has "$h" / "web v1"
+	check "web writes on from the new project" out_has '^[0-9]+$' http_get "$h" /cgi-bin/add
+	check "web kept the shared variable as its own" out_has '^north$' dk run tickets-web $(pe $q) -- 'echo $REGION'
+	check "the old project's error says where web went" out_has "$q" dk service show web $(pe $p)
+	check "nothing of $p runs" test -z "$(env_containers "$(env_server $q)" $p)"
+	n=$(api GET "$(svc_path $q tickets-web)/releases" | jq -r '[.[] | select(.status == "superseded")] | max_by(.number).number')
+	check "web rolls back to its release before the move" dk rollback "$n" -s tickets-web $(pe $q)
+	check "it writes to the moved database" wait_for 60 out_has '^[0-9]+$' http_get "$h" /cgi-bin/add
+	check "db moves back under another name" dk service move db tickets-web site $(pe $q) --to "$p/$ENV_NAME" --rename db=main-db --rename tickets-web=web --yes
+	check "web writes after the move back" wait_for 60 out_has '^[0-9]+$' http_get "$h" /cgi-bin/add
+	check "db restarts in its volume" dk restart -s main-db $(pe $p)
+	check "the rows are all there" test "$(psql_in $p main-db "select count(*) from t")" -gt "$(wc -l <"$TMP/rows")"
+}
+
 # paths_serve HOST: HOST's /api goes to api, without the /api in front, and
 # the rest to web.
 paths_serve() {
@@ -819,7 +879,7 @@ scenario_alerts() {
 }
 
 main() {
-	local all=(predeploy stopstart stopnode run lock logs snapshot rename move paths apply health nodedown backup alerts)
+	local all=(predeploy stopstart stopnode run lock logs snapshot rename move servicemove paths apply health nodedown backup alerts)
 	for s in "${@:-${all[@]}}"; do
 		log "scenario $s"
 		"scenario_$s"
