@@ -363,6 +363,70 @@ func (q *Queries) ListOpenEnvironmentMoves(ctx context.Context) ([]EnvironmentMo
 	return items, nil
 }
 
+const listWhoOnlySees = `-- name: ListWhoOnlySees :many
+SELECT CAST(coalesce(groups.name, users.email) AS TEXT) AS who, CAST(0 AS BOOLEAN) AS token
+FROM grants LEFT JOIN groups ON groups.id = grants.group_id LEFT JOIN users ON users.id = grants.user_id
+WHERE grants.project_id = +?1 AND (grants.environment_id IS NULL OR grants.environment_id = +?2)
+  AND (grants.expires_at IS NULL OR grants.expires_at > +?3)
+  AND grants.token_id IS NULL AND NOT EXISTS (
+    SELECT 1 FROM grants AS more
+    WHERE more.org_id = grants.org_id AND more.group_id IS grants.group_id AND more.user_id IS grants.user_id AND more.token_id IS NULL
+      AND (more.expires_at IS NULL OR more.expires_at > +?3)
+      AND (more.project_id IS NULL OR more.project_id = +?4 AND (more.environment_id IS NULL OR more.environment_id = +?5)))
+UNION
+SELECT tokens.name, CAST(1 AS BOOLEAN) FROM tokens
+WHERE tokens.project_id = +?1 AND (tokens.environment_id IS NULL OR tokens.environment_id = +?2)
+  AND tokens.revoked_at IS NULL AND (tokens.expires_at IS NULL OR tokens.expires_at > +?6)
+ORDER BY 1
+`
+
+type ListWhoOnlySeesParams struct {
+	ProjectID       *int64
+	EnvironmentID   *int64
+	NowUnix         *int64
+	ToProjectID     *int64
+	ToEnvironmentID *int64
+	Now             *time.Time
+}
+
+type ListWhoOnlySeesRow struct {
+	Who   string
+	Token bool
+}
+
+// The people, groups and tokens with access to an environment through a
+// grant or a limit on it or its project, and nothing that gives them the
+// other one.
+func (q *Queries) ListWhoOnlySees(ctx context.Context, arg ListWhoOnlySeesParams) ([]ListWhoOnlySeesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWhoOnlySees,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.NowUnix,
+		arg.ToProjectID,
+		arg.ToEnvironmentID,
+		arg.Now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWhoOnlySeesRow
+	for rows.Next() {
+		var i ListWhoOnlySeesRow
+		if err := rows.Scan(&i.Who, &i.Token); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveEnvironmentSnapshots = `-- name: MoveEnvironmentSnapshots :exec
 UPDATE volume_snapshots SET server_id = +?1
 WHERE server_id = +?2 AND status = 'ready' AND service_id IN (

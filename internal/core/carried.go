@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/links"
+	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -220,4 +222,53 @@ func (a applied) carriedBy(serviceID int64) carried {
 		out.Settings, out.Volumes = own.Settings, own.Volumes
 	}
 	return out
+}
+
+// deploysAwayFrom is a service that stays in es while a release of it
+// deploys that replaced a reference to one of going: a failure puts that
+// back. It is "" when there is none.
+func (c *Core) deploysAwayFrom(ctx context.Context, q *store.Queries, es envScope, going []goingService) (string, error) {
+	svcs, err := q.ListServices(ctx, es.env.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range svcs {
+		if slices.Contains(serviceIDsOf(going), s.ID) {
+			continue
+		}
+		r, err := q.GetInFlightRelease(ctx, s.ID)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		ch, err := decodeCarried(r.Carried)
+		if err != nil {
+			return "", err
+		}
+		for _, v := range ch.Variables {
+			if refers, err := c.refersTo(v.Old, variableAAD(es.env.ID, v.ServiceID, v.Key), v.Key, going); err != nil {
+				return "", err
+			} else if refers != "" {
+				return s.Name, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// refersTo is the name of the one of going that a sealed variable has a
+// reference to or the address of, or "".
+func (c *Core) refersTo(sealed []byte, aad secrets.AAD, key string, going []goingService) (string, error) {
+	val, err := c.openValue(sealed, aad, key)
+	if err != nil || val == nil {
+		return "", err
+	}
+	for _, g := range going {
+		if links.Repoint(*val, g.svc.Name, "") != *val || links.NewHost(g.svc.Name).InVariable(key, *val) {
+			return g.svc.Name, nil
+		}
+	}
+	return "", nil
 }

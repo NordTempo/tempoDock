@@ -110,3 +110,22 @@ WHERE org_id = +sqlc.arg(org_id) AND project_id = +sqlc.arg(project_id) AND serv
 
 -- name: MoveServiceSites :exec
 UPDATE sites SET environment_id = ? WHERE service_id = +?;
+
+-- name: ListWhoOnlySees :many
+-- The people, groups and tokens with access to an environment through a
+-- grant or a limit on it or its project, and nothing that gives them the
+-- other one.
+SELECT CAST(coalesce(groups.name, users.email) AS TEXT) AS who, CAST(0 AS BOOLEAN) AS token
+FROM grants LEFT JOIN groups ON groups.id = grants.group_id LEFT JOIN users ON users.id = grants.user_id
+WHERE grants.project_id = +sqlc.arg(project_id) AND (grants.environment_id IS NULL OR grants.environment_id = +sqlc.arg(environment_id))
+  AND (grants.expires_at IS NULL OR grants.expires_at > +sqlc.arg(now_unix))
+  AND grants.token_id IS NULL AND NOT EXISTS (
+    SELECT 1 FROM grants AS more
+    WHERE more.org_id = grants.org_id AND more.group_id IS grants.group_id AND more.user_id IS grants.user_id AND more.token_id IS NULL
+      AND (more.expires_at IS NULL OR more.expires_at > +sqlc.arg(now_unix))
+      AND (more.project_id IS NULL OR more.project_id = +sqlc.arg(to_project_id) AND (more.environment_id IS NULL OR more.environment_id = +sqlc.arg(to_environment_id))))
+UNION
+SELECT tokens.name, CAST(1 AS BOOLEAN) FROM tokens
+WHERE tokens.project_id = +sqlc.arg(project_id) AND (tokens.environment_id IS NULL OR tokens.environment_id = +sqlc.arg(environment_id))
+  AND tokens.revoked_at IS NULL AND (tokens.expires_at IS NULL OR tokens.expires_at > +sqlc.arg(now))
+ORDER BY 1;

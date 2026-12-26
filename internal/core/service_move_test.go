@@ -31,6 +31,10 @@ func moveShop(t *testing.T) (h *harness, db, web, mailer, worker ServiceRef) {
 	return h, db, web, mailer, worker
 }
 
+var allThree = apitypes.MoveServicesRequest{Project: "club", Environment: "production", Services: []apitypes.ServiceToMove{
+	{Service: "db", Name: "tickets-db"}, {Service: "web"}, {Service: "mailer"},
+}}
+
 // clubEnv is where the services go, as the core sees it.
 func (h *harness) clubEnv() envScope {
 	h.t.Helper()

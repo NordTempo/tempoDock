@@ -1311,6 +1311,33 @@ func (c *Core) answersTo(ctx context.Context, q *store.Queries, service int64, n
 	return now, next, err
 }
 
+// earlierNames maps the names svcs, all of an environment, had before and
+// still answer to, to what those are called now. A name another has now is
+// that one's.
+func (c *Core) earlierNames(ctx context.Context, q *store.Queries, svcs []store.Service) (map[string]string, error) {
+	out := map[string]string{}
+	for _, s := range svcs {
+		if s.ArchivedAt != nil {
+			continue
+		}
+		places, err := q.ListServicePlaces(ctx, s.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range places {
+			if out[p.Name] != "" || slices.ContainsFunc(svcs, func(o store.Service) bool { return o.Name == p.Name }) {
+				continue
+			}
+			if now, next, err := c.answersTo(ctx, q, s.ID, p.Name); err != nil {
+				return nil, err
+			} else if now || next {
+				out[p.Name] = s.Name
+			}
+		}
+	}
+	return out, nil
+}
+
 // notAnswered refuses name for a new service, for a connection to a shared
 // database, or for service itself, while another service of the environment
 // that is called something else answers to it.
